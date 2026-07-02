@@ -34,6 +34,18 @@ import {
   type IndicatorSmoothingType,
   type IndicatorSource,
 } from '@/lib/indicators';
+import {
+  buildKagiSegments,
+  buildLineBreakBricks,
+  buildPointFigureColumns,
+  buildRangeBars,
+  buildRenkoBricks,
+  computeAutoBoxSize,
+  toHeikinAshi,
+  type Brick,
+  type KagiPoint,
+  type PFColumn,
+} from '@/lib/chartTypes';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
   ICON_CATEGORIES,
@@ -181,7 +193,33 @@ interface Palette {
 }
 
 type BinanceKline = [number, string, string, string, string, string];
-type ChartStyle = 'candles' | 'line' | 'area';
+type ChartStyle =
+  | 'bars'
+  | 'candles'
+  | 'hollow-candles'
+  | 'volume-candles'
+  | 'line'
+  | 'line-markers'
+  | 'step-line'
+  | 'area'
+  | 'hlc-area'
+  | 'baseline'
+  | 'columns'
+  | 'high-low'
+  | 'heikin-ashi'
+  | 'renko'
+  | 'line-break'
+  | 'kagi'
+  | 'point-figure'
+  | 'range';
+
+const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
+  'renko',
+  'line-break',
+  'kagi',
+  'point-figure',
+  'range',
+]);
 type ThemeName = 'dark' | 'light';
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type MenuKey = 'timeframe' | 'chartStyle' | 'indicators';
@@ -560,6 +598,7 @@ interface MenuOption<T extends string> {
   label: string;
   shortLabel?: string;
   description?: string;
+  group?: string;
 }
 
 interface IndicatorLegendTarget {
@@ -2626,9 +2665,24 @@ const BINANCE_QUOTE_SUFFIXES = [
 ] as const;
 const BYBIT_QUOTE_SUFFIXES = ['USDT', 'USDC', 'DAI', 'BTC', 'ETH', 'EUR'] as const;
 const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
-  { value: 'candles', label: 'Candles', shortLabel: 'Candle', description: 'OHLC candles' },
-  { value: 'line', label: 'Line', description: 'Close price line' },
-  { value: 'area', label: 'Area', description: 'Filled close price line' },
+  { value: 'bars', label: 'Bars', shortLabel: 'Bars', description: 'OHLC bars', group: 'Candlestick' },
+  { value: 'candles', label: 'Candles', shortLabel: 'Candle', description: 'OHLC candles', group: 'Candlestick' },
+  { value: 'hollow-candles', label: 'Hollow candles', shortLabel: 'Hollow', description: 'Outline candles', group: 'Candlestick' },
+  { value: 'volume-candles', label: 'Volume candles', shortLabel: 'Vol candle', description: 'Width scaled by volume', group: 'Candlestick' },
+  { value: 'line', label: 'Line', shortLabel: 'Line', description: 'Close price line', group: 'Line' },
+  { value: 'line-markers', label: 'Line with markers', shortLabel: 'Line+', description: 'Line with point markers', group: 'Line' },
+  { value: 'step-line', label: 'Step line', shortLabel: 'Step', description: 'Stepped close price line', group: 'Line' },
+  { value: 'area', label: 'Area', shortLabel: 'Area', description: 'Filled close price line', group: 'Area' },
+  { value: 'hlc-area', label: 'HLC area', shortLabel: 'HLC', description: 'High/low/close bands', group: 'Area' },
+  { value: 'baseline', label: 'Baseline', shortLabel: 'Baseline', description: 'Split above/below a baseline', group: 'Area' },
+  { value: 'columns', label: 'Columns', shortLabel: 'Columns', description: 'Close price columns', group: 'Bars' },
+  { value: 'high-low', label: 'High-low', shortLabel: 'Hi-Lo', description: 'High/low range only', group: 'Bars' },
+  { value: 'heikin-ashi', label: 'Heikin Ashi', shortLabel: 'HA', description: 'Smoothed trend candles', group: 'Heikin Ashi' },
+  { value: 'renko', label: 'Renko', shortLabel: 'Renko', description: 'Fixed price-box bricks', group: 'Non-standard' },
+  { value: 'line-break', label: 'Line break', shortLabel: 'LineBrk', description: '3-line break bricks', group: 'Non-standard' },
+  { value: 'kagi', label: 'Kagi', shortLabel: 'Kagi', description: 'Reversal-based line', group: 'Non-standard' },
+  { value: 'point-figure', label: 'Point & figure', shortLabel: 'P&F', description: 'X/O box columns', group: 'Non-standard' },
+  { value: 'range', label: 'Range', shortLabel: 'Range', description: 'Fixed price-range bars', group: 'Non-standard' },
 ];
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -6937,25 +6991,29 @@ function ToolbarDropdown<T extends string>({
       {isOpen && (
         <div className="toolbar-menu" id={menuId} role="menu" aria-label={label}>
           {options.map((option, index) => (
-            <button
-              key={option.value}
-              type="button"
-              role="menuitemradio"
-              aria-checked={option.value === value}
-              className="toolbar-menu-item"
-              data-active={option.value === value}
-              data-menu-key={menuKey}
-              data-menu-value={option.value}
-              onClick={() => selectOption(option.value)}
-              onKeyDown={(event) => handleOptionKeyDown(event, option, index)}
-            >
-              <span className="menu-check" aria-hidden="true" />
-              {renderIcon?.(option.value)}
-              <span className="menu-item-copy">
-                <strong>{option.label}</strong>
-                {option.description && <small>{option.description}</small>}
-              </span>
-            </button>
+            <Fragment key={option.value}>
+              {option.group && option.group !== options[index - 1]?.group && (
+                <div className="toolbar-menu-divider" role="separator" />
+              )}
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={option.value === value}
+                className="toolbar-menu-item"
+                data-active={option.value === value}
+                data-menu-key={menuKey}
+                data-menu-value={option.value}
+                onClick={() => selectOption(option.value)}
+                onKeyDown={(event) => handleOptionKeyDown(event, option, index)}
+              >
+                <span className="menu-check" aria-hidden="true" />
+                {renderIcon?.(option.value)}
+                <span className="menu-item-copy">
+                  <strong>{option.label}</strong>
+                  {option.description && <small>{option.description}</small>}
+                </span>
+              </button>
+            </Fragment>
           ))}
         </div>
       )}
@@ -11186,7 +11244,9 @@ export default function Home() {
     if (!pane) return;
 
     const { candles, viewRange, manualPriceRange, timeframe } = pane;
-    const latestCandle = candles.length > 0 ? candles[candles.length - 1] : null;
+    const isNonStandardChartStyle = NON_STANDARD_CHART_STYLES.has(chartStyle);
+    const renderCandles: Candle[] = chartStyle === 'heikin-ashi' ? toHeikinAshi(candles) : candles;
+    const latestCandle = renderCandles.length > 0 ? renderCandles[renderCandles.length - 1] : null;
     const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -11235,10 +11295,66 @@ export default function Home() {
 
     for (let index = firstVisibleIndex; index <= lastVisibleIndex; index += 1) {
       if (index + 1 > viewRange.startIndex && index < viewRange.endIndex) {
-        const candle = candles[index];
+        const candle = renderCandles[index];
         if (candle) visibleIndexedCandles.push({ candle, index });
       }
     }
+
+    // Non-standard, price-only chart types (Renko/Range/Line break/Kagi/Point & figure) are not
+    // time-uniform: each brick/segment/column can span a variable number of real candles. The
+    // full series is derived once from all real candles, then trimmed to whatever fell inside
+    // the current time-indexed view range (pan/zoom keep working unmodified). If the view is
+    // zoomed into a window with no completed bricks, fall back to the nearest few so the pane
+    // never renders blank.
+    let nonStandardBricks: Brick[] = [];
+    let nonStandardKagiPoints: KagiPoint[] = [];
+    let nonStandardPfColumns: PFColumn[] = [];
+    let nonStandardBoxSize = 0;
+
+    if (isNonStandardChartStyle && candles.length > 0) {
+      nonStandardBoxSize = computeAutoBoxSize(candles);
+      const withinRange = (sourceIndex: number) => sourceIndex >= firstVisibleIndex && sourceIndex <= lastVisibleIndex;
+      const nearestBy = <T extends { sourceIndex: number }>(all: T[]): T[] => {
+        if (all.length === 0) return [];
+        const center = (firstVisibleIndex + lastVisibleIndex) / 2;
+        return [...all]
+          .sort((a, b) => Math.abs(a.sourceIndex - center) - Math.abs(b.sourceIndex - center))
+          .slice(0, 4)
+          .sort((a, b) => a.sourceIndex - b.sourceIndex);
+      };
+
+      if (chartStyle === 'renko' || chartStyle === 'range' || chartStyle === 'line-break') {
+        const fullBricks =
+          chartStyle === 'renko'
+            ? buildRenkoBricks(candles, nonStandardBoxSize)
+            : chartStyle === 'range'
+              ? buildRangeBars(candles, nonStandardBoxSize)
+              : buildLineBreakBricks(candles, 3);
+        const visible = fullBricks.filter((brick) => withinRange(brick.sourceIndex));
+        nonStandardBricks = visible.length > 0 ? visible : nearestBy(fullBricks);
+      } else if (chartStyle === 'kagi') {
+        const fullPoints = buildKagiSegments(candles, 4);
+        const visible = fullPoints.filter((point) => withinRange(point.sourceIndex));
+        nonStandardKagiPoints = visible.length > 1 ? visible : nearestBy(fullPoints);
+      } else if (chartStyle === 'point-figure') {
+        const fullColumns = buildPointFigureColumns(candles, nonStandardBoxSize, 3);
+        const visible = fullColumns.filter(
+          (column) => column.endSourceIndex >= firstVisibleIndex && column.startSourceIndex <= lastVisibleIndex
+        );
+        nonStandardPfColumns =
+          visible.length > 0
+            ? visible
+            : nearestBy(fullColumns.map((column) => ({ ...column, sourceIndex: column.endSourceIndex }))).map(
+                ({ sourceIndex: _sourceIndex, ...column }) => column
+              );
+      }
+    }
+
+    const nonStandardPrices = [
+      ...nonStandardBricks.flatMap((brick) => [brick.high, brick.low]),
+      ...nonStandardKagiPoints.map((point) => point.price),
+      ...nonStandardPfColumns.flatMap((column) => column.boxes),
+    ];
 
     const priceSource = visibleIndexedCandles.length > 0
       ? visibleIndexedCandles.map(({ candle }) => candle)
@@ -11256,7 +11372,10 @@ export default function Home() {
           .filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
       );
     });
-    const prices = [...priceSource.flatMap((candle) => [candle.high, candle.low]), ...indicatorPrices];
+    const prices =
+      isNonStandardChartStyle && nonStandardPrices.length > 0
+        ? nonStandardPrices
+        : [...priceSource.flatMap((candle) => [candle.high, candle.low]), ...indicatorPrices];
     const minPrice = Math.min(...prices);
     const maxPrice = Math.max(...prices);
     const rawPriceRange = maxPrice - minPrice || Math.max(1, maxPrice * 0.001);
@@ -11340,35 +11459,86 @@ export default function Home() {
       y: priceToY(candle.close),
     }));
 
-    if (chartStyle === 'area' && closePoints.length > 0) {
+    const drawAreaFill = (points: Array<{ x: number; y: number }>, topColor: string, lineColor: string) => {
+      if (points.length === 0) return;
       const areaFill = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.top + chartArea.height);
-      areaFill.addColorStop(0, theme === 'dark' ? 'rgba(85, 167, 255, 0.34)' : 'rgba(11, 114, 217, 0.28)');
-      areaFill.addColorStop(1, 'rgba(85, 167, 255, 0)');
+      areaFill.addColorStop(0, topColor);
+      areaFill.addColorStop(1, hexToRgba(topColor, 0));
 
       ctx.fillStyle = areaFill;
       ctx.beginPath();
-      closePoints.forEach((point, index) => {
+      points.forEach((point, index) => {
         if (index === 0) {
           ctx.moveTo(point.x, point.y);
         } else {
           ctx.lineTo(point.x, point.y);
         }
       });
-      ctx.lineTo(closePoints[closePoints.length - 1].x, chartArea.top + chartArea.height);
-      ctx.lineTo(closePoints[0].x, chartArea.top + chartArea.height);
+      ctx.lineTo(points[points.length - 1].x, chartArea.top + chartArea.height);
+      ctx.lineTo(points[0].x, chartArea.top + chartArea.height);
       ctx.closePath();
       ctx.fill();
-      drawLinePath(ctx, closePoints, palette.line, 2.2);
-    } else if (chartStyle === 'line') {
-      drawLinePath(ctx, closePoints, palette.line, 2.2);
-    } else {
-      visibleIndexedCandles.forEach(({ candle, index }) => {
+      drawLinePath(ctx, points, lineColor, 2.2);
+    };
+
+    const drawCandleBodies = (
+      items: Array<{ candle: Candle; index: number }>,
+      bodyMode: 'filled' | 'hollow-by-trend'
+    ) => {
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const highY = priceToY(candle.high);
+        const lowY = priceToY(candle.low);
+        const openY = priceToY(candle.open);
+        const closeY = priceToY(candle.close);
+        const isBullishBody = candle.close >= candle.open;
+        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
+        const trendColor =
+          bodyMode === 'hollow-by-trend'
+            ? candle.close >= prevClose
+              ? palette.green
+              : palette.red
+            : isBullishBody
+              ? palette.green
+              : palette.red;
+
+        ctx.strokeStyle = trendColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
+
+        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+        const bodyY = Math.min(openY, closeY);
+        const hollow = bodyMode === 'hollow-by-trend' && isBullishBody;
+
+        if (hollow) {
+          ctx.strokeStyle = trendColor;
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(
+            x - candleWidth / 2 + 0.7,
+            bodyY + 0.7,
+            Math.max(0, candleWidth - 1.4),
+            Math.max(0, bodyHeight - 1.4)
+          );
+        } else {
+          ctx.fillStyle = trendColor;
+          ctx.fillRect(x - candleWidth / 2, bodyY, candleWidth, bodyHeight);
+        }
+      });
+    };
+
+    const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
+      const maxVolume = Math.max(...items.map(({ candle }) => candle.volume), 1);
+      items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
         const highY = priceToY(candle.high);
         const lowY = priceToY(candle.low);
         const openY = priceToY(candle.open);
         const closeY = priceToY(candle.close);
         const isBullish = candle.close >= candle.open;
+        const width = clamp((candle.volume / maxVolume) * candleSpacing * 0.92, 1, candleSpacing * 0.92);
 
         ctx.strokeStyle = isBullish ? palette.green : palette.red;
         ctx.lineWidth = 1;
@@ -11380,11 +11550,267 @@ export default function Home() {
         const bodyHeight = Math.max(1, Math.abs(closeY - openY));
         const bodyY = Math.min(openY, closeY);
         ctx.fillStyle = isBullish ? palette.green : palette.red;
-        ctx.fillRect(x - candleWidth / 2, bodyY, candleWidth, bodyHeight);
+        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
       });
+    };
+
+    const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
+      const tick = Math.max(2, candleWidth * 0.42);
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const isBullish = candle.close >= candle.open;
+        ctx.strokeStyle = isBullish ? palette.green : palette.red;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x, priceToY(candle.high));
+        ctx.lineTo(x, priceToY(candle.low));
+        ctx.moveTo(x - tick, priceToY(candle.open));
+        ctx.lineTo(x, priceToY(candle.open));
+        ctx.moveTo(x, priceToY(candle.close));
+        ctx.lineTo(x + tick, priceToY(candle.close));
+        ctx.stroke();
+      });
+    };
+
+    const drawHighLow = (items: Array<{ candle: Candle; index: number }>) => {
+      ctx.strokeStyle = palette.line;
+      ctx.lineWidth = Math.max(1.4, candleWidth * 0.3);
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        ctx.beginPath();
+        ctx.moveTo(x, priceToY(candle.high));
+        ctx.lineTo(x, priceToY(candle.low));
+        ctx.stroke();
+      });
+    };
+
+    const drawColumns = (items: Array<{ candle: Candle; index: number }>) => {
+      const bottomY = chartArea.top + chartArea.height;
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
+        const isBullish = candle.close >= prevClose;
+        const closeY = priceToY(candle.close);
+        ctx.fillStyle = hexToRgba(isBullish ? palette.green : palette.red, 0.6);
+        ctx.fillRect(x - candleWidth / 2, Math.min(closeY, bottomY), candleWidth, Math.abs(bottomY - closeY));
+      });
+    };
+
+    const drawSteppedOrMarkerLine = (points: Array<{ x: number; y: number }>, mode: 'step' | 'markers') => {
+      if (points.length === 0) return;
+      if (mode === 'step') {
+        const stepped: Array<{ x: number; y: number }> = [];
+        points.forEach((point, index) => {
+          if (index > 0) stepped.push({ x: point.x, y: points[index - 1].y });
+          stepped.push(point);
+        });
+        drawLinePath(ctx, stepped, palette.line, 2.2);
+      } else {
+        drawLinePath(ctx, points, palette.line, 2.2);
+        ctx.fillStyle = palette.line;
+        points.forEach((point) => {
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    };
+
+    const drawHlcArea = () => {
+      if (visibleIndexedCandles.length === 0) return;
+      const highPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.high) }));
+      const lowPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.low) }));
+
+      ctx.fillStyle = hexToRgba(palette.line, 0.14);
+      ctx.beginPath();
+      highPoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+      for (let index = lowPoints.length - 1; index >= 0; index -= 1) ctx.lineTo(lowPoints[index].x, lowPoints[index].y);
+      ctx.closePath();
+      ctx.fill();
+
+      drawLinePath(ctx, highPoints, palette.green, 1.3);
+      drawLinePath(ctx, lowPoints, palette.red, 1.3);
+      drawLinePath(ctx, closePoints, palette.line, 2);
+    };
+
+    const drawBaseline = () => {
+      if (closePoints.length === 0) return;
+      const visiblePrices = visibleIndexedCandles.map(({ candle }) => candle.close);
+      const baselinePrice = (Math.max(...visiblePrices) + Math.min(...visiblePrices)) / 2;
+      const baselineY = priceToY(baselinePrice);
+      const topY = chartArea.top;
+      const bottomY = chartArea.top + chartArea.height;
+
+      const drawHalf = (farEdgeY: number, color: string) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(chartArea.left, Math.min(farEdgeY, baselineY), chartArea.width, Math.abs(farEdgeY - baselineY));
+        ctx.clip();
+
+        const gradient = ctx.createLinearGradient(0, farEdgeY, 0, baselineY);
+        gradient.addColorStop(0, hexToRgba(color, 0.32));
+        gradient.addColorStop(1, hexToRgba(color, 0.03));
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        closePoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+        ctx.lineTo(closePoints[closePoints.length - 1].x, baselineY);
+        ctx.lineTo(closePoints[0].x, baselineY);
+        ctx.closePath();
+        ctx.fill();
+
+        drawLinePath(ctx, closePoints, color, 2.2);
+        ctx.restore();
+      };
+
+      drawHalf(topY, palette.green);
+      drawHalf(bottomY, palette.red);
+
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(palette.text, 0.4);
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, baselineY);
+      ctx.lineTo(chartArea.left + chartArea.width, baselineY);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawBrickSeries = (bricks: Brick[]) => {
+      if (bricks.length === 0) return;
+      const spacing = chartArea.width / Math.max(1, bricks.length);
+      const width = clamp(spacing * 0.7, 1, 26);
+
+      bricks.forEach((brick, i) => {
+        const x = chartArea.left + (i + 0.5) * spacing;
+        const isBullish = brick.close >= brick.open;
+        const color = isBullish ? palette.green : palette.red;
+        const highY = priceToY(brick.high);
+        const lowY = priceToY(brick.low);
+        const openY = priceToY(brick.open);
+        const closeY = priceToY(brick.close);
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
+
+        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+        const bodyY = Math.min(openY, closeY);
+        ctx.fillStyle = color;
+        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
+      });
+    };
+
+    const drawKagiLine = (points: KagiPoint[]) => {
+      if (points.length < 2) return;
+      const spacing = chartArea.width / Math.max(1, points.length - 1);
+      const xAt = (i: number) => chartArea.left + i * spacing;
+
+      for (let i = 1; i < points.length; i += 1) {
+        const prev = points[i - 1];
+        const current = points[i];
+        const prevY = priceToY(prev.price);
+        const currentY = priceToY(current.price);
+
+        ctx.strokeStyle = current.yang ? palette.green : palette.red;
+        ctx.lineWidth = current.yang ? 2.4 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(xAt(i - 1), prevY);
+        ctx.lineTo(xAt(i), prevY);
+        ctx.lineTo(xAt(i), currentY);
+        ctx.stroke();
+      }
+    };
+
+    const drawPointFigureColumns = (columns: PFColumn[], boxSize: number) => {
+      if (columns.length === 0 || boxSize <= 0) return;
+      const spacing = chartArea.width / Math.max(1, columns.length);
+      const colWidth = clamp(spacing * 0.8, 4, 30);
+      const boxPixelHeight = Math.max(2, (boxSize / paddedPriceRange) * chartArea.height);
+      const half = Math.min(colWidth, boxPixelHeight) * 0.36;
+
+      columns.forEach((column, i) => {
+        const x = chartArea.left + (i + 0.5) * spacing;
+        const color = column.type === 'X' ? palette.green : palette.red;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1.2, colWidth * 0.09);
+
+        column.boxes.forEach((boxPrice) => {
+          const y = priceToY(boxPrice);
+          ctx.beginPath();
+          if (column.type === 'X') {
+            ctx.moveTo(x - half, y - half);
+            ctx.lineTo(x + half, y + half);
+            ctx.moveTo(x + half, y - half);
+            ctx.lineTo(x - half, y + half);
+          } else {
+            ctx.arc(x, y, half, 0, Math.PI * 2);
+          }
+          ctx.stroke();
+        });
+      });
+    };
+
+    switch (chartStyle) {
+      case 'area':
+        drawAreaFill(
+          closePoints,
+          theme === 'dark' ? 'rgba(85, 167, 255, 0.34)' : 'rgba(11, 114, 217, 0.28)',
+          palette.line
+        );
+        break;
+      case 'baseline':
+        drawBaseline();
+        break;
+      case 'hlc-area':
+        drawHlcArea();
+        break;
+      case 'line':
+        drawLinePath(ctx, closePoints, palette.line, 2.2);
+        break;
+      case 'line-markers':
+        drawSteppedOrMarkerLine(closePoints, 'markers');
+        break;
+      case 'step-line':
+        drawSteppedOrMarkerLine(closePoints, 'step');
+        break;
+      case 'bars':
+        drawBars(visibleIndexedCandles);
+        break;
+      case 'columns':
+        drawColumns(visibleIndexedCandles);
+        break;
+      case 'high-low':
+        drawHighLow(visibleIndexedCandles);
+        break;
+      case 'hollow-candles':
+        drawCandleBodies(visibleIndexedCandles, 'hollow-by-trend');
+        break;
+      case 'volume-candles':
+        drawVolumeScaledCandles(visibleIndexedCandles);
+        break;
+      case 'renko':
+      case 'range':
+      case 'line-break':
+        drawBrickSeries(nonStandardBricks);
+        break;
+      case 'kagi':
+        drawKagiLine(nonStandardKagiPoints);
+        break;
+      case 'point-figure':
+        drawPointFigureColumns(nonStandardPfColumns, nonStandardBoxSize);
+        break;
+      case 'candles':
+      case 'heikin-ashi':
+      default:
+        drawCandleBodies(visibleIndexedCandles, 'filled');
+        break;
     }
 
-    visiblePriceIndicators.forEach((indicator) => {
+    (isNonStandardChartStyle ? [] : visiblePriceIndicators).forEach((indicator) => {
       const computed = activeIndicatorSeries[indicator.id];
       if (!computed) return;
 
@@ -18093,7 +18519,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       <>
                         <strong>Symbol</strong>
                         <span className="settings-current-symbol">{formatSymbol(activeSymbol, symbolSearchOptions)}</span>
-                        <div className="settings-segmented" aria-label="Chart type">
+                        <div className="settings-segmented settings-segmented--wrap" aria-label="Chart type">
                           {CHART_STYLE_OPTIONS.map((option) => (
                             <button
                               key={option.value}
