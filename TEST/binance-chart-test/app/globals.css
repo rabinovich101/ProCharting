@@ -1141,6 +1141,21 @@ summary {
   padding: 0 12px;
 }
 
+.settings-segmented--wrap {
+  align-content: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  height: auto;
+  overflow: visible;
+  width: 100%;
+}
+
+.settings-segmented--wrap button {
+  border-radius: 6px;
+  flex: 0 0 auto;
+}
+
 .settings-footer {
   align-items: center;
   border-top: 1px solid var(--border-subtle);
@@ -1645,6 +1660,12 @@ summary {
   right: 0;
 }
 
+.toolbar-menu-divider {
+  background: var(--border-subtle);
+  height: 1px;
+  margin: 4px 6px;
+}
+
 .toolbar-menu-item {
   align-items: center;
   background: transparent;
@@ -1768,6 +1789,269 @@ summary {
   opacity: 0.86;
   position: absolute;
   right: 1px;
+}
+
+.chart-type-glyph.bars::before {
+  background: currentColor;
+  box-shadow: 6px -3px 0 currentColor;
+  content: "";
+  height: 11px;
+  left: 3px;
+  position: absolute;
+  top: 3px;
+  width: 1.4px;
+}
+
+.chart-type-glyph.bars::after {
+  background: currentColor;
+  box-shadow: 6px 5px 0 currentColor;
+  content: "";
+  height: 1.4px;
+  left: 0;
+  position: absolute;
+  top: 6px;
+  width: 3px;
+}
+
+.chart-type-glyph.hollow-candles::before {
+  border: 1.4px solid currentColor;
+  box-sizing: border-box;
+  content: "";
+  height: 8px;
+  left: 6px;
+  position: absolute;
+  top: 4px;
+  width: 4px;
+}
+
+.chart-type-glyph.hollow-candles::after {
+  background: currentColor;
+  box-shadow: -4px -3px 0 currentColor, 4px 2px 0 currentColor;
+  content: "";
+  height: 12px;
+  left: 8px;
+  position: absolute;
+  top: 2px;
+  width: 1.4px;
+}
+
+.chart-type-glyph.volume-candles::before {
+  background: currentColor;
+  box-shadow: 5px 3px 0 currentColor, 10px -2px 0 currentColor;
+  content: "";
+  height: 9px;
+  left: 2px;
+  position: absolute;
+  top: 2px;
+  width: 2px;
+}
+
+.chart-type-glyph.volume-candles::after {
+  background: currentColor;
+  box-shadow: 5px 0 0 currentColor, 10px -1px 0 currentColor;
+  content: "";
+  height: 2px;
+  left: 2px;
+  opacity: 0.55;
+  position: absolute;
+  top: 13px;
+  width: 2px;
+}
+
+.chart-type-glyph.line-markers::before {
+  background: currentColor;
+  border-radius: 999px;
+  content: "";
+  height: 2px;
+  left: 1px;
+  position: absolute;
+  top: 7px;
+  transform: rotate(-24deg);
+  width: 15px;
+}
+
+.chart-type-glyph.line-markers::after {
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 6px -2px 0 currentColor, 12px -4px 0 currentColor;
+  content: "";
+  height: 3px;
+  left: 0;
+  position: absolute;
+  top: 8px;
+  width: 3px;
+}
+
+.chart-type-glyph.step-line::before {
+  background: currentColor;
+  box-shadow: 6px -4px 0 currentColor, 12px -8px 0 currentColor;
+  content: "";
+  height: 2px;
+  left: 0;
+  position: absolute;
+  top: 12px;
+  width: 5px;
+}
+
+.chart-type-glyph.hlc-area::before {
+  background: currentColor;
+  border-radius: 999px;
+  box-shadow: 0 4px 0 currentColor, 0 -4px 0 currentColor;
+  content: "";
+  height: 1.4px;
+  left: 1px;
+  opacity: 0.85;
+  position: absolute;
+  top: 8px;
+  transform: rotate(-16deg);
+  width: 14px;
+}
+
+.chart-type-glyph.baseline::before {
+  background: currentColor;
+  border-radius: 999px;
+  content: "";
+  height: 2px;
+  left: 0;
+  position: absolute;
+  top: 5px;
+  transform: rotate(-10deg);
+  width: 10px;
+}
+
+.chart-type-glyph.baseline::after {
+  border-top: 1.4px dashed currentColor;
+  content: "";
+  left: 0;
+  opacity: 0.7;
+  position: absolute;
+  top: 9px;
+  width: 16px;
+}
+
+.chart-type-glyph.columns::before {
+  background: currentColor;
+  box-shadow: 5px -5px 0 currentColor, 10px 3px 0 currentColor;
+  content: "";
+  height: 8px;
+  left: 2px;
+  position: absolute;
+  top: 6px;
+  width: 2.4px;
+}
+
+.chart-type-glyph.high-low::before {
+  background: currentColor;
+  box-shadow: 5px 2px 0 currentColor, 10px -3px 0 currentColor;
+  content: "";
+  height: 10px;
+  left: 2px;
+  position: absolute;
+  top: 3px;
+  width: 1.4px;
+}
+
+.chart-type-glyph.heikin-ashi::before {
+  background: currentColor;
+  box-shadow: 5px 3px 0 currentColor, 10px -2px 0 currentColor;
+  content: "";
+  height: 9px;
+  left: 2px;
+  opacity: 0.9;
+  position: absolute;
+  top: 3px;
+  width: 2px;
+}
+
+.chart-type-glyph.heikin-ashi::after {
+  border-top: 1.4px solid currentColor;
+  border-radius: 999px;
+  content: "";
+  height: 6px;
+  left: 1px;
+  opacity: 0.55;
+  position: absolute;
+  top: 5px;
+  transform: rotate(-14deg);
+  width: 14px;
+}
+
+.chart-type-glyph.renko::before {
+  background: currentColor;
+  box-shadow: 5px -4px 0 currentColor, 10px -8px 0 currentColor;
+  content: "";
+  height: 5px;
+  left: 1px;
+  position: absolute;
+  top: 9px;
+  width: 5px;
+}
+
+.chart-type-glyph.line-break::before {
+  background: currentColor;
+  box-shadow: 5px -3px 0 currentColor, 10px -7px 0 currentColor;
+  content: "";
+  height: 4px;
+  left: 1px;
+  position: absolute;
+  top: 10px;
+  width: 6px;
+}
+
+.chart-type-glyph.kagi::before {
+  background: currentColor;
+  content: "";
+  height: 2px;
+  left: 1px;
+  position: absolute;
+  top: 4px;
+  transform: rotate(90deg);
+  width: 8px;
+}
+
+.chart-type-glyph.kagi::after {
+  background: currentColor;
+  content: "";
+  height: 2px;
+  left: 7px;
+  position: absolute;
+  top: 10px;
+  transform: rotate(90deg);
+  width: 8px;
+}
+
+.chart-type-glyph.point-figure::before {
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+  content: "";
+  height: 7px;
+  left: 1px;
+  position: absolute;
+  top: 5px;
+  width: 7px;
+}
+
+.chart-type-glyph.point-figure::after {
+  background: currentColor;
+  clip-path: polygon(10% 0%, 0% 10%, 40% 50%, 0% 90%, 10% 100%, 50% 60%, 90% 100%, 100% 90%, 60% 50%, 100% 10%, 90% 0%, 50% 40%);
+  content: "";
+  height: 8px;
+  left: 8px;
+  position: absolute;
+  top: 4px;
+  width: 8px;
+}
+
+.chart-type-glyph.range::before {
+  background: currentColor;
+  box-shadow: 5px -3px 0 currentColor, 10px -6px 0 currentColor;
+  content: "";
+  height: 4px;
+  left: 1px;
+  position: absolute;
+  top: 9px;
+  width: 4px;
 }
 
 .indicator-menu-panel {
