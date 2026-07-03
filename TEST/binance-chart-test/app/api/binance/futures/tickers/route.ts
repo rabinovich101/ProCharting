@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 const BINANCE_FUTURES_EXCHANGE_INFO_URL = 'https://fapi.binance.com/fapi/v1/exchangeInfo';
 const CACHE_SECONDS = 60 * 60;
+const PERPETUAL_CONTRACT_TYPES = new Set(['PERPETUAL', 'TRADIFI_PERPETUAL']);
 
 let tickerCache: { expiresAt: number; tickers: BinanceFuturesTicker[] } | null = null;
 
@@ -87,7 +88,8 @@ const isTradingPerpetualSymbol = (value: unknown): value is BinanceFuturesExchan
   typeof value.baseAsset === 'string' &&
   typeof value.quoteAsset === 'string' &&
   value.status === 'TRADING' &&
-  value.contractType === 'PERPETUAL';
+  typeof value.contractType === 'string' &&
+  PERPETUAL_CONTRACT_TYPES.has(value.contractType);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
