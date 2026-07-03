@@ -43,3 +43,9 @@ benchmark-results/
 
 # Playwright MCP browser artifacts (screenshots, snapshots, console logs)
 .playwright-mcp/
+
+# CodeGraph daemon runtime state
+.codegraph/daemon.pid
+
+# Serena MCP tool metadata
+.serena/

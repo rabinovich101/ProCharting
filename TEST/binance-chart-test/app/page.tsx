@@ -15617,6 +15617,16 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
 
           {moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex && (
             <div className="indicator-more-panel" role="menu" aria-label={`${definition.name} actions`}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  toggleIndicatorFavorite(indicator.definitionId);
+                  setMoreTarget(null);
+                }}
+              >
+                {favoriteIndicatorIds.includes(indicator.definitionId) ? 'Remove from favorites' : 'Add to favorites'}
+              </button>
               <button type="button" role="menuitem" onClick={() => duplicateIndicator(indicator.id)}>
                 Duplicate
               </button>
