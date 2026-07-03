@@ -7,6 +7,8 @@ const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
   '30m': '30',
   '1h': '60',
   '4h': '240',
+  '8h': '480',
+  '12h': '720',
   '1d': 'D',
   '1w': 'W',
   '1M': 'M',
