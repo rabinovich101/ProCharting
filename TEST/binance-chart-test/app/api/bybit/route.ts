@@ -12,14 +12,21 @@ const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
   '1M': 'M',
 };
 
+const ALLOWED_CATEGORIES = new Set(['spot', 'linear', 'inverse']);
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const symbol = (searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
   const interval = searchParams.get('interval') || '1m';
   const limit = searchParams.get('limit') || '100';
+  const category = searchParams.get('category') || 'spot';
 
-  if (!/^[A-Z0-9]{6,16}$/.test(symbol)) {
+  if (!/^[A-Z0-9]{3,24}$/.test(symbol)) {
     return NextResponse.json({ error: 'Invalid Bybit symbol.' }, { status: 400 });
+  }
+
+  if (!ALLOWED_CATEGORIES.has(category)) {
+    return NextResponse.json({ error: 'Unsupported Bybit category.' }, { status: 400 });
   }
 
   const bybitInterval = OUR_TO_BYBIT_INTERVAL[interval];
@@ -30,7 +37,7 @@ export async function GET(request: Request) {
 
   try {
     const url = new URL('https://api.bybit.com/v5/market/kline');
-    url.searchParams.set('category', 'spot');
+    url.searchParams.set('category', category);
     url.searchParams.set('symbol', symbol);
     url.searchParams.set('interval', bybitInterval);
     url.searchParams.set('limit', limit);
