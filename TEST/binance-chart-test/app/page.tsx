@@ -801,7 +801,50 @@ interface BybitTickerOption {
 
 const BINANCE_TICKERS_ENDPOINT = '/api/binance/tickers';
 const BYBIT_TICKERS_ENDPOINT = '/api/bybit/tickers';
+const BINANCE_FUTURES_TICKERS_ENDPOINT = '/api/binance/futures/tickers';
+const BINANCE_COINM_TICKERS_ENDPOINT = '/api/binance/coinm/tickers';
+const BYBIT_FUTURES_TICKERS_ENDPOINT = '/api/bybit/tickers?category=linear';
+const BYBIT_INVERSE_TICKERS_ENDPOINT = '/api/bybit/tickers?category=inverse';
 const BYBIT_SYMBOL_PREFIX = 'BYBIT:';
+const BINANCE_FUTURES_SYMBOL_PREFIX = 'BINANCE_FUTURES:';
+const BINANCE_COINM_SYMBOL_PREFIX = 'BINANCE_COINM:';
+const BYBIT_FUTURES_SYMBOL_PREFIX = 'BYBIT_FUTURES:';
+const BYBIT_INVERSE_SYMBOL_PREFIX = 'BYBIT_INVERSE:';
+
+type Venue = 'binance-spot' | 'bybit-spot' | 'binance-futures' | 'binance-coinm' | 'bybit-futures' | 'bybit-inverse';
+
+const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
+  'bybit-spot': BYBIT_SYMBOL_PREFIX,
+  'binance-futures': BINANCE_FUTURES_SYMBOL_PREFIX,
+  'binance-coinm': BINANCE_COINM_SYMBOL_PREFIX,
+  'bybit-futures': BYBIT_FUTURES_SYMBOL_PREFIX,
+  'bybit-inverse': BYBIT_INVERSE_SYMBOL_PREFIX,
+};
+
+const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
+  'binance-spot': '/api/binance',
+  'bybit-spot': '/api/bybit',
+  'binance-futures': '/api/binance/futures',
+  'binance-coinm': '/api/binance/coinm',
+  'bybit-futures': '/api/bybit?category=linear',
+  'bybit-inverse': '/api/bybit?category=inverse',
+};
+
+const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
+  'binance-spot': 'Binance',
+  'bybit-spot': 'Bybit',
+  'binance-futures': 'Binance Futures',
+  'binance-coinm': 'Binance COIN-M Futures',
+  'bybit-futures': 'Bybit Futures',
+  'bybit-inverse': 'Bybit Inverse',
+};
+
+const getSymbolVenue = (symbol: string): Venue => {
+  const match = (Object.entries(VENUE_PREFIXES) as [Venue, string][]).find(([, prefix]) =>
+    symbol.startsWith(prefix)
+  );
+  return match ? match[0] : 'binance-spot';
+};
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
@@ -2624,6 +2667,15 @@ const BINANCE_QUOTE_SUFFIXES = [
   'VAI',
 ] as const;
 const BYBIT_QUOTE_SUFFIXES = ['USDT', 'USDC', 'DAI', 'BTC', 'ETH', 'EUR'] as const;
+const COIN_MARGINED_QUOTE_SUFFIXES = ['USD'] as const;
+const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
+  'binance-spot': BINANCE_QUOTE_SUFFIXES,
+  'bybit-spot': BYBIT_QUOTE_SUFFIXES,
+  'binance-futures': BINANCE_QUOTE_SUFFIXES,
+  'binance-coinm': COIN_MARGINED_QUOTE_SUFFIXES,
+  'bybit-futures': BYBIT_QUOTE_SUFFIXES,
+  'bybit-inverse': COIN_MARGINED_QUOTE_SUFFIXES,
+};
 const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'bars', label: 'Bars', shortLabel: 'Bars', description: 'OHLC bars', group: 'Candlestick' },
   { value: 'candles', label: 'Candles', shortLabel: 'Candle', description: 'OHLC candles', group: 'Candlestick' },
@@ -4420,7 +4472,8 @@ const cloneChartPaneState = (source: ChartPaneState): ChartPaneState => ({
   dragMode: 'none',
   pointerArea: 'outside',
 });
-const getStreamKey = (symbol: string, timeframe: string) => `${symbol.toLowerCase()}@kline_${timeframe}`;
+const getStreamKey = (symbol: string, timeframe: string) =>
+  `${stripExchangePrefix(symbol).toLowerCase()}@kline_${timeframe}`;
 
 const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
   '1m': '1',
@@ -6043,7 +6096,7 @@ const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
 const isBybitSymbol = (symbol: string) => symbol.startsWith(BYBIT_SYMBOL_PREFIX);
 
 const stripExchangePrefix = (symbol: string) =>
-  isBybitSymbol(symbol) ? symbol.slice(BYBIT_SYMBOL_PREFIX.length) : symbol;
+  symbol.slice((VENUE_PREFIXES[getSymbolVenue(symbol)] ?? '').length);
 
 const isBinanceTickerOption = (value: unknown): value is BinanceTickerOption =>
   isObjectRecord(value) &&
@@ -6081,18 +6134,19 @@ const getGeneratedSymbolColor = (symbol: string) => {
 };
 
 const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption => {
-  const bybit = isBybitSymbol(symbol);
+  const venue = getSymbolVenue(symbol);
   const ticker = stripExchangePrefix(symbol);
-  const quote = findSymbolQuote(ticker, bybit ? BYBIT_QUOTE_SUFFIXES : BINANCE_QUOTE_SUFFIXES);
+  const quote = findSymbolQuote(ticker, VENUE_QUOTE_SUFFIXES[venue]);
   const base = quote ? ticker.slice(0, -quote.length) : ticker;
+  const isFutures = venue !== 'binance-spot' && venue !== 'bybit-spot';
 
   return {
     symbol,
     base,
     quote: quote ?? '',
     name: quote ? `${base} / ${quote}` : ticker,
-    exchange: bybit ? 'Bybit' : 'Binance',
-    tags: ['spot', 'crypto'],
+    exchange: VENUE_EXCHANGE_LABEL[venue],
+    tags: [isFutures ? 'futures' : 'spot', 'crypto'],
     categories: ['crypto'],
     color: getGeneratedSymbolColor(symbol),
     iconUrl: getSymbolIconUrl(base),
@@ -6185,6 +6239,44 @@ const normalizeBybitSymbolOptions = (payload: unknown): SymbolSearchOption[] => 
   }, []);
 };
 
+const normalizeFuturesTickerOptions = (
+  payload: unknown,
+  venue: Venue,
+  nameSuffix: string
+): SymbolSearchOption[] => {
+  if (!isObjectRecord(payload) || !Array.isArray(payload.tickers)) {
+    return [];
+  }
+
+  const prefix = VENUE_PREFIXES[venue] ?? '';
+  const exchange = VENUE_EXCHANGE_LABEL[venue];
+  const seenSymbols = new Set<string>();
+
+  return payload.tickers.reduce<SymbolSearchOption[]>((options, ticker) => {
+    if (!isBybitTickerOption(ticker) || seenSymbols.has(ticker.symbol)) {
+      return options;
+    }
+
+    seenSymbols.add(ticker.symbol);
+
+    const symbol = `${prefix}${ticker.symbol}`;
+
+    options.push({
+      symbol,
+      base: ticker.base,
+      quote: ticker.quote,
+      name: `${ticker.base} / ${ticker.quote} ${nameSuffix}`,
+      exchange,
+      tags: ['futures', 'crypto', ticker.quote.toLowerCase()],
+      categories: ['crypto'],
+      color: getGeneratedSymbolColor(symbol),
+      iconUrl: getSymbolIconUrl(ticker.base),
+    });
+
+    return options;
+  }, []);
+};
+
 const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = SYMBOL_SEARCH_OPTIONS) => {
   const option = options.find((searchOption) => searchOption.symbol === symbol);
 
@@ -6192,9 +6284,8 @@ const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = S
     return `${option.base}/${option.quote}`;
   }
 
-  const bybit = isBybitSymbol(symbol);
   const ticker = stripExchangePrefix(symbol);
-  const quote = findSymbolQuote(ticker, bybit ? BYBIT_QUOTE_SUFFIXES : BINANCE_QUOTE_SUFFIXES);
+  const quote = findSymbolQuote(ticker, VENUE_QUOTE_SUFFIXES[getSymbolVenue(symbol)]);
   return quote ? `${ticker.slice(0, -quote.length)}/${quote}` : ticker;
 };
 
@@ -7924,6 +8015,10 @@ export default function Home() {
   const animationRef = useRef<number | undefined>(undefined);
   const socketRef = useRef<WebSocket | null>(null);
   const bybitSocketRef = useRef<WebSocket | null>(null);
+  const binanceFuturesSocketRef = useRef<WebSocket | null>(null);
+  const binanceCoinMSocketRef = useRef<WebSocket | null>(null);
+  const bybitFuturesSocketRef = useRef<WebSocket | null>(null);
+  const bybitInverseSocketRef = useRef<WebSocket | null>(null);
   const controlRackRef = useRef<HTMLDivElement>(null);
   const drawingToolsRef = useRef<HTMLDivElement>(null);
   const selectedDrawingToolbarRef = useRef<HTMLDivElement>(null);
@@ -7931,6 +8026,10 @@ export default function Home() {
   const indicatorLegendRef = useRef<HTMLDivElement>(null);
   const activeStreamsRef = useRef<Set<string>>(new Set());
   const bybitActiveStreamsRef = useRef<Set<string>>(new Set());
+  const binanceFuturesActiveStreamsRef = useRef<Set<string>>(new Set());
+  const binanceCoinMActiveStreamsRef = useRef<Set<string>>(new Set());
+  const bybitFuturesActiveStreamsRef = useRef<Set<string>>(new Set());
+  const bybitInverseActiveStreamsRef = useRef<Set<string>>(new Set());
   const paneStatesRef = useRef<ChartPaneState[]>([]);
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
   const dragStateRef = useRef<ChartDragState>(createDragState());
@@ -8533,14 +8632,31 @@ export default function Home() {
     };
 
     const loadAllTickers = async () => {
-      const [binanceResult, bybitResult] = await Promise.allSettled([
-        loadExchangeTickers(BINANCE_TICKERS_ENDPOINT, normalizeBinanceSymbolOptions),
-        loadExchangeTickers(BYBIT_TICKERS_ENDPOINT, normalizeBybitSymbolOptions),
-      ]);
+      const [binanceResult, bybitResult, binanceFuturesResult, binanceCoinMResult, bybitFuturesResult, bybitInverseResult] =
+        await Promise.allSettled([
+          loadExchangeTickers(BINANCE_TICKERS_ENDPOINT, normalizeBinanceSymbolOptions),
+          loadExchangeTickers(BYBIT_TICKERS_ENDPOINT, normalizeBybitSymbolOptions),
+          loadExchangeTickers(BINANCE_FUTURES_TICKERS_ENDPOINT, (payload) =>
+            normalizeFuturesTickerOptions(payload, 'binance-futures', 'Perpetual')
+          ),
+          loadExchangeTickers(BINANCE_COINM_TICKERS_ENDPOINT, (payload) =>
+            normalizeFuturesTickerOptions(payload, 'binance-coinm', 'Perpetual (Coin-M)')
+          ),
+          loadExchangeTickers(BYBIT_FUTURES_TICKERS_ENDPOINT, (payload) =>
+            normalizeFuturesTickerOptions(payload, 'bybit-futures', 'Perpetual')
+          ),
+          loadExchangeTickers(BYBIT_INVERSE_TICKERS_ENDPOINT, (payload) =>
+            normalizeFuturesTickerOptions(payload, 'bybit-inverse', 'Inverse Perpetual')
+          ),
+        ]);
 
       const nextOptions = [
         ...(binanceResult.status === 'fulfilled' ? binanceResult.value : []),
         ...(bybitResult.status === 'fulfilled' ? bybitResult.value : []),
+        ...(binanceFuturesResult.status === 'fulfilled' ? binanceFuturesResult.value : []),
+        ...(binanceCoinMResult.status === 'fulfilled' ? binanceCoinMResult.value : []),
+        ...(bybitFuturesResult.status === 'fulfilled' ? bybitFuturesResult.value : []),
+        ...(bybitInverseResult.status === 'fulfilled' ? bybitInverseResult.value : []),
       ];
 
       if (cancelled) {
@@ -9271,9 +9387,10 @@ export default function Home() {
 
       const fetchData = async () => {
         try {
-          const marketDataEndpoint = isBybitSymbol(request.symbol) ? '/api/bybit' : '/api/binance';
+          const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(request.symbol)];
+          const separator = marketDataEndpoint.includes('?') ? '&' : '?';
           const response = await fetch(
-            `${marketDataEndpoint}?symbol=${stripExchangePrefix(request.symbol)}&interval=${request.timeframe}&limit=1000`,
+            `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(request.symbol)}&interval=${request.timeframe}&limit=1000`,
             { signal: controller.signal }
           );
           const payload = await response.json();
@@ -9347,27 +9464,27 @@ export default function Home() {
       const streams = Array.from(
         new Set(
           paneStatesRef.current
-            .filter((pane) => !isBybitSymbol(pane.symbol))
+            .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-spot')
             .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
         )
       );
       activeStreamsRef.current = new Set(streams);
       sendStreamRequest('SUBSCRIBE', streams);
       setChartPanes((current) =>
-        current.map((pane) => (isBybitSymbol(pane.symbol) ? pane : { ...pane, feedStatus: 'live' }))
+        current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'live' } : pane))
       );
     };
     ws.onerror = () => {
       if (isActive) {
         setChartPanes((current) =>
-          current.map((pane) => (isBybitSymbol(pane.symbol) ? pane : { ...pane, feedStatus: 'offline' }))
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'offline' } : pane))
         );
       }
     };
     ws.onclose = () => {
       if (isActive) {
         setChartPanes((current) =>
-          current.map((pane) => (isBybitSymbol(pane.symbol) ? pane : { ...pane, feedStatus: 'offline' }))
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'offline' } : pane))
         );
       }
     };
@@ -9443,14 +9560,16 @@ export default function Home() {
     const ws = socketRef.current;
     const nextStreams = new Set(
       paneStatesRef.current
-        .filter((pane) => !isBybitSymbol(pane.symbol))
+        .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-spot')
         .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
     );
 
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       setChartPanes((current) =>
         current.map((pane) =>
-          isBybitSymbol(pane.symbol) || pane.feedStatus === 'offline' ? pane : { ...pane, feedStatus: 'connecting' }
+          getSymbolVenue(pane.symbol) !== 'binance-spot' || pane.feedStatus === 'offline'
+            ? pane
+            : { ...pane, feedStatus: 'connecting' }
         )
       );
       return;
@@ -9482,7 +9601,7 @@ export default function Home() {
 
     activeStreamsRef.current = nextStreams;
     setChartPanes((current) =>
-      current.map((pane) => (isBybitSymbol(pane.symbol) ? pane : { ...pane, feedStatus: 'live' }))
+      current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'live' } : pane))
     );
   }, [paneMarketRequestKey]);
 
@@ -9640,6 +9759,654 @@ export default function Home() {
     bybitActiveStreamsRef.current = nextTopics;
     setChartPanes((current) =>
       current.map((pane) => (isBybitSymbol(pane.symbol) ? { ...pane, feedStatus: 'live' } : pane))
+    );
+  }, [paneMarketRequestKey]);
+
+  useEffect(() => {
+    let isActive = true;
+    const ws = new WebSocket('wss://fstream.binance.com/ws');
+    binanceFuturesSocketRef.current = ws;
+
+    const sendStreamRequest = (method: 'SUBSCRIBE' | 'UNSUBSCRIBE', streams: string[]) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (streams.length === 0) return;
+
+      ws.send(
+        JSON.stringify({
+          method,
+          params: streams,
+          id: Date.now(),
+        })
+      );
+    };
+
+    ws.onopen = () => {
+      if (!isActive) return;
+
+      const streams = Array.from(
+        new Set(
+          paneStatesRef.current
+            .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-futures')
+            .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
+        )
+      );
+      binanceFuturesActiveStreamsRef.current = new Set(streams);
+      sendStreamRequest('SUBSCRIBE', streams);
+      setChartPanes((current) =>
+        current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'live' } : pane))
+      );
+    };
+    ws.onerror = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+    ws.onclose = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+
+    ws.onmessage = (event) => {
+      if (!isActive) return;
+
+      const data = JSON.parse(event.data);
+      if (data.result !== undefined || !data.k) return;
+
+      const eventSymbol = `${BINANCE_FUTURES_SYMBOL_PREFIX}${String(data.s)}`;
+      const eventTimeframe = String(data.k.i);
+
+      const newCandle: Candle = {
+        time: Number(data.k.t),
+        open: Number(data.k.o),
+        high: Number(data.k.h),
+        low: Number(data.k.l),
+        close: Number(data.k.c),
+        volume: Number(data.k.v),
+      };
+
+      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
+
+      setChartPanes((previous) =>
+        previous.map((pane) => {
+          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
+
+          const updated = [...pane.candles];
+          const lastCandle = updated[updated.length - 1];
+          const currentRange = pane.viewRange;
+          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
+          let nextViewRange = currentRange;
+
+          if (lastCandle && lastCandle.time === newCandle.time) {
+            updated[updated.length - 1] = newCandle;
+          } else if (!lastCandle || newCandle.time > lastCandle.time) {
+            updated.push(newCandle);
+
+            if (wasPinnedToLatest) {
+              const nextStartIndex = clamp(
+                updated.length + futureBars - currentRange.candlesPerView,
+                0,
+                getMaxStartIndex(updated.length, currentRange.candlesPerView)
+              );
+
+              nextViewRange = {
+                ...currentRange,
+                startIndex: nextStartIndex,
+                endIndex: nextStartIndex + currentRange.candlesPerView,
+              };
+            }
+          }
+
+          return {
+            ...pane,
+            candles: updated,
+            viewRange: nextViewRange,
+          };
+        })
+      );
+    };
+
+    return () => {
+      isActive = false;
+      binanceFuturesActiveStreamsRef.current = new Set();
+      ws.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    const ws = binanceFuturesSocketRef.current;
+    const nextStreams = new Set(
+      paneStatesRef.current
+        .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-futures')
+        .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
+    );
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setChartPanes((current) =>
+        current.map((pane) =>
+          getSymbolVenue(pane.symbol) !== 'binance-futures' || pane.feedStatus === 'offline'
+            ? pane
+            : { ...pane, feedStatus: 'connecting' }
+        )
+      );
+      return;
+    }
+
+    const currentStreams = binanceFuturesActiveStreamsRef.current;
+    const streamsToUnsubscribe = Array.from(currentStreams).filter((stream) => !nextStreams.has(stream));
+    const streamsToSubscribe = Array.from(nextStreams).filter((stream) => !currentStreams.has(stream));
+
+    if (streamsToUnsubscribe.length > 0) {
+      ws.send(
+        JSON.stringify({
+          method: 'UNSUBSCRIBE',
+          params: streamsToUnsubscribe,
+          id: Date.now(),
+        })
+      );
+    }
+
+    if (streamsToSubscribe.length > 0) {
+      ws.send(
+        JSON.stringify({
+          method: 'SUBSCRIBE',
+          params: streamsToSubscribe,
+          id: Date.now(),
+        })
+      );
+    }
+
+    binanceFuturesActiveStreamsRef.current = nextStreams;
+    setChartPanes((current) =>
+      current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'live' } : pane))
+    );
+  }, [paneMarketRequestKey]);
+
+  useEffect(() => {
+    let isActive = true;
+    const ws = new WebSocket('wss://dstream.binance.com/ws');
+    binanceCoinMSocketRef.current = ws;
+
+    const sendStreamRequest = (method: 'SUBSCRIBE' | 'UNSUBSCRIBE', streams: string[]) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (streams.length === 0) return;
+
+      ws.send(
+        JSON.stringify({
+          method,
+          params: streams,
+          id: Date.now(),
+        })
+      );
+    };
+
+    ws.onopen = () => {
+      if (!isActive) return;
+
+      const streams = Array.from(
+        new Set(
+          paneStatesRef.current
+            .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-coinm')
+            .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
+        )
+      );
+      binanceCoinMActiveStreamsRef.current = new Set(streams);
+      sendStreamRequest('SUBSCRIBE', streams);
+      setChartPanes((current) =>
+        current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'live' } : pane))
+      );
+    };
+    ws.onerror = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+    ws.onclose = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+
+    ws.onmessage = (event) => {
+      if (!isActive) return;
+
+      const data = JSON.parse(event.data);
+      if (data.result !== undefined || !data.k) return;
+
+      const eventSymbol = `${BINANCE_COINM_SYMBOL_PREFIX}${String(data.s)}`;
+      const eventTimeframe = String(data.k.i);
+
+      const newCandle: Candle = {
+        time: Number(data.k.t),
+        open: Number(data.k.o),
+        high: Number(data.k.h),
+        low: Number(data.k.l),
+        close: Number(data.k.c),
+        volume: Number(data.k.v),
+      };
+
+      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
+
+      setChartPanes((previous) =>
+        previous.map((pane) => {
+          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
+
+          const updated = [...pane.candles];
+          const lastCandle = updated[updated.length - 1];
+          const currentRange = pane.viewRange;
+          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
+          let nextViewRange = currentRange;
+
+          if (lastCandle && lastCandle.time === newCandle.time) {
+            updated[updated.length - 1] = newCandle;
+          } else if (!lastCandle || newCandle.time > lastCandle.time) {
+            updated.push(newCandle);
+
+            if (wasPinnedToLatest) {
+              const nextStartIndex = clamp(
+                updated.length + futureBars - currentRange.candlesPerView,
+                0,
+                getMaxStartIndex(updated.length, currentRange.candlesPerView)
+              );
+
+              nextViewRange = {
+                ...currentRange,
+                startIndex: nextStartIndex,
+                endIndex: nextStartIndex + currentRange.candlesPerView,
+              };
+            }
+          }
+
+          return {
+            ...pane,
+            candles: updated,
+            viewRange: nextViewRange,
+          };
+        })
+      );
+    };
+
+    return () => {
+      isActive = false;
+      binanceCoinMActiveStreamsRef.current = new Set();
+      ws.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    const ws = binanceCoinMSocketRef.current;
+    const nextStreams = new Set(
+      paneStatesRef.current
+        .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-coinm')
+        .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
+    );
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setChartPanes((current) =>
+        current.map((pane) =>
+          getSymbolVenue(pane.symbol) !== 'binance-coinm' || pane.feedStatus === 'offline'
+            ? pane
+            : { ...pane, feedStatus: 'connecting' }
+        )
+      );
+      return;
+    }
+
+    const currentStreams = binanceCoinMActiveStreamsRef.current;
+    const streamsToUnsubscribe = Array.from(currentStreams).filter((stream) => !nextStreams.has(stream));
+    const streamsToSubscribe = Array.from(nextStreams).filter((stream) => !currentStreams.has(stream));
+
+    if (streamsToUnsubscribe.length > 0) {
+      ws.send(
+        JSON.stringify({
+          method: 'UNSUBSCRIBE',
+          params: streamsToUnsubscribe,
+          id: Date.now(),
+        })
+      );
+    }
+
+    if (streamsToSubscribe.length > 0) {
+      ws.send(
+        JSON.stringify({
+          method: 'SUBSCRIBE',
+          params: streamsToSubscribe,
+          id: Date.now(),
+        })
+      );
+    }
+
+    binanceCoinMActiveStreamsRef.current = nextStreams;
+    setChartPanes((current) =>
+      current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'live' } : pane))
+    );
+  }, [paneMarketRequestKey]);
+
+  useEffect(() => {
+    let isActive = true;
+    const ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
+    bybitFuturesSocketRef.current = ws;
+
+    const sendTopicRequest = (op: 'subscribe' | 'unsubscribe', topics: string[]) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (topics.length === 0) return;
+
+      ws.send(JSON.stringify({ op, args: topics, req_id: String(Date.now()) }));
+    };
+
+    ws.onopen = () => {
+      if (!isActive) return;
+
+      const topics = Array.from(
+        new Set(
+          paneStatesRef.current
+            .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-futures')
+            .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
+        )
+      );
+      bybitFuturesActiveStreamsRef.current = new Set(topics);
+      sendTopicRequest('subscribe', topics);
+      setChartPanes((current) =>
+        current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'live' } : pane))
+      );
+    };
+    ws.onerror = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+    ws.onclose = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+
+    ws.onmessage = (event) => {
+      if (!isActive) return;
+
+      const data = JSON.parse(event.data);
+      const topic = typeof data.topic === 'string' ? data.topic : '';
+      if (!topic.startsWith('kline.') || !Array.isArray(data.data) || data.data.length === 0) return;
+
+      const tick = data.data[0];
+      const topicSymbol = topic.split('.')[2];
+      const eventTimeframe = BYBIT_TO_OUR_INTERVAL[String(tick.interval)];
+      if (!topicSymbol || !eventTimeframe) return;
+
+      const eventSymbol = `${BYBIT_FUTURES_SYMBOL_PREFIX}${topicSymbol}`;
+
+      const newCandle: Candle = {
+        time: Number(tick.start),
+        open: Number(tick.open),
+        high: Number(tick.high),
+        low: Number(tick.low),
+        close: Number(tick.close),
+        volume: Number(tick.volume),
+      };
+
+      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
+
+      setChartPanes((previous) =>
+        previous.map((pane) => {
+          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
+
+          const updated = [...pane.candles];
+          const lastCandle = updated[updated.length - 1];
+          const currentRange = pane.viewRange;
+          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
+          let nextViewRange = currentRange;
+
+          if (lastCandle && lastCandle.time === newCandle.time) {
+            updated[updated.length - 1] = newCandle;
+          } else if (!lastCandle || newCandle.time > lastCandle.time) {
+            updated.push(newCandle);
+
+            if (wasPinnedToLatest) {
+              const nextStartIndex = clamp(
+                updated.length + futureBars - currentRange.candlesPerView,
+                0,
+                getMaxStartIndex(updated.length, currentRange.candlesPerView)
+              );
+
+              nextViewRange = {
+                ...currentRange,
+                startIndex: nextStartIndex,
+                endIndex: nextStartIndex + currentRange.candlesPerView,
+              };
+            }
+          }
+
+          return {
+            ...pane,
+            candles: updated,
+            viewRange: nextViewRange,
+          };
+        })
+      );
+    };
+
+    const pingInterval = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ op: 'ping' }));
+      }
+    }, 20000);
+
+    return () => {
+      isActive = false;
+      clearInterval(pingInterval);
+      bybitFuturesActiveStreamsRef.current = new Set();
+      ws.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    const ws = bybitFuturesSocketRef.current;
+    const nextTopics = new Set(
+      paneStatesRef.current
+        .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-futures')
+        .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
+    );
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setChartPanes((current) =>
+        current.map((pane) =>
+          getSymbolVenue(pane.symbol) !== 'bybit-futures' || pane.feedStatus === 'offline'
+            ? pane
+            : { ...pane, feedStatus: 'connecting' }
+        )
+      );
+      return;
+    }
+
+    const currentTopics = bybitFuturesActiveStreamsRef.current;
+    const topicsToUnsubscribe = Array.from(currentTopics).filter((topic) => !nextTopics.has(topic));
+    const topicsToSubscribe = Array.from(nextTopics).filter((topic) => !currentTopics.has(topic));
+
+    if (topicsToUnsubscribe.length > 0) {
+      ws.send(JSON.stringify({ op: 'unsubscribe', args: topicsToUnsubscribe, req_id: String(Date.now()) }));
+    }
+
+    if (topicsToSubscribe.length > 0) {
+      ws.send(JSON.stringify({ op: 'subscribe', args: topicsToSubscribe, req_id: String(Date.now()) }));
+    }
+
+    bybitFuturesActiveStreamsRef.current = nextTopics;
+    setChartPanes((current) =>
+      current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'live' } : pane))
+    );
+  }, [paneMarketRequestKey]);
+
+  useEffect(() => {
+    let isActive = true;
+    const ws = new WebSocket('wss://stream.bybit.com/v5/public/inverse');
+    bybitInverseSocketRef.current = ws;
+
+    const sendTopicRequest = (op: 'subscribe' | 'unsubscribe', topics: string[]) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (topics.length === 0) return;
+
+      ws.send(JSON.stringify({ op, args: topics, req_id: String(Date.now()) }));
+    };
+
+    ws.onopen = () => {
+      if (!isActive) return;
+
+      const topics = Array.from(
+        new Set(
+          paneStatesRef.current
+            .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-inverse')
+            .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
+        )
+      );
+      bybitInverseActiveStreamsRef.current = new Set(topics);
+      sendTopicRequest('subscribe', topics);
+      setChartPanes((current) =>
+        current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'live' } : pane))
+      );
+    };
+    ws.onerror = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+    ws.onclose = () => {
+      if (isActive) {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+      }
+    };
+
+    ws.onmessage = (event) => {
+      if (!isActive) return;
+
+      const data = JSON.parse(event.data);
+      const topic = typeof data.topic === 'string' ? data.topic : '';
+      if (!topic.startsWith('kline.') || !Array.isArray(data.data) || data.data.length === 0) return;
+
+      const tick = data.data[0];
+      const topicSymbol = topic.split('.')[2];
+      const eventTimeframe = BYBIT_TO_OUR_INTERVAL[String(tick.interval)];
+      if (!topicSymbol || !eventTimeframe) return;
+
+      const eventSymbol = `${BYBIT_INVERSE_SYMBOL_PREFIX}${topicSymbol}`;
+
+      const newCandle: Candle = {
+        time: Number(tick.start),
+        open: Number(tick.open),
+        high: Number(tick.high),
+        low: Number(tick.low),
+        close: Number(tick.close),
+        volume: Number(tick.volume),
+      };
+
+      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
+
+      setChartPanes((previous) =>
+        previous.map((pane) => {
+          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
+
+          const updated = [...pane.candles];
+          const lastCandle = updated[updated.length - 1];
+          const currentRange = pane.viewRange;
+          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
+          let nextViewRange = currentRange;
+
+          if (lastCandle && lastCandle.time === newCandle.time) {
+            updated[updated.length - 1] = newCandle;
+          } else if (!lastCandle || newCandle.time > lastCandle.time) {
+            updated.push(newCandle);
+
+            if (wasPinnedToLatest) {
+              const nextStartIndex = clamp(
+                updated.length + futureBars - currentRange.candlesPerView,
+                0,
+                getMaxStartIndex(updated.length, currentRange.candlesPerView)
+              );
+
+              nextViewRange = {
+                ...currentRange,
+                startIndex: nextStartIndex,
+                endIndex: nextStartIndex + currentRange.candlesPerView,
+              };
+            }
+          }
+
+          return {
+            ...pane,
+            candles: updated,
+            viewRange: nextViewRange,
+          };
+        })
+      );
+    };
+
+    const pingInterval = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ op: 'ping' }));
+      }
+    }, 20000);
+
+    return () => {
+      isActive = false;
+      clearInterval(pingInterval);
+      bybitInverseActiveStreamsRef.current = new Set();
+      ws.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    const ws = bybitInverseSocketRef.current;
+    const nextTopics = new Set(
+      paneStatesRef.current
+        .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-inverse')
+        .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
+    );
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setChartPanes((current) =>
+        current.map((pane) =>
+          getSymbolVenue(pane.symbol) !== 'bybit-inverse' || pane.feedStatus === 'offline'
+            ? pane
+            : { ...pane, feedStatus: 'connecting' }
+        )
+      );
+      return;
+    }
+
+    const currentTopics = bybitInverseActiveStreamsRef.current;
+    const topicsToUnsubscribe = Array.from(currentTopics).filter((topic) => !nextTopics.has(topic));
+    const topicsToSubscribe = Array.from(nextTopics).filter((topic) => !currentTopics.has(topic));
+
+    if (topicsToUnsubscribe.length > 0) {
+      ws.send(JSON.stringify({ op: 'unsubscribe', args: topicsToUnsubscribe, req_id: String(Date.now()) }));
+    }
+
+    if (topicsToSubscribe.length > 0) {
+      ws.send(JSON.stringify({ op: 'subscribe', args: topicsToSubscribe, req_id: String(Date.now()) }));
+    }
+
+    bybitInverseActiveStreamsRef.current = nextTopics;
+    setChartPanes((current) =>
+      current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'live' } : pane))
     );
   }, [paneMarketRequestKey]);
 
@@ -18877,7 +19644,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                           {option.exchange}
                           <span className="exchange-mark" aria-hidden="true">
                             <span className="exchange-mark-fallback">{option.exchange.slice(0, 1)}</span>
-                            {option.exchange === 'Binance' && (
+                            {option.exchange.startsWith('Binance') && (
                               <img
                                 src={BINANCE_EXCHANGE_LOGO_URL}
                                 alt=""
