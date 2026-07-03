@@ -967,7 +967,7 @@ const DRAWING_ALERT_FREQUENCY_OPTIONS: Array<{ value: DrawingAlertFrequency; lab
 ];
 const DRAWING_VISIBILITY_OPTIONS: Array<{ value: DrawingVisibilityMode; label: string; description: string }> = [
   { value: 'all', label: 'All intervals', description: 'Visible on every chart interval' },
-  { value: 'intraday', label: 'Intraday only', description: '1m through 4H intervals' },
+  { value: 'intraday', label: 'Intraday only', description: '1m through 12H intervals' },
   { value: 'daily-plus', label: 'Daily and above', description: '1D, 1W, and 1M intervals' },
 ];
 const DRAWING_VISIBILITY_GROUPS: Array<{
@@ -980,7 +980,7 @@ const DRAWING_VISIBILITY_GROUPS: Array<{
   { id: 'ticks', label: 'Ticks', timeframes: [] },
   { id: 'seconds', label: 'Seconds', min: 1, max: 59, timeframes: [] },
   { id: 'minutes', label: 'Minutes', min: 1, max: 59, timeframes: ['1m', '5m', '15m', '30m'] },
-  { id: 'hours', label: 'Hours', min: 1, max: 24, timeframes: ['1h', '4h'] },
+  { id: 'hours', label: 'Hours', min: 1, max: 24, timeframes: ['1h', '4h', '8h', '12h'] },
   { id: 'days', label: 'Days', min: 1, max: 366, timeframes: ['1d'] },
   { id: 'weeks', label: 'Weeks', min: 1, max: 52, timeframes: ['1w'] },
   { id: 'months', label: 'Months', min: 1, max: 12, timeframes: ['1M'] },
@@ -2457,6 +2457,8 @@ const TIMEFRAME_OPTIONS: Array<MenuOption<string>> = [
   { value: '30m', label: '30m', description: '30 minutes' },
   { value: '1h', label: '1H', description: '1 hour' },
   { value: '4h', label: '4H', description: '4 hours' },
+  { value: '8h', label: '8H', description: '8 hours' },
+  { value: '12h', label: '12H', description: '12 hours' },
   { value: '1d', label: '1D', description: '1 day' },
   { value: '1w', label: '1W', description: '1 week' },
   { value: '1M', label: '1M', description: '1 month' },
@@ -4488,6 +4490,8 @@ const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
   '30m': '30',
   '1h': '60',
   '4h': '240',
+  '8h': '480',
+  '12h': '720',
   '1d': 'D',
   '1w': 'W',
   '1M': 'M',
@@ -4512,6 +4516,8 @@ const TIMEFRAME_INTERVAL_MS: Record<string, number> = {
   '30m': 30 * MINUTE_MS,
   '1h': HOUR_MS,
   '4h': 4 * HOUR_MS,
+  '8h': 8 * HOUR_MS,
+  '12h': 12 * HOUR_MS,
   '1d': DAY_MS,
   '1w': WEEK_MS,
   '1M': MONTH_MS,
@@ -4524,6 +4530,8 @@ const TIMEFRAME_BAR_SPACING: Record<string, { spacing: number; minBars: number; 
   '30m': { spacing: 8.2, minBars: 38, maxBars: 180 },
   '1h': { spacing: 8.5, minBars: 36, maxBars: 170 },
   '4h': { spacing: 8.8, minBars: 34, maxBars: 160 },
+  '8h': { spacing: 8.6, minBars: 36, maxBars: 160 },
+  '12h': { spacing: 8.2, minBars: 40, maxBars: 160 },
   '1d': { spacing: 7.8, minBars: 48, maxBars: 160 },
   '1w': { spacing: 8.8, minBars: 44, maxBars: 150 },
   '1M': { spacing: 10.8, minBars: 36, maxBars: 132 },
