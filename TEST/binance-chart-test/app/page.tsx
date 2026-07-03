@@ -46,6 +46,7 @@ import {
   type KagiPoint,
   type PFColumn,
 } from '@/lib/chartTypes';
+import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
   ICON_CATEGORIES,
@@ -196,9 +197,10 @@ type BinanceKline = [number, string, string, string, string, string];
 type ChartStyle =
   | 'bars'
   | 'candles'
-  | 'hollow-candles'
-  | 'volume-candles'
-  | 'line'
+| 'hollow-candles'
+| 'volume-candles'
+| 'volume-footprint'
+| 'line'
   | 'line-markers'
   | 'step-line'
   | 'area'
@@ -2679,9 +2681,10 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
 const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'bars', label: 'Bars', shortLabel: 'Bars', description: 'OHLC bars', group: 'Candlestick' },
   { value: 'candles', label: 'Candles', shortLabel: 'Candle', description: 'OHLC candles', group: 'Candlestick' },
-  { value: 'hollow-candles', label: 'Hollow candles', shortLabel: 'Hollow', description: 'Outline candles', group: 'Candlestick' },
-  { value: 'volume-candles', label: 'Volume candles', shortLabel: 'Vol candle', description: 'Width scaled by volume', group: 'Candlestick' },
-  { value: 'line', label: 'Line', shortLabel: 'Line', description: 'Close price line', group: 'Line' },
+{ value: 'hollow-candles', label: 'Hollow candles', shortLabel: 'Hollow', description: 'Outline candles', group: 'Candlestick' },
+{ value: 'volume-candles', label: 'Volume candles', shortLabel: 'Vol candle', description: 'Width scaled by volume', group: 'Candlestick' },
+{ value: 'volume-footprint', label: 'Volume footprint', shortLabel: 'Footprint', description: 'Buy/sell volume rows', group: 'Candlestick' },
+{ value: 'line', label: 'Line', shortLabel: 'Line', description: 'Close price line', group: 'Line' },
   { value: 'line-markers', label: 'Line with markers', shortLabel: 'Line+', description: 'Line with point markers', group: 'Line' },
   { value: 'step-line', label: 'Step line', shortLabel: 'Step', description: 'Stepped close price line', group: 'Line' },
   { value: 'area', label: 'Area', shortLabel: 'Area', description: 'Filled close price line', group: 'Area' },
@@ -12737,9 +12740,9 @@ export default function Home() {
       });
     };
 
-    const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
-      const maxVolume = Math.max(...items.map(({ candle }) => candle.volume), 1);
-      items.forEach(({ candle, index }) => {
+const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
+const maxVolume = Math.max(...items.map(({ candle }) => candle.volume), 1);
+items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
         const highY = priceToY(candle.high);
         const lowY = priceToY(candle.low);
@@ -12759,12 +12762,142 @@ export default function Home() {
         const bodyY = Math.min(openY, closeY);
         ctx.fillStyle = isBullish ? palette.green : palette.red;
         ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
-      });
-    };
+});
+};
 
-    const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
-      const tick = Math.max(2, candleWidth * 0.42);
-      items.forEach(({ candle, index }) => {
+const drawVolumeFootprints = (items: Array<{ candle: Candle; index: number }>) => {
+if (items.length === 0) return;
+
+const targetRowPixels = compactChart ? 12 : 14;
+const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+const footprintWidth = Math.min(88, Math.max(1, candleSpacing * 0.9));
+const halfWidth = footprintWidth / 2;
+const showRowText = candleSpacing >= 44;
+const showSummary = candleSpacing >= 56;
+const footprintFontSize = clamp(candleSpacing * 0.14, 8, 11);
+
+ctx.save();
+ctx.font = getCanvasFont(footprintFontSize);
+ctx.textBaseline = 'middle';
+
+items.forEach(({ candle, index }) => {
+const footprint = computeVolumeFootprint(candle, renderCandles[index - 1], rowSize, {
+imbalancePercent: 300,
+maxRows: 72,
+valueAreaPercent: 70,
+});
+if (!footprint) return;
+
+const x = xForIndex(index);
+const left = x - halfWidth;
+const right = x + halfWidth;
+const highY = priceToY(candle.high);
+const lowY = priceToY(candle.low);
+const openY = priceToY(candle.open);
+const closeY = priceToY(candle.close);
+const trendColor = candle.close >= candle.open ? palette.green : palette.red;
+
+ctx.strokeStyle = hexToRgba(trendColor, 0.7);
+ctx.lineWidth = 1;
+ctx.beginPath();
+ctx.moveTo(x, highY);
+ctx.lineTo(x, lowY);
+ctx.stroke();
+
+const bodyTop = Math.min(openY, closeY);
+const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+ctx.strokeStyle = hexToRgba(trendColor, 0.68);
+ctx.strokeRect(x - Math.max(1, footprintWidth * 0.08), bodyTop, Math.max(2, footprintWidth * 0.16), bodyHeight);
+
+footprint.rows.forEach((row, rowIndex) => {
+const rowTopRaw = priceToY(row.priceHigh);
+const rowBottomRaw = priceToY(row.priceLow);
+const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
+const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
+const height = Math.max(1, bottom - top);
+if (bottom < chartArea.top || top > chartArea.top + chartArea.height) return;
+
+const buyIntensity = footprint.maxBuyVolume > 0 ? row.buyVolume / footprint.maxBuyVolume : 0;
+const sellIntensity = footprint.maxSellVolume > 0 ? row.sellVolume / footprint.maxSellVolume : 0;
+const buyWidth = Math.max(1, halfWidth * buyIntensity);
+const sellWidth = Math.max(1, halfWidth * sellIntensity);
+const rowCenterY = top + height / 2;
+const inValueArea = rowIndex >= footprint.valueAreaLowIndex && rowIndex <= footprint.valueAreaHighIndex;
+
+ctx.fillStyle = inValueArea ? hexToRgba(palette.textBright, theme === 'dark' ? 0.035 : 0.045) : hexToRgba(palette.textBright, 0.018);
+ctx.fillRect(left, top, footprintWidth, height);
+
+ctx.fillStyle = hexToRgba(palette.red, 0.1 + sellIntensity * 0.36);
+ctx.fillRect(x - sellWidth, top + 0.5, sellWidth, Math.max(1, height - 1));
+ctx.fillStyle = hexToRgba(palette.green, 0.1 + buyIntensity * 0.36);
+ctx.fillRect(x, top + 0.5, buyWidth, Math.max(1, height - 1));
+
+if (rowIndex === footprint.pocIndex) {
+ctx.strokeStyle = hexToRgba(palette.ma, 0.9);
+ctx.lineWidth = 1;
+ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, footprintWidth - 1), Math.max(1, height - 1));
+}
+
+if (row.sellImbalance) {
+ctx.strokeStyle = hexToRgba(palette.red, 0.95);
+ctx.lineWidth = 2;
+ctx.beginPath();
+ctx.moveTo(left + 1, top + 1);
+ctx.lineTo(left + 1, bottom - 1);
+ctx.stroke();
+}
+
+if (row.buyImbalance) {
+ctx.strokeStyle = hexToRgba(palette.green, 0.95);
+ctx.lineWidth = 2;
+ctx.beginPath();
+ctx.moveTo(right - 1, top + 1);
+ctx.lineTo(right - 1, bottom - 1);
+ctx.stroke();
+}
+
+if (showRowText && height >= 8 && halfWidth >= 18) {
+ctx.fillStyle = theme === 'dark' ? 'rgba(255, 250, 255, 0.82)' : 'rgba(31, 22, 51, 0.78)';
+ctx.textAlign = 'right';
+ctx.fillText(formatCompact(row.sellVolume), x - 3, rowCenterY, halfWidth - 5);
+ctx.textAlign = 'left';
+ctx.fillText(formatCompact(row.buyVolume), x + 3, rowCenterY, halfWidth - 5);
+}
+});
+
+const valueAreaHigh = footprint.rows[footprint.valueAreaHighIndex];
+const valueAreaLow = footprint.rows[footprint.valueAreaLowIndex];
+if (valueAreaHigh && valueAreaLow) {
+const vahY = priceToY(valueAreaHigh.priceHigh);
+const valY = priceToY(valueAreaLow.priceLow);
+ctx.strokeStyle = hexToRgba(palette.textBright, 0.46);
+ctx.lineWidth = 1;
+ctx.beginPath();
+ctx.moveTo(left, vahY);
+ctx.lineTo(right, vahY);
+ctx.moveTo(left, valY);
+ctx.lineTo(right, valY);
+ctx.stroke();
+}
+
+if (showSummary) {
+const summaryY = clamp(priceToY(candle.low) + 12, chartArea.top + 8, chartArea.top + chartArea.height - 8);
+const deltaPrefix = footprint.delta > 0 ? '+' : '';
+const summaryText = candleSpacing >= 72
+? `${formatCompact(footprint.totalVolume)} ${deltaPrefix}${formatCompact(footprint.delta)}`
+: `Δ ${deltaPrefix}${formatCompact(footprint.delta)}`;
+ctx.fillStyle = hexToRgba(footprint.delta >= 0 ? palette.green : palette.red, 0.9);
+ctx.textAlign = 'center';
+ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
+}
+});
+
+ctx.restore();
+};
+
+const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
+const tick = Math.max(2, candleWidth * 0.42);
+items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
         const isBullish = candle.close >= candle.open;
         ctx.strokeStyle = isBullish ? palette.green : palette.red;
@@ -12997,12 +13130,15 @@ export default function Home() {
       case 'hollow-candles':
         drawCandleBodies(visibleIndexedCandles, 'hollow-by-trend');
         break;
-      case 'volume-candles':
-        drawVolumeScaledCandles(visibleIndexedCandles);
-        break;
-      case 'renko':
-      case 'range':
-      case 'line-break':
+case 'volume-candles':
+drawVolumeScaledCandles(visibleIndexedCandles);
+break;
+case 'volume-footprint':
+drawVolumeFootprints(visibleIndexedCandles);
+break;
+case 'renko':
+case 'range':
+case 'line-break':
         drawBrickSeries(nonStandardBricks);
         break;
       case 'kagi':

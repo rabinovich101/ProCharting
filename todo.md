@@ -1,3 +1,34 @@
+# Volume Footprint Chart Style
+
+## Goal
+Add a TradingView-inspired Volume Footprint chart style to the standalone chart app, using the public candle data already available in ProCharting.
+
+## Investigation / Decisions
+- TradingView docs describe Volume Footprint as per-candle price rows showing sell volume on the left, buy volume on the right, gradient intensity by row volume, POC/VA, summary volume/delta, and diagonal imbalance markers.
+- TradingView's paid/native footprint data is not accessible here, and the current app receives OHLCV klines rather than tick-level bid/ask prints.
+- Best scoped implementation: add an approximate footprint renderer that derives buy/sell pressure from candle direction, distributes each candle's volume across price rows inside that candle's high/low range, and displays delta, POC, value area, and imbalance markers.
+- Keep this as a chart style in `TEST/binance-chart-test/app/page.tsx`, with a small helper module under `TEST/binance-chart-test/lib` so the math can be type-checked independently.
+- Do not change `.env`, server secrets, auth, saved layout schema, or lower-level package renderers.
+
+## Checklist
+- [x] Read TradingView docs and identify the footprint behavior to model.
+- [x] Inspect chart rendering/data ownership and select the smallest implementation point.
+- [x] Add footprint row calculation helper for OHLCV-based approximation.
+- [x] Add Volume Footprint to chart-style options and renderer switch.
+- [x] Draw buy/sell rows, gradients, POC, value area, delta summary, and imbalance markers.
+- [x] Update `ARCHITECTURE.md` with the new chart-style architecture note.
+- [x] Run type/build checks.
+- [x] Verify visually with Playwright or Camoufox/devtools.
+- [x] Clean generated verification artifacts.
+- [x] Commit, push, and confirm final git status.
+
+## Review
+- Added `volume-footprint` chart style to the standalone app chart-style menu and main canvas renderer.
+- Added `TEST/binance-chart-test/lib/volumeFootprint.ts` for OHLCV-based footprint row estimation, POC, value area, delta, and diagonal imbalance markers.
+- Added chart-style glyph CSS and updated `ARCHITECTURE.md` to document that this is app-local approximate OHLCV rendering, not native exchange bid/ask footprint data.
+- Verification passed: TypeScript, production Next build, `git diff --check`, browser-use visual check, and headless Playwright canvas smoke check (`nonBlank=42081`, `redOrGreen=11509`, `yellow=1048`).
+- No new Playwright screenshots/artifacts were written; pre-existing ignored `TEST/binance-chart-test/test-results/.last-run.json` from 2026-06-30 was left untouched.
+
 # TradingView-Style Legend Left Alignment
 
 ## Goal
