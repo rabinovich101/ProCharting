@@ -29,22 +29,38 @@ export async function GET(request: Request) {
   }
 
   try {
-    const url = new URL(BYBIT_INSTRUMENTS_INFO_URL);
-    url.searchParams.set('category', category);
+    const rawInstruments: unknown[] = [];
+    let cursor: string | undefined;
 
-    const response = await fetch(url, {
-      cache: 'no-store',
-    });
-    const data = await response.json();
+    do {
+      const url = new URL(BYBIT_INSTRUMENTS_INFO_URL);
+      url.searchParams.set('category', category);
+      url.searchParams.set('limit', '1000');
+      if (cursor) {
+        url.searchParams.set('cursor', cursor);
+      }
 
-    if (!response.ok || data?.retCode !== 0) {
-      return NextResponse.json(
-        { error: data?.retMsg || 'Bybit returned an error response.' },
-        { status: response.ok ? 502 : response.status }
-      );
-    }
+      const response = await fetch(url, {
+        cache: 'no-store',
+      });
+      const data = await response.json();
 
-    const tickers = normalizeBybitInstruments(data, category);
+      if (!response.ok || data?.retCode !== 0) {
+        return NextResponse.json(
+          { error: data?.retMsg || 'Bybit returned an error response.' },
+          { status: response.ok ? 502 : response.status }
+        );
+      }
+
+      if (!isRecord(data) || !isRecord(data.result) || !Array.isArray(data.result.list)) {
+        throw new Error('Bybit returned an unexpected instruments-info payload.');
+      }
+
+      rawInstruments.push(...data.result.list);
+      cursor = typeof data.result.nextPageCursor === 'string' ? data.result.nextPageCursor : undefined;
+    } while (cursor);
+
+    const tickers = normalizeBybitInstruments(rawInstruments, category);
     tickerCacheByCategory.set(category, {
       expiresAt: now + CACHE_SECONDS * 1000,
       tickers,
@@ -70,13 +86,10 @@ const createTickerResponse = (tickers: BybitTicker[]) =>
     }
   );
 
-const normalizeBybitInstruments = (payload: unknown, category: string): BybitTicker[] => {
-  if (!isRecord(payload) || !isRecord(payload.result) || !Array.isArray(payload.result.list)) {
-    throw new Error('Bybit returned an unexpected instruments-info payload.');
-  }
-
-  return payload.result.list
-    .filter((entry) => isTradingInstrument(entry) && matchesCategory(entry, category))
+const normalizeBybitInstruments = (rawInstruments: unknown[], category: string): BybitTicker[] => {
+  return rawInstruments
+    .filter(isTradingInstrument)
+    .filter((entry) => matchesCategory(entry, category))
     .map((entry) => ({
       symbol: entry.symbol,
       base: entry.baseCoin,
