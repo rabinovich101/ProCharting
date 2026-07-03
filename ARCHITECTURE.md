@@ -1,5 +1,10 @@
 # ProCharting Architecture
 
+## Recent Volume Footprint Note
+
+The standalone chart app now includes a `volume-footprint` chart style in `TEST/binance-chart-test/app/page.tsx`. Rendering remains app-local on the main price canvas: `TEST/binance-chart-test/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+
+
 ## Recent Chart Interaction Note
 
 Oscillator indicator panes are separate stacked canvases below the main

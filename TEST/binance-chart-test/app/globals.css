@@ -1851,6 +1851,30 @@ summary {
   width: 2px;
 }
 
+.chart-type-glyph.volume-footprint::before {
+  background: currentColor;
+  box-shadow: 0 4px 0 currentColor, 0 8px 0 currentColor, 8px 0 0 currentColor, 8px 4px 0 currentColor, 8px 8px 0 currentColor;
+  content: "";
+  height: 2px;
+  left: 2px;
+  opacity: 0.86;
+  position: absolute;
+  top: 3px;
+  width: 5px;
+}
+
+.chart-type-glyph.volume-footprint::after {
+  border-left: 1.4px solid currentColor;
+  border-right: 1.4px solid currentColor;
+  content: "";
+  height: 13px;
+  left: 7px;
+  opacity: 0.6;
+  position: absolute;
+  top: 2px;
+  width: 1px;
+}
+
 .chart-type-glyph.line-markers::before {
   background: currentColor;
   border-radius: 999px;
