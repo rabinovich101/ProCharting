@@ -46,6 +46,7 @@ import {
   type KagiPoint,
   type PFColumn,
 } from '@/lib/chartTypes';
+import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
@@ -200,6 +201,7 @@ type ChartStyle =
 | 'hollow-candles'
 | 'volume-candles'
 | 'volume-footprint'
+| 'time-price-opportunity'
 | 'line'
   | 'line-markers'
   | 'step-line'
@@ -2683,7 +2685,8 @@ const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'candles', label: 'Candles', shortLabel: 'Candle', description: 'OHLC candles', group: 'Candlestick' },
 { value: 'hollow-candles', label: 'Hollow candles', shortLabel: 'Hollow', description: 'Outline candles', group: 'Candlestick' },
 { value: 'volume-candles', label: 'Volume candles', shortLabel: 'Vol candle', description: 'Width scaled by volume', group: 'Candlestick' },
-{ value: 'volume-footprint', label: 'Volume footprint', shortLabel: 'Footprint', description: 'Buy/sell volume rows', group: 'Candlestick' },
+  { value: 'volume-footprint', label: 'Volume footprint', shortLabel: 'Footprint', description: 'Buy/sell volume rows', group: 'Candlestick' },
+  { value: 'time-price-opportunity', label: 'Time Price Opportunity', shortLabel: 'TPO', description: 'Market Profile time-at-price rows', group: 'Candlestick' },
 { value: 'line', label: 'Line', shortLabel: 'Line', description: 'Close price line', group: 'Line' },
   { value: 'line-markers', label: 'Line with markers', shortLabel: 'Line+', description: 'Line with point markers', group: 'Line' },
   { value: 'step-line', label: 'Step line', shortLabel: 'Step', description: 'Stepped close price line', group: 'Line' },
@@ -12892,10 +12895,188 @@ ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
 }
 });
 
-ctx.restore();
-};
+    ctx.restore();
+  };
 
-const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
+  const drawTimePriceOpportunity = (items: Array<{ candle: Candle; index: number }>) => {
+    if (items.length === 0) return;
+
+    const targetRowPixels = compactChart ? 12 : 14;
+    const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+    const profiles = computeTimePriceOpportunityProfiles(
+      items.map(({ candle, index }) => ({ ...candle, sourceIndex: index })),
+      rowSize,
+      {
+        initialBalanceBlockCount: 2,
+        maxRows: 84,
+        period: getTimePriceOpportunityPeriod(timeframe),
+        valueAreaPercent: 70,
+      }
+    );
+
+    if (profiles.length === 0) return;
+
+    const letterFontSize = clamp(candleSpacing * 0.24, 7, 11);
+    const summaryFontSize = clamp(candleSpacing * 0.18, 8, 10);
+    const showSummary = !compactChart && candleSpacing >= 5;
+
+    drawLinePath(ctx, closePoints, hexToRgba(palette.line, 0.58), 1.4);
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+
+    profiles.forEach((profile) => {
+      const periodLeft = clamp(
+        xForIndex(profile.sourceStartIndex) - candleSpacing / 2,
+        chartArea.left,
+        chartArea.left + chartArea.width
+      );
+      const periodRight = clamp(
+        xForIndex(profile.sourceEndIndex) + candleSpacing / 2,
+        chartArea.left,
+        chartArea.left + chartArea.width
+      );
+      const profileWidth = Math.max(1, periodRight - periodLeft);
+      const profileInset = clamp(candleSpacing * 0.28, 2, 9);
+      const availableWidth = Math.max(1, profileWidth - profileInset * 2);
+      const maxRowBlocks = Math.max(1, profile.maxTpoCount);
+      const cellWidth = clamp(Math.min(candleSpacing * 0.78, availableWidth / maxRowBlocks), 2.2, 12);
+      const profileBodyWidth = Math.min(availableWidth, maxRowBlocks * cellWidth);
+      const showLetters = cellWidth >= 7 && letterFontSize >= 7.5 && !compactChart;
+      const profileStartX = periodLeft + profileInset;
+
+      ctx.strokeStyle = hexToRgba(palette.gridStrong, theme === 'dark' ? 0.72 : 0.55);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(periodLeft + 0.5, chartArea.top);
+      ctx.lineTo(periodLeft + 0.5, chartArea.top + chartArea.height);
+      ctx.stroke();
+
+      profile.rows.forEach((row, rowIndex) => {
+        if (row.tpoCount === 0) return;
+
+        const rowTopRaw = priceToY(row.priceHigh);
+        const rowBottomRaw = priceToY(row.priceLow);
+        const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
+        const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
+        const height = Math.max(1, bottom - top);
+        const centerY = top + height / 2;
+        const inValueArea = rowIndex >= profile.valueAreaLowIndex && rowIndex <= profile.valueAreaHighIndex;
+        const rowWidth = Math.min(profileBodyWidth, row.tpoCount * cellWidth);
+
+        ctx.fillStyle = inValueArea
+          ? hexToRgba(palette.textBright, theme === 'dark' ? 0.055 : 0.07)
+          : hexToRgba(palette.textBright, 0.022);
+        ctx.fillRect(profileStartX, top, rowWidth, height);
+
+        row.letters.forEach((letter, letterIndex) => {
+          const blockX = profileStartX + letterIndex * cellWidth;
+          if (blockX > periodRight - 1) return;
+
+          const blockIndex = row.blockIndices[letterIndex] ?? letterIndex;
+          const blockAlpha = 0.22 + ((blockIndex % 26) / 25) * 0.42;
+          const blockColor = blockIndex % 52 < 26 ? palette.green : palette.ma;
+
+          ctx.fillStyle = hexToRgba(blockColor, blockAlpha);
+          ctx.fillRect(blockX + 0.5, top + 0.5, Math.max(1, cellWidth - 1), Math.max(1, height - 1));
+
+          if (showLetters && height >= 8) {
+            ctx.fillStyle = theme === 'dark' ? 'rgba(246, 248, 255, 0.84)' : 'rgba(18, 27, 38, 0.76)';
+            ctx.font = getCanvasFont(letterFontSize);
+            ctx.textAlign = 'center';
+            ctx.fillText(letter, blockX + cellWidth / 2, centerY, Math.max(1, cellWidth - 1));
+          }
+        });
+
+        if (rowIndex === profile.pocIndex) {
+          ctx.strokeStyle = hexToRgba(palette.ma, 0.95);
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(profileStartX + 0.5, top + 0.5, rowWidth, Math.max(1, height - 1));
+        }
+
+        if (row.isSinglePrint) {
+          ctx.fillStyle = hexToRgba(palette.red, 0.82);
+          ctx.fillRect(profileStartX + rowWidth + 1, top + 1, 2, Math.max(1, height - 2));
+        }
+      });
+
+      const pocRow = profile.rows[profile.pocIndex];
+      const valueAreaHigh = profile.rows[profile.valueAreaHighIndex];
+      const valueAreaLow = profile.rows[profile.valueAreaLowIndex];
+      const labelX = clamp(profileStartX + profileBodyWidth + 4, periodLeft + 18, periodRight - 4);
+
+      ctx.lineWidth = 1;
+      if (valueAreaHigh && valueAreaLow) {
+        const vahY = priceToY(valueAreaHigh.priceHigh);
+        const valY = priceToY(valueAreaLow.priceLow);
+        ctx.strokeStyle = hexToRgba(palette.textBright, 0.44);
+        ctx.beginPath();
+        ctx.moveTo(profileStartX, vahY);
+        ctx.lineTo(periodRight, vahY);
+        ctx.moveTo(profileStartX, valY);
+        ctx.lineTo(periodRight, valY);
+        ctx.stroke();
+      }
+
+      if (pocRow) {
+        const pocY = priceToY((pocRow.priceHigh + pocRow.priceLow) / 2);
+        ctx.strokeStyle = hexToRgba(palette.ma, 0.86);
+        ctx.beginPath();
+        ctx.moveTo(profileStartX, pocY);
+        ctx.lineTo(periodRight, pocY);
+        ctx.stroke();
+      }
+
+      const midpointY = priceToY(profile.midpointPrice);
+      ctx.strokeStyle = hexToRgba(palette.textBright, 0.32);
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(profileStartX, midpointY);
+      ctx.lineTo(periodRight, midpointY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const initialBalanceHighY = priceToY(profile.initialBalanceHigh);
+      const initialBalanceLowY = priceToY(profile.initialBalanceLow);
+      const initialBalanceX = periodLeft + 2;
+      ctx.strokeStyle = hexToRgba(palette.line, 0.76);
+      ctx.beginPath();
+      ctx.moveTo(initialBalanceX, initialBalanceHighY);
+      ctx.lineTo(initialBalanceX, initialBalanceLowY);
+      ctx.moveTo(initialBalanceX, initialBalanceHighY);
+      ctx.lineTo(initialBalanceX + 5, initialBalanceHighY);
+      ctx.moveTo(initialBalanceX, initialBalanceLowY);
+      ctx.lineTo(initialBalanceX + 5, initialBalanceLowY);
+      ctx.stroke();
+
+      if (showSummary && profileWidth >= 72) {
+        const summaryY = clamp(priceToY(profile.high) + 12, chartArea.top + 10, chartArea.top + chartArea.height - 10);
+        const pocPrice = pocRow ? (pocRow.priceHigh + pocRow.priceLow) / 2 : profile.close;
+        ctx.font = getCanvasFont(summaryFontSize);
+        ctx.fillStyle = hexToRgba(palette.textBright, 0.78);
+        ctx.textAlign = 'left';
+        ctx.fillText(`TPO ${profile.totalTpo}  POC ${formatPrice(pocPrice)}`, profileStartX, summaryY, Math.max(36, periodRight - profileStartX - 4));
+      }
+
+      if (profile.hasPoorHigh && profileWidth >= 40) {
+        ctx.font = getCanvasFont(summaryFontSize);
+        ctx.fillStyle = hexToRgba(palette.red, 0.9);
+        ctx.textAlign = 'right';
+        ctx.fillText('PH', labelX, priceToY(profile.high) + 6, 22);
+      }
+
+      if (profile.hasPoorLow && profileWidth >= 40) {
+        ctx.font = getCanvasFont(summaryFontSize);
+        ctx.fillStyle = hexToRgba(palette.red, 0.9);
+        ctx.textAlign = 'right';
+        ctx.fillText('PL', labelX, priceToY(profile.low) - 6, 22);
+      }
+    });
+
+    ctx.restore();
+  };
+
+  const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
 const tick = Math.max(2, candleWidth * 0.42);
 items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
@@ -13135,6 +13316,9 @@ drawVolumeScaledCandles(visibleIndexedCandles);
 break;
 case 'volume-footprint':
 drawVolumeFootprints(visibleIndexedCandles);
+break;
+case 'time-price-opportunity':
+drawTimePriceOpportunity(visibleIndexedCandles);
 break;
 case 'renko':
 case 'range':

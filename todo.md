@@ -1,3 +1,33 @@
+# TradingView-Style Time Price Opportunity
+
+## Goal
+Add a TradingView-inspired Time Price Opportunity (TPO / Market Profile) chart style to the standalone chart app using the public OHLCV candle data already available in ProCharting.
+
+## Investigation / Decisions
+- TradingView docs define TPO as time-at-price profiles: each profile period is split into equal time blocks, each block is represented by a letter, and every price row visited by that block receives that letter.
+- Public TradingView TPO is paid, but the public docs describe the core calculations: block size, row size, POC, 70% value area, VAH/VAL, TPO midpoint, initial balance range, single prints, poor high/low, and optional split-by-block/summary display.
+- Current app receives candles, not tick prints. Best scoped implementation is a candle-based TPO approximation: each candle acts as one block and marks all configured price rows between its high and low.
+- Keep this app-local like `volume-footprint`: add a small `timePriceOpportunity` helper under `TEST/binance-chart-test/lib`, render in `TEST/binance-chart-test/app/page.tsx`, and avoid server, `.env`, saved-layout schema, auth, and lower-level package changes.
+- Use automatic profile period selection from timeframe to stay simple: intraday candles group by day, daily candles by month, weekly/monthly candles by year.
+
+## Checklist
+- [x] Read TradingView TPO docs and identify the feature model.
+- [x] Inspect chart rendering/data ownership and select the smallest implementation point.
+- [x] Add TPO profile calculation helper from candle blocks.
+- [x] Add Time Price Opportunity chart-style option and renderer switch.
+- [x] Draw profile letters/blocks, POC, value area, midpoint, initial balance, single prints, poor high/low, and compact summaries.
+- [x] Update `ARCHITECTURE.md` with the new app-local chart-style note.
+- [x] Run type/build checks.
+- [x] Verify visually with Playwright/devtools.
+- [x] Clean generated verification artifacts.
+- [x] Commit only TPO files and confirm final git status.
+
+## Review
+- Added `time-price-opportunity` chart style option and app-local renderer.
+- Added `TEST/binance-chart-test/lib/timePriceOpportunity.ts` to compute candle-based TPO profiles with block letters, POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags.
+- Verification passed: `npm --prefix TEST/binance-chart-test exec tsc -- --noEmit --pretty false`, `git diff --check`, `npm --prefix TEST/binance-chart-test run build`, direct Playwright desktop and mobile smoke checks. Playwright MCP could not connect to local `127.0.0.1:3111`, so verification used the app-local Playwright package against the same dev server.
+- Generated root screenshots from my run were removed; unrelated untracked `magnet-1d.jpg` and `magnet-4h.jpg` were left untouched.
+
 # Volume Footprint Chart Style
 
 ## Goal
