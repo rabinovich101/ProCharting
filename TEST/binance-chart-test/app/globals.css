@@ -1875,6 +1875,29 @@ summary {
   width: 1px;
 }
 
+.chart-type-glyph.time-price-opportunity::before {
+  background: currentColor;
+  box-shadow: 0 4px 0 currentColor, 0 8px 0 currentColor, 7px 0 0 currentColor, 7px 4px 0 currentColor, 7px 8px 0 currentColor;
+  content: "";
+  height: 2px;
+  left: 1px;
+  opacity: 0.84;
+  position: absolute;
+  top: 3px;
+  width: 5px;
+}
+
+.chart-type-glyph.time-price-opportunity::after {
+  color: currentColor;
+  content: "A";
+  font-size: 9px;
+  font-weight: 800;
+  left: 11px;
+  line-height: 1;
+  position: absolute;
+  top: 4px;
+}
+
 .chart-type-glyph.line-markers::before {
   background: currentColor;
   border-radius: 999px;
