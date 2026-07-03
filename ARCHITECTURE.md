@@ -749,6 +749,10 @@ The chart app supports:
   active-indicator state, so hover-only `mousePos` updates can refresh legend
   values for the snapped candle without recomputing every indicator from the
   full candle history.
+- RSI uses the shared multi-line indicator model: the primary RSI line is
+  calculated from the selected source, and a TradingView-style RSI-based
+  moving average line is calculated from that RSI series using the existing
+  `period2`/`oscillatorMaType` settings and secondary color.
 - Selected price overlays participate in automatic Y-range fitting and draw on
   the main price pane. Volume draws in a TradingView-style bottom overlay band
   inside the main price pane and does not reserve a separate row; oscillator
