@@ -1,3 +1,33 @@
+# TradingView-Style RSI Base MA
+
+## Goal
+Add the second RSI line TradingView shows: an RSI-based moving average plotted in the same oscillator pane alongside the RSI line.
+
+## Investigation / Decisions
+- TradingView Help Center says built-in RSI defaults to RSI length 14 and close source, and its Smoothing section can add a moving-average plot beside the calculated indicator output with default length 14.
+- Current RSI computation lives in `TEST/binance-chart-test/lib/indicators.ts`; the chart renderer already supports multi-line indicator output, legend values, per-line colors, saved settings, and generic settings controls.
+- Keep the implementation app-local and minimal: compute RSI once, compute an MA over that RSI series, and return both lines from the existing RSI formula branch.
+- Reuse existing settings fields instead of adding schema: `period` for RSI length, `period2` for MA length, `oscillatorMaType` for MA type, `color` for RSI, and `secondaryColor` for RSI-based MA.
+- Default to TradingView-style RSI settings: RSI length 14, source close, SMA smoothing length 14, purple RSI line, yellow/orange MA line.
+
+## Checklist
+- [x] Check TradingView RSI/smoothing behavior.
+- [x] Locate RSI calculation and indicator settings/rendering flow.
+- [x] Add RSI-based MA line and defaults.
+- [x] Add RSI-specific legend suffix, setting labels, and color labels.
+- [x] Update `ARCHITECTURE.md` with RSI smoothing behavior.
+- [x] Run type/build/diff checks.
+- [x] Verify in browser with Playwright or Camoufox and clean generated artifacts.
+- [x] Commit, push, and confirm final clean status.
+
+## Review
+- RSI now returns two lines from the existing indicator engine: the primary RSI and a TradingView-style RSI-based MA calculated from the RSI series.
+- RSI defaults now include `period2: 14`, `oscillatorMaType: 'SMA'`, and `secondaryColor: '#fbc02d'`, so the generic settings UI exposes MA length/type and the second-line color without custom UI.
+- Legend suffix now renders `RSI 14 close SMA 14`, and settings/color labels read `RSI length`, `MA length`, `RSI color`, and `RSI-based MA color`.
+- Updated `ARCHITECTURE.md` to document RSI using the shared multi-line indicator model.
+- Verification passed: `git diff --check`, `npm --prefix TEST/binance-chart-test exec tsc -- --noEmit --pretty false`, and `npm --prefix TEST/binance-chart-test run build`.
+- Playwright browser verification on `http://127.0.0.1:3114` added RSI through the Indicators menu. The rendered RSI row had two values (`46.56`, `36.24`) with purple/yellow colors, the RSI canvas aria-label was `RSI 14 close SMA 14 indicator pane`, and canvas pixel inspection found both purple and yellow line pixels. Settings labels rendered correctly. No Playwright screenshots were created. Browser console still had the pre-existing external resource `ERR_NAME_NOT_RESOLVED`.
+
 # TradingView-Style Time Price Opportunity
 
 ## Goal

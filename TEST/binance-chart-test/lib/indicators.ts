@@ -1743,12 +1743,18 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     case 'twap':
       return { lines: [{ label: shortName, color, values: calculateTwapValues(candles) }] };
 
-    case 'rsi':
+    case 'rsi': {
+      const rsi = calculateRsiValues(values, period);
+      const rsiMa = calculateMovingAverageNullable(rsi, period2, oscillatorMaType);
       return {
-        lines: [{ label: shortName, color, values: calculateRsiValues(values, period) }],
+        lines: [
+          { label: shortName, color, values: rsi },
+          { label: `${oscillatorMaType} ${period2}`, color: secondaryColor, values: rsiMa },
+        ],
         guideLines: [{ value: 70 }, { value: 50 }, { value: 30 }],
         guideBand: { from: 30, to: 70, color: 'rgba(126, 87, 194, 0.08)' },
       };
+    }
 
     case 'macd': {
       const macd = calculateMacdSeries(values, fastPeriod, slowPeriod, signalPeriod, oscillatorMaType, signalMaType);
@@ -3454,7 +3460,14 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     category: 'Momentum',
     pane: 'oscillator',
     formula: 'rsi',
-    defaults: { period: 14, source: 'close', color: '#7e57c2' },
+    defaults: {
+      period: 14,
+      period2: 14,
+      source: 'close',
+      oscillatorMaType: 'SMA',
+      color: '#7e57c2',
+      secondaryColor: '#fbc02d',
+    },
   },
   {
     id: 'rvgi',
@@ -3823,6 +3836,7 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
   const multiplier = sanitizeFloat(settings.multiplier, defaults.multiplier ?? 2, 0.0001, 1000000);
   const percent = sanitizeFloat(settings.percent, defaults.percent ?? 10, 0.01, 100);
   const source = settings.source ?? defaults.source ?? 'close';
+  const oscillatorMaType = settings.oscillatorMaType ?? defaults.oscillatorMaType ?? 'EMA';
   const trim = (value: number) => `${Number(value.toFixed(4))}`;
 
   switch (definition.formula) {
@@ -3890,6 +3904,8 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${period} ${period2} ${period3}`;
     case 'linreg-channel':
       return `${period}`;
+    case 'rsi':
+      return `${period} ${source} ${oscillatorMaType} ${period2}`;
     case 'macd':
       return `${fastPeriod} ${slowPeriod} ${signalPeriod}`;
     case 'stochastic':
@@ -3998,6 +4014,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   'woodies-cci': { period: 'CCI length', period2: 'Turbo length' },
   'chop-zone': { period: 'Lookback', period2: 'EMA length' },
   bbtrend: { period: 'Short length', period2: 'Long length' },
+  rsi: { period: 'RSI length', period2: 'MA length' },
   fractals: { period: 'Periods' },
 };
 
@@ -4012,6 +4029,7 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   donchian: { color: 'Upper color', secondaryColor: 'Lower color', tertiaryColor: 'Basis color' },
   'linreg-channel': { color: 'Basis color', secondaryColor: 'Upper color', tertiaryColor: 'Lower color' },
   macd: { color: 'MACD color', secondaryColor: 'Signal color' },
+  rsi: { color: 'RSI color', secondaryColor: 'RSI-based MA color' },
   stochastic: { color: '%K color', secondaryColor: '%D color' },
   'stoch-rsi': { color: '%K color', secondaryColor: '%D color' },
   smi: { color: 'SMI color', secondaryColor: 'Signal color' },
