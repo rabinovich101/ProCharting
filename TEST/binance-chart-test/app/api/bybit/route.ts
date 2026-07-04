@@ -22,9 +22,14 @@ export async function GET(request: Request) {
   const interval = searchParams.get('interval') || '1m';
   const limit = searchParams.get('limit') || '100';
   const category = searchParams.get('category') || 'spot';
+  const endTime = searchParams.get('endTime');
 
   if (!/^[A-Z0-9]{3,24}$/.test(symbol)) {
     return NextResponse.json({ error: 'Invalid Bybit symbol.' }, { status: 400 });
+  }
+
+  if (endTime && !/^\d{10,16}$/.test(endTime)) {
+    return NextResponse.json({ error: 'Invalid Bybit endTime.' }, { status: 400 });
   }
 
   if (!ALLOWED_CATEGORIES.has(category)) {
@@ -43,6 +48,9 @@ export async function GET(request: Request) {
     url.searchParams.set('symbol', symbol);
     url.searchParams.set('interval', bybitInterval);
     url.searchParams.set('limit', limit);
+    if (endTime) {
+      url.searchParams.set('end', endTime);
+    }
 
     const response = await fetch(url, { cache: 'no-store' });
     const data = await response.json();
