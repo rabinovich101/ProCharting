@@ -2794,7 +2794,7 @@ const PALETTES: Record<ThemeName, Palette> = {
   dark: {
     canvasTop: '#1f1633',
     canvasBottom: '#150f23',
-    grid: 'rgba(207, 207, 219, 0.12)',
+    grid: 'rgba(240, 243, 250, 0.07)',
     gridStrong: 'rgba(194, 239, 78, 0.22)',
     text: '#bdb8c0',
     textBright: '#fffaff',
@@ -2812,8 +2812,8 @@ const PALETTES: Record<ThemeName, Palette> = {
   },
   light: {
     canvasTop: '#ffffff',
-    canvasBottom: '#f8f5fb',
-    grid: 'rgba(31, 22, 51, 0.11)',
+    canvasBottom: '#ffffff',
+    grid: 'rgba(42, 46, 57, 0.07)',
     gridStrong: 'rgba(66, 32, 130, 0.2)',
     text: '#746783',
     textBright: '#1f1633',
@@ -2832,8 +2832,14 @@ const PALETTES: Record<ThemeName, Palette> = {
 };
 
 const MIN_VISIBLE_BARS = 18;
-const MAX_VISIBLE_BARS = 420;
+const MAX_VISIBLE_BARS = 10000;
 const MAX_FUTURE_BARS = 120;
+// TradingView zoom-out parity: bars can shrink to half a CSS pixel before zoom-out stops.
+const MIN_PLOT_BAR_SPACING_PX = 0.5;
+const getMaxVisibleBarsForWidth = (chartWidth: number) =>
+  Math.round(clamp(chartWidth / MIN_PLOT_BAR_SPACING_PX, MIN_VISIBLE_BARS, MAX_VISIBLE_BARS));
+// Fetch another page of older candles once the view scrolls within this many bars of the start.
+const HISTORY_BACKFILL_TRIGGER_BARS = 300;
 const Y_AXIS_SCALE_SPEED = 1.7;
 const CHART_LEFT_PLOT_GUTTER = 18;
 const COMPACT_CHART_LEFT_PLOT_GUTTER = 12;
@@ -6371,7 +6377,7 @@ const calculateNiceInterval = (range: number, targetTickCount = 8) => {
   const roughStep = range / Math.max(1, targetTickCount);
   const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
   const normalized = roughStep / magnitude;
-  const candidates = [1, 2, 2.5, 4, 5, 10];
+  const candidates = [1, 2, 2.5, 5, 10];
   const closest = candidates.reduce((best, candidate) => {
     return Math.abs(candidate - normalized) < Math.abs(best - normalized) ? candidate : best;
   }, candidates[0]);
@@ -6492,7 +6498,7 @@ const formatTimelineLabel = (timestamp: number, step: TimeStep) => {
     return date.toLocaleDateString(undefined, { year: 'numeric' });
   }
   if (step.unit === 'month') {
-    if (date.getUTCMonth() === 0 || step.step >= 6) {
+    if (date.getUTCMonth() === 0) {
       return date.toLocaleDateString(undefined, { year: 'numeric' });
     }
     return date.toLocaleDateString(undefined, { month: 'short' });
@@ -6508,7 +6514,7 @@ const formatTimelineLabel = (timestamp: number, step: TimeStep) => {
 };
 
 const chooseTimelineStep = (visibleTimeRange: number, chartWidth: number) => {
-  const targetTickCount = Math.max(3, Math.floor(chartWidth / 120));
+  const targetTickCount = Math.max(3, Math.floor(chartWidth / 80));
   const targetDuration = visibleTimeRange / targetTickCount;
 
   return TIMELINE_STEPS.find((step) => step.durationMs >= targetDuration) ?? TIMELINE_STEPS[TIMELINE_STEPS.length - 1];
@@ -6525,7 +6531,7 @@ const createTimelineTicks = (
   const startTime = getTimeAtVirtualIndex(viewRange.startIndex, candles, intervalMs);
   const endTime = getTimeAtVirtualIndex(viewRange.endIndex - 1, candles, intervalMs);
   const step = chooseTimelineStep(Math.max(intervalMs, endTime - startTime), chartWidth);
-  const minLabelSpacing = compact ? 74 : 96;
+  const minLabelSpacing = compact ? 56 : 72;
   const ticks: Array<{ index: number; time: number; label: string; major: boolean }> = [];
   let lastBucket: number | null = null;
   let lastX = -Infinity;
@@ -6554,7 +6560,7 @@ const createTimelineTicks = (
 
 const createPriceTicks = (minPrice: number, maxPrice: number, chartHeight: number) => {
   const range = maxPrice - minPrice || 1;
-  const targetTickCount = Math.max(4, Math.round(chartHeight / 40));
+  const targetTickCount = Math.max(3, Math.round(chartHeight / 60));
   const step = calculateNiceInterval(range, targetTickCount);
   const ticks: number[] = [];
   const startPrice = Math.floor(minPrice / step) * step;
@@ -8045,6 +8051,7 @@ export default function Home() {
   const bybitFuturesActiveStreamsRef = useRef<Set<string>>(new Set());
   const bybitInverseActiveStreamsRef = useRef<Set<string>>(new Set());
   const paneStatesRef = useRef<ChartPaneState[]>([]);
+  const historyBackfillRef = useRef<Map<string, { loading: boolean; exhausted: boolean }>>(new Map());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
   const dragStateRef = useRef<ChartDragState>(createDragState());
   const touchGestureRef = useRef<ChartTouchGestureState>(createTouchGestureState());
@@ -8475,20 +8482,22 @@ export default function Home() {
         const y = valueToY(tick);
         if (y < chartArea.top || y > chartArea.top + chartArea.height) return;
 
+        const alignedY = Math.round(y) + 0.5;
         ctx.strokeStyle = palette.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(chartArea.left, y);
-        ctx.lineTo(chartArea.left + chartArea.width, y);
+        ctx.moveTo(chartArea.left, alignedY);
+        ctx.lineTo(chartArea.left + chartArea.width, alignedY);
         ctx.stroke();
       });
 
       timeTicks.forEach((tick) => {
-        ctx.strokeStyle = tick.major ? palette.gridStrong : palette.grid;
+        const alignedX = Math.round(tick.x) + 0.5;
+        ctx.strokeStyle = palette.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(tick.x, chartArea.top);
-        ctx.lineTo(tick.x, chartArea.top + chartArea.height);
+        ctx.moveTo(alignedX, chartArea.top);
+        ctx.lineTo(alignedX, chartArea.top + chartArea.height);
         ctx.stroke();
       });
     }
@@ -9414,6 +9423,9 @@ export default function Home() {
           }
 
           const formattedCandles = parseCandles(payload);
+          // Fresh initial load drops previously backfilled history, so the
+          // exhausted/loading flags for this feed must start over as well.
+          historyBackfillRef.current.delete(`${request.symbol}|${request.timeframe}`);
           setChartPanes((current) =>
             current.map((pane, index) =>
               index === request.index && pane.symbol === request.symbol && pane.timeframe === request.timeframe
@@ -9453,6 +9465,64 @@ export default function Home() {
       controllers.forEach((controller) => controller.abort());
     };
   }, [paneMarketRequestKey]);
+
+  // TradingView-style history backfill: when the visible range nears the oldest loaded
+  // candle, fetch another page of older candles and prepend it, shifting the view window
+  // so the chart doesn't jump. Keyed per symbol/timeframe so exhausted feeds stop retrying.
+  useEffect(() => {
+    chartPanes.forEach((pane, paneIndex) => {
+      if (pane.loading || pane.error || pane.candles.length === 0) return;
+      if (pane.viewRange.startIndex > HISTORY_BACKFILL_TRIGGER_BARS) return;
+
+      const backfillKey = `${pane.symbol}|${pane.timeframe}`;
+      const backfillState = historyBackfillRef.current.get(backfillKey);
+      if (backfillState?.loading || backfillState?.exhausted) return;
+
+      const firstCandleTime = pane.candles[0]!.time;
+      historyBackfillRef.current.set(backfillKey, { loading: true, exhausted: false });
+
+      const loadOlderCandles = async () => {
+        try {
+          const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(pane.symbol)];
+          const separator = marketDataEndpoint.includes('?') ? '&' : '?';
+          const response = await fetch(
+            `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(pane.symbol)}&interval=${pane.timeframe}&limit=1000&endTime=${firstCandleTime - 1}`
+          );
+          const payload = await response.json();
+
+          if (!response.ok) {
+            throw new Error(payload?.error || `Market data request failed with ${response.status}.`);
+          }
+
+          const olderCandles = parseCandles(payload).filter((candle) => candle.time < firstCandleTime);
+          historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: olderCandles.length === 0 });
+          if (olderCandles.length === 0) return;
+
+          setChartPanes((current) =>
+            current.map((candidate, index) => {
+              if (index !== paneIndex) return candidate;
+              if (candidate.symbol !== pane.symbol || candidate.timeframe !== pane.timeframe) return candidate;
+              if (candidate.candles[0]?.time !== firstCandleTime) return candidate;
+              return {
+                ...candidate,
+                candles: [...olderCandles, ...candidate.candles],
+                viewRange: {
+                  startIndex: candidate.viewRange.startIndex + olderCandles.length,
+                  endIndex: candidate.viewRange.endIndex + olderCandles.length,
+                  candlesPerView: candidate.viewRange.candlesPerView,
+                },
+              };
+            })
+          );
+        } catch {
+          // Leave the key retryable so the next pan/zoom can attempt the fetch again.
+          historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: false });
+        }
+      };
+
+      void loadOlderCandles();
+    });
+  }, [chartPanes]);
 
   useEffect(() => {
     let isActive = true;
@@ -11711,7 +11781,11 @@ export default function Home() {
     }
 
     const newCandlesPerView = Math.round(
-      clamp(visibleBars * wheelScale, MIN_VISIBLE_BARS, Math.min(MAX_VISIBLE_BARS, pane.candles.length + MAX_FUTURE_BARS))
+      clamp(
+        visibleBars * wheelScale,
+        MIN_VISIBLE_BARS,
+        Math.min(getMaxVisibleBarsForWidth(chartWidth), pane.candles.length + MAX_FUTURE_BARS)
+      )
     );
     const mouseRatio = clamp((event.clientX - rect.left - chartArea.left) / chartWidth, 0, 1);
     const pointerIndex = pane.viewRange.startIndex + mouseRatio * pane.viewRange.candlesPerView;
@@ -12364,7 +12438,7 @@ export default function Home() {
         clamp(
           gesture.startViewRange.candlesPerView * distanceScale,
           MIN_VISIBLE_BARS,
-          Math.min(MAX_VISIBLE_BARS, pane.candles.length + MAX_FUTURE_BARS)
+          Math.min(getMaxVisibleBarsForWidth(chartWidth), pane.candles.length + MAX_FUTURE_BARS)
         )
       );
       const startRatio = clamp((gesture.startMidX - chartArea.left) / Math.max(1, chartWidth), 0, 1);
@@ -12659,19 +12733,20 @@ export default function Home() {
         const y = priceToY(price);
         if (y < chartArea.top || y > chartArea.top + chartArea.height) continue;
 
-        ctx.strokeStyle =
-          Math.abs(price - latestCandle!.close) < priceTickInfo.step * 0.1 ? palette.gridStrong : palette.grid;
+        const alignedY = Math.round(y) + 0.5;
+        ctx.strokeStyle = palette.grid;
         ctx.beginPath();
-        ctx.moveTo(chartArea.left, y);
-        ctx.lineTo(chartArea.left + chartArea.width, y);
+        ctx.moveTo(chartArea.left, alignedY);
+        ctx.lineTo(chartArea.left + chartArea.width, alignedY);
         ctx.stroke();
       }
 
       for (const tick of timeTicks) {
-        ctx.strokeStyle = tick.major ? palette.gridStrong : palette.grid;
+        const alignedX = Math.round(tick.x) + 0.5;
+        ctx.strokeStyle = palette.grid;
         ctx.beginPath();
-        ctx.moveTo(tick.x, chartArea.top);
-        ctx.lineTo(tick.x, chartArea.top + chartArea.height);
+        ctx.moveTo(alignedX, chartArea.top);
+        ctx.lineTo(alignedX, chartArea.top + chartArea.height);
         ctx.stroke();
       }
     }
@@ -15163,11 +15238,12 @@ case 'line-break':
           const y = valueToY(tick);
           if (y < pane.top || y > pane.top + pane.height) return;
 
+          const alignedY = Math.round(y) + 0.5;
           ctx.strokeStyle = palette.grid;
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(pane.left, y);
-          ctx.lineTo(pane.left + pane.width, y);
+          ctx.moveTo(pane.left, alignedY);
+          ctx.lineTo(pane.left + pane.width, alignedY);
           ctx.stroke();
         });
       }

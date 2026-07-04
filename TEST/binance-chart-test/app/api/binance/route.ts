@@ -7,6 +7,7 @@ export async function GET(request: Request) {
   const symbol = (searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
   const interval = searchParams.get('interval') || '1m';
   const limit = searchParams.get('limit') || '100';
+  const endTime = searchParams.get('endTime');
 
   if (!/^[A-Z0-9]{6,16}$/.test(symbol)) {
     return NextResponse.json({ error: 'Invalid Binance symbol.' }, { status: 400 });
@@ -16,11 +17,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unsupported Binance interval.' }, { status: 400 });
   }
 
+  if (endTime && !/^\d{10,16}$/.test(endTime)) {
+    return NextResponse.json({ error: 'Invalid Binance endTime.' }, { status: 400 });
+  }
+
   try {
     const url = new URL('https://api.binance.com/api/v3/klines');
     url.searchParams.set('symbol', symbol);
     url.searchParams.set('interval', interval);
     url.searchParams.set('limit', limit);
+    if (endTime) {
+      url.searchParams.set('endTime', endTime);
+    }
 
     const response = await fetch(url, { cache: 'no-store' });
     const data = await response.json();
