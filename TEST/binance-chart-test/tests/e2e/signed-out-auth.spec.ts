@@ -122,7 +122,15 @@ interface IndicatorSettingsAuditItem {
 const setColorInputValue = async (locator: Locator, value: string) => {
   await locator.evaluate((input, nextValue) => {
     const colorInput = input as HTMLInputElement;
-    colorInput.value = nextValue;
+    // Assign through the prototype setter: React installs a value tracker on the
+    // element instance, and writing `.value` directly marks the new value as
+    // already-seen, which suppresses the synthetic change event.
+    const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (nativeValueSetter) {
+      nativeValueSetter.call(colorInput, nextValue);
+    } else {
+      colorInput.value = nextValue;
+    }
     colorInput.dispatchEvent(new Event('input', { bubbles: true }));
     colorInput.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
@@ -505,8 +513,10 @@ test('allows signed-out users to change symbols, chart type, and indicators', as
 
     await page.getByRole('button', { name: 'Symbol search' }).click();
     await page.getByLabel('Search symbols').fill('ETHBTC');
-    await expect(page.locator('.symbol-search-result', { hasText: 'ETHBTC' })).toBeVisible();
-    await page.locator('.symbol-search-result', { hasText: 'ETHBTC' }).click();
+    // Symbol search lists the pair once per exchange/market (Binance, Bybit, futures…);
+    // pick the first (Binance spot) result.
+    await expect(page.locator('.symbol-search-result', { hasText: 'ETHBTC' }).first()).toBeVisible();
+    await page.locator('.symbol-search-result', { hasText: 'ETHBTC' }).first().click();
     await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('ETHBTC');
 
     await page.getByRole('button', { name: 'Chart type' }).click();
