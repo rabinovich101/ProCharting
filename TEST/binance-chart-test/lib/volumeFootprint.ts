@@ -5,6 +5,10 @@ export interface FootprintCandle {
   low: number;
   close: number;
   volume: number;
+  // Real taker (aggressor) buy volume for the candle when the feed provides it
+  // (Binance klines field 9 / WS field V). When present the footprint's buy/sell
+  // totals are exact, matching how TradingView builds footprints from real data.
+  takerBuyVolume?: number;
 }
 
 export interface VolumeFootprintRow {
@@ -112,6 +116,39 @@ const createRows = (candle: FootprintCandle, requestedRowSize: number, maxRows: 
 const isImbalanced = (dominant: number, reference: number, thresholdRatio: number) =>
   dominant >= Math.max(1, reference * thresholdRatio);
 
+// Rescale the heuristic per-row buy/sell split so the candle's aggregate buy and
+// sell volumes match the feed's real taker volumes exactly, while keeping each
+// row's total volume unchanged. Iterative proportional fitting converges in a
+// handful of rounds.
+const calibrateRowsToRealDelta = (rows: VolumeFootprintRow[], realBuyVolume: number, totalVolume: number) => {
+  const realSellVolume = totalVolume - realBuyVolume;
+
+  for (let iteration = 0; iteration < 12; iteration += 1) {
+    let heuristicBuy = 0;
+    let heuristicSell = 0;
+    rows.forEach((row) => {
+      heuristicBuy += row.buyVolume;
+      heuristicSell += row.sellVolume;
+    });
+    if (heuristicBuy <= EPSILON || heuristicSell <= EPSILON) break;
+
+    const buyScale = realBuyVolume / heuristicBuy;
+    const sellScale = realSellVolume / heuristicSell;
+    if (Math.abs(buyScale - 1) < 1e-6 && Math.abs(sellScale - 1) < 1e-6) break;
+
+    rows.forEach((row) => {
+      const rowVolume = row.buyVolume + row.sellVolume;
+      if (rowVolume <= EPSILON) return;
+      const scaledBuy = row.buyVolume * buyScale;
+      const scaledSell = row.sellVolume * sellScale;
+      const scaledTotal = scaledBuy + scaledSell;
+      if (scaledTotal <= EPSILON) return;
+      row.buyVolume = (rowVolume * scaledBuy) / scaledTotal;
+      row.sellVolume = rowVolume - row.buyVolume;
+    });
+  }
+};
+
 export const computeVolumeFootprint = (
   candle: FootprintCandle,
   previousCandle: FootprintCandle | undefined,
@@ -141,6 +178,18 @@ export const computeVolumeFootprint = (
       row.buyVolume = rowVolume * buyShare;
       row.sellVolume = rowVolume - row.buyVolume;
     });
+  }
+
+  // When the feed reports the candle's real aggressor buy volume, calibrate the
+  // heuristic row split so buy/sell totals (and the delta) are exact.
+  const realTakerBuy = candle.takerBuyVolume;
+  if (
+    realTakerBuy !== undefined &&
+    Number.isFinite(realTakerBuy) &&
+    realTakerBuy >= 0 &&
+    realTakerBuy <= candle.volume
+  ) {
+    calibrateRowsToRealDelta(rows, realTakerBuy, candle.volume);
   }
 
   let totalVolume = 0;

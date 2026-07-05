@@ -2519,6 +2519,9 @@ summary {
 
 .indicator-legend-overlay-oscillator {
   max-width: 360px;
+  /* Portaled into .chart-pane-stack: keep the legend above the pane rows even
+     when React re-appends a reordered row after the overlay in DOM order. */
+  z-index: 12;
 }
 
 .indicator-legend-overlay-price {

@@ -148,6 +148,9 @@ interface Candle {
   low: number;
   close: number;
   volume: number;
+  // Real aggressor (taker) buy volume from Binance klines/WS — powers the volume
+  // footprint's true buy/sell split. Absent for feeds that do not provide it.
+  takerBuyVolume?: number;
 }
 
 interface MousePosition {
@@ -194,7 +197,7 @@ interface Palette {
   volume: string;
 }
 
-type BinanceKline = [number, string, string, string, string, string];
+type BinanceKline = [number, string, string, string, string, string, ...unknown[]];
 type ChartStyle =
   | 'bars'
   | 'candles'
@@ -426,6 +429,11 @@ interface ChartDrawing {
   id: string;
   kind: DrawingToolId;
   paneIndex: number;
+  // Sub-pane the drawing lives on: undefined = price pane, otherwise the id of an
+  // oscillator indicator whose separate pane hosts the drawing. Anchor `price` is
+  // then expressed in that indicator's value scale (e.g. 0-100 for RSI), which is
+  // timeframe-independent — exactly how TradingView anchors pane drawings.
+  indicatorId?: string;
   anchors: ChartDrawingAnchor[];
   locked: boolean;
   visible: boolean;
@@ -475,6 +483,7 @@ interface ChartDrawing {
 interface DrawingTextEditorState {
   drawingId: string;
   paneIndex: number;
+  indicatorId?: string;
   cellRow?: number;
   cellCol?: number;
 }
@@ -482,6 +491,7 @@ interface DrawingTextEditorState {
 interface ContentToolDialogState {
   kind: 'image' | 'post' | 'idea';
   paneIndex: number;
+  indicatorId?: string;
   anchor: ChartDrawingAnchor;
   x: number;
   y: number;
@@ -490,6 +500,7 @@ interface ContentToolDialogState {
 interface PendingDrawing {
   tool: DrawingToolId;
   paneIndex: number;
+  indicatorId?: string;
   anchors: ChartDrawingAnchor[];
   preview: ChartDrawingAnchor;
 }
@@ -497,6 +508,7 @@ interface PendingDrawing {
 interface DrawingDragState {
   mode: DrawingDragMode;
   paneIndex: number;
+  indicatorId: string | null;
   drawingId: string | null;
   startX: number;
   startY: number;
@@ -506,12 +518,14 @@ interface DrawingDragState {
 interface FreehandDrawingState {
   tool: DrawingToolId;
   paneIndex: number;
+  indicatorId: string | null;
   anchors: ChartDrawingAnchor[];
   lastPoint: { x: number; y: number };
 }
 
 interface MeasureDrawingDragState {
   paneIndex: number;
+  indicatorId: string | null;
   startAnchor: ChartDrawingAnchor;
   previewAnchor: ChartDrawingAnchor;
   startClientX: number;
@@ -522,6 +536,12 @@ interface MeasureDrawingDragState {
 interface DrawingHitResult {
   drawing: ChartDrawing;
   target: DrawingHitTarget;
+}
+
+// Pointer-event target when interacting with a separate indicator sub-pane canvas.
+interface IndicatorSurfaceTarget {
+  indicatorId: string;
+  isLast: boolean;
 }
 
 interface DrawingToolbarPosition {
@@ -3033,6 +3053,7 @@ const createTouchGestureState = (paneIndex = 0): ChartTouchGestureState => ({
 const createDrawingDragState = (paneIndex = 0): DrawingDragState => ({
   mode: 'none',
   paneIndex,
+  indicatorId: null,
   drawingId: null,
   startX: 0,
   startY: 0,
@@ -3218,6 +3239,15 @@ const isVariableAnchorShapeDrawingTool = (kind: DrawingToolId) => kind === 'path
 // Curve tools complete after two clicks; their bend handles are appended automatically and dragged afterwards.
 const isAutoControlCurveDrawingTool = (kind: DrawingToolId) => kind === 'curve' || kind === 'double-curve';
 const isMeasureDrawingTool = (kind: DrawingToolId) => kind === 'measure';
+// Tools that read candle OHLCV data and therefore only make sense on the price
+// pane — TradingView likewise restricts them to the main series pane.
+const PRICE_PANE_ONLY_DRAWING_TOOLS: ReadonlySet<DrawingToolId> = new Set([
+  'bars-pattern',
+  'ghost-feed',
+  'anchored-vwap',
+  'fixed-volume-profile',
+  'anchored-volume-profile',
+] as DrawingToolId[]);
 const isClassicLineDrawingTool = (kind: DrawingToolId) =>
   !isFibDrawingTool(kind) &&
   !isPatternDrawingTool(kind) &&
@@ -3500,6 +3530,9 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
         id: typeof drawing.id === 'string' && drawing.id.length > 0 ? drawing.id : `${drawing.kind}-${timestamp}-${index}`,
         kind: drawing.kind,
         paneIndex: drawing.paneIndex,
+        ...(typeof drawing.indicatorId === 'string' && drawing.indicatorId.length > 0
+          ? { indicatorId: drawing.indicatorId }
+          : {}),
         anchors,
         locked: drawing.locked === true,
         visible: drawing.visible !== false,
@@ -6106,6 +6139,12 @@ const parseCandles = (payload: unknown): Candle[] => {
       throw new Error('The market data response contained non-numeric values.');
     }
 
+    // Kline field 9 = taker buy base asset volume (real aggressor buys).
+    const takerBuyVolume = Number(candle[9]);
+    if (Number.isFinite(takerBuyVolume) && takerBuyVolume >= 0) {
+      return { ...parsed, takerBuyVolume } satisfies Candle;
+    }
+
     return parsed;
   });
 };
@@ -8060,6 +8099,12 @@ export default function Home() {
   const measureDrawingDragRef = useRef<MeasureDrawingDragState | null>(null);
   const drawingToolbarDragRef = useRef<DrawingToolbarDragState | null>(null);
   const drawingsRef = useRef<ChartDrawing[]>([]);
+  // Latest geometry of each separate indicator sub-pane, written every painted frame.
+  // Keyed by [paneIndex][indicatorId]; drawings on indicator panes convert between
+  // pointer pixels and indicator values through these bounds.
+  const indicatorPaneBoundsRefs = useRef<
+    Array<Record<string, { chartArea: ChartCanvasArea; minValue: number; maxValue: number }>>
+  >([]);
   const selectedDrawingIdRef = useRef<string | null>(null);
   const pendingDrawingRef = useRef<PendingDrawing | null>(null);
   const drawingTextEditorRef = useRef<DrawingTextEditorState | null>(null);
@@ -8223,6 +8268,23 @@ export default function Home() {
   const indicatorCount = getIndicatorsForPane(activePaneIndex).length;
   const getVisibleOscillatorIndicatorIdsForPane = (paneIndex: number) =>
     getVisibleOscillatorIndicatorsForPane(paneIndex).map((indicator) => indicator.id);
+  // Legend overlays position themselves from the pane rows' offsetTop, which is only
+  // fresh AFTER a reorder/removal has been committed to the DOM. Re-render legends one
+  // frame after the visible oscillator stack changes so their tops track the panes.
+  const oscillatorStackOrderKey = paneIndicatorsByPane
+    .map((paneIndicators) =>
+      paneIndicators
+        .filter(
+          (indicator) => indicator.visible && getIndicatorDefinition(indicator.definitionId).pane === 'oscillator'
+        )
+        .map((indicator) => indicator.id)
+        .join(',')
+    )
+    .join('|');
+  useEffect(() => {
+    requestLegendRender();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [oscillatorStackOrderKey]);
   const getPaneStackSizes = (paneIndex: number) =>
     normalizePaneStackSizes(indicatorPaneSizesByPane[paneIndex], getVisibleOscillatorIndicatorIdsForPane(paneIndex));
   const setIndicatorCanvasRef = (paneIndex: number, indicatorId: string, node: HTMLCanvasElement | null) => {
@@ -8421,6 +8483,8 @@ export default function Home() {
     ];
 
     if (computed.noData || visibleValues.length === 0) {
+      const staleBoundsStore = indicatorPaneBoundsRefs.current[paneIndex];
+      if (staleBoundsStore) delete staleBoundsStore[indicator.id];
       ctx.save();
       clipToPlotArea(ctx, chartArea, dpr);
       ctx.fillStyle = theme === 'dark' ? 'rgba(13, 18, 27, 0.46)' : 'rgba(255, 255, 255, 0.42)';
@@ -8457,6 +8521,12 @@ export default function Home() {
     const maxValue = rawMax + range * 0.08;
     const valueRange = maxValue - minValue || 1;
     const valueToY = (value: number) => chartArea.top + ((maxValue - value) / valueRange) * chartArea.height;
+    // Publish this pane's live geometry so pointer events and drawings can convert
+    // between pixels and indicator values.
+    const paneBoundsStore = (indicatorPaneBoundsRefs.current[paneIndex] ??= {});
+    paneBoundsStore[indicator.id] = { chartArea, minValue, maxValue };
+    const indicatorDrawingValueLabels: Array<{ y: number; price: number; color: string; selected: boolean }> = [];
+    const indicatorDrawingTimeLabels: Array<{ x: number; time: number; color: string }> = [];
     const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, compactChart)
       .map((tick) => ({
         ...tick,
@@ -8538,6 +8608,25 @@ export default function Home() {
     computed.lines.forEach((line) => {
       drawIndicatorSeriesLine(ctx, line, firstVisibleIndex, paneEndIndex, xForIndex, valueToY, 1.35);
     });
+
+    // Drawings that live on this indicator pane render above the plots, inside
+    // the same plot clip — mirroring the price pane painter.
+    paintDrawingsOnSurface({
+      ctx,
+      paneIndex,
+      surfaceId: indicator.id,
+      chartArea,
+      candles,
+      intervalMs: timeframeToMilliseconds(timeframe),
+      viewRange,
+      candleSpacing,
+      priceToY: valueToY,
+      xForIndex,
+      formatValue: formatIndicatorNumber,
+      timeframe,
+      drawingPriceLabels: indicatorDrawingValueLabels,
+      drawingTimeLabels: indicatorDrawingTimeLabels,
+    });
     ctx.restore();
 
     const definition = getIndicatorDefinition(indicator.definitionId);
@@ -8554,6 +8643,26 @@ export default function Home() {
     ctx.fillStyle = palette.text;
     ctx.fillText(formatIndicatorNumber(rawMax), canvasWidth - 8, chartArea.top + indicatorPaneFontSize + 5);
     ctx.fillText(formatIndicatorNumber(rawMin), canvasWidth - 8, chartArea.top + chartArea.height - 7);
+
+    // Axis badges for drawings on this pane (anchor values on the value scale),
+    // painted exactly like the price pane's drawing labels.
+    indicatorDrawingValueLabels.forEach((label) => {
+      if (label.y < chartArea.top || label.y > chartArea.top + chartArea.height) return;
+
+      const labelText = formatIndicatorNumber(label.price);
+      const labelWidth = Math.min(rightAxisWidth - 8, Math.max(58, ctx.measureText(labelText).width + 14));
+      const labelHeight = 22;
+      const labelY = clamp(label.y - labelHeight / 2, chartArea.top, chartArea.top + chartArea.height - labelHeight);
+
+      ctx.fillStyle = label.color;
+      ctx.globalAlpha = label.selected ? 1 : 0.86;
+      ctx.fillRect(chartArea.left + chartArea.width + 1, labelY, labelWidth, labelHeight);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = getCanvasFont(axisFontSize);
+      ctx.textAlign = 'left';
+      ctx.fillText(labelText, chartArea.left + chartArea.width + 7, labelY + 15);
+    });
 
     if (definition.formula === 'rsi' || definition.formula === 'stochastic') {
       const midLabelY = valueToY(50);
@@ -8619,6 +8728,22 @@ export default function Home() {
         const labelWidth = ctx.measureText(tick.label).width;
         if (tick.x - labelWidth / 2 < chartArea.left || tick.x + labelWidth / 2 > chartArea.left + chartArea.width) return;
         ctx.fillText(tick.label, tick.x, timeScaleTop + 23);
+      });
+
+      indicatorDrawingTimeLabels.forEach((label) => {
+        if (label.x < chartArea.left || label.x > chartArea.left + chartArea.width) return;
+
+        const labelText = formatTime(label.time, true);
+        const labelWidth = ctx.measureText(labelText).width + 18;
+        const labelHeight = 22;
+        const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
+        const labelY = timeScaleTop + 4;
+
+        ctx.fillStyle = label.color;
+        ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.fillText(labelText, labelX + labelWidth / 2, labelY + 15);
       });
 
       if (crosshairInside && crosshairPosition) {
@@ -9153,6 +9278,18 @@ export default function Home() {
     setAndPersistActiveIndicators(activeIndicators.filter((indicator) => indicator.id !== indicatorId));
     setSettingsTarget((current) => (current?.indicatorId === indicatorId ? null : current));
     setMoreTarget((current) => (current?.indicatorId === indicatorId ? null : current));
+    // Removing an indicator removes its pane — and, like TradingView, every drawing
+    // that lived on that pane goes with it.
+    setDrawings((current) => {
+      const next = current.filter((drawing) => drawing.indicatorId !== indicatorId);
+      if (next.length === current.length) return current;
+      persistDrawingsToStorage(next);
+      return next;
+    });
+    setSelectedDrawingId((current) => {
+      const selected = drawingsRef.current.find((drawing) => drawing.id === current);
+      return selected?.indicatorId === indicatorId ? null : current;
+    });
   };
 
   const toggleIndicatorVisibility = (indicatorId: string) => {
@@ -9593,6 +9730,12 @@ export default function Home() {
 
       if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
 
+      // Field V = taker buy base asset volume (real aggressor buys).
+      const wsTakerBuyVolume = Number(data.k.V);
+      if (Number.isFinite(wsTakerBuyVolume) && wsTakerBuyVolume >= 0) {
+        newCandle.takerBuyVolume = wsTakerBuyVolume;
+      }
+
       setChartPanes((previous) =>
         previous.map((pane) => {
           if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
@@ -9915,6 +10058,12 @@ export default function Home() {
 
       if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
 
+      // Field V = taker buy base asset volume (real aggressor buys).
+      const wsTakerBuyVolume = Number(data.k.V);
+      if (Number.isFinite(wsTakerBuyVolume) && wsTakerBuyVolume >= 0) {
+        newCandle.takerBuyVolume = wsTakerBuyVolume;
+      }
+
       setChartPanes((previous) =>
         previous.map((pane) => {
           if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
@@ -10079,6 +10228,12 @@ export default function Home() {
       };
 
       if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
+
+      // Field V = taker buy base asset volume (real aggressor buys).
+      const wsTakerBuyVolume = Number(data.k.V);
+      if (Number.isFinite(wsTakerBuyVolume) && wsTakerBuyVolume >= 0) {
+        newCandle.takerBuyVolume = wsTakerBuyVolume;
+      }
 
       setChartPanes((previous) =>
         previous.map((pane) => {
@@ -10549,7 +10704,28 @@ export default function Home() {
     return 'outside';
   };
 
-  const getCurrentPriceRange = (paneIndex: number): PriceRange | null => {
+  // Bounds of an indicator sub-pane surface, or null when the pane has not painted yet.
+  const getIndicatorSurfaceBounds = (paneIndex: number, indicatorId: string) =>
+    indicatorPaneBoundsRefs.current[paneIndex]?.[indicatorId] ?? null;
+
+  // Plot area of a drawing surface: price pane by default, indicator sub-pane when
+  // `indicatorId` is provided.
+  const getSurfaceChartArea = (paneIndex: number, indicatorId: string | null = null): ChartCanvasArea => {
+    if (indicatorId) {
+      return getIndicatorSurfaceBounds(paneIndex, indicatorId)?.chartArea ?? { left: 0, top: 0, width: 0, height: 0 };
+    }
+    return (chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds()).chartArea;
+  };
+
+  const getCurrentPriceRange = (paneIndex: number, indicatorId: string | null = null): PriceRange | null => {
+    if (indicatorId) {
+      const bounds = getIndicatorSurfaceBounds(paneIndex, indicatorId);
+      if (bounds && Number.isFinite(bounds.minValue) && Number.isFinite(bounds.maxValue) && bounds.maxValue > bounds.minValue) {
+        return { minPrice: bounds.minValue, maxPrice: bounds.maxValue };
+      }
+      return null;
+    }
+
     const pane = paneStatesRef.current[paneIndex];
     const manual = pane?.manualPriceRange ?? null;
     if (manual && manual.maxPrice > manual.minPrice) return manual;
@@ -10562,8 +10738,8 @@ export default function Home() {
     return null;
   };
 
-  const getPriceAtY = (paneIndex: number, y: number, range: PriceRange) => {
-    const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+  const getPriceAtY = (paneIndex: number, y: number, range: PriceRange, indicatorId: string | null = null) => {
+    const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     const localY = clamp(y - chartArea.top, 0, Math.max(1, chartArea.height));
     return range.maxPrice - (localY / Math.max(1, chartArea.height)) * (range.maxPrice - range.minPrice);
   };
@@ -10649,7 +10825,8 @@ export default function Home() {
     y: number,
     mode: DrawingMagnetMode,
     currentPriceRange: PriceRange,
-    chartArea: ChartCanvasArea
+    chartArea: ChartCanvasArea,
+    indicatorId: string | null = null
   ): ChartDrawingAnchor | null => {
     if (mode === 'off') return null;
 
@@ -10671,14 +10848,23 @@ export default function Home() {
     const lastCandidateIndex = Math.min(pane.candles.length - 1, Math.ceil(rawLogicalIndex) + 1);
     let bestCandidate: { distance: number; logicalIndex: number; price: number } | null = null;
 
+    // On indicator sub-panes the magnet snaps to the indicator's plotted values,
+    // mirroring TradingView; on the price pane it snaps to candle OHLC.
+    const indicatorLines = indicatorId
+      ? paneIndicatorSeries[paneIndex]?.[indicatorId]?.lines ?? []
+      : null;
+
     for (let index = firstCandidateIndex; index <= lastCandidateIndex; index += 1) {
       const candle = pane.candles[index];
       if (!candle) continue;
 
       const logicalIndex = index + 0.5;
       const candleX = xForLogicalIndex(logicalIndex);
-      for (const price of [candle.open, candle.high, candle.low, candle.close]) {
-        if (!Number.isFinite(price)) continue;
+      const candidateValues = indicatorLines
+        ? indicatorLines.map((line) => line.values[index])
+        : [candle.open, candle.high, candle.low, candle.close];
+      for (const price of candidateValues) {
+        if (price === null || price === undefined || !Number.isFinite(price)) continue;
 
         const distance = Math.hypot(candleX - x, yForPrice(price) - y);
         if (!bestCandidate || distance < bestCandidate.distance) {
@@ -10703,14 +10889,23 @@ export default function Home() {
     paneIndex: number,
     x: number,
     y: number,
-    magnetMode: DrawingMagnetMode = drawingMagnetMode
+    magnetMode: DrawingMagnetMode = drawingMagnetMode,
+    indicatorId: string | null = null
   ): ChartDrawingAnchor | null => {
     const pane = paneStatesRef.current[paneIndex];
-    const currentPriceRange = getCurrentPriceRange(paneIndex);
-    const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+    const currentPriceRange = getCurrentPriceRange(paneIndex, indicatorId);
+    const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     if (!pane || !currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
 
-    const magnetizedAnchor = getMagnetizedDrawingAnchorAtPoint(paneIndex, x, y, magnetMode, currentPriceRange, chartArea);
+    const magnetizedAnchor = getMagnetizedDrawingAnchorAtPoint(
+      paneIndex,
+      x,
+      y,
+      magnetMode,
+      currentPriceRange,
+      chartArea,
+      indicatorId
+    );
     if (magnetizedAnchor) return magnetizedAnchor;
 
     const logicalIndex =
@@ -10719,15 +10914,19 @@ export default function Home() {
 
     return {
       logicalIndex,
-      price: getPriceAtY(paneIndex, y, currentPriceRange),
+      price: getPriceAtY(paneIndex, y, currentPriceRange, indicatorId),
       time: getTimeAtVirtualIndex(logicalIndex, pane.candles, timeframeToMilliseconds(pane.timeframe)),
     };
   };
 
-  const getDrawingPointForAnchor = (paneIndex: number, anchor: ChartDrawingAnchor) => {
+  const getDrawingPointForAnchor = (
+    paneIndex: number,
+    anchor: ChartDrawingAnchor,
+    indicatorId: string | null = null
+  ) => {
     const pane = paneStatesRef.current[paneIndex];
-    const currentPriceRange = getCurrentPriceRange(paneIndex);
-    const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+    const currentPriceRange = getCurrentPriceRange(paneIndex, indicatorId);
+    const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     if (!pane || !currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
 
     const priceRange = currentPriceRange.maxPrice - currentPriceRange.minPrice || 1;
@@ -10774,7 +10973,7 @@ export default function Home() {
     if (drawing.kind !== 'table') return null;
 
     const points = drawing.anchors
-      .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor))
+      .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor, drawing.indicatorId ?? null))
       .filter((point): point is { x: number; y: number } => point !== null);
     const model = getTextDrawingModelForHitTest(drawing, points);
     if (!model.tableCellRects) return null;
@@ -10838,8 +11037,16 @@ export default function Home() {
         minPrice = Math.min(minPrice, baseAnchor.price + bar.low);
         maxPrice = Math.max(maxPrice, baseAnchor.price + bar.high);
       });
-      const topPoint = getDrawingPointForAnchor(paneIndex, { logicalIndex: baseLogicalIndex, price: maxPrice });
-      const bottomPoint = getDrawingPointForAnchor(paneIndex, { logicalIndex: baseLogicalIndex, price: minPrice });
+      const topPoint = getDrawingPointForAnchor(
+        paneIndex,
+        { logicalIndex: baseLogicalIndex, price: maxPrice },
+        drawing.indicatorId ?? null
+      );
+      const bottomPoint = getDrawingPointForAnchor(
+        paneIndex,
+        { logicalIndex: baseLogicalIndex, price: minPrice },
+        drawing.indicatorId ?? null
+      );
       if (!topPoint || !bottomPoint) return false;
 
       const left = Math.min(start.x, end.x);
@@ -10935,16 +11142,23 @@ export default function Home() {
     return false;
   };
 
-  const getDrawingHitResult = (paneIndex: number, x: number, y: number): DrawingHitResult | null => {
-    const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+  const getDrawingHitResult = (
+    paneIndex: number,
+    x: number,
+    y: number,
+    indicatorId: string | null = null
+  ): DrawingHitResult | null => {
+    const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     if (chartArea.width <= 0 || chartArea.height <= 0) return null;
 
+    const matchesSurface = (drawing: ChartDrawing) => (drawing.indicatorId ?? null) === indicatorId;
     const selectedDrawing = drawingsRef.current.find(
-      (drawing) => drawing.id === selectedDrawingIdRef.current && drawing.paneIndex === paneIndex
+      (drawing) =>
+        drawing.id === selectedDrawingIdRef.current && drawing.paneIndex === paneIndex && matchesSurface(drawing)
     );
     if (selectedDrawing) {
       const selectedPoints = selectedDrawing.anchors
-        .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor))
+        .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor, indicatorId))
         .filter((point): point is { x: number; y: number } => point !== null);
       for (let anchorIndex = 0; anchorIndex < selectedPoints.length; anchorIndex += 1) {
         const point = selectedPoints[anchorIndex]!;
@@ -10960,6 +11174,7 @@ export default function Home() {
       .filter(
         (drawing) =>
           drawing.paneIndex === paneIndex &&
+          matchesSurface(drawing) &&
           pane !== undefined &&
           shouldRenderDrawingForTimeframe(drawing, pane.timeframe)
       )
@@ -10968,7 +11183,7 @@ export default function Home() {
 
     for (const drawing of drawingsForPane) {
       const points = drawing.anchors
-        .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor))
+        .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor, indicatorId))
         .filter((point): point is { x: number; y: number } => point !== null);
       if (points.length < getRequiredDrawingAnchorCount(drawing.kind)) continue;
 
@@ -11108,10 +11323,11 @@ export default function Home() {
     if (!pane) return;
 
     const snappedCrosshair = getSnappedCrosshairPosition(paneIndex, x);
+    const surfaceRange = getCurrentPriceRange(paneIndex, indicatorId);
     const nextMousePos = {
       x: snappedCrosshair.x,
       y,
-      dataY: 0,
+      dataY: surfaceRange ? getPriceAtY(paneIndex, y, surfaceRange, indicatorId) : 0,
       logicalIndex: snappedCrosshair.logicalIndex,
     };
     const currentLegendIndex = getHoverLegendIndex(paneIndex, pane, getCurrentHoverMousePosition(paneIndex));
@@ -11119,25 +11335,66 @@ export default function Home() {
       area !== 'outside' && pane.candles.length > 0
         ? Math.floor(clamp(nextMousePos.logicalIndex, 0, pane.candles.length - 1))
         : null;
+    const activeDrawingDrag = drawingDragRef.current;
+    const drawingHit =
+      isAuthenticated && !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none'
+        ? getDrawingHitResult(paneIndex, x, y, indicatorId)
+        : null;
+    const drawingHoverTarget =
+      isAuthenticated && area === 'plot'
+        ? activeDrawingDrag.mode !== 'none' &&
+          activeDrawingDrag.paneIndex === paneIndex &&
+          activeDrawingDrag.indicatorId === indicatorId
+          ? activeDrawingDrag.mode
+          : drawingHit && !drawingHit.drawing.locked
+            ? drawingHit.target
+            : null
+        : null;
 
     paneHoverStatesRef.current[paneIndex] = {
       mousePos: nextMousePos,
       pointerArea: area,
       pointerX: x,
       pointerY: y,
-      drawingHoverTarget: null,
+      drawingHoverTarget,
       indicatorId,
     };
 
     if (canvas) {
       canvas.dataset.pointerArea = area;
-      canvas.dataset.drawingHoverTarget = 'none';
-      canvas.style.cursor = getCursorToolCanvasCursor();
+      canvas.dataset.drawingHoverTarget = drawingHoverTarget ?? 'none';
+      canvas.style.cursor =
+        isAuthenticated && activeDrawingTool
+          ? 'crosshair'
+          : activeDrawingDrag.mode !== 'none' &&
+              activeDrawingDrag.paneIndex === paneIndex &&
+              activeDrawingDrag.indicatorId === indicatorId
+            ? 'grabbing'
+            : isAuthenticated && drawingHoverTarget
+              ? getCanvasCursorForState('none', area, drawingHoverTarget)
+              : getCursorToolCanvasCursor();
     }
 
     if (currentLegendIndex !== nextLegendIndex) {
       requestLegendRender();
     }
+  };
+
+  const getIndicatorPanePointerArea = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    isLastIndicatorPane: boolean
+  ): ChartPointerArea => {
+    const { chartArea } = getIndicatorPaneVisualLayout(width, height, isLastIndicatorPane);
+    const insideX = x >= chartArea.left && x <= chartArea.left + chartArea.width;
+    const insideY = y >= chartArea.top && y <= chartArea.top + chartArea.height;
+    return insideX && insideY
+      ? 'plot'
+      : isLastIndicatorPane && insideX && y > chartArea.top + chartArea.height
+        ? 'time-scale'
+        : 'outside';
   };
 
   const handleIndicatorPaneMouseMove = (
@@ -11146,24 +11403,7 @@ export default function Home() {
     isLastIndicatorPane: boolean,
     event: React.MouseEvent<HTMLCanvasElement>
   ) => {
-    const pane = paneStatesRef.current[paneIndex];
-    if (!pane) return;
-
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-    const { chartArea } = getIndicatorPaneVisualLayout(rect.width, rect.height, isLastIndicatorPane);
-    const insideX = x >= chartArea.left && x <= chartArea.left + chartArea.width;
-    const insideY = y >= chartArea.top && y <= chartArea.top + chartArea.height;
-    const area: ChartPointerArea =
-      insideX && insideY
-        ? 'plot'
-        : isLastIndicatorPane && insideX && y > chartArea.top + chartArea.height
-          ? 'time-scale'
-          : 'outside';
-
-    updateIndicatorPaneHoverAtPoint(paneIndex, indicatorId, x, y, area, event.currentTarget);
-    event.preventDefault();
+    handleMouseMove(paneIndex, event, { indicatorId, isLast: isLastIndicatorPane });
   };
 
   const handleIndicatorPaneMouseLeave = (paneIndex: number, event: React.MouseEvent<HTMLCanvasElement>) => {
@@ -11171,6 +11411,7 @@ export default function Home() {
     event.currentTarget.dataset.pointerArea = 'outside';
     event.currentTarget.dataset.drawingHoverTarget = 'none';
     event.currentTarget.style.cursor = getCursorToolCanvasCursor();
+    handleMouseUp();
   };
 
   const getCanvasTouchPoints = (event: React.TouchEvent<HTMLCanvasElement>): ChartTouchPoint[] => {
@@ -11322,7 +11563,8 @@ export default function Home() {
   const createChartDrawing = (
     paneIndex: number,
     kind: DrawingToolId,
-    anchors: ChartDrawingAnchor[]
+    anchors: ChartDrawingAnchor[],
+    indicatorId: string | null = null
   ): ChartDrawing => {
     const now = Date.now();
     const defaultStats =
@@ -11336,6 +11578,7 @@ export default function Home() {
       id: createDrawingId(kind),
       kind,
       paneIndex,
+      ...(indicatorId ? { indicatorId } : {}),
       anchors: cloneDrawingAnchors(anchors).map((anchor) => attachAnchorTime(paneIndex, anchor)),
       locked: false,
       visible: true,
@@ -11438,12 +11681,13 @@ export default function Home() {
     updates: Partial<ChartDrawing>,
     secondPoint?: { x: number; y: number }
   ) => {
+    const surfaceId = request.indicatorId ?? null;
     const anchors: ChartDrawingAnchor[] = [request.anchor];
     if (secondPoint) {
-      const second = getDrawingAnchorAtPoint(request.paneIndex, secondPoint.x, secondPoint.y);
+      const second = getDrawingAnchorAtPoint(request.paneIndex, secondPoint.x, secondPoint.y, drawingMagnetMode, surfaceId);
       anchors.push(second ?? { logicalIndex: request.anchor.logicalIndex + 10, price: request.anchor.price });
     }
-    addCompletedDrawing({ ...createChartDrawing(request.paneIndex, request.kind, anchors), ...updates });
+    addCompletedDrawing({ ...createChartDrawing(request.paneIndex, request.kind, anchors, surfaceId), ...updates });
     closeContentToolDialog();
   };
   const submitContentToolDialog = () => {
@@ -11736,7 +11980,11 @@ export default function Home() {
     setRailZoomHistory((stack) => stack.slice(0, -1));
   };
 
-  const handleWheel = (paneIndex: number, event: React.WheelEvent<HTMLCanvasElement>) => {
+  const handleWheel = (
+    paneIndex: number,
+    event: React.WheelEvent<HTMLCanvasElement>,
+    surface: IndicatorSurfaceTarget | null = null
+  ) => {
     const pane = paneStatesRef.current[paneIndex];
     setActivePaneIndex(paneIndex);
     if (!pane?.candles.length) return;
@@ -11747,7 +11995,9 @@ export default function Home() {
     const chartWidth = chartArea.width || getEstimatedChartWidth(paneIndex);
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const area = getPointerArea(paneIndex, x, y);
+    const area = surface
+      ? getIndicatorPanePointerArea(x, y, rect.width, rect.height, surface.isLast)
+      : getPointerArea(paneIndex, x, y);
     const wheelScale = Math.exp(clamp(event.deltaY / 100, -3, 3) * 0.16);
 
     if (area === 'price-scale') {
@@ -11800,12 +12050,13 @@ export default function Home() {
   const createTextToolAnchors = (
     paneIndex: number,
     kind: DrawingToolId,
-    anchor: ChartDrawingAnchor
+    anchor: ChartDrawingAnchor,
+    indicatorId: string | null = null
   ): ChartDrawingAnchor[] => {
     if (!isAutoLabelTextDrawingTool(kind)) return [anchor];
 
     const pane = paneStatesRef.current[paneIndex];
-    const priceRange = getCurrentPriceRange(paneIndex);
+    const priceRange = getCurrentPriceRange(paneIndex, indicatorId);
     const barsOffset = Math.max(2, (pane?.viewRange.candlesPerView ?? 60) * 0.05);
     const priceSpan = priceRange ? priceRange.maxPrice - priceRange.minPrice : Math.abs(anchor.price) * 0.02;
 
@@ -11817,7 +12068,11 @@ export default function Home() {
     return [anchor, { logicalIndex: anchor.logicalIndex + barsOffset, price: anchor.price + priceSpan * 0.06 }];
   };
 
-  const handleMouseDown = (paneIndex: number, event: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleMouseDown = (
+    paneIndex: number,
+    event: React.MouseEvent<HTMLCanvasElement>,
+    surface: IndicatorSurfaceTarget | null = null
+  ) => {
     const pane = paneStatesRef.current[paneIndex];
     setActivePaneIndex(paneIndex);
     if (!pane?.candles.length) return;
@@ -11826,16 +12081,19 @@ export default function Home() {
       closeDrawingTextEditor();
     }
 
+    const surfaceId = surface?.indicatorId ?? null;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const area = getPointerArea(paneIndex, x, y);
+    const area = surface
+      ? getIndicatorPanePointerArea(x, y, rect.width, rect.height, surface.isLast)
+      : getPointerArea(paneIndex, x, y);
 
     if (area === 'outside') return;
 
     // Zoom tool (marquee drag-to-zoom) takes priority and needs no auth — it is chart
     // navigation, not a drawing. Drag a box; on release the chart zooms into it.
-    if (railZoomActive && area === 'plot') {
+    if (railZoomActive && area === 'plot' && !surface) {
       const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, 'off');
       if (!anchor) return;
       railZoomDragRef.current = {
@@ -11854,25 +12112,39 @@ export default function Home() {
     }
 
     if (area === 'plot' && isAuthenticated && activeDrawingTool) {
-      const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event));
+      // Tools that depend on candle OHLCV stay on the price pane, like TradingView.
+      if (surface && PRICE_PANE_ONLY_DRAWING_TOOLS.has(activeDrawingTool)) return;
+
+      const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
       if (!anchor) return;
 
       if (isMeasureDrawingTool(activeDrawingTool)) {
-        if (pendingDrawing?.tool === activeDrawingTool && pendingDrawing.paneIndex === paneIndex) {
+        if (
+          pendingDrawing?.tool === activeDrawingTool &&
+          pendingDrawing.paneIndex === paneIndex &&
+          (pendingDrawing.indicatorId ?? null) === surfaceId
+        ) {
           const startAnchor = pendingDrawing.anchors[0];
           if (startAnchor) {
-            addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, [startAnchor, anchor]));
+            addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, [startAnchor, anchor], surfaceId));
           }
         } else {
           measureDrawingDragRef.current = {
             paneIndex,
+            indicatorId: surfaceId,
             startAnchor: anchor,
             previewAnchor: anchor,
             startClientX: event.clientX,
             startClientY: event.clientY,
             hasMoved: false,
           };
-          setPendingDrawing({ tool: activeDrawingTool, paneIndex, anchors: [anchor], preview: anchor });
+          setPendingDrawing({
+            tool: activeDrawingTool,
+            paneIndex,
+            ...(surfaceId ? { indicatorId: surfaceId } : {}),
+            anchors: [anchor],
+            preview: anchor,
+          });
           setSelectedDrawingId(null);
           setActiveDrawingToolbarMenu(null);
           setDrawingToolbarStatus('');
@@ -11883,7 +12155,14 @@ export default function Home() {
 
       if (isContentDrawingTool(activeDrawingTool)) {
         // Content tools collect their payload in a dialog before anything lands on the chart.
-        setContentToolDialog({ kind: activeDrawingTool, paneIndex, anchor, x, y });
+        setContentToolDialog({
+          kind: activeDrawingTool,
+          paneIndex,
+          ...(surfaceId ? { indicatorId: surfaceId } : {}),
+          anchor,
+          x,
+          y,
+        });
         setContentToolDialogValue('');
         setContentToolDialogError('');
         setActiveDrawingTool(null);
@@ -11898,15 +12177,22 @@ export default function Home() {
         freehandDrawingRef.current = {
           tool: activeDrawingTool,
           paneIndex,
+          indicatorId: surfaceId,
           anchors: [anchor],
           lastPoint: { x, y },
         };
-        setPendingDrawing({ tool: activeDrawingTool, paneIndex, anchors: [anchor], preview: anchor });
+        setPendingDrawing({
+          tool: activeDrawingTool,
+          paneIndex,
+          ...(surfaceId ? { indicatorId: surfaceId } : {}),
+          anchors: [anchor],
+          preview: anchor,
+        });
         setSelectedDrawingId(null);
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
       } else if (isPositionDrawingTool(activeDrawingTool)) {
-        const currentPriceRange = getCurrentPriceRange(paneIndex);
+        const currentPriceRange = getCurrentPriceRange(paneIndex, surfaceId);
         const visiblePriceSpan = currentPriceRange
           ? currentPriceRange.maxPrice - currentPriceRange.minPrice
           : Math.abs(anchor.price) * 0.02;
@@ -11914,18 +12200,23 @@ export default function Home() {
           createChartDrawing(
             paneIndex,
             activeDrawingTool,
-            createPositionDrawingAnchors(activeDrawingTool, anchor, pane.viewRange.candlesPerView, visiblePriceSpan)
+            createPositionDrawingAnchors(activeDrawingTool, anchor, pane.viewRange.candlesPerView, visiblePriceSpan),
+            surfaceId
           )
         );
       } else if (activeDrawingTool === 'ghost-feed' || isVariableAnchorShapeDrawingTool(activeDrawingTool)) {
-        if (pendingDrawing?.tool === activeDrawingTool && pendingDrawing.paneIndex === paneIndex) {
+        if (
+          pendingDrawing?.tool === activeDrawingTool &&
+          pendingDrawing.paneIndex === paneIndex &&
+          (pendingDrawing.indicatorId ?? null) === surfaceId
+        ) {
           // Polyline closes (and fills) when the user clicks back on the first point.
           if (activeDrawingTool === 'polyline' && pendingDrawing.anchors.length >= 3) {
             const firstAnchor = pendingDrawing.anchors[0]!;
-            const firstPoint = getDrawingPointForAnchor(paneIndex, firstAnchor);
+            const firstPoint = getDrawingPointForAnchor(paneIndex, firstAnchor, surfaceId);
             if (firstPoint && Math.hypot(x - firstPoint.x, y - firstPoint.y) <= DRAWING_HIT_TOLERANCE) {
               addCompletedDrawing(
-                createChartDrawing(paneIndex, activeDrawingTool, [...pendingDrawing.anchors, { ...firstAnchor }])
+                createChartDrawing(paneIndex, activeDrawingTool, [...pendingDrawing.anchors, { ...firstAnchor }], surfaceId)
               );
               event.preventDefault();
               return;
@@ -11936,46 +12227,78 @@ export default function Home() {
             (event.detail >= 2 && nextAnchors.length >= 2) ||
             nextAnchors.length >= getMaxDrawingAnchorCount(activeDrawingTool)
           ) {
-            addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, nextAnchors));
+            addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, nextAnchors, surfaceId));
           } else {
-            setPendingDrawing({ tool: activeDrawingTool, paneIndex, anchors: nextAnchors, preview: anchor });
+            setPendingDrawing({
+              tool: activeDrawingTool,
+              paneIndex,
+              ...(surfaceId ? { indicatorId: surfaceId } : {}),
+              anchors: nextAnchors,
+              preview: anchor,
+            });
           }
         } else {
-          setPendingDrawing({ tool: activeDrawingTool, paneIndex, anchors: [anchor], preview: anchor });
+          setPendingDrawing({
+            tool: activeDrawingTool,
+            paneIndex,
+            ...(surfaceId ? { indicatorId: surfaceId } : {}),
+            anchors: [anchor],
+            preview: anchor,
+          });
           setSelectedDrawingId(null);
           setActiveDrawingToolbarMenu(null);
           setDrawingToolbarStatus('');
         }
       } else if (isMultiAnchorDrawingTool(activeDrawingTool)) {
         const requiredAnchorCount = getRequiredDrawingAnchorCount(activeDrawingTool);
-        if (pendingDrawing?.tool === activeDrawingTool && pendingDrawing.paneIndex === paneIndex) {
+        if (
+          pendingDrawing?.tool === activeDrawingTool &&
+          pendingDrawing.paneIndex === paneIndex &&
+          (pendingDrawing.indicatorId ?? null) === surfaceId
+        ) {
           const nextAnchors = [...pendingDrawing.anchors, anchor];
           if (nextAnchors.length >= requiredAnchorCount) {
             // Curve tools finish on the second click; their bend anchors are derived
             // from the default bow so they can be dragged afterwards (TradingView behavior).
             if (isAutoControlCurveDrawingTool(activeDrawingTool) && nextAnchors.length === 2) {
-              const startPoint = getDrawingPointForAnchor(paneIndex, nextAnchors[0]!);
-              const endPoint = getDrawingPointForAnchor(paneIndex, nextAnchors[1]!);
+              const startPoint = getDrawingPointForAnchor(paneIndex, nextAnchors[0]!, surfaceId);
+              const endPoint = getDrawingPointForAnchor(paneIndex, nextAnchors[1]!, surfaceId);
               if (startPoint && endPoint) {
                 getDefaultShapeCurveControls(activeDrawingTool, startPoint, endPoint).forEach((controlPoint) => {
-                  const controlAnchor = getDrawingAnchorAtPoint(paneIndex, controlPoint.x, controlPoint.y, 'off');
+                  const controlAnchor = getDrawingAnchorAtPoint(paneIndex, controlPoint.x, controlPoint.y, 'off', surfaceId);
                   if (controlAnchor) nextAnchors.push(controlAnchor);
                 });
               }
             }
-            const completedDrawing = createChartDrawing(paneIndex, activeDrawingTool, nextAnchors);
+            const completedDrawing = createChartDrawing(paneIndex, activeDrawingTool, nextAnchors, surfaceId);
             if (activeDrawingTool === 'bars-pattern') {
               completedDrawing.patternBars = captureBarsPatternData(pane.candles, nextAnchors);
             }
             addCompletedDrawing(completedDrawing);
             if (isInlineEditTextDrawingTool(activeDrawingTool)) {
-              setDrawingTextEditor({ drawingId: completedDrawing.id, paneIndex });
+              setDrawingTextEditor({
+                drawingId: completedDrawing.id,
+                paneIndex,
+                ...(surfaceId ? { indicatorId: surfaceId } : {}),
+              });
             }
           } else {
-            setPendingDrawing({ tool: activeDrawingTool, paneIndex, anchors: nextAnchors, preview: anchor });
+            setPendingDrawing({
+              tool: activeDrawingTool,
+              paneIndex,
+              ...(surfaceId ? { indicatorId: surfaceId } : {}),
+              anchors: nextAnchors,
+              preview: anchor,
+            });
           }
         } else {
-          setPendingDrawing({ tool: activeDrawingTool, paneIndex, anchors: [anchor], preview: anchor });
+          setPendingDrawing({
+            tool: activeDrawingTool,
+            paneIndex,
+            ...(surfaceId ? { indicatorId: surfaceId } : {}),
+            anchors: [anchor],
+            preview: anchor,
+          });
           setSelectedDrawingId(null);
           setActiveDrawingToolbarMenu(null);
           setDrawingToolbarStatus('');
@@ -11984,11 +12307,16 @@ export default function Home() {
         const completedDrawing = createChartDrawing(
           paneIndex,
           activeDrawingTool,
-          createTextToolAnchors(paneIndex, activeDrawingTool, anchor)
+          createTextToolAnchors(paneIndex, activeDrawingTool, anchor, surfaceId),
+          surfaceId
         );
         addCompletedDrawing(completedDrawing);
         if (isInlineEditTextDrawingTool(activeDrawingTool)) {
-          setDrawingTextEditor({ drawingId: completedDrawing.id, paneIndex });
+          setDrawingTextEditor({
+            drawingId: completedDrawing.id,
+            paneIndex,
+            ...(surfaceId ? { indicatorId: surfaceId } : {}),
+          });
         }
       }
 
@@ -11997,7 +12325,7 @@ export default function Home() {
     }
 
     if (area === 'plot' && isAuthenticated && cursorTool === 'eraser') {
-      const drawingHit = getDrawingHitResult(paneIndex, x, y);
+      const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit && !drawingHit.drawing.locked) {
         setDrawings((current) => current.filter((drawing) => drawing.id !== drawingHit.drawing.id));
         setSelectedDrawingId((current) => (current === drawingHit.drawing.id ? null : current));
@@ -12007,7 +12335,7 @@ export default function Home() {
         return;
       }
     } else if (area === 'plot' && isAuthenticated) {
-      const drawingHit = getDrawingHitResult(paneIndex, x, y);
+      const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit) {
         setSelectedDrawingId(drawingHit.drawing.id);
         setActiveDrawingToolbarMenu(null);
@@ -12021,6 +12349,7 @@ export default function Home() {
             setDrawingTextEditor({
               drawingId: drawingHit.drawing.id,
               paneIndex,
+              ...(surfaceId ? { indicatorId: surfaceId } : {}),
               ...(cell ? { cellRow: cell.row, cellCol: cell.col } : {}),
             });
             drawingDragRef.current = createDrawingDragState(paneIndex);
@@ -12033,6 +12362,7 @@ export default function Home() {
           drawingDragRef.current = {
             mode: drawingHit.target,
             paneIndex,
+            indicatorId: surfaceId,
             drawingId: drawingHit.drawing.id,
             startX: event.clientX,
             startY: event.clientY,
@@ -12065,7 +12395,9 @@ export default function Home() {
       startX: event.clientX,
       startY: event.clientY,
       startViewRange: pane.viewRange,
-      startPriceRange: mode === 'price-scale' || pane.manualPriceRange ? currentPriceRange : null,
+      // Panning from an indicator sub-pane moves time only — the price scale of the
+      // main pane must not shift vertically (TradingView behavior).
+      startPriceRange: surface ? null : mode === 'price-scale' || pane.manualPriceRange ? currentPriceRange : null,
       anchorPrice: currentPriceRange ? getPriceAtY(paneIndex, y, currentPriceRange) : 0,
     };
     updatePaneState(paneIndex, (currentPane) => ({ ...currentPane, dragMode: mode }));
@@ -12100,10 +12432,12 @@ export default function Home() {
       measureDrawingDragRef.current = null;
       if (measureDrawingDrag.hasMoved) {
         addCompletedDrawing(
-          createChartDrawing(measureDrawingDrag.paneIndex, 'measure', [
-            measureDrawingDrag.startAnchor,
-            measureDrawingDrag.previewAnchor,
-          ])
+          createChartDrawing(
+            measureDrawingDrag.paneIndex,
+            'measure',
+            [measureDrawingDrag.startAnchor, measureDrawingDrag.previewAnchor],
+            measureDrawingDrag.indicatorId
+          )
         );
       }
     }
@@ -12112,7 +12446,12 @@ export default function Home() {
     if (freehandDrawing) {
       if (freehandDrawing.anchors.length >= getRequiredDrawingAnchorCount(freehandDrawing.tool)) {
         addCompletedDrawing(
-          createChartDrawing(freehandDrawing.paneIndex, freehandDrawing.tool, freehandDrawing.anchors)
+          createChartDrawing(
+            freehandDrawing.paneIndex,
+            freehandDrawing.tool,
+            freehandDrawing.anchors,
+            freehandDrawing.indicatorId
+          )
         );
       } else {
         setPendingDrawing(null);
@@ -12134,17 +12473,31 @@ export default function Home() {
     updatePaneState(paneIndex, (pane) => ({ ...pane, dragMode: 'none' }));
   };
 
-  const handleMouseMove = (paneIndex: number, event: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleMouseMove = (
+    paneIndex: number,
+    event: React.MouseEvent<HTMLCanvasElement>,
+    surface: IndicatorSurfaceTarget | null = null
+  ) => {
     const pane = paneStatesRef.current[paneIndex];
     if (!pane) return;
 
+    const surfaceId = surface?.indicatorId ?? null;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const area = getPointerArea(paneIndex, x, y);
+    const area = surface
+      ? getIndicatorPanePointerArea(x, y, rect.width, rect.height, surface.isLast)
+      : getPointerArea(paneIndex, x, y);
+    const updateHover = () => {
+      if (surface) {
+        updateIndicatorPaneHoverAtPoint(paneIndex, surface.indicatorId, x, y, area, event.currentTarget);
+      } else {
+        updatePaneHoverAtPoint(paneIndex, x, y, area, event.currentTarget);
+      }
+    };
 
     const railZoomDrag = railZoomDragRef.current;
-    if (railZoomDrag && railZoomDrag.paneIndex === paneIndex) {
+    if (!surface && railZoomDrag && railZoomDrag.paneIndex === paneIndex) {
       const bounds = chartBoundsRefs.current[paneIndex]?.chartArea;
       const clampedX = bounds ? clamp(x, bounds.left, bounds.left + bounds.width) : x;
       const clampedY = bounds ? clamp(y, bounds.top, bounds.top + bounds.height) : y;
@@ -12170,8 +12523,14 @@ export default function Home() {
     }
 
     const freehandDrawing = freehandDrawingRef.current;
-    if (isAuthenticated && freehandDrawing && freehandDrawing.paneIndex === paneIndex && area === 'plot') {
-      const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event));
+    if (
+      isAuthenticated &&
+      freehandDrawing &&
+      freehandDrawing.paneIndex === paneIndex &&
+      freehandDrawing.indicatorId === surfaceId &&
+      area === 'plot'
+    ) {
+      const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
       if (anchor) {
         const sampleDistance = Math.hypot(x - freehandDrawing.lastPoint.x, y - freehandDrawing.lastPoint.y);
         if (
@@ -12184,18 +12543,29 @@ export default function Home() {
             anchors: nextAnchors,
             lastPoint: { x, y },
           };
-          setPendingDrawing({ tool: freehandDrawing.tool, paneIndex, anchors: nextAnchors, preview: anchor });
+          setPendingDrawing({
+            tool: freehandDrawing.tool,
+            paneIndex,
+            ...(surfaceId ? { indicatorId: surfaceId } : {}),
+            anchors: nextAnchors,
+            preview: anchor,
+          });
         }
       }
-      updatePaneHoverAtPoint(paneIndex, x, y, area, event.currentTarget);
+      updateHover();
       event.preventDefault();
       return;
     }
 
     const measureDrawingDrag = measureDrawingDragRef.current;
-    if (isAuthenticated && measureDrawingDrag && measureDrawingDrag.paneIndex === paneIndex) {
+    if (
+      isAuthenticated &&
+      measureDrawingDrag &&
+      measureDrawingDrag.paneIndex === paneIndex &&
+      measureDrawingDrag.indicatorId === surfaceId
+    ) {
       if (area === 'plot') {
-        const preview = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event));
+        const preview = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
         if (preview) {
           const hasMoved =
             measureDrawingDrag.hasMoved ||
@@ -12205,10 +12575,16 @@ export default function Home() {
             previewAnchor: preview,
             hasMoved,
           };
-          setPendingDrawing({ tool: 'measure', paneIndex, anchors: [measureDrawingDrag.startAnchor], preview });
+          setPendingDrawing({
+            tool: 'measure',
+            paneIndex,
+            ...(surfaceId ? { indicatorId: surfaceId } : {}),
+            anchors: [measureDrawingDrag.startAnchor],
+            preview,
+          });
         }
       }
-      updatePaneHoverAtPoint(paneIndex, x, y, area, event.currentTarget);
+      updateHover();
       event.preventDefault();
       return;
     }
@@ -12219,9 +12595,10 @@ export default function Home() {
       isMultiAnchorDrawingTool(activeDrawingTool) &&
       pendingDrawing?.tool === activeDrawingTool &&
       pendingDrawing.paneIndex === paneIndex &&
+      (pendingDrawing.indicatorId ?? null) === surfaceId &&
       area === 'plot'
     ) {
-      const preview = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event));
+      const preview = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
       if (preview) {
         setPendingDrawing((current) => (current ? { ...current, preview } : current));
       }
@@ -12232,10 +12609,16 @@ export default function Home() {
       drawingDragRef.current = createDrawingDragState(paneIndex);
     }
 
-    if (isAuthenticated && drawingDrag.mode !== 'none' && drawingDrag.paneIndex === paneIndex && drawingDrag.drawingId) {
-      const currentPriceRange = getCurrentPriceRange(paneIndex);
-      const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
-      const currentAnchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event));
+    if (
+      isAuthenticated &&
+      drawingDrag.mode !== 'none' &&
+      drawingDrag.paneIndex === paneIndex &&
+      drawingDrag.indicatorId === surfaceId &&
+      drawingDrag.drawingId
+    ) {
+      const currentPriceRange = getCurrentPriceRange(paneIndex, surfaceId);
+      const chartArea = getSurfaceChartArea(paneIndex, surfaceId);
+      const currentAnchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
 
       if (currentPriceRange && chartArea.width > 0 && chartArea.height > 0 && currentAnchor) {
         const deltaX = event.clientX - drawingDrag.startX;
@@ -12288,7 +12671,7 @@ export default function Home() {
         );
       }
 
-      updatePaneHoverAtPoint(paneIndex, x, y, area, event.currentTarget);
+      updateHover();
       event.preventDefault();
       return;
     }
@@ -12338,7 +12721,7 @@ export default function Home() {
       }
     }
 
-    updatePaneHoverAtPoint(paneIndex, x, y, area, event.currentTarget);
+    updateHover();
   };
 
   const handleMouseLeave = (paneIndex: number, event: React.MouseEvent<HTMLCanvasElement>) => {
@@ -12528,935 +12911,44 @@ export default function Home() {
     ctx.stroke();
   };
 
-  const drawChart = (
-    canvas: HTMLCanvasElement,
-    paneIndex: number,
-    {
-      updateInteractionBounds = false,
-      crosshairPosition = null,
-    }: { updateInteractionBounds?: boolean; crosshairPosition?: MousePosition | null } = {}
-  ) => {
-    const pane = paneStatesRef.current[paneIndex];
-    if (!pane) return;
+  interface DrawingSurfacePaintEnv {
+    ctx: CanvasRenderingContext2D;
+    paneIndex: number;
+    surfaceId: string | null;
+    chartArea: ChartCanvasArea;
+    candles: Candle[];
+    intervalMs: number;
+    viewRange: ViewRange;
+    candleSpacing: number;
+    priceToY: (price: number) => number;
+    xForIndex: (index: number) => number;
+    formatValue: (value: number) => string;
+    timeframe: string;
+    drawingPriceLabels: Array<{ y: number; price: number; color: string; selected: boolean }>;
+    drawingTimeLabels: Array<{ x: number; time: number; color: string }>;
+  }
 
-    const { candles, viewRange, manualPriceRange, timeframe } = pane;
-    const isNonStandardChartStyle = NON_STANDARD_CHART_STYLES.has(chartStyle);
-    const renderCandles: Candle[] = chartStyle === 'heikin-ashi' ? toHeikinAshi(candles) : candles;
-    const latestCandle = renderCandles.length > 0 ? renderCandles[renderCandles.length - 1] : null;
-    const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const { width: canvasWidth, height: canvasHeight, dpr } = prepareCanvasForDraw(canvas, rect);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const background = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-    background.addColorStop(0, palette.canvasTop);
-    background.addColorStop(1, palette.canvasBottom);
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-    if (candles.length === 0) return;
-
-    const paneVisibleIndicators = getVisibleIndicatorsForPane(paneIndex);
-    const paneVisibleVolumeIndicator = paneVisibleIndicators.find(
-      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'volume'
-    );
-    const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
-    const paneShowVolume = chartSettings.showVolumePane && paneVisibleVolumeIndicator !== undefined;
-    const hasExternalIndicatorPanes = paneVisibleOscillatorIndicators.length > 0;
-    const externalIndicatorBottomAxisHeight = hasExternalIndicatorPanes ? (canvasWidth < 520 ? 31 : 38) : 0;
+  // Paints every drawing that belongs to one surface — the price pane
+  // (surfaceId null) or a separate indicator sub-pane (surfaceId = indicator id).
+  // Extracted verbatim from drawChart so the price chart and the indicator panes
+  // share a single painter for all drawing tools.
+  const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
     const {
+      ctx,
+      paneIndex,
+      surfaceId,
       chartArea,
-      volumeArea,
-      oscillatorPaneAreas,
-      crosshairAreas,
-      timeScaleArea,
-      rightAxisWidth,
-      compactChart,
-      narrowChart,
-    } = getChartVisualLayout({
-      width: canvasWidth,
-      height: canvasHeight + externalIndicatorBottomAxisHeight,
-      showVolume: paneShowVolume,
-      oscillatorIndicators: [],
-    });
-    const axisFontSize = compactChart ? 13 : 14;
-    const indicatorPaneFontSize = compactChart ? 12 : 13;
-
-    const visibleIndexedCandles: Array<{ candle: Candle; index: number }> = [];
-    const firstVisibleIndex = Math.max(0, Math.floor(viewRange.startIndex));
-    const lastVisibleIndex = Math.min(candles.length - 1, Math.ceil(viewRange.endIndex) - 1);
-
-    for (let index = firstVisibleIndex; index <= lastVisibleIndex; index += 1) {
-      if (index + 1 > viewRange.startIndex && index < viewRange.endIndex) {
-        const candle = renderCandles[index];
-        if (candle) visibleIndexedCandles.push({ candle, index });
-      }
-    }
-
-    // Non-standard, price-only chart types (Renko/Range/Line break/Kagi/Point & figure) are not
-    // time-uniform: each brick/segment/column can span a variable number of real candles. The
-    // full series is derived once from all real candles, then trimmed to whatever fell inside
-    // the current time-indexed view range (pan/zoom keep working unmodified). If the view is
-    // zoomed into a window with no completed bricks, fall back to the nearest few so the pane
-    // never renders blank.
-    let nonStandardBricks: Brick[] = [];
-    let nonStandardKagiPoints: KagiPoint[] = [];
-    let nonStandardPfColumns: PFColumn[] = [];
-    let nonStandardBoxSize = 0;
-
-    if (isNonStandardChartStyle && candles.length > 0) {
-      nonStandardBoxSize = computeAutoBoxSize(candles);
-      const withinRange = (sourceIndex: number) => sourceIndex >= firstVisibleIndex && sourceIndex <= lastVisibleIndex;
-      const nearestBy = <T extends { sourceIndex: number }>(all: T[]): T[] => {
-        if (all.length === 0) return [];
-        const center = (firstVisibleIndex + lastVisibleIndex) / 2;
-        return [...all]
-          .sort((a, b) => Math.abs(a.sourceIndex - center) - Math.abs(b.sourceIndex - center))
-          .slice(0, 4)
-          .sort((a, b) => a.sourceIndex - b.sourceIndex);
-      };
-
-      if (chartStyle === 'renko' || chartStyle === 'range' || chartStyle === 'line-break') {
-        const fullBricks =
-          chartStyle === 'renko'
-            ? buildRenkoBricks(candles, nonStandardBoxSize)
-            : chartStyle === 'range'
-              ? buildRangeBars(candles, nonStandardBoxSize)
-              : buildLineBreakBricks(candles, 3);
-        const visible = fullBricks.filter((brick) => withinRange(brick.sourceIndex));
-        nonStandardBricks = visible.length > 0 ? visible : nearestBy(fullBricks);
-      } else if (chartStyle === 'kagi') {
-        const fullPoints = buildKagiSegments(candles, 4);
-        const visible = fullPoints.filter((point) => withinRange(point.sourceIndex));
-        nonStandardKagiPoints = visible.length > 1 ? visible : nearestBy(fullPoints);
-      } else if (chartStyle === 'point-figure') {
-        const fullColumns = buildPointFigureColumns(candles, nonStandardBoxSize, 3);
-        const visible = fullColumns.filter(
-          (column) => column.endSourceIndex >= firstVisibleIndex && column.startSourceIndex <= lastVisibleIndex
-        );
-        nonStandardPfColumns =
-          visible.length > 0
-            ? visible
-            : nearestBy(fullColumns.map((column) => ({ ...column, sourceIndex: column.endSourceIndex }))).map(
-                ({ sourceIndex: _sourceIndex, ...column }) => column
-              );
-      }
-    }
-
-    const nonStandardPrices = [
-      ...nonStandardBricks.flatMap((brick) => [brick.high, brick.low]),
-      ...nonStandardKagiPoints.map((point) => point.price),
-      ...nonStandardPfColumns.flatMap((column) => column.boxes),
-    ];
-
-    const priceSource = visibleIndexedCandles.length > 0
-      ? visibleIndexedCandles.map(({ candle }) => candle)
-      : [latestCandle!];
-    const visiblePriceIndicators = paneVisibleIndicators.filter(
-      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'price'
-    );
-    const indicatorPrices = visiblePriceIndicators.flatMap((indicator) => {
-      const computed = activeIndicatorSeries[indicator.id];
-      if (!computed) return [];
-
-      return computed.lines.flatMap((line) =>
-        visibleIndexedCandles
-          .map(({ index }) => line.values[index])
-          .filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
-      );
-    });
-    const prices =
-      isNonStandardChartStyle && nonStandardPrices.length > 0
-        ? nonStandardPrices
-        : [...priceSource.flatMap((candle) => [candle.high, candle.low]), ...indicatorPrices];
-    const minPrice = Math.min(...prices);
-    const maxPrice = Math.max(...prices);
-    const rawPriceRange = maxPrice - minPrice || Math.max(1, maxPrice * 0.001);
-    const padding = rawPriceRange * 0.08;
-    const autoPriceRange = {
-      minPrice: minPrice - padding,
-      maxPrice: maxPrice + padding,
-    };
-    const activePriceRange = manualPriceRange ?? autoPriceRange;
-    const minPaddedPrice = activePriceRange.minPrice;
-    const maxPaddedPrice = activePriceRange.maxPrice;
-    const paddedPriceRange = maxPaddedPrice - minPaddedPrice || 1;
-
-    if (updateInteractionBounds) {
-      chartBoundsRefs.current[paneIndex] = {
-        minPrice: minPaddedPrice,
-        maxPrice: maxPaddedPrice,
-        chartArea,
-        crosshairAreas,
-        timeScaleArea,
-      };
-    }
-
-    const priceToY = (price: number) =>
-      chartArea.top + ((maxPaddedPrice - price) / paddedPriceRange) * chartArea.height;
-    const candleSpacing = chartArea.width / Math.max(1, viewRange.candlesPerView);
-    const candleWidth = clamp(candleSpacing * 0.64, 1, 12);
-    const xForIndex = (index: number) => chartArea.left + (index - viewRange.startIndex + 0.5) * candleSpacing;
-    const intervalMs = timeframeToMilliseconds(timeframe);
-    const timeForIndex = (index: number) => {
-      const exactCandle = candles[Math.floor(index)];
-      if (exactCandle) return exactCandle.time;
-
-      const firstCandle = candles[0];
-      const lastCandleInData = candles[candles.length - 1];
-      if (!firstCandle || !lastCandleInData) return Date.now();
-      if (index < 0) return firstCandle.time + index * intervalMs;
-
-      return lastCandleInData.time + (index - (candles.length - 1)) * intervalMs;
-    };
-    const priceTickInfo = createPriceTicks(minPaddedPrice, maxPaddedPrice, chartArea.height);
-    const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, narrowChart)
-      .map((tick) => ({
-        ...tick,
-        x: xForIndex(tick.index),
-      }))
-      .filter((tick) => isVerticalPlotStrokeVisible(tick.x, chartArea, dpr));
-    const drawingPriceLabels: Array<{ y: number; price: number; color: string; selected: boolean }> = [];
-    const drawingTimeLabels: Array<{ x: number; time: number; color: string }> = [];
-
-    ctx.save();
-    clipToPlotArea(ctx, chartArea, dpr);
-
-    ctx.font = getCanvasFont(axisFontSize);
-    ctx.lineWidth = 1;
-
-    if (chartSettings.showGridLines) {
-      for (const price of priceTickInfo.ticks) {
-        const y = priceToY(price);
-        if (y < chartArea.top || y > chartArea.top + chartArea.height) continue;
-
-        const alignedY = Math.round(y) + 0.5;
-        ctx.strokeStyle = palette.grid;
-        ctx.beginPath();
-        ctx.moveTo(chartArea.left, alignedY);
-        ctx.lineTo(chartArea.left + chartArea.width, alignedY);
-        ctx.stroke();
-      }
-
-      for (const tick of timeTicks) {
-        const alignedX = Math.round(tick.x) + 0.5;
-        ctx.strokeStyle = palette.grid;
-        ctx.beginPath();
-        ctx.moveTo(alignedX, chartArea.top);
-        ctx.lineTo(alignedX, chartArea.top + chartArea.height);
-        ctx.stroke();
-      }
-    }
-
-    const closePoints = visibleIndexedCandles.map(({ candle, index }) => ({
-      x: xForIndex(index),
-      y: priceToY(candle.close),
-    }));
-
-    const drawAreaFill = (points: Array<{ x: number; y: number }>, topColor: string, lineColor: string) => {
-      if (points.length === 0) return;
-      const areaFill = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.top + chartArea.height);
-      areaFill.addColorStop(0, topColor);
-      areaFill.addColorStop(1, hexToRgba(topColor, 0));
-
-      ctx.fillStyle = areaFill;
-      ctx.beginPath();
-      points.forEach((point, index) => {
-        if (index === 0) {
-          ctx.moveTo(point.x, point.y);
-        } else {
-          ctx.lineTo(point.x, point.y);
-        }
-      });
-      ctx.lineTo(points[points.length - 1].x, chartArea.top + chartArea.height);
-      ctx.lineTo(points[0].x, chartArea.top + chartArea.height);
-      ctx.closePath();
-      ctx.fill();
-      drawLinePath(ctx, points, lineColor, 2.2);
-    };
-
-    const drawCandleBodies = (
-      items: Array<{ candle: Candle; index: number }>,
-      bodyMode: 'filled' | 'hollow-by-trend'
-    ) => {
-      items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const highY = priceToY(candle.high);
-        const lowY = priceToY(candle.low);
-        const openY = priceToY(candle.open);
-        const closeY = priceToY(candle.close);
-        const isBullishBody = candle.close >= candle.open;
-        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
-        const trendColor =
-          bodyMode === 'hollow-by-trend'
-            ? candle.close >= prevClose
-              ? palette.green
-              : palette.red
-            : isBullishBody
-              ? palette.green
-              : palette.red;
-
-        ctx.strokeStyle = trendColor;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-        const bodyY = Math.min(openY, closeY);
-        const hollow = bodyMode === 'hollow-by-trend' && isBullishBody;
-
-        if (hollow) {
-          ctx.strokeStyle = trendColor;
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(
-            x - candleWidth / 2 + 0.7,
-            bodyY + 0.7,
-            Math.max(0, candleWidth - 1.4),
-            Math.max(0, bodyHeight - 1.4)
-          );
-        } else {
-          ctx.fillStyle = trendColor;
-          ctx.fillRect(x - candleWidth / 2, bodyY, candleWidth, bodyHeight);
-        }
-      });
-    };
-
-const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
-const maxVolume = Math.max(...items.map(({ candle }) => candle.volume), 1);
-items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const highY = priceToY(candle.high);
-        const lowY = priceToY(candle.low);
-        const openY = priceToY(candle.open);
-        const closeY = priceToY(candle.close);
-        const isBullish = candle.close >= candle.open;
-        const width = clamp((candle.volume / maxVolume) * candleSpacing * 0.92, 1, candleSpacing * 0.92);
-
-        ctx.strokeStyle = isBullish ? palette.green : palette.red;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-        const bodyY = Math.min(openY, closeY);
-        ctx.fillStyle = isBullish ? palette.green : palette.red;
-        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
-});
-};
-
-const drawVolumeFootprints = (items: Array<{ candle: Candle; index: number }>) => {
-if (items.length === 0) return;
-
-const targetRowPixels = compactChart ? 12 : 14;
-const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
-const footprintWidth = Math.min(88, Math.max(1, candleSpacing * 0.9));
-const halfWidth = footprintWidth / 2;
-const showRowText = candleSpacing >= 44;
-const showSummary = candleSpacing >= 56;
-const footprintFontSize = clamp(candleSpacing * 0.14, 8, 11);
-
-ctx.save();
-ctx.font = getCanvasFont(footprintFontSize);
-ctx.textBaseline = 'middle';
-
-items.forEach(({ candle, index }) => {
-const footprint = computeVolumeFootprint(candle, renderCandles[index - 1], rowSize, {
-imbalancePercent: 300,
-maxRows: 72,
-valueAreaPercent: 70,
-});
-if (!footprint) return;
-
-const x = xForIndex(index);
-const left = x - halfWidth;
-const right = x + halfWidth;
-const highY = priceToY(candle.high);
-const lowY = priceToY(candle.low);
-const openY = priceToY(candle.open);
-const closeY = priceToY(candle.close);
-const trendColor = candle.close >= candle.open ? palette.green : palette.red;
-
-ctx.strokeStyle = hexToRgba(trendColor, 0.7);
-ctx.lineWidth = 1;
-ctx.beginPath();
-ctx.moveTo(x, highY);
-ctx.lineTo(x, lowY);
-ctx.stroke();
-
-const bodyTop = Math.min(openY, closeY);
-const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-ctx.strokeStyle = hexToRgba(trendColor, 0.68);
-ctx.strokeRect(x - Math.max(1, footprintWidth * 0.08), bodyTop, Math.max(2, footprintWidth * 0.16), bodyHeight);
-
-footprint.rows.forEach((row, rowIndex) => {
-const rowTopRaw = priceToY(row.priceHigh);
-const rowBottomRaw = priceToY(row.priceLow);
-const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
-const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
-const height = Math.max(1, bottom - top);
-if (bottom < chartArea.top || top > chartArea.top + chartArea.height) return;
-
-const buyIntensity = footprint.maxBuyVolume > 0 ? row.buyVolume / footprint.maxBuyVolume : 0;
-const sellIntensity = footprint.maxSellVolume > 0 ? row.sellVolume / footprint.maxSellVolume : 0;
-const buyWidth = Math.max(1, halfWidth * buyIntensity);
-const sellWidth = Math.max(1, halfWidth * sellIntensity);
-const rowCenterY = top + height / 2;
-const inValueArea = rowIndex >= footprint.valueAreaLowIndex && rowIndex <= footprint.valueAreaHighIndex;
-
-ctx.fillStyle = inValueArea ? hexToRgba(palette.textBright, theme === 'dark' ? 0.035 : 0.045) : hexToRgba(palette.textBright, 0.018);
-ctx.fillRect(left, top, footprintWidth, height);
-
-ctx.fillStyle = hexToRgba(palette.red, 0.1 + sellIntensity * 0.36);
-ctx.fillRect(x - sellWidth, top + 0.5, sellWidth, Math.max(1, height - 1));
-ctx.fillStyle = hexToRgba(palette.green, 0.1 + buyIntensity * 0.36);
-ctx.fillRect(x, top + 0.5, buyWidth, Math.max(1, height - 1));
-
-if (rowIndex === footprint.pocIndex) {
-ctx.strokeStyle = hexToRgba(palette.ma, 0.9);
-ctx.lineWidth = 1;
-ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, footprintWidth - 1), Math.max(1, height - 1));
-}
-
-if (row.sellImbalance) {
-ctx.strokeStyle = hexToRgba(palette.red, 0.95);
-ctx.lineWidth = 2;
-ctx.beginPath();
-ctx.moveTo(left + 1, top + 1);
-ctx.lineTo(left + 1, bottom - 1);
-ctx.stroke();
-}
-
-if (row.buyImbalance) {
-ctx.strokeStyle = hexToRgba(palette.green, 0.95);
-ctx.lineWidth = 2;
-ctx.beginPath();
-ctx.moveTo(right - 1, top + 1);
-ctx.lineTo(right - 1, bottom - 1);
-ctx.stroke();
-}
-
-if (showRowText && height >= 8 && halfWidth >= 18) {
-ctx.fillStyle = theme === 'dark' ? 'rgba(255, 250, 255, 0.82)' : 'rgba(31, 22, 51, 0.78)';
-ctx.textAlign = 'right';
-ctx.fillText(formatCompact(row.sellVolume), x - 3, rowCenterY, halfWidth - 5);
-ctx.textAlign = 'left';
-ctx.fillText(formatCompact(row.buyVolume), x + 3, rowCenterY, halfWidth - 5);
-}
-});
-
-const valueAreaHigh = footprint.rows[footprint.valueAreaHighIndex];
-const valueAreaLow = footprint.rows[footprint.valueAreaLowIndex];
-if (valueAreaHigh && valueAreaLow) {
-const vahY = priceToY(valueAreaHigh.priceHigh);
-const valY = priceToY(valueAreaLow.priceLow);
-ctx.strokeStyle = hexToRgba(palette.textBright, 0.46);
-ctx.lineWidth = 1;
-ctx.beginPath();
-ctx.moveTo(left, vahY);
-ctx.lineTo(right, vahY);
-ctx.moveTo(left, valY);
-ctx.lineTo(right, valY);
-ctx.stroke();
-}
-
-if (showSummary) {
-const summaryY = clamp(priceToY(candle.low) + 12, chartArea.top + 8, chartArea.top + chartArea.height - 8);
-const deltaPrefix = footprint.delta > 0 ? '+' : '';
-const summaryText = candleSpacing >= 72
-? `${formatCompact(footprint.totalVolume)} ${deltaPrefix}${formatCompact(footprint.delta)}`
-: `Δ ${deltaPrefix}${formatCompact(footprint.delta)}`;
-ctx.fillStyle = hexToRgba(footprint.delta >= 0 ? palette.green : palette.red, 0.9);
-ctx.textAlign = 'center';
-ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
-}
-});
-
-    ctx.restore();
-  };
-
-  const drawTimePriceOpportunity = (items: Array<{ candle: Candle; index: number }>) => {
-    if (items.length === 0) return;
-
-    const targetRowPixels = compactChart ? 12 : 14;
-    const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
-    const profiles = computeTimePriceOpportunityProfiles(
-      items.map(({ candle, index }) => ({ ...candle, sourceIndex: index })),
-      rowSize,
-      {
-        initialBalanceBlockCount: 2,
-        maxRows: 84,
-        period: getTimePriceOpportunityPeriod(timeframe),
-        valueAreaPercent: 70,
-      }
-    );
-
-    if (profiles.length === 0) return;
-
-    const letterFontSize = clamp(candleSpacing * 0.24, 7, 11);
-    const summaryFontSize = clamp(candleSpacing * 0.18, 8, 10);
-    const showSummary = !compactChart && candleSpacing >= 5;
-
-    drawLinePath(ctx, closePoints, hexToRgba(palette.line, 0.58), 1.4);
-
-    ctx.save();
-    ctx.textBaseline = 'middle';
-
-    profiles.forEach((profile) => {
-      const periodLeft = clamp(
-        xForIndex(profile.sourceStartIndex) - candleSpacing / 2,
-        chartArea.left,
-        chartArea.left + chartArea.width
-      );
-      const periodRight = clamp(
-        xForIndex(profile.sourceEndIndex) + candleSpacing / 2,
-        chartArea.left,
-        chartArea.left + chartArea.width
-      );
-      const profileWidth = Math.max(1, periodRight - periodLeft);
-      const profileInset = clamp(candleSpacing * 0.28, 2, 9);
-      const availableWidth = Math.max(1, profileWidth - profileInset * 2);
-      const maxRowBlocks = Math.max(1, profile.maxTpoCount);
-      const cellWidth = clamp(Math.min(candleSpacing * 0.78, availableWidth / maxRowBlocks), 2.2, 12);
-      const profileBodyWidth = Math.min(availableWidth, maxRowBlocks * cellWidth);
-      const showLetters = cellWidth >= 7 && letterFontSize >= 7.5 && !compactChart;
-      const profileStartX = periodLeft + profileInset;
-
-      ctx.strokeStyle = hexToRgba(palette.gridStrong, theme === 'dark' ? 0.72 : 0.55);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(periodLeft + 0.5, chartArea.top);
-      ctx.lineTo(periodLeft + 0.5, chartArea.top + chartArea.height);
-      ctx.stroke();
-
-      profile.rows.forEach((row, rowIndex) => {
-        if (row.tpoCount === 0) return;
-
-        const rowTopRaw = priceToY(row.priceHigh);
-        const rowBottomRaw = priceToY(row.priceLow);
-        const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
-        const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
-        const height = Math.max(1, bottom - top);
-        const centerY = top + height / 2;
-        const inValueArea = rowIndex >= profile.valueAreaLowIndex && rowIndex <= profile.valueAreaHighIndex;
-        const rowWidth = Math.min(profileBodyWidth, row.tpoCount * cellWidth);
-
-        ctx.fillStyle = inValueArea
-          ? hexToRgba(palette.textBright, theme === 'dark' ? 0.055 : 0.07)
-          : hexToRgba(palette.textBright, 0.022);
-        ctx.fillRect(profileStartX, top, rowWidth, height);
-
-        row.letters.forEach((letter, letterIndex) => {
-          const blockX = profileStartX + letterIndex * cellWidth;
-          if (blockX > periodRight - 1) return;
-
-          const blockIndex = row.blockIndices[letterIndex] ?? letterIndex;
-          const blockAlpha = 0.22 + ((blockIndex % 26) / 25) * 0.42;
-          const blockColor = blockIndex % 52 < 26 ? palette.green : palette.ma;
-
-          ctx.fillStyle = hexToRgba(blockColor, blockAlpha);
-          ctx.fillRect(blockX + 0.5, top + 0.5, Math.max(1, cellWidth - 1), Math.max(1, height - 1));
-
-          if (showLetters && height >= 8) {
-            ctx.fillStyle = theme === 'dark' ? 'rgba(246, 248, 255, 0.84)' : 'rgba(18, 27, 38, 0.76)';
-            ctx.font = getCanvasFont(letterFontSize);
-            ctx.textAlign = 'center';
-            ctx.fillText(letter, blockX + cellWidth / 2, centerY, Math.max(1, cellWidth - 1));
-          }
-        });
-
-        if (rowIndex === profile.pocIndex) {
-          ctx.strokeStyle = hexToRgba(palette.ma, 0.95);
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(profileStartX + 0.5, top + 0.5, rowWidth, Math.max(1, height - 1));
-        }
-
-        if (row.isSinglePrint) {
-          ctx.fillStyle = hexToRgba(palette.red, 0.82);
-          ctx.fillRect(profileStartX + rowWidth + 1, top + 1, 2, Math.max(1, height - 2));
-        }
-      });
-
-      const pocRow = profile.rows[profile.pocIndex];
-      const valueAreaHigh = profile.rows[profile.valueAreaHighIndex];
-      const valueAreaLow = profile.rows[profile.valueAreaLowIndex];
-      const labelX = clamp(profileStartX + profileBodyWidth + 4, periodLeft + 18, periodRight - 4);
-
-      ctx.lineWidth = 1;
-      if (valueAreaHigh && valueAreaLow) {
-        const vahY = priceToY(valueAreaHigh.priceHigh);
-        const valY = priceToY(valueAreaLow.priceLow);
-        ctx.strokeStyle = hexToRgba(palette.textBright, 0.44);
-        ctx.beginPath();
-        ctx.moveTo(profileStartX, vahY);
-        ctx.lineTo(periodRight, vahY);
-        ctx.moveTo(profileStartX, valY);
-        ctx.lineTo(periodRight, valY);
-        ctx.stroke();
-      }
-
-      if (pocRow) {
-        const pocY = priceToY((pocRow.priceHigh + pocRow.priceLow) / 2);
-        ctx.strokeStyle = hexToRgba(palette.ma, 0.86);
-        ctx.beginPath();
-        ctx.moveTo(profileStartX, pocY);
-        ctx.lineTo(periodRight, pocY);
-        ctx.stroke();
-      }
-
-      const midpointY = priceToY(profile.midpointPrice);
-      ctx.strokeStyle = hexToRgba(palette.textBright, 0.32);
-      ctx.setLineDash([3, 4]);
-      ctx.beginPath();
-      ctx.moveTo(profileStartX, midpointY);
-      ctx.lineTo(periodRight, midpointY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const initialBalanceHighY = priceToY(profile.initialBalanceHigh);
-      const initialBalanceLowY = priceToY(profile.initialBalanceLow);
-      const initialBalanceX = periodLeft + 2;
-      ctx.strokeStyle = hexToRgba(palette.line, 0.76);
-      ctx.beginPath();
-      ctx.moveTo(initialBalanceX, initialBalanceHighY);
-      ctx.lineTo(initialBalanceX, initialBalanceLowY);
-      ctx.moveTo(initialBalanceX, initialBalanceHighY);
-      ctx.lineTo(initialBalanceX + 5, initialBalanceHighY);
-      ctx.moveTo(initialBalanceX, initialBalanceLowY);
-      ctx.lineTo(initialBalanceX + 5, initialBalanceLowY);
-      ctx.stroke();
-
-      if (showSummary && profileWidth >= 72) {
-        const summaryY = clamp(priceToY(profile.high) + 12, chartArea.top + 10, chartArea.top + chartArea.height - 10);
-        const pocPrice = pocRow ? (pocRow.priceHigh + pocRow.priceLow) / 2 : profile.close;
-        ctx.font = getCanvasFont(summaryFontSize);
-        ctx.fillStyle = hexToRgba(palette.textBright, 0.78);
-        ctx.textAlign = 'left';
-        ctx.fillText(`TPO ${profile.totalTpo}  POC ${formatPrice(pocPrice)}`, profileStartX, summaryY, Math.max(36, periodRight - profileStartX - 4));
-      }
-
-      if (profile.hasPoorHigh && profileWidth >= 40) {
-        ctx.font = getCanvasFont(summaryFontSize);
-        ctx.fillStyle = hexToRgba(palette.red, 0.9);
-        ctx.textAlign = 'right';
-        ctx.fillText('PH', labelX, priceToY(profile.high) + 6, 22);
-      }
-
-      if (profile.hasPoorLow && profileWidth >= 40) {
-        ctx.font = getCanvasFont(summaryFontSize);
-        ctx.fillStyle = hexToRgba(palette.red, 0.9);
-        ctx.textAlign = 'right';
-        ctx.fillText('PL', labelX, priceToY(profile.low) - 6, 22);
-      }
-    });
-
-    ctx.restore();
-  };
-
-  const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
-const tick = Math.max(2, candleWidth * 0.42);
-items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const isBullish = candle.close >= candle.open;
-        ctx.strokeStyle = isBullish ? palette.green : palette.red;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(x, priceToY(candle.high));
-        ctx.lineTo(x, priceToY(candle.low));
-        ctx.moveTo(x - tick, priceToY(candle.open));
-        ctx.lineTo(x, priceToY(candle.open));
-        ctx.moveTo(x, priceToY(candle.close));
-        ctx.lineTo(x + tick, priceToY(candle.close));
-        ctx.stroke();
-      });
-    };
-
-    const drawHighLow = (items: Array<{ candle: Candle; index: number }>) => {
-      ctx.strokeStyle = palette.line;
-      ctx.lineWidth = Math.max(1.4, candleWidth * 0.3);
-      items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        ctx.beginPath();
-        ctx.moveTo(x, priceToY(candle.high));
-        ctx.lineTo(x, priceToY(candle.low));
-        ctx.stroke();
-      });
-    };
-
-    const drawColumns = (items: Array<{ candle: Candle; index: number }>) => {
-      const bottomY = chartArea.top + chartArea.height;
-      items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
-        const isBullish = candle.close >= prevClose;
-        const closeY = priceToY(candle.close);
-        ctx.fillStyle = hexToRgba(isBullish ? palette.green : palette.red, 0.6);
-        ctx.fillRect(x - candleWidth / 2, Math.min(closeY, bottomY), candleWidth, Math.abs(bottomY - closeY));
-      });
-    };
-
-    const drawSteppedOrMarkerLine = (points: Array<{ x: number; y: number }>, mode: 'step' | 'markers') => {
-      if (points.length === 0) return;
-      if (mode === 'step') {
-        const stepped: Array<{ x: number; y: number }> = [];
-        points.forEach((point, index) => {
-          if (index > 0) stepped.push({ x: point.x, y: points[index - 1].y });
-          stepped.push(point);
-        });
-        drawLinePath(ctx, stepped, palette.line, 2.2);
-      } else {
-        drawLinePath(ctx, points, palette.line, 2.2);
-        ctx.fillStyle = palette.line;
-        points.forEach((point) => {
-          ctx.beginPath();
-          ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      }
-    };
-
-    const drawHlcArea = () => {
-      if (visibleIndexedCandles.length === 0) return;
-      const highPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.high) }));
-      const lowPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.low) }));
-
-      ctx.fillStyle = hexToRgba(palette.line, 0.14);
-      ctx.beginPath();
-      highPoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
-      for (let index = lowPoints.length - 1; index >= 0; index -= 1) ctx.lineTo(lowPoints[index].x, lowPoints[index].y);
-      ctx.closePath();
-      ctx.fill();
-
-      drawLinePath(ctx, highPoints, palette.green, 1.3);
-      drawLinePath(ctx, lowPoints, palette.red, 1.3);
-      drawLinePath(ctx, closePoints, palette.line, 2);
-    };
-
-    const drawBaseline = () => {
-      if (closePoints.length === 0) return;
-      const visiblePrices = visibleIndexedCandles.map(({ candle }) => candle.close);
-      const baselinePrice = (Math.max(...visiblePrices) + Math.min(...visiblePrices)) / 2;
-      const baselineY = priceToY(baselinePrice);
-      const topY = chartArea.top;
-      const bottomY = chartArea.top + chartArea.height;
-
-      const drawHalf = (farEdgeY: number, color: string) => {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(chartArea.left, Math.min(farEdgeY, baselineY), chartArea.width, Math.abs(farEdgeY - baselineY));
-        ctx.clip();
-
-        const gradient = ctx.createLinearGradient(0, farEdgeY, 0, baselineY);
-        gradient.addColorStop(0, hexToRgba(color, 0.32));
-        gradient.addColorStop(1, hexToRgba(color, 0.03));
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        closePoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
-        ctx.lineTo(closePoints[closePoints.length - 1].x, baselineY);
-        ctx.lineTo(closePoints[0].x, baselineY);
-        ctx.closePath();
-        ctx.fill();
-
-        drawLinePath(ctx, closePoints, color, 2.2);
-        ctx.restore();
-      };
-
-      drawHalf(topY, palette.green);
-      drawHalf(bottomY, palette.red);
-
-      ctx.save();
-      ctx.strokeStyle = hexToRgba(palette.text, 0.4);
-      ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, baselineY);
-      ctx.lineTo(chartArea.left + chartArea.width, baselineY);
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    const drawBrickSeries = (bricks: Brick[]) => {
-      if (bricks.length === 0) return;
-      const spacing = chartArea.width / Math.max(1, bricks.length);
-      const width = clamp(spacing * 0.7, 1, 26);
-
-      bricks.forEach((brick, i) => {
-        const x = chartArea.left + (i + 0.5) * spacing;
-        const isBullish = brick.close >= brick.open;
-        const color = isBullish ? palette.green : palette.red;
-        const highY = priceToY(brick.high);
-        const lowY = priceToY(brick.low);
-        const openY = priceToY(brick.open);
-        const closeY = priceToY(brick.close);
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-        const bodyY = Math.min(openY, closeY);
-        ctx.fillStyle = color;
-        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
-      });
-    };
-
-    const drawKagiLine = (points: KagiPoint[]) => {
-      if (points.length < 2) return;
-      const spacing = chartArea.width / Math.max(1, points.length - 1);
-      const xAt = (i: number) => chartArea.left + i * spacing;
-
-      for (let i = 1; i < points.length; i += 1) {
-        const prev = points[i - 1];
-        const current = points[i];
-        const prevY = priceToY(prev.price);
-        const currentY = priceToY(current.price);
-
-        ctx.strokeStyle = current.yang ? palette.green : palette.red;
-        ctx.lineWidth = current.yang ? 2.4 : 1.4;
-        ctx.beginPath();
-        ctx.moveTo(xAt(i - 1), prevY);
-        ctx.lineTo(xAt(i), prevY);
-        ctx.lineTo(xAt(i), currentY);
-        ctx.stroke();
-      }
-    };
-
-    const drawPointFigureColumns = (columns: PFColumn[], boxSize: number) => {
-      if (columns.length === 0 || boxSize <= 0) return;
-      const spacing = chartArea.width / Math.max(1, columns.length);
-      const colWidth = clamp(spacing * 0.8, 4, 30);
-      const boxPixelHeight = Math.max(2, (boxSize / paddedPriceRange) * chartArea.height);
-      const half = Math.min(colWidth, boxPixelHeight) * 0.36;
-
-      columns.forEach((column, i) => {
-        const x = chartArea.left + (i + 0.5) * spacing;
-        const color = column.type === 'X' ? palette.green : palette.red;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1.2, colWidth * 0.09);
-
-        column.boxes.forEach((boxPrice) => {
-          const y = priceToY(boxPrice);
-          ctx.beginPath();
-          if (column.type === 'X') {
-            ctx.moveTo(x - half, y - half);
-            ctx.lineTo(x + half, y + half);
-            ctx.moveTo(x + half, y - half);
-            ctx.lineTo(x - half, y + half);
-          } else {
-            ctx.arc(x, y, half, 0, Math.PI * 2);
-          }
-          ctx.stroke();
-        });
-      });
-    };
-
-    switch (chartStyle) {
-      case 'area':
-        drawAreaFill(
-          closePoints,
-          theme === 'dark' ? 'rgba(85, 167, 255, 0.34)' : 'rgba(11, 114, 217, 0.28)',
-          palette.line
-        );
-        break;
-      case 'baseline':
-        drawBaseline();
-        break;
-      case 'hlc-area':
-        drawHlcArea();
-        break;
-      case 'line':
-        drawLinePath(ctx, closePoints, palette.line, 2.2);
-        break;
-      case 'line-markers':
-        drawSteppedOrMarkerLine(closePoints, 'markers');
-        break;
-      case 'step-line':
-        drawSteppedOrMarkerLine(closePoints, 'step');
-        break;
-      case 'bars':
-        drawBars(visibleIndexedCandles);
-        break;
-      case 'columns':
-        drawColumns(visibleIndexedCandles);
-        break;
-      case 'high-low':
-        drawHighLow(visibleIndexedCandles);
-        break;
-      case 'hollow-candles':
-        drawCandleBodies(visibleIndexedCandles, 'hollow-by-trend');
-        break;
-case 'volume-candles':
-drawVolumeScaledCandles(visibleIndexedCandles);
-break;
-case 'volume-footprint':
-drawVolumeFootprints(visibleIndexedCandles);
-break;
-case 'time-price-opportunity':
-drawTimePriceOpportunity(visibleIndexedCandles);
-break;
-case 'renko':
-case 'range':
-case 'line-break':
-        drawBrickSeries(nonStandardBricks);
-        break;
-      case 'kagi':
-        drawKagiLine(nonStandardKagiPoints);
-        break;
-      case 'point-figure':
-        drawPointFigureColumns(nonStandardPfColumns, nonStandardBoxSize);
-        break;
-      case 'candles':
-      case 'heikin-ashi':
-      default:
-        drawCandleBodies(visibleIndexedCandles, 'filled');
-        break;
-    }
-
-    (isNonStandardChartStyle ? [] : visiblePriceIndicators).forEach((indicator) => {
-      const computed = activeIndicatorSeries[indicator.id];
-      if (!computed) return;
-
-      const defaultLineWidth = computed.lines.length > 1 ? 1.25 : 1.7;
-      const endIndex = lastDrawableIndex(computed, candles.length, viewRange.endIndex);
-
-      drawIndicatorFills(ctx, computed, firstVisibleIndex, endIndex, xForIndex, priceToY);
-      computed.lines.forEach((line) => {
-        drawIndicatorSeriesLine(ctx, line, firstVisibleIndex, endIndex, xForIndex, priceToY, defaultLineWidth);
-      });
-      drawIndicatorMarkers(
-        ctx,
-        computed,
-        firstVisibleIndex,
-        Math.min(candles.length - 1, endIndex),
-        xForIndex,
-        priceToY,
-        axisFontSize
-      );
-    });
-
-    const currentPriceY = priceToY(latestCandle!.close);
-    const currentPriceColor = latestCandle!.close >= latestCandle!.open ? palette.green : palette.red;
-    const currentPriceInside =
-      currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
-    if (chartSettings.showCurrentPriceLine && currentPriceInside) {
-      ctx.strokeStyle = currentPriceColor;
-      ctx.setLineDash([1.5, 3]);
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, currentPriceY);
-      ctx.lineTo(chartArea.left + chartArea.width, currentPriceY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
+      candles,
+      intervalMs,
+      viewRange,
+      candleSpacing,
+      priceToY,
+      xForIndex,
+      formatValue,
+      timeframe,
+      drawingPriceLabels,
+      drawingTimeLabels,
+    } = env;
     const logicalIndexForDrawingAnchor = (anchor: ChartDrawingAnchor) =>
       getDrawingAnchorLogicalIndex(anchor, candles, intervalMs);
     const timeForDrawingAnchor = (anchor: ChartDrawingAnchor) =>
@@ -13528,9 +13020,9 @@ case 'line-break':
       const angle = Math.atan2(priceDelta, Math.max(0.0001, Math.abs(barsDelta))) * (180 / Math.PI);
 
       return [
-        drawing.stats.priceRange ? `Range ${formatPrice(Math.abs(priceDelta))}` : null,
+        drawing.stats.priceRange ? `Range ${formatValue(Math.abs(priceDelta))}` : null,
         drawing.stats.percentChange ? `${percentDelta >= 0 ? '+' : ''}${percentDelta.toFixed(2)}%` : null,
-        drawing.stats.change ? `Change ${priceDelta >= 0 ? '+' : ''}${formatPrice(priceDelta)}` : null,
+        drawing.stats.change ? `Change ${priceDelta >= 0 ? '+' : ''}${formatValue(priceDelta)}` : null,
         drawing.stats.barsRange ? `${Math.abs(barsDelta).toFixed(1)} bars` : null,
         drawing.stats.dateTimeRange
           ? `Time ${days > 0 ? `${days}d ` : ''}${hours > 0 ? `${hours}h ` : ''}${minutes}m`
@@ -14388,7 +13880,7 @@ case 'line-break':
         const zoneBottom = Math.max(target.y, stop.y);
 
         drawForecastPill(
-          [`Target: ${formatPrice(targetDelta)} (${targetPercent.toFixed(2)}%) ${targetTicks}, Amount: ${formatPrice(
+          [`Target: ${formatValue(targetDelta)} (${targetPercent.toFixed(2)}%) ${targetTicks}, Amount: ${formatValue(
             qty * targetDelta
           )}`],
           centerX,
@@ -14397,7 +13889,7 @@ case 'line-break':
           isLong ? 'above' : 'below'
         );
         drawForecastPill(
-          [`Stop: ${formatPrice(stopDelta)} (${stopPercent.toFixed(2)}%) ${stopTicks}, Amount: ${formatPrice(
+          [`Stop: ${formatValue(stopDelta)} (${stopPercent.toFixed(2)}%) ${stopTicks}, Amount: ${formatValue(
             qty * stopDelta
           )}`],
           centerX,
@@ -14406,7 +13898,7 @@ case 'line-break':
           isLong ? 'below' : 'above'
         );
         drawForecastPill(
-          [`Open PnL: ${formatPrice(openPnl)}, Qty: ${formatPositionQty(qty)}`, `Risk/reward ratio: ${ratio.toFixed(2)}`],
+          [`Open PnL: ${formatValue(openPnl)}, Qty: ${formatPositionQty(qty)}`, `Risk/reward ratio: ${ratio.toFixed(2)}`],
           centerX,
           entry.y,
           openPnl >= 0 ? palette.green : palette.red,
@@ -14454,7 +13946,7 @@ case 'line-break':
       ctx.restore();
 
       drawForecastPill(
-        [formatPrice(startAnchor.price), formatForecastDate(timeForDrawingAnchor(startAnchor))],
+        [formatValue(startAnchor.price), formatForecastDate(timeForDrawingAnchor(startAnchor))],
         start.x,
         start.y,
         drawing.color,
@@ -14473,8 +13965,8 @@ case 'line-break':
       const sign = priceDelta >= 0 ? '' : '-';
       const targetPill = drawForecastPill(
         [
-          `${sign}${formatPrice(Math.abs(priceDelta))} (${percentDelta.toFixed(2)}%) in ${durationText}`,
-          `${formatPrice(endAnchor.price)} · ${formatForecastDate(timeForDrawingAnchor(endAnchor))}`,
+          `${sign}${formatValue(Math.abs(priceDelta))} (${percentDelta.toFixed(2)}%) in ${durationText}`,
+          `${formatValue(endAnchor.price)} · ${formatForecastDate(timeForDrawingAnchor(endAnchor))}`,
         ],
         end.x,
         end.y,
@@ -14903,7 +14395,7 @@ case 'line-break':
         rangeVolume += candles[index]?.volume ?? 0;
       }
 
-      const priceLine = `${priceSign}${formatPrice(Math.abs(priceDelta))} (${percentDelta.toFixed(2)}%) ${ticks}`;
+      const priceLine = `${priceSign}${formatValue(Math.abs(priceDelta))} (${percentDelta.toFixed(2)}%) ${ticks}`;
       const dateLine = `${barsDelta} bars, ${durationText}`;
       const volumeLine = `Vol ${formatCompact(rangeVolume)}`;
       const labelLines =
@@ -15061,7 +14553,12 @@ case 'line-break':
     };
 
     const visiblePaneDrawings = isAuthenticated
-      ? drawings.filter((drawing) => drawing.paneIndex === paneIndex && shouldRenderDrawingForTimeframe(drawing, pane.timeframe))
+      ? drawings.filter(
+          (drawing) =>
+            drawing.paneIndex === paneIndex &&
+            (drawing.indicatorId ?? null) === surfaceId &&
+            shouldRenderDrawingForTimeframe(drawing, timeframe)
+        )
       : [];
 
     visiblePaneDrawings
@@ -15071,7 +14568,8 @@ case 'line-break':
       isAuthenticated &&
       pendingDrawing &&
       isMultiAnchorDrawingTool(pendingDrawing.tool) &&
-      pendingDrawing.paneIndex === paneIndex
+      pendingDrawing.paneIndex === paneIndex &&
+      (pendingDrawing.indicatorId ?? null) === surfaceId
     ) {
       drawDrawing(
         {
@@ -15118,6 +14616,956 @@ case 'line-break':
         true
       );
     }
+  };
+
+  const drawChart = (
+    canvas: HTMLCanvasElement,
+    paneIndex: number,
+    {
+      updateInteractionBounds = false,
+      crosshairPosition = null,
+    }: { updateInteractionBounds?: boolean; crosshairPosition?: MousePosition | null } = {}
+  ) => {
+    const pane = paneStatesRef.current[paneIndex];
+    if (!pane) return;
+
+    const { candles, viewRange, manualPriceRange, timeframe } = pane;
+    const isNonStandardChartStyle = NON_STANDARD_CHART_STYLES.has(chartStyle);
+    const renderCandles: Candle[] = chartStyle === 'heikin-ashi' ? toHeikinAshi(candles) : candles;
+    const latestCandle = renderCandles.length > 0 ? renderCandles[renderCandles.length - 1] : null;
+    const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const { width: canvasWidth, height: canvasHeight, dpr } = prepareCanvasForDraw(canvas, rect);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const background = ctx.createLinearGradient(0, 0, 0, canvasHeight);
+    background.addColorStop(0, palette.canvasTop);
+    background.addColorStop(1, palette.canvasBottom);
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+    if (candles.length === 0) return;
+
+    const paneVisibleIndicators = getVisibleIndicatorsForPane(paneIndex);
+    const paneVisibleVolumeIndicator = paneVisibleIndicators.find(
+      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'volume'
+    );
+    const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
+    const paneShowVolume = chartSettings.showVolumePane && paneVisibleVolumeIndicator !== undefined;
+    const hasExternalIndicatorPanes = paneVisibleOscillatorIndicators.length > 0;
+    const externalIndicatorBottomAxisHeight = hasExternalIndicatorPanes ? (canvasWidth < 520 ? 31 : 38) : 0;
+    const {
+      chartArea,
+      volumeArea,
+      oscillatorPaneAreas,
+      crosshairAreas,
+      timeScaleArea,
+      rightAxisWidth,
+      compactChart,
+      narrowChart,
+    } = getChartVisualLayout({
+      width: canvasWidth,
+      height: canvasHeight + externalIndicatorBottomAxisHeight,
+      showVolume: paneShowVolume,
+      oscillatorIndicators: [],
+    });
+    const axisFontSize = compactChart ? 13 : 14;
+    const indicatorPaneFontSize = compactChart ? 12 : 13;
+
+    const visibleIndexedCandles: Array<{ candle: Candle; index: number }> = [];
+    const firstVisibleIndex = Math.max(0, Math.floor(viewRange.startIndex));
+    const lastVisibleIndex = Math.min(candles.length - 1, Math.ceil(viewRange.endIndex) - 1);
+
+    for (let index = firstVisibleIndex; index <= lastVisibleIndex; index += 1) {
+      if (index + 1 > viewRange.startIndex && index < viewRange.endIndex) {
+        const candle = renderCandles[index];
+        if (candle) visibleIndexedCandles.push({ candle, index });
+      }
+    }
+
+    // Non-standard, price-only chart types (Renko/Range/Line break/Kagi/Point & figure) are not
+    // time-uniform: each brick/segment/column can span a variable number of real candles. The
+    // full series is derived once from all real candles, then trimmed to whatever fell inside
+    // the current time-indexed view range (pan/zoom keep working unmodified). If the view is
+    // zoomed into a window with no completed bricks, fall back to the nearest few so the pane
+    // never renders blank.
+    let nonStandardBricks: Brick[] = [];
+    let nonStandardKagiPoints: KagiPoint[] = [];
+    let nonStandardPfColumns: PFColumn[] = [];
+    let nonStandardBoxSize = 0;
+
+    if (isNonStandardChartStyle && candles.length > 0) {
+      nonStandardBoxSize = computeAutoBoxSize(candles);
+      const withinRange = (sourceIndex: number) => sourceIndex >= firstVisibleIndex && sourceIndex <= lastVisibleIndex;
+      const nearestBy = <T extends { sourceIndex: number }>(all: T[]): T[] => {
+        if (all.length === 0) return [];
+        const center = (firstVisibleIndex + lastVisibleIndex) / 2;
+        return [...all]
+          .sort((a, b) => Math.abs(a.sourceIndex - center) - Math.abs(b.sourceIndex - center))
+          .slice(0, 4)
+          .sort((a, b) => a.sourceIndex - b.sourceIndex);
+      };
+
+      if (chartStyle === 'renko' || chartStyle === 'range' || chartStyle === 'line-break') {
+        const fullBricks =
+          chartStyle === 'renko'
+            ? buildRenkoBricks(candles, nonStandardBoxSize)
+            : chartStyle === 'range'
+              ? buildRangeBars(candles, nonStandardBoxSize)
+              : buildLineBreakBricks(candles, 3);
+        const visible = fullBricks.filter((brick) => withinRange(brick.sourceIndex));
+        nonStandardBricks = visible.length > 0 ? visible : nearestBy(fullBricks);
+      } else if (chartStyle === 'kagi') {
+        const fullPoints = buildKagiSegments(candles, 4);
+        const visible = fullPoints.filter((point) => withinRange(point.sourceIndex));
+        nonStandardKagiPoints = visible.length > 1 ? visible : nearestBy(fullPoints);
+      } else if (chartStyle === 'point-figure') {
+        const fullColumns = buildPointFigureColumns(candles, nonStandardBoxSize, 3);
+        const visible = fullColumns.filter(
+          (column) => column.endSourceIndex >= firstVisibleIndex && column.startSourceIndex <= lastVisibleIndex
+        );
+        nonStandardPfColumns =
+          visible.length > 0
+            ? visible
+            : nearestBy(fullColumns.map((column) => ({ ...column, sourceIndex: column.endSourceIndex }))).map(
+                ({ sourceIndex: _sourceIndex, ...column }) => column
+              );
+      }
+    }
+
+    const nonStandardPrices = [
+      ...nonStandardBricks.flatMap((brick) => [brick.high, brick.low]),
+      ...nonStandardKagiPoints.map((point) => point.price),
+      ...nonStandardPfColumns.flatMap((column) => column.boxes),
+    ];
+
+    const priceSource = visibleIndexedCandles.length > 0
+      ? visibleIndexedCandles.map(({ candle }) => candle)
+      : [latestCandle!];
+    const visiblePriceIndicators = paneVisibleIndicators.filter(
+      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'price'
+    );
+    const indicatorPrices = visiblePriceIndicators.flatMap((indicator) => {
+      const computed = activeIndicatorSeries[indicator.id];
+      if (!computed) return [];
+
+      return computed.lines.flatMap((line) =>
+        visibleIndexedCandles
+          .map(({ index }) => line.values[index])
+          .filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
+      );
+    });
+    const prices =
+      isNonStandardChartStyle && nonStandardPrices.length > 0
+        ? nonStandardPrices
+        : [...priceSource.flatMap((candle) => [candle.high, candle.low]), ...indicatorPrices];
+    const minPrice = Math.min(...prices);
+    const maxPrice = Math.max(...prices);
+    const rawPriceRange = maxPrice - minPrice || Math.max(1, maxPrice * 0.001);
+    const padding = rawPriceRange * 0.08;
+    const autoPriceRange = {
+      minPrice: minPrice - padding,
+      maxPrice: maxPrice + padding,
+    };
+    const activePriceRange = manualPriceRange ?? autoPriceRange;
+    const minPaddedPrice = activePriceRange.minPrice;
+    const maxPaddedPrice = activePriceRange.maxPrice;
+    const paddedPriceRange = maxPaddedPrice - minPaddedPrice || 1;
+
+    if (updateInteractionBounds) {
+      chartBoundsRefs.current[paneIndex] = {
+        minPrice: minPaddedPrice,
+        maxPrice: maxPaddedPrice,
+        chartArea,
+        crosshairAreas,
+        timeScaleArea,
+      };
+    }
+
+    const priceToY = (price: number) =>
+      chartArea.top + ((maxPaddedPrice - price) / paddedPriceRange) * chartArea.height;
+    const candleSpacing = chartArea.width / Math.max(1, viewRange.candlesPerView);
+    const candleWidth = clamp(candleSpacing * 0.64, 1, 12);
+    const xForIndex = (index: number) => chartArea.left + (index - viewRange.startIndex + 0.5) * candleSpacing;
+    const intervalMs = timeframeToMilliseconds(timeframe);
+    const timeForIndex = (index: number) => {
+      const exactCandle = candles[Math.floor(index)];
+      if (exactCandle) return exactCandle.time;
+
+      const firstCandle = candles[0];
+      const lastCandleInData = candles[candles.length - 1];
+      if (!firstCandle || !lastCandleInData) return Date.now();
+      if (index < 0) return firstCandle.time + index * intervalMs;
+
+      return lastCandleInData.time + (index - (candles.length - 1)) * intervalMs;
+    };
+    const priceTickInfo = createPriceTicks(minPaddedPrice, maxPaddedPrice, chartArea.height);
+    const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, narrowChart)
+      .map((tick) => ({
+        ...tick,
+        x: xForIndex(tick.index),
+      }))
+      .filter((tick) => isVerticalPlotStrokeVisible(tick.x, chartArea, dpr));
+    const drawingPriceLabels: Array<{ y: number; price: number; color: string; selected: boolean }> = [];
+    const drawingTimeLabels: Array<{ x: number; time: number; color: string }> = [];
+
+    ctx.save();
+    clipToPlotArea(ctx, chartArea, dpr);
+
+    ctx.font = getCanvasFont(axisFontSize);
+    ctx.lineWidth = 1;
+
+    if (chartSettings.showGridLines) {
+      for (const price of priceTickInfo.ticks) {
+        const y = priceToY(price);
+        if (y < chartArea.top || y > chartArea.top + chartArea.height) continue;
+
+        const alignedY = Math.round(y) + 0.5;
+        ctx.strokeStyle = palette.grid;
+        ctx.beginPath();
+        ctx.moveTo(chartArea.left, alignedY);
+        ctx.lineTo(chartArea.left + chartArea.width, alignedY);
+        ctx.stroke();
+      }
+
+      for (const tick of timeTicks) {
+        const alignedX = Math.round(tick.x) + 0.5;
+        ctx.strokeStyle = palette.grid;
+        ctx.beginPath();
+        ctx.moveTo(alignedX, chartArea.top);
+        ctx.lineTo(alignedX, chartArea.top + chartArea.height);
+        ctx.stroke();
+      }
+    }
+
+    const closePoints = visibleIndexedCandles.map(({ candle, index }) => ({
+      x: xForIndex(index),
+      y: priceToY(candle.close),
+    }));
+
+    const drawAreaFill = (points: Array<{ x: number; y: number }>, topColor: string, lineColor: string) => {
+      if (points.length === 0) return;
+      const areaFill = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.top + chartArea.height);
+      areaFill.addColorStop(0, topColor);
+      areaFill.addColorStop(1, hexToRgba(topColor, 0));
+
+      ctx.fillStyle = areaFill;
+      ctx.beginPath();
+      points.forEach((point, index) => {
+        if (index === 0) {
+          ctx.moveTo(point.x, point.y);
+        } else {
+          ctx.lineTo(point.x, point.y);
+        }
+      });
+      ctx.lineTo(points[points.length - 1].x, chartArea.top + chartArea.height);
+      ctx.lineTo(points[0].x, chartArea.top + chartArea.height);
+      ctx.closePath();
+      ctx.fill();
+      drawLinePath(ctx, points, lineColor, 2.2);
+    };
+
+    const drawCandleBodies = (
+      items: Array<{ candle: Candle; index: number }>,
+      bodyMode: 'filled' | 'hollow-by-trend'
+    ) => {
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const highY = priceToY(candle.high);
+        const lowY = priceToY(candle.low);
+        const openY = priceToY(candle.open);
+        const closeY = priceToY(candle.close);
+        const isBullishBody = candle.close >= candle.open;
+        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
+        const trendColor =
+          bodyMode === 'hollow-by-trend'
+            ? candle.close >= prevClose
+              ? palette.green
+              : palette.red
+            : isBullishBody
+              ? palette.green
+              : palette.red;
+
+        ctx.strokeStyle = trendColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
+
+        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+        const bodyY = Math.min(openY, closeY);
+        const hollow = bodyMode === 'hollow-by-trend' && isBullishBody;
+
+        if (hollow) {
+          ctx.strokeStyle = trendColor;
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(
+            x - candleWidth / 2 + 0.7,
+            bodyY + 0.7,
+            Math.max(0, candleWidth - 1.4),
+            Math.max(0, bodyHeight - 1.4)
+          );
+        } else {
+          ctx.fillStyle = trendColor;
+          ctx.fillRect(x - candleWidth / 2, bodyY, candleWidth, bodyHeight);
+        }
+      });
+    };
+
+const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
+const maxVolume = Math.max(...items.map(({ candle }) => candle.volume), 1);
+items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const highY = priceToY(candle.high);
+        const lowY = priceToY(candle.low);
+        const openY = priceToY(candle.open);
+        const closeY = priceToY(candle.close);
+        const isBullish = candle.close >= candle.open;
+        const width = clamp((candle.volume / maxVolume) * candleSpacing * 0.92, 1, candleSpacing * 0.92);
+
+        ctx.strokeStyle = isBullish ? palette.green : palette.red;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
+
+        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+        const bodyY = Math.min(openY, closeY);
+        ctx.fillStyle = isBullish ? palette.green : palette.red;
+        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
+});
+};
+
+const drawVolumeFootprints = (items: Array<{ candle: Candle; index: number }>) => {
+if (items.length === 0) return;
+
+const targetRowPixels = compactChart ? 12 : 14;
+const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+const footprintWidth = Math.min(88, Math.max(1, candleSpacing * 0.9));
+const halfWidth = footprintWidth / 2;
+const showRowText = candleSpacing >= 44;
+const showSummary = candleSpacing >= 56;
+const footprintFontSize = clamp(candleSpacing * 0.14, 8, 11);
+
+ctx.save();
+ctx.font = getCanvasFont(footprintFontSize);
+ctx.textBaseline = 'middle';
+
+items.forEach(({ candle, index }) => {
+const footprint = computeVolumeFootprint(candle, renderCandles[index - 1], rowSize, {
+imbalancePercent: 300,
+maxRows: 72,
+valueAreaPercent: 70,
+});
+if (!footprint) return;
+
+const x = xForIndex(index);
+const left = x - halfWidth;
+const right = x + halfWidth;
+const highY = priceToY(candle.high);
+const lowY = priceToY(candle.low);
+const openY = priceToY(candle.open);
+const closeY = priceToY(candle.close);
+const trendColor = candle.close >= candle.open ? palette.green : palette.red;
+
+ctx.strokeStyle = hexToRgba(trendColor, 0.7);
+ctx.lineWidth = 1;
+ctx.beginPath();
+ctx.moveTo(x, highY);
+ctx.lineTo(x, lowY);
+ctx.stroke();
+
+const bodyTop = Math.min(openY, closeY);
+const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+ctx.strokeStyle = hexToRgba(trendColor, 0.68);
+ctx.strokeRect(x - Math.max(1, footprintWidth * 0.08), bodyTop, Math.max(2, footprintWidth * 0.16), bodyHeight);
+
+footprint.rows.forEach((row, rowIndex) => {
+const rowTopRaw = priceToY(row.priceHigh);
+const rowBottomRaw = priceToY(row.priceLow);
+const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
+const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
+const height = Math.max(1, bottom - top);
+if (bottom < chartArea.top || top > chartArea.top + chartArea.height) return;
+
+const buyIntensity = footprint.maxBuyVolume > 0 ? row.buyVolume / footprint.maxBuyVolume : 0;
+const sellIntensity = footprint.maxSellVolume > 0 ? row.sellVolume / footprint.maxSellVolume : 0;
+const buyWidth = Math.max(1, halfWidth * buyIntensity);
+const sellWidth = Math.max(1, halfWidth * sellIntensity);
+const rowCenterY = top + height / 2;
+const inValueArea = rowIndex >= footprint.valueAreaLowIndex && rowIndex <= footprint.valueAreaHighIndex;
+
+ctx.fillStyle = inValueArea ? hexToRgba(palette.textBright, theme === 'dark' ? 0.035 : 0.045) : hexToRgba(palette.textBright, 0.018);
+ctx.fillRect(left, top, footprintWidth, height);
+
+ctx.fillStyle = hexToRgba(palette.red, 0.1 + sellIntensity * 0.36);
+ctx.fillRect(x - sellWidth, top + 0.5, sellWidth, Math.max(1, height - 1));
+ctx.fillStyle = hexToRgba(palette.green, 0.1 + buyIntensity * 0.36);
+ctx.fillRect(x, top + 0.5, buyWidth, Math.max(1, height - 1));
+
+if (rowIndex === footprint.pocIndex) {
+ctx.strokeStyle = hexToRgba(palette.ma, 0.9);
+ctx.lineWidth = 1;
+ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, footprintWidth - 1), Math.max(1, height - 1));
+}
+
+if (row.sellImbalance) {
+ctx.strokeStyle = hexToRgba(palette.red, 0.95);
+ctx.lineWidth = 2;
+ctx.beginPath();
+ctx.moveTo(left + 1, top + 1);
+ctx.lineTo(left + 1, bottom - 1);
+ctx.stroke();
+}
+
+if (row.buyImbalance) {
+ctx.strokeStyle = hexToRgba(palette.green, 0.95);
+ctx.lineWidth = 2;
+ctx.beginPath();
+ctx.moveTo(right - 1, top + 1);
+ctx.lineTo(right - 1, bottom - 1);
+ctx.stroke();
+}
+
+if (showRowText && height >= 8 && halfWidth >= 18) {
+// TradingView highlights imbalanced sides by coloring the number itself.
+const neutralText = theme === 'dark' ? 'rgba(255, 250, 255, 0.82)' : 'rgba(31, 22, 51, 0.78)';
+ctx.textAlign = 'right';
+ctx.fillStyle = row.sellImbalance ? hexToRgba(palette.red, 1) : neutralText;
+ctx.fillText(formatCompact(row.sellVolume), x - 3, rowCenterY, halfWidth - 5);
+ctx.textAlign = 'left';
+ctx.fillStyle = row.buyImbalance ? hexToRgba(palette.green, 1) : neutralText;
+ctx.fillText(formatCompact(row.buyVolume), x + 3, rowCenterY, halfWidth - 5);
+}
+});
+
+const valueAreaHigh = footprint.rows[footprint.valueAreaHighIndex];
+const valueAreaLow = footprint.rows[footprint.valueAreaLowIndex];
+if (valueAreaHigh && valueAreaLow) {
+const vahY = priceToY(valueAreaHigh.priceHigh);
+const valY = priceToY(valueAreaLow.priceLow);
+ctx.strokeStyle = hexToRgba(palette.textBright, 0.46);
+ctx.lineWidth = 1;
+ctx.beginPath();
+ctx.moveTo(left, vahY);
+ctx.lineTo(right, vahY);
+ctx.moveTo(left, valY);
+ctx.lineTo(right, valY);
+ctx.stroke();
+}
+
+if (showSummary) {
+const summaryY = clamp(priceToY(candle.low) + 12, chartArea.top + 8, chartArea.top + chartArea.height - 8);
+const deltaPrefix = footprint.delta > 0 ? '+' : '';
+const summaryText = candleSpacing >= 72
+? `${formatCompact(footprint.totalVolume)} ${deltaPrefix}${formatCompact(footprint.delta)}`
+: `Δ ${deltaPrefix}${formatCompact(footprint.delta)}`;
+ctx.fillStyle = hexToRgba(footprint.delta >= 0 ? palette.green : palette.red, 0.9);
+ctx.textAlign = 'center';
+ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
+}
+});
+
+    ctx.restore();
+  };
+
+  const drawTimePriceOpportunity = (items: Array<{ candle: Candle; index: number }>) => {
+    if (items.length === 0) return;
+
+    const targetRowPixels = compactChart ? 12 : 14;
+    const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+    const profiles = computeTimePriceOpportunityProfiles(
+      items.map(({ candle, index }) => ({ ...candle, sourceIndex: index })),
+      rowSize,
+      {
+        initialBalanceBlockCount: 2,
+        maxRows: 84,
+        period: getTimePriceOpportunityPeriod(timeframe),
+        valueAreaPercent: 70,
+      }
+    );
+
+    if (profiles.length === 0) return;
+
+    const letterFontSize = clamp(candleSpacing * 0.24, 7, 11);
+    const summaryFontSize = clamp(candleSpacing * 0.18, 8, 10);
+    const showSummary = !compactChart && candleSpacing >= 5;
+
+    drawLinePath(ctx, closePoints, hexToRgba(palette.line, 0.58), 1.4);
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+
+    profiles.forEach((profile) => {
+      const periodLeft = clamp(
+        xForIndex(profile.sourceStartIndex) - candleSpacing / 2,
+        chartArea.left,
+        chartArea.left + chartArea.width
+      );
+      const periodRight = clamp(
+        xForIndex(profile.sourceEndIndex) + candleSpacing / 2,
+        chartArea.left,
+        chartArea.left + chartArea.width
+      );
+      const profileWidth = Math.max(1, periodRight - periodLeft);
+      const profileInset = clamp(candleSpacing * 0.28, 2, 9);
+      const availableWidth = Math.max(1, profileWidth - profileInset * 2);
+      const maxRowBlocks = Math.max(1, profile.maxTpoCount);
+      const cellWidth = clamp(Math.min(candleSpacing * 0.78, availableWidth / maxRowBlocks), 2.2, 12);
+      const profileBodyWidth = Math.min(availableWidth, maxRowBlocks * cellWidth);
+      const showLetters = cellWidth >= 7 && letterFontSize >= 7.5 && !compactChart;
+      const profileStartX = periodLeft + profileInset;
+
+      ctx.strokeStyle = hexToRgba(palette.gridStrong, theme === 'dark' ? 0.72 : 0.55);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(periodLeft + 0.5, chartArea.top);
+      ctx.lineTo(periodLeft + 0.5, chartArea.top + chartArea.height);
+      ctx.stroke();
+
+      profile.rows.forEach((row, rowIndex) => {
+        if (row.tpoCount === 0) return;
+
+        const rowTopRaw = priceToY(row.priceHigh);
+        const rowBottomRaw = priceToY(row.priceLow);
+        const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
+        const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
+        const height = Math.max(1, bottom - top);
+        const centerY = top + height / 2;
+        const inValueArea = rowIndex >= profile.valueAreaLowIndex && rowIndex <= profile.valueAreaHighIndex;
+        const rowWidth = Math.min(profileBodyWidth, row.tpoCount * cellWidth);
+
+        ctx.fillStyle = inValueArea
+          ? hexToRgba(palette.textBright, theme === 'dark' ? 0.055 : 0.07)
+          : hexToRgba(palette.textBright, 0.022);
+        ctx.fillRect(profileStartX, top, rowWidth, height);
+
+        row.letters.forEach((letter, letterIndex) => {
+          const blockX = profileStartX + letterIndex * cellWidth;
+          if (blockX > periodRight - 1) return;
+
+          const blockIndex = row.blockIndices[letterIndex] ?? letterIndex;
+          const blockAlpha = 0.22 + ((blockIndex % 26) / 25) * 0.42;
+          const blockColor = blockIndex % 52 < 26 ? palette.green : palette.ma;
+
+          ctx.fillStyle = hexToRgba(blockColor, blockAlpha);
+          ctx.fillRect(blockX + 0.5, top + 0.5, Math.max(1, cellWidth - 1), Math.max(1, height - 1));
+
+          if (showLetters && height >= 8) {
+            ctx.fillStyle = theme === 'dark' ? 'rgba(246, 248, 255, 0.84)' : 'rgba(18, 27, 38, 0.76)';
+            ctx.font = getCanvasFont(letterFontSize);
+            ctx.textAlign = 'center';
+            ctx.fillText(letter, blockX + cellWidth / 2, centerY, Math.max(1, cellWidth - 1));
+          }
+        });
+
+        if (rowIndex === profile.pocIndex) {
+          ctx.strokeStyle = hexToRgba(palette.ma, 0.95);
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(profileStartX + 0.5, top + 0.5, rowWidth, Math.max(1, height - 1));
+        }
+
+        if (row.isSinglePrint) {
+          ctx.fillStyle = hexToRgba(palette.red, 0.82);
+          ctx.fillRect(profileStartX + rowWidth + 1, top + 1, 2, Math.max(1, height - 2));
+        }
+      });
+
+      const pocRow = profile.rows[profile.pocIndex];
+      const valueAreaHigh = profile.rows[profile.valueAreaHighIndex];
+      const valueAreaLow = profile.rows[profile.valueAreaLowIndex];
+      const labelX = clamp(profileStartX + profileBodyWidth + 4, periodLeft + 18, periodRight - 4);
+
+      ctx.lineWidth = 1;
+      if (valueAreaHigh && valueAreaLow) {
+        const vahY = priceToY(valueAreaHigh.priceHigh);
+        const valY = priceToY(valueAreaLow.priceLow);
+        ctx.strokeStyle = hexToRgba(palette.textBright, 0.44);
+        ctx.beginPath();
+        ctx.moveTo(profileStartX, vahY);
+        ctx.lineTo(periodRight, vahY);
+        ctx.moveTo(profileStartX, valY);
+        ctx.lineTo(periodRight, valY);
+        ctx.stroke();
+      }
+
+      if (pocRow) {
+        const pocY = priceToY((pocRow.priceHigh + pocRow.priceLow) / 2);
+        ctx.strokeStyle = hexToRgba(palette.ma, 0.86);
+        ctx.beginPath();
+        ctx.moveTo(profileStartX, pocY);
+        ctx.lineTo(periodRight, pocY);
+        ctx.stroke();
+      }
+
+      const midpointY = priceToY(profile.midpointPrice);
+      ctx.strokeStyle = hexToRgba(palette.textBright, 0.32);
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(profileStartX, midpointY);
+      ctx.lineTo(periodRight, midpointY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const initialBalanceHighY = priceToY(profile.initialBalanceHigh);
+      const initialBalanceLowY = priceToY(profile.initialBalanceLow);
+      const initialBalanceX = periodLeft + 2;
+      ctx.strokeStyle = hexToRgba(palette.line, 0.76);
+      ctx.beginPath();
+      ctx.moveTo(initialBalanceX, initialBalanceHighY);
+      ctx.lineTo(initialBalanceX, initialBalanceLowY);
+      ctx.moveTo(initialBalanceX, initialBalanceHighY);
+      ctx.lineTo(initialBalanceX + 5, initialBalanceHighY);
+      ctx.moveTo(initialBalanceX, initialBalanceLowY);
+      ctx.lineTo(initialBalanceX + 5, initialBalanceLowY);
+      ctx.stroke();
+
+      if (showSummary && profileWidth >= 72) {
+        const summaryY = clamp(priceToY(profile.high) + 12, chartArea.top + 10, chartArea.top + chartArea.height - 10);
+        const pocPrice = pocRow ? (pocRow.priceHigh + pocRow.priceLow) / 2 : profile.close;
+        ctx.font = getCanvasFont(summaryFontSize);
+        ctx.fillStyle = hexToRgba(palette.textBright, 0.78);
+        ctx.textAlign = 'left';
+        ctx.fillText(`TPO ${profile.totalTpo}  POC ${formatPrice(pocPrice)}`, profileStartX, summaryY, Math.max(36, periodRight - profileStartX - 4));
+      }
+
+      if (profile.hasPoorHigh && profileWidth >= 40) {
+        ctx.font = getCanvasFont(summaryFontSize);
+        ctx.fillStyle = hexToRgba(palette.red, 0.9);
+        ctx.textAlign = 'right';
+        ctx.fillText('PH', labelX, priceToY(profile.high) + 6, 22);
+      }
+
+      if (profile.hasPoorLow && profileWidth >= 40) {
+        ctx.font = getCanvasFont(summaryFontSize);
+        ctx.fillStyle = hexToRgba(palette.red, 0.9);
+        ctx.textAlign = 'right';
+        ctx.fillText('PL', labelX, priceToY(profile.low) - 6, 22);
+      }
+    });
+
+    ctx.restore();
+  };
+
+  const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
+const tick = Math.max(2, candleWidth * 0.42);
+items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const isBullish = candle.close >= candle.open;
+        ctx.strokeStyle = isBullish ? palette.green : palette.red;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x, priceToY(candle.high));
+        ctx.lineTo(x, priceToY(candle.low));
+        ctx.moveTo(x - tick, priceToY(candle.open));
+        ctx.lineTo(x, priceToY(candle.open));
+        ctx.moveTo(x, priceToY(candle.close));
+        ctx.lineTo(x + tick, priceToY(candle.close));
+        ctx.stroke();
+      });
+    };
+
+    const drawHighLow = (items: Array<{ candle: Candle; index: number }>) => {
+      ctx.strokeStyle = palette.line;
+      ctx.lineWidth = Math.max(1.4, candleWidth * 0.3);
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        ctx.beginPath();
+        ctx.moveTo(x, priceToY(candle.high));
+        ctx.lineTo(x, priceToY(candle.low));
+        ctx.stroke();
+      });
+    };
+
+    const drawColumns = (items: Array<{ candle: Candle; index: number }>) => {
+      const bottomY = chartArea.top + chartArea.height;
+      items.forEach(({ candle, index }) => {
+        const x = xForIndex(index);
+        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
+        const isBullish = candle.close >= prevClose;
+        const closeY = priceToY(candle.close);
+        ctx.fillStyle = hexToRgba(isBullish ? palette.green : palette.red, 0.6);
+        ctx.fillRect(x - candleWidth / 2, Math.min(closeY, bottomY), candleWidth, Math.abs(bottomY - closeY));
+      });
+    };
+
+    const drawSteppedOrMarkerLine = (points: Array<{ x: number; y: number }>, mode: 'step' | 'markers') => {
+      if (points.length === 0) return;
+      if (mode === 'step') {
+        const stepped: Array<{ x: number; y: number }> = [];
+        points.forEach((point, index) => {
+          if (index > 0) stepped.push({ x: point.x, y: points[index - 1].y });
+          stepped.push(point);
+        });
+        drawLinePath(ctx, stepped, palette.line, 2.2);
+      } else {
+        drawLinePath(ctx, points, palette.line, 2.2);
+        ctx.fillStyle = palette.line;
+        points.forEach((point) => {
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    };
+
+    const drawHlcArea = () => {
+      if (visibleIndexedCandles.length === 0) return;
+      const highPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.high) }));
+      const lowPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.low) }));
+
+      ctx.fillStyle = hexToRgba(palette.line, 0.14);
+      ctx.beginPath();
+      highPoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+      for (let index = lowPoints.length - 1; index >= 0; index -= 1) ctx.lineTo(lowPoints[index].x, lowPoints[index].y);
+      ctx.closePath();
+      ctx.fill();
+
+      drawLinePath(ctx, highPoints, palette.green, 1.3);
+      drawLinePath(ctx, lowPoints, palette.red, 1.3);
+      drawLinePath(ctx, closePoints, palette.line, 2);
+    };
+
+    const drawBaseline = () => {
+      if (closePoints.length === 0) return;
+      const visiblePrices = visibleIndexedCandles.map(({ candle }) => candle.close);
+      const baselinePrice = (Math.max(...visiblePrices) + Math.min(...visiblePrices)) / 2;
+      const baselineY = priceToY(baselinePrice);
+      const topY = chartArea.top;
+      const bottomY = chartArea.top + chartArea.height;
+
+      const drawHalf = (farEdgeY: number, color: string) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(chartArea.left, Math.min(farEdgeY, baselineY), chartArea.width, Math.abs(farEdgeY - baselineY));
+        ctx.clip();
+
+        const gradient = ctx.createLinearGradient(0, farEdgeY, 0, baselineY);
+        gradient.addColorStop(0, hexToRgba(color, 0.32));
+        gradient.addColorStop(1, hexToRgba(color, 0.03));
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        closePoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+        ctx.lineTo(closePoints[closePoints.length - 1].x, baselineY);
+        ctx.lineTo(closePoints[0].x, baselineY);
+        ctx.closePath();
+        ctx.fill();
+
+        drawLinePath(ctx, closePoints, color, 2.2);
+        ctx.restore();
+      };
+
+      drawHalf(topY, palette.green);
+      drawHalf(bottomY, palette.red);
+
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(palette.text, 0.4);
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, baselineY);
+      ctx.lineTo(chartArea.left + chartArea.width, baselineY);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawBrickSeries = (bricks: Brick[]) => {
+      if (bricks.length === 0) return;
+      const spacing = chartArea.width / Math.max(1, bricks.length);
+      const width = clamp(spacing * 0.7, 1, 26);
+
+      bricks.forEach((brick, i) => {
+        const x = chartArea.left + (i + 0.5) * spacing;
+        const isBullish = brick.close >= brick.open;
+        const color = isBullish ? palette.green : palette.red;
+        const highY = priceToY(brick.high);
+        const lowY = priceToY(brick.low);
+        const openY = priceToY(brick.open);
+        const closeY = priceToY(brick.close);
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
+
+        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+        const bodyY = Math.min(openY, closeY);
+        ctx.fillStyle = color;
+        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
+      });
+    };
+
+    const drawKagiLine = (points: KagiPoint[]) => {
+      if (points.length < 2) return;
+      const spacing = chartArea.width / Math.max(1, points.length - 1);
+      const xAt = (i: number) => chartArea.left + i * spacing;
+
+      for (let i = 1; i < points.length; i += 1) {
+        const prev = points[i - 1];
+        const current = points[i];
+        const prevY = priceToY(prev.price);
+        const currentY = priceToY(current.price);
+
+        ctx.strokeStyle = current.yang ? palette.green : palette.red;
+        ctx.lineWidth = current.yang ? 2.4 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(xAt(i - 1), prevY);
+        ctx.lineTo(xAt(i), prevY);
+        ctx.lineTo(xAt(i), currentY);
+        ctx.stroke();
+      }
+    };
+
+    const drawPointFigureColumns = (columns: PFColumn[], boxSize: number) => {
+      if (columns.length === 0 || boxSize <= 0) return;
+      const spacing = chartArea.width / Math.max(1, columns.length);
+      const colWidth = clamp(spacing * 0.8, 4, 30);
+      const boxPixelHeight = Math.max(2, (boxSize / paddedPriceRange) * chartArea.height);
+      const half = Math.min(colWidth, boxPixelHeight) * 0.36;
+
+      columns.forEach((column, i) => {
+        const x = chartArea.left + (i + 0.5) * spacing;
+        const color = column.type === 'X' ? palette.green : palette.red;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1.2, colWidth * 0.09);
+
+        column.boxes.forEach((boxPrice) => {
+          const y = priceToY(boxPrice);
+          ctx.beginPath();
+          if (column.type === 'X') {
+            ctx.moveTo(x - half, y - half);
+            ctx.lineTo(x + half, y + half);
+            ctx.moveTo(x + half, y - half);
+            ctx.lineTo(x - half, y + half);
+          } else {
+            ctx.arc(x, y, half, 0, Math.PI * 2);
+          }
+          ctx.stroke();
+        });
+      });
+    };
+
+    switch (chartStyle) {
+      case 'area':
+        drawAreaFill(
+          closePoints,
+          theme === 'dark' ? 'rgba(85, 167, 255, 0.34)' : 'rgba(11, 114, 217, 0.28)',
+          palette.line
+        );
+        break;
+      case 'baseline':
+        drawBaseline();
+        break;
+      case 'hlc-area':
+        drawHlcArea();
+        break;
+      case 'line':
+        drawLinePath(ctx, closePoints, palette.line, 2.2);
+        break;
+      case 'line-markers':
+        drawSteppedOrMarkerLine(closePoints, 'markers');
+        break;
+      case 'step-line':
+        drawSteppedOrMarkerLine(closePoints, 'step');
+        break;
+      case 'bars':
+        drawBars(visibleIndexedCandles);
+        break;
+      case 'columns':
+        drawColumns(visibleIndexedCandles);
+        break;
+      case 'high-low':
+        drawHighLow(visibleIndexedCandles);
+        break;
+      case 'hollow-candles':
+        drawCandleBodies(visibleIndexedCandles, 'hollow-by-trend');
+        break;
+case 'volume-candles':
+drawVolumeScaledCandles(visibleIndexedCandles);
+break;
+case 'volume-footprint':
+drawVolumeFootprints(visibleIndexedCandles);
+break;
+case 'time-price-opportunity':
+drawTimePriceOpportunity(visibleIndexedCandles);
+break;
+case 'renko':
+case 'range':
+case 'line-break':
+        drawBrickSeries(nonStandardBricks);
+        break;
+      case 'kagi':
+        drawKagiLine(nonStandardKagiPoints);
+        break;
+      case 'point-figure':
+        drawPointFigureColumns(nonStandardPfColumns, nonStandardBoxSize);
+        break;
+      case 'candles':
+      case 'heikin-ashi':
+      default:
+        drawCandleBodies(visibleIndexedCandles, 'filled');
+        break;
+    }
+
+    (isNonStandardChartStyle ? [] : visiblePriceIndicators).forEach((indicator) => {
+      const computed = activeIndicatorSeries[indicator.id];
+      if (!computed) return;
+
+      const defaultLineWidth = computed.lines.length > 1 ? 1.25 : 1.7;
+      const endIndex = lastDrawableIndex(computed, candles.length, viewRange.endIndex);
+
+      drawIndicatorFills(ctx, computed, firstVisibleIndex, endIndex, xForIndex, priceToY);
+      computed.lines.forEach((line) => {
+        drawIndicatorSeriesLine(ctx, line, firstVisibleIndex, endIndex, xForIndex, priceToY, defaultLineWidth);
+      });
+      drawIndicatorMarkers(
+        ctx,
+        computed,
+        firstVisibleIndex,
+        Math.min(candles.length - 1, endIndex),
+        xForIndex,
+        priceToY,
+        axisFontSize
+      );
+    });
+
+    const currentPriceY = priceToY(latestCandle!.close);
+    const currentPriceColor = latestCandle!.close >= latestCandle!.open ? palette.green : palette.red;
+    const currentPriceInside =
+      currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
+    if (chartSettings.showCurrentPriceLine && currentPriceInside) {
+      ctx.strokeStyle = currentPriceColor;
+      ctx.setLineDash([1.5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, currentPriceY);
+      ctx.lineTo(chartArea.left + chartArea.width, currentPriceY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    paintDrawingsOnSurface({
+      ctx,
+      paneIndex,
+      surfaceId: null,
+      chartArea,
+      candles,
+      intervalMs,
+      viewRange,
+      candleSpacing,
+      priceToY,
+      xForIndex,
+      formatValue: formatPrice,
+      timeframe: pane.timeframe,
+      drawingPriceLabels,
+      drawingTimeLabels,
+    });
     ctx.restore();
 
     drawingPriceLabels.forEach((label) => {
@@ -16823,27 +17271,35 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     );
   };
 
+  // One portal for the whole oscillator legend stack: separate per-row portals keep
+  // their original DOM order inside the shared container even after the panes are
+  // reordered (Move up/down), leaving legends out of sync with the panes.
   const oscillatorLegendPortals = indicatorPaneStack
-    ? visiblePaneOscillatorIndicators.map((indicator) => {
-        const rowNode = oscillatorRowNodes[indicator.id];
-        if (!rowNode) return null;
+    ? createPortal(
+        <>
+          {visiblePaneOscillatorIndicators.map((indicator) => {
+            const rowNode = oscillatorRowNodes[indicator.id];
+            if (!rowNode) return null;
 
-        const settingsPlacement =
-          rowNode.offsetTop + 260 > indicatorPaneStack.clientHeight ? 'above' : 'below';
+            const settingsPlacement =
+              rowNode.offsetTop + 260 > indicatorPaneStack.clientHeight ? 'above' : 'below';
 
-        return createPortal(
-          <div
-            className="indicator-legend-overlay indicator-legend-overlay-oscillator"
-            data-visual-pane="oscillator"
-            style={{ top: rowNode.offsetTop + 4 }}
-            aria-label={`${getIndicatorDefinition(indicator.definitionId).name} pane ${paneIndex + 1}`}
-          >
-            {renderLegendRow(indicator, settingsPlacement, oscillatorGroupIds)}
-          </div>,
-          indicatorPaneStack,
-          `${paneIndex}-${indicator.id}-pane-legend`
-        );
-      })
+            return (
+              <div
+                key={`${paneIndex}-${indicator.id}-pane-legend`}
+                className="indicator-legend-overlay indicator-legend-overlay-oscillator"
+                data-visual-pane="oscillator"
+                style={{ top: rowNode.offsetTop + 4 }}
+                aria-label={`${getIndicatorDefinition(indicator.definitionId).name} pane ${paneIndex + 1}`}
+              >
+                {renderLegendRow(indicator, settingsPlacement, oscillatorGroupIds)}
+              </div>
+            );
+          })}
+        </>,
+        indicatorPaneStack,
+        `${paneIndex}-pane-legends`
+      )
     : null;
 
   return (
@@ -16870,6 +17326,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   };
   const getPaneDrawingCount = (paneIndex: number) =>
     isAuthenticated ? drawings.filter((drawing) => drawing.paneIndex === paneIndex).length : 0;
+  const getIndicatorPaneDrawingCount = (paneIndex: number, indicatorId: string) =>
+    isAuthenticated
+      ? drawings.filter((drawing) => drawing.paneIndex === paneIndex && drawing.indicatorId === indicatorId).length
+      : 0;
   const getSelectedDrawingForPane = (paneIndex: number) =>
     isAuthenticated
       ? drawings.find((drawing) => drawing.id === selectedDrawingId && drawing.paneIndex === paneIndex) ?? null
@@ -19023,14 +19483,15 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       </div>
     );
   };
-  const renderDrawingTextEditor = (paneIndex: number) => {
+  const renderDrawingTextEditor = (paneIndex: number, surfaceId: string | null = null) => {
     if (!isAuthenticated || !drawingTextEditor || drawingTextEditor.paneIndex !== paneIndex) return null;
+    if ((drawingTextEditor.indicatorId ?? null) !== surfaceId) return null;
 
     const drawing = drawings.find((current) => current.id === drawingTextEditor.drawingId);
     if (!drawing) return null;
 
     const points = drawing.anchors
-      .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor))
+      .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor, surfaceId))
       .filter((point): point is { x: number; y: number } => point !== null);
     if (points.length === 0) return null;
 
@@ -20338,8 +20799,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     className="chart-canvas chart-indicator-canvas"
                     aria-label={`${getIndicatorLegendName(indicator, pane.symbol)} indicator pane`}
                     data-cursor-tool={isAuthenticated ? cursorTool : 'cross'}
+                    data-active-drawing-tool={isAuthenticated ? activeDrawingTool ?? '' : ''}
                     data-pointer-area={hoverState.indicatorId === indicator.id ? hoverState.pointerArea : 'outside'}
+                    data-drawings-count={getIndicatorPaneDrawingCount(paneIndex, indicator.id)}
                     style={{ cursor: getCursorToolCanvasCursor() }}
+                    onMouseDown={(event) =>
+                        handleMouseDown(paneIndex, event, {
+                          indicatorId: indicator.id,
+                          isLast: indicatorIndex === visiblePaneOscillatorIndicators.length - 1,
+                        })
+                    }
+                    onMouseUp={handleMouseUp}
                     onMouseMove={(event) =>
                         handleIndicatorPaneMouseMove(
                           paneIndex,
@@ -20349,7 +20819,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         )
                     }
                     onMouseLeave={(event) => handleIndicatorPaneMouseLeave(paneIndex, event)}
+                    onWheel={(event) =>
+                        handleWheel(paneIndex, event, {
+                          indicatorId: indicator.id,
+                          isLast: indicatorIndex === visiblePaneOscillatorIndicators.length - 1,
+                        })
+                    }
                   />
+                  {renderDrawingTextEditor(paneIndex, indicator.id)}
                 </div>
               </Fragment>
             ));
