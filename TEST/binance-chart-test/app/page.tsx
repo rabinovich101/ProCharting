@@ -6997,8 +6997,80 @@ interface WatchlistQuote {
   quoteVolume: number;
 }
 
+// Multiple named watchlists, each grouped into collapsible sections (TV's
+// "Watchlist ⌄" menu: Create new list / Make a copy / Add section / etc).
+interface WatchlistSection {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  symbols: string[];
+}
+
+interface WatchlistList {
+  id: string;
+  name: string;
+  shared: boolean;
+  createdAt: number;
+  updatedAt: number;
+  sections: WatchlistSection[];
+}
+
 const WIDGETBAR_QUOTE_POLL_MS = 5000;
 const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.symbol);
+const WATCHLIST_LISTS_STORAGE_KEY = 'procharting:watchlist-lists:v1';
+const ACTIVE_WATCHLIST_STORAGE_KEY = 'procharting:watchlist-active:v1';
+const DEFAULT_WATCHLIST_ID = 'default';
+const MAX_WATCHLIST_LISTS = 20;
+
+const createDefaultWatchlistList = (): WatchlistList => {
+  const now = Date.now();
+  return {
+    id: DEFAULT_WATCHLIST_ID,
+    name: 'Watchlist',
+    shared: false,
+    createdAt: now,
+    updatedAt: now,
+    sections: [{ id: 'default-section', name: 'Crypto', collapsed: false, symbols: WATCHLIST_DEFAULT_SYMBOLS }],
+  };
+};
+
+const sanitizeWatchlistLists = (raw: unknown): WatchlistList[] => {
+  if (!Array.isArray(raw)) return [];
+
+  const sanitized: WatchlistList[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const candidate = entry as Partial<WatchlistList>;
+    if (typeof candidate.id !== 'string' || typeof candidate.name !== 'string') continue;
+
+    const rawSections = Array.isArray(candidate.sections) ? candidate.sections : [];
+    const sections: WatchlistSection[] = [];
+    for (const rawSection of rawSections) {
+      if (!rawSection || typeof rawSection !== 'object') continue;
+      const sectionCandidate = rawSection as Partial<WatchlistSection>;
+      if (typeof sectionCandidate.id !== 'string' || typeof sectionCandidate.name !== 'string') continue;
+      sections.push({
+        id: sectionCandidate.id,
+        name: sectionCandidate.name,
+        collapsed: sectionCandidate.collapsed === true,
+        symbols: Array.isArray(sectionCandidate.symbols)
+          ? sectionCandidate.symbols.filter((symbol): symbol is string => typeof symbol === 'string')
+          : [],
+      });
+    }
+
+    sanitized.push({
+      id: candidate.id,
+      name: candidate.name,
+      shared: candidate.shared === true,
+      createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : Date.now(),
+      updatedAt: typeof candidate.updatedAt === 'number' ? candidate.updatedAt : Date.now(),
+      sections,
+    });
+  }
+
+  return sanitized.slice(0, MAX_WATCHLIST_LISTS);
+};
 const WB_NARROW_SPACE = ' ';
 const WB_MINUS = '−';
 
@@ -7276,6 +7348,58 @@ const WB_ICON_PATHS: Record<string, ReactNode> = {
     </>
   ),
   'wb-collapse': <path fill="currentColor" d="m3.17 0 3.21 4-3.2 4L2 7.06 4.46 4 2 .94z" />,
+  // "Watchlist ⌄" dropdown menu icons (verbatim TradingView SVG paths).
+  'wl-menu-alert': (
+    <>
+      <path
+        fill="currentColor"
+        d="m19.54 4.5 3.96 4.32-.74.68-3.96-4.32.74-.68ZM7.46 4.5 3.5 8.82l.74.68L8.2 5.18l-.74-.68ZM19.74 10.33A7.5 7.5 0 0 1 21 14.5v.5h1v-.5a8.5 8.5 0 1 0-8.5 8.5h.5v-1h-.5a7.5 7.5 0 1 1 6.24-11.67Z"
+      />
+      <path fill="currentColor" d="M13 9v5h-3v1h4V9h-1ZM19 20v-4h1v4h4v1h-4v4h-1v-4h-4v-1h4Z" />
+    </>
+  ),
+  'wl-menu-rename': (
+    <path
+      fill="currentColor"
+      d="M16.73 6.56a2.5 2.5 0 0 1 3.54 0l1.17 1.17a2.5 2.5 0 0 1 0 3.54l-.59.58-9 9-1 1-.14.15H6v-4.7l.15-.15 1-1 9-9 .58-.59Zm2.83.7a1.5 1.5 0 0 0-2.12 0l-.23.24 3.29 3.3.23-.24a1.5 1.5 0 0 0 0-2.12l-1.17-1.17Zm.23 4.24L16.5 8.2l-8.3 8.3 3.3 3.3 8.3-8.3Zm-9 9L7.5 17.2l-.5.5V21h3.3l.5-.5Z"
+    />
+  ),
+  'wl-menu-section': (
+    <path
+      fill="currentColor"
+      d="M4 10h5V9H4v1zM11 10h6V9h-6v1zM24 10h-5V9h5v1zM6.5 14c-.83 0-1.5.67-1.5 1.5v3c0 .83.67 1.5 1.5 1.5h15c.83 0 1.5-.67 1.5-1.5v-3c0-.83-.67-1.5-1.5-1.5h-15zM6 15.5c0-.28.22-.5.5-.5h15c.28 0 .5.22.5.5v3a.5.5 0 0 1-.5.5h-15a.5.5 0 0 1-.5-.5v-3z"
+    />
+  ),
+  'wl-menu-clear': (
+    <>
+      <path
+        stroke="currentColor"
+        fill="none"
+        d="M5.5 16.5c1 3 7 7 11 7 2-4 2-8.5 2-8.5s-1-3.5-2-4-4.5.5-4.5.5-3 3.5-6.5 5z"
+      />
+      <path
+        stroke="currentColor"
+        fill="none"
+        d="M15.5 11l3-6s.5-1 1.5-.5.5 1.5.5 1.5l-3 6M12 11.5l6.5 3.5M7.5 19c2-.5 4-2.5 4-2.5m0 5.5c2-1 3-3.5 3-3.5"
+      />
+    </>
+  ),
+  'wl-menu-create': (
+    <path
+      fill="currentColor"
+      d="M23 13h-1V4H6v19.476L14 20l3.008 1.307-.42.907L14 21.09 5 25V3h18zm0 6h4v1h-4v4h-1v-4h-4v-1h4v-4h1zm-6-3H9v-1h8zm2-4H9v-1h10zm0-4.005H9v-1h10z"
+    />
+  ),
+  'wl-menu-upload': (
+    <path stroke="currentColor" fill="none" d="M6.5 16v4.5a1 1 0 001 1h14a1 1 0 001-1V16M14.5 18V5.5m-4 4l4-4l4 4" />
+  ),
+  'wl-menu-open': (
+    <path
+      stroke="currentColor"
+      fill="none"
+      d="M5.5 11.5v8a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1v-8m-17 0v-4a1 1 0 0 1 1-1h4l2 2h9a1 1 0 0 1 1 1v2m-17 0h17"
+    />
+  ),
 };
 
 const WbIcon = ({
@@ -8526,7 +8650,18 @@ export default function Home() {
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
-  const [watchlistSectionCollapsed, setWatchlistSectionCollapsed] = useState(false);
+  // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
+  const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
+  const [activeWatchlistId, setActiveWatchlistId] = useState<string>(DEFAULT_WATCHLIST_ID);
+  const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
+  const [watchlistNameDialog, setWatchlistNameDialog] = useState<{
+    mode: 'rename' | 'create' | 'copy';
+    value: string;
+  } | null>(null);
+  const [watchlistOpenPickerOpen, setWatchlistOpenPickerOpen] = useState(false);
+  const [watchlistShareStatus, setWatchlistShareStatus] = useState('');
+  const [watchlistSectionRenamingId, setWatchlistSectionRenamingId] = useState<string | null>(null);
+  const watchlistUploadInputRef = useRef<HTMLInputElement | null>(null);
   // Fraction of the widget page height occupied by the watchlist (rest is details),
   // mirroring TV's draggable widget handle between the two stacked widgets.
   const [watchlistSplit, setWatchlistSplit] = useState(0.5);
@@ -8605,6 +8740,240 @@ export default function Home() {
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
+
+  // ----- "Watchlist ⌄" dropdown menu: create/rename/copy/clear/share/open lists -----
+  const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0];
+
+  const persistWatchlistLists = (lists: WatchlistList[]) => {
+    const nextLists = lists.slice(0, MAX_WATCHLIST_LISTS);
+    setWatchlistLists(nextLists);
+    try {
+      window.localStorage.setItem(WATCHLIST_LISTS_STORAGE_KEY, JSON.stringify(nextLists));
+    } catch {
+      // ignore storage failures (private browsing, quota, etc.)
+    }
+  };
+
+  const setPersistedActiveWatchlistId = (id: string) => {
+    setActiveWatchlistId(id);
+    try {
+      window.localStorage.setItem(ACTIVE_WATCHLIST_STORAGE_KEY, id);
+    } catch {
+      // ignore storage failures
+    }
+  };
+
+  // Watchlist management mirrors TV: browsing the menu is free, but every
+  // mutating action (rename, create, copy, clear, share, upload, open) requires
+  // an account — same gate TV shows when you click these while signed out.
+  const requireWatchlistAuth = () => {
+    if (isAuthenticated) return true;
+    openAuthPanel('signup', 'watchlists');
+    return false;
+  };
+
+  const toggleWatchlistMenu = () => {
+    setWatchlistMenuOpen((current) => !current);
+  };
+
+  const closeWatchlistMenu = () => setWatchlistMenuOpen(false);
+
+  const openWatchlistNameDialog = (mode: 'rename' | 'create' | 'copy') => {
+    if (!requireWatchlistAuth()) return;
+    setWatchlistMenuOpen(false);
+    const suggested =
+      mode === 'rename'
+        ? activeWatchlistList.name
+        : mode === 'copy'
+          ? `${activeWatchlistList.name} copy`
+          : `List ${watchlistLists.length + 1}`;
+    setWatchlistNameDialog({ mode, value: suggested });
+  };
+
+  const confirmWatchlistNameDialog = () => {
+    if (!watchlistNameDialog) return;
+    const trimmed = watchlistNameDialog.value.trim();
+    const now = Date.now();
+
+    if (watchlistNameDialog.mode === 'rename') {
+      const name = trimmed.length > 0 ? trimmed : activeWatchlistList.name;
+      persistWatchlistLists(
+        watchlistLists.map((list) => (list.id === activeWatchlistId ? { ...list, name, updatedAt: now } : list))
+      );
+    } else if (watchlistNameDialog.mode === 'copy') {
+      const name = trimmed.length > 0 ? trimmed : `${activeWatchlistList.name} copy`;
+      const clone: WatchlistList = {
+        id: `list-${now}`,
+        name,
+        shared: false,
+        createdAt: now,
+        updatedAt: now,
+        sections: activeWatchlistList.sections.map((section) => ({
+          ...section,
+          id: `${section.id}-${now}`,
+          symbols: [...section.symbols],
+        })),
+      };
+      persistWatchlistLists([clone, ...watchlistLists]);
+      setPersistedActiveWatchlistId(clone.id);
+    } else {
+      const name = trimmed.length > 0 ? trimmed : `List ${watchlistLists.length + 1}`;
+      const created: WatchlistList = {
+        id: `list-${now}`,
+        name,
+        shared: false,
+        createdAt: now,
+        updatedAt: now,
+        sections: [],
+      };
+      persistWatchlistLists([created, ...watchlistLists]);
+      setPersistedActiveWatchlistId(created.id);
+    }
+    setWatchlistNameDialog(null);
+  };
+
+  const handleClearActiveWatchlist = () => {
+    if (!requireWatchlistAuth()) return;
+    const now = Date.now();
+    persistWatchlistLists(
+      watchlistLists.map((list) =>
+        list.id === activeWatchlistId
+          ? { ...list, updatedAt: now, sections: list.sections.map((section) => ({ ...section, symbols: [] })) }
+          : list
+      )
+    );
+    setWatchlistMenuOpen(false);
+  };
+
+  const handleAddWatchlistSection = () => {
+    if (!requireWatchlistAuth()) return;
+    const now = Date.now();
+    const newSection: WatchlistSection = { id: `section-${now}`, name: 'New section', collapsed: false, symbols: [] };
+    persistWatchlistLists(
+      watchlistLists.map((list) =>
+        list.id === activeWatchlistId ? { ...list, updatedAt: now, sections: [...list.sections, newSection] } : list
+      )
+    );
+    setWatchlistSectionRenamingId(newSection.id);
+    setWatchlistMenuOpen(false);
+  };
+
+  const commitWatchlistSectionRename = (sectionId: string, rawName: string) => {
+    const name = rawName.trim() || 'New section';
+    const now = Date.now();
+    persistWatchlistLists(
+      watchlistLists.map((list) =>
+        list.id === activeWatchlistId
+          ? {
+              ...list,
+              updatedAt: now,
+              sections: list.sections.map((section) => (section.id === sectionId ? { ...section, name } : section)),
+            }
+          : list
+      )
+    );
+    setWatchlistSectionRenamingId(null);
+  };
+
+  const toggleWatchlistSectionCollapsed = (sectionId: string) => {
+    setWatchlistLists((current) =>
+      current.map((list) =>
+        list.id === activeWatchlistId
+          ? {
+              ...list,
+              sections: list.sections.map((section) =>
+                section.id === sectionId ? { ...section, collapsed: !section.collapsed } : section
+              ),
+            }
+          : list
+      )
+    );
+  };
+
+  const toggleWatchlistShare = () => {
+    if (!requireWatchlistAuth()) return;
+    const now = Date.now();
+    const nextShared = !activeWatchlistList.shared;
+    persistWatchlistLists(
+      watchlistLists.map((list) =>
+        list.id === activeWatchlistId ? { ...list, shared: nextShared, updatedAt: now } : list
+      )
+    );
+    if (nextShared && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      const url = `${window.location.origin}${window.location.pathname}?watchlist=${activeWatchlistId}`;
+      navigator.clipboard.writeText(url).then(
+        () => setWatchlistShareStatus('Link copied'),
+        () => setWatchlistShareStatus('')
+      );
+      window.setTimeout(() => setWatchlistShareStatus(''), 2000);
+    }
+  };
+
+  const handleAddAlertOnList = () => {
+    if (!requireWatchlistAuth()) return;
+    setWatchlistMenuOpen(false);
+    setWidgetbarPage('alerts');
+  };
+
+  const openWatchlistPicker = () => {
+    if (!requireWatchlistAuth()) return;
+    setWatchlistMenuOpen(false);
+    setWatchlistOpenPickerOpen(true);
+  };
+
+  const switchActiveWatchlist = (id: string) => {
+    setPersistedActiveWatchlistId(id);
+    setWatchlistOpenPickerOpen(false);
+  };
+
+  const deleteWatchlistList = (id: string) => {
+    if (watchlistLists.length <= 1) return;
+    const next = watchlistLists.filter((list) => list.id !== id);
+    persistWatchlistLists(next);
+    if (activeWatchlistId === id) {
+      setPersistedActiveWatchlistId(next[0].id);
+    }
+  };
+
+  const triggerWatchlistUpload = () => {
+    if (!requireWatchlistAuth()) return;
+    setWatchlistMenuOpen(false);
+    watchlistUploadInputRef.current?.click();
+  };
+
+  const handleWatchlistUploadFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    file.text().then((text) => {
+      const tokens = text
+        .split(/[\s,;]+/)
+        .map((token) => token.trim().toUpperCase())
+        .filter(Boolean);
+      const catalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
+      const seen = new Set<string>();
+      const symbols: string[] = [];
+      for (const token of tokens) {
+        const match = catalog.find((option) => option.symbol === token || option.base === token);
+        if (match && !seen.has(match.symbol)) {
+          seen.add(match.symbol);
+          symbols.push(match.symbol);
+        }
+      }
+      const now = Date.now();
+      const created: WatchlistList = {
+        id: `list-${now}`,
+        name: file.name.replace(/\.[^.]+$/, '') || `List ${watchlistLists.length + 1}`,
+        shared: false,
+        createdAt: now,
+        updatedAt: now,
+        sections: [{ id: `section-${now}`, name: 'Imported', collapsed: false, symbols }],
+      };
+      persistWatchlistLists([created, ...watchlistLists]);
+      setPersistedActiveWatchlistId(created.id);
+    });
+  };
+
   const [pendingDrawing, setPendingDrawing] = useState<PendingDrawing | null>(null);
   // TradingView-style marquee "Zoom in" tool: click the rail button, drag a
   // rectangle on the chart, then zoom both axes (time + price) into that box.
@@ -9406,6 +9775,20 @@ export default function Home() {
           );
         }
       }
+
+      const rawWatchlistLists = window.localStorage.getItem(WATCHLIST_LISTS_STORAGE_KEY);
+      if (rawWatchlistLists) {
+        const parsedWatchlistLists = sanitizeWatchlistLists(JSON.parse(rawWatchlistLists));
+        if (parsedWatchlistLists.length > 0) {
+          setWatchlistLists(parsedWatchlistLists);
+          const rawActiveWatchlistId = window.localStorage.getItem(ACTIVE_WATCHLIST_STORAGE_KEY);
+          setActiveWatchlistId(
+            rawActiveWatchlistId && parsedWatchlistLists.some((list) => list.id === rawActiveWatchlistId)
+              ? rawActiveWatchlistId
+              : parsedWatchlistLists[0].id
+          );
+        }
+      }
     } catch {
       setFavoriteCursorTools({});
     }
@@ -9851,6 +10234,24 @@ export default function Home() {
         freehandDrawingRef.current = null;
         measureDrawingDragRef.current = null;
         drawingDragRef.current = createDrawingDragState(activePaneIndex);
+        setWatchlistMenuOpen(false);
+        setWatchlistNameDialog(null);
+        setWatchlistOpenPickerOpen(false);
+      }
+
+      if (
+        event.code === 'KeyW' &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        isAuthenticatedRef.current &&
+        !editableTarget
+      ) {
+        event.preventDefault();
+        setWatchlistMenuOpen(false);
+        setWatchlistOpenPickerOpen(true);
+        return;
       }
 
       if (
@@ -20002,22 +20403,109 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   // ===== TradingView right widget bar =====
   const renderWatchlistPage = () => {
     const selectedQuote = watchlistQuotes[activeSymbol] ?? null;
-    const rows: Array<{ symbol: string; option: SymbolSearchOption; quote: WatchlistQuote | null }> = [];
-    for (const symbol of WATCHLIST_DEFAULT_SYMBOLS) {
-      const option =
-        symbolSearchOptions.find((candidate) => candidate.symbol === symbol) ??
-        SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
-      if (option) rows.push({ symbol, option, quote: watchlistQuotes[symbol] ?? null });
-    }
+    const watchlistCatalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
+    const resolveWatchlistOption = (symbol: string) =>
+      watchlistCatalog.find((candidate) => candidate.symbol === symbol) ??
+      SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
 
     return (
       <div className="wb-page wb-page-watchlist">
         <div className="wb-widget wb-watchlist" style={{ flexBasis: `${watchlistSplit * 100}%` }}>
           <div className="wb-widget-header">
-            <button type="button" className="wb-title-button" aria-label="Watchlists" data-name="wb-watchlists-button">
-              <span className="wb-title-text">Watchlist</span>
-              <WbCaretIcon />
-            </button>
+            <div className="wb-watchlists-menu-anchor">
+              <button
+                type="button"
+                className="wb-title-button"
+                aria-label="Watchlist"
+                aria-expanded={watchlistMenuOpen}
+                data-name="wb-watchlists-button"
+                onClick={toggleWatchlistMenu}
+              >
+                <span className="wb-title-text">{activeWatchlistList.name}</span>
+                <WbCaretIcon />
+              </button>
+              {watchlistMenuOpen && (
+                <>
+                  <div className="wb-menu-scrim" onClick={closeWatchlistMenu} />
+                  <div className="wb-wlmenu" role="menu" aria-label="Watchlist actions">
+                    <div
+                      className="wb-wlmenu-row wb-wlmenu-switch-row"
+                      role="menuitemcheckbox"
+                      aria-checked={activeWatchlistList.shared}
+                    >
+                      <span className="wb-wlmenu-title">{watchlistShareStatus || 'Share list'}</span>
+                      <label className="wb-wlmenu-switch-wrap">
+                        <input
+                          type="checkbox"
+                          className="layout-sync-input"
+                          checked={activeWatchlistList.shared}
+                          onChange={toggleWatchlistShare}
+                        />
+                        <span className="layout-sync-switch" aria-hidden="true" />
+                      </label>
+                    </div>
+                    <div className="wb-wlmenu-divider" role="separator" />
+                    <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={handleAddAlertOnList}>
+                      <WbIcon name="wl-menu-alert" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Add alert on the list…</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="wb-wlmenu-row"
+                      role="menuitem"
+                      onClick={() => openWatchlistNameDialog('copy')}
+                    >
+                      <WbIcon name="ot-clone" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Make a copy…</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="wb-wlmenu-row"
+                      role="menuitem"
+                      onClick={() => openWatchlistNameDialog('rename')}
+                    >
+                      <WbIcon name="wl-menu-rename" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Rename</span>
+                    </button>
+                    <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={handleAddWatchlistSection}>
+                      <WbIcon name="wl-menu-section" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Add section</span>
+                    </button>
+                    <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={handleClearActiveWatchlist}>
+                      <WbIcon name="wl-menu-clear" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Clear list</span>
+                    </button>
+                    <div className="wb-wlmenu-divider" role="separator" />
+                    <button
+                      type="button"
+                      className="wb-wlmenu-row"
+                      role="menuitem"
+                      onClick={() => openWatchlistNameDialog('create')}
+                    >
+                      <WbIcon name="wl-menu-create" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Create new list…</span>
+                    </button>
+                    <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={triggerWatchlistUpload}>
+                      <WbIcon name="wl-menu-upload" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Upload list…</span>
+                    </button>
+                    <div className="wb-wlmenu-divider" role="separator" />
+                    <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={openWatchlistPicker}>
+                      <WbIcon name="wl-menu-open" className="wb-wlmenu-icon" />
+                      <span className="wb-wlmenu-title">Open list…</span>
+                      <span className="wb-wlmenu-hotkey">⇧ W</span>
+                    </button>
+                  </div>
+                </>
+              )}
+              <input
+                ref={watchlistUploadInputRef}
+                type="file"
+                accept=".txt,.csv"
+                className="sr-only"
+                onChange={handleWatchlistUploadFile}
+              />
+            </div>
             <span className="wb-header-spacer" />
             <button type="button" className="wb-icon-button" aria-label="Add symbol" onClick={openSymbolSearch}>
               <WbIcon name="wl-add" />
@@ -20037,51 +20525,79 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <span className="wb-col-num wb-col-chgpct">Chg%</span>
           </div>
           <div className="wb-watchlist-body">
-            <button
-              type="button"
-              className="wb-section-row"
-              aria-expanded={!watchlistSectionCollapsed}
-              onClick={() => setWatchlistSectionCollapsed((current) => !current)}
-            >
-              <svg
-                viewBox="0 0 8 8"
-                width="8"
-                height="8"
-                aria-hidden="true"
-                className="wb-section-caret"
-                data-collapsed={watchlistSectionCollapsed ? 'true' : 'false'}
-              >
-                <path fill="currentColor" d="m0 2.17 4 3.21 4-3.2L7.06 1 4 3.46.94 1z" />
-              </svg>
-              <span className="wb-section-label">Crypto</span>
-            </button>
-            {!watchlistSectionCollapsed &&
-              rows.map(({ symbol, option, quote }) => {
-                const positive = (quote?.changePercent ?? 0) >= 0;
-                const toneClass = positive ? 'wb-up' : 'wb-down';
-                return (
+            {activeWatchlistList.sections.map((section) => {
+              const isRenamingSection = watchlistSectionRenamingId === section.id;
+              return (
+                <div className="wb-section-group" key={section.id}>
                   <button
                     type="button"
-                    key={symbol}
-                    className="wb-row"
-                    data-selected={symbol === activeSymbol ? 'true' : 'false'}
-                    onClick={() => selectSymbolSearchOption(symbol)}
+                    className="wb-section-row"
+                    aria-expanded={!section.collapsed}
+                    onClick={() => toggleWatchlistSectionCollapsed(section.id)}
                   >
-                    <span className="wb-col-flag" aria-hidden="true" />
-                    <span className="wb-col-symbol wb-row-symbol">
-                      <SymbolLogo option={option} className="wb-row-logo" />
-                      <span className="wb-row-name">{option.base}</span>
-                    </span>
-                    <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
-                    <span className={`wb-col-num wb-col-chg ${toneClass}`}>
-                      {quote ? formatWbChange(quote.change, quote.last) : '—'}
-                    </span>
-                    <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
-                      {quote ? formatWbPercent(quote.changePercent) : '—'}
-                    </span>
+                    <svg
+                      viewBox="0 0 8 8"
+                      width="8"
+                      height="8"
+                      aria-hidden="true"
+                      className="wb-section-caret"
+                      data-collapsed={section.collapsed ? 'true' : 'false'}
+                    >
+                      <path fill="currentColor" d="m0 2.17 4 3.21 4-3.2L7.06 1 4 3.46.94 1z" />
+                    </svg>
+                    {isRenamingSection ? (
+                      <input
+                        autoFocus
+                        type="text"
+                        className="wb-section-rename-input"
+                        defaultValue={section.name}
+                        onClick={(event) => event.stopPropagation()}
+                        onBlur={(event) => commitWatchlistSectionRename(section.id, event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') event.currentTarget.blur();
+                          if (event.key === 'Escape') {
+                            event.stopPropagation();
+                            setWatchlistSectionRenamingId(null);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <span className="wb-section-label">{section.name}</span>
+                    )}
                   </button>
-                );
-              })}
+                  {!section.collapsed &&
+                    section.symbols.map((symbol) => {
+                      const option = resolveWatchlistOption(symbol);
+                      if (!option) return null;
+                      const quote = watchlistQuotes[symbol] ?? null;
+                      const positive = (quote?.changePercent ?? 0) >= 0;
+                      const toneClass = positive ? 'wb-up' : 'wb-down';
+                      return (
+                        <button
+                          type="button"
+                          key={symbol}
+                          className="wb-row"
+                          data-selected={symbol === activeSymbol ? 'true' : 'false'}
+                          onClick={() => selectSymbolSearchOption(symbol)}
+                        >
+                          <span className="wb-col-flag" aria-hidden="true" />
+                          <span className="wb-col-symbol wb-row-symbol">
+                            <SymbolLogo option={option} className="wb-row-logo" />
+                            <span className="wb-row-name">{option.base}</span>
+                          </span>
+                          <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
+                          <span className={`wb-col-num wb-col-chg ${toneClass}`}>
+                            {quote ? formatWbChange(quote.change, quote.last) : '—'}
+                          </span>
+                          <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
+                            {quote ? formatWbPercent(quote.changePercent) : '—'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              );
+            })}
           </div>
         </div>
         <div
@@ -21348,6 +21864,124 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+          {watchlistNameDialog && (
+            <div className="header-modal-backdrop" onMouseDown={() => setWatchlistNameDialog(null)}>
+              <div
+                className="header-modal template-save-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label={
+                  watchlistNameDialog.mode === 'rename'
+                    ? 'Rename list'
+                    : watchlistNameDialog.mode === 'copy'
+                      ? 'Make a copy'
+                      : 'Create new list'
+                }
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <div className="header-modal-title">
+                  <strong>
+                    {watchlistNameDialog.mode === 'rename'
+                      ? 'Rename list'
+                      : watchlistNameDialog.mode === 'copy'
+                        ? 'Make a copy'
+                        : 'Create new list'}
+                  </strong>
+                  <button type="button" aria-label="Close menu" onClick={() => setWatchlistNameDialog(null)}>
+                    ×
+                  </button>
+                </div>
+                <div className="template-save-body">
+                  <label className="header-panel-field">
+                    <span>List name</span>
+                    <input
+                      autoFocus
+                      value={watchlistNameDialog.value}
+                      onChange={(event) =>
+                        setWatchlistNameDialog((current) =>
+                          current ? { ...current, value: event.target.value } : current
+                        )
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          confirmWatchlistNameDialog();
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="settings-footer">
+                  <button type="button" onClick={() => setWatchlistNameDialog(null)}>
+                    Cancel
+                  </button>
+                  <button type="button" className="settings-ok" onClick={confirmWatchlistNameDialog}>
+                    {watchlistNameDialog.mode === 'rename'
+                      ? 'Rename'
+                      : watchlistNameDialog.mode === 'copy'
+                        ? 'Copy'
+                        : 'Create'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {watchlistOpenPickerOpen && (
+            <div className="header-modal-backdrop" onMouseDown={() => setWatchlistOpenPickerOpen(false)}>
+              <div
+                className="header-modal watchlist-open-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Open list"
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <div className="header-modal-title">
+                  <strong>Open list</strong>
+                  <button type="button" aria-label="Close menu" onClick={() => setWatchlistOpenPickerOpen(false)}>
+                    ×
+                  </button>
+                </div>
+                <div className="watchlist-open-list">
+                  {watchlistLists.map((list) => {
+                    const symbolCount = list.sections.reduce((sum, section) => sum + section.symbols.length, 0);
+                    return (
+                      <button
+                        key={list.id}
+                        type="button"
+                        className="watchlist-open-row"
+                        data-active={list.id === activeWatchlistId ? 'true' : 'false'}
+                        onClick={() => switchActiveWatchlist(list.id)}
+                      >
+                        <span className="watchlist-open-row-name">{list.name}</span>
+                        <span className="watchlist-open-row-count">{symbolCount} symbols</span>
+                        {watchlistLists.length > 1 && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            className="watchlist-open-row-delete"
+                            aria-label={`Delete ${list.name}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              deleteWatchlistList(list.id);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                deleteWatchlistList(list.id);
+                              }
+                            }}
+                          >
+                            <WbIcon name="ot-trash" size={18} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
           {featureDialog && (
