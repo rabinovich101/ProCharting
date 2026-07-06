@@ -6981,6 +6981,369 @@ const getIndicatorLegendValues = ({
   return values;
 };
 
+// ===== TradingView right widget bar (watchlist / alerts / object tree / data window) =====
+// All icons below are TradingView's exact SVG paths captured from the live widget bar.
+type WidgetbarPageId = 'watchlist' | 'alerts' | 'objectTree';
+type WidgetbarAlertsTab = 'alerts' | 'log';
+type WidgetbarObjectTreeTab = 'tree' | 'data';
+
+interface WatchlistQuote {
+  last: number;
+  change: number;
+  changePercent: number;
+  high: number;
+  low: number;
+  volume: number;
+  quoteVolume: number;
+}
+
+const WIDGETBAR_QUOTE_POLL_MS = 5000;
+const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.symbol);
+const WB_NARROW_SPACE = ' ';
+const WB_MINUS = '−';
+
+const formatWbPrice = (value: number) => {
+  if (!Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  const decimals = abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs > 0 ? 6 : 2;
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+};
+
+// TV renders negative numbers with a typographic minus and no plus on watchlist cells.
+const formatWbSigned = (value: number, suffix = '') => {
+  const text = formatWbPrice(Math.abs(value));
+  return value < 0 ? `${WB_MINUS}${text}${suffix}` : `${text}${suffix}`;
+};
+
+const formatWbPlusSigned = (value: number, suffix = '') => {
+  const text = formatWbPrice(Math.abs(value));
+  return value < 0 ? `${WB_MINUS}${text}${suffix}` : `+${text}${suffix}`;
+};
+
+const wbPriceDecimals = (value: number) => {
+  const abs = Math.abs(value);
+  return abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs > 0 ? 6 : 2;
+};
+
+// Change cells use the precision of the symbol's last price (TV keeps them aligned).
+const formatWbChange = (change: number, referencePrice: number, plus = false) => {
+  if (!Number.isFinite(change)) return '—';
+  const decimals = wbPriceDecimals(referencePrice);
+  const text = Math.abs(change).toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  return change < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
+};
+
+// Percent cells are always two decimals on TV.
+const formatWbPercent = (value: number, plus = false) => {
+  if (!Number.isFinite(value)) return '—';
+  const text = `${Math.abs(value).toFixed(2)}%`;
+  return value < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
+};
+
+// Compact volume like TV's data window: "88.33 M" with a narrow no-break space.
+const formatWbCompact = (value: number | null | undefined) => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? WB_MINUS : '';
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}${WB_NARROW_SPACE}T`;
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}${WB_NARROW_SPACE}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}${WB_NARROW_SPACE}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)}${WB_NARROW_SPACE}K`;
+  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+};
+
+const formatWbDate = (timestamp: number) => {
+  const date = new Date(timestamp);
+  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short' });
+  const day = date.getDate();
+  const month = date.toLocaleDateString('en-GB', { month: 'short' });
+  const year = String(date.getFullYear()).slice(-2);
+  return `${weekday} ${day} ${month} '${year}`;
+};
+
+const formatWbTime = (timestamp: number) =>
+  new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+const WB_INTRADAY_TIMEFRAMES = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h']);
+
+const WB_ICON_PATHS: Record<string, ReactNode> = {
+  'rail-watchlist': (
+    <>
+      <path fill="currentColor" d="M28 16H16v1h12v-1ZM28 20H16v1h12v-1ZM16 24h12v1H16v-1Z" />
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="m22 30-10 4V12a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v22l-10-4Zm-9 2.52V12h18v20.52l-9-3.6-9 3.6Z"
+      />
+    </>
+  ),
+  'rail-alerts': (
+    <>
+      <path fill="currentColor" d="M35 14.66 29.16 9l-.7.72 5.84 5.66.7-.72ZM9 14.66 14.84 9l.7.72-5.84 5.66-.7-.72ZM22 16v7h-5v1h6v-8h-1Z" />
+      <path fill="currentColor" fillRule="evenodd" d="M22 33a11 11 0 1 0 0-22 11 11 0 0 0 0 22Zm0-1a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z" />
+    </>
+  ),
+  'rail-object-tree': (
+    <path
+      fill="currentColor"
+      d="M21.34 12.13a1 1 0 0 1 .98 0l10.41 5.93a1 1 0 0 1 0 1.73l-10.4 5.93a1 1 0 0 1-.99 0L10.78 19.8a1 1 0 0 1 0-1.75l10.56-5.92Zm.49.87-10.56 5.93 10.56 5.93 10.4-5.93L21.84 13ZM33.5 24.86l-11.66 6.8L10 25l.5-.87 11.33 6.38L32.99 24l.5.87Z"
+    />
+  ),
+  'rail-screener': (
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M22 8a14 14 0 1 0 0 28 14 14 0 0 0 0-28ZM9 22a13 13 0 0 1 22.03-9.35L27.5 16.2a8 8 0 1 0 .68.73l3.55-3.55A13 13 0 1 1 9 22Zm17.79-5.1a7 7 0 1 0 .68.74l-3.62 3.6A2 2 0 0 1 22 24a2 2 0 1 1 1.25-3.56l3.54-3.54Z"
+    />
+  ),
+  'rail-pine': (
+    <>
+      <path
+        fill="currentColor"
+        d="M22.38 10.18a.5.5 0 0 0-.78.02l-9.5 12.5a.5.5 0 0 0 .57.77l6.85-2.4 5.72 4.81c.17.14.4.16.59.04l5.93-3.75a.5.5 0 0 0 .12-.74zm-8.47 11.8L22 11.3l8.73 10.33-5.14 3.25-5.65-4.76a.5.5 0 0 0-.5-.1z"
+      />
+      <path fill="currentColor" d="M13.64 26 9.1 32.2a.5.5 0 0 0 .4.8h25a.5.5 0 0 0 .4-.8L30.36 26l-.8.59 3.95 5.4H10.5l3.96-5.4z" />
+    </>
+  ),
+  'rail-calendar': (
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      d="M15 11h2v4h-2v-4Zm-1 0a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1h8v-1a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1h1a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3h1v-1Zm4 2h8v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2h1a2 2 0 0 1 2 2v4H11v-4c0-1.1.9-2 2-2h1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2Zm-7 7v11c0 1.1.9 2 2 2h18a2 2 0 0 0 2-2V20H11Zm18-9h-2v4h2v-4Z"
+    />
+  ),
+  'rail-community': (
+    <>
+      <path
+        fill="currentColor"
+        d="M12 10c-.335 0-.669.008-1 .023v1.002c.331-.017.665-.025 1-.025 11.046 0 20 8.954 20 20 0 .335-.008.669-.025 1h1.002c.015-.331.023-.665.023-1 0-11.598-9.402-21-21-21Z"
+      />
+      <path
+        fill="currentColor"
+        d="M27 31c0 .336-.011.67-.033 1h-1.002c.023-.33.035-.664.035-1 0-7.732-6.268-14-14-14-.336 0-.67.012-1 .035v-1.002c.33-.022.664-.033 1-.033 8.284 0 15 6.716 15 15Z"
+      />
+      <path fill="currentColor" d="M21 31c0 .338-.019.672-.055 1h-1.007A8 8 0 0 0 11 23.062v-1.007A9 9 0 0 1 21 31Z" />
+      <path fill="currentColor" fillRule="evenodd" clipRule="evenodd" d="M15 30a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm-1 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z" />
+    </>
+  ),
+  'rail-notifications': (
+    <path
+      fill="currentColor"
+      d="M22 8a3.99 3.99 0 0 1 3.941 3.303A10 10 0 0 1 32 20.496v6.554a2.501 2.501 0 0 1-.5 4.95h-5.626a4.002 4.002 0 0 1-7.748 0H12.5a2.5 2.5 0 0 1-.5-4.95v-6.554c0-4.123 2.496-7.664 6.059-9.193A3.99 3.99 0 0 1 22 8m-2.83 24a3.001 3.001 0 0 0 5.66 0zm-6.67-4a1.5 1.5 0 0 0 0 3h19a1.5 1.5 0 0 0 0-3zM22 8.987a3 3 0 0 0-2.956 2.486L18.95 12l-.498.222A9 9 0 0 0 13 20.496V27h18v-6.504a9 9 0 0 0-5.453-8.274L25.049 12l-.093-.527A3 3 0 0 0 22 8.987"
+    />
+  ),
+  'rail-products': (
+    <path
+      fill="currentColor"
+      d="M22 5a17 17 0 1 1 0 34 17 17 0 0 1 0-34m-8 22a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm7 0a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm7 0a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm-14-7a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm7 0a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm7 0a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm-14-7a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm7 0a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1zm7 0a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1z"
+    />
+  ),
+  'rail-help': (
+    <path
+      fill="currentColor"
+      d="M22 8c7.732 0 14 6.268 14 14s-6.268 14-14 14S8 29.732 8 22 14.268 8 22 8m0 1C14.82 9 9 14.82 9 22s5.82 13 13 13 13-5.82 13-13S29.18 9 22 9m.201 18.01A2.016 2.016 0 0 1 24 29l-.01.204A2.017 2.017 0 0 1 22 31l-.201-.01a2.02 2.02 0 0 1-1.788-1.785L20 29c0-1.104.917-2 2-2zM22 28c-.537 0-1 .455-1 1s.462 1 1 1 1-.455 1-1-.462-1-1-1m.31-15C24.9 13 27 15.1 27 17.69a4.31 4.31 0 0 1-2.195 3.754l-.872.492a2.81 2.81 0 0 0-1.433 2.45V25h-1v-.614c0-1.377.743-2.647 1.942-3.322l.872-.49A3.31 3.31 0 0 0 26 17.688 3.69 3.69 0 0 0 22.31 14H22a4 4 0 0 0-4 4h-1a5 5 0 0 1 5-5z"
+    />
+  ),
+  'wl-add': <path fill="currentColor" d="M7 13h7V6h1v7h7v1h-7v7h-1v-7H7v-1z" />,
+  'wl-advanced': (
+    <path
+      fill="currentColor"
+      d="M22.2 5.01A2 2 0 0 1 24 7v14a2 2 0 0 1-1.8 1.99L22 23h-9V10H6v4H5V7c0-1.1.9-2 2-2h15zM11 21h-1v-3.3L5.7 22l-.7-.73L9.3 17H6v-1h5zm3 1h4v-6h-4zm5 0h3a1 1 0 0 0 1-1v-5h-4zm-5-7h4v-5h-4zm5 0h4v-5h-4zM7 6a1 1 0 0 0-1 1v2h7V6zm7 3h9V7a1 1 0 0 0-1-1h-8z"
+    />
+  ),
+  'wl-dots': (
+    <path
+      fill="currentColor"
+      d="M7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0z"
+    />
+  ),
+  'al-plus': <path fill="currentColor" d="M13.9 14.1V22h1.2v-7.9H23v-1.2h-7.9V5h-1.2v7.9H6v1.2h7.9Z" />,
+  'al-clear': (
+    <>
+      <path
+        stroke="currentColor"
+        fill="none"
+        d="M5.5 16.5c1 3 7 7 11 7 2-4 2-8.5 2-8.5s-1-3.5-2-4-4.5.5-4.5.5-3 3.5-6.5 5z"
+      />
+      <path
+        stroke="currentColor"
+        fill="none"
+        d="M15.5 11l3-6s.5-1 1.5-.5.5 1.5.5 1.5l-3 6M12 11.5l6.5 3.5M7.5 19c2-.5 4-2.5 4-2.5m0 5.5c2-1 3-3.5 3-3.5"
+      />
+    </>
+  ),
+  'al-search': <path stroke="currentColor" fill="none" d="M17.4 17.5a7 7 0 1 0-4.9 2c1.9 0 3.64-.76 4.9-2zm0 0l5.1 5" />,
+  'al-sort': (
+    <path
+      stroke="currentColor"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M19.5 18.5h-3M21.5 13.5h-5M23.5 8.5h-7M8.5 7v13.5M4.5 16.5l4 4 4-4"
+    />
+  ),
+  'ot-group': (
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M5.5 6C4.67 6 4 6.67 4 7.5V20.5c0 .83.67 1.5 1.5 1.5H16v-1H5.5a.5.5 0 0 1-.5-.5V12h16v1h1V9.5c0-.83-.67-1.5-1.5-1.5h-8.8L9.86 6.15 9.71 6H5.5zM21 11H5V7.5c0-.28.22-.5.5-.5h3.8l1.85 1.85.14.15h9.21c.28 0 .5.22.5.5V11zm1 11v-3h3v-1h-3v-3h-1v3h-3v1h3v3h1z"
+    />
+  ),
+  'ot-clone': (
+    <path
+      stroke="currentColor"
+      fill="none"
+      d="M8 9.5H6.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V20m-8-1.5h11a1 1 0 0 0 1-1v-11a1 1 0 0 0-1-1h-11a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1z"
+    />
+  ),
+  'ot-move': (
+    <path
+      stroke="currentColor"
+      fill="none"
+      d="M21.106 12.5H6.894a.5.5 0 0 1-.318-.886L14 5.5l7.424 6.114a.5.5 0 0 1-.318.886zM21.106 16.5H6.894a.5.5 0 0 0-.318.886L14 23.5l7.424-6.114a.5.5 0 0 0-.318-.886z"
+    />
+  ),
+  'ot-manage': (
+    <>
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M4 6.5C4 5.67 4.67 5 5.5 5h4.2l.15.15L11.71 7h8.79c.83 0 1.5.67 1.5 1.5V11H5V20.5c0 .28.22.5.5.5H9v1H5.5A1.5 1.5 0 0 1 4 20.5V6.5zM5 10h16V8.5a.5.5 0 0 0-.5-.5h-9.2l-.15-.15L9.29 6H5.5a.5.5 0 0 0-.5.5V10z"
+      />
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M14.85 16.85l3.5-3.5-.7-.7-3.5 3.5a1.5 1.5 0 1 0 0 2.7l1.64 1.65-1.64 1.65a1.5 1.5 0 1 0 .7.7l1.65-1.64 1.65 1.64a1.5 1.5 0 1 0 2.7 0l3.5-3.5-.7-.7-3.5 3.5a1.5 1.5 0 0 0-1.3 0l-1.64-1.65 4.14-4.15-.7-.7-4.15 4.14-1.65-1.64a1.5 1.5 0 0 0 0-1.3zm-.85.65a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zm6 6a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zm-6.5.5a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z"
+      />
+    </>
+  ),
+  'ot-series': (
+    <>
+      <path fill="currentColor" d="M17 11v6h3v-6h-3zm-.5-1h4a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-4a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5z" />
+      <path fill="currentColor" d="M18 7h1v3.5h-1zm0 10.5h1V21h-1z" />
+      <path fill="currentColor" d="M9 8v12h3V8H9zm-.5-1h4a.5.5 0 0 1 .5.5v13a.5.5 0 0 1-.5.5h-4a.5.5 0 0 1-.5-.5v-13a.5.5 0 0 1 .5-.5z" />
+      <path fill="currentColor" d="M10 4h1v3.5h-1zm0 16.5h1V24h-1z" />
+    </>
+  ),
+  'ot-wave': (
+    <path
+      stroke="currentColor"
+      fill="none"
+      d="M5.5 16.5l4.586-4.586a2 2 0 0 1 2.828 0l3.172 3.172a2 2 0 0 0 2.828 0L23.5 10.5"
+    />
+  ),
+  'ot-eye': (
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M2.448 10.124a10.82 10.82 0 0 1-.336-.609L2.105 9.5l.007-.015a12.159 12.159 0 0 1 1.686-2.466C5.002 5.665 6.752 4.373 9.05 4.373c2.297 0 4.047 1.292 5.25 2.646a12.166 12.166 0 0 1 1.687 2.466l.007.015-.007.015a12.163 12.163 0 0 1-1.686 2.466c-1.204 1.354-2.954 2.646-5.251 2.646-2.298 0-4.048-1.292-5.252-2.646a12.16 12.16 0 0 1-1.35-1.857zm14.558-.827l-.456.203.456.203v.002l-.003.005-.006.015-.025.052a11.813 11.813 0 0 1-.461.857 13.163 13.163 0 0 1-1.463 2.011c-1.296 1.46-3.296 2.982-5.998 2.982-2.703 0-4.703-1.522-6-2.982a13.162 13.162 0 0 1-1.83-2.868l-.024-.052-.007-.015-.002-.005v-.002L1.643 9.5l-.456-.203v-.002l.003-.005.006-.015.025-.052a11.813 11.813 0 0 1 .461-.857 13.16 13.16 0 0 1 1.463-2.011c1.296-1.46 3.296-2.982 5.999-2.982 2.702 0 4.702 1.522 5.998 2.982a13.163 13.163 0 0 1 1.83 2.868l.024.052.007.015.002.005v.002zM9.05 11.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 1a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
+    />
+  ),
+  'ot-trash': (
+    <path
+      fill="currentColor"
+      d="M12 4h3v1h-1.04l-.88 9.64a1.5 1.5 0 0 1-1.5 1.36H6.42a1.5 1.5 0 0 1-1.5-1.36L4.05 5H3V4h3v-.5C6 2.67 6.67 2 7.5 2h3c.83 0 1.5.67 1.5 1.5V4ZM7.5 3a.5.5 0 0 0-.5.5V4h4v-.5a.5.5 0 0 0-.5-.5h-3ZM5.05 5l.87 9.55a.5.5 0 0 0 .5.45h5.17a.5.5 0 0 0 .5-.45L12.94 5h-7.9Z"
+    />
+  ),
+  'dt-grid': (
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"
+    />
+  ),
+  'dt-edit': (
+    <>
+      <path
+        fill="currentColor"
+        d="M15 6H7.5C6.67 6 6 6.67 6 7.5v13c0 .83.67 1.5 1.5 1.5h13c.83 0 1.5-.67 1.5-1.5V16h1v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 5 20.5v-13A2.5 2.5 0 0 1 7.5 5H15v1Z"
+      />
+      <path
+        fill="currentColor"
+        d="M22.41 5.7a2 2 0 0 0-2.82 0L11 14.3V18h3.7l8.6-8.59a2 2 0 0 0 0-2.82l-.89-.88Zm-2.12.71a1 1 0 0 1 1.42 0l.88.88a1 1 0 0 1 0 1.42l-.59.58L19.7 7l.6-.59Zm1 3.59-7 7H12v-2.3l7-7 2.3 2.3Z"
+      />
+    </>
+  ),
+  'wb-collapse': <path fill="currentColor" d="m3.17 0 3.21 4-3.2 4L2 7.06 4.46 4 2 .94z" />,
+};
+
+const WbIcon = ({
+  name,
+  size = 28,
+  viewBox,
+  className,
+}: {
+  name: string;
+  size?: number;
+  viewBox?: string;
+  className?: string;
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox={viewBox ?? `0 0 ${size} ${size}`}
+    width={size}
+    height={size}
+    className={className}
+    aria-hidden="true"
+  >
+    {WB_ICON_PATHS[name]}
+  </svg>
+);
+
+const WbCaretIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8" aria-hidden="true">
+    <path fill="currentColor" d="M0 1.475l7.396 6.04.596.485.593-.49L16 1.39 14.807 0 7.393 6.122 8.58 6.12 1.186.08z" />
+  </svg>
+);
+
+// TV's "palm" empty-state illustration for the alerts log (120x120).
+const WbLogEmptyIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      d="M57.06 19.1C53.76 14.12 48.49 12 45 12h-2v8.85a14.02 14.02 0 0 0-8.83-.22 16.5 16.5 0 0 0-7.7 5.09l-1.67 2 2.36 1.1 10.38 4.82a20.06 20.06 0 0 0-7.03 5.03 16.18 16.18 0 0 0-4.16 13.04 19.17 19.17 0 0 0 1.88 6.22l1.19 2.12 1.84-1.5 10.7-8.68C35.7 69.32 35.03 88.94 35 105H22v4h80v-4H89.79l-2.1-7H94v-4H64.24l-5.45-10.9-3.58 1.8 6 12 .55 1.1h3.55l-2.1 7H50l-.05-6.25c-.13-15.82-.26-31.57 4.03-46.48l4.12 12.36.7 2.1 2.02-.9c2.77-1.25 4.8-2.9 6.16-4.89A11.83 11.83 0 0 0 69 54.57c.1-2.8-.65-5.62-1.75-8.18l.34.07 12 2.5 2.41.5V47c0-2.48-.55-6.18-2.4-9.42a12.66 12.66 0 0 0-10.45-6.57c-3.97-.31-7 .66-9.25 1.9.66-5.87-.59-10.43-2.84-13.82ZM44.57 42.57c.63-1.58 1.3-3.15 2.02-4.73l-3.77-1.75c-2.8.68-6.44 2-9.33 5.23a12.19 12.19 0 0 0-3.16 9.9c.1.95.3 1.8.51 2.5l13.73-11.15Zm16.57 18.53L56.1 45.96l.07-.17.01.01.52-1.34.1-.25 5.48 1.14c1.66 2.9 2.83 6.17 2.73 9.08a7.83 7.83 0 0 1-1.32 4.25 9.02 9.02 0 0 1-2.54 2.43ZM45.6 32.98a21 21 0 0 1-2.46-7.73 10.22 10.22 0 0 0-7.82-.8 12.23 12.23 0 0 0-3.82 1.97l14.1 6.56ZM39 105c.06-19.41 1.02-43.35 11.38-65.81l2.83 3.23c-7.6 18.14-7.43 37.72-7.26 56.42L46 105h-7Zm29.4-62.46-10.2-2.13c.2-.6.38-1.2.54-1.77 1.95-1.68 4.9-4.05 10.1-3.65a8.67 8.67 0 0 1 7.29 4.57c.9 1.57 1.4 3.34 1.66 4.94l-9.38-1.96ZM54.75 38.1l-3.53-4.03A17 17 0 0 1 47 22.86v-6.55c2.15.61 4.84 2.16 6.73 5 2.2 3.3 3.47 8.63 1 16.78ZM85.6 105l-2.1-7H69.5l-2.1 7H85.6Z"
+    />
+  </svg>
+);
+
+// TV's "create alerts" empty-state illustration (120x120), recolored via currentColor.
+const WbAlertsEmptyIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M37.34 17 16 36.02 18.66 39 40 20 37.34 17ZM25 64a35 35 0 1 1 70 0h4a39 39 0 1 0-39 39v-4a35 35 0 0 1-35-35ZM104 36.02 82.66 17 80 19.99 101.34 39l2.66-2.98Z"
+    />
+    <path fill="currentColor" d="M62 43v25H43v-4h15V43h4ZM84 107V91H68v-4h16V71h4v16h16v4H88v16h-4Z" />
+  </svg>
+);
+
+const WB_RAIL_PAGES: Array<{ id: WidgetbarPageId; icon: string; label: string }> = [
+  { id: 'watchlist', icon: 'rail-watchlist', label: 'Watchlist, details, and news' },
+  { id: 'alerts', icon: 'rail-alerts', label: 'Alerts' },
+  { id: 'objectTree', icon: 'rail-object-tree', label: 'Object tree and data window' },
+];
+
+const WB_RAIL_EXTRAS: Array<{ icon: string; label: string }> = [
+  { icon: 'rail-screener', label: 'Screeners' },
+  { icon: 'rail-pine', label: 'Pine' },
+  { icon: 'rail-calendar', label: 'Calendars' },
+  { icon: 'rail-community', label: 'Community' },
+  { icon: 'rail-notifications', label: 'Notifications' },
+  { icon: 'rail-products', label: 'Products' },
+];
+
 const focusMenuItem = (menuKey: MenuKey, index: number) => {
   window.requestAnimationFrame(() => {
     const items = Array.from(
@@ -8158,6 +8521,90 @@ export default function Home() {
   const [drawingToolbarStatus, setDrawingToolbarStatus] = useState('');
   const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  // TradingView right widget bar (watchlist / alerts / object tree + data window).
+  const [widgetbarPage, setWidgetbarPage] = useState<WidgetbarPageId | null>('watchlist');
+  const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
+  const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
+  const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
+  const [watchlistSectionCollapsed, setWatchlistSectionCollapsed] = useState(false);
+  // Fraction of the widget page height occupied by the watchlist (rest is details),
+  // mirroring TV's draggable widget handle between the two stacked widgets.
+  const [watchlistSplit, setWatchlistSplit] = useState(0.5);
+  const [widgetbarWidth, setWidgetbarWidth] = useState(302);
+  const widgetbarPagesRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (widgetbarPage !== 'watchlist') return;
+
+    let cancelled = false;
+    const loadWatchlistQuotes = async () => {
+      try {
+        const response = await fetch(`/api/binance/ticker24?symbols=${WATCHLIST_DEFAULT_SYMBOLS.join(',')}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        if (cancelled || !Array.isArray(data?.tickers)) return;
+        setWatchlistQuotes((current) => {
+          const next = { ...current };
+          for (const ticker of data.tickers) {
+            next[ticker.symbol] = {
+              last: ticker.lastPrice,
+              change: ticker.priceChange,
+              changePercent: ticker.priceChangePercent,
+              high: ticker.highPrice,
+              low: ticker.lowPrice,
+              volume: ticker.volume,
+              quoteVolume: ticker.quoteVolume,
+            };
+          }
+          return next;
+        });
+      } catch {
+        // Keep the previous quotes on transient network errors.
+      }
+    };
+
+    loadWatchlistQuotes();
+    const intervalId = window.setInterval(loadWatchlistQuotes, WIDGETBAR_QUOTE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [widgetbarPage]);
+
+  // Drag the panel's left gutter to resize its width (TV widget bar resizer).
+  const handleWidgetbarResizeDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pagesEl = widgetbarPagesRef.current;
+    if (!pagesEl) return;
+    event.preventDefault();
+    const rightEdge = pagesEl.getBoundingClientRect().right;
+    const onMove = (moveEvent: PointerEvent) => {
+      setWidgetbarWidth(Math.min(520, Math.max(204, Math.round(rightEdge - moveEvent.clientX))));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  // Drag the divider between the watchlist and details widgets (TV widget handle).
+  const handleWatchlistSplitDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pagesEl = widgetbarPagesRef.current;
+    if (!pagesEl) return;
+    event.preventDefault();
+    const bounds = pagesEl.getBoundingClientRect();
+    const onMove = (moveEvent: PointerEvent) => {
+      const fraction = (moveEvent.clientY - bounds.top) / Math.max(bounds.height, 1);
+      setWatchlistSplit(Math.min(0.85, Math.max(0.15, fraction)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
   const [pendingDrawing, setPendingDrawing] = useState<PendingDrawing | null>(null);
   // TradingView-style marquee "Zoom in" tool: click the rail button, drag a
   // rectangle on the chart, then zoom both axes (time + price) into that box.
@@ -19552,6 +19999,571 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       />
     );
   };
+  // ===== TradingView right widget bar =====
+  const renderWatchlistPage = () => {
+    const selectedQuote = watchlistQuotes[activeSymbol] ?? null;
+    const rows: Array<{ symbol: string; option: SymbolSearchOption; quote: WatchlistQuote | null }> = [];
+    for (const symbol of WATCHLIST_DEFAULT_SYMBOLS) {
+      const option =
+        symbolSearchOptions.find((candidate) => candidate.symbol === symbol) ??
+        SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+      if (option) rows.push({ symbol, option, quote: watchlistQuotes[symbol] ?? null });
+    }
+
+    return (
+      <div className="wb-page wb-page-watchlist">
+        <div className="wb-widget wb-watchlist" style={{ flexBasis: `${watchlistSplit * 100}%` }}>
+          <div className="wb-widget-header">
+            <button type="button" className="wb-title-button" aria-label="Watchlists" data-name="wb-watchlists-button">
+              <span className="wb-title-text">Watchlist</span>
+              <WbCaretIcon />
+            </button>
+            <span className="wb-header-spacer" />
+            <button type="button" className="wb-icon-button" aria-label="Add symbol" onClick={openSymbolSearch}>
+              <WbIcon name="wl-add" />
+            </button>
+            <button type="button" className="wb-icon-button" aria-label="Advanced view">
+              <WbIcon name="wl-advanced" />
+            </button>
+            <button type="button" className="wb-icon-button" aria-label="Settings">
+              <WbIcon name="wl-dots" />
+            </button>
+          </div>
+          <div className="wb-table-header">
+            <span className="wb-col-flag" aria-hidden="true" />
+            <span className="wb-col-symbol">Symbol</span>
+            <span className="wb-col-num wb-col-last">Last</span>
+            <span className="wb-col-num wb-col-chg">Chg</span>
+            <span className="wb-col-num wb-col-chgpct">Chg%</span>
+          </div>
+          <div className="wb-watchlist-body">
+            <button
+              type="button"
+              className="wb-section-row"
+              aria-expanded={!watchlistSectionCollapsed}
+              onClick={() => setWatchlistSectionCollapsed((current) => !current)}
+            >
+              <svg
+                viewBox="0 0 8 8"
+                width="8"
+                height="8"
+                aria-hidden="true"
+                className="wb-section-caret"
+                data-collapsed={watchlistSectionCollapsed ? 'true' : 'false'}
+              >
+                <path fill="currentColor" d="m0 2.17 4 3.21 4-3.2L7.06 1 4 3.46.94 1z" />
+              </svg>
+              <span className="wb-section-label">Crypto</span>
+            </button>
+            {!watchlistSectionCollapsed &&
+              rows.map(({ symbol, option, quote }) => {
+                const positive = (quote?.changePercent ?? 0) >= 0;
+                const toneClass = positive ? 'wb-up' : 'wb-down';
+                return (
+                  <button
+                    type="button"
+                    key={symbol}
+                    className="wb-row"
+                    data-selected={symbol === activeSymbol ? 'true' : 'false'}
+                    onClick={() => selectSymbolSearchOption(symbol)}
+                  >
+                    <span className="wb-col-flag" aria-hidden="true" />
+                    <span className="wb-col-symbol wb-row-symbol">
+                      <SymbolLogo option={option} className="wb-row-logo" />
+                      <span className="wb-row-name">{option.base}</span>
+                    </span>
+                    <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
+                    <span className={`wb-col-num wb-col-chg ${toneClass}`}>
+                      {quote ? formatWbChange(quote.change, quote.last) : '—'}
+                    </span>
+                    <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
+                      {quote ? formatWbPercent(quote.changePercent) : '—'}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+        <div
+          className="wb-widgethandle"
+          role="separator"
+          aria-orientation="horizontal"
+          onPointerDown={handleWatchlistSplitDrag}
+        />
+        <div className="wb-widget wb-details">
+          <div className="wb-widget-header">
+            <span className="wb-details-symbol">
+              <SymbolLogo option={selectedSymbolOption} className="wb-details-logo" />
+              <span className="wb-details-symbol-name">{selectedSymbolOption.base}</span>
+            </span>
+            <span className="wb-header-spacer" />
+            <button type="button" className="wb-icon-button" aria-label="Advanced view">
+              <WbIcon name="dt-grid" />
+            </button>
+            <button type="button" className="wb-icon-button" aria-label="Customize">
+              <WbIcon name="dt-edit" />
+            </button>
+            <button type="button" className="wb-icon-button" aria-label="More">
+              <WbIcon name="wl-dots" />
+            </button>
+          </div>
+          <div className="wb-details-body">
+            <div className="wb-details-name">
+              {selectedSymbolOption.name}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 18 18"
+                width="18"
+                height="18"
+                aria-hidden="true"
+                className="wb-details-link-icon"
+              >
+                <path
+                  fill="currentColor"
+                  d="M4.5 3C3.67 3 3 3.67 3 4.5v9c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5V10h-1v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9c0-.28.22-.5.5-.5H8V3H4.5ZM11 4h2.3L9.14 8.15l.7.7L14 4.71V7h1V3h-4v1Z"
+                />
+              </svg>
+              {' · '}
+              {selectedSymbolOption.exchange}
+            </div>
+            <div className="wb-details-sector">Crypto · Spot</div>
+            <div className="wb-details-price-row">
+              <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last) : '—'}</span>
+              <span className="wb-details-currency">{selectedSymbolOption.quote}</span>
+              <span className={`wb-details-change ${(selectedQuote?.changePercent ?? 0) >= 0 ? 'wb-up' : 'wb-down'}`}>
+                {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true) : ''}{' '}
+                {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
+              </span>
+            </div>
+            <div className="wb-details-status">
+              <span className="wb-details-status-dot" aria-hidden="true" />
+              Market open
+            </div>
+            <div className="wb-details-stats-title">Key stats</div>
+            <div className="wb-details-stat-row">
+              <span>Volume ({selectedSymbolOption.base})</span>
+              <span>{formatWbCompact(selectedQuote?.volume)}</span>
+            </div>
+            <div className="wb-details-stat-row">
+              <span>Volume ({selectedSymbolOption.quote})</span>
+              <span>{formatWbCompact(selectedQuote?.quoteVolume)}</span>
+            </div>
+            <div className="wb-details-stat-row">
+              <span>24h high</span>
+              <span>{selectedQuote ? formatWbPrice(selectedQuote.high) : '—'}</span>
+            </div>
+            <div className="wb-details-stat-row">
+              <span>24h low</span>
+              <span>{selectedQuote ? formatWbPrice(selectedQuote.low) : '—'}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderAlertsPage = () => (
+    <div className="wb-page wb-page-alerts">
+      <div className="wb-segmented" role="tablist" aria-label="Alerts sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={widgetbarAlertsTab === 'alerts'}
+          className="wb-segment"
+          data-checked={widgetbarAlertsTab === 'alerts' ? 'true' : 'false'}
+          onClick={() => setWidgetbarAlertsTab('alerts')}
+        >
+          Alerts
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={widgetbarAlertsTab === 'log'}
+          className="wb-segment"
+          data-checked={widgetbarAlertsTab === 'log' ? 'true' : 'false'}
+          onClick={() => setWidgetbarAlertsTab('log')}
+        >
+          Log
+        </button>
+      </div>
+      {widgetbarAlertsTab === 'alerts' ? (
+        <div className="wb-toolbar">
+          <button type="button" className="wb-icon-button" aria-label="Create alert">
+            <WbIcon name="al-plus" />
+          </button>
+          <span className="wb-header-spacer" />
+          <button type="button" className="wb-icon-button" aria-label="Search">
+            <WbIcon name="al-search" />
+          </button>
+          <button type="button" className="wb-icon-button" aria-label="Sort by">
+            <WbIcon name="al-sort" />
+          </button>
+          <button type="button" className="wb-icon-button" aria-label="Settings">
+            <WbIcon name="wl-dots" />
+          </button>
+        </div>
+      ) : (
+        <div className="wb-toolbar">
+          <button type="button" className="wb-icon-button" aria-label="Clear log" disabled>
+            <WbIcon name="al-clear" />
+          </button>
+          <span className="wb-header-spacer" />
+          <button type="button" className="wb-icon-button" aria-label="Settings">
+            <WbIcon name="wl-dots" />
+          </button>
+        </div>
+      )}
+      <div className="wb-scroll">
+        <div className="wb-empty-state">
+          <span className="wb-empty-icon">
+            {widgetbarAlertsTab === 'alerts' ? <WbAlertsEmptyIcon /> : <WbLogEmptyIcon />}
+          </span>
+          <p className="wb-empty-text">
+            {widgetbarAlertsTab === 'alerts'
+              ? 'Alerts notify you instantly when your conditions are met. Create one to get started.'
+              : 'No alerts triggered yet! You will see a list here when they do.'}
+          </p>
+          {widgetbarAlertsTab === 'alerts' && (
+            <button type="button" className="wb-primary-button">
+              Create alert
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderObjectTreeRows = () => {
+    const paneDrawings = drawings.filter(
+      (drawing) => drawing.paneIndex === activePaneIndex && !drawing.indicatorId
+    );
+    const paneIndicators = getIndicatorsForPane(activePaneIndex);
+
+    return (
+      <div className="wb-tree">
+        {paneDrawings.map((drawing) => (
+          <div
+            key={drawing.id}
+            className="wb-tree-row wb-tree-drawing"
+            data-selected={selectedDrawingId === drawing.id ? 'true' : 'false'}
+            data-hidden={drawing.visible ? 'false' : 'true'}
+            role="button"
+            tabIndex={0}
+            onClick={() => setSelectedDrawingId(drawing.id)}
+          >
+            <span className="wb-tree-icon" aria-hidden="true">
+              <WbIcon name="ot-wave" />
+            </span>
+            <span className="wb-tree-label">{DRAWING_TOOL_LABELS[drawing.kind] ?? drawing.kind}</span>
+            <span className="wb-tree-actions">
+              <button
+                type="button"
+                className="wb-tree-action"
+                aria-label={drawing.visible ? 'Hide' : 'Show'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setDrawings((current) =>
+                    current.map((item) => (item.id === drawing.id ? { ...item, visible: !item.visible } : item))
+                  );
+                }}
+              >
+                <WbIcon name="ot-eye" size={18} />
+              </button>
+              <button
+                type="button"
+                className="wb-tree-action"
+                aria-label="Remove"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setDrawings((current) => current.filter((item) => item.id !== drawing.id));
+                  setSelectedDrawingId((current) => (current === drawing.id ? null : current));
+                }}
+              >
+                <WbIcon name="ot-trash" size={18} />
+              </button>
+            </span>
+          </div>
+        ))}
+        <div className="wb-tree-row wb-tree-main" role="button" tabIndex={0}>
+          <span className="wb-tree-icon" aria-hidden="true">
+            <WbIcon name="ot-series" />
+          </span>
+          <span className="wb-tree-label wb-tree-label-main">
+            {formatSymbol(activeSymbol, symbolSearchOptions)} · {selectedSymbolOption.exchange},{' '}
+            {formatTimeframeLabel(activeTimeframe)}
+          </span>
+        </div>
+        {paneIndicators.map((indicator) => (
+          <div
+            key={indicator.id}
+            className="wb-tree-row wb-tree-indicator"
+            data-hidden={indicator.visible ? 'false' : 'true'}
+            role="button"
+            tabIndex={0}
+          >
+            <span className="wb-tree-icon" aria-hidden="true">
+              <WbIcon name="ot-wave" />
+            </span>
+            <span className="wb-tree-label">{getIndicatorLegendName(indicator, activeSymbol)}</span>
+            <span className="wb-tree-actions">
+              <button
+                type="button"
+                className="wb-tree-action"
+                aria-label={indicator.visible ? 'Hide' : 'Show'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleIndicatorVisibility(indicator.id);
+                }}
+              >
+                <WbIcon name="ot-eye" size={18} />
+              </button>
+              <button
+                type="button"
+                className="wb-tree-action"
+                aria-label="Remove"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  removeIndicator(indicator.id);
+                }}
+              >
+                <WbIcon name="ot-trash" size={18} />
+              </button>
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderDataWindow = () => {
+    const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(activePaneIndex);
+    if (!pane || !legendCandle) {
+      return <div className="wb-datawindow" />;
+    }
+    const previousCandle = legendIndex > 0 ? pane.candles[legendIndex - 1] ?? null : null;
+    const barUp = legendCandle.close >= legendCandle.open;
+    const barToneClass = barUp ? 'wb-up' : 'wb-down';
+    const change = previousCandle ? legendCandle.close - previousCandle.close : 0;
+    const changePercent = previousCandle && previousCandle.close !== 0 ? (change / previousCandle.close) * 100 : 0;
+    const latestCandle = pane.candles[pane.candles.length - 1] ?? null;
+    const latestPrevious = pane.candles.length > 1 ? pane.candles[pane.candles.length - 2] : null;
+    const lastChange = latestCandle && latestPrevious ? latestCandle.close - latestPrevious.close : 0;
+    const lastChangePercent =
+      latestPrevious && latestPrevious.close !== 0 ? (lastChange / latestPrevious.close) * 100 : 0;
+    const isIntraday = WB_INTRADAY_TIMEFRAMES.has(activeTimeframe);
+    const activeIndicatorSeries = paneIndicatorSeries[activePaneIndex] ?? {};
+    const paneIndicators = getIndicatorsForPane(activePaneIndex);
+
+    return (
+      <div className="wb-datawindow">
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Date</span>
+          <span className="wb-dw-value">{formatWbDate(legendCandle.time)}</span>
+        </div>
+        {isIntraday && (
+          <div className="wb-dw-row">
+            <span className="wb-dw-label">Time</span>
+            <span className="wb-dw-value">{formatWbTime(legendCandle.time)}</span>
+          </div>
+        )}
+        <div className="wb-dw-divider" />
+        <div className="wb-dw-section-head">
+          <span className="wb-tree-icon" aria-hidden="true">
+            <WbIcon name="ot-series" />
+          </span>
+          <span className="wb-dw-section-label">
+            {formatSymbol(activeSymbol, symbolSearchOptions)} · {formatTimeframeLabel(activeTimeframe)} ·{' '}
+            {selectedSymbolOption.exchange}
+          </span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Open</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.open)}</span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">High</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.high)}</span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Low</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.low)}</span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Close</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.close)}</span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Change</span>
+          <span className={`wb-dw-value ${barToneClass}`}>
+            {formatWbChange(change, legendCandle.close)} ({formatWbPercent(changePercent)})
+          </span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Vol</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbCompact(legendCandle.volume)}</span>
+        </div>
+        <div className="wb-dw-row">
+          <span className="wb-dw-label">Last day change</span>
+          <span className={`wb-dw-value ${lastChange >= 0 ? 'wb-up' : 'wb-down'}`}>
+            {formatWbChange(lastChange, latestCandle?.close ?? 0, true)} ({formatWbPercent(lastChangePercent, true)})
+          </span>
+        </div>
+        {paneIndicators.map((indicator) => {
+          const definition = getIndicatorDefinition(indicator.definitionId);
+          const computed = activeIndicatorSeries[indicator.id];
+          const values = getIndicatorLegendValues({
+            indicator,
+            definition,
+            computed,
+            legendIndex,
+            legendCandle,
+            defaultColor: palette.text,
+            positiveColor: palette.green,
+            negativeColor: palette.red,
+          });
+          return (
+            <Fragment key={indicator.id}>
+              <div className="wb-dw-section-head">
+                <span className="wb-tree-icon" aria-hidden="true">
+                  <WbIcon name="ot-wave" />
+                </span>
+                <span className="wb-dw-section-label">{getIndicatorLegendName(indicator, activeSymbol)}</span>
+              </div>
+              {values.map((entry, valueIndex) => (
+                <div className="wb-dw-row" key={`${indicator.id}-${valueIndex}`}>
+                  <span className="wb-dw-label">{entry.label}</span>
+                  <span className="wb-dw-value" style={{ color: entry.color }}>
+                    {typeof entry.value === 'number' ? formatIndicatorNumber(entry.value) : entry.value ?? '—'}
+                  </span>
+                </div>
+              ))}
+            </Fragment>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderObjectTreePage = () => (
+    <div className="wb-page wb-page-objecttree">
+      <div className="wb-segmented" role="tablist" aria-label="Object tree sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={widgetbarObjectTreeTab === 'tree'}
+          className="wb-segment"
+          data-checked={widgetbarObjectTreeTab === 'tree' ? 'true' : 'false'}
+          onClick={() => setWidgetbarObjectTreeTab('tree')}
+        >
+          Object tree
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={widgetbarObjectTreeTab === 'data'}
+          className="wb-segment"
+          data-checked={widgetbarObjectTreeTab === 'data' ? 'true' : 'false'}
+          onClick={() => setWidgetbarObjectTreeTab('data')}
+        >
+          Data window
+        </button>
+      </div>
+      {widgetbarObjectTreeTab === 'tree' ? (
+        <>
+          <div className="wb-toolbar">
+            <button type="button" className="wb-icon-button" aria-label="Create a group of drawings" disabled>
+              <WbIcon name="ot-group" />
+            </button>
+            <button type="button" className="wb-icon-button" aria-label="Clone, Copy" disabled>
+              <WbIcon name="ot-clone" />
+            </button>
+            <button type="button" className="wb-icon-button" aria-label="Move to" disabled>
+              <WbIcon name="ot-move" />
+            </button>
+            <span className="wb-header-spacer" />
+            <button type="button" className="wb-icon-button" aria-label="Manage layout drawings">
+              <WbIcon name="ot-manage" />
+            </button>
+          </div>
+          <div className="wb-scroll">{renderObjectTreeRows()}</div>
+        </>
+      ) : (
+        <div className="wb-scroll">{renderDataWindow()}</div>
+      )}
+    </div>
+  );
+
+  const renderWidgetbar = () => (
+    <aside
+      className="wb-container"
+      data-wb-open={widgetbarPage ? 'true' : 'false'}
+      style={{ width: `${4 + (widgetbarPage ? widgetbarWidth : 0) + 45}px` }}
+    >
+      <div className="wb-abs">
+      <div
+        className="wb-resizer"
+        onPointerDown={widgetbarPage ? handleWidgetbarResizeDrag : undefined}
+        data-wb-open={widgetbarPage ? 'true' : 'false'}
+      >
+        <button
+          type="button"
+          className="wb-collapse-toggle"
+          aria-label={widgetbarPage ? 'Hide widget bar' : 'Show widget bar'}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => setWidgetbarPage((current) => (current ? null : 'watchlist'))}
+        >
+          <svg
+            viewBox="0 0 8 8"
+            width="8"
+            height="8"
+            aria-hidden="true"
+            data-open={widgetbarPage ? 'true' : 'false'}
+            className="wb-collapse-glyph"
+          >
+            <path fill="currentColor" d="m3.17 0 3.21 4-3.2 4L2 7.06 4.46 4 2 .94z" />
+          </svg>
+        </button>
+      </div>
+      {widgetbarPage !== null && (
+        <div className="wb-pages" ref={widgetbarPagesRef} style={{ width: `${widgetbarWidth}px` }}>
+          {widgetbarPage === 'watchlist' && renderWatchlistPage()}
+          {widgetbarPage === 'alerts' && renderAlertsPage()}
+          {widgetbarPage === 'objectTree' && renderObjectTreePage()}
+        </div>
+      )}
+      <div className="wb-rail" role="toolbar" aria-label="Widget bar" aria-orientation="vertical">
+        <div className="wb-rail-group">
+          {WB_RAIL_PAGES.map((entry) => (
+            <button
+              type="button"
+              key={entry.id}
+              className="wb-rail-button"
+              data-active={widgetbarPage === entry.id ? 'true' : 'false'}
+              aria-label={entry.label}
+              title={entry.label}
+              onClick={() => setWidgetbarPage((current) => (current === entry.id ? null : entry.id))}
+            >
+              <WbIcon name={entry.icon} size={44} />
+            </button>
+          ))}
+        </div>
+        <div className="wb-rail-filler" />
+        <div className="wb-rail-group">
+          {WB_RAIL_EXTRAS.map((entry) => (
+            <button type="button" key={entry.icon} className="wb-rail-button" aria-label={entry.label} title={entry.label}>
+              <WbIcon name={entry.icon} size={44} />
+            </button>
+          ))}
+          <span className="wb-rail-separator" aria-hidden="true" />
+          <button type="button" className="wb-rail-button" aria-label="Help" title="Help">
+            <WbIcon name="rail-help" size={44} />
+          </button>
+        </div>
+      </div>
+      </div>
+    </aside>
+  );
+
   const renderContentToolDialog = () => {
     if (!isAuthenticated || !contentToolDialog) return null;
 
@@ -20880,6 +21892,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             );
           })}
         </div>
+        {renderWidgetbar()}
         {renderContentToolDialog()}
       </section>
     </main>

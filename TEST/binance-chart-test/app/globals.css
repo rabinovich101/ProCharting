@@ -2869,7 +2869,7 @@ summary {
     linear-gradient(180deg, color-mix(in srgb, var(--surface-1) 70%, var(--surface-0)), var(--surface-0));
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   overscroll-behavior: contain;
@@ -2877,7 +2877,7 @@ summary {
 }
 
 .chart-stage[data-has-drawing-rail="true"] {
-  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-columns: 52px minmax(0, 1fr) auto;
 }
 
 .drawing-tool-rail {
@@ -6133,4 +6133,717 @@ summary {
     flex: 1 1 auto;
     text-align: center;
   }
+}
+
+/* ===== TradingView right widget bar (watchlist / alerts / object tree / data window) ===== */
+/* Light values are TradingView's exact measured palette; dark maps onto app surfaces. */
+.chart-terminal {
+  --wb-bg: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  --wb-text: var(--text-strong);
+  --wb-text-soft: color-mix(in srgb, var(--text-strong) 74%, var(--text-muted));
+  --wb-muted: var(--text-muted);
+  --wb-section: var(--text-muted);
+  --wb-divider: var(--border-subtle);
+  --wb-edge: var(--border-subtle);
+  --wb-hover: rgba(255, 255, 255, 0.06);
+  --wb-active: rgba(255, 255, 255, 0.14);
+  --wb-segment-track: rgba(255, 255, 255, 0.08);
+  --wb-segment-thumb: var(--surface-3);
+  --wb-segment-shadow: none;
+  --wb-up: var(--positive);
+  --wb-down: var(--accent-pink);
+  --wb-primary-bg: var(--accent);
+  --wb-primary-text: var(--accent-contrast);
+  --wb-selected-outline: var(--text-strong);
+  --wb-font: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
+}
+
+.chart-terminal[data-theme='light'] {
+  --wb-bg: #ffffff;
+  --wb-text: #0f0f0f;
+  --wb-text-soft: #4a4a4a;
+  --wb-muted: #707070;
+  --wb-section: #767676;
+  --wb-divider: #ebebeb;
+  --wb-edge: #e0e0e0;
+  --wb-hover: #f2f2f2;
+  --wb-active: #dbdbdb;
+  --wb-segment-track: #f2f2f2;
+  --wb-segment-thumb: #ffffff;
+  --wb-segment-shadow: 0 0 6px #ebebeb;
+  --wb-up: #22ab94;
+  --wb-down: #f23645;
+  --wb-primary-bg: #2e2e2e;
+  --wb-primary-text: #ffffff;
+  --wb-selected-outline: #0f0f0f;
+}
+
+.wb-container {
+  display: block;
+  font-family: var(--wb-font);
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 0;
+  position: relative;
+  z-index: 40;
+}
+
+/* Absolutely positioned so the panel's content can never inflate the chart
+   stage's intrinsic height; the container's width comes from React state. */
+.wb-abs {
+  display: flex;
+  flex-direction: row;
+  inset: 0;
+  position: absolute;
+}
+
+.chart-stage[data-has-drawing-rail='true'] .wb-container {
+  grid-column: 3;
+}
+
+.wb-container :where(button) {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+  padding: 0;
+}
+
+.wb-container :where(button):disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.wb-pages {
+  background: var(--wb-bg);
+  border-right: 1px solid var(--wb-edge);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 302px;
+}
+
+/* TV's 4px resize gutter on the panel's left edge */
+.wb-resizer {
+  background: var(--wb-divider);
+  cursor: col-resize;
+  flex: none;
+  position: relative;
+  width: 4px;
+}
+
+.wb-resizer[data-wb-open='false'] {
+  cursor: default;
+}
+
+.wb-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* --- rail --- */
+.wb-rail {
+  background: var(--wb-bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 2px 0;
+  width: 45px;
+}
+
+.wb-rail-group {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wb-rail-filler {
+  flex: 1;
+}
+
+.wb-rail-button {
+  color: var(--wb-text);
+  display: grid;
+  height: 44px;
+  place-items: center;
+  position: relative;
+  width: 44px;
+}
+
+.wb-rail-button::before {
+  border-radius: 8px;
+  content: '';
+  inset: 5px;
+  position: absolute;
+}
+
+.wb-rail-button:hover::before {
+  background: var(--wb-hover);
+}
+
+.wb-rail-button[data-active='true']::before {
+  background: var(--wb-active);
+}
+
+.wb-rail-button svg {
+  position: relative;
+}
+
+.wb-rail-separator {
+  background: var(--wb-divider);
+  display: block;
+  height: 1px;
+  margin: 6px auto;
+  width: 33px;
+}
+
+/* --- collapse tab bump on the resize gutter (TV style) --- */
+.wb-collapse-toggle {
+  align-items: center;
+  background: var(--wb-divider);
+  border-radius: 0 6px 6px 0;
+  color: #a3a3a3;
+  cursor: pointer;
+  display: flex;
+  height: 28px;
+  justify-content: center;
+  left: 0;
+  position: absolute;
+  top: 91.5%;
+  width: 10px;
+  z-index: 41;
+}
+
+.wb-collapse-glyph[data-open='true'] {
+  transform: none;
+}
+
+.wb-collapse-glyph[data-open='false'] {
+  transform: rotate(180deg);
+}
+
+/* --- shared widget chrome --- */
+.wb-widget {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wb-widget-header {
+  align-items: center;
+  display: flex;
+  flex: none;
+  height: 48px;
+  padding: 0 8px;
+}
+
+.wb-header-spacer {
+  flex: 1;
+}
+
+.wb-title-button {
+  align-items: center;
+  border-radius: 6px;
+  color: var(--wb-text);
+  display: flex;
+  gap: 6px;
+  height: 34px;
+  padding: 0 9px 0 8px;
+}
+
+.wb-title-button:hover {
+  background: var(--wb-hover);
+}
+
+.wb-title-text {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.wb-icon-button {
+  border-radius: 6px;
+  color: var(--wb-text);
+  display: grid;
+  height: 38px;
+  place-items: center;
+  width: 38px;
+}
+
+.wb-icon-button:hover:not(:disabled) {
+  background: var(--wb-hover);
+}
+
+.wb-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* --- watchlist --- */
+.wb-page-watchlist .wb-watchlist {
+  flex: 0 0 auto;
+  min-height: 96px;
+}
+
+.wb-page-watchlist .wb-details {
+  flex: 1;
+}
+
+.wb-table-header {
+  align-items: center;
+  border-bottom: 1px solid var(--wb-divider);
+  color: var(--wb-muted);
+  display: grid;
+  flex: none;
+  font-size: 14px;
+  grid-template-columns: 12px minmax(0, 1fr) 73px 68px 60px;
+  height: 28px;
+  padding-right: 8px;
+}
+
+.wb-table-header .wb-col-num {
+  text-align: right;
+}
+
+.wb-table-header .wb-col-num,
+.wb-row .wb-col-num {
+  padding-right: 8px;
+}
+
+.wb-watchlist-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wb-section-row {
+  align-items: center;
+  color: var(--wb-section);
+  display: flex;
+  gap: 14px;
+  height: 36px;
+  padding: 0 16px;
+  width: 100%;
+}
+
+.wb-section-row:not(:first-child) {
+  border-top: 1px solid var(--wb-divider);
+}
+
+.wb-section-caret {
+  flex: none;
+  transition: transform 0.1s ease;
+}
+
+.wb-section-caret[data-collapsed='true'] {
+  transform: rotate(-90deg);
+}
+
+.wb-section-label {
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.wb-row {
+  align-items: center;
+  display: grid;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: 12px minmax(0, 1fr) 73px 68px 60px;
+  height: 29px;
+  padding-right: 8px;
+  position: relative;
+  text-align: left;
+  width: 100%;
+}
+
+.wb-row:hover {
+  background: var(--wb-hover);
+}
+
+.wb-row[data-selected='true']::after {
+  border: 1px solid var(--wb-selected-outline);
+  border-radius: 4px;
+  content: '';
+  inset: 0 2px;
+  pointer-events: none;
+  position: absolute;
+}
+
+.wb-row .wb-col-num {
+  color: var(--wb-text);
+  text-align: right;
+}
+
+.wb-row .wb-col-num.wb-up,
+.wb-dw-value.wb-up,
+.wb-details-change.wb-up {
+  color: var(--wb-up);
+}
+
+.wb-row .wb-col-num.wb-down,
+.wb-dw-value.wb-down,
+.wb-details-change.wb-down {
+  color: var(--wb-down);
+}
+
+.wb-row-symbol {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.wb-row-logo,
+.wb-details-logo {
+  align-items: center;
+  background: var(--symbol-color, #2a2e39);
+  border-radius: 50%;
+  display: inline-flex;
+  flex: none;
+  height: 18px;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  width: 18px;
+}
+
+.wb-details-logo {
+  height: 24px;
+  width: 24px;
+}
+
+.wb-row-logo img,
+.wb-details-logo img {
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  position: absolute;
+  width: 100%;
+}
+
+.wb-row-logo .symbol-logo-fallback,
+.wb-details-logo .symbol-logo-fallback {
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.wb-row-name {
+  color: var(--wb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- watchlist / details splitter --- */
+.wb-widgethandle {
+  cursor: row-resize;
+  flex: none;
+  height: 9px;
+  margin: -4px 0;
+  position: relative;
+  touch-action: none;
+  z-index: 2;
+}
+
+.wb-widgethandle::after {
+  background: var(--wb-divider);
+  content: '';
+  height: 1px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 4px;
+}
+
+/* --- details widget --- */
+.wb-details-symbol {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding-left: 8px;
+}
+
+.wb-details-symbol-name {
+  color: var(--wb-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.wb-details-body {
+  color: var(--wb-text);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+}
+
+.wb-details-name {
+  font-size: 14px;
+}
+
+.wb-details-sector {
+  color: var(--wb-muted);
+  font-size: 14px;
+  margin-top: 4px;
+}
+
+.wb-details-price-row {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.wb-details-price {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.wb-details-currency {
+  color: var(--wb-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wb-details-change {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.wb-details-status {
+  align-items: center;
+  color: var(--wb-muted);
+  display: flex;
+  font-size: 14px;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wb-details-status-dot {
+  background: var(--wb-up);
+  border-radius: 50%;
+  height: 6px;
+  width: 6px;
+}
+
+.wb-details-stats-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin-top: 18px;
+}
+
+.wb-details-stat-row {
+  align-items: center;
+  display: flex;
+  font-size: 14px;
+  height: 24px;
+  justify-content: space-between;
+}
+
+.wb-details-stat-row span:last-child {
+  font-weight: 600;
+}
+
+/* --- segmented control (alerts / object tree) --- */
+.wb-segmented {
+  background: var(--wb-segment-track);
+  border-radius: 8px;
+  display: flex;
+  flex: none;
+  height: 34px;
+  margin: 12px 16px 2px;
+  padding: 3px;
+}
+
+.wb-segment {
+  border-radius: 5px;
+  color: var(--wb-text-soft);
+  flex: 1;
+  font-size: 14px;
+  font-weight: 500;
+  height: 28px;
+}
+
+.wb-segment[data-checked='true'] {
+  background: var(--wb-bg);
+  box-shadow: var(--wb-segment-shadow);
+  color: var(--wb-text);
+}
+
+/* --- toolbar row under segmented control --- */
+.wb-toolbar {
+  align-items: center;
+  border-bottom: 1px solid var(--wb-divider);
+  display: flex;
+  flex: none;
+  height: 38px;
+  padding: 0 8px;
+}
+
+/* --- alerts empty state --- */
+.wb-empty-state {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  text-align: center;
+  width: 260px;
+}
+
+.wb-empty-icon {
+  color: var(--wb-text);
+  margin-bottom: 12px;
+}
+
+.wb-empty-text {
+  color: var(--wb-text);
+  font-size: 16px;
+  line-height: 24px;
+  margin: 0;
+}
+
+.wb-primary-button {
+  align-items: center;
+  background: var(--wb-primary-bg);
+  border: 1px solid var(--wb-primary-bg);
+  border-radius: 6px;
+  color: var(--wb-primary-text);
+  display: inline-flex;
+  font-size: 14px;
+  height: 34px;
+  margin-top: 20px;
+  padding: 0 11px;
+}
+
+.wb-primary-button:hover {
+  filter: brightness(0.92);
+}
+
+/* --- object tree --- */
+.wb-tree {
+  padding: 4px 0;
+}
+
+.wb-tree-row {
+  align-items: center;
+  color: var(--wb-text);
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  position: relative;
+}
+
+.wb-tree-row:hover {
+  background: var(--wb-hover);
+}
+
+.wb-tree-row[data-selected='true'] {
+  background: var(--wb-hover);
+}
+
+.wb-tree-row[data-hidden='true'] .wb-tree-label {
+  color: var(--wb-muted);
+}
+
+.wb-tree-icon {
+  color: var(--wb-text);
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.wb-tree-label {
+  font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-tree-label-main {
+  font-weight: 600;
+}
+
+.wb-tree-actions {
+  display: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.wb-tree-row:hover .wb-tree-actions {
+  display: flex;
+}
+
+.wb-tree-action {
+  border-radius: 4px;
+  color: var(--wb-text);
+  display: grid;
+  height: 24px;
+  place-items: center;
+  width: 24px;
+}
+
+.wb-tree-action:hover {
+  background: var(--wb-active);
+}
+
+/* --- data window --- */
+.wb-datawindow {
+  color: var(--wb-text);
+  padding: 8px 0;
+}
+
+.wb-dw-row {
+  align-items: center;
+  display: flex;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  height: 26px;
+  justify-content: space-between;
+  padding: 0 16px;
+}
+
+.wb-dw-divider {
+  background: var(--wb-divider);
+  height: 1px;
+  margin: 6px 0;
+}
+
+.wb-dw-section-head {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+}
+
+.wb-dw-section-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wb-table-header .wb-col-symbol {
+  padding-left: 4px;
+}
+
+.wb-details-link-icon {
+  color: var(--wb-muted);
+  display: inline-block;
+  margin: 0 2px;
+  vertical-align: -4px;
 }

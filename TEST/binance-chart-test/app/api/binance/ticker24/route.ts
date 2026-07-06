@@ -1,0 +1,72 @@
+import { NextResponse } from 'next/server';
+
+const BINANCE_TICKER_24H_URL = 'https://api.binance.com/api/v3/ticker/24hr';
+const MAX_SYMBOLS = 40;
+const CACHE_MS = 4000;
+
+interface Ticker24Entry {
+  symbol: string;
+  lastPrice: number;
+  priceChange: number;
+  priceChangePercent: number;
+  highPrice: number;
+  lowPrice: number;
+  volume: number;
+  quoteVolume: number;
+}
+
+let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const symbols = (searchParams.get('symbols') ?? '')
+    .split(',')
+    .map((symbol) => symbol.trim().toUpperCase())
+    .filter((symbol) => /^[A-Z0-9]{5,20}$/.test(symbol))
+    .slice(0, MAX_SYMBOLS);
+
+  if (symbols.length === 0) {
+    return NextResponse.json({ error: 'Provide symbols as a comma separated list.' }, { status: 400 });
+  }
+
+  const key = symbols.join(',');
+  const now = Date.now();
+
+  if (cache && cache.key === key && cache.expiresAt > now) {
+    return NextResponse.json({ tickers: cache.entries });
+  }
+
+  try {
+    const url = `${BINANCE_TICKER_24H_URL}?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
+    const response = await fetch(url, { cache: 'no-store' });
+    const data = await response.json();
+
+    if (!response.ok) {
+      return NextResponse.json(
+        { error: data?.msg || 'Binance returned an error response.' },
+        { status: response.status }
+      );
+    }
+
+    const entries: Ticker24Entry[] = (Array.isArray(data) ? data : []).map((entry) => ({
+      symbol: String(entry.symbol ?? ''),
+      lastPrice: Number(entry.lastPrice ?? 0),
+      priceChange: Number(entry.priceChange ?? 0),
+      priceChangePercent: Number(entry.priceChangePercent ?? 0),
+      highPrice: Number(entry.highPrice ?? 0),
+      lowPrice: Number(entry.lowPrice ?? 0),
+      volume: Number(entry.volume ?? 0),
+      quoteVolume: Number(entry.quoteVolume ?? 0),
+    }));
+
+    cache = { key, expiresAt: now + CACHE_MS, entries };
+
+    return NextResponse.json({ tickers: entries });
+  } catch {
+    if (cache && cache.key === key) {
+      return NextResponse.json({ tickers: cache.entries });
+    }
+
+    return NextResponse.json({ error: 'Failed to fetch Binance 24h tickers.' }, { status: 502 });
+  }
+}
