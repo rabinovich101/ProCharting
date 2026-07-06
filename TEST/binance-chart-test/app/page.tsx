@@ -7071,6 +7071,56 @@ const sanitizeWatchlistLists = (raw: unknown): WatchlistList[] => {
 
   return sanitized.slice(0, MAX_WATCHLIST_LISTS);
 };
+
+// "Settings" (⋯) dropdown on the Watchlist widget — table view toggle, per-column
+// visibility, and symbol/name + logo display, mirroring TV's watchlist settings menu.
+interface WatchlistColumnSettings {
+  last: boolean;
+  change: boolean;
+  changePercent: boolean;
+  volume: boolean;
+}
+
+interface WatchlistDisplaySettings {
+  tableView: boolean;
+  columns: WatchlistColumnSettings;
+  showLogo: boolean;
+  symbolDisplay: 'symbol' | 'name';
+}
+
+const DEFAULT_WATCHLIST_DISPLAY_SETTINGS: WatchlistDisplaySettings = {
+  tableView: true,
+  columns: { last: true, change: true, changePercent: true, volume: false },
+  showLogo: true,
+  symbolDisplay: 'symbol',
+};
+
+const WATCHLIST_DISPLAY_SETTINGS_STORAGE_KEY = 'procharting:watchlist-display:v1';
+
+const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySettings => {
+  if (!raw || typeof raw !== 'object') return DEFAULT_WATCHLIST_DISPLAY_SETTINGS;
+  const candidate = raw as Partial<WatchlistDisplaySettings>;
+  const rawColumns = (candidate.columns ?? {}) as Partial<WatchlistColumnSettings>;
+  return {
+    tableView:
+      typeof candidate.tableView === 'boolean' ? candidate.tableView : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.tableView,
+    columns: {
+      last: typeof rawColumns.last === 'boolean' ? rawColumns.last : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.last,
+      change:
+        typeof rawColumns.change === 'boolean' ? rawColumns.change : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.change,
+      changePercent:
+        typeof rawColumns.changePercent === 'boolean'
+          ? rawColumns.changePercent
+          : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.changePercent,
+      volume:
+        typeof rawColumns.volume === 'boolean' ? rawColumns.volume : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.volume,
+    },
+    showLogo: typeof candidate.showLogo === 'boolean' ? candidate.showLogo : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.showLogo,
+    symbolDisplay: candidate.symbolDisplay === 'name' ? 'name' : 'symbol',
+  };
+};
+
+type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
 const WB_NARROW_SPACE = ' ';
 const WB_MINUS = '−';
 
@@ -7399,6 +7449,9 @@ const WB_ICON_PATHS: Record<string, ReactNode> = {
       fill="none"
       d="M5.5 11.5v8a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1v-8m-17 0v-4a1 1 0 0 1 1-1h4l2 2h9a1 1 0 0 1 1 1v2m-17 0h17"
     />
+  ),
+  'wl-download': (
+    <path stroke="currentColor" fill="none" d="M6.5 16v4.5a1 1 0 001 1h14a1 1 0 001-1V16M14.5 5.5V18m-4-4l4 4l4-4" />
   ),
 };
 
@@ -8662,6 +8715,17 @@ export default function Home() {
   const [watchlistShareStatus, setWatchlistShareStatus] = useState('');
   const [watchlistSectionRenamingId, setWatchlistSectionRenamingId] = useState<string | null>(null);
   const watchlistUploadInputRef = useRef<HTMLInputElement | null>(null);
+  // "Settings" (⋯) dropdown — table view, per-column visibility, symbol/name + logo.
+  const [watchlistDisplaySettings, setWatchlistDisplaySettings] = useState<WatchlistDisplaySettings>(
+    DEFAULT_WATCHLIST_DISPLAY_SETTINGS
+  );
+  const [watchlistSettingsMenuOpen, setWatchlistSettingsMenuOpen] = useState(false);
+  // "Advanced view" — full-screen sortable table across every section of the active list.
+  const [watchlistAdvancedViewOpen, setWatchlistAdvancedViewOpen] = useState(false);
+  const [watchlistAdvancedSort, setWatchlistAdvancedSort] = useState<{
+    column: WatchlistSortColumn;
+    direction: 'asc' | 'desc';
+  } | null>(null);
   // Fraction of the widget page height occupied by the watchlist (rest is details),
   // mirroring TV's draggable widget handle between the two stacked widgets.
   const [watchlistSplit, setWatchlistSplit] = useState(0.5);
@@ -8777,6 +8841,48 @@ export default function Home() {
   };
 
   const closeWatchlistMenu = () => setWatchlistMenuOpen(false);
+
+  const persistWatchlistDisplaySettings = (settings: WatchlistDisplaySettings) => {
+    setWatchlistDisplaySettings(settings);
+    try {
+      window.localStorage.setItem(WATCHLIST_DISPLAY_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // ignore storage failures (private browsing, quota, etc.)
+    }
+  };
+
+  const toggleWatchlistSettingsMenu = () => setWatchlistSettingsMenuOpen((current) => !current);
+  const closeWatchlistSettingsMenu = () => setWatchlistSettingsMenuOpen(false);
+
+  // Every option here persists to the account on TV, so — like the rest of the
+  // "Watchlist ⌄" menu — browsing is free but changing a setting requires sign-in.
+  const updateWatchlistDisplaySettings = (patch: Partial<WatchlistDisplaySettings>) => {
+    if (!requireWatchlistAuth()) return;
+    persistWatchlistDisplaySettings({ ...watchlistDisplaySettings, ...patch });
+  };
+
+  const toggleWatchlistTableView = () =>
+    updateWatchlistDisplaySettings({ tableView: !watchlistDisplaySettings.tableView });
+
+  const toggleWatchlistColumn = (column: keyof WatchlistColumnSettings) =>
+    updateWatchlistDisplaySettings({
+      columns: { ...watchlistDisplaySettings.columns, [column]: !watchlistDisplaySettings.columns[column] },
+    });
+
+  const toggleWatchlistShowLogo = () => updateWatchlistDisplaySettings({ showLogo: !watchlistDisplaySettings.showLogo });
+
+  const setWatchlistSymbolDisplay = (symbolDisplay: 'symbol' | 'name') =>
+    updateWatchlistDisplaySettings({ symbolDisplay });
+
+  const openWatchlistAdvancedView = () => setWatchlistAdvancedViewOpen(true);
+  const closeWatchlistAdvancedView = () => setWatchlistAdvancedViewOpen(false);
+
+  const toggleWatchlistAdvancedSort = (column: WatchlistSortColumn) => {
+    setWatchlistAdvancedSort((current) => {
+      if (!current || current.column !== column) return { column, direction: 'asc' };
+      return { column, direction: current.direction === 'asc' ? 'desc' : 'asc' };
+    });
+  };
 
   const openWatchlistNameDialog = (mode: 'rename' | 'create' | 'copy') => {
     if (!requireWatchlistAuth()) return;
@@ -9788,6 +9894,11 @@ export default function Home() {
               : parsedWatchlistLists[0].id
           );
         }
+      }
+
+      const rawWatchlistDisplaySettings = window.localStorage.getItem(WATCHLIST_DISPLAY_SETTINGS_STORAGE_KEY);
+      if (rawWatchlistDisplaySettings) {
+        setWatchlistDisplaySettings(sanitizeWatchlistDisplaySettings(JSON.parse(rawWatchlistDisplaySettings)));
       }
     } catch {
       setFavoriteCursorTools({});
@@ -20407,6 +20518,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const resolveWatchlistOption = (symbol: string) =>
       watchlistCatalog.find((candidate) => candidate.symbol === symbol) ??
       SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+    const { columns: watchlistColumns } = watchlistDisplaySettings;
+    const watchlistColumnWidths = [
+      watchlistColumns.last && '73px',
+      watchlistColumns.change && '68px',
+      watchlistColumns.changePercent && '60px',
+      watchlistColumns.volume && '58px',
+    ].filter((width): width is string => Boolean(width));
+    const watchlistGridTemplate = `12px minmax(36px, 1fr) ${watchlistColumnWidths.join(' ')}`.trim();
 
     return (
       <div className="wb-page wb-page-watchlist">
@@ -20510,20 +20629,112 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <button type="button" className="wb-icon-button" aria-label="Add symbol" onClick={openSymbolSearch}>
               <WbIcon name="wl-add" />
             </button>
-            <button type="button" className="wb-icon-button" aria-label="Advanced view">
+            <button type="button" className="wb-icon-button" aria-label="Advanced view" onClick={openWatchlistAdvancedView}>
               <WbIcon name="wl-advanced" />
             </button>
-            <button type="button" className="wb-icon-button" aria-label="Settings">
-              <WbIcon name="wl-dots" />
-            </button>
+            <div className="wb-watchlist-settings-anchor">
+              <button
+                type="button"
+                className="wb-icon-button"
+                aria-label="Settings"
+                aria-expanded={watchlistSettingsMenuOpen}
+                onClick={toggleWatchlistSettingsMenu}
+              >
+                <WbIcon name="wl-dots" />
+              </button>
+              {watchlistSettingsMenuOpen && (
+                <>
+                  <div className="wb-menu-scrim" onClick={closeWatchlistSettingsMenu} />
+                  <div className="wb-wlmenu wb-wlmenu--settings" role="menu" aria-label="Watchlist settings">
+                    <div
+                      className="wb-wlmenu-row wb-wlmenu-switch-row"
+                      role="menuitemcheckbox"
+                      aria-checked={watchlistDisplaySettings.tableView}
+                    >
+                      <span className="wb-wlmenu-title">Table view</span>
+                      <label className="wb-wlmenu-switch-wrap">
+                        <input
+                          type="checkbox"
+                          className="layout-sync-input"
+                          checked={watchlistDisplaySettings.tableView}
+                          onChange={toggleWatchlistTableView}
+                        />
+                        <span className="layout-sync-switch" aria-hidden="true" />
+                      </label>
+                    </div>
+                    <div className="wb-wlmenu-divider" role="separator" />
+                    <span className="wb-wlmenu-section-label">Customize columns</span>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={watchlistDisplaySettings.columns.last}
+                        onChange={() => toggleWatchlistColumn('last')}
+                      />
+                      <span className="wb-wlmenu-title">Last</span>
+                    </label>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={watchlistDisplaySettings.columns.change}
+                        onChange={() => toggleWatchlistColumn('change')}
+                      />
+                      <span className="wb-wlmenu-title">Change</span>
+                    </label>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={watchlistDisplaySettings.columns.changePercent}
+                        onChange={() => toggleWatchlistColumn('changePercent')}
+                      />
+                      <span className="wb-wlmenu-title">Change %</span>
+                    </label>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={watchlistDisplaySettings.columns.volume}
+                        onChange={() => toggleWatchlistColumn('volume')}
+                      />
+                      <span className="wb-wlmenu-title">Volume</span>
+                    </label>
+                    <div className="wb-wlmenu-divider" role="separator" />
+                    <span className="wb-wlmenu-section-label">Symbol display</span>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input type="checkbox" checked={watchlistDisplaySettings.showLogo} onChange={toggleWatchlistShowLogo} />
+                      <span className="wb-wlmenu-title">Logo</span>
+                    </label>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input
+                        type="radio"
+                        name="wb-watchlist-symbol-display"
+                        checked={watchlistDisplaySettings.symbolDisplay === 'symbol'}
+                        onChange={() => setWatchlistSymbolDisplay('symbol')}
+                      />
+                      <span className="wb-wlmenu-title">Symbol</span>
+                    </label>
+                    <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
+                      <input
+                        type="radio"
+                        name="wb-watchlist-symbol-display"
+                        checked={watchlistDisplaySettings.symbolDisplay === 'name'}
+                        onChange={() => setWatchlistSymbolDisplay('name')}
+                      />
+                      <span className="wb-wlmenu-title">Name</span>
+                    </label>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-          <div className="wb-table-header">
+          {watchlistDisplaySettings.tableView && (
+          <div className="wb-table-header" style={{ gridTemplateColumns: watchlistGridTemplate }}>
             <span className="wb-col-flag" aria-hidden="true" />
             <span className="wb-col-symbol">Symbol</span>
-            <span className="wb-col-num wb-col-last">Last</span>
-            <span className="wb-col-num wb-col-chg">Chg</span>
-            <span className="wb-col-num wb-col-chgpct">Chg%</span>
+            {watchlistColumns.last && <span className="wb-col-num wb-col-last">Last</span>}
+            {watchlistColumns.change && <span className="wb-col-num wb-col-chg">Chg</span>}
+            {watchlistColumns.changePercent && <span className="wb-col-num wb-col-chgpct">Chg%</span>}
+            {watchlistColumns.volume && <span className="wb-col-num wb-col-vol">Vol</span>}
           </div>
+          )}
           <div className="wb-watchlist-body">
             {activeWatchlistList.sections.map((section) => {
               const isRenamingSection = watchlistSectionRenamingId === section.id;
@@ -20572,26 +20783,67 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       const quote = watchlistQuotes[symbol] ?? null;
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
+                      if (!watchlistDisplaySettings.tableView) {
+                        return (
+                          <button
+                            type="button"
+                            key={symbol}
+                            className="wb-row wb-row-compact"
+                            data-selected={symbol === activeSymbol ? 'true' : 'false'}
+                            onClick={() => selectSymbolSearchOption(symbol)}
+                          >
+                            <span className="wb-row-compact-symbol">
+                              {watchlistDisplaySettings.showLogo && (
+                                <SymbolLogo option={option} className="wb-row-logo" />
+                              )}
+                              <span className="wb-row-compact-textstack">
+                                <span className="wb-row-compact-ticker">{option.base}</span>
+                                <span className="wb-row-compact-name">{option.name}</span>
+                              </span>
+                            </span>
+                            <span className="wb-row-compact-pricestack">
+                              <span className="wb-row-compact-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
+                              <span className={`wb-row-compact-chgline ${toneClass}`}>
+                                {quote
+                                  ? `${formatWbChange(quote.change, quote.last)} ${formatWbPercent(quote.changePercent)}`
+                                  : '—'}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      }
                       return (
                         <button
                           type="button"
                           key={symbol}
                           className="wb-row"
                           data-selected={symbol === activeSymbol ? 'true' : 'false'}
+                          style={{ gridTemplateColumns: watchlistGridTemplate }}
                           onClick={() => selectSymbolSearchOption(symbol)}
                         >
                           <span className="wb-col-flag" aria-hidden="true" />
                           <span className="wb-col-symbol wb-row-symbol">
-                            <SymbolLogo option={option} className="wb-row-logo" />
-                            <span className="wb-row-name">{option.base}</span>
+                            {watchlistDisplaySettings.showLogo && <SymbolLogo option={option} className="wb-row-logo" />}
+                            <span className="wb-row-name">
+                              {watchlistDisplaySettings.symbolDisplay === 'name' ? option.name : option.base}
+                            </span>
                           </span>
-                          <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
-                          <span className={`wb-col-num wb-col-chg ${toneClass}`}>
-                            {quote ? formatWbChange(quote.change, quote.last) : '—'}
-                          </span>
-                          <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
-                            {quote ? formatWbPercent(quote.changePercent) : '—'}
-                          </span>
+                          {watchlistColumns.last && (
+                            <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
+                          )}
+                          {watchlistColumns.change && (
+                            <span className={`wb-col-num wb-col-chg ${toneClass}`}>
+                              {quote ? formatWbChange(quote.change, quote.last) : '—'}
+                            </span>
+                          )}
+                          {watchlistColumns.changePercent && (
+                            <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
+                              {quote ? formatWbPercent(quote.changePercent) : '—'}
+                            </span>
+                          )}
+                          {watchlistColumns.volume && (
+                            <span className="wb-col-num wb-col-vol">{quote ? formatWbCompact(quote.volume) : '—'}</span>
+                          )}
                         </button>
                       );
                     })}
@@ -21981,6 +22233,164 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+          {watchlistAdvancedViewOpen && (
+            <div className="header-modal-backdrop" onMouseDown={closeWatchlistAdvancedView}>
+              <div
+                className="header-modal watchlist-advanced-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Advanced view"
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                {(() => {
+                  const catalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
+                  const resolveOption = (symbol: string) =>
+                    catalog.find((candidate) => candidate.symbol === symbol) ??
+                    SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+
+                  type AdvancedRow = {
+                    section: string;
+                    symbol: string;
+                    option: SymbolSearchOption;
+                    quote: WatchlistQuote | null;
+                  };
+                  const rows: AdvancedRow[] = [];
+                  for (const section of activeWatchlistList.sections) {
+                    for (const symbol of section.symbols) {
+                      const option = resolveOption(symbol);
+                      if (!option) continue;
+                      rows.push({ section: section.name, symbol, option, quote: watchlistQuotes[symbol] ?? null });
+                    }
+                  }
+
+                  if (watchlistAdvancedSort) {
+                    const { column, direction } = watchlistAdvancedSort;
+                    const sign = direction === 'asc' ? 1 : -1;
+                    rows.sort((a, b) => {
+                      if (column === 'symbol') return sign * a.option.base.localeCompare(b.option.base);
+                      const pick = (row: AdvancedRow) =>
+                        column === 'last'
+                          ? row.quote?.last
+                          : column === 'change'
+                            ? row.quote?.change
+                            : column === 'changePercent'
+                              ? row.quote?.changePercent
+                              : row.quote?.volume;
+                      const aValue = pick(a) ?? -Infinity;
+                      const bValue = pick(b) ?? -Infinity;
+                      return sign * (aValue - bValue);
+                    });
+                  }
+
+                  const exportWatchlistCsv = () => {
+                    const header = ['Section', 'Symbol', 'Name', 'Last', 'Change', 'Change %', 'Volume'];
+                    const lines = [header.join(',')];
+                    for (const row of rows) {
+                      const cells = [
+                        row.section,
+                        row.option.base,
+                        row.option.name,
+                        row.quote ? row.quote.last : '',
+                        row.quote ? row.quote.change : '',
+                        row.quote ? row.quote.changePercent : '',
+                        row.quote ? row.quote.volume : '',
+                      ];
+                      lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
+                    }
+                    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `${activeWatchlistList.name.trim().replace(/\s+/g, '-').toLowerCase() || 'watchlist'}.csv`;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    URL.revokeObjectURL(url);
+                  };
+
+                  const sortIndicator = (column: WatchlistSortColumn) =>
+                    watchlistAdvancedSort?.column === column ? (watchlistAdvancedSort.direction === 'asc' ? '▲' : '▼') : '';
+
+                  return (
+                    <>
+                      <div className="header-modal-title watchlist-advanced-title">
+                        <strong>{activeWatchlistList.name}</strong>
+                        <div className="watchlist-advanced-title-actions">
+                          <label className="wb-wlmenu-switch-wrap" aria-label="Share list">
+                            <input
+                              type="checkbox"
+                              className="layout-sync-input"
+                              checked={activeWatchlistList.shared}
+                              onChange={toggleWatchlistShare}
+                            />
+                            <span className="layout-sync-switch" aria-hidden="true" />
+                          </label>
+                          <span className="watchlist-advanced-share-label">Share list</span>
+                          <button type="button" className="wb-icon-button" aria-label="Download CSV" onClick={exportWatchlistCsv}>
+                            <WbIcon name="wl-download" />
+                          </button>
+                          <button type="button" aria-label="Close menu" onClick={closeWatchlistAdvancedView}>
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                      <div className="watchlist-advanced-body">
+                        <div className="watchlist-advanced-heading">Symbols</div>
+                        <div className="watchlist-advanced-table">
+                          <div className="watchlist-advanced-row watchlist-advanced-header">
+                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('symbol')}>
+                              Symbol {sortIndicator('symbol')}
+                            </button>
+                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('last')}>
+                              Last {sortIndicator('last')}
+                            </button>
+                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('change')}>
+                              Chg {sortIndicator('change')}
+                            </button>
+                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('changePercent')}>
+                              Chg% {sortIndicator('changePercent')}
+                            </button>
+                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('volume')}>
+                              Volume {sortIndicator('volume')}
+                            </button>
+                          </div>
+                          {rows.map((row) => {
+                            const positive = (row.quote?.changePercent ?? 0) >= 0;
+                            const toneClass = positive ? 'wb-up' : 'wb-down';
+                            return (
+                              <button
+                                type="button"
+                                key={row.symbol}
+                                className="watchlist-advanced-row"
+                                onClick={() => {
+                                  selectSymbolSearchOption(row.symbol);
+                                  closeWatchlistAdvancedView();
+                                }}
+                              >
+                                <span className="watchlist-advanced-symbol-cell">
+                                  <SymbolLogo option={row.option} className="wb-row-logo" />
+                                  <span className="wb-row-name">{row.option.base}</span>
+                                  <span className="watchlist-advanced-name">{row.option.name}</span>
+                                </span>
+                                <span className="wb-col-num">{row.quote ? formatWbPrice(row.quote.last) : '—'}</span>
+                                <span className={`wb-col-num ${toneClass}`}>
+                                  {row.quote ? formatWbChange(row.quote.change, row.quote.last) : '—'}
+                                </span>
+                                <span className={`wb-col-num ${toneClass}`}>
+                                  {row.quote ? formatWbPercent(row.quote.changePercent) : '—'}
+                                </span>
+                                <span className="wb-col-num">{row.quote ? formatWbCompact(row.quote.volume) : '—'}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           )}
