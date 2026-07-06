@@ -911,6 +911,117 @@ summary {
   color: var(--accent-pink);
 }
 
+/* --- "Advanced view" full-screen watchlist table --- */
+.watchlist-advanced-dialog {
+  display: flex;
+  flex-direction: column;
+  height: min(860px, calc(100vh - 64px));
+  width: min(1400px, calc(100vw - 40px));
+}
+
+.watchlist-advanced-title-actions {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.watchlist-advanced-share-label {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.watchlist-advanced-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+.watchlist-advanced-heading {
+  color: var(--text-strong);
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.watchlist-advanced-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.watchlist-advanced-row {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) repeat(4, 96px);
+  height: 44px;
+  padding: 0 8px;
+  text-align: left;
+  width: 100%;
+}
+
+button.watchlist-advanced-row:hover {
+  background: var(--surface-3);
+  cursor: pointer;
+}
+
+.watchlist-advanced-header {
+  color: var(--text-muted);
+  font-size: 12px;
+  height: 34px;
+}
+
+.watchlist-advanced-header button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 12px;
+  padding: 0;
+  text-align: right;
+}
+
+.watchlist-advanced-header button:first-child {
+  text-align: left;
+}
+
+.watchlist-advanced-header button:hover {
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.watchlist-advanced-symbol-cell {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.watchlist-advanced-name {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.watchlist-advanced-row .wb-col-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.watchlist-advanced-row .wb-col-num.wb-up {
+  color: var(--positive);
+}
+
+.watchlist-advanced-row .wb-col-num.wb-down {
+  color: var(--negative);
+}
+
 .header-modal-title {
   align-items: center;
   border-bottom: 1px solid var(--border-subtle);
@@ -6604,6 +6715,38 @@ summary {
   margin: 6px 2px;
 }
 
+/* --- "Settings" (⋯) dropdown: table view / customize columns / symbol display --- */
+.wb-watchlist-settings-anchor {
+  display: flex;
+  position: relative;
+}
+
+.wb-wlmenu--settings {
+  left: auto;
+  right: 0;
+}
+
+.wb-wlmenu-section-label {
+  color: var(--wb-muted);
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  padding: 8px 6px 4px;
+  text-transform: uppercase;
+}
+
+.wb-wlmenu-checkbox-row {
+  cursor: pointer;
+}
+
+.wb-wlmenu-checkbox-row input[type='checkbox'],
+.wb-wlmenu-checkbox-row input[type='radio'] {
+  accent-color: var(--wb-text);
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+
 .wb-row {
   align-items: center;
   display: grid;
@@ -6647,11 +6790,78 @@ summary {
   color: var(--wb-down);
 }
 
+/* --- "Table view" off: compact stacked rows (Settings ⋯ menu) --- */
+.wb-row-compact {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  height: 52px;
+  padding: 0 12px;
+}
+
+.wb-row-compact-symbol {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wb-row-compact-textstack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wb-row-compact-ticker {
+  color: var(--wb-text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-row-compact-name {
+  color: var(--wb-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-row-compact-pricestack {
+  align-items: flex-end;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+}
+
+.wb-row-compact-last {
+  color: var(--wb-text);
+  font-size: 14px;
+}
+
+.wb-row-compact-chgline {
+  font-size: 12px;
+}
+
+.wb-row-compact-chgline.wb-up {
+  color: var(--wb-up);
+}
+
+.wb-row-compact-chgline.wb-down {
+  color: var(--wb-down);
+}
+
 .wb-row-symbol {
   align-items: center;
   display: flex;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
   padding-left: 4px;
 }
 
