@@ -1,5 +1,9 @@
 # ProCharting Architecture
 
+## Recent Stock Symbol Note
+
+Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `TEST/binance-chart-test/app/page.tsx`. Historical stock candles route to `TEST/binance-chart-test/app/api/alpaca/route.ts`; stock search/snapshot support routes through the sibling Alpaca endpoints, while Finnhub profile lookup only enriches selected stock names/logos. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and the watchlist details panel labels stock instruments as equity with share/dollar volume rows. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
+
 ## Recent Volume Footprint Note
 
 The standalone chart app now includes a `volume-footprint` chart style in `TEST/binance-chart-test/app/page.tsx`. Rendering remains app-local on the main price canvas: `TEST/binance-chart-test/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.

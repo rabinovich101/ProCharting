@@ -6398,13 +6398,23 @@ const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = S
   const option = options.find((searchOption) => searchOption.symbol === symbol);
 
   if (option) {
-    return `${option.base}/${option.quote}`;
+    const base = option.base || stripExchangePrefix(option.symbol);
+    return option.quote ? `${base}/${option.quote}` : base;
   }
 
   const ticker = stripExchangePrefix(symbol);
   const quote = findSymbolQuote(ticker, VENUE_QUOTE_SUFFIXES[getSymbolVenue(symbol)]);
   return quote ? `${ticker.slice(0, -quote.length)}/${quote}` : ticker;
 };
+
+const getSymbolMarketDescription = (symbol: string, option: SymbolSearchOption) =>
+  getSymbolVenue(symbol) === 'stocks' || option.categories.includes('stocks') ? 'Stocks · Equity' : 'Crypto · Spot';
+
+const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
+  getSymbolVenue(symbol) === 'stocks' ? 'Volume (shares)' : `Volume (${option.base})`;
+
+const getQuoteVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
+  getSymbolVenue(symbol) === 'stocks' ? 'Dollar volume' : option.quote ? `Volume (${option.quote})` : 'Quote volume';
 
 const getSymbolSearchOption = (
   symbol: string,
@@ -7190,17 +7200,6 @@ const formatWbPrice = (value: number) => {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-};
-
-// TV renders negative numbers with a typographic minus and no plus on watchlist cells.
-const formatWbSigned = (value: number, suffix = '') => {
-  const text = formatWbPrice(Math.abs(value));
-  return value < 0 ? `${WB_MINUS}${text}${suffix}` : `${text}${suffix}`;
-};
-
-const formatWbPlusSigned = (value: number, suffix = '') => {
-  const text = formatWbPrice(Math.abs(value));
-  return value < 0 ? `${WB_MINUS}${text}${suffix}` : `+${text}${suffix}`;
 };
 
 const wbPriceDecimals = (value: number) => {
@@ -9323,7 +9322,6 @@ export default function Home() {
     .join('|');
   useEffect(() => {
     requestLegendRender();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [oscillatorStackOrderKey]);
   const getPaneStackSizes = (paneIndex: number) =>
     normalizePaneStackSizes(indicatorPaneSizesByPane[paneIndex], getVisibleOscillatorIndicatorIdsForPane(paneIndex));
@@ -21244,28 +21242,32 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               {' · '}
               {selectedSymbolOption.exchange}
             </div>
-            <div className="wb-details-sector">Crypto · Spot</div>
-            <div className="wb-details-price-row">
-              <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last) : '—'}</span>
-              <span className="wb-details-currency">{selectedSymbolOption.quote}</span>
-              <span className={`wb-details-change ${(selectedQuote?.changePercent ?? 0) >= 0 ? 'wb-up' : 'wb-down'}`}>
-                {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true) : ''}{' '}
-                {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
+                <div className="wb-details-sector">
+                  {getSymbolMarketDescription(activeSymbol, selectedSymbolOption)}
+                </div>
+                <div className="wb-details-price-row">
+                  <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last) : '—'}</span>
+                  {selectedSymbolOption.quote && (
+                    <span className="wb-details-currency">{selectedSymbolOption.quote}</span>
+                  )}
+                  <span className={`wb-details-change ${(selectedQuote?.changePercent ?? 0) >= 0 ? 'wb-up' : 'wb-down'}`}>
+                    {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true) : ''}{' '}
+                    {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
               </span>
             </div>
             <div className="wb-details-status">
               <span className="wb-details-status-dot" aria-hidden="true" />
               Market open
-            </div>
-            <div className="wb-details-stats-title">Key stats</div>
-            <div className="wb-details-stat-row">
-              <span>Volume ({selectedSymbolOption.base})</span>
-              <span>{formatWbCompact(selectedQuote?.volume)}</span>
-            </div>
-            <div className="wb-details-stat-row">
-              <span>Volume ({selectedSymbolOption.quote})</span>
-              <span>{formatWbCompact(selectedQuote?.quoteVolume)}</span>
-            </div>
+                </div>
+                <div className="wb-details-stats-title">Key stats</div>
+                <div className="wb-details-stat-row">
+                  <span>{getBaseVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
+                  <span>{formatWbCompact(selectedQuote?.volume)}</span>
+                </div>
+                <div className="wb-details-stat-row">
+                  <span>{getQuoteVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
+                  <span>{formatWbCompact(selectedQuote?.quoteVolume)}</span>
+                </div>
             <div className="wb-details-stat-row">
               <span>24h high</span>
               <span>{selectedQuote ? formatWbPrice(selectedQuote.high) : '—'}</span>

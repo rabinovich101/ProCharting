@@ -1,3 +1,31 @@
+# Stock Symbol Add QA
+
+## Goal
+Test the newly added stock-symbol support in the standalone chart app, find the root cause if stock selection fails, and keep any fix scoped to the stock path only.
+
+## Investigation / Decisions
+- The product app is `TEST/binance-chart-test`, a standalone Next.js app.
+- Stock entries are modeled as `SymbolSearchOption` values with the `STOCK:` prefix and are routed to Alpaca/Finnhub app-local API endpoints.
+- Stock candles/snapshots require server-side Alpaca credentials; company logo/profile enrichment requires Finnhub. Do not edit `.env` without permission.
+- Start with local type/build/test plus browser smoke checks before considering SSH or production-server access.
+
+## Checklist
+- [x] Inspect stock symbol search and market-data routing.
+- [x] Run TypeScript and available automated tests.
+- [x] Verify stock search/selection in browser with Playwright/devtools.
+- [x] Fix any confirmed stock-specific defect with the smallest safe change.
+- [x] Update `ARCHITECTURE.md` if the stock architecture changes or new behavior is discovered.
+- [x] Re-run automated and browser verification.
+- [x] Clean generated verification artifacts.
+- [x] Commit, push, and confirm final status if code or docs changed.
+
+## Review
+- Stock selection works with local `.env.local` credentials: selecting `STOCK:AAPL` loads Alpaca candles and renders live OHLC/volume in the chart.
+- Fixed stock display assumptions: stock symbols now render as `AAPL` rather than `AAPL/`, watchlist details show `Stocks · Equity`, and stock volume rows use `Volume (shares)` / `Dollar volume`.
+- Added Playwright regression coverage for stock selection and stock-specific labels.
+- Removed two unused watchlist formatting helpers plus a stale ESLint disable so production `next build` passes.
+- Verification passed: `pnpm run typecheck`, `npx -y tsx tests/indicators.test.mts`, `npm --prefix TEST/binance-chart-test run build`, `npm run test:e2e` in `TEST/binance-chart-test`, `git diff --check`, and in-app browser/dev-log smoke test on `http://127.0.0.1:3118`.
+
 # TradingView-Style RSI Base MA
 
 ## Goal
