@@ -829,13 +829,25 @@ const BINANCE_FUTURES_TICKERS_ENDPOINT = '/api/binance/futures/tickers';
 const BINANCE_COINM_TICKERS_ENDPOINT = '/api/binance/coinm/tickers';
 const BYBIT_FUTURES_TICKERS_ENDPOINT = '/api/bybit/tickers?category=linear';
 const BYBIT_INVERSE_TICKERS_ENDPOINT = '/api/bybit/tickers?category=inverse';
+const ALPACA_SEARCH_ENDPOINT = '/api/alpaca/search';
+const ALPACA_SNAPSHOTS_ENDPOINT = '/api/alpaca/snapshots';
+const ALPACA_STREAM_ENDPOINT = '/api/alpaca/stream';
+const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
 const BYBIT_SYMBOL_PREFIX = 'BYBIT:';
 const BINANCE_FUTURES_SYMBOL_PREFIX = 'BINANCE_FUTURES:';
 const BINANCE_COINM_SYMBOL_PREFIX = 'BINANCE_COINM:';
 const BYBIT_FUTURES_SYMBOL_PREFIX = 'BYBIT_FUTURES:';
 const BYBIT_INVERSE_SYMBOL_PREFIX = 'BYBIT_INVERSE:';
+const STOCK_SYMBOL_PREFIX = 'STOCK:';
 
-type Venue = 'binance-spot' | 'bybit-spot' | 'binance-futures' | 'binance-coinm' | 'bybit-futures' | 'bybit-inverse';
+type Venue =
+  | 'binance-spot'
+  | 'bybit-spot'
+  | 'binance-futures'
+  | 'binance-coinm'
+  | 'bybit-futures'
+  | 'bybit-inverse'
+  | 'stocks';
 
 const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
   'bybit-spot': BYBIT_SYMBOL_PREFIX,
@@ -843,6 +855,7 @@ const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
   'binance-coinm': BINANCE_COINM_SYMBOL_PREFIX,
   'bybit-futures': BYBIT_FUTURES_SYMBOL_PREFIX,
   'bybit-inverse': BYBIT_INVERSE_SYMBOL_PREFIX,
+  stocks: STOCK_SYMBOL_PREFIX,
 };
 
 const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
@@ -852,6 +865,7 @@ const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
   'binance-coinm': '/api/binance/coinm',
   'bybit-futures': '/api/bybit?category=linear',
   'bybit-inverse': '/api/bybit?category=inverse',
+  stocks: '/api/alpaca',
 };
 
 const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
@@ -861,6 +875,7 @@ const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   'binance-coinm': 'Binance COIN-M Futures',
   'bybit-futures': 'Bybit Futures',
   'bybit-inverse': 'Bybit Inverse',
+  stocks: 'Alpaca',
 };
 
 const getSymbolVenue = (symbol: string): Venue => {
@@ -2663,6 +2678,48 @@ const SYMBOL_SEARCH_OPTIONS: SymbolSearchOption[] = ([
     color: '#ff0013',
   },
 ] satisfies SymbolSearchOption[]).map(withSymbolIcon);
+
+// Curated large-cap seed list for the Stocks tab. Kept separate from
+// SYMBOL_SEARCH_OPTIONS (which feeds WATCHLIST_DEFAULT_SYMBOLS into a section labeled
+// "Crypto") so stocks never leak into that default watchlist. No iconUrl here — logos are
+// backfilled lazily from Finnhub once a symbol is actually selected (see
+// backfillStockProfile), so SymbolLogo's existing fallback badge renders until then.
+const STOCK_SEED_OPTIONS: SymbolSearchOption[] = [
+  { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', color: '#a2aaad' },
+  { symbol: 'MSFT', name: 'Microsoft Corporation', exchange: 'NASDAQ', color: '#00a4ef' },
+  { symbol: 'GOOGL', name: 'Alphabet Inc.', exchange: 'NASDAQ', color: '#4285f4' },
+  { symbol: 'AMZN', name: 'Amazon.com, Inc.', exchange: 'NASDAQ', color: '#ff9900' },
+  { symbol: 'NVDA', name: 'NVIDIA Corporation', exchange: 'NASDAQ', color: '#76b900' },
+  { symbol: 'META', name: 'Meta Platforms, Inc.', exchange: 'NASDAQ', color: '#0081fb' },
+  { symbol: 'TSLA', name: 'Tesla, Inc.', exchange: 'NASDAQ', color: '#e82127' },
+  { symbol: 'BRK.B', name: 'Berkshire Hathaway Inc.', exchange: 'NYSE', color: '#7a1f1f' },
+  { symbol: 'JPM', name: 'JPMorgan Chase & Co.', exchange: 'NYSE', color: '#5a2d81' },
+  { symbol: 'V', name: 'Visa Inc.', exchange: 'NYSE', color: '#1a1f71' },
+  { symbol: 'WMT', name: 'Walmart Inc.', exchange: 'NYSE', color: '#0071ce' },
+  { symbol: 'UNH', name: 'UnitedHealth Group Incorporated', exchange: 'NYSE', color: '#002677' },
+  { symbol: 'XOM', name: 'Exxon Mobil Corporation', exchange: 'NYSE', color: '#c8102e' },
+  { symbol: 'MA', name: 'Mastercard Incorporated', exchange: 'NYSE', color: '#eb001b' },
+  { symbol: 'PG', name: 'The Procter & Gamble Company', exchange: 'NYSE', color: '#003da5' },
+  { symbol: 'HD', name: 'The Home Depot, Inc.', exchange: 'NYSE', color: '#f96302' },
+  { symbol: 'JNJ', name: 'Johnson & Johnson', exchange: 'NYSE', color: '#cc0000' },
+  { symbol: 'COST', name: 'Costco Wholesale Corporation', exchange: 'NASDAQ', color: '#e31837' },
+  { symbol: 'AVGO', name: 'Broadcom Inc.', exchange: 'NASDAQ', color: '#cc092f' },
+  { symbol: 'LLY', name: 'Eli Lilly and Company', exchange: 'NYSE', color: '#d52b1e' },
+  { symbol: 'BAC', name: 'Bank of America Corporation', exchange: 'NYSE', color: '#012169' },
+  { symbol: 'KO', name: 'The Coca-Cola Company', exchange: 'NYSE', color: '#f40009' },
+  { symbol: 'PEP', name: 'PepsiCo, Inc.', exchange: 'NASDAQ', color: '#004b93' },
+  { symbol: 'DIS', name: 'The Walt Disney Company', exchange: 'NYSE', color: '#113ccf' },
+].map((entry) => ({
+  symbol: `${STOCK_SYMBOL_PREFIX}${entry.symbol}`,
+  base: entry.symbol,
+  quote: '',
+  name: entry.name,
+  exchange: entry.exchange,
+  tags: ['stocks', 'equity'],
+  categories: ['stocks'] as SymbolSearchCategory[],
+  color: entry.color,
+}));
+
 const BINANCE_QUOTE_SUFFIXES = [
   'FDUSD',
   'USDT',
@@ -2701,6 +2758,7 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   'binance-coinm': COIN_MARGINED_QUOTE_SUFFIXES,
   'bybit-futures': BYBIT_QUOTE_SUFFIXES,
   'bybit-inverse': COIN_MARGINED_QUOTE_SUFFIXES,
+  stocks: [],
 };
 const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'bars', label: 'Bars', shortLabel: 'Bars', description: 'OHLC bars', group: 'Candlestick' },
@@ -8618,6 +8676,11 @@ export default function Home() {
   const binanceCoinMSocketRef = useRef<WebSocket | null>(null);
   const bybitFuturesSocketRef = useRef<WebSocket | null>(null);
   const bybitInverseSocketRef = useRef<WebSocket | null>(null);
+  // Alpaca's WS requires an account secret in the auth frame, so the browser can't
+  // connect to it directly like the public crypto feeds above — this holds the
+  // EventSource consuming the server-side relay instead (see app/api/alpaca/stream).
+  const alpacaEventSourceRef = useRef<EventSource | null>(null);
+  const alpacaActiveSymbolsRef = useRef<Set<string>>(new Set());
   const controlRackRef = useRef<HTMLDivElement>(null);
   const drawingToolsRef = useRef<HTMLDivElement>(null);
   const selectedDrawingToolbarRef = useRef<HTMLDivElement>(null);
@@ -8807,6 +8870,58 @@ export default function Home() {
 
   // ----- "Watchlist ⌄" dropdown menu: create/rename/copy/clear/share/open lists -----
   const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0];
+
+  // Stock rows: unlike the crypto poll above (which only ever refreshes a hardcoded
+  // default symbol list), there's no fixed default list for stocks, so this recomputes
+  // which stock symbols are actually present in the active watchlist on every change.
+  useEffect(() => {
+    if (widgetbarPage !== 'watchlist') return;
+
+    const stockSymbols = Array.from(
+      new Set(
+        activeWatchlistList.sections
+          .flatMap((section) => section.symbols)
+          .filter((symbol) => getSymbolVenue(symbol) === 'stocks')
+      )
+    );
+    if (stockSymbols.length === 0) return;
+
+    let cancelled = false;
+    const loadStockQuotes = async () => {
+      try {
+        const tickers = stockSymbols.map(stripExchangePrefix).join(',');
+        const response = await fetch(`${ALPACA_SNAPSHOTS_ENDPOINT}?symbols=${tickers}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        if (cancelled || !Array.isArray(data?.tickers)) return;
+
+        setWatchlistQuotes((current) => {
+          const next = { ...current };
+          for (const ticker of data.tickers) {
+            next[`${STOCK_SYMBOL_PREFIX}${ticker.symbol}`] = {
+              last: ticker.lastPrice,
+              change: ticker.priceChange,
+              changePercent: ticker.priceChangePercent,
+              high: ticker.highPrice,
+              low: ticker.lowPrice,
+              volume: ticker.volume,
+              quoteVolume: ticker.quoteVolume,
+            };
+          }
+          return next;
+        });
+      } catch {
+        // Keep the previous quotes on transient network errors.
+      }
+    };
+
+    loadStockQuotes();
+    const intervalId = window.setInterval(loadStockQuotes, WIDGETBAR_QUOTE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [widgetbarPage, activeWatchlistList]);
 
   const persistWatchlistLists = (lists: WatchlistList[]) => {
     const nextLists = lists.slice(0, MAX_WATCHLIST_LISTS);
@@ -9127,7 +9242,10 @@ export default function Home() {
   const [selectedLayoutId, setSelectedLayoutId] = useState(DEFAULT_LAYOUT_ID);
   const [layoutSync, setLayoutSync] = useState<Record<LayoutSyncKey, boolean>>(DEFAULT_LAYOUT_SYNC);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('symbol');
-  const [symbolSearchOptions, setSymbolSearchOptions] = useState<SymbolSearchOption[]>(SYMBOL_SEARCH_OPTIONS);
+  const [symbolSearchOptions, setSymbolSearchOptions] = useState<SymbolSearchOption[]>(() => [
+    ...SYMBOL_SEARCH_OPTIONS,
+    ...STOCK_SEED_OPTIONS,
+  ]);
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [symbolSearchQuery, setSymbolSearchQuery] = useState('BTCUSDT');
   const [symbolSearchCategory, setSymbolSearchCategory] = useState<SymbolSearchCategory>('all');
@@ -9733,7 +9851,15 @@ export default function Home() {
         return;
       }
 
-      setSymbolSearchOptions(nextOptions.length > 0 ? nextOptions : SYMBOL_SEARCH_OPTIONS);
+      // Preserve any stock entries already in the catalog (seed list, live search
+      // results, or logo-backfilled selections) — this effect only ever resolves crypto
+      // tickers, and would otherwise silently wipe stocks out of search/watchlist once it
+      // completes.
+      setSymbolSearchOptions((current) => {
+        const existingStocks = current.filter((option) => getSymbolVenue(option.symbol) === 'stocks');
+        const stocks = existingStocks.length > 0 ? existingStocks : STOCK_SEED_OPTIONS;
+        return [...(nextOptions.length > 0 ? nextOptions : SYMBOL_SEARCH_OPTIONS), ...stocks];
+      });
     };
 
     void loadAllTickers();
@@ -9742,6 +9868,51 @@ export default function Home() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const query = symbolSearchQuery.trim();
+    if (headerPanel !== 'symbolSearch' || query.length === 0) return;
+
+    let cancelled = false;
+    const handle = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`${ALPACA_SEARCH_ENDPOINT}?q=${encodeURIComponent(query)}`);
+        if (!response.ok || cancelled) return;
+
+        const data = await response.json();
+        const results: { symbol: string; name: string; exchange: string }[] = Array.isArray(data?.results)
+          ? data.results
+          : [];
+        if (cancelled || results.length === 0) return;
+
+        const mapped: SymbolSearchOption[] = results.map((result) => ({
+          symbol: `${STOCK_SYMBOL_PREFIX}${result.symbol}`,
+          base: result.symbol,
+          quote: '',
+          name: result.name,
+          exchange: result.exchange,
+          tags: ['stocks', 'equity'],
+          categories: ['stocks'],
+          color: getGeneratedSymbolColor(result.symbol),
+        }));
+
+        // Additive merge only — never overwrite an entry that may already carry a
+        // Finnhub-backfilled logo from a previous selection.
+        setSymbolSearchOptions((current) => {
+          const known = new Set(current.map((option) => option.symbol));
+          const fresh = mapped.filter((option) => !known.has(option.symbol));
+          return fresh.length > 0 ? [...current, ...fresh] : current;
+        });
+      } catch {
+        // Live search enrichment is best-effort; the curated seed list still works.
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [symbolSearchQuery, headerPanel]);
 
   useEffect(() => {
     canvasRefs.current = canvasRefs.current.slice(0, paneCount);
@@ -11607,6 +11778,159 @@ export default function Home() {
       current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'live' } : pane))
     );
   }, [paneMarketRequestKey]);
+
+  // Stocks: unlike the public crypto feeds above, Alpaca's WS needs the account secret
+  // in its auth frame, so the browser talks to app/api/alpaca/stream (an SSE relay) via
+  // EventSource instead of a direct WebSocket. EventSource can't send subscribe/
+  // unsubscribe frames after connecting, so — unlike the two-effect diff-and-resubscribe
+  // pattern above — this single effect just closes and reopens the connection whenever
+  // the set of subscribed stock symbols actually changes. It also has to roll up
+  // Alpaca's always-1-minute bars into whatever timeframe each pane is on, since Alpaca
+  // has no per-timeframe stream like Binance's `@kline_5m`.
+  useEffect(() => {
+    const nextSymbols = Array.from(
+      new Set(
+        paneStatesRef.current
+          .filter((pane) => getSymbolVenue(pane.symbol) === 'stocks')
+          .map((pane) => stripExchangePrefix(pane.symbol))
+      )
+    ).sort();
+
+    const currentSymbols = Array.from(alpacaActiveSymbolsRef.current).sort();
+    if (nextSymbols.join(',') === currentSymbols.join(',')) {
+      return;
+    }
+
+    alpacaEventSourceRef.current?.close();
+    alpacaActiveSymbolsRef.current = new Set(nextSymbols);
+
+    if (nextSymbols.length === 0) {
+      return;
+    }
+
+    setChartPanes((current) =>
+      current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'connecting' } : pane))
+    );
+
+    const es = new EventSource(`${ALPACA_STREAM_ENDPOINT}?symbols=${nextSymbols.join(',')}`);
+    alpacaEventSourceRef.current = es;
+
+    es.onerror = () => {
+      setChartPanes((current) =>
+        current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'offline' } : pane))
+      );
+    };
+
+    es.onmessage = (event) => {
+      let payload: {
+        type?: string;
+        symbols?: string[];
+        message?: string;
+        symbol?: string;
+        time?: number;
+        open?: number;
+        high?: number;
+        low?: number;
+        close?: number;
+        volume?: number;
+      };
+
+      try {
+        payload = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (payload.type === 'subscribed') {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'live' } : pane))
+        );
+        return;
+      }
+
+      if (payload.type === 'error') {
+        setChartPanes((current) =>
+          current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'offline' } : pane))
+        );
+        return;
+      }
+
+      if (
+        payload.type !== 'bar' ||
+        payload.symbol === undefined ||
+        !Number.isFinite(payload.time) ||
+        !Number.isFinite(payload.open) ||
+        !Number.isFinite(payload.high) ||
+        !Number.isFinite(payload.low) ||
+        !Number.isFinite(payload.close) ||
+        !Number.isFinite(payload.volume)
+      ) {
+        return;
+      }
+
+      const eventSymbol = `${STOCK_SYMBOL_PREFIX}${payload.symbol}`;
+      const bar = payload as Required<typeof payload>;
+
+      setChartPanes((previous) =>
+        previous.map((pane) => {
+          if (pane.symbol !== eventSymbol) return pane;
+
+          const intervalMs = TIMEFRAME_INTERVAL_MS[pane.timeframe] ?? MINUTE_MS;
+          const bucketStart = Math.floor(bar.time / intervalMs) * intervalMs;
+          const updated = [...pane.candles];
+          const lastCandle = updated[updated.length - 1];
+          const currentRange = pane.viewRange;
+          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
+          let nextViewRange = currentRange;
+
+          if (lastCandle && lastCandle.time === bucketStart) {
+            updated[updated.length - 1] = {
+              time: bucketStart,
+              open: lastCandle.open,
+              high: Math.max(lastCandle.high, bar.high),
+              low: Math.min(lastCandle.low, bar.low),
+              close: bar.close,
+              volume: lastCandle.volume + bar.volume,
+            };
+          } else if (!lastCandle || bucketStart > lastCandle.time) {
+            updated.push({
+              time: bucketStart,
+              open: bar.open,
+              high: bar.high,
+              low: bar.low,
+              close: bar.close,
+              volume: bar.volume,
+            });
+
+            if (wasPinnedToLatest) {
+              const nextStartIndex = clamp(
+                updated.length + futureBars - currentRange.candlesPerView,
+                0,
+                getMaxStartIndex(updated.length, currentRange.candlesPerView)
+              );
+
+              nextViewRange = {
+                ...currentRange,
+                startIndex: nextStartIndex,
+                endIndex: nextStartIndex + currentRange.candlesPerView,
+              };
+            }
+          } else {
+            return pane; // Stale/out-of-order 1-minute bar for an already-closed bucket.
+          }
+
+          return { ...pane, candles: updated, viewRange: nextViewRange };
+        })
+      );
+    };
+  }, [paneMarketRequestKey]);
+
+  useEffect(() => {
+    return () => {
+      alpacaEventSourceRef.current?.close();
+    };
+  }, []);
 
   const formatTime = (timestamp: number, detailed = false) => {
     const date = new Date(timestamp);
@@ -17157,6 +17481,28 @@ case 'line-break':
     setSymbolSearchCategory('all');
     setHeaderPanel('symbolSearch');
   };
+  const backfillStockProfile = async (symbol: string) => {
+    const existing = symbolSearchOptions.find((option) => option.symbol === symbol);
+    if (existing?.iconUrl) return;
+
+    try {
+      const response = await fetch(`${FINNHUB_PROFILE_ENDPOINT}?symbol=${stripExchangePrefix(symbol)}`);
+      if (!response.ok) return;
+      const data = await response.json();
+      const profile = data?.profile;
+      if (!profile) return;
+
+      setSymbolSearchOptions((current) =>
+        current.map((option) =>
+          option.symbol === symbol
+            ? { ...option, iconUrl: profile.logo || option.iconUrl, name: profile.name || option.name }
+            : option
+        )
+      );
+    } catch {
+      // Logo enrichment is best-effort; leave the fallback badge in place on failure.
+    }
+  };
   const selectSymbolSearchOption = (nextSymbol: string) => {
     resetPaneHoverStates((_pane, index) => layoutSync.symbol || index === activePaneIndex);
     setChartPanes((current) =>
@@ -17180,6 +17526,10 @@ case 'line-break':
     setSnapshotStatus('');
     setSettingsTarget(null);
     setMoreTarget(null);
+
+    if (getSymbolVenue(nextSymbol) === 'stocks') {
+      void backfillStockProfile(nextSymbol);
+    }
   };
   const updateActiveTimeframe = (nextTimeframe: string) => {
     resetPaneHoverStates((_pane, index) => layoutSync.interval || index === activePaneIndex);
