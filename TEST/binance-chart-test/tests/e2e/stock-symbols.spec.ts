@@ -109,7 +109,7 @@ const installMarketMocks = async (page: Page) => {
     });
   });
 
-  await page.route((url) => url.pathname === '/api/alpaca', async (route) => {
+  await page.route((url) => url.pathname === '/api/stocks', async (route) => {
     await route.fulfill({
       body: JSON.stringify(createMockCandles()),
       contentType: 'application/json',
@@ -117,7 +117,7 @@ const installMarketMocks = async (page: Page) => {
     });
   });
 
-  await page.route((url) => url.pathname === '/api/alpaca/search', async (route) => {
+  await page.route((url) => url.pathname === '/api/stocks/search', async (route) => {
     await route.fulfill({
       body: JSON.stringify({ results: [] }),
       contentType: 'application/json',
@@ -125,7 +125,7 @@ const installMarketMocks = async (page: Page) => {
     });
   });
 
-  await page.route((url) => url.pathname === '/api/alpaca/snapshots', async (route) => {
+  await page.route((url) => url.pathname === '/api/stocks/snapshots', async (route) => {
     await route.fulfill({
       body: JSON.stringify({
         tickers: [

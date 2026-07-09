@@ -9672,3 +9672,65 @@ Install `neka-nat/freecad-mcp` so Codex can control the local FreeCAD app throug
 - Verified Codex sees the `freecad` MCP server, the MCP server initializes and lists tools, FreeCAD RPC `ping` returns `True`, and MCP `list_documents` succeeds through the full bridge.
 - Cleaned temporary clone at `/tmp/freecad-mcp-install.vTkrhI`.
 - No ProCharting runtime architecture changed, so `ARCHITECTURE.md` was left unchanged.
+# Yahoo Finance Stock Data Provider
+
+## Goal
+Replace the standalone chart app's Alpaca-dependent stock data path with a
+free server-side Yahoo Finance integration so stock history, search, watchlist
+quotes, and live updates work without Alpaca credentials.
+
+## Investigation / Decisions
+- The runnable product is `TEST/binance-chart-test`; its browser currently
+  calls four Alpaca routes for stock history, search, snapshots, and an SSE
+  stream.
+- `packages/prices` is a separate reusable provider package and is not on the
+  standalone app's stock request path, so the smallest safe change is scoped to
+  the app-local stock API boundary.
+- Use Yahoo Finance's server-side chart and search JSON endpoints rather than
+  adding `yahoo-finance2`: this avoids another runtime dependency while keeping
+  Yahoo's request/response handling in one controlled server boundary.
+- Do not use the mcprice MCP listing as the app's runtime provider; MCP is an
+  agent/tool integration surface, not a stable browser-to-production API
+  contract.
+- Yahoo does not expose a supported public stock WebSocket for this use case.
+  The stock SSE route will poll Yahoo's 1-minute chart data server-side and
+  preserve the existing browser SSE contract. The browser already aggregates
+  minute bars into the selected stock timeframe.
+- Keep `.env` unchanged. The Yahoo integration requires no API credentials.
+
+## Checklist
+- [x] Add a shared Yahoo Finance request/normalization helper with validation,
+      interval mapping, timeout handling, and short-lived caching support.
+- [x] Replace Alpaca historical bars with Yahoo chart data, including 4H/8H/12H
+      aggregation and the existing pagination/end-time behavior.
+- [x] Replace Alpaca symbol search with Yahoo search results while preserving
+      the existing stock option shape and seed fallback.
+- [x] Replace Alpaca snapshots with Yahoo chart metadata/quotes and keep the
+      existing watchlist response shape, partial-failure behavior, and cache.
+- [x] Replace the Alpaca-authenticated stream with a Yahoo-backed SSE polling
+      route and update browser endpoint/labels/comments accordingly.
+- [x] Update stock E2E route mocks and add provider-specific parsing coverage.
+- [x] Update `ARCHITECTURE.md` with the Yahoo stock-data boundary and its
+      polling/aggregation limitations.
+- [x] Run type checks, production build, focused tests, and `git diff --check`.
+- [x] Verify the real Yahoo routes and the stock UI in Playwright with console
+      and network inspection; clean generated verification artifacts.
+- [x] Commit, push, and confirm the final worktree is clean.
+
+## Review
+
+- Replaced all four Alpaca stock routes with server-side Yahoo Finance chart/search
+  routes under `TEST/binance-chart-test/app/api/stocks` and removed the Alpaca
+  credential dependency from the browser stock path.
+- Preserved the existing candle, snapshot, and SSE payload contracts; 4H/8H/12H
+  candles aggregate Yahoo 60-minute bars, and the SSE route polls Yahoo 1-minute
+  bars every 15 seconds.
+- Updated the app endpoint wiring, stock exchange label, architecture note, E2E
+  mocks, and added `tests/stock-provider.test.mts` for Yahoo normalization and
+  aggregation.
+- Verification passed: root/package typecheck, production Next build, indicator
+  suite (91,641 checks), Yahoo provider test, real AAPL history/search/snapshot/
+  stream route smoke checks, focused stock Playwright regression, focused signed-
+  out auth rerun, and `git diff --check`. DevTools showed 200 responses for the
+  stock search/history/snapshot routes and no app console errors; the blocked
+  Google Analytics request remains an existing environment-only error.

@@ -829,9 +829,9 @@ const BINANCE_FUTURES_TICKERS_ENDPOINT = '/api/binance/futures/tickers';
 const BINANCE_COINM_TICKERS_ENDPOINT = '/api/binance/coinm/tickers';
 const BYBIT_FUTURES_TICKERS_ENDPOINT = '/api/bybit/tickers?category=linear';
 const BYBIT_INVERSE_TICKERS_ENDPOINT = '/api/bybit/tickers?category=inverse';
-const ALPACA_SEARCH_ENDPOINT = '/api/alpaca/search';
-const ALPACA_SNAPSHOTS_ENDPOINT = '/api/alpaca/snapshots';
-const ALPACA_STREAM_ENDPOINT = '/api/alpaca/stream';
+const STOCK_SEARCH_ENDPOINT = '/api/stocks/search';
+const STOCK_SNAPSHOTS_ENDPOINT = '/api/stocks/snapshots';
+const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';
 const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
 const BYBIT_SYMBOL_PREFIX = 'BYBIT:';
 const BINANCE_FUTURES_SYMBOL_PREFIX = 'BINANCE_FUTURES:';
@@ -865,7 +865,7 @@ const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
   'binance-coinm': '/api/binance/coinm',
   'bybit-futures': '/api/bybit?category=linear',
   'bybit-inverse': '/api/bybit?category=inverse',
-  stocks: '/api/alpaca',
+  stocks: '/api/stocks',
 };
 
 const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
@@ -875,7 +875,7 @@ const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   'binance-coinm': 'Binance COIN-M Futures',
   'bybit-futures': 'Bybit Futures',
   'bybit-inverse': 'Bybit Inverse',
-  stocks: 'Alpaca',
+  stocks: 'Yahoo Finance',
 };
 
 const getSymbolVenue = (symbol: string): Venue => {
@@ -8675,11 +8675,10 @@ export default function Home() {
   const binanceCoinMSocketRef = useRef<WebSocket | null>(null);
   const bybitFuturesSocketRef = useRef<WebSocket | null>(null);
   const bybitInverseSocketRef = useRef<WebSocket | null>(null);
-  // Alpaca's WS requires an account secret in the auth frame, so the browser can't
-  // connect to it directly like the public crypto feeds above — this holds the
-  // EventSource consuming the server-side relay instead (see app/api/alpaca/stream).
-  const alpacaEventSourceRef = useRef<EventSource | null>(null);
-  const alpacaActiveSymbolsRef = useRef<Set<string>>(new Set());
+  // Yahoo Finance has no supported public stock WebSocket for this app, so the
+  // browser consumes the server-side polling relay instead (see app/api/stocks/stream).
+  const stockEventSourceRef = useRef<EventSource | null>(null);
+  const stockActiveSymbolsRef = useRef<Set<string>>(new Set());
   const controlRackRef = useRef<HTMLDivElement>(null);
   const drawingToolsRef = useRef<HTMLDivElement>(null);
   const selectedDrawingToolbarRef = useRef<HTMLDivElement>(null);
@@ -8889,7 +8888,7 @@ export default function Home() {
     const loadStockQuotes = async () => {
       try {
         const tickers = stockSymbols.map(stripExchangePrefix).join(',');
-        const response = await fetch(`${ALPACA_SNAPSHOTS_ENDPOINT}?symbols=${tickers}`);
+        const response = await fetch(`${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${tickers}`);
         if (!response.ok) return;
         const data = await response.json();
         if (cancelled || !Array.isArray(data?.tickers)) return;
@@ -9874,7 +9873,7 @@ export default function Home() {
     let cancelled = false;
     const handle = window.setTimeout(async () => {
       try {
-        const response = await fetch(`${ALPACA_SEARCH_ENDPOINT}?q=${encodeURIComponent(query)}`);
+        const response = await fetch(`${STOCK_SEARCH_ENDPOINT}?q=${encodeURIComponent(query)}`);
         if (!response.ok || cancelled) return;
 
         const data = await response.json();
@@ -11777,14 +11776,9 @@ export default function Home() {
     );
   }, [paneMarketRequestKey]);
 
-  // Stocks: unlike the public crypto feeds above, Alpaca's WS needs the account secret
-  // in its auth frame, so the browser talks to app/api/alpaca/stream (an SSE relay) via
-  // EventSource instead of a direct WebSocket. EventSource can't send subscribe/
-  // unsubscribe frames after connecting, so — unlike the two-effect diff-and-resubscribe
-  // pattern above — this single effect just closes and reopens the connection whenever
-  // the set of subscribed stock symbols actually changes. It also has to roll up
-  // Alpaca's always-1-minute bars into whatever timeframe each pane is on, since Alpaca
-  // has no per-timeframe stream like Binance's `@kline_5m`.
+  // Stocks use a server-side Yahoo Finance polling relay because Yahoo does not expose
+  // a supported public stock WebSocket. The relay emits 1-minute bars, which this
+  // effect rolls up into whatever timeframe each pane is on.
   useEffect(() => {
     const nextSymbols = Array.from(
       new Set(
@@ -11794,13 +11788,13 @@ export default function Home() {
       )
     ).sort();
 
-    const currentSymbols = Array.from(alpacaActiveSymbolsRef.current).sort();
+    const currentSymbols = Array.from(stockActiveSymbolsRef.current).sort();
     if (nextSymbols.join(',') === currentSymbols.join(',')) {
       return;
     }
 
-    alpacaEventSourceRef.current?.close();
-    alpacaActiveSymbolsRef.current = new Set(nextSymbols);
+    stockEventSourceRef.current?.close();
+    stockActiveSymbolsRef.current = new Set(nextSymbols);
 
     if (nextSymbols.length === 0) {
       return;
@@ -11810,8 +11804,8 @@ export default function Home() {
       current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'connecting' } : pane))
     );
 
-    const es = new EventSource(`${ALPACA_STREAM_ENDPOINT}?symbols=${nextSymbols.join(',')}`);
-    alpacaEventSourceRef.current = es;
+    const es = new EventSource(`${STOCK_STREAM_ENDPOINT}?symbols=${nextSymbols.join(',')}`);
+    stockEventSourceRef.current = es;
 
     es.onerror = () => {
       setChartPanes((current) =>
@@ -11926,7 +11920,7 @@ export default function Home() {
 
   useEffect(() => {
     return () => {
-      alpacaEventSourceRef.current?.close();
+      stockEventSourceRef.current?.close();
     };
   }, []);
 
