@@ -1,3 +1,32 @@
+# Complete Maximum-History Default View
+
+## Goal
+Make the default chart show the complete available history, not only the first market-data page or the width-limited subset of that page.
+
+## Investigation / Decisions
+- The prior fix widened the default view, but the initial request still returns at most 1,000 candles and the default range still respected the half-pixel manual zoom limit.
+- Existing backfill fetches one older page when the view reaches the left edge, then shifts the viewport forward to preserve the same visible dates. That is correct for manual panning but prevents a default fit-all view from expanding to include the newly loaded history.
+- Treat a range as fit-all only when it starts at the oldest loaded candle and reaches the newest loaded candle. While that condition remains true, prepend older pages and recompute the full range; otherwise preserve the existing non-jumping backfill behavior.
+- Continue until the feed returns no older candles or the chart reaches its existing 10,000-visible-bar hard limit. The default fit-all path may use sub-half-pixel spacing; manual wheel/touch zoom keeps the existing half-pixel safety limit.
+
+## Checklist
+- [x] Confirm why the prior default still omitted older history.
+- [x] Remove the width-derived cap from default/reset fitting only.
+- [x] Expand fit-all views across paginated history without changing manual backfill behavior.
+- [x] Update `ARCHITECTURE.md` with complete-history pagination behavior.
+- [x] Run TypeScript, production build, diff checks, and the Playwright suite.
+- [x] Verify live daily history reaches the feed origin and renders the complete time span.
+- [x] Clean browser artifacts, complete this review, commit, push, and confirm a clean worktree.
+
+## Review
+- Default/reset ranges now fit all loaded candles plus the normal future-bar offset without applying the width-derived half-pixel manual zoom cap.
+- When a range already contains every loaded candle, older pages are prepended and the range is recomputed so pagination continues to the feed origin. Narrow/manual ranges retain the previous non-jumping index shift.
+- Pagination stops when the feed returns no older candles or when loaded history plus the future offset reaches the existing 10,000-visible-bar ceiling.
+- Added Playwright regression coverage with 2,400 mocked daily candles. It verifies page sizes `[1000, 1000, 400, 0]` and canvas year labels spanning the complete range.
+- Verification passed: TypeScript, optimized Next.js production build, `git diff --check`, the focused regression, and all 20 Playwright tests.
+- Live Playwright/DevTools verification loaded five BTC/USDT daily responses `[1000, 1000, 1000, 250, 0]`, reached the empty terminal page, and rendered 3,250 candles from 2017-08-17 through 2026-07-10. Every history response returned 200; the only console error was the pre-existing Google Analytics DNS failure in the isolated browser.
+- No screenshots were created, and generated Playwright result/report directories were removed.
+
 # Maximum Default Chart History
 
 ## Goal

@@ -6481,8 +6481,8 @@ const calculateNiceInterval = (range: number, targetTickCount = 8) => {
 const getRightOffsetBars = (chartWidth: number) =>
   Math.round(clamp(chartWidth / 140, 5, 12));
 
-const getDefaultCandlesPerView = (candleCount: number, chartWidth: number) =>
-  Math.min(getMaxVisibleBarsForWidth(chartWidth), candleCount + getRightOffsetBars(chartWidth));
+const getDefaultCandlesPerView = (candleCount: number, futureBars: number) =>
+  Math.min(MAX_VISIBLE_BARS, candleCount + futureBars);
 
 const normalizeViewRange = (
   startIndex: number,
@@ -10218,7 +10218,7 @@ export default function Home() {
   const createResetViewRange = (paneIndex: number, sourceCandles: Candle[]) => {
     const chartWidth = getEstimatedChartWidth(paneIndex);
     const futureBars = getRightOffsetBars(chartWidth);
-    const candlesPerView = getDefaultCandlesPerView(sourceCandles.length, chartWidth);
+    const candlesPerView = getDefaultCandlesPerView(sourceCandles.length, futureBars);
     const endIndex = sourceCandles.length + futureBars;
 
     return normalizeViewRange(endIndex - candlesPerView, candlesPerView, sourceCandles.length, futureBars);
@@ -10710,12 +10710,19 @@ export default function Home() {
   }, [paneMarketRequestKey]);
 
   // TradingView-style history backfill: when the visible range nears the oldest loaded
-  // candle, fetch another page of older candles and prepend it, shifting the view window
-  // so the chart doesn't jump. Keyed per symbol/timeframe so exhausted feeds stop retrying.
+  // candle, fetch another page of older candles. Fit-all ranges expand with each page;
+  // narrower manual ranges shift forward so the chart doesn't jump. Keyed per
+  // symbol/timeframe so exhausted feeds stop retrying.
   useEffect(() => {
     chartPanes.forEach((pane, paneIndex) => {
       if (pane.loading || pane.error || pane.candles.length === 0) return;
       if (pane.viewRange.startIndex > HISTORY_BACKFILL_TRIGGER_BARS) return;
+
+      const chartWidth = getEstimatedChartWidth(paneIndex);
+      const futureBars = getRightOffsetBars(chartWidth);
+      const maxHistoryCandles = MAX_VISIBLE_BARS - futureBars;
+      const remainingHistoryCapacity = maxHistoryCandles - pane.candles.length;
+      if (remainingHistoryCapacity <= 0) return;
 
       const backfillKey = `${pane.symbol}|${pane.timeframe}`;
       const backfillState = historyBackfillRef.current.get(backfillKey);
@@ -10728,8 +10735,9 @@ export default function Home() {
         try {
           const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(pane.symbol)];
           const separator = marketDataEndpoint.includes('?') ? '&' : '?';
+          const requestLimit = Math.min(1000, remainingHistoryCapacity);
           const response = await fetch(
-            `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(pane.symbol)}&interval=${pane.timeframe}&limit=1000&endTime=${firstCandleTime - 1}`
+            `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(pane.symbol)}&interval=${pane.timeframe}&limit=${requestLimit}&endTime=${firstCandleTime - 1}`
           );
           const payload = await response.json();
 
@@ -10746,14 +10754,26 @@ export default function Home() {
               if (index !== paneIndex) return candidate;
               if (candidate.symbol !== pane.symbol || candidate.timeframe !== pane.timeframe) return candidate;
               if (candidate.candles[0]?.time !== firstCandleTime) return candidate;
+
+              const availableCapacity = Math.max(0, maxHistoryCandles - candidate.candles.length);
+              if (availableCapacity === 0) return candidate;
+
+              const acceptedOlderCandles = olderCandles.slice(-availableCapacity);
+
+              const keepCompleteHistoryVisible =
+                candidate.viewRange.startIndex <= 0 && candidate.viewRange.endIndex >= candidate.candles.length;
+              const nextCandles = [...acceptedOlderCandles, ...candidate.candles];
+
               return {
                 ...candidate,
-                candles: [...olderCandles, ...candidate.candles],
-                viewRange: {
-                  startIndex: candidate.viewRange.startIndex + olderCandles.length,
-                  endIndex: candidate.viewRange.endIndex + olderCandles.length,
-                  candlesPerView: candidate.viewRange.candlesPerView,
-                },
+                candles: nextCandles,
+                viewRange: keepCompleteHistoryVisible
+                  ? createResetViewRange(paneIndex, nextCandles)
+                  : {
+                      startIndex: candidate.viewRange.startIndex + acceptedOlderCandles.length,
+                      endIndex: candidate.viewRange.endIndex + acceptedOlderCandles.length,
+                      candlesPerView: candidate.viewRange.candlesPerView,
+                    },
               };
             })
           );
