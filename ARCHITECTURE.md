@@ -34,9 +34,13 @@ TradingView-style divider instead canvas-drawn whitespace.
 Initial chart loads, symbol/timeframe changes, and the Reset action share the
 same app-local view-range initializer in `TEST/binance-chart-test/app/page.tsx`.
 That initializer fits the full loaded candle set plus the existing right-side
-future-bar offset, capped by the renderer's established half-pixel minimum bar
-spacing. Saved layout ranges and subsequent manual zoom/pan state remain
-independent of this default/reset behavior.
+future-bar offset. While this fit-all range remains active, the history
+backfill effect keeps requesting older pages and expands the same range until
+the feed is exhausted or the chart reaches its 10,000-visible-bar hard limit.
+The half-pixel minimum bar spacing still caps manual wheel/touch zoom, and a
+narrower range that backfills during leftward panning still shifts forward so
+the user's visible dates do not jump. Saved custom ranges and subsequent
+manual zoom/pan state otherwise remain independent of default/reset behavior.
 
 ## Overview
 

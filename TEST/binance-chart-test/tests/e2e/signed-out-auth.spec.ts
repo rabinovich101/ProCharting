@@ -21,6 +21,27 @@ const createMockKlines = () => {
   });
 };
 
+const createMockDailyHistory = () => {
+  const start = Date.UTC(2020, 0, 1, 0, 0, 0);
+
+  return Array.from({ length: 2400 }, (_unused, index) => {
+    const open = 100 + Math.sin(index / 30) * 12 + index * 0.04;
+    const close = open + Math.cos(index / 17) * 3;
+    const high = Math.max(open, close) + 2;
+    const low = Math.min(open, close) - 2;
+    const volume = 20_000 + index * 20;
+
+    return [
+      start + index * 86_400_000,
+      open.toFixed(2),
+      high.toFixed(2),
+      low.toFixed(2),
+      close.toFixed(2),
+      volume.toFixed(2),
+    ];
+  });
+};
+
 const createMockTickers = () => ({
   tickers: [
     { symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' },
@@ -29,7 +50,7 @@ const createMockTickers = () => ({
   ],
 });
 
-const installMarketMocks = async (page: Page) => {
+const installMarketMocks = async (page: Page, getKlines = (_requestUrl: URL) => createMockKlines()) => {
   await page.addInitScript(() => {
     class MockWebSocket {
       static readonly CONNECTING = 0;
@@ -75,7 +96,7 @@ const installMarketMocks = async (page: Page) => {
 
   await page.route((url) => url.pathname === '/api/binance', async (route) => {
     await route.fulfill({
-      body: JSON.stringify(createMockKlines()),
+      body: JSON.stringify(getKlines(new URL(route.request().url()))),
       contentType: 'application/json',
       status: 200,
     });
@@ -355,6 +376,50 @@ test.describe('signed-out chart access', () => {
           theme: 'light',
         },
       });
+  });
+
+  test('loads and fits complete paginated history by default', async ({ page }) => {
+    const completeHistory = createMockDailyHistory();
+    const historyRequests: Array<{ count: number; endTime: string | null }> = [];
+
+    await installMarketMocks(page, (requestUrl) => {
+      const limit = Number(requestUrl.searchParams.get('limit') ?? '1000');
+      const endTime = requestUrl.searchParams.get('endTime');
+      const endTimestamp = endTime ? Number(endTime) : Number.POSITIVE_INFINITY;
+      const candles = completeHistory.filter((candle) => Number(candle[0]) <= endTimestamp).slice(-limit);
+      historyRequests.push({ count: candles.length, endTime });
+      return candles;
+    });
+    await page.addInitScript(() => {
+      const trackedWindow = window as Window & { __prochartingTimelineYears?: string[] };
+      trackedWindow.__prochartingTimelineYears = [];
+      const originalFillText = CanvasRenderingContext2D.prototype.fillText;
+
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+        const label = String(text);
+        if (/^\d{4}$/.test(label) && y >= this.canvas.height - 16) {
+          trackedWindow.__prochartingTimelineYears?.push(label);
+        }
+
+        return typeof maxWidth === 'number'
+          ? originalFillText.call(this, text, x, y, maxWidth)
+          : originalFillText.call(this, text, x, y);
+      };
+    });
+
+    await page.goto('/');
+    await expect(page.locator('canvas.chart-canvas')).toHaveAttribute('aria-label', 'BTC/USDT 1d chart pane 1');
+    await expect.poll(() => historyRequests.at(-1)?.count).toBe(0);
+
+    expect(historyRequests.map((request) => request.count)).toEqual([1000, 1000, 400, 0]);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const trackedWindow = window as Window & { __prochartingTimelineYears?: string[] };
+          return [...new Set(trackedWindow.__prochartingTimelineYears ?? [])];
+        })
+      )
+      .toEqual(expect.arrayContaining(['2021', '2026']));
   });
 
   test('keeps lowercase minute timeframe labels in the OHLC legend', async ({ page }) => {
