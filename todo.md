@@ -1,3 +1,31 @@
+# Maximum Default Chart History
+
+## Goal
+Open and reset each chart pane at the widest safe time view so the user sees the maximum loaded history instead of only the most recent few months.
+
+## Investigation / Decisions
+- The runnable chart is `TEST/binance-chart-test/app/page.tsx`; its initial market-data request already loads up to 1,000 candles.
+- The root cause is `getDefaultCandlesPerView`: its timeframe density table caps the default 1-day view at 160 bars, which is roughly five months even when much more history is loaded.
+- Keep this change at the app-local viewport boundary. Initial loads, timeframe/symbol changes, and the existing Reset action already share `createResetViewRange`, so changing its default-bar calculation covers all intended entry points without touching feeds or renderers.
+- Fit all loaded candles plus the existing right-side future offset, limited by the chart's established half-pixel-per-bar zoom-out cap. Preserve saved view ranges, manual zoom/pan behavior, and historical backfill.
+
+## Checklist
+- [x] Trace initial candle loading and viewport initialization.
+- [x] Change the shared default/reset range to the maximum safe loaded-history view.
+- [x] Update `ARCHITECTURE.md` with the initial/reset viewport behavior.
+- [x] Run focused static checks and the production build.
+- [x] Verify clean first-load and timeframe-reset behavior in Playwright with browser console/network checks.
+- [x] Clean generated browser artifacts.
+- [x] Review the diff, complete this review section, commit, push, and confirm a clean worktree.
+
+## Review
+- Replaced the timeframe-specific 132–220 bar default caps with the existing maximum safe zoom-out calculation, so default/reset views fit the loaded candle history plus the normal future-bar offset.
+- Removed the now-unused timeframe density table and timeframe argument; market-data requests, manual viewport interactions, saved layouts, and renderer limits are unchanged.
+- Updated `ARCHITECTURE.md` to document ownership and scope of the initial/reset view behavior.
+- Verification passed: TypeScript, optimized Next.js production build, `git diff --check`, and all 19 existing Playwright tests.
+- Clean Playwright/DevTools verification at 1440×900 loaded 1,000 daily BTC candles from 2023-10-15 through 2026-07-10 and rendered year labels from 2024 through 2026. Switching to 1W loaded all 465 available candles from 2017-08-14 through 2026-07-06 and rendered the multi-year history through 2026.
+- All chart and ticker API requests returned 200. The isolated browser reported only the pre-existing Google Analytics DNS failure; no screenshots were created, and generated Playwright output directories were removed.
+
 # Stock Symbol Add QA
 
 ## Goal

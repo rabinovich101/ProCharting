@@ -4620,20 +4620,6 @@ const TIMEFRAME_INTERVAL_MS: Record<string, number> = {
   '1M': MONTH_MS,
 };
 
-const TIMEFRAME_BAR_SPACING: Record<string, { spacing: number; minBars: number; maxBars: number }> = {
-  '1m': { spacing: 7.0, minBars: 42, maxBars: 220 },
-  '5m': { spacing: 7.4, minBars: 42, maxBars: 210 },
-  '15m': { spacing: 7.8, minBars: 40, maxBars: 190 },
-  '30m': { spacing: 8.2, minBars: 38, maxBars: 180 },
-  '1h': { spacing: 8.5, minBars: 36, maxBars: 170 },
-  '4h': { spacing: 8.8, minBars: 34, maxBars: 160 },
-  '8h': { spacing: 8.6, minBars: 36, maxBars: 160 },
-  '12h': { spacing: 8.2, minBars: 40, maxBars: 160 },
-  '1d': { spacing: 7.8, minBars: 48, maxBars: 160 },
-  '1w': { spacing: 8.8, minBars: 44, maxBars: 150 },
-  '1M': { spacing: 10.8, minBars: 36, maxBars: 132 },
-};
-
 const TIMELINE_STEPS: TimeStep[] = [
   { unit: 'minute', step: 5, durationMs: 5 * MINUTE_MS },
   { unit: 'minute', step: 15, durationMs: 15 * MINUTE_MS },
@@ -6495,15 +6481,8 @@ const calculateNiceInterval = (range: number, targetTickCount = 8) => {
 const getRightOffsetBars = (chartWidth: number) =>
   Math.round(clamp(chartWidth / 140, 5, 12));
 
-const getDefaultCandlesPerView = (timeframe: string, candleCount: number, chartWidth: number) => {
-  const density = TIMEFRAME_BAR_SPACING[timeframe] ?? TIMEFRAME_BAR_SPACING['1m'];
-  const maxVisibleBars = Math.max(
-    density.minBars,
-    Math.min(density.maxBars, Math.max(density.minBars, candleCount + getRightOffsetBars(chartWidth)))
-  );
-
-  return Math.round(clamp(chartWidth / density.spacing, density.minBars, maxVisibleBars));
-};
+const getDefaultCandlesPerView = (candleCount: number, chartWidth: number) =>
+  Math.min(getMaxVisibleBarsForWidth(chartWidth), candleCount + getRightOffsetBars(chartWidth));
 
 const normalizeViewRange = (
   startIndex: number,
@@ -10236,10 +10215,10 @@ export default function Home() {
     return 980;
   };
 
-  const createResetViewRange = (paneIndex: number, sourceCandles: Candle[], nextTimeframe: string) => {
+  const createResetViewRange = (paneIndex: number, sourceCandles: Candle[]) => {
     const chartWidth = getEstimatedChartWidth(paneIndex);
     const futureBars = getRightOffsetBars(chartWidth);
-    const candlesPerView = getDefaultCandlesPerView(nextTimeframe, sourceCandles.length, chartWidth);
+    const candlesPerView = getDefaultCandlesPerView(sourceCandles.length, chartWidth);
     const endIndex = sourceCandles.length + futureBars;
 
     return normalizeViewRange(endIndex - candlesPerView, candlesPerView, sourceCandles.length, futureBars);
@@ -10355,7 +10334,7 @@ export default function Home() {
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
       manualPriceRange: null,
-      viewRange: createResetViewRange(paneIndex, pane.candles, pane.timeframe),
+      viewRange: createResetViewRange(paneIndex, pane.candles),
     }));
   };
 
@@ -10699,7 +10678,7 @@ export default function Home() {
                     loading: false,
                     error: null,
                     manualPriceRange: null,
-                    viewRange: createResetViewRange(request.index, formattedCandles, request.timeframe),
+                    viewRange: createResetViewRange(request.index, formattedCandles),
                   }
                 : pane
             )

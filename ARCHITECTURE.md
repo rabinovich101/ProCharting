@@ -31,6 +31,13 @@ controlled by `--chart-pane-gap-height`. The gutter row doubles as resize
 handle, so price and oscillator canvases stay separate rows with visible
 TradingView-style divider instead canvas-drawn whitespace.
 
+Initial chart loads, symbol/timeframe changes, and the Reset action share the
+same app-local view-range initializer in `TEST/binance-chart-test/app/page.tsx`.
+That initializer fits the full loaded candle set plus the existing right-side
+future-bar offset, capped by the renderer's established half-pixel minimum bar
+spacing. Saved layout ranges and subsequent manual zoom/pan state remain
+independent of this default/reset behavior.
+
 ## Overview
 
 ProCharting is a next-generation financial charting library built for extreme performance. It leverages WebGPU compute shaders, multi-threading, and GPU-accelerated data processing to achieve 10x better performance than existing solutions.
