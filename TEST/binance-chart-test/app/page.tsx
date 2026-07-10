@@ -6617,7 +6617,7 @@ const formatTimelineLabel = (timestamp: number, step: TimeStep) => {
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
 
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 };
 
 const chooseTimelineStep = (visibleTimeRange: number, chartWidth: number) => {
@@ -11933,6 +11933,7 @@ export default function Home() {
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
+        hourCycle: 'h23',
       });
     }
 
@@ -11940,10 +11941,10 @@ export default function Home() {
       return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     }
     if (activeTimeframe.includes('h')) {
-      return date.toLocaleString(undefined, { day: 'numeric', hour: '2-digit' });
+      return date.toLocaleString(undefined, { day: 'numeric', hour: '2-digit', hourCycle: 'h23' });
     }
 
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   };
 
   const getPointerArea = (paneIndex: number, x: number, y: number): ChartPointerArea => {
