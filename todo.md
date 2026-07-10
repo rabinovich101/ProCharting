@@ -9734,3 +9734,57 @@ quotes, and live updates work without Alpaca credentials.
   out auth rerun, and `git diff --check`. DevTools showed 200 responses for the
   stock search/history/snapshot routes and no app console errors; the blocked
   Google Analytics request remains an existing environment-only error.
+
+# 24-Hour Chart Timeline Labels
+
+## Goal
+
+Render intraday chart times in 24-hour `HH:mm` form (for example, `23:00`)
+instead of locale-dependent AM/PM labels such as `11 PM`, including on the
+1-minute candle timeline and its crosshair label.
+
+## Investigation / Decisions
+
+- The shared core renderer already formats intraday ticks explicitly as
+  `HH:mm`; it is not the source of the reported `11 PM` label.
+- The standalone chart's `formatTimelineLabel()` uses
+  `toLocaleTimeString()` without an hour-cycle option, so the visible result
+  depends on the browser locale and can use AM/PM.
+- The same chart has a separate `formatTime()` path for hover/crosshair labels.
+  It should use the same 24-hour rule so interacting with the timeline does not
+  reintroduce AM/PM.
+- Use the `h23` hour cycle to preserve localized date text while guaranteeing
+  zero-based 24-hour clock values (`00:00` through `23:59`).
+- This is a formatting-only correction. It does not change data timestamps,
+  chart timezone behavior, or application architecture.
+
+## Checklist
+
+- [x] Force the 1-minute timeline and chart crosshair time formatters to use a
+      zero-based 24-hour clock.
+- [x] Run the app type check and whitespace/error checks.
+- [x] Verify a rendered 1-minute chart in the browser, including timeline text,
+      crosshair text, console errors, and relevant network failures.
+- [x] Confirm `ARCHITECTURE.md` does not require a change and review the final
+      diff for unrelated edits.
+- [x] Clean browser artifacts, update this review, commit, push, and confirm the
+      worktree is clean.
+
+## Review
+
+- Added the `h23` hour cycle to the standalone chart's timeline tick and
+  hover/crosshair formatters. Intraday times now use `00:00` through `23:59`
+  without changing timestamps or timezone selection.
+- `npx tsc --noEmit` and `git diff --check` passed.
+- Browser verification selected the live BTC/USDT 1-minute chart. Timeline
+  ticks rendered as `08:15`, `08:30`, `09:00`, and similar 24-hour labels; the
+  crosshair rendered `Jul 10, 09:41`. In the active browser locale, a 23:00
+  formatter probe returned `23:00`, while the old locale-default options
+  returned `11:00 PM`.
+- DevTools reported no browser warnings or errors, and the 1-minute Binance
+  candle request completed with HTTP 200.
+- No screenshots or other browser artifacts were written to the workspace; the
+  temporary browser session was released and the local development server was
+  stopped.
+- `ARCHITECTURE.md` was left unchanged because this is a presentation-only
+  formatting correction with no architectural impact.
