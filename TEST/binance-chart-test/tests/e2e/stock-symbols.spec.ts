@@ -318,6 +318,7 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
 });
 
 test('company-name search ranks and selects related stock tickers', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
   await installMarketMocks(page);
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
@@ -335,6 +336,30 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   await expect(results.first()).toContainText('Apple Inc.');
   await expect(results.first()).not.toContainText('STOCK:');
   await expect(results.last()).toContainText('APLE');
+
+  const layers = await page.locator('.symbol-search-dialog').evaluate((dialog) => {
+    const getLayer = (selector: string) => {
+      const element = dialog.querySelector<HTMLElement>(selector);
+      if (!element) throw new Error(`Missing ${selector}`);
+
+      const rect = element.getBoundingClientRect();
+      return {
+        bottom: rect.bottom,
+        top: rect.top,
+        zIndex: Number(getComputedStyle(element).zIndex),
+      };
+    };
+
+    return {
+      results: getLayer('.symbol-search-results'),
+      status: getLayer('.symbol-search-status'),
+      tabs: getLayer('.symbol-search-tabs'),
+    };
+  });
+
+  expect(layers.tabs.bottom).toBeLessThanOrEqual(layers.status.top);
+  expect(layers.status.bottom).toBeLessThanOrEqual(layers.results.top);
+  expect(layers.tabs.zIndex).toBeGreaterThan(layers.results.zIndex);
 
   await searchInput.press('ArrowDown');
   await expect(results.last()).toHaveAttribute('aria-selected', 'true');

@@ -1,3 +1,22 @@
+# Symbol Search Category Tab Layering
+
+## Goal
+Ensure the Symbol search category strip (`All`, `Stocks`, `Funds`, and the remaining filters) stays visually separate from the typed search results and never obscures them.
+
+## Checklist
+- [x] Inspect the dialog's category, status, and result-layer structure.
+- [x] Reproduce the overlap visually at desktop and mobile widths.
+- [x] Apply the smallest stacking/overflow fix.
+- [x] Add regression coverage for the typed-result layout.
+- [x] Confirm no architecture note is needed; this is contained CSS stacking behavior.
+- [ ] Run type/build/Playwright/browser-DevTools checks, clean generated artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+- The dialog previously left the input, category strip, status line, and result list in the same implicit stacking context. The horizontally scrollable category strip also computed a vertical `auto` overflow layer.
+- Isolated the dialog and made the input/category/status region explicit, opaque, non-shrinking layers above the scrollable result list. The category strip now uses `overflow-y: hidden`, preventing its scrollbar layer from covering typed search results.
+- Extended the company-name Playwright test at a 375×812 viewport. It asserts that tabs, status, and results do not overlap and that the tab layer is above the result layer.
+- Verification passed: TypeScript, optimized Next.js production build, `git diff --check`, focused Playwright regression, and live browser/DevTools desktop and mobile checks. The final DevTools console was clean.
+
 # TradingView-Style Company Search
 
 ## Goal
