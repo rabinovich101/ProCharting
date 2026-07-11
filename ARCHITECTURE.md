@@ -1,8 +1,44 @@
 # ProCharting Architecture
 
+## Asset Detail Standards
+
+The standalone chart app models right-widget instrument metadata with the
+typed stock, crypto spot, and futures standards in
+`TEST/binance-chart-test/lib/assetDetails.ts`. That module owns asset-type
+classification, the ordered fields promised for each type, display labels,
+and value formats. Venue is authoritative: Yahoo-backed symbols are stocks,
+Binance/Bybit spot symbols are crypto, and Binance USD-M/Coin-M plus Bybit
+linear/inverse symbols are futures. Crypto futures remain searchable under
+both the Futures and Crypto tabs, but their details are contract details and
+are never labeled as spot.
+
+`TEST/binance-chart-test/app/api/asset-details/route.ts` is the same-origin
+provider boundary and owns upstream requests plus response caching. Its
+testable normalizers live in `TEST/binance-chart-test/lib/assetDetailsProviders.ts`;
+they convert Finnhub stock profile/basic
+metrics (including Finnhub's million-unit market cap and share counts),
+CoinGecko market/tokenomics data, and Binance/Bybit derivative ticker and
+contract payloads into the shared `AssetDetails` shape. Stock data is cached
+for 15 minutes, crypto tokenomics for 60 seconds, and futures metadata for 15
+seconds; a stale cached value is returned on a transient upstream failure.
+Missing provider fields remain absent and render as an em dash rather than an
+estimate. The browser treats these details as supplementary, so metadata
+failure does not interrupt candles, streaming, watchlist quotes, or chart
+interaction.
+
+The right widget's shared market block continues to show live price/change,
+session status, and day/24h range. Its second block is selected from the typed
+standard: stock fundamentals, crypto market/tokenomics values, or futures
+contract/derivatives values. The current `futures` implementation covers the
+app's crypto contracts; the same schema has optional contract size and expiry
+fields so a later traditional-futures provider can use it without changing the
+panel contract. This boundary does not affect saved layouts, Supabase, auth,
+renderer packages, or `.env`; it only reuses the existing server-side Finnhub
+key when stock fundamentals are requested.
+
 ## Recent Stock Symbol Note
 
-Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `TEST/binance-chart-test/app/page.tsx`. Historical stock candles, symbol search, snapshots, and the stock SSE relay route through the sibling Yahoo Finance endpoints under `TEST/binance-chart-test/app/api/stocks`; the server uses Yahoo's chart/search JSON APIs and requires no Alpaca credentials. Yahoo 4H/8H/12H candles are aggregated from 60-minute bars, while the stock SSE relay polls Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Yahoo's intraday history limits still apply, including the short 1-minute lookback. Finnhub profile lookup only enriches selected stock names/logos. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and the watchlist details panel labels stock instruments as equity with share/dollar volume rows. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
+Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `TEST/binance-chart-test/app/page.tsx`. Historical stock candles, symbol search, snapshots, and the stock SSE relay route through the sibling Yahoo Finance endpoints under `TEST/binance-chart-test/app/api/stocks`; the server uses Yahoo's chart/search JSON APIs and requires no Alpaca credentials. Yahoo 4H/8H/12H candles are aggregated from 60-minute bars, while the stock SSE relay polls Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Yahoo's intraday history limits still apply, including the short 1-minute lookback. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
 
 ## Recent Volume Footprint Note
 

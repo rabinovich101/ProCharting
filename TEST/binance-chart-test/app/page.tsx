@@ -48,6 +48,13 @@ import {
 } from '@/lib/chartTypes';
 import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
+import {
+  ASSET_DETAIL_STANDARDS,
+  getAssetTypeForVenue,
+  type AssetDetailFieldDefinition,
+  type AssetDetails,
+  type AssetType,
+} from '@/lib/assetDetails';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
   ICON_CATEGORIES,
@@ -833,6 +840,7 @@ const STOCK_SEARCH_ENDPOINT = '/api/stocks/search';
 const STOCK_SNAPSHOTS_ENDPOINT = '/api/stocks/snapshots';
 const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';
 const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
+const ASSET_DETAILS_ENDPOINT = '/api/asset-details';
 const BYBIT_SYMBOL_PREFIX = 'BYBIT:';
 const BINANCE_FUTURES_SYMBOL_PREFIX = 'BINANCE_FUTURES:';
 const BINANCE_COINM_SYMBOL_PREFIX = 'BINANCE_COINM:';
@@ -6371,7 +6379,7 @@ const normalizeFuturesTickerOptions = (
       name: `${ticker.base} / ${ticker.quote} ${nameSuffix}`,
       exchange,
       tags: ['futures', 'crypto', ticker.quote.toLowerCase()],
-      categories: ['crypto'],
+      categories: ['futures', 'crypto'],
       color: getGeneratedSymbolColor(symbol),
       iconUrl: getSymbolIconUrl(ticker.base),
     });
@@ -6393,14 +6401,19 @@ const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = S
   return quote ? `${ticker.slice(0, -quote.length)}/${quote}` : ticker;
 };
 
-const getSymbolMarketDescription = (symbol: string, option: SymbolSearchOption) =>
-  getSymbolVenue(symbol) === 'stocks' || option.categories.includes('stocks') ? 'Stocks · Equity' : 'Crypto · Spot';
+const getSymbolAssetType = (symbol: string): AssetType => getAssetTypeForVenue(getSymbolVenue(symbol));
+
+const getSymbolMarketDescription = (symbol: string) =>
+  ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
+
+const getAssetStatusLabel = (assetType: AssetType) => {
+  if (assetType === 'crypto') return '24/7 market';
+  if (assetType === 'futures') return 'Contract trading';
+  return 'Market open';
+};
 
 const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
   getSymbolVenue(symbol) === 'stocks' ? 'Volume (shares)' : `Volume (${option.base})`;
-
-const getQuoteVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
-  getSymbolVenue(symbol) === 'stocks' ? 'Dollar volume' : option.quote ? `Volume (${option.quote})` : 'Quote volume';
 
 const getSymbolSearchOption = (
   symbol: string,
@@ -7214,6 +7227,49 @@ const formatWbCompact = (value: number | null | undefined) => {
   if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}${WB_NARROW_SPACE}M`;
   if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)}${WB_NARROW_SPACE}K`;
   return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+};
+
+const formatAssetDetailValue = (
+  field: AssetDetailFieldDefinition,
+  value: number | string | null | undefined,
+  details: AssetDetails | null,
+) => {
+  if (value === null || value === undefined || value === '') return '—';
+  if (field.format === 'text') return String(value);
+
+  const numericValue = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numericValue)) return '—';
+
+  if (field.format === 'compact') {
+    const suffix = field.suffix === 'base' && details?.base ? ` ${details.base}` : '';
+    return `${formatWbCompact(numericValue)}${suffix}`;
+  }
+  if (field.format === 'compactCurrency') {
+    const suffix = details?.currency ? ` ${details.currency}` : '';
+    return `${formatWbCompact(numericValue)}${suffix}`;
+  }
+  if (field.format === 'priceCurrency') {
+    const suffix = details?.currency ? ` ${details.currency}` : '';
+    return `${formatWbPrice(numericValue)}${suffix}`;
+  }
+  if (field.format === 'percent') {
+    const decimals = Math.abs(numericValue) > 0 && Math.abs(numericValue) < 0.01 ? 4 : 2;
+    const sign = numericValue < 0 ? WB_MINUS : '';
+    return `${sign}${Math.abs(numericValue).toFixed(decimals)}%`;
+  }
+  if (field.format === 'ratio') {
+    return numericValue.toFixed(4);
+  }
+  if (field.format === 'dateTime') {
+    return new Date(numericValue).toLocaleString('en-US', {
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      month: 'short',
+    });
+  }
+
+  return numericValue.toLocaleString('en-US', { maximumFractionDigits: 2 });
 };
 
 const formatWbDate = (timestamp: number) => {
@@ -8743,6 +8799,7 @@ export default function Home() {
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
+  const [assetDetailsBySymbol, setAssetDetailsBySymbol] = useState<Record<string, AssetDetails>>({});
   // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
   const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
   const [activeWatchlistId, setActiveWatchlistId] = useState<string>(DEFAULT_WATCHLIST_ID);
@@ -9282,6 +9339,88 @@ export default function Home() {
       (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'oscillator'
     );
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
+  useEffect(() => {
+    if (widgetbarPage !== 'watchlist') return;
+
+    const controller = new AbortController();
+    const venue = getSymbolVenue(activeSymbol);
+    const params = new URLSearchParams({
+      base: selectedSymbolOption.base,
+      symbol: stripExchangePrefix(activeSymbol),
+      venue,
+    });
+
+    const loadAssetDetails = async () => {
+      try {
+        const response = await fetch(`${ASSET_DETAILS_ENDPOINT}?${params}`, { signal: controller.signal });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!isObjectRecord(data?.details)) return;
+
+        const details = data.details as unknown as AssetDetails;
+        setAssetDetailsBySymbol((current) => ({
+          ...current,
+          [activeSymbol]: details,
+        }));
+        if (details.quote && venue !== 'binance-spot' && venue !== 'stocks') {
+          setWatchlistQuotes((current) => ({ ...current, [activeSymbol]: details.quote! }));
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        // Metadata is supplementary; quote/chart data remains usable when it is unavailable.
+      }
+    };
+
+    void loadAssetDetails();
+    const pollMs = getSymbolAssetType(activeSymbol) === 'futures' ? 15_000 : 60_000;
+    const intervalId = window.setInterval(loadAssetDetails, pollMs);
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [activeSymbol, selectedSymbolOption.base, widgetbarPage]);
+  useEffect(() => {
+    if (widgetbarPage !== 'watchlist') return;
+    const venue = getSymbolVenue(activeSymbol);
+    if (venue !== 'stocks' && venue !== 'binance-spot') return;
+
+    let cancelled = false;
+    const loadSelectedQuote = async () => {
+      try {
+        const ticker = stripExchangePrefix(activeSymbol);
+        const endpoint = venue === 'stocks'
+          ? `${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${ticker}`
+          : `/api/binance/ticker24?symbols=${ticker}`;
+        const response = await fetch(endpoint);
+        if (!response.ok) return;
+        const data = await response.json();
+        const entry = Array.isArray(data?.tickers) ? data.tickers[0] : null;
+        if (cancelled || !entry) return;
+
+        setWatchlistQuotes((current) => ({
+          ...current,
+          [activeSymbol]: {
+            last: entry.lastPrice,
+            change: entry.priceChange,
+            changePercent: entry.priceChangePercent,
+            high: entry.highPrice,
+            low: entry.lowPrice,
+            volume: entry.volume,
+            quoteVolume: entry.quoteVolume,
+          },
+        }));
+      } catch {
+        // Preserve the latest quote when the selected-symbol refresh fails.
+      }
+    };
+
+    void loadSelectedQuote();
+    const intervalId = window.setInterval(loadSelectedQuote, WIDGETBAR_QUOTE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [activeSymbol, widgetbarPage]);
   const indicatorCount = getIndicatorsForPane(activePaneIndex).length;
   const getVisibleOscillatorIndicatorIdsForPane = (paneIndex: number) =>
     getVisibleOscillatorIndicatorsForPane(paneIndex).map((indicator) => indicator.id);
@@ -20856,6 +20995,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   // ===== TradingView right widget bar =====
   const renderWatchlistPage = () => {
     const selectedQuote = watchlistQuotes[activeSymbol] ?? null;
+    const selectedAssetDetails = assetDetailsBySymbol[activeSymbol] ?? null;
+    const selectedAssetType = getSymbolAssetType(activeSymbol);
+    const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
     const watchlistCatalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
     const resolveWatchlistOption = (symbol: string) =>
       watchlistCatalog.find((candidate) => candidate.symbol === symbol) ??
@@ -21236,40 +21378,49 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               {' · '}
               {selectedSymbolOption.exchange}
             </div>
-                <div className="wb-details-sector">
-                  {getSymbolMarketDescription(activeSymbol, selectedSymbolOption)}
-                </div>
-                <div className="wb-details-price-row">
-                  <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last) : '—'}</span>
-                  {selectedSymbolOption.quote && (
-                    <span className="wb-details-currency">{selectedSymbolOption.quote}</span>
-                  )}
-                  <span className={`wb-details-change ${(selectedQuote?.changePercent ?? 0) >= 0 ? 'wb-up' : 'wb-down'}`}>
-                    {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true) : ''}{' '}
-                    {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
+            <div className="wb-details-sector">{getSymbolMarketDescription(activeSymbol)}</div>
+            <div className="wb-details-price-row">
+              <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last) : '—'}</span>
+              {(selectedSymbolOption.quote || selectedAssetDetails?.currency) && (
+                <span className="wb-details-currency">
+                  {selectedSymbolOption.quote || selectedAssetDetails?.currency}
+                </span>
+              )}
+              <span className={`wb-details-change ${(selectedQuote?.changePercent ?? 0) >= 0 ? 'wb-up' : 'wb-down'}`}>
+                {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true) : ''}{' '}
+                {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
               </span>
             </div>
             <div className="wb-details-status">
               <span className="wb-details-status-dot" aria-hidden="true" />
-              Market open
-                </div>
-                <div className="wb-details-stats-title">Key stats</div>
-                <div className="wb-details-stat-row">
-                  <span>{getBaseVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
-                  <span>{formatWbCompact(selectedQuote?.volume)}</span>
-                </div>
-                <div className="wb-details-stat-row">
-                  <span>{getQuoteVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
-                  <span>{formatWbCompact(selectedQuote?.quoteVolume)}</span>
-                </div>
+              {getAssetStatusLabel(selectedAssetType)}
+            </div>
+            <div className="wb-details-stats-title">Market data</div>
             <div className="wb-details-stat-row">
-              <span>24h high</span>
+              <span>{selectedAssetType === 'stock' ? 'Day high' : '24h high'}</span>
               <span>{selectedQuote ? formatWbPrice(selectedQuote.high) : '—'}</span>
             </div>
             <div className="wb-details-stat-row">
-              <span>24h low</span>
+              <span>{selectedAssetType === 'stock' ? 'Day low' : '24h low'}</span>
               <span>{selectedQuote ? formatWbPrice(selectedQuote.low) : '—'}</span>
             </div>
+            {selectedAssetType === 'stock' && (
+              <div className="wb-details-stat-row">
+                <span>{getBaseVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
+                <span>{formatWbCompact(selectedQuote?.volume)}</span>
+              </div>
+            )}
+            <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>
+            {selectedAssetStandard.fields.map((field) => {
+              const providerValue = selectedAssetDetails?.fields[field.key];
+              const fallbackValue = field.key === 'volume24h' ? selectedQuote?.quoteVolume : null;
+              return (
+                <div className="wb-details-stat-row" key={field.key}>
+                  <span>{field.label}</span>
+                  <span>{formatAssetDetailValue(field, providerValue ?? fallbackValue, selectedAssetDetails)}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
