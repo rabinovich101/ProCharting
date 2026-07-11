@@ -9,7 +9,7 @@ Ensure the Symbol search category strip (`All`, `Stocks`, `Funds`, and the remai
 - [x] Apply the smallest stacking/overflow fix.
 - [x] Add regression coverage for the typed-result layout.
 - [x] Confirm no architecture note is needed; this is contained CSS stacking behavior.
-- [ ] Run type/build/Playwright/browser-DevTools checks, clean generated artifacts, commit, push, and confirm a clean worktree.
+- [x] Run type/build/Playwright/browser-DevTools checks, clean generated artifacts, commit, push, and confirm a clean worktree.
 
 ## Review
 - The dialog previously left the input, category strip, status line, and result list in the same implicit stacking context. The horizontally scrollable category strip also computed a vertical `auto` overflow layer.
