@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 const BINANCE_FUTURES_EXCHANGE_INFO_URL = 'https://fapi.binance.com/fapi/v1/exchangeInfo';
 const CACHE_SECONDS = 60 * 60;
@@ -19,6 +20,12 @@ export async function GET() {
     return createTickerResponse(tickerCache.tickers);
   }
 
+  const redisCached = await redisJsonCache.get<BinanceFuturesTicker[]>('binance:futures:catalog');
+  if (redisCached) {
+    tickerCache = { expiresAt: now + CACHE_SECONDS * 1000, tickers: redisCached };
+    return createTickerResponse(redisCached);
+  }
+
   try {
     const response = await fetch(BINANCE_FUTURES_EXCHANGE_INFO_URL, {
       cache: 'no-store',
@@ -37,6 +44,7 @@ export async function GET() {
       expiresAt: now + CACHE_SECONDS * 1000,
       tickers,
     };
+    await redisJsonCache.set('binance:futures:catalog', tickers, CACHE_SECONDS * 1000);
 
     return createTickerResponse(tickers);
   } catch {

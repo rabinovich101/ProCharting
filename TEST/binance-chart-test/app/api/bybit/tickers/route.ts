@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 const BYBIT_INSTRUMENTS_INFO_URL = 'https://api.bybit.com/v5/market/instruments-info';
 const CACHE_SECONDS = 60 * 60;
@@ -26,6 +27,15 @@ export async function GET(request: Request) {
 
   if (cached && cached.expiresAt > now) {
     return createTickerResponse(cached.tickers);
+  }
+
+  const redisCached = await redisJsonCache.get<BybitTicker[]>(`bybit:${category}:catalog`);
+  if (redisCached) {
+    tickerCacheByCategory.set(category, {
+      expiresAt: now + CACHE_SECONDS * 1000,
+      tickers: redisCached,
+    });
+    return createTickerResponse(redisCached);
   }
 
   try {
@@ -65,6 +75,7 @@ export async function GET(request: Request) {
       expiresAt: now + CACHE_SECONDS * 1000,
       tickers,
     });
+    await redisJsonCache.set(`bybit:${category}:catalog`, tickers, CACHE_SECONDS * 1000);
 
     return createTickerResponse(tickers);
   } catch {

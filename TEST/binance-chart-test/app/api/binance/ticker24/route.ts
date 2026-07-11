@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 const BINANCE_TICKER_24H_URL = 'https://api.binance.com/api/v3/ticker/24hr';
 const MAX_SYMBOLS = 40;
@@ -36,6 +37,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ tickers: cache.entries });
   }
 
+  const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`binance:ticker24:${key}`);
+  if (redisCached) {
+    cache = { key, expiresAt: now + CACHE_MS, entries: redisCached };
+    return NextResponse.json({ tickers: redisCached });
+  }
+
   try {
     const url = `${BINANCE_TICKER_24H_URL}?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
     const response = await fetch(url, { cache: 'no-store' });
@@ -60,6 +67,7 @@ export async function GET(request: Request) {
     }));
 
     cache = { key, expiresAt: now + CACHE_MS, entries };
+    await redisJsonCache.set(`binance:ticker24:${key}`, entries, CACHE_MS);
 
     return NextResponse.json({ tickers: entries });
   } catch {

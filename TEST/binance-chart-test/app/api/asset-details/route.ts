@@ -5,6 +5,7 @@ import {
   normalizeFuturesDetails,
   normalizeStockDetails,
 } from '@/lib/assetDetailsProviders';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -131,27 +132,34 @@ export async function GET(request: Request) {
   }
 
   const key = `${venue}:${symbol}:${base}`;
-  const cached = cache.get(key);
   const now = Date.now();
+  const assetType = getAssetType(venue);
+  const ttl =
+    assetType === 'stock'
+      ? STOCK_CACHE_MS
+      : assetType === 'crypto'
+        ? CRYPTO_CACHE_MS
+        : FUTURES_CACHE_MS;
+  const cached = cache.get(key);
   if (cached && cached.expiresAt > now) {
     return NextResponse.json({ details: cached.details });
   }
 
+  const redisCached = await redisJsonCache.get<AssetDetails>(`asset-details:${key}`);
+  if (redisCached) {
+    cache.set(key, { details: redisCached, expiresAt: now + ttl });
+    return NextResponse.json({ details: redisCached });
+  }
+
   try {
-    const assetType = getAssetType(venue);
     const details =
       assetType === 'stock'
         ? await loadStockDetails(symbol, base)
         : assetType === 'futures'
           ? await loadFuturesDetails(venue, symbol, base)
           : await loadCryptoDetails(symbol, base);
-    const ttl =
-      assetType === 'stock'
-        ? STOCK_CACHE_MS
-        : assetType === 'crypto'
-          ? CRYPTO_CACHE_MS
-          : FUTURES_CACHE_MS;
     cache.set(key, { details, expiresAt: now + ttl });
+    await redisJsonCache.set(`asset-details:${key}`, details, ttl);
 
     return NextResponse.json(
       { details },

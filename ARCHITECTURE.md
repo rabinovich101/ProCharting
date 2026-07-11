@@ -36,6 +36,26 @@ panel contract. This boundary does not affect saved layouts, Supabase, auth,
 renderer packages, or `.env`; it only reuses the existing server-side Finnhub
 key when stock fundamentals are requested.
 
+## Shared API Cache
+
+`TEST/binance-chart-test/lib/redis-cache.ts` owns the app's optional shared
+Redis JSON-cache boundary. It reads only the server-side `REDIS_URL`, prefixes
+keys with `procharting:v1:`, and gives each key a Redis expiry. Connection,
+read, serialization, and write failures are treated as cache misses, so Redis
+does not become an availability dependency for the chart app.
+
+Existing route-local caches remain the L1 cache and stale fallback. The Redis
+L2 cache shares the same TTLs for Binance/Bybit instrument catalogs, asset
+details, Finnhub profiles, Yahoo stock search, Binance 24-hour ticker batches,
+and Yahoo stock snapshots. Historical candle, live quote-stream/SSE, admin,
+auth, user-tracking, and request-specific endpoints intentionally do not use
+Redis because their data is live, private, or request-bound.
+
+Root Docker Compose runs a private, non-persistent `redis:7-alpine` service
+and provides `redis://redis:6379` to the app by default. VM and managed
+deployments opt in through the private `REDIS_URL` runtime value; it must never
+be a browser-exposed `NEXT_PUBLIC_` variable.
+
 ## Recent Stock Symbol Note
 
 Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `TEST/binance-chart-test/app/page.tsx`. Historical stock candles, symbol search, snapshots, and the stock SSE relay route through the sibling Yahoo Finance endpoints under `TEST/binance-chart-test/app/api/stocks`; the server uses Yahoo's chart/search JSON APIs and requires no Alpaca credentials. Yahoo 4H/8H/12H candles are aggregated from 60-minute bars, while the stock SSE relay polls Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Yahoo's intraday history limits still apply, including the short 1-minute lookback. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
@@ -190,9 +210,10 @@ The deploy script runs `npm ci` and `npm run build` inside
 On the VM, `scripts/deploy-vm.sh` optionally sources
 `/etc/procharts/app.env` before the build and PM2 restart. That file is
 server-local and gitignored by location; it is reserved for app process
-configuration such as `NEXT_PUBLIC_SUPABASE_URL` and
-`NEXT_PUBLIC_SUPABASE_ANON_KEY`/`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. It must
-not contain Supabase server secrets such as service-role keys, JWT secrets,
+configuration such as `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`/`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
+server-only `REDIS_URL`. It must not contain Supabase server secrets such as
+service-role keys, JWT secrets,
 Postgres passwords, or OAuth client secrets.
 The file is owned by `root:ooo` with mode `0640` so the self-hosted Actions
 runner user can source it during deploy while other local users cannot read it.

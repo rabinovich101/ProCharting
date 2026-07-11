@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 const BINANCE_COINM_EXCHANGE_INFO_URL = 'https://dapi.binance.com/dapi/v1/exchangeInfo';
 const CACHE_SECONDS = 60 * 60;
@@ -16,6 +17,12 @@ export async function GET() {
 
   if (tickerCache && tickerCache.expiresAt > now) {
     return createTickerResponse(tickerCache.tickers);
+  }
+
+  const redisCached = await redisJsonCache.get<BinanceCoinMTicker[]>('binance:coinm:catalog');
+  if (redisCached) {
+    tickerCache = { expiresAt: now + CACHE_SECONDS * 1000, tickers: redisCached };
+    return createTickerResponse(redisCached);
   }
 
   try {
@@ -36,6 +43,7 @@ export async function GET() {
       expiresAt: now + CACHE_SECONDS * 1000,
       tickers,
     };
+    await redisJsonCache.set('binance:coinm:catalog', tickers, CACHE_SECONDS * 1000);
 
     return createTickerResponse(tickers);
   } catch {

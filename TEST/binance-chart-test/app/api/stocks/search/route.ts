@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 import { fetchYahooSearch, isValidStockSymbol, normalizeStockSymbol } from '../_lib';
 
 export const runtime = 'nodejs';
@@ -74,9 +75,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ results: cache.results });
   }
 
+  const redisCached = await redisJsonCache.get<StockSearchResult[]>(`stocks:search:${cacheKey}`);
+  if (redisCached) {
+    cache = { query: cacheKey, fetchedAt: now, results: redisCached };
+    return NextResponse.json({ results: redisCached });
+  }
+
   try {
     const results = parseSearchResults(await fetchYahooSearch(query));
     cache = { query: cacheKey, fetchedAt: now, results };
+    await redisJsonCache.set(`stocks:search:${cacheKey}`, results, CACHE_TTL_MS);
     return NextResponse.json({ results });
   } catch {
     if (cache?.query === cacheKey) {
