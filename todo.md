@@ -22,7 +22,7 @@ Make Symbol search accept natural company names such as `apple`, return the rela
 - [x] Update `ARCHITECTURE.md` with the search ownership and ranking behavior.
 - [x] Run TypeScript, production build, diff checks, and focused/full Playwright tests.
 - [x] Verify desktop/mobile search with Playwright and DevTools, then remove generated artifacts.
-- [ ] Complete the review, commit, push, and confirm a clean worktree.
+- [x] Complete the review, commit, push, and confirm a clean worktree.
 
 ## Review
 - Symbol search now scores exact ticker/name matches, company/name prefixes, ticker prefixes, contained terms, and metadata in a stable order. Stock-name matches receive a small tie-break priority, so `AAPL · Apple Inc.` ranks above incidental crypto text for `apple`.
