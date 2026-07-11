@@ -813,6 +813,7 @@ summary {
 .symbol-search-dialog {
   display: flex;
   flex-direction: column;
+  isolation: isolate;
   max-height: min(682px, calc(100vh - 40px));
   width: min(840px, calc(100vw - 28px));
 }
@@ -1057,11 +1058,15 @@ button.watchlist-advanced-row:hover {
 
 .symbol-search-input {
   align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border-bottom: 1px solid var(--border-subtle);
   display: grid;
+  flex: 0 0 auto;
   gap: 8px;
   grid-template-columns: 18px minmax(0, 1fr) 28px;
   padding: 12px 18px;
+  position: relative;
+  z-index: 2;
 }
 
 .quick-search-input input {
@@ -1092,11 +1097,16 @@ button.watchlist-advanced-row:hover {
 }
 
 .symbol-search-tabs {
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
+  flex: 0 0 auto;
   gap: 7px;
   overflow-x: auto;
+  overflow-y: hidden;
   padding: 10px 18px;
+  position: relative;
+  z-index: 1;
 }
 
 .symbol-search-tabs button {
@@ -1114,13 +1124,17 @@ button.watchlist-advanced-row:hover {
 
 .symbol-search-status {
   align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-muted);
   display: flex;
+  flex: 0 0 auto;
   font-size: 11px;
   gap: 7px;
   min-height: 28px;
   padding: 0 18px;
+  position: relative;
+  z-index: 1;
 }
 
 .symbol-search-status::before {
@@ -1145,6 +1159,8 @@ button.watchlist-advanced-row:hover {
   min-height: 0;
   overflow: auto;
   padding: 0;
+  position: relative;
+  z-index: 0;
 }
 
 .symbol-search-result {
