@@ -228,8 +228,17 @@ const installMarketMocks = async (page: Page) => {
   await page.route(
     (url) => url.pathname === '/api/stocks/search',
     async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('q')?.toLowerCase();
+      const results =
+        query === 'apple'
+          ? [
+              { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ' },
+              { symbol: 'APLE', name: 'Apple Hospitality REIT, Inc.', exchange: 'NYSE' },
+            ]
+          : [];
+
       await route.fulfill({
-        body: JSON.stringify({ results: [] }),
+        body: JSON.stringify({ results }),
         contentType: 'application/json',
         status: 200,
       });
@@ -289,9 +298,10 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await page.getByRole('button', { name: 'Symbol search' }).click();
   await page.getByRole('tab', { name: 'Stocks' }).click();
   await page.getByLabel('Search symbols').fill('AAPL');
-  await page.getByRole('option', { name: /STOCK:AAPL.*Apple Inc/i }).click();
+  await page.getByRole('option', { name: /AAPL.*Apple Inc/i }).click();
 
-  await expect(page.getByText('STOCK:AAPL')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
+  await expect(page.getByText('STOCK:AAPL')).toHaveCount(0);
   await expect(page.getByText('NASDAQ').first()).toBeVisible();
   await expect(page.getByText('AAPL 1D')).toBeVisible();
   await expect(page.getByText('AAPL/ 1D')).toHaveCount(0);
@@ -305,6 +315,35 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await expect(page.getByText('Day high')).toBeVisible();
   await expect(page.getByText('Volume (shares)')).toBeVisible();
   await expect(page.getByText('Dollar volume')).toHaveCount(0);
+});
+
+test('company-name search ranks and selects related stock tickers', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  const searchInput = page.getByLabel('Search symbols');
+  await searchInput.fill('apple');
+
+  await expect(searchInput).toHaveValue('apple');
+  await expect(page.getByRole('status').filter({ hasText: '2 matching symbols' })).toBeVisible();
+
+  const results = page.getByRole('option');
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toContainText('AAPL');
+  await expect(results.first()).toContainText('Apple Inc.');
+  await expect(results.first()).not.toContainText('STOCK:');
+  await expect(results.last()).toContainText('APLE');
+
+  await searchInput.press('ArrowDown');
+  await expect(results.last()).toHaveAttribute('aria-selected', 'true');
+  await searchInput.press('ArrowUp');
+  await expect(results.first()).toHaveAttribute('aria-selected', 'true');
+  await searchInput.press('Enter');
+
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
+  await expect(page.getByText('AAPL 1D')).toBeVisible();
 });
 
 test('crypto spot details use market and tokenomics stats', async ({ page }) => {
@@ -329,7 +368,7 @@ test('futures details use contract and derivatives stats', async ({ page }) => {
   await page.getByRole('button', { name: 'Symbol search' }).click();
   await page.getByRole('tab', { name: 'Futures' }).click();
   await page.getByLabel('Search symbols').fill('BTCUSDT');
-  await page.getByRole('option', { name: /BINANCE_FUTURES:BTCUSDT/i }).click();
+  await page.getByRole('option', { name: /BTCUSDT.*Perpetual.*Binance Futures/i }).click();
 
   await expect(page.getByText('Futures · Contract')).toBeVisible();
   await expect(page.getByText('Contract highlights')).toBeVisible();
