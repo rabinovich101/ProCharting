@@ -1,3 +1,44 @@
+# Redis Shared API Cache
+
+## Goal
+Use Redis to share the standalone Next.js app's existing API-response caches across
+processes and restarts, reducing repeated upstream market-data and provider calls
+without weakening quote freshness or making Redis an availability dependency.
+
+## Investigation / Decisions
+- The app currently uses route-module `Map` values and variables for API caching.
+  They avoid repeats only in one Next.js process, so each restart or additional
+  instance repeats the same provider calls.
+- Add the official Node Redis client behind one server-only JSON-cache helper.
+  It activates only when `REDIS_URL` is configured, uses a versioned ProCharting
+  key prefix, and treats connection, read, and write errors as cache misses so a
+  Redis outage never makes market data unavailable.
+- Preserve the existing per-route in-memory caches as the L1 cache and stale
+  fallback. Redis is the shared L2 cache, using the routes' existing TTLs and
+  never storing credentials, sessions, request headers, or user data.
+- Apply Redis to static market catalogs, asset details, Finnhub profiles, stock
+  symbol search, and short-lived ticker/snapshot batches. Do not cache candle or
+  SSE endpoints because those are the live chart-data paths.
+- Docker Compose will start an internal, non-persistent Redis 7 service and pass
+  `REDIS_URL` to the app. VM deployments can opt in by setting the same private
+  variable in `/etc/procharts/app.env`; no `.env` file or secret value is changed.
+
+## Checklist
+- [x] Map existing API-cache call sites and choose routes appropriate for shared caching.
+- [x] Add the Redis client dependency and resilient server-only JSON cache helper.
+- [x] Integrate the helper with existing catalog, detail, profile, search, ticker, and snapshot caches.
+- [x] Add Redis to Docker Compose and document the optional VM/runtime configuration.
+- [x] Add focused coverage for cache serialization and graceful cache failures.
+- [x] Update `ARCHITECTURE.md` with the shared-cache boundary and excluded live-data paths.
+- [x] Run static checks, production build, Docker Compose validation, and browser/DevTools verification; clean generated artifacts.
+- [x] Review the changes, commit, push, and confirm a clean worktree.
+
+## Review
+- Added the official `redis` Node client and one server-only, failure-tolerant JSON cache helper. Values use the `procharting:v1:` namespace and Redis-managed millisecond TTLs.
+- Existing route-local caches remain the L1 path and stale fallback. Redis now shares the existing cache policy for market catalogs, asset details, Finnhub profiles, Yahoo search, Binance 24-hour ticker batches, and Yahoo snapshot batches. Candle and SSE routes remain uncached.
+- Docker Compose now runs a private, non-persistent Redis 7 service and passes its internal URL to the app. Managed/VM deployments can opt in with private `REDIS_URL`; `.env` was not changed.
+- Verification passed: cache-helper unit coverage, TypeScript, Prettier, diff checks, production Docker build, Compose validation, seeded Redis-to-Next API integration, all 23 Playwright tests, and a live browser/DevTools smoke check with no console or page errors.
+
 # Symbol Search Category Tab Layering
 
 ## Goal

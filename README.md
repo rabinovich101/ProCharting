@@ -74,6 +74,19 @@ docker compose up --build
 `NEXT_PUBLIC_SUPABASE_ANON_KEY` is also supported for deployments that still use
 the older public anon-key name.
 
+### Redis Cache
+
+Docker Compose starts a private Redis cache automatically. It shares cached
+market catalogs, provider details, stock search results, and quote batches
+between app processes, while live candle and streaming requests remain fresh.
+Cache data is intentionally non-persistent and Redis is not exposed on a host
+port.
+
+For a VM or managed Redis deployment, set the server-only `REDIS_URL` in the
+private runtime environment before starting the app. The app remains functional
+without it and falls back to its per-process caches. Never use a
+`NEXT_PUBLIC_` variable for the Redis URL or credentials.
+
 ## Embed With An Iframe
 
 Use the hosted app URL when you have a license for hosted embedding:

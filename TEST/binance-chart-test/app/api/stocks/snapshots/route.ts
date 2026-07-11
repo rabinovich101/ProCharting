@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 import {
   fetchYahooChartData,
   getPreviousClose,
@@ -74,6 +75,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ tickers: cache.entries });
   }
 
+  const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`stocks:snapshots:${key}`);
+  if (redisCached) {
+    cache = { key, expiresAt: now + CACHE_MS, entries: redisCached };
+    return NextResponse.json({ tickers: redisCached });
+  }
+
   const results = await Promise.allSettled(symbols.map((symbol) => loadSnapshot(symbol, now)));
   const entries = results
     .filter(
@@ -93,5 +100,6 @@ export async function GET(request: Request) {
   }
 
   cache = { key, expiresAt: now + CACHE_MS, entries };
+  await redisJsonCache.set(`stocks:snapshots:${key}`, entries, CACHE_MS);
   return NextResponse.json({ tickers: entries });
 }

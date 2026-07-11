@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 const FINNHUB_PROFILE_URL = 'https://finnhub.io/api/v1/stock/profile2';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // company profiles rarely change
@@ -32,6 +33,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ profile: cached.profile });
   }
 
+  const redisCached = await redisJsonCache.get<{ profile: StockProfile | null }>(
+    `finnhub:profile:${symbol}`,
+  );
+  if (redisCached) {
+    cache.set(symbol, { fetchedAt: now, profile: redisCached.profile });
+    return NextResponse.json({ profile: redisCached.profile });
+  }
+
   try {
     const url = `${FINNHUB_PROFILE_URL}?symbol=${symbol}&token=${apiKey}`;
     const response = await fetch(url, { cache: 'no-store' });
@@ -56,6 +65,7 @@ export async function GET(request: Request) {
         };
 
     cache.set(symbol, { fetchedAt: now, profile });
+    await redisJsonCache.set(`finnhub:profile:${symbol}`, { profile }, CACHE_TTL_MS);
 
     return NextResponse.json({ profile });
   } catch {

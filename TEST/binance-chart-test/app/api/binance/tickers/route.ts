@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { redisJsonCache } from '@/lib/redis-cache';
 
 const BINANCE_EXCHANGE_INFO_URL = 'https://api.binance.com/api/v3/exchangeInfo';
 const BINANCE_ASSET_METADATA_URL = 'https://www.binance.com/bapi/asset/v2/public/asset/asset/get-all-asset';
@@ -18,6 +19,12 @@ export async function GET() {
 
   if (tickerCache && tickerCache.expiresAt > now) {
     return createTickerResponse(tickerCache.tickers);
+  }
+
+  const redisCached = await redisJsonCache.get<BinanceTicker[]>('binance:spot:catalog');
+  if (redisCached) {
+    tickerCache = { expiresAt: now + CACHE_SECONDS * 1000, tickers: redisCached };
+    return createTickerResponse(redisCached);
   }
 
   try {
@@ -41,6 +48,7 @@ export async function GET() {
       expiresAt: now + CACHE_SECONDS * 1000,
       tickers,
     };
+    await redisJsonCache.set('binance:spot:catalog', tickers, CACHE_SECONDS * 1000);
 
     return createTickerResponse(tickers);
   } catch {
