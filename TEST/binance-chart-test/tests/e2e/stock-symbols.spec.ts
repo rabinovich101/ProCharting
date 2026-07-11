@@ -76,90 +76,207 @@ const installMarketMocks = async (page: Page) => {
     await route.fulfill({ body: '', contentType: 'application/javascript', status: 200 });
   });
 
-  await page.route((url) => url.pathname.endsWith('/tickers'), async (route) => {
-    await route.fulfill({ body: JSON.stringify({ tickers: [] }), contentType: 'application/json', status: 200 });
-  });
+  await page.route(
+    (url) => url.pathname.endsWith('/tickers'),
+    async (route) => {
+      const requestUrl = new URL(route.request().url());
+      const tickers =
+        requestUrl.pathname === '/api/binance/futures/tickers'
+          ? [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }]
+          : [];
+      await route.fulfill({
+        body: JSON.stringify({ tickers }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
 
-  await page.route((url) => url.pathname === '/api/binance', async (route) => {
-    await route.fulfill({
-      body: JSON.stringify(createMockCandles()),
-      contentType: 'application/json',
-      status: 200,
-    });
-  });
+  await page.route(
+    (url) => url.pathname === '/api/binance',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify(createMockCandles()),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
 
-  await page.route((url) => url.pathname === '/api/binance/ticker24', async (route) => {
-    await route.fulfill({
-      body: JSON.stringify({
-        tickers: [
-          {
-            symbol: 'BTCUSDT',
-            lastPrice: 100,
-            priceChange: 1,
-            priceChangePercent: 1,
-            highPrice: 102,
-            lowPrice: 98,
-            volume: 1000,
-            quoteVolume: 100_000,
+  await page.route(
+    (url) => url.pathname === '/api/binance/ticker24',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify({
+          tickers: [
+            {
+              symbol: 'BTCUSDT',
+              lastPrice: 100,
+              priceChange: 1,
+              priceChangePercent: 1,
+              highPrice: 102,
+              lowPrice: 98,
+              volume: 1000,
+              quoteVolume: 100_000,
+            },
+          ],
+        }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/binance/futures',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify(createMockCandles()),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/asset-details',
+    async (route) => {
+      const requestUrl = new URL(route.request().url());
+      const venue = requestUrl.searchParams.get('venue');
+      const details =
+        venue === 'stocks'
+          ? {
+              assetType: 'stock',
+              base: 'AAPL',
+              currency: 'USD',
+              fields: {
+                marketCap: 4_640_000_000_000,
+                peRatioTtm: 38.25,
+                epsTtm: 8.3,
+                dividendYield: 0.34,
+                beta: 1.25,
+                fiftyTwoWeekHigh: 315.47,
+                fiftyTwoWeekLow: 169.21,
+                sharesOutstanding: 14_670_000_000,
+              },
+              symbol: 'AAPL',
+              updatedAt: Date.now(),
+            }
+          : venue === 'binance-futures'
+            ? {
+                assetType: 'futures',
+                base: 'BTC',
+                currency: 'USDT',
+                fields: {
+                  volume24h: 2_100_000_000,
+                  openInterest: 6_650_000_000,
+                  contractType: 'Perpetual',
+                  settlementAsset: 'USDT',
+                  fundingRate: 0.01,
+                  nextFundingTime: Date.UTC(2026, 6, 11, 16),
+                  tickSize: 0.1,
+                },
+                quote: {
+                  change: 115.5,
+                  changePercent: 0.18,
+                  high: 64_800,
+                  last: 64_100,
+                  low: 62_900,
+                  quoteVolume: 2_100_000_000,
+                  volume: 32_760,
+                },
+                symbol: 'BTCUSDT',
+                updatedAt: Date.now(),
+              }
+            : {
+                assetType: 'crypto',
+                base: 'BTC',
+                currency: 'USD',
+                fields: {
+                  marketCap: 1_290_000_000_000,
+                  fullyDilutedMarketCap: 1_350_000_000_000,
+                  volume24h: 22_060_000_000,
+                  volumeToMarketCap: 0.0212,
+                  allTimeHigh: 126_272,
+                  circulatingSupply: 20_050_000,
+                  totalSupply: 20_050_000,
+                  maxSupply: 21_000_000,
+                },
+                symbol: 'BTCUSDT',
+                updatedAt: Date.now(),
+              };
+
+      await route.fulfill({
+        body: JSON.stringify({ details }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify(createMockCandles()),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks/search',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify({ results: [] }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks/snapshots',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify({
+          tickers: [
+            {
+              symbol: 'AAPL',
+              lastPrice: 313.37,
+              priceChange: -1.92,
+              priceChangePercent: -0.61,
+              highPrice: 315.47,
+              lowPrice: 310.18,
+              volume: 987_660,
+              quoteVolume: 309_548_554,
+            },
+          ],
+        }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/finnhub/profile',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify({
+          profile: {
+            currency: 'USD',
+            exchange: 'NASDAQ',
+            logo: '',
+            name: 'Apple Inc',
           },
-        ],
-      }),
-      contentType: 'application/json',
-      status: 200,
-    });
-  });
-
-  await page.route((url) => url.pathname === '/api/stocks', async (route) => {
-    await route.fulfill({
-      body: JSON.stringify(createMockCandles()),
-      contentType: 'application/json',
-      status: 200,
-    });
-  });
-
-  await page.route((url) => url.pathname === '/api/stocks/search', async (route) => {
-    await route.fulfill({
-      body: JSON.stringify({ results: [] }),
-      contentType: 'application/json',
-      status: 200,
-    });
-  });
-
-  await page.route((url) => url.pathname === '/api/stocks/snapshots', async (route) => {
-    await route.fulfill({
-      body: JSON.stringify({
-        tickers: [
-          {
-            symbol: 'AAPL',
-            lastPrice: 313.37,
-            priceChange: -1.92,
-            priceChangePercent: -0.61,
-            highPrice: 315.47,
-            lowPrice: 310.18,
-            volume: 987_660,
-            quoteVolume: 309_548_554,
-          },
-        ],
-      }),
-      contentType: 'application/json',
-      status: 200,
-    });
-  });
-
-  await page.route((url) => url.pathname === '/api/finnhub/profile', async (route) => {
-    await route.fulfill({
-      body: JSON.stringify({
-        profile: {
-          currency: 'USD',
-          exchange: 'NASDAQ',
-          logo: '',
-          name: 'Apple Inc',
-        },
-      }),
-      contentType: 'application/json',
-      status: 200,
-    });
-  });
+        }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
 };
 
 test('stock symbol selection uses stock-specific display labels', async ({ page }) => {
@@ -180,6 +297,46 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await expect(page.getByText('AAPL/ 1D')).toHaveCount(0);
   await expect(page.getByText('Stocks · Equity')).toBeVisible();
   await expect(page.getByText('Crypto · Spot')).toHaveCount(0);
+  await expect(page.getByText('Stock key stats')).toBeVisible();
+  await expect(page.getByText('Market capitalization')).toBeVisible();
+  await expect(page.getByText('4.64 T USD')).toBeVisible();
+  await expect(page.getByText('P/E ratio (TTM)')).toBeVisible();
+  await expect(page.getByText('38.25', { exact: true })).toBeVisible();
+  await expect(page.getByText('Day high')).toBeVisible();
   await expect(page.getByText('Volume (shares)')).toBeVisible();
-  await expect(page.getByText('Dollar volume')).toBeVisible();
+  await expect(page.getByText('Dollar volume')).toHaveCount(0);
+});
+
+test('crypto spot details use market and tokenomics stats', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+
+  await expect(page.getByText('Crypto · Spot')).toBeVisible();
+  await expect(page.getByText('Crypto key stats')).toBeVisible();
+  await expect(page.getByText('1.29 T USD')).toBeVisible();
+  await expect(page.getByText('Fully diluted market cap')).toBeVisible();
+  await expect(page.getByText('Volume / Market Cap')).toBeVisible();
+  await expect(page.getByText('0.0212', { exact: true })).toBeVisible();
+  await expect(page.getByText('Max supply')).toBeVisible();
+  await expect(page.getByText('21.00 M BTC')).toBeVisible();
+});
+
+test('futures details use contract and derivatives stats', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByText('Loading market data')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Futures' }).click();
+  await page.getByLabel('Search symbols').fill('BTCUSDT');
+  await page.getByRole('option', { name: /BINANCE_FUTURES:BTCUSDT/i }).click();
+
+  await expect(page.getByText('Futures · Contract')).toBeVisible();
+  await expect(page.getByText('Contract highlights')).toBeVisible();
+  await expect(page.getByText('Open interest')).toBeVisible();
+  await expect(page.getByText('6.65 B USDT')).toBeVisible();
+  await expect(page.getByText('Settlement asset')).toBeVisible();
+  await expect(page.getByText('Funding rate')).toBeVisible();
+  await expect(page.getByText('0.01%', { exact: true })).toBeVisible();
+  await expect(page.getByText('Crypto · Spot')).toHaveCount(0);
 });

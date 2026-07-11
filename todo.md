@@ -1,3 +1,43 @@
+# Asset-Type Detail Standards
+
+## Goal
+Create a TradingView-inspired, typed standard for the right-panel details of stocks, crypto spot assets, and futures contracts, then render the correct key-stat rows for the active instrument with live provider-backed values where the current app can obtain them.
+
+## Investigation / Decisions
+- The runnable product is `TEST/binance-chart-test`; its right widget bar currently renders one quote-only detail block for every instrument.
+- That generic block is semantically wrong for stocks (it shows base/quote volume instead of fundamentals) and incomplete for crypto futures (it labels them `Crypto · Spot` and omits contract data).
+- TradingView's current public instrument pages establish three distinct standards:
+  - Stocks: market capitalization, P/E (TTM), EPS (TTM), indicated dividend yield, beta, 52-week range, and shares outstanding/float.
+  - Crypto spot: market capitalization, fully diluted market cap, 24h trading volume, volume/market-cap ratio, all-time high, circulating supply, total supply, and max supply.
+  - Futures: 24h volume, open interest, contract type/size, settlement asset, funding rate and next funding time for perpetuals, minimum tick, and expiry/front contract when applicable.
+- Shared quote context remains common to every type: last price, daily change, market/feed status, day high/low, and volume.
+- In this app, `futures` means the already-supported Binance USD-M/Coin-M and Bybit linear/inverse crypto contracts. The data model will remain general enough for traditional exchange futures later, but this task will not add a new CME/ICE feed.
+- Add one same-origin asset-details API boundary. It will normalize Finnhub stock fundamentals, CoinGecko crypto market/tokenomics data, and Binance/Bybit futures contract data so the React panel does not depend on provider payload shapes.
+- Missing upstream values must render as `—`; provider failures must keep quotes/charting usable and must not replace real values with invented estimates.
+- Keep `.env` unchanged. Existing server-side `FINNHUB_API_KEY` configuration is reused when available.
+
+## Checklist
+- [x] Inspect the current symbol, venue, quote, and right-panel implementation.
+- [x] Compare TradingView stock, crypto, and futures detail standards.
+- [x] Add typed asset-detail standards and formatting helpers.
+- [x] Add the normalized asset-details API for stock, crypto, and futures providers.
+- [x] Fetch and cache details for the active symbol without disturbing chart/quote polling.
+- [x] Render type-specific right-panel labels and key stats.
+- [x] Correct futures symbol classification in search/details.
+- [x] Add focused automated coverage for all three asset types and provider normalization.
+- [x] Update `ARCHITECTURE.md` with the new metadata boundary and ownership.
+- [x] Run TypeScript, production build, diff checks, and Playwright tests.
+- [x] Verify stock, crypto, and futures panels in a browser with Playwright and DevTools.
+- [x] Remove generated browser artifacts, complete this review, commit, push, and confirm a clean worktree.
+
+## Review
+- Added the typed `AssetDetails` contract and ordered TradingView-inspired standards for stock fundamentals, crypto market/tokenomics data, and futures contract/derivatives data.
+- Added `/api/asset-details` with provider normalization and stale-safe caching: Finnhub for stocks, CoinGecko for crypto spot, and Binance/Bybit for futures. Missing values remain `—`.
+- The right widget now keeps common price/range context separate from type-specific stats. Futures are classified as futures (while remaining discoverable in Crypto) and selected-symbol quotes refresh even when the symbol is not already in the watchlist.
+- Live browser verification populated BTC spot market cap/tokenomics, AAPL market cap/P-E/EPS/dividend/beta/range/shares, and BTC perpetual volume/open interest/type/settlement/funding/tick data. The live check exposed and fixed Binance open interest by using its dedicated endpoint. DevTools reported no page errors.
+- Verification passed: provider-normalization unit test, TypeScript, Prettier check on new/touched support files, optimized Next.js build, `git diff --check`, all 22 Playwright tests, and the final three focused asset-detail browser tests after the last normalization hardening.
+- Browser tabs, local dev server, Playwright result/report directories, and generated screenshots were cleaned up. `.env` was not changed.
+
 # Complete Maximum-History Default View
 
 ## Goal
