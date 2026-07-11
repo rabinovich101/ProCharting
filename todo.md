@@ -1,3 +1,37 @@
+# TradingView-Style Company Search
+
+## Goal
+Make Symbol search accept natural company names such as `apple`, return the related stock tickers with the most relevant listing first, and behave like TradingView's symbol picker without exposing ProCharting's internal stock prefix.
+
+## Investigation / Decisions
+- The runnable product is `TEST/binance-chart-test`; its centered Symbol search dialog combines a large locally loaded crypto/futures catalog with curated stock seeds and a 300 ms Yahoo Finance stock-search request.
+- Company-name lookup technically exists, but remote results are silently appended to the catalog, displayed as internal IDs such as `STOCK:AAPL`, and filtered in catalog order rather than ranked by query relevance. The dialog also has no pending state and Enter always selects the first raw match.
+- TradingView's current search uses a natural-language input, category tabs, compact rows ordered by relevance, plain ticker/name/type/exchange labels, and an active result that can be selected from the keyboard.
+- Keep Yahoo Finance as the stock-symbol discovery boundary and keep `STOCK:` as the internal routing prefix. This task changes search presentation and ordering only; candle, quote, watchlist, saved-layout, auth, and `.env` behavior remain unchanged.
+- Rank exact ticker and exact company-name matches first, then ticker/name prefixes and contained terms, with stable catalog order as the final tie-breaker. Company-name matching should work anywhere in the normalized name, not only at the start of a word.
+- Show the public ticker (`AAPL`) in result rows, retain accessible full row labels, expose remote lookup progress, and support Up/Down/Enter keyboard navigation.
+- Reuse the current visual tokens. The distinctive TradingView-inspired element is the dense ticker/name/type/exchange row with a single active-result highlight; no unrelated redesign is needed.
+
+## Checklist
+- [x] Inspect the existing symbol catalog, Yahoo lookup, filtering, selection, and dialog rendering.
+- [x] Compare the live TradingView `apple` result structure and interaction model.
+- [x] Add stable relevance scoring for ticker and company-name queries.
+- [x] Track remote company-search progress and active keyboard result.
+- [x] Render public ticker labels and clear loading/empty feedback.
+- [x] Add focused Playwright coverage for `apple` returning and selecting `AAPL` plus related tickers.
+- [x] Update `ARCHITECTURE.md` with the search ownership and ranking behavior.
+- [x] Run TypeScript, production build, diff checks, and focused/full Playwright tests.
+- [x] Verify desktop/mobile search with Playwright and DevTools, then remove generated artifacts.
+- [ ] Complete the review, commit, push, and confirm a clean worktree.
+
+## Review
+- Symbol search now scores exact ticker/name matches, company/name prefixes, ticker prefixes, contained terms, and metadata in a stable order. Stock-name matches receive a small tie-break priority, so `AAPL · Apple Inc.` ranks above incidental crypto text for `apple`.
+- The input preserves natural casing, announces Yahoo company lookup progress and final result counts, exposes a single active listbox option, and supports Up/Down/Enter. Result rows and the command-bar trigger show public tickers while keeping prefixes such as `STOCK:` internal for routing.
+- Added a mocked Yahoo company-search regression covering AAPL/APLE ordering, public labels, lowercase input, keyboard navigation, and AAPL selection. Updated the existing stock/futures selectors for the public-label contract.
+- Verification passed: TypeScript, optimized Next.js build, `git diff --check`, the focused company/futures checks, and all 23 Playwright tests.
+- Live in-app Playwright/DevTools QA passed at the default desktop viewport and 390×844 mobile. The live Yahoo response returned AAPL first and APLE second; both rows remained within the mobile dialog. DevTools reported no errors and only the pre-existing multiple-GoTrue-client warning after reload.
+- `.env` was not changed. Generated `.next`, Playwright result/report, trace, and screenshot artifacts from verification are removed during final cleanup.
+
 # Asset-Type Detail Standards
 
 ## Goal

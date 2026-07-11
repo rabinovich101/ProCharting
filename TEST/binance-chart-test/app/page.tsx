@@ -6455,7 +6455,7 @@ const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; classNa
   );
 };
 
-const matchesSymbolSearch = (
+const getSymbolSearchScore = (
   option: SymbolSearchOption,
   category: SymbolSearchCategory,
   query: string
@@ -6463,18 +6463,24 @@ const matchesSymbolSearch = (
   const matchesCategory = category === 'all' || option.categories.includes(category);
   const normalizedQuery = query.trim().toLowerCase();
 
-  if (!matchesCategory) return false;
-  if (normalizedQuery.length === 0) return true;
+  if (!matchesCategory) return null;
+  if (normalizedQuery.length === 0) return 0;
 
-  const directMatches = [option.symbol, option.base, option.quote, option.exchange, ...option.tags].some(
-    (value) => value.toLowerCase().includes(normalizedQuery)
-  );
-  const nameMatches = option.name
-    .toLowerCase()
-    .split(/[\s/]+/)
-    .some((word) => word.startsWith(normalizedQuery));
+  const publicSymbol = stripExchangePrefix(option.symbol).toLowerCase();
+  const base = option.base.toLowerCase();
+  const name = option.name.toLowerCase();
+  const nameWords = name.split(/[^a-z0-9]+/).filter(Boolean);
+  const stockPriority = option.categories.includes('stocks') ? 0 : 2;
 
-  return directMatches || nameMatches;
+  if (publicSymbol === normalizedQuery || base === normalizedQuery || name === normalizedQuery) return 0;
+  if (name.startsWith(normalizedQuery)) return 5 + stockPriority;
+  if (nameWords.some((word) => word.startsWith(normalizedQuery))) return 10 + stockPriority;
+  if (publicSymbol.startsWith(normalizedQuery) || base.startsWith(normalizedQuery)) return 20;
+  if (name.includes(normalizedQuery)) return 30 + stockPriority;
+  if (publicSymbol.includes(normalizedQuery) || base.includes(normalizedQuery)) return 40;
+
+  const metadata = [option.quote, option.exchange, ...option.tags].map((value) => value.toLowerCase());
+  return metadata.some((value) => value.includes(normalizedQuery)) ? 50 : null;
 };
 
 const calculateNiceInterval = (range: number, targetTickCount = 8) => {
@@ -9283,6 +9289,8 @@ export default function Home() {
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [symbolSearchQuery, setSymbolSearchQuery] = useState('BTCUSDT');
   const [symbolSearchCategory, setSymbolSearchCategory] = useState<SymbolSearchCategory>('all');
+  const [symbolSearchPending, setSymbolSearchPending] = useState(false);
+  const [activeSymbolSearchIndex, setActiveSymbolSearchIndex] = useState(0);
   const [snapshotStatus, setSnapshotStatus] = useState('');
   const [selectedBroker, setSelectedBroker] = useState('Paper Trading');
   const [chartSettings, setChartSettings] = useState<ChartSettingsState>(DEFAULT_CHART_SETTINGS);
@@ -9534,9 +9542,15 @@ export default function Home() {
   drawingTextEditorRef.current = drawingTextEditor;
   activePaneIndexRef.current = activePaneIndex;
   const filteredSymbolOptions = useMemo(() => {
-    return symbolSearchOptions.filter((option) =>
-      matchesSymbolSearch(option, symbolSearchCategory, symbolSearchQuery)
-    );
+    return symbolSearchOptions
+      .map((option, catalogIndex) => ({
+        option,
+        catalogIndex,
+        score: getSymbolSearchScore(option, symbolSearchCategory, symbolSearchQuery),
+      }))
+      .filter((match): match is typeof match & { score: number } => match.score !== null)
+      .sort((left, right) => left.score - right.score || left.catalogIndex - right.catalogIndex)
+      .map((match) => match.option);
   }, [symbolSearchCategory, symbolSearchOptions, symbolSearchQuery]);
   const filteredQuickActions = QUICK_ACTIONS.filter((action) => {
     const query = quickSearchQuery.trim().toLowerCase();
@@ -9986,9 +10000,13 @@ export default function Home() {
 
   useEffect(() => {
     const query = symbolSearchQuery.trim();
-    if (headerPanel !== 'symbolSearch' || query.length === 0) return;
+    if (headerPanel !== 'symbolSearch' || query.length === 0) {
+      setSymbolSearchPending(false);
+      return;
+    }
 
     let cancelled = false;
+    setSymbolSearchPending(true);
     const handle = window.setTimeout(async () => {
       try {
         const response = await fetch(`${STOCK_SEARCH_ENDPOINT}?q=${encodeURIComponent(query)}`);
@@ -10020,6 +10038,10 @@ export default function Home() {
         });
       } catch {
         // Live search enrichment is best-effort; the curated seed list still works.
+      } finally {
+        if (!cancelled) {
+          setSymbolSearchPending(false);
+        }
       }
     }, 300);
 
@@ -10028,6 +10050,16 @@ export default function Home() {
       window.clearTimeout(handle);
     };
   }, [symbolSearchQuery, headerPanel]);
+
+  useEffect(() => {
+    setActiveSymbolSearchIndex(0);
+  }, [symbolSearchCategory, symbolSearchQuery]);
+
+  useEffect(() => {
+    setActiveSymbolSearchIndex((current) =>
+      Math.min(current, Math.max(filteredSymbolOptions.length - 1, 0))
+    );
+  }, [filteredSymbolOptions.length]);
 
   useEffect(() => {
     canvasRefs.current = canvasRefs.current.slice(0, paneCount);
@@ -17608,8 +17640,9 @@ case 'line-break':
     setSettingsTarget(null);
     setMoreTarget(null);
     setSnapshotStatus('');
-    setSymbolSearchQuery(activeSymbol);
+    setSymbolSearchQuery(stripExchangePrefix(activeSymbol));
     setSymbolSearchCategory('all');
+    setActiveSymbolSearchIndex(0);
     setHeaderPanel('symbolSearch');
   };
   const backfillStockProfile = async (symbol: string) => {
@@ -21965,7 +21998,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             >
               <SymbolLogo option={selectedSymbolOption} className="symbol-badge" />
               <span className="symbol-trigger-copy">
-                <span className="trigger-label">{activeSymbol}</span>
+                <span className="trigger-label">{stripExchangePrefix(activeSymbol)}</span>
                 <small>{selectedSymbolOption.exchange}</small>
               </span>
               <span className="symbol-data-switch" aria-hidden="true">
@@ -22994,8 +23027,15 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     autoFocus
                     type="text"
                     aria-label="Search symbols"
+                    aria-controls="symbol-search-results"
+                    aria-activedescendant={
+                      filteredSymbolOptions[activeSymbolSearchIndex]
+                        ? `symbol-search-option-${activeSymbolSearchIndex}`
+                        : undefined
+                    }
+                    placeholder="Symbol or company name"
                     value={symbolSearchQuery}
-                    onChange={(event) => setSymbolSearchQuery(event.target.value.toUpperCase())}
+                    onChange={(event) => setSymbolSearchQuery(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') {
                         event.preventDefault();
@@ -23003,9 +23043,23 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         return;
                       }
 
-                      if (event.key === 'Enter' && filteredSymbolOptions[0]) {
+                      if (event.key === 'ArrowDown') {
                         event.preventDefault();
-                        selectSymbolSearchOption(filteredSymbolOptions[0].symbol);
+                        setActiveSymbolSearchIndex((current) =>
+                          Math.min(current + 1, Math.max(filteredSymbolOptions.length - 1, 0))
+                        );
+                        return;
+                      }
+
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        setActiveSymbolSearchIndex((current) => Math.max(current - 1, 0));
+                        return;
+                      }
+
+                      if (event.key === 'Enter' && filteredSymbolOptions[activeSymbolSearchIndex]) {
+                        event.preventDefault();
+                        selectSymbolSearchOption(filteredSymbolOptions[activeSymbolSearchIndex].symbol);
                       }
                     }}
                   />
@@ -23034,23 +23088,38 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     </button>
                   ))}
                 </div>
-                <div className="symbol-search-results" role="listbox" aria-label="Symbol search results">
-                  {filteredSymbolOptions.map((option) => {
-                    const active = option.symbol === activeSymbol;
+                <div className="symbol-search-status" role="status" data-pending={symbolSearchPending}>
+                  {symbolSearchPending
+                    ? 'Searching company listings…'
+                    : symbolSearchQuery.trim().length > 0
+                      ? `${filteredSymbolOptions.length} matching symbols`
+                      : 'Search by ticker or company name'}
+                </div>
+                <div
+                  id="symbol-search-results"
+                  className="symbol-search-results"
+                  role="listbox"
+                  aria-label="Symbol search results"
+                >
+                  {filteredSymbolOptions.map((option, index) => {
+                    const active = index === activeSymbolSearchIndex;
 
                     return (
                       <button
                         key={option.symbol}
+                        id={`symbol-search-option-${index}`}
                         type="button"
                         role="option"
                         aria-selected={active}
                         className="symbol-search-result"
                         data-active={active}
+                        data-current={option.symbol === activeSymbol}
+                        onMouseEnter={() => setActiveSymbolSearchIndex(index)}
                         onClick={() => selectSymbolSearchOption(option.symbol)}
                       >
                         <SymbolLogo option={option} className="symbol-result-badge" />
                         <span className="symbol-result-main">
-                          <strong>{option.symbol}</strong>
+                          <strong>{stripExchangePrefix(option.symbol)}</strong>
                           <span>{option.name}</span>
                         </span>
                         <span className="symbol-result-tags" aria-label={option.tags.join(' ')}>
