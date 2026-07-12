@@ -10046,3 +10046,23 @@ Compare the project chart against TradingView for the same symbol expression and
 - Current in-progress 2026-07-12 candle matched open/high/low exactly; close differed by about `0.003` when queried separately, expected because live current candles move between requests.
 - UI-level Playwright/devtools comparison then fetched TradingView latest and selected the expression in the local app. Rounded TradingView values were `O 23.28 H 23.53 L 23.28 C 23.45`; local app legend showed exactly `O 23.28 H 23.53 L 23.28 C 23.45`.
 - Same-origin app leg candle requests for ETHUSDT and SOLUSDT returned HTTP 200. Local Google Tag Manager DNS failure and aborted initial BTC requests were unrelated to the selected expression comparison.
+
+# Mixed Crypto Stock Ratio Expressions
+## Goal
+Make user-friendly expressions like `BTC/AAPL` work by resolving the crypto shorthand to Binance spot USDT and the stock shorthand to the Yahoo-backed stock route.
+## Investigation / Decisions
+- Current parser treats bare expression legs as Binance symbols, so `BTC/AAPL` becomes invalid Binance symbols `BTC` and `AAPL`.
+- Preserve explicit existing forms (`BINANCE:BTCUSDT`, `STOCK:AAPL`) and add TradingView-style stock exchange aliases (`NASDAQ:AAPL`, `NYSE:TSLA`, etc.) that map to internal `STOCK:` symbols.
+- For bare legs, use a conservative common-crypto ticker set to append `USDT`; otherwise treat a plain equity-looking ticker as `STOCK:`. This makes `BTC/AAPL` resolve to `BINANCE:BTCUSDT/STOCK:AAPL` without breaking `ETHUSDT/SOLUSDT`.
+## Checklist
+- [x] Add stock exchange aliases and bare crypto/stock leg normalization.
+- [x] Update focused parser tests for `BTC/AAPL`, explicit stock legs, and crypto shorthand.
+- [x] Update architecture note for mixed crypto/stock expressions.
+- [x] Run focused test, TypeScript, production build, and diff checks.
+- [x] Verify in browser/devtools that `BTC/AAPL` loads with Binance and stock candle requests.
+- [x] Update review, commit, push, and confirm worktree clean.
+## Review
+- Added mixed-leg expression normalization. `BTC/AAPL` now parses to `BINANCE:BTCUSDT/STOCK:AAPL`; explicit `BINANCE:BTCUSDT/STOCK:AAPL` and `BINANCE:BTCUSDT/NASDAQ:AAPL` also resolve to Binance BTCUSDT over the Yahoo-backed AAPL stock route.
+- Added stock exchange aliases for common TradingView-style equity prefixes and a conservative crypto shorthand set for bare crypto assets.
+- Ratio candle composition now supports UTC-date matching, used when either expression leg is a stock, so Binance daily candles at midnight align with Yahoo daily stock candles at market-session timestamps.
+- Verification passed: focused symbol-expression test, `npx tsc --noEmit`, `npm run build`, `git diff --check`, and Playwright/devtools. Browser verification showed `BTC/AAPL` result `BINANCE:BTCUSDT/STOCK:AAPL`, `/api/binance?symbol=BTCUSDT` HTTP 200, `/api/stocks?symbol=AAPL` HTTP 200, nonblank canvas, and legend `O 200.91 H 204.14 L 200.91 C 203.48`. Local Google Tag Manager DNS failure remains unrelated.
