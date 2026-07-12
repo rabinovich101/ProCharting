@@ -23628,62 +23628,65 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 stackStyle={{ gridTemplateRows: getPaneStackGridTemplateRows(paneStackSizes) }}
                 indicatorPanes={indicatorPanes}
                 navigationControls={
-                  <div className="chart-navigation-controls" role="toolbar" aria-label={`Chart navigation for pane ${paneIndex + 1}`}>
-                    <div className="chart-navigation-controls-group">
+                  <>
+                    <div className="chart-navigation-controls-trigger" aria-hidden="true" />
+                    <div className="chart-navigation-controls" role="toolbar" aria-label={`Chart navigation for pane ${paneIndex + 1}`}>
+                      <div className="chart-navigation-controls-group">
+                        <button
+                          type="button"
+                          aria-label="Zoom out"
+                          title="Zoom out"
+                          disabled={pane.candles.length === 0}
+                          onClick={() => zoomPaneView(paneIndex, 1 / CHART_NAVIGATION_ZOOM_FACTOR)}
+                        >
+                          <Minus aria-hidden="true" size={15} strokeWidth={2} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Zoom in"
+                          title="Zoom in"
+                          disabled={pane.candles.length === 0}
+                          onClick={() => zoomPaneView(paneIndex, CHART_NAVIGATION_ZOOM_FACTOR)}
+                        >
+                          <Plus aria-hidden="true" size={15} strokeWidth={2} />
+                        </button>
+                      </div>
+                      <span className="chart-navigation-controls-divider" aria-hidden="true" />
+                      <div className="chart-navigation-controls-group">
+                        <button
+                          type="button"
+                          aria-label="Scroll to the left"
+                          title="Scroll to the left"
+                          disabled={pane.candles.length === 0}
+                          onClick={() => scrollPaneView(paneIndex, -1)}
+                        >
+                          <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Scroll to the right"
+                          title="Scroll to the right"
+                          disabled={pane.candles.length === 0}
+                          onClick={() => scrollPaneView(paneIndex, 1)}
+                        >
+                          <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
+                        </button>
+                      </div>
+                      <span className="chart-navigation-controls-divider" aria-hidden="true" />
                       <button
                         type="button"
-                        aria-label="Zoom out"
-                        title="Zoom out"
+                        aria-label="Reset chart view"
+                        title="Reset chart view"
                         disabled={pane.candles.length === 0}
-                        onClick={() => zoomPaneView(paneIndex, 1 / CHART_NAVIGATION_ZOOM_FACTOR)}
+                        onClick={() => {
+                          setActivePaneIndex(paneIndex);
+                          resetView(paneIndex);
+                        }}
                       >
-                        <Minus aria-hidden="true" size={15} strokeWidth={2} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Zoom in"
-                        title="Zoom in"
-                        disabled={pane.candles.length === 0}
-                        onClick={() => zoomPaneView(paneIndex, CHART_NAVIGATION_ZOOM_FACTOR)}
-                      >
-                        <Plus aria-hidden="true" size={15} strokeWidth={2} />
+                        <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
                     </div>
-                    <span className="chart-navigation-controls-divider" aria-hidden="true" />
-                    <div className="chart-navigation-controls-group">
-                      <button
-                        type="button"
-                        aria-label="Scroll to the left"
-                        title="Scroll to the left"
-                        disabled={pane.candles.length === 0}
-                        onClick={() => scrollPaneView(paneIndex, -1)}
-                      >
-                        <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Scroll to the right"
-                        title="Scroll to the right"
-                        disabled={pane.candles.length === 0}
-                        onClick={() => scrollPaneView(paneIndex, 1)}
-                      >
-                        <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
-                      </button>
-                    </div>
-                    <span className="chart-navigation-controls-divider" aria-hidden="true" />
-                    <button
-                      type="button"
-                      aria-label="Reset chart view"
-                      title="Reset chart view"
-                      disabled={pane.candles.length === 0}
-                      onClick={() => {
-                        setActivePaneIndex(paneIndex);
-                        resetView(paneIndex);
-                      }}
-                    >
-                      <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
-                    </button>
-                  </div>
+                  </>
                 }
                 canvasProps={{
                   'aria-label': `${formatSymbol(pane.symbol, symbolSearchOptions)} ${pane.timeframe} chart pane ${paneIndex + 1}`,

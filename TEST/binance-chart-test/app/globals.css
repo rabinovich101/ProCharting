@@ -4869,6 +4869,15 @@ button.watchlist-advanced-row:hover {
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--border-subtle) 84%, transparent);
 }
 
+.chart-navigation-controls-trigger {
+  bottom: 0;
+  height: 72px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  z-index: 17;
+}
+
 .chart-navigation-controls {
   align-items: center;
   background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
@@ -4888,7 +4897,8 @@ button.watchlist-advanced-row:hover {
   z-index: 18;
 }
 
-.chart-pane-stack:hover .chart-navigation-controls,
+.chart-navigation-controls-trigger:hover + .chart-navigation-controls,
+.chart-navigation-controls:hover,
 .chart-navigation-controls:focus-within {
   opacity: 1;
   pointer-events: auto;
@@ -4944,6 +4954,10 @@ button.watchlist-advanced-row:hover {
 }
 
 @media (hover: none) {
+  .chart-navigation-controls-trigger {
+    display: none;
+  }
+
   .chart-navigation-controls {
     opacity: 1;
     pointer-events: auto;

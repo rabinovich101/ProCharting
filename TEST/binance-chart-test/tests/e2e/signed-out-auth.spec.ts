@@ -383,6 +383,7 @@ test.describe('signed-out chart access', () => {
 
     const { canvas } = await getReadyCanvasBox(page);
     const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+    const controlsTrigger = page.locator('.chart-navigation-controls-trigger');
     const readViewRange = async () =>
       canvas.evaluate((node) => ({
         endIndex: Number(node.dataset.viewEnd),
@@ -397,7 +398,10 @@ test.describe('signed-out chart access', () => {
       });
 
     await expect(controls).toHaveCSS('opacity', '0');
+    await expect(controlsTrigger).toHaveCount(1);
     await canvas.hover();
+    await expect(controls).toHaveCSS('opacity', '0');
+    await controlsTrigger.hover({ force: true });
     await expect(controls).toHaveCSS('opacity', '1');
     await expect.poll(readControlsBottomOffset).toBe(34);
 
