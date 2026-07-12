@@ -37,8 +37,8 @@ assert.deepEqual(ratioCandles, [
   {
     time: 1000,
     open: 2,
-    high: 5,
-    low: 1,
+    high: 2.5,
+    low: 2,
     close: 2,
     volume: 0,
   },

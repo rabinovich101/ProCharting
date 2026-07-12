@@ -10006,3 +10006,23 @@ Allow users to type a two-symbol ratio expression such as `BINANCE:ETHUSDT/BINAN
 - Added internal `expression` venue handling so synthetic charts do not trigger single-symbol asset details, quote polling, WebSocket streaming, or older-history backfill as real exchange symbols.
 - Added `tests/symbol-expressions.test.mts` coverage and updated `ARCHITECTURE.md` with the synthetic chart-data boundary.
 - Verification passed: `npx -y tsx tests/symbol-expressions.test.mts`, `npx tsc --noEmit`, `npm run build`, `git diff --check`, and Playwright/devtools browser verification. Browser run showed one expression result, active label `BINANCE:ETHUSDT/BINANCE:SOLUSDT`, ETHUSDT and SOLUSDT candle route HTTP 200 responses, and nonblank chart canvas. Local Google Tag Manager DNS failure remains environment-only and unrelated.
+
+# Ratio Expression OHLC Parity Fix
+## Goal
+Make `BINANCE:ETHUSDT/BINANCE:SOLUSDT` 1D OHLC values match TradingView-style expression candles. User reported app low `23.08` while TradingView showed about `23.28` for the latest 1D candle.
+## Investigation / Decisions
+- Live Binance 1D candles confirmed app low `23.0829` came from previous conservative range math: `ETH low / SOL high`.
+- TradingView-style expression candles should not cross denominator high with numerator low for displayed OHLC. Use matching field ratios: open/open, high/high, low/low, close/close, then set rendered high/low to max/min of those four values so open and close are always inside the bar range.
+- For the latest checked 1D candle, matching-field normalized low is `1787.76 / 76.79 = 23.2811`, consistent with the user's TradingView observation.
+## Checklist
+- [x] Update ratio candle OHLC math to matching-field normalized values.
+- [x] Update focused tests for the TradingView-style OHLC behavior.
+- [x] Update `ARCHITECTURE.md` ratio expression note.
+- [x] Run focused test, TypeScript, production build, and diff checks.
+- [x] Verify in browser/devtools against `BINANCE:ETHUSDT/BINANCE:SOLUSDT` 1D low.
+- [x] Update review, commit, push, and confirm worktree clean.
+## Review
+- Root cause was the original conservative ratio range math: low used numerator low divided by denominator high, which produced `23.0829` for the checked latest 1D candle.
+- Updated ratio OHLC to match TradingView-style expression bars: open/open, high/high, low/low, close/close, then normalize high/low across those four values.
+- Focused helper check against live Binance 1D ETHUSDT/SOLUSDT candles produced low `23.28115640057299`; browser legend rounded it to `L 23.28`.
+- Verification passed: `npx -y tsx tests/symbol-expressions.test.mts`, `npx tsc --noEmit`, `npm run build`, `git diff --check`, and Playwright/devtools browser check. Browser showed ETHUSDT/SOLUSDT 1D legend `O 23.28 H 23.53 L 23.28 C 23.46`, both leg candle routes HTTP 200, and nonblank chart canvas. Local Google Tag Manager DNS failure remains unrelated.
