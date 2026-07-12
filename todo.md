@@ -1,3 +1,37 @@
+# TradingView-Style Chart Navigation Controls
+
+## Goal
+
+Add a compact, bottom-center chart navigation strip matching the observed TradingView behavior: zoom out, zoom in, scroll left, scroll right, and reset chart view.
+
+## Investigation / Decisions
+
+- Live TradingView verification shows the strip is anchored at the horizontal center of the chart's bottom edge. It is revealed while the pointer is over the chart; it does not follow the pointer.
+- The existing standalone chart already owns all relevant state in `ChartPaneState.viewRange` and `manualPriceRange`. The implementation should use that state directly, avoiding a parallel chart-navigation model.
+- Zoom should preserve the centre of the visible time range, left/right should shift by a small proportional bar increment, and reset should reuse the existing `resetView(paneIndex)` path so it restores both automatic price scaling and the normal right-edge offset.
+- Controls belong in each main price pane, not the indicator panes. This keeps multi-chart layouts intuitive: a strip always controls the pane it overlays.
+- The strip will be shown on pane hover and keyboard focus, remain usable while hovered, and provide explicit labels/tooltips for mouse and keyboard users.
+
+## Checklist
+
+- [x] Add focused pane view-range handlers for button zoom and horizontal pan.
+- [x] Render the five labelled navigation buttons in each price pane.
+- [x] Style the strip as a restrained TradingView-like bottom-center overlay, including hover, focus, disabled, and mobile-safe behavior.
+- [x] Add Playwright coverage that proves each control updates/reset the active pane's view range.
+- [x] Run the focused e2e test, TypeScript checks, production build, and diff checks.
+- [x] Verify the control strip and every button in the browser with DevTools.
+- [x] Clean verification artifacts, update this review, commit, push, and confirm the worktree is clean.
+
+## Review
+
+- Added one bottom-centred navigation strip to every main price pane. The strip appears on hover (and remains available while it or a button is focused), with touch devices showing it persistently.
+- Zoom changes the visible bar count around the range centre; horizontal controls shift the range by 10%; reset delegates to the existing reset path, restoring automatic price scaling and the normal right offset.
+- Added end-to-end coverage for hover visibility, zoom in, scroll left/right, and reset back to the initial view range.
+- `pnpm exec tsc -p tsconfig.json --noEmit --pretty false`, the complete signed-out Playwright suite (13 passing), `pnpm build`, and `git diff --check` all passed.
+- Browser verification confirmed the five-button toolbar is exposed with the intended labels, displayed as a compact bottom-centre overlay, and reported no console warnings or errors through DevTools.
+- `ARCHITECTURE.md` is unchanged because the work is a pane-local UI control using the existing view-range state; it introduces no new architectural boundary.
+- Temporary browser screenshots and the local development server were removed after verification; the completed work is pushed to `origin/codex/complete-default-chart-history`.
+
 # Redis Shared API Cache
 
 ## Goal

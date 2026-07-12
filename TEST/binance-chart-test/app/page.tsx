@@ -67,6 +67,7 @@ import {
 import {
   Bell,
   Bookmark,
+  ChevronLeft,
   Check,
   ChevronRight,
   Copy,
@@ -76,8 +77,11 @@ import {
   Layers,
   Lock,
   Magnet,
+  Minus,
   MoreHorizontal,
   Pencil,
+  Plus,
+  RotateCcw,
   Ruler,
   Settings,
   Trash2,
@@ -2927,6 +2931,8 @@ const PALETTES: Record<ThemeName, Palette> = {
 const MIN_VISIBLE_BARS = 18;
 const MAX_VISIBLE_BARS = 10000;
 const MAX_FUTURE_BARS = 120;
+const CHART_NAVIGATION_ZOOM_FACTOR = 0.8;
+const CHART_NAVIGATION_SCROLL_FRACTION = 0.1;
 // TradingView zoom-out parity: bars can shrink to half a CSS pixel before zoom-out stops.
 const MIN_PLOT_BAR_SPACING_PX = 0.5;
 const getMaxVisibleBarsForWidth = (chartWidth: number) =>
@@ -8748,6 +8754,7 @@ interface ChartPaneProps {
   stackRef?: Ref<HTMLDivElement>;
   children: ReactNode;
   indicatorPanes?: ReactNode;
+  navigationControls?: ReactNode;
   className?: string;
   style?: CSSProperties;
   stackStyle?: CSSProperties;
@@ -8763,6 +8770,7 @@ function ChartPane({
   stackRef,
   children,
   indicatorPanes,
+  navigationControls,
   className = '',
   style,
   stackStyle,
@@ -8787,6 +8795,7 @@ function ChartPane({
         <div className="chart-pane-row chart-price-pane-row">
           <canvas {...canvasProps} ref={canvasRef} className={canvasClassName} />
           {children}
+          {navigationControls}
         </div>
         {indicatorPanes}
       </div>
@@ -10611,6 +10620,52 @@ export default function Home() {
       manualPriceRange: null,
       viewRange: createResetViewRange(paneIndex, pane.candles),
     }));
+  };
+
+  const zoomPaneView = (paneIndex: number, factor: number) => {
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (pane) => {
+      if (pane.candles.length === 0) return pane;
+
+      const visibleBars = Math.max(1, pane.viewRange.endIndex - pane.viewRange.startIndex);
+      const maxVisibleBars = Math.min(
+        getMaxVisibleBarsForWidth(getEstimatedChartWidth(paneIndex)),
+        pane.candles.length + MAX_FUTURE_BARS
+      );
+      const nextCandlesPerView = Math.round(
+        clamp(visibleBars * factor, MIN_VISIBLE_BARS, maxVisibleBars)
+      );
+
+      if (nextCandlesPerView === pane.viewRange.candlesPerView) return pane;
+
+      return {
+        ...pane,
+        viewRange: normalizeViewRange(
+          pane.viewRange.startIndex + (visibleBars - nextCandlesPerView) / 2,
+          nextCandlesPerView,
+          pane.candles.length
+        ),
+      };
+    });
+  };
+
+  const scrollPaneView = (paneIndex: number, direction: -1 | 1) => {
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (pane) => {
+      if (pane.candles.length === 0) return pane;
+
+      const visibleBars = Math.max(1, pane.viewRange.endIndex - pane.viewRange.startIndex);
+      const step = Math.max(1, Math.round(visibleBars * CHART_NAVIGATION_SCROLL_FRACTION));
+
+      return {
+        ...pane,
+        viewRange: normalizeViewRange(
+          pane.viewRange.startIndex + direction * step,
+          visibleBars,
+          pane.candles.length
+        ),
+      };
+    });
   };
 
   const addIndicator = (definitionId: string) => {
@@ -23572,6 +23627,64 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 }}
                 stackStyle={{ gridTemplateRows: getPaneStackGridTemplateRows(paneStackSizes) }}
                 indicatorPanes={indicatorPanes}
+                navigationControls={
+                  <div className="chart-navigation-controls" role="toolbar" aria-label={`Chart navigation for pane ${paneIndex + 1}`}>
+                    <div className="chart-navigation-controls-group">
+                      <button
+                        type="button"
+                        aria-label="Zoom out"
+                        title="Zoom out"
+                        disabled={pane.candles.length === 0}
+                        onClick={() => zoomPaneView(paneIndex, 1 / CHART_NAVIGATION_ZOOM_FACTOR)}
+                      >
+                        <Minus aria-hidden="true" size={15} strokeWidth={2} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Zoom in"
+                        title="Zoom in"
+                        disabled={pane.candles.length === 0}
+                        onClick={() => zoomPaneView(paneIndex, CHART_NAVIGATION_ZOOM_FACTOR)}
+                      >
+                        <Plus aria-hidden="true" size={15} strokeWidth={2} />
+                      </button>
+                    </div>
+                    <span className="chart-navigation-controls-divider" aria-hidden="true" />
+                    <div className="chart-navigation-controls-group">
+                      <button
+                        type="button"
+                        aria-label="Scroll to the left"
+                        title="Scroll to the left"
+                        disabled={pane.candles.length === 0}
+                        onClick={() => scrollPaneView(paneIndex, -1)}
+                      >
+                        <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Scroll to the right"
+                        title="Scroll to the right"
+                        disabled={pane.candles.length === 0}
+                        onClick={() => scrollPaneView(paneIndex, 1)}
+                      >
+                        <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
+                      </button>
+                    </div>
+                    <span className="chart-navigation-controls-divider" aria-hidden="true" />
+                    <button
+                      type="button"
+                      aria-label="Reset chart view"
+                      title="Reset chart view"
+                      disabled={pane.candles.length === 0}
+                      onClick={() => {
+                        setActivePaneIndex(paneIndex);
+                        resetView(paneIndex);
+                      }}
+                    >
+                      <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
+                    </button>
+                  </div>
+                }
                 canvasProps={{
                   'aria-label': `${formatSymbol(pane.symbol, symbolSearchOptions)} ${pane.timeframe} chart pane ${paneIndex + 1}`,
                   'data-active-pane': activePaneIndex === paneIndex ? 'true' : 'false',
