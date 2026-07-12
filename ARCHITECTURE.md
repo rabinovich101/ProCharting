@@ -1,5 +1,9 @@
 # ProCharting Architecture
 
+## Recent Ratio Expression Chart Note
+
+Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `TEST/binance-chart-test/app/page.tsx` backed by pure helpers in `TEST/binance-chart-test/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
+
 ## Asset Detail Standards
 
 The standalone chart app models right-widget instrument metadata with the
