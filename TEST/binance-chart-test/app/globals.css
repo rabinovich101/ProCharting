@@ -4888,7 +4888,7 @@ button.watchlist-advanced-row:hover {
   z-index: 18;
 }
 
-.chart-price-pane-row:hover .chart-navigation-controls,
+.chart-pane-stack:hover .chart-navigation-controls,
 .chart-navigation-controls:focus-within {
   opacity: 1;
   pointer-events: auto;

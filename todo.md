@@ -1,3 +1,26 @@
+# Chart Navigation Controls: Full-Stack Placement
+
+## Goal
+
+Place the chart-navigation strip below the complete chart pane stack, including every indicator pane, rather than below only the main price pane.
+
+## Plan
+
+- [x] Move the navigation-control slot from `.chart-price-pane-row` to the shared `.chart-pane-stack` container.
+- [x] Base hover visibility on the complete stack and anchor the strip to its bottom edge.
+- [x] Extend the Playwright check to assert that the strip is positioned against the stack bottom.
+- [x] Run TypeScript, focused Playwright, visual browser/DevTools verification, and diff checks.
+- [ ] Clean temporary artifacts, update this review, commit, push, and confirm the worktree is clean.
+
+## Review
+
+- Moved the navigation-control slot to the end of `.chart-pane-stack`, after all indicator panes. Its `bottom` position now references the full stack rather than the main price row.
+- Hover visibility now belongs to the whole pane stack, so the strip remains available when interacting with any chart or indicator pane.
+- The focused Playwright test now verifies the strip is contained by the full pane stack and has the intended visible-state bottom gap.
+- `pnpm exec tsc -p tsconfig.json --noEmit --pretty false`, focused Playwright, `pnpm build`, and `git diff --check` passed.
+- Browser verification added RSI and MACD panes, confirming the strip renders below MACD at the bottom of the complete stack; DevTools recorded no warnings or errors.
+- `ARCHITECTURE.md` remains unchanged because this only moves an existing pane-local UI element; no architecture changed.
+
 # TradingView-Style Chart Navigation Controls
 
 ## Goal
