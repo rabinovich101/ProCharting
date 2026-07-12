@@ -8795,9 +8795,9 @@ function ChartPane({
         <div className="chart-pane-row chart-price-pane-row">
           <canvas {...canvasProps} ref={canvasRef} className={canvasClassName} />
           {children}
-          {navigationControls}
         </div>
         {indicatorPanes}
+        {navigationControls}
       </div>
     </div>
   );

@@ -388,10 +388,18 @@ test.describe('signed-out chart access', () => {
         endIndex: Number(node.dataset.viewEnd),
         startIndex: Number(node.dataset.viewStart),
       }));
+    const readControlsBottomOffset = async () =>
+      controls.evaluate((node) => {
+        const stack = node.closest<HTMLElement>('.chart-pane-stack');
+        if (!stack) throw new Error('Chart navigation controls must be inside the pane stack.');
+
+        return Math.round(stack.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom);
+      });
 
     await expect(controls).toHaveCSS('opacity', '0');
     await canvas.hover();
     await expect(controls).toHaveCSS('opacity', '1');
+    await expect.poll(readControlsBottomOffset).toBe(34);
 
     const initialRange = await readViewRange();
     const initialVisibleBars = initialRange.endIndex - initialRange.startIndex;
