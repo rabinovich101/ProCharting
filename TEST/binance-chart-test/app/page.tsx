@@ -6260,7 +6260,12 @@ const fetchMarketCandles = async (
     fetchSingleSymbolCandles(expression.left.symbol, timeframe, request),
     fetchSingleSymbolCandles(expression.right.symbol, timeframe, request),
   ]);
-  const ratioCandles = buildRatioCandles(leftCandles, rightCandles);
+  const hasStockLeg =
+    expression.left.symbol.startsWith(STOCK_SYMBOL_PREFIX) ||
+    expression.right.symbol.startsWith(STOCK_SYMBOL_PREFIX);
+  const ratioCandles = buildRatioCandles(leftCandles, rightCandles, {
+    matchBy: hasStockLeg ? 'utc-date' : 'time',
+  });
   if (ratioCandles.length === 0) {
     throw new Error('No overlapping candles were available for this ratio expression.');
   }
