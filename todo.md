@@ -10,7 +10,7 @@ Place the chart-navigation strip below the complete chart pane stack, including 
 - [x] Base hover visibility on the complete stack and anchor the strip to its bottom edge.
 - [x] Extend the Playwright check to assert that the strip is positioned against the stack bottom.
 - [x] Run TypeScript, focused Playwright, visual browser/DevTools verification, and diff checks.
-- [ ] Clean temporary artifacts, update this review, commit, push, and confirm the worktree is clean.
+- [x] Clean temporary artifacts, update this review, commit, push, and confirm the worktree is clean.
 
 ## Review
 
@@ -20,6 +20,7 @@ Place the chart-navigation strip below the complete chart pane stack, including 
 - `pnpm exec tsc -p tsconfig.json --noEmit --pretty false`, focused Playwright, `pnpm build`, and `git diff --check` passed.
 - Browser verification added RSI and MACD panes, confirming the strip renders below MACD at the bottom of the complete stack; DevTools recorded no warnings or errors.
 - `ARCHITECTURE.md` remains unchanged because this only moves an existing pane-local UI element; no architecture changed.
+- The correction is published on `codex/chart-controls-full-stack`; temporary screenshots and local development servers were removed.
 
 # TradingView-Style Chart Navigation Controls
 
