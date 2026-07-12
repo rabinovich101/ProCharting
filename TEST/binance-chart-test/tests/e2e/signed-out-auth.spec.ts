@@ -378,6 +378,44 @@ test.describe('signed-out chart access', () => {
       });
   });
 
+  test('navigates the active chart pane with TradingView-style controls', async ({ page }) => {
+    await openApp(page);
+
+    const { canvas } = await getReadyCanvasBox(page);
+    const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+    const readViewRange = async () =>
+      canvas.evaluate((node) => ({
+        endIndex: Number(node.dataset.viewEnd),
+        startIndex: Number(node.dataset.viewStart),
+      }));
+
+    await expect(controls).toHaveCSS('opacity', '0');
+    await canvas.hover();
+    await expect(controls).toHaveCSS('opacity', '1');
+
+    const initialRange = await readViewRange();
+    const initialVisibleBars = initialRange.endIndex - initialRange.startIndex;
+
+    await controls.getByRole('button', { name: 'Zoom in' }).click();
+    await expect
+      .poll(async () => {
+        const range = await readViewRange();
+        return range.endIndex - range.startIndex;
+      })
+      .toBeLessThan(initialVisibleBars);
+
+    const zoomedRange = await readViewRange();
+    await controls.getByRole('button', { name: 'Scroll to the left' }).click();
+    await expect.poll(async () => (await readViewRange()).startIndex).toBeLessThan(zoomedRange.startIndex);
+
+    const scrolledLeftRange = await readViewRange();
+    await controls.getByRole('button', { name: 'Scroll to the right' }).click();
+    await expect.poll(async () => (await readViewRange()).startIndex).toBeGreaterThan(scrolledLeftRange.startIndex);
+
+    await controls.getByRole('button', { name: 'Reset chart view' }).click();
+    await expect.poll(readViewRange).toEqual(initialRange);
+  });
+
   test('loads and fits complete paginated history by default', async ({ page }) => {
     const completeHistory = createMockDailyHistory();
     const historyRequests: Array<{ count: number; endTime: string | null }> = [];
