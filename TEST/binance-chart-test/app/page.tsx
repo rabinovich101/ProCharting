@@ -48,6 +48,7 @@ import {
 } from '@/lib/chartTypes';
 import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
+import { buildRatioCandles, parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
   ASSET_DETAIL_STANDARDS,
   getAssetTypeForVenue,
@@ -855,7 +856,8 @@ type Venue =
   | 'binance-coinm'
   | 'bybit-futures'
   | 'bybit-inverse'
-  | 'stocks';
+  | 'stocks'
+  | 'expression';
 
 const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
   'bybit-spot': BYBIT_SYMBOL_PREFIX,
@@ -874,6 +876,7 @@ const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
   'bybit-futures': '/api/bybit?category=linear',
   'bybit-inverse': '/api/bybit?category=inverse',
   stocks: '/api/stocks',
+  expression: '',
 };
 
 const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
@@ -884,9 +887,12 @@ const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   'bybit-futures': 'Bybit Futures',
   'bybit-inverse': 'Bybit Inverse',
   stocks: 'Yahoo Finance',
+  expression: 'Expression',
 };
 
 const getSymbolVenue = (symbol: string): Venue => {
+  if (parseSymbolExpression(symbol)) return 'expression';
+
   const match = (Object.entries(VENUE_PREFIXES) as [Venue, string][]).find(([, prefix]) =>
     symbol.startsWith(prefix)
   );
@@ -2767,6 +2773,7 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   'bybit-futures': BYBIT_QUOTE_SUFFIXES,
   'bybit-inverse': COIN_MARGINED_QUOTE_SUFFIXES,
   stocks: [],
+  expression: [],
 };
 const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'bars', label: 'Bars', shortLabel: 'Bars', description: 'OHLC bars', group: 'Candlestick' },
@@ -6201,10 +6208,70 @@ const parseCandles = (payload: unknown): Candle[] => {
   });
 };
 
+interface MarketCandleRequest {
+  limit: number;
+  endTime?: number;
+  signal?: AbortSignal;
+}
+
+const fetchSingleSymbolCandles = async (
+  symbol: string,
+  timeframe: string,
+  request: MarketCandleRequest
+): Promise<Candle[]> => {
+  const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(symbol)];
+  if (!marketDataEndpoint) {
+    throw new Error('Expression legs must resolve to real market symbols.');
+  }
+
+  const params = new URLSearchParams({
+    symbol: stripExchangePrefix(symbol),
+    interval: timeframe,
+    limit: String(request.limit),
+  });
+  if (request.endTime !== undefined) {
+    params.set('endTime', String(request.endTime));
+  }
+
+  const separator = marketDataEndpoint.includes('?') ? '&' : '?';
+  const response = await fetch(`${marketDataEndpoint}${separator}${params.toString()}`, {
+    signal: request.signal,
+  });
+  const payload = await response.json();
+
+  if (!response.ok) {
+    throw new Error(payload?.error || `Market data request failed with ${response.status}.`);
+  }
+
+  return parseCandles(payload);
+};
+
+const fetchMarketCandles = async (
+  symbol: string,
+  timeframe: string,
+  request: MarketCandleRequest
+): Promise<Candle[]> => {
+  const expression = parseSymbolExpression(symbol);
+  if (!expression) {
+    return fetchSingleSymbolCandles(symbol, timeframe, request);
+  }
+
+  const [leftCandles, rightCandles] = await Promise.all([
+    fetchSingleSymbolCandles(expression.left.symbol, timeframe, request),
+    fetchSingleSymbolCandles(expression.right.symbol, timeframe, request),
+  ]);
+  const ratioCandles = buildRatioCandles(leftCandles, rightCandles);
+  if (ratioCandles.length === 0) {
+    throw new Error('No overlapping candles were available for this ratio expression.');
+  }
+
+  return ratioCandles;
+};
+
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isBybitSymbol = (symbol: string) => symbol.startsWith(BYBIT_SYMBOL_PREFIX);
+const isBybitSymbol = (symbol: string) => getSymbolVenue(symbol) === 'bybit-spot';
 
 const stripExchangePrefix = (symbol: string) =>
   symbol.slice((VENUE_PREFIXES[getSymbolVenue(symbol)] ?? '').length);
@@ -6245,6 +6312,20 @@ const getGeneratedSymbolColor = (symbol: string) => {
 };
 
 const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption => {
+  const expression = parseSymbolExpression(symbol);
+  if (expression) {
+    return {
+      symbol: expression.symbol,
+      base: expression.display,
+      quote: '',
+      name: `${expression.left.display} / ${expression.right.display}`,
+      exchange: VENUE_EXCHANGE_LABEL.expression,
+      tags: ['ratio', 'expression'],
+      categories: ['crypto'],
+      color: getGeneratedSymbolColor(expression.symbol),
+    };
+  }
+
   const venue = getSymbolVenue(symbol);
   const ticker = stripExchangePrefix(symbol);
   const quote = findSymbolQuote(ticker, VENUE_QUOTE_SUFFIXES[venue]);
@@ -6389,6 +6470,9 @@ const normalizeFuturesTickerOptions = (
 };
 
 const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = SYMBOL_SEARCH_OPTIONS) => {
+  const expression = parseSymbolExpression(symbol);
+  if (expression) return expression.display;
+
   const option = options.find((searchOption) => searchOption.symbol === symbol);
 
   if (option) {
@@ -6401,7 +6485,8 @@ const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = S
   return quote ? `${ticker.slice(0, -quote.length)}/${quote}` : ticker;
 };
 
-const getSymbolAssetType = (symbol: string): AssetType => getAssetTypeForVenue(getSymbolVenue(symbol));
+const getSymbolAssetType = (symbol: string): AssetType =>
+  getSymbolVenue(symbol) === 'expression' ? 'crypto' : getAssetTypeForVenue(getSymbolVenue(symbol));
 
 const getSymbolMarketDescription = (symbol: string) =>
   ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
@@ -6413,7 +6498,11 @@ const getAssetStatusLabel = (assetType: AssetType) => {
 };
 
 const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
-  getSymbolVenue(symbol) === 'stocks' ? 'Volume (shares)' : `Volume (${option.base})`;
+  getSymbolVenue(symbol) === 'expression'
+    ? 'Expression volume'
+    : getSymbolVenue(symbol) === 'stocks'
+      ? 'Volume (shares)'
+      : `Volume (${option.base})`;
 
 const getSymbolSearchOption = (
   symbol: string,
@@ -6421,7 +6510,7 @@ const getSymbolSearchOption = (
 ) => options.find((option) => option.symbol === symbol) ?? createFallbackSymbolSearchOption(symbol);
 
 const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
-  const fallbackIconUrl = getSymbolIconUrl(option.base);
+  const fallbackIconUrl = parseSymbolExpression(option.symbol) ? undefined : getSymbolIconUrl(option.base);
   const iconUrl = option.iconUrl ?? fallbackIconUrl;
   const fallbackSrc = option.iconUrl && fallbackIconUrl !== option.iconUrl ? fallbackIconUrl : undefined;
 
@@ -9349,6 +9438,7 @@ export default function Home() {
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
+    if (getSymbolVenue(activeSymbol) === 'expression') return;
 
     const controller = new AbortController();
     const venue = getSymbolVenue(activeSymbol);
@@ -9542,7 +9632,15 @@ export default function Home() {
   drawingTextEditorRef.current = drawingTextEditor;
   activePaneIndexRef.current = activePaneIndex;
   const filteredSymbolOptions = useMemo(() => {
-    return symbolSearchOptions
+    const expression = parseSymbolExpression(symbolSearchQuery);
+    const expressionOptions =
+      expression && (symbolSearchCategory === 'all' || symbolSearchCategory === 'crypto')
+        ? [createFallbackSymbolSearchOption(expression.symbol)]
+        : [];
+
+    return [
+      ...expressionOptions,
+      ...symbolSearchOptions
       .map((option, catalogIndex) => ({
         option,
         catalogIndex,
@@ -9550,7 +9648,8 @@ export default function Home() {
       }))
       .filter((match): match is typeof match & { score: number } => match.score !== null)
       .sort((left, right) => left.score - right.score || left.catalogIndex - right.catalogIndex)
-      .map((match) => match.option);
+      .map((match) => match.option),
+    ];
   }, [symbolSearchCategory, symbolSearchOptions, symbolSearchQuery]);
   const filteredQuickActions = QUICK_ACTIONS.filter((action) => {
     const query = quickSearchQuery.trim().toLowerCase();
@@ -10824,19 +10923,10 @@ export default function Home() {
 
       const fetchData = async () => {
         try {
-          const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(request.symbol)];
-          const separator = marketDataEndpoint.includes('?') ? '&' : '?';
-          const response = await fetch(
-            `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(request.symbol)}&interval=${request.timeframe}&limit=1000`,
-            { signal: controller.signal }
-          );
-          const payload = await response.json();
-
-          if (!response.ok) {
-            throw new Error(payload?.error || `Market data request failed with ${response.status}.`);
-          }
-
-          const formattedCandles = parseCandles(payload);
+          const formattedCandles = await fetchMarketCandles(request.symbol, request.timeframe, {
+            limit: 1000,
+            signal: controller.signal,
+          });
           // Fresh initial load drops previously backfilled history, so the
           // exhausted/loading flags for this feed must start over as well.
           historyBackfillRef.current.delete(`${request.symbol}|${request.timeframe}`);
@@ -10846,11 +10936,12 @@ export default function Home() {
                 ? {
                     ...pane,
                     candles: formattedCandles,
-                    loading: false,
-                    error: null,
-                    manualPriceRange: null,
-                    viewRange: createResetViewRange(request.index, formattedCandles),
-                  }
+              loading: false,
+              error: null,
+              feedStatus: getSymbolVenue(request.symbol) === 'expression' ? 'live' : pane.feedStatus,
+              manualPriceRange: null,
+              viewRange: createResetViewRange(request.index, formattedCandles),
+            }
                 : pane
             )
           );
@@ -10887,6 +10978,7 @@ export default function Home() {
   useEffect(() => {
     chartPanes.forEach((pane, paneIndex) => {
       if (pane.loading || pane.error || pane.candles.length === 0) return;
+      if (getSymbolVenue(pane.symbol) === 'expression') return;
       if (pane.viewRange.startIndex > HISTORY_BACKFILL_TRIGGER_BARS) return;
 
       const chartWidth = getEstimatedChartWidth(paneIndex);
@@ -17668,22 +17760,25 @@ case 'line-break':
     }
   };
   const selectSymbolSearchOption = (nextSymbol: string) => {
+    const expression = parseSymbolExpression(nextSymbol);
+    const resolvedSymbol = expression?.symbol ?? nextSymbol;
+
     resetPaneHoverStates((_pane, index) => layoutSync.symbol || index === activePaneIndex);
     setChartPanes((current) =>
       current.map((pane, index) =>
         layoutSync.symbol || index === activePaneIndex
           ? {
               ...pane,
-              symbol: nextSymbol,
+              symbol: resolvedSymbol,
               loading: true,
               error: null,
               mousePos: null,
               manualPriceRange: null,
             }
-          : pane
+        : pane
       )
     );
-    setSymbolSearchQuery(nextSymbol);
+    setSymbolSearchQuery(resolvedSymbol);
     setOpenMenu(null);
     setHeaderPanel(null);
     setQuickSearchQuery('');
@@ -17691,8 +17786,8 @@ case 'line-break':
     setSettingsTarget(null);
     setMoreTarget(null);
 
-    if (getSymbolVenue(nextSymbol) === 'stocks') {
-      void backfillStockProfile(nextSymbol);
+    if (getSymbolVenue(resolvedSymbol) === 'stocks') {
+      void backfillStockProfile(resolvedSymbol);
     }
   };
   const updateActiveTimeframe = (nextTimeframe: string) => {
@@ -23057,10 +23152,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         return;
                       }
 
-                      if (event.key === 'Enter' && filteredSymbolOptions[activeSymbolSearchIndex]) {
+                    if (event.key === 'Enter') {
+                      const expression = parseSymbolExpression(symbolSearchQuery);
+                      const selectedOption = filteredSymbolOptions[activeSymbolSearchIndex];
+                      if (expression || selectedOption) {
                         event.preventDefault();
-                        selectSymbolSearchOption(filteredSymbolOptions[activeSymbolSearchIndex].symbol);
+                        selectSymbolSearchOption(expression?.symbol ?? selectedOption!.symbol);
                       }
+                    }
                     }}
                   />
                   {symbolSearchQuery.length > 0 && (

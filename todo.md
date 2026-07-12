@@ -9979,3 +9979,30 @@ instead of locale-dependent AM/PM labels such as `11 PM`, including on the
   stopped.
 - `ARCHITECTURE.md` was left unchanged because this is a presentation-only
   formatting correction with no architectural impact.
+
+# TradingView-Style Ratio Symbols
+## Goal
+Allow users to type a two-symbol ratio expression such as `BINANCE:ETHUSDT/BINANCE:SOLUSDT` into the chart symbol search and render it as a chart, matching the TradingView workflow for comparing one instrument against another.
+## Investigation / Decisions
+- The active product surface is the standalone Next.js app at `TEST/binance-chart-test`; chart panes, symbol search, candle loading, streaming, and rendering are app-local in `app/page.tsx`.
+- Existing API routes already expose candle history for Binance spot, Binance futures, Binance COIN-M, Bybit spot/futures/inverse, and Yahoo-backed stocks. The simplest robust solution is to compose those existing endpoints client-side instead of adding a new backend route.
+- Scope the first implementation to a two-leg division expression. This directly covers the requested `A/B` TradingView pattern, keeps parsing safe, and avoids pretending to support every TradingView expression operator before the UI has validation for it.
+- Normalize pasted `EXCHANGE:SYMBOL` legs into the app's internal venue symbols. `BINANCE:` maps to the current Binance spot route; existing internal prefixes remain valid for other venues.
+- Compute ratio candles by timestamp intersection. Open and close use same-field division; high and low use numerator high over denominator low and numerator low over denominator high to preserve a conservative visible range when denominator prices move inside the bar. Volume is set to zero because ratio volume is not a real traded quantity.
+- Disable live WebSocket updates and older-history backfill for expression panes initially. The expression remains usable from fetched history, while avoiding stale mixed-leg realtime updates.
+## Checklist
+- [x] Add expression parsing, canonical display helpers, and derived candle composition.
+- [x] Teach initial candle loading to fetch and render ratio expressions using existing market-data routes.
+- [x] Allow pressing Enter in symbol search to choose a valid typed ratio expression even when it is not in search results.
+- [x] Make fallback labels/details safe for expression symbols.
+- [x] Add focused TypeScript/unit coverage for expression parsing and candle composition if a suitable test harness exists.
+- [x] Update `ARCHITECTURE.md` with the expression-chart boundary.
+- [x] Run type/build checks and `git diff --check`.
+- [x] Verify in browser with Playwright/devtools using `BINANCE:ETHUSDT/BINANCE:SOLUSDT`.
+- [x] Clean generated verification artifacts, update this review section, commit, push, and confirm worktree clean.
+## Review
+- Added `TEST/binance-chart-test/lib/symbolExpressions.ts` with TradingView-style ratio parsing, app-venue normalization, and timestamp-intersected OHLC ratio candle composition.
+- Wired Symbol search to show a virtual expression result and accept pasted `BINANCE:ETHUSDT/BINANCE:SOLUSDT` with Enter. Expression panes now load both legs through existing candle routes and render the derived ratio chart.
+- Added internal `expression` venue handling so synthetic charts do not trigger single-symbol asset details, quote polling, WebSocket streaming, or older-history backfill as real exchange symbols.
+- Added `tests/symbol-expressions.test.mts` coverage and updated `ARCHITECTURE.md` with the synthetic chart-data boundary.
+- Verification passed: `npx -y tsx tests/symbol-expressions.test.mts`, `npx tsc --noEmit`, `npm run build`, `git diff --check`, and Playwright/devtools browser verification. Browser run showed one expression result, active label `BINANCE:ETHUSDT/BINANCE:SOLUSDT`, ETHUSDT and SOLUSDT candle route HTTP 200 responses, and nonblank chart canvas. Local Google Tag Manager DNS failure remains environment-only and unrelated.
