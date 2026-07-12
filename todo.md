@@ -1,3 +1,26 @@
+# Chart Navigation Controls: Bottom-Hover Reveal
+
+## Goal
+
+Keep the chart-navigation strip hidden until the pointer enters the small area immediately above it at the bottom of the full chart stack.
+
+## Plan
+
+- [x] Add a transparent, bottom-aligned hover activation zone for the controls.
+- [x] Remove full-stack hover visibility while retaining button-hover, keyboard-focus, and touch access.
+- [x] Extend Playwright coverage to prove general chart hover keeps the strip hidden and the activation zone reveals it.
+- [x] Run TypeScript, focused Playwright, visual browser/DevTools verification, and diff checks.
+- [x] Clean temporary artifacts, update this review, commit, push, and confirm the worktree is clean.
+
+## Review
+
+- Added a transparent 72px activation zone immediately above the bottom-centred strip. Normal hover over price or indicator content no longer reveals it.
+- The strip remains visible while a pointer moves from the activation zone onto it, stays keyboard-accessible through focus, and remains persistently available on touch devices without the activation zone intercepting touch gestures.
+- The focused Playwright test now asserts the hidden state after a general chart hover and the visible state after activation-zone hover.
+- TypeScript, focused Playwright, production build, and `git diff --check` passed. Browser verification confirmed the `0 → 1` opacity transition; DevTools reported no warnings or errors.
+- `ARCHITECTURE.md` is unchanged because the work only refines the behavior of an existing pane-local control.
+- Temporary screenshots and local development servers were removed after verification; the completed correction is published on `codex/chart-controls-full-stack`.
+
 # Chart Navigation Controls: Full-Stack Placement
 
 ## Goal
