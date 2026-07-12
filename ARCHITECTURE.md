@@ -866,6 +866,13 @@ The chart app supports:
   pointer hit area, vertical axis drags create a manual Y range anchored to the
   pointer price, and plot drags can pan that manual price range vertically until
   reset or market reload re-enables automatic Y fitting.
+- The standalone pane owns price-scale mode beside that same viewport state:
+  `manualPriceRange === null` means continuous visible-data Auto fitting, while
+  nullable `lockedPriceToBarRatio` captures price units per visible logical bar.
+  Time zooms resize the manual Y range around its center while the ratio is
+  locked; direct price-axis scaling establishes a new locked ratio. The
+  bottom-right DOM settings menu is only a controller for this pane state and
+  does not introduce a second renderer viewport.
 - TradingView-style future time panning: the chart view is modeled as logical
   bar slots rather than only `candles.slice(start, end)`, so horizontal pan and
   wheel zoom can preserve empty future slots to the right of the latest candle
@@ -933,7 +940,8 @@ Saved chart layouts in the standalone QA app persist to browser `localStorage`
 under `procharting.chartLayouts`. Each saved layout stores the selected split
 grid, active pane index, layout sync toggles, chart style, theme, chart settings,
 active indicator instances, authenticated drawing objects, and per-pane symbol,
-interval, manual price range, and logical view range. Authenticated drawing
+interval, manual price range, optional locked price-to-bar ratio, and logical
+view range. Authenticated drawing
 snapshots include anchors, lock/visibility, line color/opacity/width/style,
 arrow ends, text formatting, price-label and stats-label settings, alert
 configuration, interval/per-timeframe visibility, and local sync flags. Candles,

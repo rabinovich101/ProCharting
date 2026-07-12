@@ -1,3 +1,38 @@
+# TradingView Price-Scale Auto and Ratio Lock
+
+## Goal
+
+Add the TradingView-style price-scale settings control beside the time axis, with working `Auto (fits data to screen)` and `Lock price to bar ratio` options.
+
+## Inspection / Decisions
+
+- Live TradingView places the scale-settings trigger in the bottom-right price/time-axis corner. Its popup is right-aligned above the trigger, uses compact 32px rows, a 36px check column, muted secondary ratio text, and closes after a selection or Escape/outside interaction.
+- `Auto (fits data to screen)` is checked when visible price data owns the Y range. Manual price-axis scaling clears Auto. Choosing Auto again clears the manual range and immediately returns to continuous visible-data fitting.
+- `Lock price to bar ratio` captures the current visible price-units-per-bar ratio, checks itself, clears and disables Auto, and keeps that ratio while the horizontal bar count changes. Unlocking preserves the resulting manual price range so the user can explicitly choose Auto afterward.
+- The runnable product already owns the required state in `ChartPaneState.viewRange` and `manualPriceRange`. Add only one nullable ratio value to that pane model; do not introduce a second viewport system.
+- Persist the optional ratio with saved pane snapshots so saved layouts restore the scale mode, while remaining backward-compatible with older snapshots.
+- Keep direct price-axis scaling useful while locked by treating it as the user's new chosen ratio. Horizontal wheel, button, and touch zooms must then preserve that ratio.
+
+## Checklist
+
+- [x] Add pane/snapshot ratio-lock state and small pure helpers for ratio capture and range resizing.
+- [x] Couple button, wheel, touch, and direct price-axis interactions to the locked ratio.
+- [x] Add the bottom-right settings trigger and accessible two-item popup with TradingView-observed checked/disabled/dismissal behavior.
+- [x] Extend focused Playwright coverage for Auto, Lock, ratio preservation, disabled state, unlock, and dismissal.
+- [x] Update `ARCHITECTURE.md` with the pane viewport ownership and saved-layout behavior.
+- [x] Run TypeScript, focused/full Playwright, production build, diff checks, and browser/DevTools verification.
+- [x] Remove generated artifacts, complete the review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Added a pane-local `lockedPriceToBarRatio` value and persisted it in saved layout snapshots without breaking older layouts. Auto fitting and manual price ranges continue to use the existing viewport model.
+- Added the bottom-right price-scale settings trigger and accessible two-row popup. The observed TradingView behavior is preserved: Auto starts checked, Lock captures and displays the current ratio, Lock clears/disables Auto, selections close the menu, and Escape/outside interaction dismisses it.
+- Ratio locking now participates in button, wheel, touch, marquee, and direct price-axis scaling. Unlock keeps the resulting manual range until Auto is explicitly selected again.
+- Added Playwright coverage for menu geometry/state, ratio preservation, disabled Auto, unlock/manual-range preservation, Auto restoration, outside dismissal, and Escape focus return.
+- Verification passed: TypeScript, the focused Playwright regression, all 24 Playwright tests, optimized production build, and `git diff --check`.
+- Live browser/DevTools QA confirmed the 255px popup, 32px rows, checked/disabled transitions, preserved manual range after unlock, explicit Auto restoration, Escape dismissal/focus return, and no console warnings or errors.
+- `.env` was not changed. Generated Next.js and Playwright artifacts and the local development server were removed after verification.
+
 # Chart Navigation Controls: Bottom-Hover Reveal
 
 ## Goal

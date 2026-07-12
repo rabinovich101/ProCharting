@@ -729,6 +729,7 @@ interface IndicatorTemplate {
 interface SavedChartPaneSnapshot {
   symbol: string;
   timeframe: string;
+  lockedPriceToBarRatio?: number | null;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
 }
@@ -770,6 +771,7 @@ interface ChartPaneState {
   mousePos: MousePosition | null;
   dragMode: ChartDragMode;
   pointerArea: ChartPointerArea;
+  lockedPriceToBarRatio: number | null;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
 }
@@ -4562,12 +4564,14 @@ const createChartPaneState = (
   mousePos: null,
   dragMode: 'none',
   pointerArea: 'outside',
+  lockedPriceToBarRatio: null,
   manualPriceRange: null,
   viewRange: createDefaultViewRange(),
 });
 const createSavedPaneSnapshot = (pane: ChartPaneState): SavedChartPaneSnapshot => ({
   symbol: pane.symbol,
   timeframe: pane.timeframe,
+  lockedPriceToBarRatio: pane.lockedPriceToBarRatio,
   manualPriceRange: pane.manualPriceRange ? { ...pane.manualPriceRange } : null,
   viewRange: { ...pane.viewRange },
 });
@@ -4587,6 +4591,10 @@ const createChartPaneStateFromSnapshot = (
   return {
     ...createChartPaneState(symbol, timeframe),
     refreshNonce,
+    lockedPriceToBarRatio:
+      typeof snapshot?.lockedPriceToBarRatio === 'number' && snapshot.lockedPriceToBarRatio > 0
+        ? snapshot.lockedPriceToBarRatio
+        : null,
     manualPriceRange: snapshot?.manualPriceRange ? { ...snapshot.manualPriceRange } : null,
     viewRange: snapshot?.viewRange ? { ...snapshot.viewRange } : createDefaultViewRange(),
   };
@@ -4673,6 +4681,37 @@ const scalePriceRange = (range: PriceRange, anchorPrice: number, scaleFactor: nu
     minPrice: anchorPrice - (anchorPrice - range.minPrice) * factor,
     maxPrice: anchorPrice + (range.maxPrice - anchorPrice) * factor,
   };
+};
+
+const getVisibleBarCount = (viewRange: ViewRange) =>
+  Math.max(1, viewRange.endIndex - viewRange.startIndex);
+
+const getPriceToBarRatio = (range: PriceRange, viewRange: ViewRange) =>
+  (range.maxPrice - range.minPrice) / getVisibleBarCount(viewRange);
+
+const resizePriceRangeToBarRatio = (
+  range: PriceRange,
+  viewRange: ViewRange,
+  priceToBarRatio: number
+): PriceRange => {
+  const centerPrice = (range.minPrice + range.maxPrice) / 2;
+  const nextSpan = Math.max(Number.EPSILON, priceToBarRatio * getVisibleBarCount(viewRange));
+
+  return {
+    minPrice: centerPrice - nextSpan / 2,
+    maxPrice: centerPrice + nextSpan / 2,
+  };
+};
+
+const getLockedPriceRangeForView = (pane: ChartPaneState, viewRange: ViewRange) =>
+  pane.lockedPriceToBarRatio && pane.manualPriceRange
+    ? resizePriceRangeToBarRatio(pane.manualPriceRange, viewRange, pane.lockedPriceToBarRatio)
+    : pane.manualPriceRange;
+
+const formatPriceToBarRatio = (ratio: number | null) => {
+  if (!ratio || !Number.isFinite(ratio)) return '—';
+  const fractionDigits = ratio >= 1 ? 4 : ratio >= 0.01 ? 6 : 8;
+  return ratio.toLocaleString(undefined, { maximumFractionDigits: fractionDigits });
 };
 
 const formatPrice = (price: number) => {
@@ -9360,7 +9399,12 @@ export default function Home() {
     height: number;
   } | null>(null);
   const [railZoomHistory, setRailZoomHistory] = useState<
-    Array<{ paneIndex: number; viewRange: ViewRange; manualPriceRange: PriceRange | null }>
+    Array<{
+      paneIndex: number;
+      viewRange: ViewRange;
+      lockedPriceToBarRatio: number | null;
+      manualPriceRange: PriceRange | null;
+    }>
   >([]);
   // Picking a drawing tool exits zoom mode (the two are mutually exclusive, like TV).
   useEffect(() => {
@@ -9371,6 +9415,7 @@ export default function Home() {
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
   const [moreTarget, setMoreTarget] = useState<IndicatorLegendTarget | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
+  const [scaleSettingsPaneIndex, setScaleSettingsPaneIndex] = useState<number | null>(null);
   const [headerPanel, setHeaderPanel] = useState<HeaderPanelKey | null>(null);
   const [indicatorTemplates, setIndicatorTemplates] = useState<IndicatorTemplate[]>([]);
   const [templateName, setTemplateName] = useState('My indicator template');
@@ -9403,6 +9448,26 @@ export default function Home() {
   const [authActionLabel, setAuthActionLabel] = useState('');
   const [authMessage, setAuthMessage] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+
+  useEffect(() => {
+    if (scaleSettingsPaneIndex === null) return;
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-chart-scale-settings]')) {
+        setScaleSettingsPaneIndex(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setScaleSettingsPaneIndex(null);
+    };
+
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [scaleSettingsPaneIndex]);
   const [authPasswordVisible, setAuthPasswordVisible] = useState(false);
 
   if (supabaseRef.current === null) {
@@ -10617,6 +10682,7 @@ export default function Home() {
   const resetView = (paneIndex = activePaneIndex) => {
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
+      lockedPriceToBarRatio: null,
       manualPriceRange: null,
       viewRange: createResetViewRange(paneIndex, pane.candles),
     }));
@@ -10638,13 +10704,16 @@ export default function Home() {
 
       if (nextCandlesPerView === pane.viewRange.candlesPerView) return pane;
 
+      const viewRange = normalizeViewRange(
+        pane.viewRange.startIndex + (visibleBars - nextCandlesPerView) / 2,
+        nextCandlesPerView,
+        pane.candles.length
+      );
+
       return {
         ...pane,
-        viewRange: normalizeViewRange(
-          pane.viewRange.startIndex + (visibleBars - nextCandlesPerView) / 2,
-          nextCandlesPerView,
-          pane.candles.length
-        ),
+        manualPriceRange: getLockedPriceRangeForView(pane, viewRange),
+        viewRange,
       };
     });
   };
@@ -10999,6 +11068,7 @@ export default function Home() {
               loading: false,
               error: null,
               feedStatus: getSymbolVenue(request.symbol) === 'expression' ? 'live' : pane.feedStatus,
+              lockedPriceToBarRatio: null,
               manualPriceRange: null,
               viewRange: createResetViewRange(request.index, formattedCandles),
             }
@@ -12336,6 +12406,38 @@ export default function Home() {
     return null;
   };
 
+  const toggleAutoPriceScale = (paneIndex: number) => {
+    const currentPriceRange = getCurrentPriceRange(paneIndex);
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (pane) => {
+      if (pane.lockedPriceToBarRatio || !currentPriceRange) return pane;
+
+      return {
+        ...pane,
+        manualPriceRange: pane.manualPriceRange ? null : { ...currentPriceRange },
+      };
+    });
+    setScaleSettingsPaneIndex(null);
+  };
+
+  const togglePriceToBarRatioLock = (paneIndex: number) => {
+    const currentPriceRange = getCurrentPriceRange(paneIndex);
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (pane) => {
+      if (pane.lockedPriceToBarRatio) {
+        return { ...pane, lockedPriceToBarRatio: null };
+      }
+      if (!currentPriceRange) return pane;
+
+      return {
+        ...pane,
+        lockedPriceToBarRatio: getPriceToBarRatio(currentPriceRange, pane.viewRange),
+        manualPriceRange: { ...currentPriceRange },
+      };
+    });
+    setScaleSettingsPaneIndex(null);
+  };
+
   const getPriceAtY = (paneIndex: number, y: number, range: PriceRange, indicatorId: string | null = null) => {
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     const localY = clamp(y - chartArea.top, 0, Math.max(1, chartArea.height));
@@ -13537,11 +13639,16 @@ export default function Home() {
       const minPrice = Math.min(a.price, b.price);
       const maxPrice = Math.max(a.price, b.price);
       const manualPriceRange = maxPrice > minPrice ? { minPrice, maxPrice } : currentPane.manualPriceRange;
+      const viewRange = normalizeViewRange(startIndex, nextCandlesPerView, candleCount);
 
       return {
         ...currentPane,
-        viewRange: normalizeViewRange(startIndex, nextCandlesPerView, candleCount),
+        lockedPriceToBarRatio:
+          currentPane.lockedPriceToBarRatio && manualPriceRange
+            ? getPriceToBarRatio(manualPriceRange, viewRange)
+            : null,
         manualPriceRange,
+        viewRange,
       };
     });
   };
@@ -13572,8 +13679,9 @@ export default function Home() {
     setActivePaneIndex(entry.paneIndex);
     updatePaneState(entry.paneIndex, (pane) => ({
       ...pane,
-      viewRange: { ...entry.viewRange },
+      lockedPriceToBarRatio: entry.lockedPriceToBarRatio,
       manualPriceRange: entry.manualPriceRange ? { ...entry.manualPriceRange } : null,
+      viewRange: { ...entry.viewRange },
     }));
     setRailZoomHistory((stack) => stack.slice(0, -1));
   };
@@ -13603,10 +13711,17 @@ export default function Home() {
       if (!currentPriceRange) return;
 
       const anchorPrice = getPriceAtY(paneIndex, y, currentPriceRange);
-      updatePaneState(paneIndex, (currentPane) => ({
-        ...currentPane,
-        manualPriceRange: scalePriceRange(currentPriceRange, anchorPrice, wheelScale),
-      }));
+      updatePaneState(paneIndex, (currentPane) => {
+        const manualPriceRange = scalePriceRange(currentPriceRange, anchorPrice, wheelScale);
+
+        return {
+          ...currentPane,
+          lockedPriceToBarRatio: currentPane.lockedPriceToBarRatio
+            ? getPriceToBarRatio(manualPriceRange, currentPane.viewRange)
+            : null,
+          manualPriceRange,
+        };
+      });
       return;
     }
 
@@ -13639,10 +13754,15 @@ export default function Home() {
     const pointerIndex = pane.viewRange.startIndex + mouseRatio * pane.viewRange.candlesPerView;
     const newStartIndex = pointerIndex - newCandlesPerView * mouseRatio;
 
-    updatePaneState(paneIndex, (currentPane) => ({
-      ...currentPane,
-      viewRange: normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length),
-    }));
+    updatePaneState(paneIndex, (currentPane) => {
+      const viewRange = normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length);
+
+      return {
+        ...currentPane,
+        manualPriceRange: getLockedPriceRangeForView(currentPane, viewRange),
+        viewRange,
+      };
+    });
   };
 
   const createTextToolAnchors = (
@@ -14014,6 +14134,7 @@ export default function Home() {
             ...stack,
             {
               paneIndex: railZoomDrag.paneIndex,
+              lockedPriceToBarRatio: pane.lockedPriceToBarRatio,
               viewRange: { ...pane.viewRange },
               manualPriceRange: pane.manualPriceRange ? { ...pane.manualPriceRange } : null,
             },
@@ -14283,10 +14404,17 @@ export default function Home() {
       if (dragState.mode === 'price-scale' && dragState.startPriceRange) {
         const startPriceRange = dragState.startPriceRange;
         const scaleFactor = Math.exp((deltaY / Math.max(1, chartArea.height)) * Y_AXIS_SCALE_SPEED);
-        updatePaneState(paneIndex, (currentPane) => ({
-          ...currentPane,
-          manualPriceRange: scalePriceRange(startPriceRange, dragState.anchorPrice, scaleFactor),
-        }));
+        updatePaneState(paneIndex, (currentPane) => {
+          const manualPriceRange = scalePriceRange(startPriceRange, dragState.anchorPrice, scaleFactor);
+
+          return {
+            ...currentPane,
+            lockedPriceToBarRatio: currentPane.lockedPriceToBarRatio
+              ? getPriceToBarRatio(manualPriceRange, currentPane.viewRange)
+              : null,
+            manualPriceRange,
+          };
+        });
       } else if (dragState.mode === 'chart-pan') {
         const { startViewRange } = dragState;
         const candleWidth = chartArea.width / Math.max(1, startViewRange.candlesPerView);
@@ -14427,10 +14555,15 @@ export default function Home() {
       const anchorIndex = gesture.startViewRange.startIndex + startRatio * gesture.startViewRange.candlesPerView;
       const newStartIndex = anchorIndex - newCandlesPerView * currentRatio;
 
-      updatePaneState(paneIndex, (currentPane) => ({
-        ...currentPane,
-        viewRange: normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length),
-      }));
+      updatePaneState(paneIndex, (currentPane) => {
+        const viewRange = normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length);
+
+        return {
+          ...currentPane,
+          manualPriceRange: getLockedPriceRangeForView(currentPane, viewRange),
+          viewRange,
+        };
+      });
       updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, area === 'outside' ? 'plot' : area, event.currentTarget);
       return;
     }
@@ -17833,6 +17966,7 @@ case 'line-break':
               loading: true,
               error: null,
               mousePos: null,
+              lockedPriceToBarRatio: null,
               manualPriceRange: null,
             }
         : pane
@@ -17861,6 +17995,7 @@ case 'line-break':
               loading: true,
               error: null,
               mousePos: null,
+              lockedPriceToBarRatio: null,
               manualPriceRange: null,
             }
           : pane
@@ -23611,6 +23746,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 </div>
               </Fragment>
             ));
+            const currentPriceRange = getCurrentPriceRange(paneIndex);
+            const currentPriceToBarRatio = pane.lockedPriceToBarRatio ??
+              (currentPriceRange ? getPriceToBarRatio(currentPriceRange, pane.viewRange) : null);
+            const autoPriceScale = pane.manualPriceRange === null && pane.lockedPriceToBarRatio === null;
+            const scaleSettingsOpen = scaleSettingsPaneIndex === paneIndex;
 
             return (
               <ChartPane
@@ -23686,6 +23826,61 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
                     </div>
+                    <div className="chart-scale-settings" data-chart-scale-settings="true">
+                      <button
+                        type="button"
+                        className="chart-scale-settings-trigger"
+                        aria-controls={`chart-scale-settings-menu-${paneIndex}`}
+                        aria-expanded={scaleSettingsOpen}
+                        aria-haspopup="menu"
+                        aria-label="Price scale settings"
+                        title="Price scale settings"
+                        onClick={() => {
+                          setActivePaneIndex(paneIndex);
+                          setScaleSettingsPaneIndex((current) => (current === paneIndex ? null : paneIndex));
+                        }}
+                      >
+                        <Settings aria-hidden="true" size={16} strokeWidth={1.8} />
+                      </button>
+                      {scaleSettingsOpen && (
+                        <div
+                          id={`chart-scale-settings-menu-${paneIndex}`}
+                          className="chart-scale-settings-menu"
+                          role="menu"
+                          aria-label={`Price scale settings for pane ${paneIndex + 1}`}
+                        >
+                          <button
+                            type="button"
+                            className="chart-scale-settings-item"
+                            role="menuitemcheckbox"
+                            aria-checked={autoPriceScale}
+                            disabled={pane.candles.length === 0 || pane.lockedPriceToBarRatio !== null}
+                            onClick={() => toggleAutoPriceScale(paneIndex)}
+                          >
+                            <span className="chart-scale-settings-check" aria-hidden="true">
+                              {autoPriceScale && <Check size={17} strokeWidth={1.8} />}
+                            </span>
+                            <span className="chart-scale-settings-label">Auto (fits data to screen)</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="chart-scale-settings-item"
+                            role="menuitemcheckbox"
+                            aria-checked={pane.lockedPriceToBarRatio !== null}
+                            disabled={pane.candles.length === 0 || !currentPriceRange}
+                            onClick={() => togglePriceToBarRatioLock(paneIndex)}
+                          >
+                            <span className="chart-scale-settings-check" aria-hidden="true">
+                              {pane.lockedPriceToBarRatio !== null && <Check size={17} strokeWidth={1.8} />}
+                            </span>
+                            <span className="chart-scale-settings-label">Lock price to bar ratio</span>
+                            <span className="chart-scale-settings-ratio" aria-hidden="true">
+                              {formatPriceToBarRatio(currentPriceToBarRatio)}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </>
                 }
                 canvasProps={{
@@ -23698,6 +23893,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     drawingDragRef.current.paneIndex === paneIndex ? drawingDragRef.current.mode : 'none',
                   'data-drawing-hover-target': isAuthenticated ? hoverState.drawingHoverTarget ?? 'none' : 'none',
                   'data-drawings-count': getPaneDrawingCount(paneIndex),
+                  'data-price-scale-auto': autoPriceScale ? 'true' : 'false',
+                  'data-price-to-bar-ratio': currentPriceToBarRatio?.toString() ?? '',
+                  'data-price-to-bar-ratio-locked': pane.lockedPriceToBarRatio ? 'true' : 'false',
                   'data-manual-price-scale': pane.manualPriceRange ? 'true' : 'false',
                   'data-pointer-area': hoverState.pointerArea,
                   'data-price-max': pane.manualPriceRange ? pane.manualPriceRange.maxPrice.toFixed(2) : '',
