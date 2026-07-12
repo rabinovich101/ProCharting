@@ -389,6 +389,15 @@ test.describe('signed-out chart access', () => {
         endIndex: Number(node.dataset.viewEnd),
         startIndex: Number(node.dataset.viewStart),
       }));
+    const readScaleState = async () =>
+      canvas.evaluate((node) => ({
+        auto: node.dataset.priceScaleAuto === 'true',
+        locked: node.dataset.priceToBarRatioLocked === 'true',
+        manual: node.dataset.manualPriceScale === 'true',
+        maxPrice: Number(node.dataset.priceMax),
+        minPrice: Number(node.dataset.priceMin),
+        ratio: Number(node.dataset.priceToBarRatio),
+      }));
     const readControlsBottomOffset = async () =>
       controls.evaluate((node) => {
         const stack = node.closest<HTMLElement>('.chart-pane-stack');
@@ -426,6 +435,50 @@ test.describe('signed-out chart access', () => {
 
     await controls.getByRole('button', { name: 'Reset chart view' }).click();
     await expect.poll(readViewRange).toEqual(initialRange);
+
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    const autoScaleItem = page.getByRole('menuitemcheckbox', { name: 'Auto (fits data to screen)' });
+    const ratioLockItem = page.getByRole('menuitemcheckbox', { name: 'Lock price to bar ratio' });
+
+    await expect.poll(readScaleState).toMatchObject({ auto: true, locked: false, manual: false });
+    await scaleSettingsTrigger.click();
+    await expect(scaleSettingsMenu).toBeVisible();
+    await expect(autoScaleItem).toHaveAttribute('aria-checked', 'true');
+    await expect(ratioLockItem).toHaveAttribute('aria-checked', 'false');
+
+    await ratioLockItem.click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect.poll(readScaleState).toMatchObject({ auto: false, locked: true, manual: true });
+    const lockedScale = await readScaleState();
+    expect(lockedScale.ratio).toBeGreaterThan(0);
+
+    await controlsTrigger.hover({ force: true });
+    await controls.getByRole('button', { name: 'Zoom in' }).click();
+    await expect
+      .poll(async () => {
+        const range = await readViewRange();
+        const scale = await readScaleState();
+        return (scale.maxPrice - scale.minPrice) / (range.endIndex - range.startIndex);
+      })
+      .toBeCloseTo(lockedScale.ratio, 2);
+
+    await scaleSettingsTrigger.click();
+    await expect(autoScaleItem).toBeDisabled();
+    await expect(autoScaleItem).toHaveAttribute('aria-checked', 'false');
+    await expect(ratioLockItem).toHaveAttribute('aria-checked', 'true');
+
+    await ratioLockItem.click();
+    await expect.poll(readScaleState).toMatchObject({ auto: false, locked: false, manual: true });
+    await scaleSettingsTrigger.click();
+    await expect(autoScaleItem).toBeEnabled();
+    await expect(autoScaleItem).toHaveAttribute('aria-checked', 'false');
+    await autoScaleItem.click();
+    await expect.poll(readScaleState).toMatchObject({ auto: true, locked: false, manual: false });
+
+    await scaleSettingsTrigger.click();
+    await page.keyboard.press('Escape');
+    await expect(scaleSettingsMenu).toBeHidden();
   });
 
   test('loads and fits complete paginated history by default', async ({ page }) => {

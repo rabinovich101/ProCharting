@@ -4953,6 +4953,102 @@ button.watchlist-advanced-row:hover {
   width: 1px;
 }
 
+.chart-scale-settings {
+  bottom: 4px;
+  position: absolute;
+  right: 8px;
+  z-index: 21;
+}
+
+.chart-scale-settings-trigger {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  transition: background 120ms ease, color 120ms ease;
+  width: 28px;
+}
+
+.chart-scale-settings-trigger:hover,
+.chart-scale-settings-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--surface-2) 84%, var(--accent));
+  color: var(--text-bright);
+}
+
+.chart-scale-settings-trigger:focus-visible,
+.chart-scale-settings-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.chart-scale-settings-menu {
+  background: var(--surface-1);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  border-radius: 6px;
+  bottom: 34px;
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 24%, transparent);
+  display: grid;
+  min-width: 255px;
+  overflow: hidden;
+  padding: 4px 0;
+  position: absolute;
+  right: -4px;
+}
+
+.chart-scale-settings-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-bright);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  font-size: 14px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  height: 32px;
+  padding: 0 12px 0 0;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.chart-scale-settings-item:hover {
+  background: var(--surface-2);
+}
+
+.chart-scale-settings-item:disabled {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.5;
+}
+
+.chart-scale-settings-item:disabled:hover {
+  background: transparent;
+}
+
+.chart-scale-settings-check {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.chart-scale-settings-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-scale-settings-ratio {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-left: 14px;
+}
+
 @media (hover: none) {
   .chart-navigation-controls-trigger {
     display: none;
@@ -4962,6 +5058,16 @@ button.watchlist-advanced-row:hover {
     opacity: 1;
     pointer-events: auto;
     transform: translate(-50%, 0);
+  }
+}
+
+@media (max-width: 520px) {
+  .chart-scale-settings {
+    right: 3px;
+  }
+
+  .chart-scale-settings-menu {
+    max-width: calc(100vw - 20px);
   }
 }
 
