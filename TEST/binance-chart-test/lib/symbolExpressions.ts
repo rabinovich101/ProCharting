@@ -125,8 +125,8 @@ export const buildRatioCandles = (
 
     const open = divide(numerator.open, denominator.open);
     const close = divide(numerator.close, denominator.close);
-    const highCandidate = divide(numerator.high, denominator.low);
-    const lowCandidate = divide(numerator.low, denominator.high);
+    const highCandidate = divide(numerator.high, denominator.high);
+    const lowCandidate = divide(numerator.low, denominator.low);
     if (open === null || close === null || highCandidate === null || lowCandidate === null) continue;
 
     ratioCandles.push({
