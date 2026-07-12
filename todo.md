@@ -10026,3 +10026,23 @@ Make `BINANCE:ETHUSDT/BINANCE:SOLUSDT` 1D OHLC values match TradingView-style ex
 - Updated ratio OHLC to match TradingView-style expression bars: open/open, high/high, low/low, close/close, then normalize high/low across those four values.
 - Focused helper check against live Binance 1D ETHUSDT/SOLUSDT candles produced low `23.28115640057299`; browser legend rounded it to `L 23.28`.
 - Verification passed: `npx -y tsx tests/symbol-expressions.test.mts`, `npx tsc --noEmit`, `npm run build`, `git diff --check`, and Playwright/devtools browser check. Browser showed ETHUSDT/SOLUSDT 1D legend `O 23.28 H 23.53 L 23.28 C 23.46`, both leg candle routes HTTP 200, and nonblank chart canvas. Local Google Tag Manager DNS failure remains unrelated.
+
+# TradingView Chart Parity Comparison
+## Goal
+Compare the project chart against TradingView for the same symbol expression and timeframe, starting with `BINANCE:ETHUSDT/BINANCE:SOLUSDT` on `1D`.
+## Investigation / Decisions
+- Use TradingView chart-data output, preferably from TradingView's chart websocket, rather than manual visual guessing.
+- Use the local app's rendered OHLC legend plus its same-origin candle requests so comparison covers the actual UI path.
+- Only change code if the comparison shows a real mismatch.
+## Checklist
+- [x] Fetch or capture TradingView OHLC for the same expression/timeframe.
+- [x] Capture the local app OHLC for the same expression/timeframe.
+- [x] Compare latest candle and a small recent sample with tolerances.
+- [x] If mismatch exists, root-cause and patch; otherwise record parity evidence.
+- [x] Run any needed verification and update review.
+## Review
+- TradingView chart-data websocket returned 12 daily candles for `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. Compared against local ratio candles built from Binance ETHUSDT/SOLUSDT 1D component candles.
+- All closed candles in the 12-bar sample matched exactly on OHLC; max closed-candle absolute difference was `0`.
+- Current in-progress 2026-07-12 candle matched open/high/low exactly; close differed by about `0.003` when queried separately, expected because live current candles move between requests.
+- UI-level Playwright/devtools comparison then fetched TradingView latest and selected the expression in the local app. Rounded TradingView values were `O 23.28 H 23.53 L 23.28 C 23.45`; local app legend showed exactly `O 23.28 H 23.53 L 23.28 C 23.45`.
+- Same-origin app leg candle requests for ETHUSDT and SOLUSDT returned HTTP 200. Local Google Tag Manager DNS failure and aborted initial BTC requests were unrelated to the selected expression comparison.
