@@ -1,5 +1,16 @@
 # ProCharting Architecture
 
+## Time-Axis Label Hierarchy
+
+The standalone chart app creates its timeline ticks in
+`TEST/binance-chart-test/app/page.tsx` and renders them onto the main price
+canvas or the final indicator pane's shared bottom axis. Each tick carries a
+calendar-aware emphasis level: year labels at annual/January boundaries and
+month labels at the first displayed day of a month. Both canvas paths render
+those boundary labels with the existing brighter axis color and semibold font;
+ordinary ticks retain the default axis treatment. Tick selection, label text,
+spacing, grid lines, and viewport behavior remain unchanged.
+
 ## Ratio Expression OHLC Addendum
 
 TradingView-style ratio expressions use matching-field ratios (`open/open`, `high/high`, `low/low`, `close/close`) normalized into a valid candle range. They intentionally do not use cross-extreme bounds such as numerator low divided by denominator high.

@@ -1,5 +1,27 @@
 # Yahoo Finance Index Catalog
 
+# Hierarchical Time-Axis Labels
+
+## Goal
+
+Make the chart time axis easier to scan by emphasizing year boundaries when labels show years and months, and month boundaries when labels show months and days.
+
+## Plan
+
+- [x] Inspect the standalone chart timeline tick creation and the canvas label-rendering paths.
+- [x] Add one calendar-aware emphasis classification to timeline ticks, preserving current labels and spacing.
+- [x] Render emphasized boundary labels with the existing bold canvas font in both main and indicator time scales.
+- [x] Run TypeScript, focused browser/DevTools QA at monthly and daily zoom levels, build, and diff checks; clean temporary artifacts.
+- [ ] Push the completed local commit and confirm the remote worktree is clean.
+
+## Review
+
+- Timeline ticks now classify their calendar boundary as ordinary, month, or year without changing the existing tick selection, labels, spacing, or grid.
+- Both main-price and final-indicator canvas axes render month/year boundaries in the existing brighter axis color with a semibold font; ordinary labels remain unchanged.
+- Verification passed: full TypeScript check, focused Playwright chart-navigation regression, production build, `git diff --check`, and live browser DevTools with no warnings or errors. The Next.js build reports the pre-existing multiple-lockfile and ESLint-plugin notices.
+- No `.env` file was changed and no generated browser artifacts remain.
+- Local commit `1ea3469` was created. Three push attempts (including a direct branch push and HTTP/1.1 fallback) failed with GitHub HTTP 400; the branch remains one commit ahead of `origin/codex/chart-controls-bottom-hover`.
+
 ## Goal
 
 Make every Yahoo Finance index returned by the existing search API selectable and chartable, while exposing a curated set of widely used Yahoo index symbols in the existing Indices tab.

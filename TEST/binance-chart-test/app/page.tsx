@@ -2932,7 +2932,8 @@ const hexToRgba = (hex: string, alpha: number) => {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };
 const CHART_AXIS_FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
-const getCanvasFont = (fontSize: number, fontFamily = CHART_AXIS_FONT_FAMILY) => `${fontSize}px ${fontFamily}`;
+const getCanvasFont = (fontSize: number, fontFamily = CHART_AXIS_FONT_FAMILY, fontWeight = '400') =>
+  `${fontWeight} ${fontSize}px ${fontFamily}`;
 
 const PALETTES: Record<ThemeName, Palette> = {
   dark: {
@@ -6819,6 +6820,19 @@ const formatTimelineLabel = (timestamp: number, step: TimeStep) => {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 };
 
+const getTimelineLabelEmphasis = (timestamp: number, step: TimeStep): 'none' | 'month' | 'year' => {
+  const date = new Date(timestamp);
+
+  if (step.unit === 'year' || (step.unit === 'month' && date.getUTCMonth() === 0)) {
+    return 'year';
+  }
+
+  const showsCalendarDate =
+    step.unit === 'week' || step.unit === 'day' || (date.getUTCHours() === 0 && date.getUTCMinutes() === 0);
+
+  return showsCalendarDate && date.getUTCDate() === 1 ? 'month' : 'none';
+};
+
 const chooseTimelineStep = (visibleTimeRange: number, chartWidth: number) => {
   const targetTickCount = Math.max(3, Math.floor(chartWidth / 80));
   const targetDuration = visibleTimeRange / targetTickCount;
@@ -6838,7 +6852,7 @@ const createTimelineTicks = (
   const endTime = getTimeAtVirtualIndex(viewRange.endIndex - 1, candles, intervalMs);
   const step = chooseTimelineStep(Math.max(intervalMs, endTime - startTime), chartWidth);
   const minLabelSpacing = compact ? 56 : 72;
-  const ticks: Array<{ index: number; time: number; label: string; major: boolean }> = [];
+  const ticks: Array<{ index: number; time: number; label: string; major: boolean; emphasis: 'none' | 'month' | 'year' }> = [];
   let lastBucket: number | null = null;
   let lastX = -Infinity;
 
@@ -6854,6 +6868,7 @@ const createTimelineTicks = (
         time,
         label: formatTimelineLabel(time, step),
         major: date.getUTCHours() === 0 && date.getUTCMinutes() === 0,
+        emphasis: getTimelineLabelEmphasis(time, step),
       });
       lastX = x;
     }
@@ -10134,10 +10149,11 @@ export default function Home() {
       ctx.lineTo(chartArea.left + chartArea.width, timeScaleTop);
       ctx.stroke();
 
-      ctx.font = getCanvasFont(axisFontSize);
       ctx.textAlign = 'center';
-      ctx.fillStyle = palette.text;
       timeTicks.forEach((tick) => {
+        const emphasized = tick.emphasis !== 'none';
+        ctx.font = getCanvasFont(axisFontSize, CHART_AXIS_FONT_FAMILY, emphasized ? '600' : '400');
+        ctx.fillStyle = emphasized ? palette.textBright : palette.text;
         const labelWidth = ctx.measureText(tick.label).width;
         if (tick.x - labelWidth / 2 < chartArea.left || tick.x + labelWidth / 2 > chartArea.left + chartArea.width) return;
         ctx.fillText(tick.label, tick.x, timeScaleTop + 23);
@@ -17599,8 +17615,10 @@ case 'line-break':
 
     if (!hasExternalIndicatorPanes) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = palette.text;
       for (const tick of timeTicks) {
+        const emphasized = tick.emphasis !== 'none';
+        ctx.font = getCanvasFont(axisFontSize, CHART_AXIS_FONT_FAMILY, emphasized ? '600' : '400');
+        ctx.fillStyle = emphasized ? palette.textBright : palette.text;
         const labelWidth = ctx.measureText(tick.label).width;
         const labelX = clamp(
           tick.x,
