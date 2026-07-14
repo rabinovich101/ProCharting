@@ -40,6 +40,7 @@ export interface StockCandle {
 }
 
 export interface YahooChartMeta {
+  currency?: string;
   regularMarketPrice?: number;
   regularMarketTime?: number;
   regularMarketDayHigh?: number;
@@ -236,6 +237,10 @@ const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData =
   const meta = (firstResult as { meta?: unknown }).meta;
   const rawMeta = meta && typeof meta === 'object' ? meta : {};
   const parsedMeta: YahooChartMeta = {
+    currency:
+      typeof (rawMeta as { currency?: unknown }).currency === 'string'
+        ? (rawMeta as { currency: string }).currency
+        : undefined,
     regularMarketPrice: toFiniteNumber(
       (rawMeta as { regularMarketPrice?: unknown }).regularMarketPrice,
     ),

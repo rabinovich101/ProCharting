@@ -79,6 +79,50 @@ and provides `redis://redis:6379` to the app by default. VM and managed
 deployments opt in through the private `REDIS_URL` runtime value; it must never
 be a browser-exposed `NEXT_PUBLIC_` variable.
 
+## Unified Multi-Asset Scanner
+
+The standalone app exposes a dedicated `/scanner` workbench from the existing
+`rail-screener` widget-bar control. The scanner is intentionally separate from
+the chart canvas so its dense, sortable result table, filters, pagination, and
+saved presets do not add state or rendering work to chart panes. Stocks are the
+default selected asset group; users can combine stocks, indices, spot crypto,
+and perpetual crypto futures in one query. Selecting a row returns to `/` with
+the existing internal symbol id in the `symbol` query parameter, and the chart
+applies that symbol to the first pane after saved-layout hydration. Provider
+prefixes therefore remain owned by the chart's established routing model.
+
+`TEST/binance-chart-test/app/api/scanner/route.ts` is the browser's only scanner
+data boundary. It parses common price, daily/24-hour change, and traded-value
+filters plus server-side sort and pagination, loads only the selected asset
+groups, and returns normalized `ScannerRow` values. Provider loading and
+normalization live in `lib/scannerProviders.ts`: Yahoo daily chart metadata for
+the shared curated stock and index catalogs, Binance 24-hour ticker plus
+exchange-info payloads for spot/USD-M/COIN-M, and Bybit ticker plus instrument
+payloads for spot/linear/inverse. A failed provider or asset group is reported
+as a warning while successful groups remain usable. Five-second crypto and
+15-second Yahoo caches use the existing resilient Redis L2 helper with a
+process-local stale fallback; the query-specific response remains private and
+uncached.
+
+Crypto normalization includes only USD-equivalent quote markets (`USD`, `USDT`,
+`USDC`, `FDUSD`, `TUSD`, and `DAI`) so traded-value filters and ordering remain
+comparable across crypto venues and Yahoo assets without inferred FX conversion.
+
+`lib/marketCatalog.ts` owns the stock and index seeds shared by chart symbol
+search and the scanner. This removes duplicate catalog definitions without
+changing dynamic Yahoo search or exchange catalog behavior. The scanner covers
+every venue the chart currently routes, but it does not claim feeds for forex,
+bonds, options, traditional futures, or a licensed whole-market US equity
+universe. Those require new provider boundaries rather than inferred rows.
+
+Scanner presets use `procharting.scannerPresets` in localStorage so they work
+when Supabase is absent or the user is signed out. Signed-in sessions merge and
+upsert the same preset ids through `public.scanner_presets`, introduced by
+`infra/supabase/migrations/004_scanner_presets.sql`. The table stores one JSON
+filter definition per named preset and uses row-level policies for owner-only
+select, insert, update, and delete. A sync failure never removes the local copy
+or blocks market scanning.
+
 ## Recent Stock Symbol Note
 
 Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `TEST/binance-chart-test/app/page.tsx`. Historical stock candles, symbol search, snapshots, and the stock SSE relay route through the sibling Yahoo Finance endpoints under `TEST/binance-chart-test/app/api/stocks`; the server uses Yahoo's chart/search JSON APIs and requires no Alpaca credentials. Yahoo 4H/8H/12H candles are aggregated from 60-minute bars, while the stock SSE relay polls Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Yahoo's intraday history limits still apply, including the short 1-minute lookback. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
