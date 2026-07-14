@@ -1,3 +1,26 @@
+# Yahoo Finance Index Catalog
+
+## Goal
+
+Make every Yahoo Finance index returned by the existing search API selectable and chartable, while exposing a curated set of widely used Yahoo index symbols in the existing Indices tab.
+
+## Plan
+
+- [x] Inspect the selector, Yahoo search contract, stock route validation, and symbol routing.
+- [x] Extend the shared symbol model and Yahoo parsing to classify `INDEX` results without treating them as equities.
+- [x] Add an index routing prefix and allow valid Yahoo index symbols through candles, snapshots, and stream requests.
+- [x] Seed the Indices tab with a curated, API-supported global catalog and preserve existing search/ranking behavior.
+- [x] Add focused API/unit and Playwright coverage for discovery, selection, and candle retrieval.
+- [x] Update `ARCHITECTURE.md` with Yahoo index ownership, then run type checks, build, browser/DevTools QA, clean artifacts, commit, push, and confirm a clean tree.
+
+## Review
+
+- Added a Yahoo-verified 43-index catalog spanning the Americas, Europe, Asia-Pacific, and Israel, plus API-backed discovery for any Yahoo `INDEX` search result.
+- Index symbols use the internal `INDEX:` route only in application state; the UI exposes public Yahoo tickers such as `^GSPC`. They share Yahoo candle, snapshot, and stream transport with stocks but retain their own search category and market description.
+- Index details intentionally stop at market data. The app does not mislabel an index as stock fundamentals or send it to the Finnhub stock-profile boundary.
+- Validation passed: TypeScript, focused provider/search tests, focused and full Playwright (25 tests), production build, diff check, and live browser/DevTools QA. The visible Index tab, `^GSPC` selection, Yahoo candle/snapshot requests, public labels, and no-console-error condition were verified.
+- Generated Next.js/Playwright artifacts and the local dev server were removed. `.env` was not changed.
+
 # TradingView Price-Scale Auto and Ratio Lock
 
 ## Goal

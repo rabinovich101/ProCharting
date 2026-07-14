@@ -2,6 +2,10 @@ export const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/cha
 export const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
 
 export const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
+// Yahoo index symbols use caret prefixes (for example, ^GSPC) and some
+// international markets use numeric or multi-part tickers (000001.SS).
+// Keep this intentionally character-restricted before putting it in a URL.
+export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INTRADAY_LOOKBACK_MS = 60 * DAY_MS;
@@ -53,9 +57,63 @@ export interface YahooChartData {
   meta: YahooChartMeta;
 }
 
+interface YahooSearchQuote {
+  symbol?: unknown;
+  quoteType?: unknown;
+  shortname?: unknown;
+  longname?: unknown;
+  exchDisp?: unknown;
+  exchange?: unknown;
+}
+
+export interface YahooSearchResult {
+  symbol: string;
+  name: string;
+  exchange: string;
+  kind: 'stock' | 'index';
+}
+
 export const normalizeStockSymbol = (value: string) => value.trim().toUpperCase();
 
-export const isValidStockSymbol = (value: string) => STOCK_SYMBOL_PATTERN.test(value);
+export const isValidStockSymbol = (value: string) => YAHOO_SYMBOL_PATTERN.test(value);
+
+export const parseYahooSearchResults = (payload: unknown): YahooSearchResult[] => {
+  if (!payload || typeof payload !== 'object') return [];
+
+  const quotes = (payload as { quotes?: unknown }).quotes;
+  if (!Array.isArray(quotes)) return [];
+
+  const seen = new Set<string>();
+  return quotes
+    .reduce<YahooSearchResult[]>((results, rawQuote) => {
+      if (!rawQuote || typeof rawQuote !== 'object') return results;
+
+      const quote = rawQuote as YahooSearchQuote;
+      const rawSymbol = typeof quote.symbol === 'string' ? normalizeStockSymbol(quote.symbol) : '';
+      const quoteType = typeof quote.quoteType === 'string' ? quote.quoteType : '';
+      if (
+        !isValidStockSymbol(rawSymbol) ||
+        !['EQUITY', 'ETF', 'INDEX'].includes(quoteType) ||
+        seen.has(rawSymbol)
+      ) {
+        return results;
+      }
+
+      seen.add(rawSymbol);
+      const name =
+        (typeof quote.longname === 'string' && quote.longname) ||
+        (typeof quote.shortname === 'string' && quote.shortname) ||
+        rawSymbol;
+      const exchange =
+        (typeof quote.exchDisp === 'string' && quote.exchDisp) ||
+        (typeof quote.exchange === 'string' && quote.exchange) ||
+        'Yahoo Finance';
+
+      results.push({ symbol: rawSymbol, name, exchange, kind: quoteType === 'INDEX' ? 'index' : 'stock' });
+      return results;
+    }, [])
+    .slice(0, 30);
+};
 
 const toFiniteNumber = (value: unknown): number | undefined => {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
