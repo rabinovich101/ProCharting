@@ -235,6 +235,8 @@ const installMarketMocks = async (page: Page) => {
               { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ' },
               { symbol: 'APLE', name: 'Apple Hospitality REIT, Inc.', exchange: 'NYSE' },
             ]
+          : query === 's&p'
+            ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
           : [];
 
       await route.fulfill({
@@ -369,6 +371,26 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
   await expect(page.getByText('AAPL 1D')).toBeVisible();
+});
+
+test('indices tab exposes Yahoo benchmarks and selects an index through the Yahoo route', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Indices' }).click();
+  const searchInput = page.getByLabel('Search symbols');
+
+  await searchInput.fill('');
+  await expect(page.getByRole('option', { name: /\^GSPC.*S&P 500/i })).toBeVisible();
+  await searchInput.fill('s&p');
+  await expect(page.getByRole('option', { name: /\^GSPC.*S&P 500/i })).toBeVisible();
+  await page.getByRole('option', { name: /\^GSPC.*S&P 500/i }).click();
+
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('^GSPC');
+  await expect(page.getByText('^GSPC 1D')).toBeVisible();
+  await expect(page.getByText('Indices · Yahoo Finance')).toBeVisible();
+  await expect(page.getByText('INDEX:^GSPC')).toHaveCount(0);
 });
 
 test('crypto spot details use market and tokenomics stats', async ({ page }) => {

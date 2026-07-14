@@ -74,6 +74,21 @@ Standalone chart app stock symbols are app-local `SymbolSearchOption` entries pr
 
 The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
 
+## Yahoo Finance Index Catalog
+
+Yahoo Finance index symbols use the app-local `INDEX:` prefix and share the same
+same-origin Yahoo candle, snapshot, and SSE polling routes as `STOCK:` symbols.
+The shared route validation permits the Yahoo index forms used by the provider,
+including caret-prefixed symbols such as `^GSPC` and international symbols such
+as `000001.SS`; it remains character-restricted before a request URL is built.
+`/api/stocks/search` preserves Yahoo `INDEX` results as `kind: 'index'`, so any
+index that Yahoo search returns is placed in the Indices tab. The browser also
+ships a verified 43-index global starting catalog for discovery without a query.
+Indices have their own category, public label, and market description, but do
+not request stock fundamentals or Finnhub logo/profile enrichment. They retain
+the Yahoo transport rather than introducing a second provider, and no saved
+layout, credentials, auth, Redis schema, or renderer-package boundary changes.
+
 ## Recent Volume Footprint Note
 
 The standalone chart app now includes a `volume-footprint` chart style in `TEST/binance-chart-test/app/page.tsx`. Rendering remains app-local on the main price canvas: `TEST/binance-chart-test/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.

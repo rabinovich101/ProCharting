@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fetchYahooChartData } from '../app/api/stocks/_lib';
+import { fetchYahooChartData, isValidStockSymbol } from '../app/api/stocks/_lib';
 
 const originalFetch = globalThis.fetch;
 const requestedUrls: string[] = [];
@@ -34,6 +34,10 @@ globalThis.fetch = async (input) => {
 };
 
 try {
+  assert.equal(isValidStockSymbol('^GSPC'), true);
+  assert.equal(isValidStockSymbol('000001.SS'), true);
+  assert.equal(isValidStockSymbol('^GSPC/../../etc'), false);
+
   const data = await fetchYahooChartData('aapl', '4h', Date.UTC(2026, 0, 3), Date.UTC(2026, 0, 1));
 
   assert.equal(requestedUrls.length, 1);

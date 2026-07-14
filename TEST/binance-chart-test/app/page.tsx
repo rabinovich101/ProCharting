@@ -854,6 +854,7 @@ const BINANCE_COINM_SYMBOL_PREFIX = 'BINANCE_COINM:';
 const BYBIT_FUTURES_SYMBOL_PREFIX = 'BYBIT_FUTURES:';
 const BYBIT_INVERSE_SYMBOL_PREFIX = 'BYBIT_INVERSE:';
 const STOCK_SYMBOL_PREFIX = 'STOCK:';
+const INDEX_SYMBOL_PREFIX = 'INDEX:';
 
 type Venue =
   | 'binance-spot'
@@ -863,6 +864,7 @@ type Venue =
   | 'bybit-futures'
   | 'bybit-inverse'
   | 'stocks'
+  | 'indices'
   | 'expression';
 
 const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
@@ -872,6 +874,7 @@ const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
   'bybit-futures': BYBIT_FUTURES_SYMBOL_PREFIX,
   'bybit-inverse': BYBIT_INVERSE_SYMBOL_PREFIX,
   stocks: STOCK_SYMBOL_PREFIX,
+  indices: INDEX_SYMBOL_PREFIX,
 };
 
 const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
@@ -882,6 +885,7 @@ const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
   'bybit-futures': '/api/bybit?category=linear',
   'bybit-inverse': '/api/bybit?category=inverse',
   stocks: '/api/stocks',
+  indices: '/api/stocks',
   expression: '',
 };
 
@@ -893,6 +897,7 @@ const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   'bybit-futures': 'Bybit Futures',
   'bybit-inverse': 'Bybit Inverse',
   stocks: 'Yahoo Finance',
+  indices: 'Yahoo Finance',
   expression: 'Expression',
 };
 
@@ -904,6 +909,8 @@ const getSymbolVenue = (symbol: string): Venue => {
   );
   return match ? match[0] : 'binance-spot';
 };
+
+const isYahooFinanceVenue = (venue: Venue) => venue === 'stocks' || venue === 'indices';
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
@@ -2740,6 +2747,43 @@ const STOCK_SEED_OPTIONS: SymbolSearchOption[] = [
   color: entry.color,
 }));
 
+const INDEX_SEED_OPTIONS = [
+  ['^GSPC', 'S&P 500', 'SNP'], ['^DJI', 'Dow Jones Industrial Average', 'DJI'],
+  ['^IXIC', 'NASDAQ Composite', 'Nasdaq GIDS'], ['^NDX', 'NASDAQ-100', 'Nasdaq GIDS'],
+  ['^RUT', 'Russell 2000 Index', 'Chicago Options'], ['^VIX', 'CBOE Volatility Index', 'Cboe Indices'],
+  ['^NYA', 'NYSE Composite Index', 'NYSE'], ['^SOX', 'PHLX Semiconductor', 'Nasdaq GIDS'],
+  ['^MID', 'S&P 400', 'NYSE'], ['^FTSE', 'FTSE 100', 'FTSE Index'],
+  ['^GDAXI', 'DAX P', 'XETRA'], ['^FCHI', 'CAC 40', 'Paris'],
+  ['^STOXX50E', 'EURO STOXX 50 I', 'Zurich'], ['^N225', 'Nikkei 225', 'Osaka'],
+  ['^HSI', 'HANG SENG INDEX', 'HKSE'], ['000001.SS', 'SSE Composite Index', 'Shanghai'],
+  ['399001.SZ', 'Shenzhen Index', 'Shenzhen'], ['^BSESN', 'S&P BSE SENSEX', 'BSE'],
+  ['^NSEI', 'NIFTY 50', 'NSE'], ['^AXJO', 'S&P/ASX 200', 'ASX'],
+  ['^AORD', 'ALL ORDINARIES', 'ASX'], ['^GSPTSE', 'S&P/TSX Composite index', 'Toronto'],
+  ['^BVSP', 'IBOVESPA', 'São Paulo'], ['^MXX', 'IPC MEXICO', 'Mexico'],
+  ['^KS11', 'KOSPI Composite Index', 'KSE'], ['^KQ11', 'Kosdaq Composite Index', 'KOSDAQ'],
+  ['^TWII', 'TWSE Capitalization Weighted Stock Index', 'Taiwan'], ['^JKSE', 'IDX COMPOSITE', 'Jakarta'],
+  ['^STI', 'STI Index', 'SES'], ['^NZ50', 'S&P/NZX 50 INDEX GROSS', 'NZSE'],
+  ['^TA125.TA', 'TA-125', 'Tel Aviv'], ['^JN0U.JO', 'Top 40 USD Net TRI Index', 'Johannesburg'],
+  ['^IPSA', 'S&P IPSA', 'Santiago'], ['^MERV', 'MERVAL', 'Buenos Aires'],
+  ['^OMXS30', 'OMX Stockholm 30 Index', 'Nasdaq GIDS'], ['^OMXC25', 'OMX Copenhagen 25 Index', 'Nasdaq GIDS'],
+  ['^OSEAX', 'Oslo Bors All-Share Index_GI', 'Oslo'], ['^SSMI', 'SMI PR', 'Swiss'],
+  ['^IBEX', 'IBEX 35', 'MCE'], ['^AEX', 'AEX-Index', 'Amsterdam'],
+  ['^BFX', 'BEL 20', 'Brussels'], ['^ATX', 'ATX', 'Vienna'], ['^ISEQ', 'ISEQ All Share', 'Irish'],
+] as const satisfies ReadonlyArray<readonly [string, string, string]>;
+
+const INDEX_SYMBOL_COLORS = ['#2962ff', '#ff6d00', '#00a67e', '#8e24aa', '#d81b60', '#546e7a'];
+
+const INDEX_SEED_SYMBOL_OPTIONS: SymbolSearchOption[] = INDEX_SEED_OPTIONS.map(([symbol, name, exchange], index) => ({
+  symbol: `${INDEX_SYMBOL_PREFIX}${symbol}`,
+  base: symbol,
+  quote: '',
+  name,
+  exchange,
+  tags: ['index', 'indices', 'yahoo-finance'],
+  categories: ['indices'],
+  color: INDEX_SYMBOL_COLORS[index % INDEX_SYMBOL_COLORS.length]!,
+}));
+
 const BINANCE_QUOTE_SUFFIXES = [
   'FDUSD',
   'USDT',
@@ -2779,6 +2823,7 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   'bybit-futures': BYBIT_QUOTE_SUFFIXES,
   'bybit-inverse': COIN_MARGINED_QUOTE_SUFFIXES,
   stocks: [],
+  indices: [],
   expression: [],
 };
 const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
@@ -6305,11 +6350,11 @@ const fetchMarketCandles = async (
     fetchSingleSymbolCandles(expression.left.symbol, timeframe, request),
     fetchSingleSymbolCandles(expression.right.symbol, timeframe, request),
   ]);
-  const hasStockLeg =
-    expression.left.symbol.startsWith(STOCK_SYMBOL_PREFIX) ||
-    expression.right.symbol.startsWith(STOCK_SYMBOL_PREFIX);
+  const hasYahooFinanceLeg =
+    isYahooFinanceVenue(getSymbolVenue(expression.left.symbol)) ||
+    isYahooFinanceVenue(getSymbolVenue(expression.right.symbol));
   const ratioCandles = buildRatioCandles(leftCandles, rightCandles, {
-    matchBy: hasStockLeg ? 'utc-date' : 'time',
+    matchBy: hasYahooFinanceLeg ? 'utc-date' : 'time',
   });
   if (ratioCandles.length === 0) {
     throw new Error('No overlapping candles were available for this ratio expression.');
@@ -6381,6 +6426,19 @@ const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption =>
   const quote = findSymbolQuote(ticker, VENUE_QUOTE_SUFFIXES[venue]);
   const base = quote ? ticker.slice(0, -quote.length) : ticker;
   const isFutures = venue !== 'binance-spot' && venue !== 'bybit-spot';
+
+  if (venue === 'indices') {
+    return {
+      symbol,
+      base: ticker,
+      quote: '',
+      name: ticker,
+      exchange: VENUE_EXCHANGE_LABEL.indices,
+      tags: ['index', 'indices', 'yahoo-finance'],
+      categories: ['indices'],
+      color: getGeneratedSymbolColor(symbol),
+    };
+  }
 
   return {
     symbol,
@@ -6539,7 +6597,9 @@ const getSymbolAssetType = (symbol: string): AssetType =>
   getSymbolVenue(symbol) === 'expression' ? 'crypto' : getAssetTypeForVenue(getSymbolVenue(symbol));
 
 const getSymbolMarketDescription = (symbol: string) =>
-  ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
+  getSymbolVenue(symbol) === 'indices'
+    ? 'Indices · Yahoo Finance'
+    : ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
 
 const getAssetStatusLabel = (assetType: AssetType) => {
   if (assetType === 'crypto') return '24/7 market';
@@ -6552,6 +6612,8 @@ const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
     ? 'Expression volume'
     : getSymbolVenue(symbol) === 'stocks'
       ? 'Volume (shares)'
+      : getSymbolVenue(symbol) === 'indices'
+        ? 'Volume'
       : `Volume (${option.base})`;
 
 const getSymbolSearchOption = (
@@ -9059,19 +9121,20 @@ export default function Home() {
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
 
-    const stockSymbols = Array.from(
+    const yahooSymbols = Array.from(
       new Set(
         activeWatchlistList.sections
           .flatMap((section) => section.symbols)
-          .filter((symbol) => getSymbolVenue(symbol) === 'stocks')
+          .filter((symbol) => isYahooFinanceVenue(getSymbolVenue(symbol)))
       )
     );
-    if (stockSymbols.length === 0) return;
+    if (yahooSymbols.length === 0) return;
 
     let cancelled = false;
     const loadStockQuotes = async () => {
       try {
-        const tickers = stockSymbols.map(stripExchangePrefix).join(',');
+        const symbolByTicker = new Map(yahooSymbols.map((symbol) => [stripExchangePrefix(symbol), symbol]));
+        const tickers = Array.from(symbolByTicker.keys()).join(',');
         const response = await fetch(`${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${tickers}`);
         if (!response.ok) return;
         const data = await response.json();
@@ -9080,7 +9143,9 @@ export default function Home() {
         setWatchlistQuotes((current) => {
           const next = { ...current };
           for (const ticker of data.tickers) {
-            next[`${STOCK_SYMBOL_PREFIX}${ticker.symbol}`] = {
+            const symbol = symbolByTicker.get(ticker.symbol);
+            if (!symbol) continue;
+            next[symbol] = {
               last: ticker.lastPrice,
               change: ticker.priceChange,
               changePercent: ticker.priceChangePercent,
@@ -9433,6 +9498,7 @@ export default function Home() {
   const [symbolSearchOptions, setSymbolSearchOptions] = useState<SymbolSearchOption[]>(() => [
     ...SYMBOL_SEARCH_OPTIONS,
     ...STOCK_SEED_OPTIONS,
+    ...INDEX_SEED_SYMBOL_OPTIONS,
   ]);
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [symbolSearchQuery, setSymbolSearchQuery] = useState('BTCUSDT');
@@ -9517,7 +9583,7 @@ export default function Home() {
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
-    if (getSymbolVenue(activeSymbol) === 'expression') return;
+    if (getSymbolVenue(activeSymbol) === 'expression' || getSymbolVenue(activeSymbol) === 'indices') return;
 
     const controller = new AbortController();
     const venue = getSymbolVenue(activeSymbol);
@@ -9539,7 +9605,7 @@ export default function Home() {
           ...current,
           [activeSymbol]: details,
         }));
-        if (details.quote && venue !== 'binance-spot' && venue !== 'stocks') {
+        if (details.quote && venue !== 'binance-spot' && !isYahooFinanceVenue(venue)) {
           setWatchlistQuotes((current) => ({ ...current, [activeSymbol]: details.quote! }));
         }
       } catch (error) {
@@ -9559,13 +9625,13 @@ export default function Home() {
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
     const venue = getSymbolVenue(activeSymbol);
-    if (venue !== 'stocks' && venue !== 'binance-spot') return;
+    if (!isYahooFinanceVenue(venue) && venue !== 'binance-spot') return;
 
     let cancelled = false;
     const loadSelectedQuote = async () => {
       try {
         const ticker = stripExchangePrefix(activeSymbol);
-        const endpoint = venue === 'stocks'
+        const endpoint = isYahooFinanceVenue(venue)
           ? `${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${ticker}`
           : `/api/binance/ticker24?symbols=${ticker}`;
         const response = await fetch(endpoint);
@@ -10158,14 +10224,14 @@ export default function Home() {
         return;
       }
 
-      // Preserve any stock entries already in the catalog (seed list, live search
-      // results, or logo-backfilled selections) — this effect only ever resolves crypto
-      // tickers, and would otherwise silently wipe stocks out of search/watchlist once it
-      // completes.
+      // Preserve Yahoo entries already in the catalog (seed lists and live search
+      // results) because this effect only resolves crypto exchange tickers.
       setSymbolSearchOptions((current) => {
-        const existingStocks = current.filter((option) => getSymbolVenue(option.symbol) === 'stocks');
-        const stocks = existingStocks.length > 0 ? existingStocks : STOCK_SEED_OPTIONS;
-        return [...(nextOptions.length > 0 ? nextOptions : SYMBOL_SEARCH_OPTIONS), ...stocks];
+        const yahooOptions = current.filter((option) => isYahooFinanceVenue(getSymbolVenue(option.symbol)));
+        const catalog = yahooOptions.length > 0
+          ? yahooOptions
+          : [...STOCK_SEED_OPTIONS, ...INDEX_SEED_SYMBOL_OPTIONS];
+        return [...(nextOptions.length > 0 ? nextOptions : SYMBOL_SEARCH_OPTIONS), ...catalog];
       });
     };
 
@@ -10191,21 +10257,24 @@ export default function Home() {
         if (!response.ok || cancelled) return;
 
         const data = await response.json();
-        const results: { symbol: string; name: string; exchange: string }[] = Array.isArray(data?.results)
+        const results: { symbol: string; name: string; exchange: string; kind?: 'stock' | 'index' }[] = Array.isArray(data?.results)
           ? data.results
           : [];
         if (cancelled || results.length === 0) return;
 
-        const mapped: SymbolSearchOption[] = results.map((result) => ({
-          symbol: `${STOCK_SYMBOL_PREFIX}${result.symbol}`,
-          base: result.symbol,
-          quote: '',
-          name: result.name,
-          exchange: result.exchange,
-          tags: ['stocks', 'equity'],
-          categories: ['stocks'],
-          color: getGeneratedSymbolColor(result.symbol),
-        }));
+        const mapped: SymbolSearchOption[] = results.map((result) => {
+          const isIndex = result.kind === 'index';
+          return {
+            symbol: `${isIndex ? INDEX_SYMBOL_PREFIX : STOCK_SYMBOL_PREFIX}${result.symbol}`,
+            base: result.symbol,
+            quote: '',
+            name: result.name,
+            exchange: result.exchange,
+            tags: isIndex ? ['index', 'indices', 'yahoo-finance'] : ['stocks', 'equity'],
+            categories: isIndex ? ['indices'] : ['stocks'],
+            color: getGeneratedSymbolColor(result.symbol),
+          };
+        });
 
         // Additive merge only — never overwrite an entry that may already carry a
         // Finnhub-backfilled logo from a previous selection.
@@ -12168,14 +12237,14 @@ export default function Home() {
     );
   }, [paneMarketRequestKey]);
 
-  // Stocks use a server-side Yahoo Finance polling relay because Yahoo does not expose
-  // a supported public stock WebSocket. The relay emits 1-minute bars, which this
+  // Yahoo instruments use a server-side polling relay because Yahoo does not expose
+  // a supported public WebSocket. The relay emits 1-minute bars, which this
   // effect rolls up into whatever timeframe each pane is on.
   useEffect(() => {
     const nextSymbols = Array.from(
       new Set(
         paneStatesRef.current
-          .filter((pane) => getSymbolVenue(pane.symbol) === 'stocks')
+          .filter((pane) => isYahooFinanceVenue(getSymbolVenue(pane.symbol)))
           .map((pane) => stripExchangePrefix(pane.symbol))
       )
     ).sort();
@@ -12193,7 +12262,7 @@ export default function Home() {
     }
 
     setChartPanes((current) =>
-      current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'connecting' } : pane))
+      current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'connecting' } : pane))
     );
 
     const es = new EventSource(`${STOCK_STREAM_ENDPOINT}?symbols=${nextSymbols.join(',')}`);
@@ -12201,7 +12270,7 @@ export default function Home() {
 
     es.onerror = () => {
       setChartPanes((current) =>
-        current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'offline' } : pane))
+        current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'offline' } : pane))
       );
     };
 
@@ -12227,14 +12296,14 @@ export default function Home() {
 
       if (payload.type === 'subscribed') {
         setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'live' } : pane))
+          current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'live' } : pane))
         );
         return;
       }
 
       if (payload.type === 'error') {
         setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'stocks' ? { ...pane, feedStatus: 'offline' } : pane))
+          current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'offline' } : pane))
         );
         return;
       }
@@ -12252,12 +12321,11 @@ export default function Home() {
         return;
       }
 
-      const eventSymbol = `${STOCK_SYMBOL_PREFIX}${payload.symbol}`;
       const bar = payload as Required<typeof payload>;
 
       setChartPanes((previous) =>
         previous.map((pane) => {
-          if (pane.symbol !== eventSymbol) return pane;
+          if (!isYahooFinanceVenue(getSymbolVenue(pane.symbol)) || stripExchangePrefix(pane.symbol) !== payload.symbol) return pane;
 
           const intervalMs = TIMEFRAME_INTERVAL_MS[pane.timeframe] ?? MINUTE_MS;
           const bucketStart = Math.floor(bar.time / intervalMs) * intervalMs;
@@ -21319,6 +21387,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const renderWatchlistPage = () => {
     const selectedQuote = watchlistQuotes[activeSymbol] ?? null;
     const selectedAssetDetails = assetDetailsBySymbol[activeSymbol] ?? null;
+    const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
     const selectedAssetType = getSymbolAssetType(activeSymbol);
     const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
     const watchlistCatalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
@@ -21716,25 +21785,25 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
             <div className="wb-details-status">
               <span className="wb-details-status-dot" aria-hidden="true" />
-              {getAssetStatusLabel(selectedAssetType)}
+              {isSelectedIndex ? 'Market index' : getAssetStatusLabel(selectedAssetType)}
             </div>
             <div className="wb-details-stats-title">Market data</div>
             <div className="wb-details-stat-row">
-              <span>{selectedAssetType === 'stock' ? 'Day high' : '24h high'}</span>
+              <span>{selectedAssetType === 'stock' || isSelectedIndex ? 'Day high' : '24h high'}</span>
               <span>{selectedQuote ? formatWbPrice(selectedQuote.high) : '—'}</span>
             </div>
             <div className="wb-details-stat-row">
-              <span>{selectedAssetType === 'stock' ? 'Day low' : '24h low'}</span>
+              <span>{selectedAssetType === 'stock' || isSelectedIndex ? 'Day low' : '24h low'}</span>
               <span>{selectedQuote ? formatWbPrice(selectedQuote.low) : '—'}</span>
             </div>
-            {selectedAssetType === 'stock' && (
+            {(selectedAssetType === 'stock' || isSelectedIndex) && (
               <div className="wb-details-stat-row">
                 <span>{getBaseVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
                 <span>{formatWbCompact(selectedQuote?.volume)}</span>
               </div>
             )}
-            <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>
-            {selectedAssetStandard.fields.map((field) => {
+            {!isSelectedIndex && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
+            {!isSelectedIndex && selectedAssetStandard.fields.map((field) => {
               const providerValue = selectedAssetDetails?.fields[field.key];
               const fallbackValue = field.key === 'volume24h' ? selectedQuote?.quoteVolume : null;
               return (
