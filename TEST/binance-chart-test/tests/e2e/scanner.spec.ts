@@ -140,12 +140,20 @@ const fulfillApi = async (route: Route) => {
             : leftValue - Number(rightValue)) * direction
         );
       });
+    const total =
+      groups.length === 1 &&
+      groups[0] === 'stocks' &&
+      !query &&
+      fieldFilters.length === 0 &&
+      !url.searchParams.get('minChange')
+        ? 11_634
+        : filtered.length;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         rows: filtered,
-        total: filtered.length,
+        total,
         offset: 0,
         limit: 50,
         updatedAt: Date.now(),
@@ -189,6 +197,7 @@ test('opens from the existing rail icon and scans multiple asset types', async (
   const spot = page.getByRole('button', { name: 'Spot crypto' });
   await expect(stocks).toHaveAttribute('aria-pressed', 'true');
   await expect(spot).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('11,634', { exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('Bitcoin / Tether')).toHaveCount(0);
 

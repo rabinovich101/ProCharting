@@ -6,11 +6,77 @@ import {
   parseScannerSearchParams,
   type ScannerRow,
 } from '../lib/scanner';
+import { normalizeTradingViewStockRows } from '../lib/scannerTradingView';
 
 assert.equal(isUsdEquivalentQuote('USDT'), true);
 assert.equal(isUsdEquivalentQuote('usd'), true);
 assert.equal(isUsdEquivalentQuote('BTC'), false);
 assert.equal(isUsdEquivalentQuote('JPY'), false);
+
+const tradingViewRows = normalizeTradingViewStockRows({
+  totalCount: 3,
+  data: [
+    {
+      s: 'NASDAQ:NVDA',
+      d: [
+        'NVDA',
+        'NVIDIA Corporation',
+        'stock',
+        'common',
+        'NASDAQ',
+        'USD',
+        211.8,
+        4.06,
+        8.27,
+        212.55,
+        203.8,
+        124_378_464,
+        26_343_358_675.2,
+      ],
+    },
+    {
+      s: 'NYSE:BRK.A',
+      d: [
+        'BRK.A',
+        'Berkshire Hathaway Inc.',
+        'stock',
+        'common',
+        'NYSE',
+        'USD',
+        737_000,
+        -1.05,
+        -7_820,
+        744_000,
+        735_000,
+        99,
+        72_963_000,
+      ],
+    },
+    {
+      s: 'NASDAQ:EMPTY',
+      d: [
+        'EMPTY',
+        'No quote',
+        'stock',
+        'common',
+        'NASDAQ',
+        'USD',
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ],
+    },
+  ],
+});
+assert.equal(tradingViewRows.length, 2);
+assert.equal(tradingViewRows[0]?.id, 'STOCK:NVDA');
+assert.equal(tradingViewRows[0]?.quoteVolume, 26_343_358_675.2);
+assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
+assert.equal(tradingViewRows[1]?.symbol, 'BRK.A');
 
 const rows: ScannerRow[] = [
   {

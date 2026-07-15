@@ -96,11 +96,16 @@ data boundary. It parses the legacy price, daily/24-hour change, and traded-valu
 ranges plus a validated structured filter list, server-side sort, and pagination,
 loads only the selected asset groups, and returns normalized `ScannerRow` values. Provider loading and
 normalization live in `lib/scannerProviders.ts`: Yahoo daily chart metadata for
-the shared curated stock and index catalogs, Binance 24-hour ticker plus
-exchange-info payloads for spot/USD-M/COIN-M, and Bybit ticker plus instrument
-payloads for spot/linear/inverse. A failed provider or asset group is reported
-as a warning while successful groups remain usable. Five-second crypto and
-15-second Yahoo caches use the existing resilient Redis L2 helper with a
+the shared curated index catalog, TradingView's America scan response for the
+complete stock universe, Binance 24-hour ticker plus exchange-info payloads for
+spot/USD-M/COIN-M, and Bybit ticker plus instrument payloads for
+spot/linear/inverse. TradingView stock rows are normalized into the same
+provider-independent contract and cached for 60 seconds; dot-class display
+tickers use Yahoo's hyphen form only in their internal `STOCK:` chart id. If the
+whole-market scan and its stale cache are unavailable, the curated Yahoo stock
+loader remains a last-resort fallback. A failed provider or asset group is
+reported as a warning while successful groups remain usable. Five-second crypto
+and 15-second Yahoo caches use the existing resilient Redis L2 helper with a
 process-local stale fallback; the query-specific response remains private and
 uncached.
 
