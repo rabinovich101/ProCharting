@@ -1,3 +1,35 @@
+# Maximum TradingView-Style Filter Catalog
+
+## Goal
+
+Expand the scanner from nine common filters to the largest reliable TradingView-backed catalog the current whole-market stock provider can supply, while preserving common filters for indices and crypto.
+
+## Investigation / Decisions
+
+- TradingView's America scan endpoint accepts all tested columns in one response, including security classification, liquidity, extended hours, performance, technicals, valuation, growth, profitability, dividends, balance-sheet health, analyst rating, and earnings dates.
+- Add roughly 60 provider-backed fields across 12 categories. Stock-specific fields remain optional on `ScannerRow`; applying one intentionally excludes rows from asset classes that do not supply that metric.
+- Missing fundamentals must remain missing, not become zero. This prevents filters such as `P/E below 10` from incorrectly including companies without a reported P/E.
+- Earnings dates use date inputs and normalized millisecond timestamps. All other numeric fields keep the existing comparison/range operators; security classification keeps text equality/contains operators.
+- Keep the table compact and unchanged. The new metrics expand filter discovery rather than forcing dozens of columns into the default overview.
+
+## Checklist
+
+- [x] Expand the typed filter/row contract with numeric, text, and date field classes.
+- [x] Request and strictly normalize the extended TradingView stock payload without converting missing values to zero.
+- [x] Expand the categorized Add Filter catalog and date-aware editor.
+- [x] Add unit and end-to-end coverage for fundamentals, technicals, text fields, dates, and missing-data behavior.
+- [x] Update architecture and review.
+- [x] Run TypeScript, unit, focused/full Playwright, production build, and live browser/API QA.
+- [x] Clean artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Expanded the catalog from 9 to 73 provider-backed fields across 13 searchable categories. Common fields still support every asset group; stock-only groups are explicitly labeled in the UI.
+- TradingView stock normalization now carries classification, liquidity, extended-hours, performance, technical, size, valuation, growth, profitability, balance-sheet, dividend, analyst, and earnings-date values while preserving missing data as `undefined`.
+- Numeric and date field definitions are shared between server validation and the editor. Earnings dates use date controls, up to 100 active filters are accepted, and rows missing a selected metric are excluded instead of being treated as zero.
+- Added unit coverage for P/E, sector, RSI, earnings dates, and missing-data exclusion, plus browser coverage for the expanded category catalog and a stock fundamental filter.
+- Verification passed: TypeScript, scanner unit coverage, four focused scanner Playwright tests, all 29 Playwright tests, production build, `git diff --check`, and live browser/API QA. The live provider returned 11,261 stocks; `P/E < 20` returned 2,406 matching stocks with no browser console warnings or errors.
+
 # Complete Stock Scanner Universe
 
 ## Goal

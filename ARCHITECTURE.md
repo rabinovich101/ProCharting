@@ -109,15 +109,21 @@ and 15-second Yahoo caches use the existing resilient Redis L2 helper with a
 process-local stale fallback; the query-specific response remains private and
 uncached.
 
-The light scanner UI owns a TradingView-style filter catalog and operator/value
-editor. Its catalog is deliberately limited to fields present in every normalized
-row: market, currency/quote asset, price, absolute and percentage change, day
-high/low, base volume, and traded value. `lib/scanner.ts` validates at most 20
-structured filters and applies numeric comparison/range or text equality/contains
-operators after provider normalization. Fundamentals and technical indicators do
-not appear until a provider boundary supplies them for the relevant asset class.
-Older preset JSON without `fieldFilters` remains valid and is migrated into the
-structured list when loaded.
+The light scanner UI owns a searchable TradingView-style filter catalog and
+operator/value editor. Common market, currency, price, change, high/low, volume,
+and traded-value fields remain usable across normalized asset groups. The stock
+provider additionally supplies optional classification, liquidity, extended-hours,
+performance, technical, company-size, valuation, growth, profitability,
+balance-sheet, dividend, analyst-rating, and earnings-date metrics. These fields
+are grouped and marked `Stocks` in the catalog rather than widening the compact
+default table. `lib/scanner.ts` shares the numeric and date field definitions with
+the UI, validates up to 100 structured filters, and applies numeric/date
+comparison and range operators or text equality/contains operators after provider
+normalization. A row missing a selected optional metric is excluded; missing
+fundamentals are never normalized to zero. TradingView earnings epoch values are
+normalized to milliseconds and edited with browser date inputs. Older preset JSON
+without `fieldFilters` remains valid and is migrated into the structured list when
+loaded.
 
 Crypto normalization includes only USD-equivalent quote markets (`USD`, `USDT`,
 `USDC`, `FDUSD`, `TUSD`, and `DAI`) so traded-value filters and ordering remain

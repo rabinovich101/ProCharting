@@ -6,7 +6,14 @@ import {
   parseScannerSearchParams,
   type ScannerRow,
 } from '../lib/scanner';
-import { normalizeTradingViewStockRows } from '../lib/scannerTradingView';
+import {
+  normalizeTradingViewStockRows,
+  TRADINGVIEW_STOCK_COLUMNS,
+} from '../lib/scannerTradingView';
+
+const tradingViewFields = (
+  values: Partial<Record<(typeof TRADINGVIEW_STOCK_COLUMNS)[number], unknown>>,
+) => TRADINGVIEW_STOCK_COLUMNS.map((column) => values[column] ?? null);
 
 assert.equal(isUsdEquivalentQuote('USDT'), true);
 assert.equal(isUsdEquivalentQuote('usd'), true);
@@ -18,21 +25,26 @@ const tradingViewRows = normalizeTradingViewStockRows({
   data: [
     {
       s: 'NASDAQ:NVDA',
-      d: [
-        'NVDA',
-        'NVIDIA Corporation',
-        'stock',
-        'common',
-        'NASDAQ',
-        'USD',
-        211.8,
-        4.06,
-        8.27,
-        212.55,
-        203.8,
-        124_378_464,
-        26_343_358_675.2,
-      ],
+      d: tradingViewFields({
+        name: 'NVDA',
+        description: 'NVIDIA Corporation',
+        type: 'stock',
+        subtype: 'common',
+        exchange: 'NASDAQ',
+        currency: 'USD',
+        close: 211.8,
+        change: 4.06,
+        change_abs: 8.27,
+        high: 212.55,
+        low: 203.8,
+        open: 205,
+        volume: 124_378_464,
+        'Value.Traded': 26_343_358_675.2,
+        sector: 'Electronic Technology',
+        price_earnings_ttm: 45.6,
+        RSI: 61.2,
+        earnings_release_next_date: 1_786_752_000,
+      }),
     },
     {
       s: 'NYSE:BRK.A',
@@ -75,6 +87,10 @@ const tradingViewRows = normalizeTradingViewStockRows({
 assert.equal(tradingViewRows.length, 2);
 assert.equal(tradingViewRows[0]?.id, 'STOCK:NVDA');
 assert.equal(tradingViewRows[0]?.quoteVolume, 26_343_358_675.2);
+assert.equal(tradingViewRows[0]?.sector, 'Electronic Technology');
+assert.equal(tradingViewRows[0]?.peRatio, 45.6);
+assert.equal(tradingViewRows[0]?.rsi, 61.2);
+assert.equal(tradingViewRows[0]?.earningsNextDate, 1_786_752_000_000);
 assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
 assert.equal(tradingViewRows[1]?.symbol, 'BRK.A');
 
@@ -94,6 +110,10 @@ const rows: ScannerRow[] = [
     low: 205,
     volume: 50_000_000,
     quoteVolume: 10_500_000_000,
+    sector: 'Technology Services',
+    peRatio: 31.5,
+    rsi: 48,
+    earningsNextDate: Date.parse('2026-08-01'),
   },
   {
     id: 'BTCUSDT',
@@ -126,6 +146,10 @@ const rows: ScannerRow[] = [
     low: 174,
     volume: 80_000_000,
     quoteVolume: 14_400_000_000,
+    sector: 'Electronic Technology',
+    peRatio: 45.6,
+    rsi: 61.2,
+    earningsNextDate: Date.parse('2026-08-20'),
   },
 ];
 
@@ -166,12 +190,40 @@ assert.deepEqual(
 const invalidDynamicFilters = parseScannerSearchParams(
   new URLSearchParams({
     filters: JSON.stringify([
-      { field: 'marketCap', operator: 'gt', value: '1' },
+      { field: 'notAField', operator: 'gt', value: '1' },
       { field: 'market', operator: 'gt', value: 'NASDAQ' },
     ]),
   }),
 );
 assert.deepEqual(invalidDynamicFilters.fieldFilters, []);
+
+const fundamentalFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    assets: 'stocks,spot',
+    filters: JSON.stringify([
+      { field: 'peRatio', operator: 'between', value: '30', valueTo: '40' },
+      { field: 'sector', operator: 'contains', value: 'technology' },
+      { field: 'rsi', operator: 'lt', value: '50' },
+      { field: 'earningsNextDate', operator: 'lte', value: '2026-08-10' },
+    ]),
+  }),
+);
+const fundamentallyFiltered = applyScannerQuery(rows, fundamentalFilters);
+assert.deepEqual(
+  fundamentallyFiltered.rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+
+const missingFundamental = applyScannerQuery(rows, {
+  ...defaults,
+  assetGroups: ['stocks', 'spot'],
+  fieldFilters: [{ field: 'peRatio', operator: 'lt', value: '100' }],
+});
+assert.equal(missingFundamental.total, 2);
+assert.equal(
+  missingFundamental.rows.some((row) => row.symbol === 'BTCUSDT'),
+  false,
+);
 
 const searched = applyScannerQuery(rows, {
   ...defaults,
