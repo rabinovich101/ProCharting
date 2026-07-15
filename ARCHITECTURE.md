@@ -1,5 +1,11 @@
 # ProCharting Architecture
 
+## Price Scale Settings
+
+Each standalone chart pane owns its price-scale behavior in `ChartPaneState` and persists it through `SavedChartPaneSnapshot`. The bottom-right price-scale settings gear exposes TradingView-style `Scale price chart only` and `Invert scale` checkboxes beside the existing Auto and price-to-bar-ratio controls. Older saved layouts default both optional snapshot fields to off.
+
+`Scale price chart only` changes automatic bounds only: visible candle highs/lows remain the source of the main price range while visible price-overlay indicator values are excluded. Indicators continue to render and manual price ranges are not rewritten. `Invert scale` reverses the main price pane's shared price-to-pixel transform; rendering, axis ticks, crosshair/drawing anchors, magnet snapping, drawing movement, wheel anchors, and vertical panning use the matching inverse transform. Oscillator panes keep their normal independent scale direction.
+
 ## Time-Axis Label Hierarchy
 
 The standalone chart app creates its timeline ticks in

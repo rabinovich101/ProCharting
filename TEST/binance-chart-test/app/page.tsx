@@ -731,6 +731,8 @@ interface SavedChartPaneSnapshot {
   symbol: string;
   timeframe: string;
   lockedPriceToBarRatio?: number | null;
+  scalePriceChartOnly?: boolean;
+  invertPriceScale?: boolean;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
 }
@@ -773,6 +775,8 @@ interface ChartPaneState {
   dragMode: ChartDragMode;
   pointerArea: ChartPointerArea;
   lockedPriceToBarRatio: number | null;
+  scalePriceChartOnly: boolean;
+  invertPriceScale: boolean;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
 }
@@ -4568,6 +4572,8 @@ const createChartPaneState = (
   dragMode: 'none',
   pointerArea: 'outside',
   lockedPriceToBarRatio: null,
+  scalePriceChartOnly: false,
+  invertPriceScale: false,
   manualPriceRange: null,
   viewRange: createDefaultViewRange(),
 });
@@ -4575,6 +4581,8 @@ const createSavedPaneSnapshot = (pane: ChartPaneState): SavedChartPaneSnapshot =
   symbol: pane.symbol,
   timeframe: pane.timeframe,
   lockedPriceToBarRatio: pane.lockedPriceToBarRatio,
+  scalePriceChartOnly: pane.scalePriceChartOnly,
+  invertPriceScale: pane.invertPriceScale,
   manualPriceRange: pane.manualPriceRange ? { ...pane.manualPriceRange } : null,
   viewRange: { ...pane.viewRange },
 });
@@ -4598,6 +4606,8 @@ const createChartPaneStateFromSnapshot = (
       typeof snapshot?.lockedPriceToBarRatio === 'number' && snapshot.lockedPriceToBarRatio > 0
         ? snapshot.lockedPriceToBarRatio
         : null,
+    scalePriceChartOnly: snapshot?.scalePriceChartOnly === true,
+    invertPriceScale: snapshot?.invertPriceScale === true,
     manualPriceRange: snapshot?.manualPriceRange ? { ...snapshot.manualPriceRange } : null,
     viewRange: snapshot?.viewRange ? { ...snapshot.viewRange } : createDefaultViewRange(),
   };
@@ -4684,6 +4694,28 @@ const scalePriceRange = (range: PriceRange, anchorPrice: number, scaleFactor: nu
     minPrice: anchorPrice - (anchorPrice - range.minPrice) * factor,
     maxPrice: anchorPrice + (range.maxPrice - anchorPrice) * factor,
   };
+};
+
+const priceToChartY = (
+  price: number,
+  range: PriceRange,
+  chartArea: ChartCanvasArea,
+  inverted: boolean
+) => {
+  const priceSpan = range.maxPrice - range.minPrice || 1;
+  const priceRatio = (price - range.minPrice) / priceSpan;
+  return chartArea.top + (inverted ? priceRatio : 1 - priceRatio) * chartArea.height;
+};
+
+const chartYToPrice = (
+  y: number,
+  range: PriceRange,
+  chartArea: ChartCanvasArea,
+  inverted: boolean
+) => {
+  const yRatio = clamp((y - chartArea.top) / Math.max(1, chartArea.height), 0, 1);
+  const priceRatio = inverted ? yRatio : 1 - yRatio;
+  return range.minPrice + priceRatio * (range.maxPrice - range.minPrice);
 };
 
 const getVisibleBarCount = (viewRange: ViewRange) =>
@@ -12495,10 +12527,28 @@ export default function Home() {
     setScaleSettingsPaneIndex(null);
   };
 
+  const toggleScalePriceChartOnly = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (pane) => ({
+      ...pane,
+      scalePriceChartOnly: !pane.scalePriceChartOnly,
+    }));
+    setScaleSettingsPaneIndex(null);
+  };
+
+  const toggleInvertPriceScale = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (pane) => ({
+      ...pane,
+      invertPriceScale: !pane.invertPriceScale,
+    }));
+    setScaleSettingsPaneIndex(null);
+  };
+
   const getPriceAtY = (paneIndex: number, y: number, range: PriceRange, indicatorId: string | null = null) => {
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
-    const localY = clamp(y - chartArea.top, 0, Math.max(1, chartArea.height));
-    return range.maxPrice - (localY / Math.max(1, chartArea.height)) * (range.maxPrice - range.minPrice);
+    const invertPriceScale = indicatorId === null && paneStatesRef.current[paneIndex]?.invertPriceScale === true;
+    return chartYToPrice(y, range, chartArea, invertPriceScale);
   };
 
   const getTimeForLogicalIndex = (paneIndex: number, logicalIndex: number) => {
@@ -12595,9 +12645,8 @@ export default function Home() {
       clamp((x - chartArea.left) / Math.max(1, chartArea.width), 0, 1) * pane.viewRange.candlesPerView;
     if (rawLogicalIndex < 0 || rawLogicalIndex >= pane.candles.length) return null;
 
-    const priceSpan = currentPriceRange.maxPrice - currentPriceRange.minPrice || 1;
     const yForPrice = (price: number) =>
-      chartArea.top + ((currentPriceRange.maxPrice - price) / priceSpan) * chartArea.height;
+      priceToChartY(price, currentPriceRange, chartArea, indicatorId === null && pane.invertPriceScale);
     const xForLogicalIndex = (logicalIndex: number) =>
       chartArea.left +
       ((logicalIndex - pane.viewRange.startIndex) / Math.max(1, pane.viewRange.candlesPerView)) * chartArea.width;
@@ -12686,12 +12735,16 @@ export default function Home() {
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     if (!pane || !currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
 
-    const priceRange = currentPriceRange.maxPrice - currentPriceRange.minPrice || 1;
     const logicalIndex = getDrawingAnchorLogicalIndex(anchor, pane.candles, timeframeToMilliseconds(pane.timeframe));
 
     return {
       x: chartArea.left + ((logicalIndex - pane.viewRange.startIndex) / Math.max(1, pane.viewRange.candlesPerView)) * chartArea.width,
-      y: chartArea.top + ((currentPriceRange.maxPrice - anchor.price) / priceRange) * chartArea.height,
+      y: priceToChartY(
+        anchor.price,
+        currentPriceRange,
+        chartArea,
+        indicatorId === null && pane.invertPriceScale
+      ),
     };
   };
 
@@ -14401,7 +14454,9 @@ export default function Home() {
         const deltaY = event.clientY - drawingDrag.startY;
         const logicalDelta = (deltaX / Math.max(1, chartArea.width)) * pane.viewRange.candlesPerView;
         const priceDelta =
-          -(deltaY / Math.max(1, chartArea.height)) * (currentPriceRange.maxPrice - currentPriceRange.minPrice);
+          (pane.invertPriceScale && surfaceId === null ? 1 : -1) *
+          (deltaY / Math.max(1, chartArea.height)) *
+          (currentPriceRange.maxPrice - currentPriceRange.minPrice);
 
         setDrawings((current) =>
           current.map((drawing) => {
@@ -14491,7 +14546,10 @@ export default function Home() {
         if (dragState.startPriceRange && pane.manualPriceRange) {
           const startPriceRange = dragState.startPriceRange;
           const priceRange = startPriceRange.maxPrice - startPriceRange.minPrice;
-          const priceDelta = (deltaY / Math.max(1, chartArea.height)) * priceRange;
+          const priceDelta =
+            (pane.invertPriceScale ? -1 : 1) *
+            (deltaY / Math.max(1, chartArea.height)) *
+            priceRange;
 
           updatePaneState(paneIndex, (currentPane) => ({
             ...currentPane,
@@ -16417,7 +16475,7 @@ export default function Home() {
     const pane = paneStatesRef.current[paneIndex];
     if (!pane) return;
 
-    const { candles, viewRange, manualPriceRange, timeframe } = pane;
+    const { candles, viewRange, manualPriceRange, timeframe, scalePriceChartOnly, invertPriceScale } = pane;
     const isNonStandardChartStyle = NON_STANDARD_CHART_STYLES.has(chartStyle);
     const renderCandles: Candle[] = chartStyle === 'heikin-ashi' ? toHeikinAshi(candles) : candles;
     const latestCandle = renderCandles.length > 0 ? renderCandles[renderCandles.length - 1] : null;
@@ -16549,7 +16607,10 @@ export default function Home() {
     const prices =
       isNonStandardChartStyle && nonStandardPrices.length > 0
         ? nonStandardPrices
-        : [...priceSource.flatMap((candle) => [candle.high, candle.low]), ...indicatorPrices];
+        : [
+            ...priceSource.flatMap((candle) => [candle.high, candle.low]),
+            ...(scalePriceChartOnly ? [] : indicatorPrices),
+          ];
     const minPrice = Math.min(...prices);
     const maxPrice = Math.max(...prices);
     const rawPriceRange = maxPrice - minPrice || Math.max(1, maxPrice * 0.001);
@@ -16574,7 +16635,12 @@ export default function Home() {
     }
 
     const priceToY = (price: number) =>
-      chartArea.top + ((maxPaddedPrice - price) / paddedPriceRange) * chartArea.height;
+      priceToChartY(price, activePriceRange, chartArea, invertPriceScale);
+
+    canvas.dataset.priceScaleMin = minPaddedPrice.toString();
+    canvas.dataset.priceScaleMax = maxPaddedPrice.toString();
+    canvas.dataset.priceScaleInverted = invertPriceScale ? 'true' : 'false';
+    canvas.dataset.priceChartOnly = scalePriceChartOnly ? 'true' : 'false';
     const candleSpacing = chartArea.width / Math.max(1, viewRange.candlesPerView);
     const candleWidth = clamp(candleSpacing * 0.64, 1, 12);
     const xForIndex = (index: number) => chartArea.left + (index - viewRange.startIndex + 0.5) * candleSpacing;
@@ -17325,6 +17391,7 @@ case 'line-break':
     });
 
     const currentPriceY = priceToY(latestCandle!.close);
+    canvas.dataset.currentPriceY = currentPriceY.toString();
     const currentPriceColor = latestCandle!.close >= latestCandle!.open ? palette.green : palette.red;
     const currentPriceInside =
       currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
@@ -23944,6 +24011,32 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             <span className="chart-scale-settings-ratio" aria-hidden="true">
                               {formatPriceToBarRatio(currentPriceToBarRatio)}
                             </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="chart-scale-settings-item"
+                            role="menuitemcheckbox"
+                            aria-checked={pane.scalePriceChartOnly}
+                            disabled={pane.candles.length === 0}
+                            onClick={() => toggleScalePriceChartOnly(paneIndex)}
+                          >
+                            <span className="chart-scale-settings-check" aria-hidden="true">
+                              {pane.scalePriceChartOnly && <Check size={17} strokeWidth={1.8} />}
+                            </span>
+                            <span className="chart-scale-settings-label">Scale price chart only</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="chart-scale-settings-item"
+                            role="menuitemcheckbox"
+                            aria-checked={pane.invertPriceScale}
+                            disabled={pane.candles.length === 0}
+                            onClick={() => toggleInvertPriceScale(paneIndex)}
+                          >
+                            <span className="chart-scale-settings-check" aria-hidden="true">
+                              {pane.invertPriceScale && <Check size={17} strokeWidth={1.8} />}
+                            </span>
+                            <span className="chart-scale-settings-label">Invert scale</span>
                           </button>
                         </div>
                       )}

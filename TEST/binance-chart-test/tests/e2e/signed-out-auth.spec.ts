@@ -481,6 +481,73 @@ test.describe('signed-out chart access', () => {
     await expect(scaleSettingsMenu).toBeHidden();
   });
 
+  test('scales the price chart only and inverts the main price scale from the scale settings gear', async ({ page }) => {
+    await openApp(page);
+
+    const { canvas } = await getReadyCanvasBox(page);
+    await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
+    await page
+      .locator('#indicators-menu')
+      .getByRole('menuitemcheckbox', {
+        name: 'Bollinger Bands SMA envelope with standard deviation bands BB',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+
+    const bollingerSettingsButton = page.getByRole('button', { name: 'Settings for Bollinger Bands' });
+    await bollingerSettingsButton.focus();
+    await bollingerSettingsButton.press('Enter');
+    const bollingerSettings = page.getByRole('group', { name: 'Bollinger Bands settings' });
+    await settingControlByLabel(bollingerSettings, 'StdDev').fill('100');
+    await bollingerSettingsButton.press('Enter');
+
+    const readRenderedScale = async () =>
+      canvas.evaluate((node) => ({
+        chartOnly: node.dataset.priceChartOnly === 'true',
+        currentPriceY: Number(node.dataset.currentPriceY),
+        inverted: node.dataset.priceScaleInverted === 'true',
+        maxPrice: Number(node.dataset.priceScaleMax),
+        minPrice: Number(node.dataset.priceScaleMin),
+      }));
+
+    await expect.poll(readRenderedScale).toMatchObject({ chartOnly: false, inverted: false });
+    const scaleWithOverlay = await readRenderedScale();
+
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    const priceOnlySetting = page.getByRole('menuitemcheckbox', { name: 'Scale price chart only' });
+    const invertSetting = page.getByRole('menuitemcheckbox', { name: 'Invert scale' });
+    await scaleSettingsTrigger.click();
+    await expect(priceOnlySetting).toHaveAttribute('aria-checked', 'false');
+    await expect(invertSetting).toHaveAttribute('aria-checked', 'false');
+
+    await priceOnlySetting.click();
+    await expect.poll(readRenderedScale).toMatchObject({ chartOnly: true, inverted: false });
+    const priceOnlyScale = await readRenderedScale();
+    expect(priceOnlyScale.maxPrice - priceOnlyScale.minPrice).toBeLessThan(
+      (scaleWithOverlay.maxPrice - scaleWithOverlay.minPrice) * 0.35
+    );
+
+    await scaleSettingsTrigger.click();
+    await expect(priceOnlySetting).toHaveAttribute('aria-checked', 'true');
+    await invertSetting.click();
+    await expect.poll(readRenderedScale).toMatchObject({ chartOnly: true, inverted: true });
+    const invertedScale = await readRenderedScale();
+    expect(invertedScale.currentPriceY).not.toBeCloseTo(priceOnlyScale.currentPriceY, 1);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await scaleSettingsTrigger.click();
+    const mobileMenuBounds = await page
+      .getByRole('menu', { name: 'Price scale settings for pane 1' })
+      .evaluate((menu) => {
+        const bounds = menu.getBoundingClientRect();
+        return { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom };
+      });
+    expect(mobileMenuBounds.left).toBeGreaterThanOrEqual(0);
+    expect(mobileMenuBounds.right).toBeLessThanOrEqual(390);
+    expect(mobileMenuBounds.top).toBeGreaterThanOrEqual(0);
+    expect(mobileMenuBounds.bottom).toBeLessThanOrEqual(844);
+  });
+
   test('loads and fits complete paginated history by default', async ({ page }) => {
     const completeHistory = createMockDailyHistory();
     const historyRequests: Array<{ count: number; endTime: string | null }> = [];

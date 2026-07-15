@@ -10444,3 +10444,39 @@ Make user-friendly expressions like `BTC/AAPL` work by resolving the crypto shor
 - Added stock exchange aliases for common TradingView-style equity prefixes and a conservative crypto shorthand set for bare crypto assets.
 - Ratio candle composition now supports UTC-date matching, used when either expression leg is a stock, so Binance daily candles at midnight align with Yahoo daily stock candles at market-session timestamps.
 - Verification passed: focused symbol-expression test, `npx tsc --noEmit`, `npm run build`, `git diff --check`, and Playwright/devtools. Browser verification showed `BTC/AAPL` result `BINANCE:BTCUSDT/STOCK:AAPL`, `/api/binance?symbol=BTCUSDT` HTTP 200, `/api/stocks?symbol=AAPL` HTTP 200, nonblank canvas, and legend `O 200.91 H 204.14 L 200.91 C 203.48`. Local Google Tag Manager DNS failure remains unrelated.
+# TradingView-Style Price Scale Settings
+
+## Goal
+
+Add TradingView-equivalent `Scale price chart only` and `Invert scale` controls to the chart Settings button, preserving the existing per-layout settings model and all current price-scale interactions.
+
+## Investigation / Decisions
+
+- The runnable chart UI is owned by `TEST/binance-chart-test/app/page.tsx`; its bottom-right `Price scale settings` gear already exposes Auto and price-to-bar-ratio controls for each pane.
+- Price autoscale currently combines visible candle highs/lows with visible price-overlay indicator lines. `Scale price chart only` will exclude those overlay values from automatic bounds while leaving every indicator visible and leaving manual price ranges unchanged.
+- `Invert scale` will reverse only the main price pane. Price rendering, price-axis ticks, crosshair/drawing anchors, magnet snapping, drawing movement, wheel anchoring, and vertical chart panning must use the same direction. Oscillator panes keep their natural orientation.
+- Both settings default to off and are owned by the individual chart pane, matching TradingView's per-price-scale behavior.
+- Existing layouts remain backward-compatible because the new saved-pane fields are optional and hydrate to `false` when absent.
+- The UI will reuse the current checkbox rows, typography, spacing, focus behavior, and neutral/blue settings palette. No new decorative treatment or unrelated redesign is needed.
+- `.env` will not be modified.
+
+## Checklist
+
+- [x] Trace the settings, saved-layout, autoscale, render, and interaction paths.
+- [x] Add typed defaults and checkbox controls for both settings.
+- [x] Make price-only autoscale ignore visible price-overlay indicator values.
+- [x] Invert the main price coordinate system across rendering and interactions.
+- [x] Add focused Playwright coverage for both settings and their observable chart behavior.
+- [x] Update `ARCHITECTURE.md` with the price-scale settings ownership and behavior.
+- [x] Run TypeScript, focused/full Playwright, production build, diff checks, and browser/DevTools QA.
+- [x] Clean generated artifacts, complete the review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Added `Scale price chart only` and `Invert scale` as accessible checkbox items in each pane's existing price-scale gear menu, directly below Auto and price-to-bar-ratio lock.
+- Stored both flags per pane and in optional saved-pane snapshot fields, so current layouts persist the behavior while older saved layouts continue with both settings off.
+- Price-only autoscale now excludes visible price-overlay indicator line values from automatic bounds without hiding indicators or altering manual ranges.
+- Centralized the main pane's price/pixel transforms so inversion stays consistent across rendering, ticks, current-price markers, pointer prices, drawing anchors, magnet snapping, drawing movement, wheel zoom anchors, and vertical pan; oscillator panes remain unchanged.
+- Added focused Playwright coverage using an extreme Bollinger overlay to prove the autoscale change and rendered-coordinate diagnostics to prove inversion. The same test checks menu accessibility and viewport bounds at 390×844.
+- Live desktop and mobile DevTools QA verified the checked states, inverted axis, and fully visible mobile menu; the browser console reported zero warnings or errors.
+- Verification passed: full TypeScript, the focused scale-settings test, all 31 Playwright tests, the final production build, and `git diff --check`.
