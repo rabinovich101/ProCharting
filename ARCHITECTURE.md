@@ -2,7 +2,11 @@
 
 ## Price Scale Settings
 
-Each standalone chart pane owns its price-scale behavior in `ChartPaneState` and persists it through `SavedChartPaneSnapshot`. The bottom-right price-scale settings gear exposes TradingView-style `Scale price chart only` and `Invert scale` checkboxes beside the existing Auto and price-to-bar-ratio controls. Older saved layouts default both optional snapshot fields to off.
+Each standalone chart pane owns its price-scale behavior in `ChartPaneState` and persists it through `SavedChartPaneSnapshot`. The bottom-right price-scale settings gear exposes a mutually exclusive TradingView-style mode group (`Regular`, `Percent`, `Indexed to 100`, and `Logarithmic`) above the existing Auto, price-to-bar-ratio, `Scale price chart only`, and `Invert scale` controls. Older saved layouts default the optional mode to Regular and both optional checkbox fields to off.
+
+Candles, price indicators, OHLC legends, and drawing anchors remain in raw price units. The main Canvas renderer transforms values only at its shared price-coordinate boundary: Regular is linear price, Percent is `(price / firstVisibleClose - 1) * 100`, Indexed to 100 is `price / firstVisibleClose * 100`, and Logarithmic uses `log10(price)` for geometry while formatting ticks as ordinary prices. Percent and Indexed modes take the close of the first candle rendered at the visible range's left edge, including a partially visible candle, so horizontal pan and zoom intentionally rebase them. Axis ticks, drawing price-axis labels, the live-price marker, and the crosshair price label use the active formatter; pointer and drawing interactions use the matching inverse transform so stored anchors remain raw. Pixel-derived Volume Footprint and TPO row steps are converted back to local raw-price deltas before their profile builders run, while Point & Figure sizes each X/O from adjacent transformed box prices; this keeps specialized styles visually consistent in every mode without changing their raw data contracts.
+
+Automatic and manual vertical ranges plus locked price-to-bar ratios are expressed in the active mode's scale units. Changing mode clears a manual range and ratio lock before autoscaling, preventing a dollar range from being reinterpreted as percentage, index, or logarithmic units. Non-positive overlay values are excluded from logarithmic autoscale and break indicator paths/fills because they have no logarithmic coordinate; positive market candles remain authoritative. Symbol and timeframe changes retain the selected per-pane mode.
 
 `Scale price chart only` changes automatic bounds only: visible candle highs/lows remain the source of the main price range while visible price-overlay indicator values are excluded. Indicators continue to render and manual price ranges are not rewritten. `Invert scale` reverses the main price pane's shared price-to-pixel transform; rendering, axis ticks, crosshair/drawing anchors, magnet snapping, drawing movement, wheel anchors, and vertical panning use the matching inverse transform. Oscillator panes keep their normal independent scale direction.
 
@@ -1059,7 +1063,7 @@ Saved chart layouts in the standalone QA app persist to browser `localStorage`
 under `procharting.chartLayouts`. Each saved layout stores the selected split
 grid, active pane index, layout sync toggles, chart style, theme, chart settings,
 active indicator instances, authenticated drawing objects, and per-pane symbol,
-interval, manual price range, optional locked price-to-bar ratio, and logical
+interval, price-scale mode, manual price range, optional locked price-to-bar ratio, and logical
 view range. Authenticated drawing
 snapshots include anchors, lock/visibility, line color/opacity/width/style,
 arrow ends, text formatting, price-label and stats-label settings, alert

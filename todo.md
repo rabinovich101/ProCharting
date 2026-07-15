@@ -1,3 +1,47 @@
+# TradingView Price Scale Modes
+
+## Goal
+
+Add TradingView-style Regular, Percent, Indexed to 100, and Logarithmic modes to each chart pane's existing Price scale settings gear, with correct chart geometry, right-axis labels, interactions, and saved-layout behavior.
+
+## Investigation / Decisions
+
+- The runnable chart is the app-local Canvas implementation in `TEST/binance-chart-test/app/page.tsx`. Its existing bottom-right `Price scale settings` gear is the correct native integration point; the top chart-settings dialog only controls global line visibility.
+- Keep raw candles, indicators, OHLC legends, and drawing anchors unchanged. Transform values only at the price-coordinate boundary so data/provider contracts and lower-level renderer packages are unaffected.
+- The four modes are mutually exclusive and pane-local. Regular uses raw prices; Percent uses `(price / firstVisibleClose - 1) * 100`; Indexed to 100 uses `price / firstVisibleClose * 100`; Logarithmic uses base-10 log geometry while displaying ordinary price labels.
+- Percent and Indexed to 100 rebase to the first visible candle close, matching the visible-window comparison model. Logarithmic mode accepts positive market prices; non-positive overlay values do not participate in its range.
+- Manual vertical ranges and price-to-bar locks are expressed in the active scale's units. Switching modes clears both so a range captured in dollars is never misread as percent, index points, or logarithmic units.
+- Persist the selected mode in each saved pane snapshot with a Regular fallback for older layouts. Symbol and timeframe changes retain the user's selected scale mode.
+- Preserve drawing correctness by converting pointer values back to raw prices and translating dragged drawings in scale space. Price-axis drawing labels, the current-price marker, and the crosshair label follow the active display mode; OHLC status values remain raw prices.
+- Do not change `.env`, provider routes, auth, indicators, or renderer packages.
+
+## Design Direction
+
+- Palette: reuse the chart's existing Aubergine `#150f23`, Plum `#1f1633`, Lavender `#bdb8c0`, Paper `#fffaff`, and Lime `#c2ef4e` tokens; add no new decorative color.
+- Type: retain Rubik for menu copy and the existing canvas utility face/tabular price formatting.
+- Layout: place a compact four-row radio group above a single divider in the existing 255px scale menu, followed by the current independent checkbox actions.
+- Signature: one moving checkmark makes the active price interpretation immediately scannable, while the rest of the menu stays visually quiet.
+- Critique: a new segmented control or branded treatment would fight the compact TradingView interaction requested here. The final direction therefore extends the existing menu vocabulary and spends no visual novelty outside the new mode group.
+
+## Checklist
+
+- [x] Add typed price-scale modes, visible-window transforms, inverse transforms, formatting, and backward-compatible pane persistence.
+- [x] Route price range calculation, specialized chart geometry, axis/current/crosshair labels, drawing coordinates, and vertical interactions through the active scale.
+- [x] Add the four accessible radio items, keyboard/focus behavior, and a restrained divider to the existing responsive price-scale menu.
+- [x] Add focused Playwright coverage for all four modes, mutual exclusivity, left-edge rebasing, keyboard focus, mode labels/geometry, and safe mode switching from a locked/manual range.
+- [x] Update `ARCHITECTURE.md` with price-scale ownership, transformation boundaries, and saved-layout behavior.
+- [x] Run TypeScript, focused/full Playwright, production build, browser/DevTools QA, and diff checks.
+- [x] Clean generated artifacts, complete the review below, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Added a four-item radio group to every pane's existing price-scale gear. Regular remains the backward-compatible default; choosing a different mode closes the menu and clears only the incompatible manual range and price-to-bar lock. Opening focuses the selected mode, Arrow/Home/End keys rove through enabled actions, and Escape restores focus to the gear.
+- Percent and Indexed to 100 rebase against the first visible candle close and share identical geometry, offset by 100 display points. Logarithmic mode uses base-10 coordinates while retaining ordinary price labels. Current-price, axis, crosshair, and drawing-axis labels all use the active formatter.
+- Raw OHLC, indicators, and drawing anchors stay unchanged. Pointer inversion, marquee zoom, price-axis scaling, vertical panning, auto-positioned labels, drawing movement, footprint/TPO row sizing, and Point & Figure glyph sizing convert through the active scale so interactions and specialized styles continue to operate on raw prices. Non-positive logarithmic overlay points are omitted without connecting paths across the invalid region.
+- Saved pane snapshots now carry the selected mode and older layouts restore as Regular. No provider, server route, auth, renderer-package, Supabase, or `.env` boundary changed.
+- Verification passed: full workspace TypeScript; three focused price-scale Playwright tests; all 32 Playwright tests; production build; `git diff --check`; and live production desktop/mobile QA at 1280×720 and 390×844. Real BTC data rendered Percent, Logarithmic, footprint, TPO, Point & Figure, and inverted-scale combinations correctly; the keyboard focus path and mobile menu bounds passed, and the browser console had no warnings or errors.
+- Generated `.next`, Playwright result, report, trace, and screenshot artifacts were removed. The build reported only the repository's existing multiple-lockfile and Next.js ESLint-plugin notices.
+
 # Numeric Filter Shorthand
 
 ## Goal

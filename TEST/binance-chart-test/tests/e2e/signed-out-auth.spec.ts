@@ -481,6 +481,139 @@ test.describe('signed-out chart access', () => {
     await expect(scaleSettingsMenu).toBeHidden();
   });
 
+  test('switches between TradingView-style price scale modes', async ({ page }) => {
+    await openApp(page);
+
+    const { box, canvas } = await getReadyCanvasBox(page);
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    const ratioLockItem = scaleSettingsMenu.getByRole('menuitemcheckbox', {
+      name: 'Lock price to bar ratio',
+    });
+    const modeNames = ['Regular', 'Percent', 'Indexed to 100', 'Logarithmic'] as const;
+    const modeItem = (name: (typeof modeNames)[number]) =>
+      scaleSettingsMenu.getByRole('menuitemradio', { name, exact: true });
+    const readScaleState = async () =>
+      canvas.evaluate((node) => ({
+        auto: node.dataset.priceScaleAuto === 'true',
+        base: Number(node.dataset.priceScaleBase),
+        currentLabel: node.dataset.priceScaleCurrentLabel ?? '',
+        currentPriceY: Number(node.dataset.currentPriceY),
+        currentValue: Number(node.dataset.priceScaleCurrentValue),
+        locked: node.dataset.priceToBarRatioLocked === 'true',
+        manual: node.dataset.manualPriceScale === 'true',
+        max: Number(node.dataset.priceScaleMax),
+        min: Number(node.dataset.priceScaleMin),
+        mode: node.dataset.priceScaleMode,
+        viewStart: Number(node.dataset.viewStart),
+      }));
+    const waitForMode = async (mode: string) => {
+      await expect.poll(async () => (await readScaleState()).mode).toBe(mode);
+      await expect
+        .poll(async () => {
+          const state = await readScaleState();
+          return (
+            [state.base, state.currentPriceY, state.currentValue, state.min, state.max, state.viewStart].every(
+              Number.isFinite
+            ) &&
+            state.max > state.min
+          );
+        })
+        .toBe(true);
+      return readScaleState();
+    };
+    const openScaleSettings = async () => {
+      await scaleSettingsTrigger.click();
+      await expect(scaleSettingsMenu).toBeVisible();
+    };
+    const expectSelectedMode = async (selectedMode: (typeof modeNames)[number]) => {
+      for (const modeName of modeNames) {
+        await expect(modeItem(modeName)).toHaveAttribute(
+          'aria-checked',
+          modeName === selectedMode ? 'true' : 'false'
+        );
+      }
+    };
+
+    await page.mouse.move(box.x + box.width * 0.37, box.y + box.height * 0.5);
+    await page.mouse.wheel(0, -100);
+    await expect
+      .poll(async () => {
+        const { viewStart } = await readScaleState();
+        return Math.abs(viewStart - Math.round(viewStart)) > 0.01;
+      })
+      .toBe(true);
+
+    const initialRegularState = await waitForMode('regular');
+    await expect
+      .poll(async () => {
+        const state = await readScaleState();
+        const baselineClose = createMockKlines()[Math.floor(state.viewStart)]?.[4];
+        return baselineClose === undefined ? Number.NaN : state.base - Number(baselineClose);
+      })
+      .toBe(0);
+    await openScaleSettings();
+    await expectSelectedMode('Regular');
+    await expect(modeItem('Regular')).toBeFocused();
+    await expect(modeItem('Regular')).toHaveAttribute('tabindex', '0');
+    await expect(modeItem('Percent')).toHaveAttribute('tabindex', '-1');
+    await expect(ratioLockItem).toHaveAttribute('tabindex', '-1');
+    await page.keyboard.press('ArrowDown');
+    await expect(modeItem('Percent')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect(scaleSettingsTrigger).toBeFocused();
+
+    await openScaleSettings();
+    await expectSelectedMode('Regular');
+
+    await ratioLockItem.click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect.poll(readScaleState).toMatchObject({ auto: false, locked: true, manual: true });
+
+    await openScaleSettings();
+    await modeItem('Percent').click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect.poll(readScaleState).toMatchObject({
+      auto: true,
+      locked: false,
+      manual: false,
+      mode: 'percent',
+    });
+    const percentState = await waitForMode('percent');
+    expect(percentState.currentLabel).toMatch(/%$/);
+
+    await openScaleSettings();
+    await expectSelectedMode('Percent');
+    await modeItem('Indexed to 100').click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    const indexedState = await waitForMode('indexed-to-100');
+    expect(indexedState.base).toBe(percentState.base);
+    expect(indexedState.currentPriceY).toBeCloseTo(percentState.currentPriceY, 4);
+    expect(indexedState.currentValue - percentState.currentValue).toBeCloseTo(100, 10);
+
+    await openScaleSettings();
+    await expectSelectedMode('Indexed to 100');
+    await modeItem('Logarithmic').click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    const logarithmicState = await waitForMode('logarithmic');
+    expect(logarithmicState.max - logarithmicState.min).not.toBeCloseTo(indexedState.max - indexedState.min, 6);
+    expect(logarithmicState.currentLabel).toBe(initialRegularState.currentLabel);
+    expect(logarithmicState.currentLabel).not.toContain('%');
+
+    await openScaleSettings();
+    await expectSelectedMode('Logarithmic');
+    await modeItem('Regular').click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await waitForMode('regular');
+
+    await openScaleSettings();
+    await expectSelectedMode('Regular');
+    await page.keyboard.press('Escape');
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect(scaleSettingsTrigger).toBeFocused();
+  });
+
   test('scales the price chart only and inverts the main price scale from the scale settings gear', async ({ page }) => {
     await openApp(page);
 
