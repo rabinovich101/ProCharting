@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
+import { parseScannerNumber } from '../../lib/scanner';
+
 const rows = [
   {
     id: 'STOCK:AAPL',
@@ -16,6 +18,7 @@ const rows = [
     low: 205,
     volume: 50_000_000,
     quoteVolume: 10_500_000_000,
+    marketCap: 3_100_000_000_000,
     sector: 'Technology Services',
     peRatio: 31.5,
     rsi: 48,
@@ -37,6 +40,7 @@ const rows = [
     low: 174,
     volume: 80_000_000,
     quoteVolume: 14_400_000_000,
+    marketCap: 4_200_000_000_000,
     sector: 'Electronic Technology',
     peRatio: 45.6,
     rsi: 61.2,
@@ -133,15 +137,20 @@ const fulfillApi = async (route: Route) => {
           const rowValue = row[filter.field];
           if (rowValue === undefined || rowValue === null) return false;
           if (typeof rowValue === 'number') {
-            const value = Number(filter.value);
-            const valueTo = Number(filter.valueTo);
+            const value = parseScannerNumber(filter.value);
+            const valueTo = parseScannerNumber(filter.valueTo ?? '');
+            if (value === null) return true;
             if (filter.operator === 'gt') return rowValue > value;
             if (filter.operator === 'gte') return rowValue >= value;
             if (filter.operator === 'lt') return rowValue < value;
             if (filter.operator === 'lte') return rowValue <= value;
             if (filter.operator === 'eq') return rowValue === value;
             if (filter.operator === 'between')
-              return rowValue >= Math.min(value, valueTo) && rowValue <= Math.max(value, valueTo);
+              return (
+                valueTo !== null &&
+                rowValue >= Math.min(value, valueTo) &&
+                rowValue <= Math.max(value, valueTo)
+              );
             return true;
           }
           const normalizedRow = String(rowValue).toLowerCase();
@@ -251,7 +260,7 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
   await expect(filterCatalog).toBeVisible();
   await filterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('spinbutton').fill('2');
+  await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('textbox').fill('2');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('Chg % greater than or equal 2')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
@@ -268,6 +277,25 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await page.getByRole('link', { name: 'Open NVDA chart' }).click();
   await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
+});
+
+test('accepts compact suffixes in numeric filters', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Mkt cap', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Market capitalization filter' });
+  const value = editor.getByRole('textbox', { name: 'Value' });
+  await expect(value).toHaveAttribute('placeholder', '0, 1M, 1B…');
+  await expect(
+    editor.getByText('Use K, M, B, or T for thousands, millions, billions, or trillions.'),
+  ).toBeVisible();
+  await value.fill('4T');
+  await editor.getByRole('button', { name: 'Apply' }).click();
+
+  await expect(page.getByText('Mkt cap greater than or equal 4T')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
 test('keeps scanner controls and results usable on mobile', async ({ page }) => {
@@ -340,7 +368,7 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await valuationCatalog.getByRole('searchbox', { name: 'Search available filters' }).fill('P/E');
   await valuationCatalog.getByRole('button', { name: 'P/E ratio (TTM)' }).click();
   await page.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
-  await page.getByRole('spinbutton', { name: 'Value' }).fill('40');
+  await page.getByRole('textbox', { name: 'Value' }).fill('40');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('P/E less than 40')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
