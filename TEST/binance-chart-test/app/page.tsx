@@ -9,6 +9,7 @@ import {
   type CanvasHTMLAttributes,
   type CSSProperties,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
@@ -241,6 +242,7 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'range',
 ]);
 type ThemeName = 'dark' | 'light';
+type PriceScaleMode = 'regular' | 'percent' | 'indexed-to-100' | 'logarithmic';
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type MenuKey = 'timeframe' | 'chartStyle' | 'indicators';
 type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
@@ -414,6 +416,7 @@ interface DrawingRenderedSegment {
 interface ChartInteractionBounds {
   minPrice: number;
   maxPrice: number;
+  priceScaleBase: number;
   chartArea: ChartCanvasArea;
   crosshairAreas: ChartCanvasArea[];
   timeScaleArea: ChartCanvasArea;
@@ -730,6 +733,7 @@ interface IndicatorTemplate {
 interface SavedChartPaneSnapshot {
   symbol: string;
   timeframe: string;
+  priceScaleMode?: PriceScaleMode;
   lockedPriceToBarRatio?: number | null;
   scalePriceChartOnly?: boolean;
   invertPriceScale?: boolean;
@@ -774,6 +778,7 @@ interface ChartPaneState {
   mousePos: MousePosition | null;
   dragMode: ChartDragMode;
   pointerArea: ChartPointerArea;
+  priceScaleMode: PriceScaleMode;
   lockedPriceToBarRatio: number | null;
   scalePriceChartOnly: boolean;
   invertPriceScale: boolean;
@@ -956,6 +961,15 @@ const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   showVolumePane: true,
   showCrosshair: true,
 };
+const DEFAULT_PRICE_SCALE_MODE: PriceScaleMode = 'regular';
+const PRICE_SCALE_MODE_OPTIONS: ReadonlyArray<{ value: PriceScaleMode; label: string }> = [
+  { value: 'regular', label: 'Regular' },
+  { value: 'percent', label: 'Percent' },
+  { value: 'indexed-to-100', label: 'Indexed to 100' },
+  { value: 'logarithmic', label: 'Logarithmic' },
+];
+const isPriceScaleMode = (value: unknown): value is PriceScaleMode =>
+  PRICE_SCALE_MODE_OPTIONS.some((option) => option.value === value);
 const DRAWING_DEFAULT_COLOR = '#2962ff';
 // TradingView's Measure tool tints the measured body by direction: blue up, red down.
 const MEASURE_UP_COLOR = '#2962ff';
@@ -3112,6 +3126,7 @@ const createDefaultViewRange = (): ViewRange => ({
 const createDefaultChartBounds = (): ChartInteractionBounds => ({
   minPrice: 0,
   maxPrice: 0,
+  priceScaleBase: 1,
   chartArea: { left: 12, top: 34, width: 0, height: 0 },
   crosshairAreas: [],
   timeScaleArea: { left: 12, top: 34, width: 0, height: 0 },
@@ -3848,17 +3863,26 @@ const createPositionDrawingAnchors = (
   kind: DrawingToolId,
   anchor: ChartDrawingAnchor,
   candlesPerView: number,
-  visiblePriceSpan: number
+  visiblePriceSpan: number,
+  priceScaleMode: PriceScaleMode = DEFAULT_PRICE_SCALE_MODE,
+  priceScaleBase = 1
 ): ChartDrawingAnchor[] => {
   const barSpan = Math.max(4, Math.round(candlesPerView * 0.16));
-  const priceDelta = Math.max(visiblePriceSpan * 0.16, Math.abs(anchor.price) * 0.0001);
+  const anchorScaleValue = priceToScaleValue(anchor.price, priceScaleMode, priceScaleBase);
+  const priceDelta = Math.max(visiblePriceSpan * 0.16, Math.abs(anchorScaleValue) * 0.0001);
   const direction = kind === 'long-position' ? 1 : -1;
 
   return [
     { logicalIndex: anchor.logicalIndex, price: anchor.price },
     { logicalIndex: anchor.logicalIndex + barSpan, price: anchor.price },
-    { logicalIndex: anchor.logicalIndex, price: anchor.price + priceDelta * direction },
-    { logicalIndex: anchor.logicalIndex, price: anchor.price - priceDelta * direction },
+    {
+      logicalIndex: anchor.logicalIndex,
+      price: translatePriceByScaleDelta(anchor.price, priceDelta * direction, priceScaleMode, priceScaleBase),
+    },
+    {
+      logicalIndex: anchor.logicalIndex,
+      price: translatePriceByScaleDelta(anchor.price, -priceDelta * direction, priceScaleMode, priceScaleBase),
+    },
   ];
 };
 const normalizePositionDrawingAnchors = (
@@ -4571,6 +4595,7 @@ const createChartPaneState = (
   mousePos: null,
   dragMode: 'none',
   pointerArea: 'outside',
+  priceScaleMode: DEFAULT_PRICE_SCALE_MODE,
   lockedPriceToBarRatio: null,
   scalePriceChartOnly: false,
   invertPriceScale: false,
@@ -4580,6 +4605,7 @@ const createChartPaneState = (
 const createSavedPaneSnapshot = (pane: ChartPaneState): SavedChartPaneSnapshot => ({
   symbol: pane.symbol,
   timeframe: pane.timeframe,
+  priceScaleMode: pane.priceScaleMode,
   lockedPriceToBarRatio: pane.lockedPriceToBarRatio,
   scalePriceChartOnly: pane.scalePriceChartOnly,
   invertPriceScale: pane.invertPriceScale,
@@ -4602,6 +4628,9 @@ const createChartPaneStateFromSnapshot = (
   return {
     ...createChartPaneState(symbol, timeframe),
     refreshNonce,
+    priceScaleMode: isPriceScaleMode(snapshot?.priceScaleMode)
+      ? snapshot.priceScaleMode
+      : DEFAULT_PRICE_SCALE_MODE,
     lockedPriceToBarRatio:
       typeof snapshot?.lockedPriceToBarRatio === 'number' && snapshot.lockedPriceToBarRatio > 0
         ? snapshot.lockedPriceToBarRatio
@@ -4718,6 +4747,70 @@ const chartYToPrice = (
   return range.minPrice + priceRatio * (range.maxPrice - range.minPrice);
 };
 
+const normalizePriceScaleBase = (basePrice: number) =>
+  Number.isFinite(basePrice) && Math.abs(basePrice) > Number.EPSILON ? basePrice : 1;
+
+const priceToScaleValue = (price: number, mode: PriceScaleMode, basePrice: number) => {
+  if (!Number.isFinite(price)) return Number.NaN;
+
+  const base = normalizePriceScaleBase(basePrice);
+  switch (mode) {
+    case 'percent':
+      return (price / base - 1) * 100;
+    case 'indexed-to-100':
+      return (price / base) * 100;
+    case 'logarithmic':
+      return price > 0 ? Math.log10(price) : Number.NaN;
+    default:
+      return price;
+  }
+};
+
+const scaleValueToPrice = (value: number, mode: PriceScaleMode, basePrice: number) => {
+  const base = normalizePriceScaleBase(basePrice);
+  switch (mode) {
+    case 'percent':
+      return base * (1 + value / 100);
+    case 'indexed-to-100':
+      return base * (value / 100);
+    case 'logarithmic':
+      return 10 ** value;
+    default:
+      return value;
+  }
+};
+
+const getPriceScaleBase = (candles: Candle[], viewRange: ViewRange) => {
+  const firstVisibleIndex = clamp(Math.floor(viewRange.startIndex), 0, Math.max(0, candles.length - 1));
+  const basePrice = candles[firstVisibleIndex]?.close ?? candles[0]?.close ?? 1;
+  return normalizePriceScaleBase(basePrice);
+};
+
+const translatePriceByScaleDelta = (
+  price: number,
+  delta: number,
+  mode: PriceScaleMode,
+  basePrice: number
+) => {
+  const scaleValue = priceToScaleValue(price, mode, basePrice);
+  return Number.isFinite(scaleValue)
+    ? scaleValueToPrice(scaleValue + delta, mode, basePrice)
+    : price;
+};
+
+const getPriceDeltaForScaleStep = (
+  price: number,
+  step: number,
+  mode: PriceScaleMode,
+  basePrice: number
+) => {
+  const translatedPrice = translatePriceByScaleDelta(price, step, mode, basePrice);
+  const delta = Math.abs(translatedPrice - price);
+  return Number.isFinite(delta) && delta > Number.EPSILON
+    ? delta
+    : Math.max(Number.EPSILON, Math.abs(price) * 0.0001);
+};
+
 const getVisibleBarCount = (viewRange: ViewRange) =>
   Math.max(1, viewRange.endIndex - viewRange.startIndex);
 
@@ -4756,6 +4849,22 @@ const formatPrice = (price: number) => {
     maximumFractionDigits: 2,
   });
 };
+
+const formatPriceScaleValue = (value: number, mode: PriceScaleMode, basePrice: number) => {
+  if (!Number.isFinite(value)) return '-';
+  if (mode === 'percent') {
+    return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+  }
+  if (mode === 'indexed-to-100') {
+    return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  const price = mode === 'logarithmic' ? scaleValueToPrice(value, mode, basePrice) : value;
+  return formatPrice(price);
+};
+
+const formatPriceForScale = (price: number, mode: PriceScaleMode, basePrice: number) =>
+  formatPriceScaleValue(priceToScaleValue(price, mode, basePrice), mode, basePrice);
 
 const TEXT_DRAWING_FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const EMOJI_DRAWING_FONT_STACK =
@@ -6995,6 +7104,7 @@ const drawIndicatorSeriesLine = (
 
       const x = xForIndex(index);
       const y = valueToY(value);
+      if (!Number.isFinite(y)) continue;
       const pointColor = line.colors?.[index] ?? line.color;
 
       if (style === 'dots') {
@@ -7044,6 +7154,10 @@ const drawIndicatorSeriesLine = (
 
     const x = xForIndex(index);
     const y = valueToY(value);
+    if (!Number.isFinite(y)) {
+      flushPath();
+      continue;
+    }
     const pointColor = line.colors?.[index] ?? line.color;
 
     if (pathColor !== null && pointColor !== pathColor) {
@@ -7127,8 +7241,15 @@ const drawIndicatorFills = (
         continue;
       }
 
-      const top = { x: xForIndex(index), y: valueToY(upperValue) };
-      const bottom = { x: xForIndex(index), y: valueToY(lowerValue) };
+      const upperY = valueToY(upperValue);
+      const lowerY = valueToY(lowerValue);
+      if (!Number.isFinite(upperY) || !Number.isFinite(lowerY)) {
+        flushRun();
+        continue;
+      }
+
+      const top = { x: xForIndex(index), y: upperY };
+      const bottom = { x: xForIndex(index), y: lowerY };
 
       if (runColor !== null && color !== runColor) {
         topPoints.push(top);
@@ -7159,6 +7280,7 @@ const drawIndicatorMarkers = (
 
     const x = xForIndex(marker.index);
     const baseY = priceToY(marker.price);
+    if (!Number.isFinite(baseY)) return;
     ctx.fillStyle = marker.color;
 
     if (marker.shape === 'triangleUp' || marker.shape === 'triangleDown') {
@@ -9485,6 +9607,51 @@ export default function Home() {
   const [moreTarget, setMoreTarget] = useState<IndicatorLegendTarget | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const [scaleSettingsPaneIndex, setScaleSettingsPaneIndex] = useState<number | null>(null);
+  const scaleSettingsTriggerRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const scaleSettingsMenuRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const closeScaleSettingsMenu = (paneIndex: number, restoreFocus = true) => {
+    setScaleSettingsPaneIndex(null);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => scaleSettingsTriggerRefs.current[paneIndex]?.focus());
+    }
+  };
+  const handleScaleSettingsMenuKeyDown = (
+    paneIndex: number,
+    event: ReactKeyboardEvent<HTMLDivElement>
+  ) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeScaleSettingsMenu(paneIndex);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+
+    const menuItems = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitemradio"], [role="menuitemcheckbox"]'
+      )
+    ).filter((item) => !item.disabled);
+    if (menuItems.length === 0) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    const currentIndex = menuItems.findIndex((item) => item === document.activeElement);
+    const nextIndex =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? menuItems.length - 1
+          : event.key === 'ArrowUp'
+            ? currentIndex <= 0
+              ? menuItems.length - 1
+              : currentIndex - 1
+            : currentIndex < 0 || currentIndex === menuItems.length - 1
+              ? 0
+              : currentIndex + 1;
+
+    menuItems[nextIndex]?.focus();
+  };
   const [headerPanel, setHeaderPanel] = useState<HeaderPanelKey | null>(null);
   const [indicatorTemplates, setIndicatorTemplates] = useState<IndicatorTemplate[]>([]);
   const [templateName, setTemplateName] = useState('My indicator template');
@@ -9522,18 +9689,26 @@ export default function Home() {
   useEffect(() => {
     if (scaleSettingsPaneIndex === null) return;
 
+    const focusFrame = window.requestAnimationFrame(() => {
+      scaleSettingsMenuRefs.current[scaleSettingsPaneIndex]
+        ?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
+        ?.focus();
+    });
     const closeOnOutsidePointer = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || !event.target.closest('[data-chart-scale-settings]')) {
-        setScaleSettingsPaneIndex(null);
+        closeScaleSettingsMenu(scaleSettingsPaneIndex, false);
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setScaleSettingsPaneIndex(null);
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeScaleSettingsMenu(scaleSettingsPaneIndex);
     };
 
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     document.addEventListener('keydown', closeOnEscape);
     return () => {
+      window.cancelAnimationFrame(focusFrame);
       document.removeEventListener('pointerdown', closeOnOutsidePointer);
       document.removeEventListener('keydown', closeOnEscape);
     };
@@ -12506,7 +12681,7 @@ export default function Home() {
         manualPriceRange: pane.manualPriceRange ? null : { ...currentPriceRange },
       };
     });
-    setScaleSettingsPaneIndex(null);
+    closeScaleSettingsMenu(paneIndex);
   };
 
   const togglePriceToBarRatioLock = (paneIndex: number) => {
@@ -12524,7 +12699,7 @@ export default function Home() {
         manualPriceRange: { ...currentPriceRange },
       };
     });
-    setScaleSettingsPaneIndex(null);
+    closeScaleSettingsMenu(paneIndex);
   };
 
   const toggleScalePriceChartOnly = (paneIndex: number) => {
@@ -12533,7 +12708,7 @@ export default function Home() {
       ...pane,
       scalePriceChartOnly: !pane.scalePriceChartOnly,
     }));
-    setScaleSettingsPaneIndex(null);
+    closeScaleSettingsMenu(paneIndex);
   };
 
   const toggleInvertPriceScale = (paneIndex: number) => {
@@ -12542,13 +12717,68 @@ export default function Home() {
       ...pane,
       invertPriceScale: !pane.invertPriceScale,
     }));
-    setScaleSettingsPaneIndex(null);
+    closeScaleSettingsMenu(paneIndex);
   };
 
-  const getPriceAtY = (paneIndex: number, y: number, range: PriceRange, indicatorId: string | null = null) => {
+  const selectPriceScaleMode = (paneIndex: number, priceScaleMode: PriceScaleMode) => {
+    setActivePaneIndex(paneIndex);
+    if (paneStatesRef.current[paneIndex]?.priceScaleMode !== priceScaleMode) {
+      setRailZoomHistory((history) => history.filter((entry) => entry.paneIndex !== paneIndex));
+      setRailZoomActive(false);
+      railZoomDragRef.current = null;
+      setRailZoomMarquee(null);
+    }
+    updatePaneState(paneIndex, (pane) =>
+      pane.priceScaleMode === priceScaleMode
+        ? pane
+        : {
+            ...pane,
+            priceScaleMode,
+            lockedPriceToBarRatio: null,
+            manualPriceRange: null,
+          }
+    );
+    closeScaleSettingsMenu(paneIndex);
+  };
+
+  const getScaleValueAtY = (
+    paneIndex: number,
+    y: number,
+    range: PriceRange,
+    indicatorId: string | null = null
+  ) => {
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     const invertPriceScale = indicatorId === null && paneStatesRef.current[paneIndex]?.invertPriceScale === true;
     return chartYToPrice(y, range, chartArea, invertPriceScale);
+  };
+
+  const getScaleValueForPrice = (
+    paneIndex: number,
+    price: number,
+    indicatorId: string | null = null
+  ) => {
+    if (indicatorId) return price;
+
+    const pane = paneStatesRef.current[paneIndex];
+    const bounds = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+    return priceToScaleValue(
+      price,
+      pane?.priceScaleMode ?? DEFAULT_PRICE_SCALE_MODE,
+      bounds.priceScaleBase
+    );
+  };
+
+  const getPriceAtY = (paneIndex: number, y: number, range: PriceRange, indicatorId: string | null = null) => {
+    const scaleValue = getScaleValueAtY(paneIndex, y, range, indicatorId);
+    if (indicatorId) return scaleValue;
+
+    const pane = paneStatesRef.current[paneIndex];
+    const bounds = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+    return scaleValueToPrice(
+      scaleValue,
+      pane?.priceScaleMode ?? DEFAULT_PRICE_SCALE_MODE,
+      bounds.priceScaleBase
+    );
   };
 
   const getTimeForLogicalIndex = (paneIndex: number, logicalIndex: number) => {
@@ -12646,7 +12876,12 @@ export default function Home() {
     if (rawLogicalIndex < 0 || rawLogicalIndex >= pane.candles.length) return null;
 
     const yForPrice = (price: number) =>
-      priceToChartY(price, currentPriceRange, chartArea, indicatorId === null && pane.invertPriceScale);
+      priceToChartY(
+        getScaleValueForPrice(paneIndex, price, indicatorId),
+        currentPriceRange,
+        chartArea,
+        indicatorId === null && pane.invertPriceScale
+      );
     const xForLogicalIndex = (logicalIndex: number) =>
       chartArea.left +
       ((logicalIndex - pane.viewRange.startIndex) / Math.max(1, pane.viewRange.candlesPerView)) * chartArea.width;
@@ -12740,7 +12975,7 @@ export default function Home() {
     return {
       x: chartArea.left + ((logicalIndex - pane.viewRange.startIndex) / Math.max(1, pane.viewRange.candlesPerView)) * chartArea.width,
       y: priceToChartY(
-        anchor.price,
+        getScaleValueForPrice(paneIndex, anchor.price, indicatorId),
         currentPriceRange,
         chartArea,
         indicatorId === null && pane.invertPriceScale
@@ -13668,8 +13903,14 @@ export default function Home() {
     const sourceDrawing = drawingsRef.current[sourceIndex];
     if (!sourceDrawing) return;
 
-    const priceRange = getCurrentPriceRange(sourceDrawing.paneIndex);
+    const indicatorId = sourceDrawing.indicatorId ?? null;
+    const sourcePane = paneStatesRef.current[sourceDrawing.paneIndex];
+    const priceRange = getCurrentPriceRange(sourceDrawing.paneIndex, indicatorId);
     const priceOffset = priceRange ? (priceRange.maxPrice - priceRange.minPrice) * 0.025 : 0;
+    const priceScaleMode = indicatorId
+      ? DEFAULT_PRICE_SCALE_MODE
+      : sourcePane?.priceScaleMode ?? DEFAULT_PRICE_SCALE_MODE;
+    const priceScaleBase = chartBoundsRefs.current[sourceDrawing.paneIndex]?.priceScaleBase ?? 1;
     const sourceAnchors = getCurrentTimeframeAnchors(sourceDrawing.paneIndex, sourceDrawing.anchors);
     const duplicate: ChartDrawing = {
       ...sourceDrawing,
@@ -13677,7 +13918,7 @@ export default function Home() {
       anchors: sourceAnchors.map((anchor) =>
         attachAnchorTime(sourceDrawing.paneIndex, {
           logicalIndex: anchor.logicalIndex + 3,
-          price: anchor.price + priceOffset,
+          price: translatePriceByScaleDelta(anchor.price, priceOffset, priceScaleMode, priceScaleBase),
         })
       ),
       locked: false,
@@ -13745,11 +13986,15 @@ export default function Home() {
       // If the box is narrower than the minimum window, keep it centered on the box.
       const startIndex =
         rawSpan >= nextCandlesPerView ? loIndex : (loIndex + hiIndex) / 2 - nextCandlesPerView / 2;
-
-      const minPrice = Math.min(a.price, b.price);
-      const maxPrice = Math.max(a.price, b.price);
-      const manualPriceRange = maxPrice > minPrice ? { minPrice, maxPrice } : currentPane.manualPriceRange;
       const viewRange = normalizeViewRange(startIndex, nextCandlesPerView, candleCount);
+
+      const baseCandles = chartStyle === 'heikin-ashi' ? toHeikinAshi(currentPane.candles) : currentPane.candles;
+      const priceScaleBase = getPriceScaleBase(baseCandles, viewRange);
+      const firstScaleValue = priceToScaleValue(a.price, currentPane.priceScaleMode, priceScaleBase);
+      const secondScaleValue = priceToScaleValue(b.price, currentPane.priceScaleMode, priceScaleBase);
+      const minPrice = Math.min(firstScaleValue, secondScaleValue);
+      const maxPrice = Math.max(firstScaleValue, secondScaleValue);
+      const manualPriceRange = maxPrice > minPrice ? { minPrice, maxPrice } : currentPane.manualPriceRange;
 
       return {
         ...currentPane,
@@ -13820,7 +14065,7 @@ export default function Home() {
       const currentPriceRange = getCurrentPriceRange(paneIndex);
       if (!currentPriceRange) return;
 
-      const anchorPrice = getPriceAtY(paneIndex, y, currentPriceRange);
+      const anchorPrice = getScaleValueAtY(paneIndex, y, currentPriceRange);
       updatePaneState(paneIndex, (currentPane) => {
         const manualPriceRange = scalePriceRange(currentPriceRange, anchorPrice, wheelScale);
 
@@ -13893,7 +14138,10 @@ export default function Home() {
     }
 
     // Price label floats up and to the right of its anchor, like TradingView.
-    return [anchor, { logicalIndex: anchor.logicalIndex + barsOffset, price: anchor.price + priceSpan * 0.06 }];
+    const priceScaleBase = chartBoundsRefs.current[paneIndex]?.priceScaleBase ?? 1;
+    const priceScaleMode = indicatorId ? DEFAULT_PRICE_SCALE_MODE : pane?.priceScaleMode ?? DEFAULT_PRICE_SCALE_MODE;
+    const offsetPrice = translatePriceByScaleDelta(anchor.price, priceSpan * 0.06, priceScaleMode, priceScaleBase);
+    return [anchor, { logicalIndex: anchor.logicalIndex + barsOffset, price: offsetPrice }];
   };
 
   const handleMouseDown = (
@@ -14024,11 +14272,20 @@ export default function Home() {
         const visiblePriceSpan = currentPriceRange
           ? currentPriceRange.maxPrice - currentPriceRange.minPrice
           : Math.abs(anchor.price) * 0.02;
+        const priceScaleMode = surfaceId ? DEFAULT_PRICE_SCALE_MODE : pane.priceScaleMode;
+        const priceScaleBase = chartBoundsRefs.current[paneIndex]?.priceScaleBase ?? 1;
         addCompletedDrawing(
           createChartDrawing(
             paneIndex,
             activeDrawingTool,
-            createPositionDrawingAnchors(activeDrawingTool, anchor, pane.viewRange.candlesPerView, visiblePriceSpan),
+            createPositionDrawingAnchors(
+              activeDrawingTool,
+              anchor,
+              pane.viewRange.candlesPerView,
+              visiblePriceSpan,
+              priceScaleMode,
+              priceScaleBase
+            ),
             surfaceId
           )
         );
@@ -14226,7 +14483,7 @@ export default function Home() {
       // Panning from an indicator sub-pane moves time only — the price scale of the
       // main pane must not shift vertically (TradingView behavior).
       startPriceRange: surface ? null : mode === 'price-scale' || pane.manualPriceRange ? currentPriceRange : null,
-      anchorPrice: currentPriceRange ? getPriceAtY(paneIndex, y, currentPriceRange) : 0,
+      anchorPrice: currentPriceRange ? getScaleValueAtY(paneIndex, y, currentPriceRange, surfaceId) : 0,
     };
     updatePaneState(paneIndex, (currentPane) => ({ ...currentPane, dragMode: mode }));
     event.preventDefault();
@@ -14453,10 +14710,12 @@ export default function Home() {
         const deltaX = event.clientX - drawingDrag.startX;
         const deltaY = event.clientY - drawingDrag.startY;
         const logicalDelta = (deltaX / Math.max(1, chartArea.width)) * pane.viewRange.candlesPerView;
-        const priceDelta =
+        const scaleDelta =
           (pane.invertPriceScale && surfaceId === null ? 1 : -1) *
           (deltaY / Math.max(1, chartArea.height)) *
           (currentPriceRange.maxPrice - currentPriceRange.minPrice);
+        const priceScaleBase = chartBoundsRefs.current[paneIndex]?.priceScaleBase ?? 1;
+        const priceScaleMode = surfaceId ? DEFAULT_PRICE_SCALE_MODE : pane.priceScaleMode;
 
         setDrawings((current) =>
           current.map((drawing) => {
@@ -14467,7 +14726,7 @@ export default function Home() {
               nextAnchors = nextAnchors.map((anchor) => ({
                 logicalIndex:
                   isHorizontalDrawingTool(drawing.kind) ? anchor.logicalIndex : anchor.logicalIndex + logicalDelta,
-                price: anchor.price + priceDelta,
+                price: translatePriceByScaleDelta(anchor.price, scaleDelta, priceScaleMode, priceScaleBase),
               }));
             } else {
               const anchorIndex = getDrawingAnchorIndexForHitTarget(drawingDrag.mode);
@@ -16475,7 +16734,15 @@ export default function Home() {
     const pane = paneStatesRef.current[paneIndex];
     if (!pane) return;
 
-    const { candles, viewRange, manualPriceRange, timeframe, scalePriceChartOnly, invertPriceScale } = pane;
+    const {
+      candles,
+      viewRange,
+      manualPriceRange,
+      timeframe,
+      scalePriceChartOnly,
+      invertPriceScale,
+      priceScaleMode,
+    } = pane;
     const isNonStandardChartStyle = NON_STANDARD_CHART_STYLES.has(chartStyle);
     const renderCandles: Candle[] = chartStyle === 'heikin-ashi' ? toHeikinAshi(candles) : candles;
     const latestCandle = renderCandles.length > 0 ? renderCandles[renderCandles.length - 1] : null;
@@ -16611,9 +16878,19 @@ export default function Home() {
             ...priceSource.flatMap((candle) => [candle.high, candle.low]),
             ...(scalePriceChartOnly ? [] : indicatorPrices),
           ];
-    const minPrice = Math.min(...prices);
-    const maxPrice = Math.max(...prices);
-    const rawPriceRange = maxPrice - minPrice || Math.max(1, maxPrice * 0.001);
+    const priceScaleBase = getPriceScaleBase(renderCandles, viewRange);
+    const scalePrices = prices
+      .map((price) => priceToScaleValue(price, priceScaleMode, priceScaleBase))
+      .filter((price): price is number => Number.isFinite(price));
+    const fallbackScalePrice = priceToScaleValue(latestCandle!.close, priceScaleMode, priceScaleBase);
+    const rangePrices = scalePrices.length > 0 ? scalePrices : [fallbackScalePrice];
+    const minPrice = Math.min(...rangePrices);
+    const maxPrice = Math.max(...rangePrices);
+    const rawPriceRange =
+      maxPrice - minPrice ||
+      (priceScaleMode === 'logarithmic'
+        ? Math.max(0.001, Math.abs(maxPrice) * 0.001)
+        : Math.max(1, Math.abs(maxPrice) * 0.001));
     const padding = rawPriceRange * 0.08;
     const autoPriceRange = {
       minPrice: minPrice - padding,
@@ -16628,17 +16905,22 @@ export default function Home() {
       chartBoundsRefs.current[paneIndex] = {
         minPrice: minPaddedPrice,
         maxPrice: maxPaddedPrice,
+        priceScaleBase,
         chartArea,
         crosshairAreas,
         timeScaleArea,
       };
     }
 
+    const scaleValueToY = (value: number) =>
+      priceToChartY(value, activePriceRange, chartArea, invertPriceScale);
     const priceToY = (price: number) =>
-      priceToChartY(price, activePriceRange, chartArea, invertPriceScale);
+      scaleValueToY(priceToScaleValue(price, priceScaleMode, priceScaleBase));
 
     canvas.dataset.priceScaleMin = minPaddedPrice.toString();
     canvas.dataset.priceScaleMax = maxPaddedPrice.toString();
+    canvas.dataset.priceScaleMode = priceScaleMode;
+    canvas.dataset.priceScaleBase = priceScaleBase.toString();
     canvas.dataset.priceScaleInverted = invertPriceScale ? 'true' : 'false';
     canvas.dataset.priceChartOnly = scalePriceChartOnly ? 'true' : 'false';
     const candleSpacing = chartArea.width / Math.max(1, viewRange.candlesPerView);
@@ -16673,8 +16955,8 @@ export default function Home() {
     ctx.lineWidth = 1;
 
     if (chartSettings.showGridLines) {
-      for (const price of priceTickInfo.ticks) {
-        const y = priceToY(price);
+      for (const scaleValue of priceTickInfo.ticks) {
+        const y = scaleValueToY(scaleValue);
         if (y < chartArea.top || y > chartArea.top + chartArea.height) continue;
 
         const alignedY = Math.round(y) + 0.5;
@@ -16799,7 +17081,7 @@ const drawVolumeFootprints = (items: Array<{ candle: Candle; index: number }>) =
 if (items.length === 0) return;
 
 const targetRowPixels = compactChart ? 12 : 14;
-const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+const scaleRowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
 const footprintWidth = Math.min(88, Math.max(1, candleSpacing * 0.9));
 const halfWidth = footprintWidth / 2;
 const showRowText = candleSpacing >= 44;
@@ -16811,6 +17093,12 @@ ctx.font = getCanvasFont(footprintFontSize);
 ctx.textBaseline = 'middle';
 
 items.forEach(({ candle, index }) => {
+const rowSize = getPriceDeltaForScaleStep(
+candle.close,
+scaleRowSize,
+priceScaleMode,
+priceScaleBase
+);
 const footprint = computeVolumeFootprint(candle, renderCandles[index - 1], rowSize, {
 imbalancePercent: 300,
 maxRows: 72,
@@ -16932,7 +17220,18 @@ ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
     if (items.length === 0) return;
 
     const targetRowPixels = compactChart ? 12 : 14;
-    const rowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+    const scaleRowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
+    const rangeMidpointPrice = scaleValueToPrice(
+      (minPaddedPrice + maxPaddedPrice) / 2,
+      priceScaleMode,
+      priceScaleBase
+    );
+    const rowSize = getPriceDeltaForScaleStep(
+      rangeMidpointPrice,
+      scaleRowSize,
+      priceScaleMode,
+      priceScaleBase
+    );
     const profiles = computeTimePriceOpportunityProfiles(
       items.map(({ candle, index }) => ({ ...candle, sourceIndex: index })),
       rowSize,
@@ -17281,8 +17580,6 @@ items.forEach(({ candle, index }) => {
       if (columns.length === 0 || boxSize <= 0) return;
       const spacing = chartArea.width / Math.max(1, columns.length);
       const colWidth = clamp(spacing * 0.8, 4, 30);
-      const boxPixelHeight = Math.max(2, (boxSize / paddedPriceRange) * chartArea.height);
-      const half = Math.min(colWidth, boxPixelHeight) * 0.36;
 
       columns.forEach((column, i) => {
         const x = chartArea.left + (i + 0.5) * spacing;
@@ -17292,6 +17589,10 @@ items.forEach(({ candle, index }) => {
 
         column.boxes.forEach((boxPrice) => {
           const y = priceToY(boxPrice);
+          const nextBoxY = priceToY(boxPrice + boxSize);
+          if (!Number.isFinite(y) || !Number.isFinite(nextBoxY)) return;
+          const boxPixelHeight = Math.max(2, Math.abs(nextBoxY - y));
+          const half = Math.min(colWidth, boxPixelHeight) * 0.36;
           ctx.beginPath();
           if (column.type === 'X') {
             ctx.moveTo(x - half, y - half);
@@ -17390,8 +17691,16 @@ case 'line-break':
       );
     });
 
+    const currentPriceScaleValue = priceToScaleValue(latestCandle!.close, priceScaleMode, priceScaleBase);
+    const currentPriceScaleLabel = formatPriceScaleValue(
+      currentPriceScaleValue,
+      priceScaleMode,
+      priceScaleBase
+    );
     const currentPriceY = priceToY(latestCandle!.close);
     canvas.dataset.currentPriceY = currentPriceY.toString();
+    canvas.dataset.priceScaleCurrentValue = currentPriceScaleValue.toString();
+    canvas.dataset.priceScaleCurrentLabel = currentPriceScaleLabel;
     const currentPriceColor = latestCandle!.close >= latestCandle!.open ? palette.green : palette.red;
     const currentPriceInside =
       currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
@@ -17426,7 +17735,7 @@ case 'line-break':
     drawingPriceLabels.forEach((label) => {
       if (label.y < chartArea.top || label.y > chartArea.top + chartArea.height) return;
 
-      const labelText = formatPrice(label.price);
+      const labelText = formatPriceForScale(label.price, priceScaleMode, priceScaleBase);
       const labelWidth = Math.min(rightAxisWidth - 8, Math.max(58, ctx.measureText(labelText).width + 14));
       const labelHeight = 22;
       const labelY = clamp(label.y - labelHeight / 2, chartArea.top, chartArea.top + chartArea.height - labelHeight);
@@ -17634,7 +17943,7 @@ case 'line-break':
       ctx.fillStyle = theme === 'dark' ? '#150f23' : '#ffffff';
       ctx.font = getCanvasFont(axisFontSize);
       ctx.textAlign = 'left';
-      ctx.fillText(formatPrice(latestCandle!.close), chartArea.left + chartArea.width + 7, markerY + 18);
+      ctx.fillText(currentPriceScaleLabel, chartArea.left + chartArea.width + 7, markerY + 18);
 
       if (countdown) {
         ctx.globalAlpha = 0.84;
@@ -17647,10 +17956,10 @@ case 'line-break':
     ctx.font = getCanvasFont(axisFontSize);
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.text;
-    for (const price of priceTickInfo.ticks) {
-      const y = priceToY(price);
+    for (const scaleValue of priceTickInfo.ticks) {
+      const y = scaleValueToY(scaleValue);
       if (y < chartArea.top + 8 || y > chartArea.top + chartArea.height - 8) continue;
-      ctx.fillText(formatPrice(price), canvasWidth - 8, y + 5);
+      ctx.fillText(formatPriceScaleValue(scaleValue, priceScaleMode, priceScaleBase), canvasWidth - 8, y + 5);
     }
 
     if (!hasExternalIndicatorPanes) {
@@ -17749,7 +18058,7 @@ case 'line-break':
       ctx.setLineDash([]);
 
       if (crosshairInsidePricePane) {
-        const priceLabel = formatPrice(crosshairPosition.dataY);
+        const priceLabel = formatPriceForScale(crosshairPosition.dataY, priceScaleMode, priceScaleBase);
         ctx.fillStyle = palette.axisBg;
         ctx.fillRect(chartArea.left + chartArea.width + 1, crosshairPosition.y - 11, rightAxisWidth - 6, 22);
         ctx.fillStyle = palette.textBright;
@@ -23962,6 +24271,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     </div>
                     <div className="chart-scale-settings" data-chart-scale-settings="true">
                       <button
+                        ref={(node) => {
+                          scaleSettingsTriggerRefs.current[paneIndex] = node;
+                        }}
                         type="button"
                         className="chart-scale-settings-trigger"
                         aria-controls={`chart-scale-settings-menu-${paneIndex}`}
@@ -23973,21 +24285,49 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                           setActivePaneIndex(paneIndex);
                           setScaleSettingsPaneIndex((current) => (current === paneIndex ? null : paneIndex));
                         }}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'ArrowDown') return;
+                          event.preventDefault();
+                          setActivePaneIndex(paneIndex);
+                          setScaleSettingsPaneIndex(paneIndex);
+                        }}
                       >
                         <Settings aria-hidden="true" size={16} strokeWidth={1.8} />
                       </button>
                       {scaleSettingsOpen && (
                         <div
+                          ref={(node) => {
+                            scaleSettingsMenuRefs.current[paneIndex] = node;
+                          }}
                           id={`chart-scale-settings-menu-${paneIndex}`}
                           className="chart-scale-settings-menu"
                           role="menu"
                           aria-label={`Price scale settings for pane ${paneIndex + 1}`}
+                          onKeyDown={(event) => handleScaleSettingsMenuKeyDown(paneIndex, event)}
                         >
+                          {PRICE_SCALE_MODE_OPTIONS.map((option) => (
+                            <button
+                              key={option.value}
+                              type="button"
+                              className="chart-scale-settings-item"
+                              role="menuitemradio"
+                              aria-checked={pane.priceScaleMode === option.value}
+                              tabIndex={pane.priceScaleMode === option.value ? 0 : -1}
+                              onClick={() => selectPriceScaleMode(paneIndex, option.value)}
+                            >
+                              <span className="chart-scale-settings-check" aria-hidden="true">
+                                {pane.priceScaleMode === option.value && <Check size={17} strokeWidth={1.8} />}
+                              </span>
+                              <span className="chart-scale-settings-label">{option.label}</span>
+                            </button>
+                          ))}
+                          <div className="chart-scale-settings-separator" role="separator" />
                           <button
                             type="button"
                             className="chart-scale-settings-item"
                             role="menuitemcheckbox"
                             aria-checked={autoPriceScale}
+                            tabIndex={-1}
                             disabled={pane.candles.length === 0 || pane.lockedPriceToBarRatio !== null}
                             onClick={() => toggleAutoPriceScale(paneIndex)}
                           >
@@ -24001,6 +24341,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             className="chart-scale-settings-item"
                             role="menuitemcheckbox"
                             aria-checked={pane.lockedPriceToBarRatio !== null}
+                            tabIndex={-1}
                             disabled={pane.candles.length === 0 || !currentPriceRange}
                             onClick={() => togglePriceToBarRatioLock(paneIndex)}
                           >
@@ -24017,6 +24358,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             className="chart-scale-settings-item"
                             role="menuitemcheckbox"
                             aria-checked={pane.scalePriceChartOnly}
+                            tabIndex={-1}
                             disabled={pane.candles.length === 0}
                             onClick={() => toggleScalePriceChartOnly(paneIndex)}
                           >
@@ -24030,6 +24372,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             className="chart-scale-settings-item"
                             role="menuitemcheckbox"
                             aria-checked={pane.invertPriceScale}
+                            tabIndex={-1}
                             disabled={pane.candles.length === 0}
                             onClick={() => toggleInvertPriceScale(paneIndex)}
                           >
@@ -24053,6 +24396,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     drawingDragRef.current.paneIndex === paneIndex ? drawingDragRef.current.mode : 'none',
                   'data-drawing-hover-target': isAuthenticated ? hoverState.drawingHoverTarget ?? 'none' : 'none',
                   'data-drawings-count': getPaneDrawingCount(paneIndex),
+                  'data-price-scale-mode': pane.priceScaleMode,
                   'data-price-scale-auto': autoPriceScale ? 'true' : 'false',
                   'data-price-to-bar-ratio': currentPriceToBarRatio?.toString() ?? '',
                   'data-price-to-bar-ratio-locked': pane.lockedPriceToBarRatio ? 'true' : 'false',

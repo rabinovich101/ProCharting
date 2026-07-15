@@ -5032,6 +5032,12 @@ button.watchlist-advanced-row:hover {
   background: transparent;
 }
 
+.chart-scale-settings-separator {
+  background: color-mix(in srgb, var(--border-subtle) 88%, transparent);
+  height: 1px;
+  margin: 4px 0;
+}
+
 .chart-scale-settings-check {
   align-items: center;
   display: inline-flex;
