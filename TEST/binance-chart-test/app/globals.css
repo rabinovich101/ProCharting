@@ -5064,10 +5064,15 @@ button.watchlist-advanced-row:hover {
 @media (max-width: 520px) {
   .chart-scale-settings {
     right: 3px;
+    z-index: 71;
   }
 
   .chart-scale-settings-menu {
+    bottom: 42px;
     max-width: calc(100vw - 20px);
+    min-width: min(255px, calc(100vw - 20px));
+    position: fixed;
+    right: 10px;
   }
 }
 
