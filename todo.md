@@ -1,3 +1,33 @@
+# Numeric Filter Shorthand
+
+## Goal
+
+Allow every numeric scanner filter to accept compact values such as `1K`, `1M`, `1B`, and `1T`, including decimals and lowercase suffixes, while keeping dates and text filters unchanged.
+
+## Investigation / Decisions
+
+- Numeric parsing is centralized in `lib/scanner.ts` and already covers the legacy price/change/volume ranges plus both values of every structured numeric comparison, so one shared parser is the smallest complete implementation.
+- Accept optional signs, decimals, case-insensitive `K/M/B/T` suffixes, and comma grouping. Preserve the user's compact input in active filter chips and saved presets instead of expanding it in the UI.
+- Keep the existing invalid-value behavior: malformed numeric input is ignored by the server rather than being coerced to zero. Date filters continue through `Date.parse`, and text filters are untouched.
+- Numeric editor controls must be text inputs because HTML number inputs reject suffix letters. Add concise inline guidance and browser coverage for a market-cap shorthand filter.
+
+## Checklist
+
+- [x] Add a shared scanner-number parser and use it for every numeric query path.
+- [x] Let numeric filter inputs accept shorthand and explain the supported suffixes.
+- [x] Add unit and Playwright coverage for suffixes, decimals, lowercase, ranges, and non-market-cap numeric fields.
+- [x] Update scanner architecture documentation and complete this review.
+- [x] Run formatting, TypeScript, unit, focused/full Playwright, build, browser/DevTools QA, and diff checks.
+- [x] Clean generated artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Added one shared numeric parser for the legacy ranges and all structured numeric filters. It accepts signed decimals, scientific notation, comma grouping, and case-insensitive `K/M/B/T` suffixes; both values in a `between` filter use the same parser.
+- Numeric editors now use text inputs so suffix letters work on desktop and mobile, show a compact-value placeholder and explanation, and retain the typed shorthand in active chips and saved presets. Date and text filters are unchanged.
+- Added direct parser coverage plus market-cap and volume-range query coverage, and a browser scenario proving a `4T` market-cap filter works through the editor and result request.
+- Verification passed: Prettier on changed source files, TypeScript, scanner unit tests, all 5 focused scanner Playwright tests, all 30 Playwright tests, production build, and `git diff --check`.
+- Production browser/DevTools QA returned 6 live stocks for `Market capitalization ≥ 4T`; the visible rows all met the threshold and the console had no warnings or errors. No `.env` file was changed and generated Playwright artifacts were removed.
+
 # TradingView-Density Scanner Redesign
 
 ## Goal

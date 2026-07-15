@@ -125,6 +125,14 @@ normalized to milliseconds and edited with browser date inputs. Older preset JSO
 without `fieldFilters` remains valid and is migrated into the structured list when
 loaded.
 
+All scanner numeric query paths use the same `parseScannerNumber` boundary. In
+addition to regular decimal and scientific notation, it accepts case-insensitive
+`K`, `M`, `B`, and `T` suffixes (including decimal forms such as `1.5B`) and comma
+grouping. This applies to legacy price/change/traded-value ranges and both sides of
+every structured numeric range. The editor uses text inputs so suffix letters are
+preserved in active chips and saved presets; date and text filters keep their
+separate parsing paths.
+
 The scanner's presentation layer mirrors TradingView's high-density stock-screener
 hierarchy without copying its brand shell. A curated starter rail keeps frequently
 used filters visible before selection and routes every chip into the same validated

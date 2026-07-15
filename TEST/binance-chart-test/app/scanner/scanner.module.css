@@ -510,6 +510,12 @@
 .valueFields .editorField {
   flex: 1;
 }
+.numericHint {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  margin: -6px 1px 0;
+}
 .editorActions {
   align-items: center;
   border-top: 1px solid var(--line-soft);

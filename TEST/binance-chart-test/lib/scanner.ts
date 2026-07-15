@@ -331,9 +331,20 @@ export const DEFAULT_SCANNER_FILTERS: ScannerFilterState = {
   direction: 'desc',
 };
 
-const finiteOrNull = (value: string): number | null => {
-  if (value.trim() === '') return null;
-  const parsed = Number(value);
+const SCANNER_NUMBER_MULTIPLIERS: Record<string, number> = {
+  K: 1_000,
+  M: 1_000_000,
+  B: 1_000_000_000,
+  T: 1_000_000_000_000,
+};
+
+export const parseScannerNumber = (value: string): number | null => {
+  const normalized = value.trim().replaceAll(',', '');
+  if (!normalized) return null;
+  const match = normalized.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([KMBT])?$/i);
+  if (!match) return null;
+  const multiplier = match[2] ? SCANNER_NUMBER_MULTIPLIERS[match[2].toLocaleUpperCase()] : 1;
+  const parsed = Number(match[1]) * multiplier;
   return Number.isFinite(parsed) ? parsed : null;
 };
 
@@ -394,12 +405,12 @@ export const applyScannerQuery = (
   query: ScannerQuery,
 ): { rows: ScannerRow[]; total: number } => {
   const search = query.query.toLocaleUpperCase();
-  const minPrice = finiteOrNull(query.minPrice);
-  const maxPrice = finiteOrNull(query.maxPrice);
-  const minChange = finiteOrNull(query.minChange);
-  const maxChange = finiteOrNull(query.maxChange);
-  const minVolume = finiteOrNull(query.minVolume);
-  const maxVolume = finiteOrNull(query.maxVolume);
+  const minPrice = parseScannerNumber(query.minPrice);
+  const maxPrice = parseScannerNumber(query.maxPrice);
+  const minChange = parseScannerNumber(query.minChange);
+  const maxChange = parseScannerNumber(query.maxChange);
+  const minVolume = parseScannerNumber(query.minVolume);
+  const maxVolume = parseScannerNumber(query.maxVolume);
   const fieldFilters = query.fieldFilters ?? [];
 
   const filtered = rows.filter((row) => {
@@ -423,7 +434,7 @@ export const applyScannerQuery = (
       if (typeof rowValue === 'number') {
         const dateField = SCANNER_DATE_FILTER_FIELDS.includes(filter.field);
         const parseValue = (value: string) => {
-          if (!dateField) return finiteOrNull(value);
+          if (!dateField) return parseScannerNumber(value);
           const parsed = Date.parse(value);
           return Number.isFinite(parsed) ? parsed : null;
         };

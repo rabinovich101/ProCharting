@@ -462,11 +462,10 @@ const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
   ...SCANNER_DATE_FILTER_FIELDS,
 ]);
 
-const filterInputType = (field: ScannerFilterField) =>
-  DATE_FILTERS.has(field) ? 'date' : NUMERIC_FILTERS.has(field) ? 'number' : 'text';
+const filterInputType = (field: ScannerFilterField) => (DATE_FILTERS.has(field) ? 'date' : 'text');
 
 const filterInputPlaceholder = (field: ScannerFilterField) =>
-  DATE_FILTERS.has(field) ? undefined : NUMERIC_FILTERS.has(field) ? '0' : 'Enter value';
+  DATE_FILTERS.has(field) ? undefined : NUMERIC_FILTERS.has(field) ? '0, 1M, 1B…' : 'Enter value';
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   gt: 'Greater than',
@@ -1240,7 +1239,6 @@ export default function ScannerPage() {
                           <span>{editingOperator === 'between' ? 'From' : 'Value'}</span>
                           <input
                             type={filterInputType(editingField)}
-                            inputMode={NUMERIC_FILTERS.has(editingField) ? 'decimal' : undefined}
                             value={editingValue}
                             onChange={(event) => setEditingValue(event.target.value)}
                             placeholder={filterInputPlaceholder(editingField)}
@@ -1252,7 +1250,6 @@ export default function ScannerPage() {
                             <span>To</span>
                             <input
                               type={filterInputType(editingField)}
-                              inputMode={NUMERIC_FILTERS.has(editingField) ? 'decimal' : undefined}
                               value={editingValueTo}
                               onChange={(event) => setEditingValueTo(event.target.value)}
                               placeholder={filterInputPlaceholder(editingField)}
@@ -1260,6 +1257,11 @@ export default function ScannerPage() {
                           </label>
                         )}
                       </div>
+                      {NUMERIC_FILTERS.has(editingField) && (
+                        <p className={styles.numericHint}>
+                          Use K, M, B, or T for thousands, millions, billions, or trillions.
+                        </p>
+                      )}
                       <div className={styles.editorActions}>
                         {activeFieldFilters.some((filter) => filter.field === editingField) && (
                           <button

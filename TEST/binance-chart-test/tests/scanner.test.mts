@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyScannerQuery,
   isUsdEquivalentQuote,
+  parseScannerNumber,
   parseScannerSearchParams,
   type ScannerRow,
 } from '../lib/scanner';
@@ -19,6 +20,16 @@ assert.equal(isUsdEquivalentQuote('USDT'), true);
 assert.equal(isUsdEquivalentQuote('usd'), true);
 assert.equal(isUsdEquivalentQuote('BTC'), false);
 assert.equal(isUsdEquivalentQuote('JPY'), false);
+assert.equal(parseScannerNumber('1K'), 1_000);
+assert.equal(parseScannerNumber('1M'), 1_000_000);
+assert.equal(parseScannerNumber('1.5B'), 1_500_000_000);
+assert.equal(parseScannerNumber('1T'), 1_000_000_000_000);
+assert.equal(parseScannerNumber('2.5m'), 2_500_000);
+assert.equal(parseScannerNumber('-2.5M'), -2_500_000);
+assert.equal(parseScannerNumber('1,000'), 1_000);
+assert.equal(parseScannerNumber('1e6'), 1_000_000);
+assert.equal(parseScannerNumber('1MM'), null);
+assert.equal(parseScannerNumber('hello'), null);
 
 const tradingViewRows = normalizeTradingViewStockRows({
   totalCount: 3,
@@ -112,6 +123,7 @@ const rows: ScannerRow[] = [
     low: 205,
     volume: 50_000_000,
     quoteVolume: 10_500_000_000,
+    marketCap: 3_100_000_000_000,
     sector: 'Technology Services',
     peRatio: 31.5,
     rsi: 48,
@@ -148,6 +160,7 @@ const rows: ScannerRow[] = [
     low: 174,
     volume: 80_000_000,
     quoteVolume: 14_400_000_000,
+    marketCap: 4_200_000_000_000,
     sector: 'Electronic Technology',
     peRatio: 45.6,
     rsi: 61.2,
@@ -187,6 +200,28 @@ const dynamicallyFiltered = applyScannerQuery(rows, dynamicFilters);
 assert.deepEqual(
   dynamicallyFiltered.rows.map((row) => row.symbol),
   ['NVDA', 'AAPL'],
+);
+
+const shorthandMarketCapFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([{ field: 'marketCap', operator: 'gte', value: '4T' }]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(rows, shorthandMarketCapFilters).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+
+const shorthandVolumeRangeFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'volume', operator: 'between', value: '45M', valueTo: '55m' },
+    ]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(rows, shorthandVolumeRangeFilters).rows.map((row) => row.symbol),
+  ['AAPL'],
 );
 
 const invalidDynamicFilters = parseScannerSearchParams(
