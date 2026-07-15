@@ -1,3 +1,31 @@
+# Price Scale Settings Layering
+
+## Goal
+
+Keep the open price-scale settings menu above chart-side panels and controls on desktop and mobile without allowing it to cover dialogs or the top command bar.
+
+## Investigation / Decisions
+
+- The menu is nested inside `.chart-scale-settings`, so the parent's stacking context determines whether it can appear above sibling widget-bar and drawing-rail layers.
+- Desktop used `z-index: 21`, below the widget panel (`40`) and drawing rail (`42`); mobile separately raised the same parent to `71`.
+- Use one shared stacking level of `72`: above chart-side overlays through `60`, but below drawing dialogs at `84` and the top bar at `90`. Give the menu an explicit local layer above its trigger.
+- Do not change menu geometry, price-scale behavior, `.env`, or unrelated overlays.
+
+## Checklist
+
+- [x] Raise the price-scale menu stacking context consistently on desktop and mobile.
+- [x] Add a focused Playwright regression for the effective menu/widget stacking order.
+- [x] Run focused Playwright, production build, live browser/DevTools QA, and diff checks.
+- [x] Clean generated artifacts, complete the review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Raised the shared `.chart-scale-settings` stacking context from desktop `21` / mobile `71` to one consistent `72`, and gave the open menu an explicit local `z-index: 1`. It now clears widget, drawing-rail, and chart overlay layers while remaining below dialogs and the top bar.
+- Extended the focused price-scale Playwright scenario to assert that the settings context outranks the widget panel and that the menu owns a positive local layer.
+- Verification passed: full workspace TypeScript, the focused price-scale Playwright test, all 32 Playwright tests, production build, and `git diff --check`.
+- Live production QA at 1280×720 and 390×844 confirmed the menu stayed inside the viewport. Mobile hit-testing returned the settings menu above the overlapping widget details panel, and the browser console had no warnings or errors.
+- This is a presentation-layer correction only; chart behavior, application architecture, and `.env` are unchanged.
+
 # TradingView Price Scale Modes
 
 ## Goal
