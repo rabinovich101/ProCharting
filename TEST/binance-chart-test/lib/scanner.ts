@@ -2,7 +2,8 @@ export const SCANNER_ASSET_GROUPS = ['stocks', 'indices', 'spot', 'futures'] as 
 const USD_EQUIVALENT_QUOTES = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI']);
 export type ScannerAssetGroup = (typeof SCANNER_ASSET_GROUPS)[number];
 
-export const isUsdEquivalentQuote = (quote: string) => USD_EQUIVALENT_QUOTES.has(quote.toUpperCase());
+export const isUsdEquivalentQuote = (quote: string) =>
+  USD_EQUIVALENT_QUOTES.has(quote.toUpperCase());
 
 export const SCANNER_SORT_KEYS = [
   'symbol',
@@ -13,6 +14,58 @@ export const SCANNER_SORT_KEYS = [
 ] as const;
 export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
 export type ScannerSortDirection = 'asc' | 'desc';
+
+export const SCANNER_FILTER_FIELDS = [
+  'price',
+  'changePercent',
+  'change',
+  'volume',
+  'quoteVolume',
+  'high',
+  'low',
+  'market',
+  'currency',
+] as const;
+export type ScannerFilterField = (typeof SCANNER_FILTER_FIELDS)[number];
+
+export const SCANNER_FILTER_OPERATORS = [
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'eq',
+  'between',
+  'is',
+  'isNot',
+  'contains',
+] as const;
+export type ScannerFilterOperator = (typeof SCANNER_FILTER_OPERATORS)[number];
+
+const NUMERIC_FILTER_FIELDS = new Set<ScannerFilterField>([
+  'price',
+  'changePercent',
+  'change',
+  'volume',
+  'quoteVolume',
+  'high',
+  'low',
+]);
+const NUMERIC_FILTER_OPERATORS = new Set<ScannerFilterOperator>([
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'eq',
+  'between',
+]);
+const TEXT_FILTER_OPERATORS = new Set<ScannerFilterOperator>(['is', 'isNot', 'contains']);
+
+export interface ScannerFieldFilter {
+  field: ScannerFilterField;
+  operator: ScannerFilterOperator;
+  value: string;
+  valueTo?: string;
+}
 
 export interface ScannerRow {
   id: string;
@@ -42,6 +95,7 @@ export interface ScannerFilterState {
   maxChange: string;
   minVolume: string;
   maxVolume: string;
+  fieldFilters?: ScannerFieldFilter[];
   sort: ScannerSortKey;
   direction: ScannerSortDirection;
 }
@@ -77,6 +131,7 @@ export const DEFAULT_SCANNER_FILTERS: ScannerFilterState = {
   maxChange: '',
   minVolume: '',
   maxVolume: '',
+  fieldFilters: [],
   sort: 'quoteVolume',
   direction: 'desc',
 };
@@ -85,6 +140,30 @@ const finiteOrNull = (value: string): number | null => {
   if (value.trim() === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+};
+
+const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilter => {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<ScannerFieldFilter>;
+  const hasValidShape =
+    SCANNER_FILTER_FIELDS.includes(candidate.field as ScannerFilterField) &&
+    SCANNER_FILTER_OPERATORS.includes(candidate.operator as ScannerFilterOperator) &&
+    typeof candidate.value === 'string' &&
+    (candidate.valueTo === undefined || typeof candidate.valueTo === 'string');
+  if (!hasValidShape) return false;
+  return NUMERIC_FILTER_FIELDS.has(candidate.field as ScannerFilterField)
+    ? NUMERIC_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator)
+    : TEXT_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator);
+};
+
+const parseFieldFilters = (value: string | null): ScannerFieldFilter[] => {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter(isScannerFieldFilter).slice(0, 20) : [];
+  } catch {
+    return [];
+  }
 };
 
 export const parseScannerSearchParams = (searchParams: URLSearchParams): ScannerQuery => {
@@ -105,6 +184,7 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
     maxChange: searchParams.get('maxChange') ?? '',
     minVolume: searchParams.get('minVolume') ?? '',
     maxVolume: searchParams.get('maxVolume') ?? '',
+    fieldFilters: parseFieldFilters(searchParams.get('filters')),
     sort: SCANNER_SORT_KEYS.includes(requestedSort as ScannerSortKey)
       ? (requestedSort as ScannerSortKey)
       : 'quoteVolume',
@@ -125,19 +205,51 @@ export const applyScannerQuery = (
   const maxChange = finiteOrNull(query.maxChange);
   const minVolume = finiteOrNull(query.minVolume);
   const maxVolume = finiteOrNull(query.maxVolume);
+  const fieldFilters = query.fieldFilters ?? [];
 
   const filtered = rows.filter((row) => {
     if (!query.assetGroups.includes(row.assetGroup)) return false;
     if (
       search &&
-      !`${row.symbol} ${row.name} ${row.market} ${row.currency}`.toLocaleUpperCase().includes(search)
-    ) return false;
+      !`${row.symbol} ${row.name} ${row.market} ${row.currency}`
+        .toLocaleUpperCase()
+        .includes(search)
+    )
+      return false;
     if (minPrice !== null && row.price < minPrice) return false;
     if (maxPrice !== null && row.price > maxPrice) return false;
     if (minChange !== null && row.changePercent < minChange) return false;
     if (maxChange !== null && row.changePercent > maxChange) return false;
     if (minVolume !== null && row.quoteVolume < minVolume) return false;
     if (maxVolume !== null && row.quoteVolume > maxVolume) return false;
+    for (const filter of fieldFilters) {
+      const rowValue = row[filter.field];
+      if (typeof rowValue === 'number') {
+        const value = finiteOrNull(filter.value);
+        const valueTo = finiteOrNull(filter.valueTo ?? '');
+        if (value === null) continue;
+        if (filter.operator === 'gt' && !(rowValue > value)) return false;
+        if (filter.operator === 'gte' && !(rowValue >= value)) return false;
+        if (filter.operator === 'lt' && !(rowValue < value)) return false;
+        if (filter.operator === 'lte' && !(rowValue <= value)) return false;
+        if (filter.operator === 'eq' && rowValue !== value) return false;
+        if (
+          filter.operator === 'between' &&
+          (valueTo === null ||
+            rowValue < Math.min(value, valueTo) ||
+            rowValue > Math.max(value, valueTo))
+        )
+          return false;
+      } else {
+        const normalizedRow = rowValue.toLocaleLowerCase();
+        const normalizedValue = filter.value.trim().toLocaleLowerCase();
+        if (!normalizedValue) continue;
+        if (filter.operator === 'is' && normalizedRow !== normalizedValue) return false;
+        if (filter.operator === 'isNot' && normalizedRow === normalizedValue) return false;
+        if (filter.operator === 'contains' && !normalizedRow.includes(normalizedValue))
+          return false;
+      }
+    }
     return true;
   });
 
@@ -170,6 +282,9 @@ export const isScannerFilterState = (value: unknown): value is ScannerFilterStat
     typeof candidate.maxChange === 'string' &&
     typeof candidate.minVolume === 'string' &&
     typeof candidate.maxVolume === 'string' &&
+    (candidate.fieldFilters === undefined ||
+      (Array.isArray(candidate.fieldFilters) &&
+        candidate.fieldFilters.every(isScannerFieldFilter))) &&
     SCANNER_SORT_KEYS.includes(candidate.sort as ScannerSortKey) &&
     (candidate.direction === 'asc' || candidate.direction === 'desc')
   );

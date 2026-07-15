@@ -68,17 +68,44 @@ assert.deepEqual(defaults.assetGroups, ['stocks']);
 assert.equal(defaults.sort, 'quoteVolume');
 assert.equal(defaults.limit, 50);
 
-const combined = parseScannerSearchParams(new URLSearchParams({
-  assets: 'stocks,spot,unknown',
-  minChange: '2',
-  sort: 'changePercent',
-  direction: 'desc',
-}));
+const combined = parseScannerSearchParams(
+  new URLSearchParams({
+    assets: 'stocks,spot,unknown',
+    minChange: '2',
+    sort: 'changePercent',
+    direction: 'desc',
+  }),
+);
 assert.deepEqual(combined.assetGroups, ['stocks', 'spot']);
 
 const filtered = applyScannerQuery(rows, combined);
 assert.equal(filtered.total, 1);
 assert.equal(filtered.rows[0]?.symbol, 'NVDA');
+
+const dynamicFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    assets: 'stocks,spot',
+    filters: JSON.stringify([
+      { field: 'price', operator: 'between', value: '175', valueTo: '220' },
+      { field: 'market', operator: 'is', value: 'NASDAQ' },
+    ]),
+  }),
+);
+const dynamicallyFiltered = applyScannerQuery(rows, dynamicFilters);
+assert.deepEqual(
+  dynamicallyFiltered.rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL'],
+);
+
+const invalidDynamicFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'marketCap', operator: 'gt', value: '1' },
+      { field: 'market', operator: 'gt', value: 'NASDAQ' },
+    ]),
+  }),
+);
+assert.deepEqual(invalidDynamicFilters.fieldFilters, []);
 
 const searched = applyScannerQuery(rows, {
   ...defaults,

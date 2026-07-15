@@ -2,29 +2,89 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 const rows = [
   {
-    id: 'STOCK:AAPL', symbol: 'AAPL', name: 'Apple Inc.', assetGroup: 'stocks', venue: 'stocks',
-    market: 'NASDAQ', currency: 'USD', price: 210, change: 2.5, changePercent: 1.2,
-    high: 212, low: 205, volume: 50_000_000, quoteVolume: 10_500_000_000, color: '#a2aaad',
+    id: 'STOCK:AAPL',
+    symbol: 'AAPL',
+    name: 'Apple Inc.',
+    assetGroup: 'stocks',
+    venue: 'stocks',
+    market: 'NASDAQ',
+    currency: 'USD',
+    price: 210,
+    change: 2.5,
+    changePercent: 1.2,
+    high: 212,
+    low: 205,
+    volume: 50_000_000,
+    quoteVolume: 10_500_000_000,
+    color: '#a2aaad',
   },
   {
-    id: 'STOCK:NVDA', symbol: 'NVDA', name: 'NVIDIA Corporation', assetGroup: 'stocks', venue: 'stocks',
-    market: 'NASDAQ', currency: 'USD', price: 180, change: 6, changePercent: 3.45,
-    high: 182, low: 174, volume: 80_000_000, quoteVolume: 14_400_000_000, color: '#76b900',
+    id: 'STOCK:NVDA',
+    symbol: 'NVDA',
+    name: 'NVIDIA Corporation',
+    assetGroup: 'stocks',
+    venue: 'stocks',
+    market: 'NASDAQ',
+    currency: 'USD',
+    price: 180,
+    change: 6,
+    changePercent: 3.45,
+    high: 182,
+    low: 174,
+    volume: 80_000_000,
+    quoteVolume: 14_400_000_000,
+    color: '#76b900',
   },
   {
-    id: 'BTCUSDT', symbol: 'BTCUSDT', name: 'Bitcoin / Tether', assetGroup: 'spot', venue: 'binance-spot',
-    market: 'Binance', currency: 'USDT', price: 65_000, change: -1_000, changePercent: -1.51,
-    high: 67_000, low: 64_500, volume: 20_000, quoteVolume: 1_300_000_000, color: '#f7931a',
+    id: 'BTCUSDT',
+    symbol: 'BTCUSDT',
+    name: 'Bitcoin / Tether',
+    assetGroup: 'spot',
+    venue: 'binance-spot',
+    market: 'Binance',
+    currency: 'USDT',
+    price: 65_000,
+    change: -1_000,
+    changePercent: -1.51,
+    high: 67_000,
+    low: 64_500,
+    volume: 20_000,
+    quoteVolume: 1_300_000_000,
+    color: '#f7931a',
   },
   {
-    id: 'INDEX:^GSPC', symbol: '^GSPC', name: 'S&P 500', assetGroup: 'indices', venue: 'indices',
-    market: 'SNP', currency: 'USD', price: 6_100, change: 20, changePercent: 0.33,
-    high: 6_120, low: 6_050, volume: 2_000_000_000, quoteVolume: 12_200_000_000_000, color: '#2962ff',
+    id: 'INDEX:^GSPC',
+    symbol: '^GSPC',
+    name: 'S&P 500',
+    assetGroup: 'indices',
+    venue: 'indices',
+    market: 'SNP',
+    currency: 'USD',
+    price: 6_100,
+    change: 20,
+    changePercent: 0.33,
+    high: 6_120,
+    low: 6_050,
+    volume: 2_000_000_000,
+    quoteVolume: 12_200_000_000_000,
+    color: '#2962ff',
   },
   {
-    id: 'BINANCE_FUTURES:ETHUSDT', symbol: 'ETHUSDT', name: 'ETH / USDT', assetGroup: 'futures', venue: 'binance-futures',
-    market: 'Binance USD-M', currency: 'USDT', price: 3_500, change: 105, changePercent: 3.1,
-    high: 3_560, low: 3_360, volume: 600_000, quoteVolume: 2_100_000_000, color: '#627eea',
+    id: 'BINANCE_FUTURES:ETHUSDT',
+    symbol: 'ETHUSDT',
+    name: 'ETH / USDT',
+    assetGroup: 'futures',
+    venue: 'binance-futures',
+    market: 'Binance USD-M',
+    currency: 'USDT',
+    price: 3_500,
+    change: 105,
+    changePercent: 3.1,
+    high: 3_560,
+    low: 3_360,
+    volume: 600_000,
+    quoteVolume: 2_100_000_000,
+    color: '#627eea',
   },
 ] as const;
 
@@ -34,23 +94,63 @@ const fulfillApi = async (route: Route) => {
     const groups = (url.searchParams.get('assets') ?? 'stocks').split(',');
     const query = (url.searchParams.get('query') ?? '').toUpperCase();
     const minChange = Number(url.searchParams.get('minChange') || '-Infinity');
+    const fieldFilters = JSON.parse(url.searchParams.get('filters') ?? '[]') as Array<{
+      field: keyof (typeof rows)[number];
+      operator: string;
+      value: string;
+      valueTo?: string;
+    }>;
     const sort = url.searchParams.get('sort') ?? 'quoteVolume';
     const direction = url.searchParams.get('direction') === 'asc' ? 1 : -1;
     const filtered = rows
       .filter((row) => groups.includes(row.assetGroup))
-      .filter((row) => !query || `${row.symbol} ${row.name} ${row.market}`.toUpperCase().includes(query))
+      .filter(
+        (row) => !query || `${row.symbol} ${row.name} ${row.market}`.toUpperCase().includes(query),
+      )
       .filter((row) => row.changePercent >= minChange)
+      .filter((row) =>
+        fieldFilters.every((filter) => {
+          const rowValue = row[filter.field];
+          if (typeof rowValue === 'number') {
+            const value = Number(filter.value);
+            const valueTo = Number(filter.valueTo);
+            if (filter.operator === 'gt') return rowValue > value;
+            if (filter.operator === 'gte') return rowValue >= value;
+            if (filter.operator === 'lt') return rowValue < value;
+            if (filter.operator === 'lte') return rowValue <= value;
+            if (filter.operator === 'eq') return rowValue === value;
+            if (filter.operator === 'between')
+              return rowValue >= Math.min(value, valueTo) && rowValue <= Math.max(value, valueTo);
+            return true;
+          }
+          const normalizedRow = String(rowValue).toLowerCase();
+          const normalizedValue = filter.value.toLowerCase();
+          if (filter.operator === 'is') return normalizedRow === normalizedValue;
+          if (filter.operator === 'isNot') return normalizedRow !== normalizedValue;
+          return normalizedRow.includes(normalizedValue);
+        }),
+      )
       .sort((left, right) => {
         const leftValue = sort === 'symbol' ? left.symbol : Number(left[sort as keyof typeof left]);
-        const rightValue = sort === 'symbol' ? right.symbol : Number(right[sort as keyof typeof right]);
-        return (typeof leftValue === 'string'
-          ? leftValue.localeCompare(String(rightValue))
-          : leftValue - Number(rightValue)) * direction;
+        const rightValue =
+          sort === 'symbol' ? right.symbol : Number(right[sort as keyof typeof right]);
+        return (
+          (typeof leftValue === 'string'
+            ? leftValue.localeCompare(String(rightValue))
+            : leftValue - Number(rightValue)) * direction
+        );
       });
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ rows: filtered, total: filtered.length, offset: 0, limit: 50, updatedAt: Date.now(), warnings: [] }),
+      body: JSON.stringify({
+        rows: filtered,
+        total: filtered.length,
+        offset: 0,
+        limit: 50,
+        updatedAt: Date.now(),
+        warnings: [],
+      }),
     });
     return;
   }
@@ -61,7 +161,11 @@ const fulfillApi = async (route: Route) => {
   }
 
   if (url.pathname.includes('ticker')) {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tickers: [] }) });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tickers: [] }),
+    });
     return;
   }
 
@@ -69,7 +173,9 @@ const fulfillApi = async (route: Route) => {
 };
 
 const installMocks = async (page: Page) => {
-  await page.route('https://www.googletagmanager.com/gtag/js**', (route) => route.fulfill({ status: 200, body: '' }));
+  await page.route('https://www.googletagmanager.com/gtag/js**', (route) =>
+    route.fulfill({ status: 200, body: '' }),
+  );
   await page.route('**/api/**', fulfillApi);
 };
 
@@ -92,10 +198,16 @@ test('opens from the existing rail icon and scans multiple asset types', async (
 
   await page.getByRole('button', { name: 'Indices' }).click();
   await page.getByRole('button', { name: 'Perpetual futures' }).click();
-  await expect(page.getByRole('button', { name: 'Indices' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Perpetual futures' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Indices' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Perpetual futures' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
-  await page.getByPlaceholder('Search symbol, company or market').fill('btc');
+  await page.getByPlaceholder('Search symbols').fill('btc');
   await expect(page.getByText('Bitcoin / Tether')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
@@ -105,7 +217,13 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await page.goto('/scanner');
   await expect(page.getByText('Apple Inc.')).toBeVisible();
 
-  await page.getByText('Min change %').locator('..').getByRole('spinbutton').fill('2');
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
+  await expect(filterCatalog).toBeVisible();
+  await filterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('spinbutton').fill('2');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('Change % greater than or equal 2')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 
@@ -114,7 +232,9 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await expect(page.getByRole('status')).toContainText('Preset saved locally');
 
   await page.reload();
-  await page.getByRole('combobox', { name: 'Saved scanner presets' }).selectOption({ label: 'Momentum stocks' });
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Momentum stocks' });
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await page.getByRole('link', { name: 'Open NVDA chart' }).click();
   await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
@@ -125,8 +245,11 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
   await installMocks(page);
   await page.goto('/scanner');
 
-  await expect(page.getByRole('heading', { name: 'Asset scanner' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stocks' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Market Screener' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stocks' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
 
   const layout = await page.evaluate(() => {
@@ -140,5 +263,29 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
     };
   });
 
-  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: true });
+  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: false });
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+});
+
+test('uses the light theme and supports filter discovery, editing, and removal', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
+  await filterCatalog.getByRole('searchbox', { name: 'Search available filters' }).fill('market');
+  await expect(filterCatalog.getByRole('button', { name: 'Market', exact: true })).toBeVisible();
+  await expect(filterCatalog.getByRole('button', { name: 'Price', exact: true })).toHaveCount(0);
+  await filterCatalog.getByRole('button', { name: 'Market', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Value' }).fill('NASDAQ');
+  await page.getByRole('button', { name: 'Apply' }).click();
+
+  await expect(page.getByText('Market is NASDAQ')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Market filter' }).click();
+  await expect(page.getByText('Market is NASDAQ')).toHaveCount(0);
 });

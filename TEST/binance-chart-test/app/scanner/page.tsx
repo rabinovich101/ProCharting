@@ -5,12 +5,15 @@ import {
   ArrowLeft,
   Bookmark,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Plus,
   RotateCw,
   Save,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -19,6 +22,9 @@ import {
   SCANNER_ASSET_GROUPS,
   isScannerFilterState,
   type ScannerAssetGroup,
+  type ScannerFieldFilter,
+  type ScannerFilterField,
+  type ScannerFilterOperator,
   type ScannerFilterState,
   type ScannerPreset,
   type ScannerResponse,
@@ -41,6 +47,63 @@ const ASSET_LABELS: Record<ScannerAssetGroup, string> = {
   futures: 'Perpetual futures',
 };
 
+const FILTER_LABELS: Record<ScannerFilterField, string> = {
+  price: 'Price',
+  changePercent: 'Change %',
+  change: 'Change',
+  volume: 'Volume',
+  quoteVolume: 'Traded value',
+  high: 'Day high',
+  low: 'Day low',
+  market: 'Market',
+  currency: 'Currency / quote',
+};
+
+const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
+  { title: 'Security info', fields: ['market', 'currency'] },
+  {
+    title: 'Market data',
+    fields: ['price', 'changePercent', 'change', 'volume', 'quoteVolume', 'high', 'low'],
+  },
+];
+
+const NUMERIC_FILTERS = new Set<ScannerFilterField>([
+  'price',
+  'changePercent',
+  'change',
+  'volume',
+  'quoteVolume',
+  'high',
+  'low',
+]);
+
+const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
+  gt: 'Greater than',
+  gte: 'Greater than or equal',
+  lt: 'Less than',
+  lte: 'Less than or equal',
+  eq: 'Equal to',
+  between: 'Between',
+  is: 'Is',
+  isNot: 'Is not',
+  contains: 'Contains',
+};
+
+const migrateScannerFilters = (filters: ScannerFilterState): ScannerFilterState => {
+  if ((filters.fieldFilters ?? []).length > 0) return filters;
+  const fieldFilters: ScannerFieldFilter[] = [];
+  const addRange = (field: ScannerFilterField, minimum: string, maximum: string) => {
+    if (minimum && maximum)
+      fieldFilters.push({ field, operator: 'between', value: minimum, valueTo: maximum });
+    else if (minimum) fieldFilters.push({ field, operator: 'gte', value: minimum });
+    else if (maximum) fieldFilters.push({ field, operator: 'lte', value: maximum });
+  };
+  addRange('price', filters.minPrice, filters.maxPrice);
+  addRange('changePercent', filters.minChange, filters.maxChange);
+  addRange('quoteVolume', filters.minVolume, filters.maxVolume);
+  return { ...filters, fieldFilters };
+};
+
 interface ScannerPresetRow {
   id: string;
   name: string;
@@ -59,17 +122,19 @@ const loadLocalPresets = (): ScannerPreset[] => {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(PRESET_STORAGE_KEY) ?? '[]');
     if (!Array.isArray(value)) return [];
-    return value.filter((preset): preset is ScannerPreset => {
-      if (!preset || typeof preset !== 'object') return false;
-      const candidate = preset as Partial<ScannerPreset>;
-      return (
-        typeof candidate.id === 'string' &&
-        typeof candidate.name === 'string' &&
-        typeof candidate.createdAt === 'number' &&
-        typeof candidate.updatedAt === 'number' &&
-        isScannerFilterState(candidate.filters)
-      );
-    }).slice(0, MAX_PRESETS);
+    return value
+      .filter((preset): preset is ScannerPreset => {
+        if (!preset || typeof preset !== 'object') return false;
+        const candidate = preset as Partial<ScannerPreset>;
+        return (
+          typeof candidate.id === 'string' &&
+          typeof candidate.name === 'string' &&
+          typeof candidate.createdAt === 'number' &&
+          typeof candidate.updatedAt === 'number' &&
+          isScannerFilterState(candidate.filters)
+        );
+      })
+      .slice(0, MAX_PRESETS);
   } catch {
     return [];
   }
@@ -119,6 +184,7 @@ const scannerParams = (filters: ScannerFilterState, page: number) => {
     offset: String(page * PAGE_SIZE),
     limit: String(PAGE_SIZE),
   });
+  params.set('filters', JSON.stringify(filters.fieldFilters ?? []));
   return params;
 };
 
@@ -138,6 +204,12 @@ export default function ScannerPage() {
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterSearch, setFilterSearch] = useState('');
+  const [editingField, setEditingField] = useState<ScannerFilterField | null>(null);
+  const [editingOperator, setEditingOperator] = useState<ScannerFilterOperator>('gte');
+  const [editingValue, setEditingValue] = useState('');
+  const [editingValueTo, setEditingValueTo] = useState('');
 
   const updateFilters = useCallback((patch: Partial<ScannerFilterState>) => {
     setFilters((current) => ({ ...current, ...patch }));
@@ -186,13 +258,15 @@ export default function ScannerPage() {
 
       const remote = ((data ?? []) as ScannerPresetRow[]).flatMap((row): ScannerPreset[] => {
         if (!isScannerFilterState(row.definition)) return [];
-        return [{
-          id: row.id,
-          name: row.name,
-          filters: row.definition,
-          createdAt: Date.parse(row.created_at),
-          updatedAt: Date.parse(row.updated_at),
-        }];
+        return [
+          {
+            id: row.id,
+            name: row.name,
+            filters: row.definition,
+            createdAt: Date.parse(row.created_at),
+            updatedAt: Date.parse(row.updated_at),
+          },
+        ];
       });
       const merged = mergePresets(loadLocalPresets(), remote);
       setPresets(merged);
@@ -209,7 +283,11 @@ export default function ScannerPage() {
       if (rowsToSync.length > 0) {
         const { error: upsertError } = await supabase.from('scanner_presets').upsert(rowsToSync);
         if (!cancelled) {
-          setPresetStatus(upsertError ? 'Presets are saved locally; account sync is unavailable.' : 'Presets synced to your account.');
+          setPresetStatus(
+            upsertError
+              ? 'Presets are saved locally; account sync is unavailable.'
+              : 'Presets synced to your account.',
+          );
         }
       }
     };
@@ -241,7 +319,9 @@ export default function ScannerPage() {
         setRows([]);
         setTotal(0);
         setWarnings([]);
-        setError(fetchError instanceof Error ? fetchError.message : 'Scanner data could not be loaded.');
+        setError(
+          fetchError instanceof Error ? fetchError.message : 'Scanner data could not be loaded.',
+        );
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -287,20 +367,33 @@ export default function ScannerPage() {
     }
 
     const now = Date.now();
-    const existing = activePresetId ? presets.find((preset) => preset.id === activePresetId) : undefined;
+    const existing = activePresetId
+      ? presets.find((preset) => preset.id === activePresetId)
+      : undefined;
     const preset: ScannerPreset = {
       id: existing?.id ?? crypto.randomUUID(),
       name,
-      filters: { ...filters, assetGroups: [...filters.assetGroups] },
+      filters: {
+        ...filters,
+        assetGroups: [...filters.assetGroups],
+        fieldFilters: (filters.fieldFilters ?? []).map((filter) => ({ ...filter })),
+      },
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-    const next = mergePresets(presets.filter((value) => value.id !== preset.id), [preset]);
+    const next = mergePresets(
+      presets.filter((value) => value.id !== preset.id),
+      [preset],
+    );
     setPresets(next);
     persistLocalPresets(next);
     setActivePresetId(preset.id);
     setPresetName(preset.name);
-    setPresetStatus(authUser ? 'Preset saved and syncing…' : 'Preset saved locally. Sign in from the chart to sync it.');
+    setPresetStatus(
+      authUser
+        ? 'Preset saved and syncing…'
+        : 'Preset saved locally. Sign in from the chart to sync it.',
+    );
 
     const supabase = supabaseRef.current;
     if (supabase && authUser) {
@@ -312,7 +405,9 @@ export default function ScannerPage() {
         created_at: new Date(preset.createdAt).toISOString(),
         updated_at: new Date(preset.updatedAt).toISOString(),
       });
-      setPresetStatus(syncError ? 'Preset saved locally; account sync failed.' : 'Preset saved to your account.');
+      setPresetStatus(
+        syncError ? 'Preset saved locally; account sync failed.' : 'Preset saved to your account.',
+      );
     }
   };
 
@@ -324,7 +419,12 @@ export default function ScannerPage() {
       return;
     }
     setPresetName(preset.name);
-    setFilters({ ...preset.filters, assetGroups: [...preset.filters.assetGroups] });
+    const migrated = migrateScannerFilters(preset.filters);
+    setFilters({
+      ...migrated,
+      assetGroups: [...migrated.assetGroups],
+      fieldFilters: [...(migrated.fieldFilters ?? [])],
+    });
     setPage(0);
     setPresetStatus(`Loaded ${preset.name}.`);
   };
@@ -349,10 +449,61 @@ export default function ScannerPage() {
     setPage(0);
     setActivePresetId('');
     setPresetName('');
+    setFilterMenuOpen(false);
+    setEditingField(null);
   };
 
   const openChart = (row: ScannerRow) => {
     window.location.assign(`/?symbol=${encodeURIComponent(row.id)}`);
+  };
+
+  const activeFieldFilters = filters.fieldFilters ?? [];
+
+  const openFilterEditor = (field: ScannerFilterField) => {
+    const existing = activeFieldFilters.find((filter) => filter.field === field);
+    setEditingField(field);
+    setEditingOperator(existing?.operator ?? (NUMERIC_FILTERS.has(field) ? 'gte' : 'is'));
+    setEditingValue(existing?.value ?? '');
+    setEditingValueTo(existing?.valueTo ?? '');
+  };
+
+  const applyFieldFilter = () => {
+    if (!editingField || !editingValue.trim()) return;
+    const nextFilter: ScannerFieldFilter = {
+      field: editingField,
+      operator: editingOperator,
+      value: editingValue.trim(),
+      ...(editingOperator === 'between' && editingValueTo.trim()
+        ? { valueTo: editingValueTo.trim() }
+        : {}),
+    };
+    updateFilters({
+      fieldFilters: [
+        ...activeFieldFilters.filter((filter) => filter.field !== editingField),
+        nextFilter,
+      ],
+    });
+    setFilterMenuOpen(false);
+    setEditingField(null);
+  };
+
+  const removeFieldFilter = (field: ScannerFilterField) => {
+    updateFilters({ fieldFilters: activeFieldFilters.filter((filter) => filter.field !== field) });
+    if (editingField === field) setEditingField(null);
+  };
+
+  const applyQuickPriceFilter = (operator: ScannerFilterOperator, value: string, valueTo = '') => {
+    setEditingOperator(operator);
+    setEditingValue(value);
+    setEditingValueTo(valueTo);
+  };
+
+  const filterSummary = (filter: ScannerFieldFilter) => {
+    const suffix =
+      filter.operator === 'between'
+        ? `${filter.value}–${filter.valueTo ?? ''}`
+        : `${OPERATOR_LABELS[filter.operator].toLocaleLowerCase()} ${filter.value}`;
+    return `${FILTER_LABELS[filter.field]} ${suffix}`;
   };
 
   const activeAssetLabel = useMemo(
@@ -363,34 +514,44 @@ export default function ScannerPage() {
   return (
     <main className={styles.shell}>
       <header className={styles.topbar}>
-        <a className={styles.backLink} href="/" aria-label="Back to chart">
-          <ArrowLeft size={17} />
-          <span>Chart</span>
-        </a>
         <div className={styles.brandLockup}>
-          <span className={styles.brandMark} aria-hidden="true">P</span>
+          <span className={styles.brandMark} aria-hidden="true">
+            P
+          </span>
           <div>
             <strong>ProCharting</strong>
-            <span>Market scanner</span>
+            <span>Screener</span>
           </div>
         </div>
-        <div className={styles.syncState} data-synced={authUser ? 'true' : 'false'}>
-          <span />
-          {authUser ? 'Account presets on' : 'Local presets'}
-        </div>
+        <a className={styles.backLink} href="/" aria-label="Back to chart">
+          <ArrowLeft size={16} />
+          <span>Back to chart</span>
+        </a>
       </header>
 
       <section className={styles.workspace} aria-labelledby="scanner-title">
         <div className={styles.headingRow}>
           <div>
-            <span className={styles.eyebrow}>Unified market view</span>
-            <h1 id="scanner-title">Asset scanner</h1>
-            <p>{activeAssetLabel} · price, change and volume in one sortable tape</p>
+            <h1 id="scanner-title">Market Screener</h1>
+            <button className={styles.universeButton} type="button" aria-label="Selected markets">
+              {activeAssetLabel}
+              <ChevronDown size={15} />
+            </button>
           </div>
-          <button className={styles.refreshButton} type="button" onClick={() => setRefreshNonce((value) => value + 1)}>
-            <RotateCw size={15} />
-            Refresh
-          </button>
+          <div className={styles.headingActions}>
+            <span className={styles.syncState} data-synced={authUser ? 'true' : 'false'}>
+              <span />
+              {authUser ? 'Synced' : 'Local presets'}
+            </span>
+            <button
+              className={styles.refreshButton}
+              type="button"
+              aria-label="Refresh scanner"
+              onClick={() => setRefreshNonce((value) => value + 1)}
+            >
+              <RotateCw size={16} />
+            </button>
+          </div>
         </div>
 
         <div className={styles.controlDeck}>
@@ -406,7 +567,7 @@ export default function ScannerPage() {
                   aria-pressed={checked}
                   onClick={() => toggleAssetGroup(group)}
                 >
-                  <span className={styles.checkBox}>{checked && <Check size={11} strokeWidth={3} />}</span>
+                  {checked && <Check size={13} strokeWidth={2.5} />}
                   {ASSET_LABELS[group]}
                 </button>
               );
@@ -415,28 +576,234 @@ export default function ScannerPage() {
 
           <div className={styles.filterRow}>
             <label className={styles.searchField}>
-              <Search size={16} aria-hidden="true" />
+              <Search size={15} aria-hidden="true" />
               <input
                 type="search"
                 value={filters.query}
-                placeholder="Search symbol, company or market"
+                placeholder="Search symbols"
                 onChange={(event) => updateFilters({ query: event.target.value })}
               />
             </label>
-            <NumericFilter label="Min price" value={filters.minPrice} onChange={(minPrice) => updateFilters({ minPrice })} />
-            <NumericFilter label="Max price" value={filters.maxPrice} onChange={(maxPrice) => updateFilters({ maxPrice })} />
-            <NumericFilter label="Min change %" value={filters.minChange} onChange={(minChange) => updateFilters({ minChange })} />
-            <NumericFilter label="Max change %" value={filters.maxChange} onChange={(maxChange) => updateFilters({ maxChange })} />
-            <NumericFilter label="Min traded value" value={filters.minVolume} onChange={(minVolume) => updateFilters({ minVolume })} />
-            <NumericFilter label="Max traded value" value={filters.maxVolume} onChange={(maxVolume) => updateFilters({ maxVolume })} />
-            <button className={styles.resetButton} type="button" onClick={resetFilters}>Reset</button>
+            {activeFieldFilters.map((filter) => (
+              <div className={styles.activeFilter} key={filter.field}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterMenuOpen(true);
+                    openFilterEditor(filter.field);
+                  }}
+                >
+                  {filterSummary(filter)}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
+                  onClick={() => removeFieldFilter(filter.field)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+            <div className={styles.filterMenuWrap}>
+              <button
+                className={styles.addFilterButton}
+                type="button"
+                aria-expanded={filterMenuOpen}
+                onClick={() => {
+                  setFilterMenuOpen((open) => !open);
+                  setEditingField(null);
+                  setFilterSearch('');
+                }}
+              >
+                <Plus size={15} />
+                Add filter
+              </button>
+              {filterMenuOpen && (
+                <div
+                  className={styles.filterDialog}
+                  role="dialog"
+                  aria-label={editingField ? `${FILTER_LABELS[editingField]} filter` : 'Filters'}
+                >
+                  <div className={styles.filterDialogHeader}>
+                    {editingField && (
+                      <button
+                        type="button"
+                        aria-label="Back to filter list"
+                        onClick={() => setEditingField(null)}
+                      >
+                        <ArrowLeft size={16} />
+                      </button>
+                    )}
+                    <strong>{editingField ? FILTER_LABELS[editingField] : 'Filters'}</strong>
+                    <button
+                      type="button"
+                      aria-label="Close filters"
+                      onClick={() => setFilterMenuOpen(false)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  {!editingField ? (
+                    <div className={styles.filterCatalog}>
+                      <label className={styles.catalogSearch}>
+                        <Search size={15} />
+                        <input
+                          type="search"
+                          aria-label="Search available filters"
+                          placeholder="Search filters"
+                          value={filterSearch}
+                          onChange={(event) => setFilterSearch(event.target.value)}
+                          autoFocus
+                        />
+                      </label>
+                      {FILTER_CATALOG.map((category) => {
+                        const fields = category.fields.filter((field) =>
+                          FILTER_LABELS[field]
+                            .toLocaleLowerCase()
+                            .includes(filterSearch.toLocaleLowerCase()),
+                        );
+                        if (fields.length === 0) return null;
+                        return (
+                          <section key={category.title}>
+                            <h2>
+                              {category.title}
+                              <span>{fields.length}</span>
+                            </h2>
+                            {fields.map((field) => (
+                              <button
+                                type="button"
+                                key={field}
+                                onClick={() => openFilterEditor(field)}
+                              >
+                                <span>{FILTER_LABELS[field]}</span>
+                                {activeFieldFilters.some((filter) => filter.field === field) && (
+                                  <Check size={15} />
+                                )}
+                              </button>
+                            ))}
+                          </section>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={styles.filterEditor}>
+                      {editingField === 'price' && (
+                        <div className={styles.quickFilters}>
+                          <span>Popular</span>
+                          <button type="button" onClick={() => applyQuickPriceFilter('gt', '100')}>
+                            Above 100
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyQuickPriceFilter('between', '10', '100')}
+                          >
+                            10 to 100
+                          </button>
+                          <button type="button" onClick={() => applyQuickPriceFilter('lte', '10')}>
+                            10 and below
+                          </button>
+                          <button type="button" onClick={() => applyQuickPriceFilter('lte', '5')}>
+                            5 and below
+                          </button>
+                        </div>
+                      )}
+                      <label className={styles.editorField}>
+                        <span>Condition</span>
+                        <select
+                          value={editingOperator}
+                          onChange={(event) =>
+                            setEditingOperator(event.target.value as ScannerFilterOperator)
+                          }
+                        >
+                          {(NUMERIC_FILTERS.has(editingField)
+                            ? ['gt', 'gte', 'lt', 'lte', 'eq', 'between']
+                            : ['is', 'isNot', 'contains']
+                          ).map((operator) => (
+                            <option key={operator} value={operator}>
+                              {OPERATOR_LABELS[operator as ScannerFilterOperator]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className={styles.valueFields}>
+                        <label className={styles.editorField}>
+                          <span>{editingOperator === 'between' ? 'From' : 'Value'}</span>
+                          <input
+                            type={NUMERIC_FILTERS.has(editingField) ? 'number' : 'text'}
+                            inputMode={NUMERIC_FILTERS.has(editingField) ? 'decimal' : undefined}
+                            value={editingValue}
+                            onChange={(event) => setEditingValue(event.target.value)}
+                            placeholder={NUMERIC_FILTERS.has(editingField) ? '0' : 'Enter value'}
+                            autoFocus
+                          />
+                        </label>
+                        {editingOperator === 'between' && (
+                          <label className={styles.editorField}>
+                            <span>To</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              value={editingValueTo}
+                              onChange={(event) => setEditingValueTo(event.target.value)}
+                              placeholder="0"
+                            />
+                          </label>
+                        )}
+                      </div>
+                      <div className={styles.editorActions}>
+                        {activeFieldFilters.some((filter) => filter.field === editingField) && (
+                          <button
+                            className={styles.removeFilterButton}
+                            type="button"
+                            onClick={() => {
+                              removeFieldFilter(editingField);
+                              setFilterMenuOpen(false);
+                            }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                        <button
+                          className={styles.applyFilterButton}
+                          type="button"
+                          disabled={
+                            !editingValue.trim() ||
+                            (editingOperator === 'between' && !editingValueTo.trim())
+                          }
+                          onClick={applyFieldFilter}
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              className={styles.resetButton}
+              type="button"
+              aria-label="Reset options"
+              onClick={resetFilters}
+            >
+              Reset
+            </button>
           </div>
 
           <div className={styles.presetRow}>
-            <Bookmark size={16} aria-hidden="true" />
-            <select aria-label="Saved scanner presets" value={activePresetId} onChange={(event) => applyPreset(event.target.value)}>
+            <Bookmark size={15} aria-hidden="true" />
+            <select
+              aria-label="Saved scanner presets"
+              value={activePresetId}
+              onChange={(event) => applyPreset(event.target.value)}
+            >
               <option value="">Saved presets</option>
-              {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
             </select>
             <input
               aria-label="Preset name"
@@ -453,14 +820,26 @@ export default function ScannerPage() {
               <Save size={14} />
               Save
             </button>
-            <button className={styles.iconButton} type="button" aria-label="Delete selected preset" disabled={!activePresetId} onClick={() => void deletePreset()}>
+            <button
+              className={styles.iconButton}
+              type="button"
+              aria-label="Delete selected preset"
+              disabled={!activePresetId}
+              onClick={() => void deletePreset()}
+            >
               <Trash2 size={15} />
             </button>
-            <span className={styles.presetStatus} role="status">{presetStatus}</span>
+            <span className={styles.presetStatus} role="status">
+              {presetStatus}
+            </span>
           </div>
         </div>
 
-        {warnings.length > 0 && <div className={styles.warning} role="status">{warnings.join(' ')}</div>}
+        {warnings.length > 0 && (
+          <div className={styles.warning} role="status">
+            {warnings.join(' ')}
+          </div>
+        )}
 
         <section className={styles.tablePanel} aria-label="Scanner results">
           <div className={styles.tableMeta}>
@@ -468,7 +847,11 @@ export default function ScannerPage() {
               <strong>{total.toLocaleString()}</strong>
               <span>matching assets</span>
             </div>
-            <span>{updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Loading market data'}</span>
+            <span>
+              {updatedAt
+                ? `Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                : 'Loading market data'}
+            </span>
           </div>
 
           <div className={styles.tableViewport} aria-busy={loading}>
@@ -478,78 +861,156 @@ export default function ScannerPage() {
                   <SortHeader label="Symbol" sort="symbol" filters={filters} onSort={changeSort} />
                   <th>Type</th>
                   <th>Market</th>
-                  <SortHeader label="Price" sort="price" filters={filters} onSort={changeSort} numeric />
-                  <SortHeader label="Change %" sort="changePercent" filters={filters} onSort={changeSort} numeric />
+                  <SortHeader
+                    label="Price"
+                    sort="price"
+                    filters={filters}
+                    onSort={changeSort}
+                    numeric
+                  />
+                  <SortHeader
+                    label="Change %"
+                    sort="changePercent"
+                    filters={filters}
+                    onSort={changeSort}
+                    numeric
+                  />
                   <th className={styles.numeric}>Change</th>
-                  <SortHeader label="Volume" sort="volume" filters={filters} onSort={changeSort} numeric />
-                  <SortHeader label="Traded value" sort="quoteVolume" filters={filters} onSort={changeSort} numeric />
+                  <SortHeader
+                    label="Volume"
+                    sort="volume"
+                    filters={filters}
+                    onSort={changeSort}
+                    numeric
+                  />
+                  <SortHeader
+                    label="Traded value"
+                    sort="quoteVolume"
+                    filters={filters}
+                    onSort={changeSort}
+                    numeric
+                  />
                   <th className={styles.numeric}>High</th>
                   <th className={styles.numeric}>Low</th>
                 </tr>
               </thead>
               <tbody>
-                {!loading && !error && rows.map((row) => {
-                  const tone = row.changePercent > 0 ? 'positive' : row.changePercent < 0 ? 'negative' : 'flat';
-                  return (
-                    <tr
-                      key={`${row.venue}:${row.symbol}`}
-                      tabIndex={0}
-                      role="link"
-                      aria-label={`Open ${row.symbol} chart`}
-                      onClick={() => openChart(row)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') openChart(row);
-                      }}
-                    >
-                      <td className={styles.symbolCell}>
-                        <span className={styles.assetBadge} style={{ '--asset-color': row.color ?? '#5078ff' } as React.CSSProperties}>
-                          {row.symbol.replace(/[^A-Z0-9]/gi, '').slice(0, 2)}
-                        </span>
-                        <span>
-                          <strong>{row.symbol}</strong>
-                          <small>{row.name}</small>
-                        </span>
-                      </td>
-                      <td><span className={styles.typePill} data-type={row.assetGroup}>{ASSET_LABELS[row.assetGroup]}</span></td>
-                      <td className={styles.marketCell}>{row.market}</td>
-                      <td className={styles.numeric}>{formatPrice(row.price, row.currency)}</td>
-                      <td className={styles.numeric} data-tone={tone}>{formatPercent(row.changePercent)}</td>
-                      <td className={styles.numeric} data-tone={tone}>{row.change > 0 ? '+' : ''}{formatChange(row.change, row.currency)}</td>
-                      <td className={styles.numeric}>{formatCompact(row.volume)}</td>
-                      <td className={styles.numeric}>{formatCompact(row.quoteVolume)} {row.currency}</td>
-                      <td className={styles.numeric}>{formatPrice(row.high, row.currency)}</td>
-                      <td className={styles.numeric}>{formatPrice(row.low, row.currency)}</td>
-                    </tr>
-                  );
-                })}
+                {!loading &&
+                  !error &&
+                  rows.map((row) => {
+                    const tone =
+                      row.changePercent > 0
+                        ? 'positive'
+                        : row.changePercent < 0
+                          ? 'negative'
+                          : 'flat';
+                    return (
+                      <tr
+                        key={`${row.venue}:${row.symbol}`}
+                        tabIndex={0}
+                        role="link"
+                        aria-label={`Open ${row.symbol} chart`}
+                        onClick={() => openChart(row)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') openChart(row);
+                        }}
+                      >
+                        <td className={styles.symbolCell}>
+                          <span
+                            className={styles.assetBadge}
+                            style={
+                              { '--asset-color': row.color ?? '#5078ff' } as React.CSSProperties
+                            }
+                          >
+                            {row.symbol.replace(/[^A-Z0-9]/gi, '').slice(0, 2)}
+                          </span>
+                          <span>
+                            <strong>{row.symbol}</strong>
+                            <small>{row.name}</small>
+                          </span>
+                        </td>
+                        <td>
+                          <span className={styles.typePill} data-type={row.assetGroup}>
+                            {ASSET_LABELS[row.assetGroup]}
+                          </span>
+                        </td>
+                        <td className={styles.marketCell}>{row.market}</td>
+                        <td className={styles.numeric}>{formatPrice(row.price, row.currency)}</td>
+                        <td className={styles.numeric} data-tone={tone}>
+                          {formatPercent(row.changePercent)}
+                        </td>
+                        <td className={styles.numeric} data-tone={tone}>
+                          {row.change > 0 ? '+' : ''}
+                          {formatChange(row.change, row.currency)}
+                        </td>
+                        <td className={styles.numeric}>{formatCompact(row.volume)}</td>
+                        <td className={styles.numeric}>
+                          {formatCompact(row.quoteVolume)} {row.currency}
+                        </td>
+                        <td className={styles.numeric}>{formatPrice(row.high, row.currency)}</td>
+                        <td className={styles.numeric}>{formatPrice(row.low, row.currency)}</td>
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
 
-            {loading && <div className={styles.tableState}><span className={styles.spinner} />Scanning selected markets…</div>}
-            {!loading && error && <div className={styles.tableState} role="alert"><strong>Scanner unavailable</strong><span>{error}</span><button type="button" onClick={() => setRefreshNonce((value) => value + 1)}>Try again</button></div>}
-            {!loading && !error && rows.length === 0 && <div className={styles.tableState}><strong>No assets match</strong><span>Broaden the price, change, or traded-value range.</span><button type="button" onClick={resetFilters}>Reset filters</button></div>}
+            {loading && (
+              <div className={styles.tableState}>
+                <span className={styles.spinner} />
+                Scanning selected markets…
+              </div>
+            )}
+            {!loading && error && (
+              <div className={styles.tableState} role="alert">
+                <strong>Scanner unavailable</strong>
+                <span>{error}</span>
+                <button type="button" onClick={() => setRefreshNonce((value) => value + 1)}>
+                  Try again
+                </button>
+              </div>
+            )}
+            {!loading && !error && rows.length === 0 && (
+              <div className={styles.tableState}>
+                <strong>No assets match</strong>
+                <span>Broaden the price, change, or traded-value range.</span>
+                <button type="button" onClick={resetFilters}>
+                  Reset filters
+                </button>
+              </div>
+            )}
           </div>
 
           <footer className={styles.pagination}>
-            <span>{resultStart.toLocaleString()}–{resultEnd.toLocaleString()} of {total.toLocaleString()}</span>
+            <span>
+              {resultStart.toLocaleString()}–{resultEnd.toLocaleString()} of{' '}
+              {total.toLocaleString()}
+            </span>
             <div>
-              <button type="button" aria-label="Previous scanner page" disabled={page === 0 || loading} onClick={() => setPage((value) => Math.max(0, value - 1))}><ChevronLeft size={16} /></button>
-              <span>Page {page + 1} of {pageCount}</span>
-              <button type="button" aria-label="Next scanner page" disabled={page + 1 >= pageCount || loading} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></button>
+              <button
+                type="button"
+                aria-label="Previous scanner page"
+                disabled={page === 0 || loading}
+                onClick={() => setPage((value) => Math.max(0, value - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span>
+                Page {page + 1} of {pageCount}
+              </span>
+              <button
+                type="button"
+                aria-label="Next scanner page"
+                disabled={page + 1 >= pageCount || loading}
+                onClick={() => setPage((value) => value + 1)}
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
           </footer>
         </section>
       </section>
     </main>
-  );
-}
-
-function NumericFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <label className={styles.numericFilter}>
-      <span>{label}</span>
-      <input type="number" inputMode="decimal" value={value} onChange={(event) => onChange(event.target.value)} />
-    </label>
   );
 }
 
