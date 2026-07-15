@@ -2,8 +2,8 @@
   --bg: #ffffff;
   --surface: #ffffff;
   --surface-soft: #f7f8fa;
-  --line: #e0e3eb;
-  --line-soft: #eceef2;
+  --line: #e1e3e8;
+  --line-soft: #eceef1;
   --text: #131722;
   --muted: #6a6d78;
   --blue: #2962ff;
@@ -26,7 +26,7 @@
   background: rgba(255, 255, 255, 0.96);
   border-bottom: 1px solid var(--line-soft);
   display: flex;
-  height: 52px;
+  height: 64px;
   justify-content: space-between;
   padding: 0 20px;
   position: sticky;
@@ -81,21 +81,24 @@
 }
 
 .workspace {
-  margin: 0 auto;
-  max-width: 1680px;
-  padding: 18px 20px 32px;
+  padding: 0 20px 24px;
 }
 .headingRow {
   align-items: center;
   display: flex;
   justify-content: space-between;
-  margin-bottom: 16px;
+  min-height: 112px;
+  padding: 14px 0 12px;
+}
+.titleStack {
+  display: grid;
+  gap: 7px;
 }
 .headingRow h1 {
-  font-size: 28px;
-  letter-spacing: -0.035em;
-  line-height: 1.15;
-  margin: 0 0 7px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: 0;
 }
 .universeButton {
   align-items: center;
@@ -104,15 +107,16 @@
   color: var(--text);
   display: inline-flex;
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   gap: 5px;
   padding: 0;
 }
 .headingActions {
   align-items: center;
   display: flex;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 .syncState {
   align-items: center;
@@ -160,15 +164,19 @@
 }
 
 .controlDeck {
-  border: 1px solid var(--line);
-  border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  margin: 0 -20px;
+  padding: 0 20px;
   position: relative;
 }
 .assetStrip {
+  align-items: center;
   display: flex;
   gap: 6px;
+  min-height: 44px;
   overflow-x: auto;
-  padding: 10px 12px 8px;
+  padding: 7px 0 5px;
   scrollbar-width: none;
 }
 .assetStrip::-webkit-scrollbar {
@@ -184,9 +192,9 @@
   display: inline-flex;
   flex: 0 0 auto;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   gap: 5px;
-  height: 30px;
+  height: 34px;
   padding: 0 10px;
 }
 .assetChip:hover {
@@ -201,13 +209,14 @@
 }
 
 .filterRow {
+  align-content: flex-start;
   align-items: center;
-  border-top: 1px solid var(--line-soft);
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  min-height: 49px;
+  min-height: 88px;
   overflow: visible;
-  padding: 8px 12px;
+  padding: 5px 0 10px;
 }
 .searchField {
   align-items: center;
@@ -216,9 +225,9 @@
   border-radius: 6px;
   color: var(--muted);
   display: flex;
-  flex: 0 0 210px;
+  flex: 0 0 194px;
   gap: 7px;
-  height: 32px;
+  height: 34px;
   padding: 0 9px;
 }
 .searchField input,
@@ -235,7 +244,7 @@
   outline: 0;
 }
 .searchField input {
-  font-size: 12px;
+  font-size: 13px;
   height: 100%;
   width: 100%;
 }
@@ -250,32 +259,53 @@
 
 .activeFilter {
   align-items: stretch;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
+  background: #2a2e39;
+  border: 1px solid #2a2e39;
   border-radius: 6px;
   display: flex;
   flex: 0 0 auto;
-  height: 32px;
+  height: 34px;
   overflow: hidden;
 }
 .activeFilter button {
   background: transparent;
   border: 0;
-  color: var(--text);
+  color: #ffffff;
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   padding: 0 9px;
 }
 .activeFilter button:last-child {
-  border-left: 1px solid var(--line);
-  color: var(--muted);
+  border-left: 1px solid #454955;
+  color: #ffffff;
   display: grid;
   padding: 0 7px;
   place-items: center;
 }
 .activeFilter:hover {
-  border-color: #c7cad1;
+  background: #363a45;
+  border-color: #363a45;
+}
+
+.starterFilter {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 13px;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+}
+.starterFilter:hover {
+  background: var(--surface-soft);
+  color: var(--text);
 }
 
 .filterMenuWrap {
@@ -291,9 +321,9 @@
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   gap: 5px;
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
 }
 .addFilterButton:hover,
@@ -305,8 +335,8 @@
   border-color: transparent;
   color: var(--muted);
   font-size: 12px;
-  height: 32px;
-  margin-left: auto;
+  height: 34px;
+  margin-left: 2px;
   padding: 0 9px;
 }
 
@@ -515,13 +545,10 @@
 
 .presetRow {
   align-items: center;
-  background: var(--surface-soft);
-  border-top: 1px solid var(--line-soft);
   color: var(--muted);
   display: flex;
   gap: 7px;
-  min-height: 47px;
-  padding: 7px 12px;
+  min-width: 0;
 }
 .presetRow select,
 .presetRow input {
@@ -533,10 +560,10 @@
   padding: 0 9px;
 }
 .presetRow select {
-  min-width: 150px;
+  min-width: 138px;
 }
 .presetRow input {
-  width: 180px;
+  width: 150px;
 }
 .saveButton {
   background: var(--blue);
@@ -558,7 +585,10 @@
 }
 .presetStatus {
   font-size: 11px;
-  margin-left: 3px;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .warning {
@@ -566,33 +596,95 @@
   border: 1px solid #f2d38b;
   color: #8b6512;
   font-size: 12px;
-  margin-top: 8px;
+  margin: 8px 0;
   padding: 8px 11px;
 }
-.tablePanel {
-  border: 1px solid var(--line);
-  border-top: 0;
-  min-height: 520px;
-}
-.tableMeta {
+.viewBar {
   align-items: center;
   border-bottom: 1px solid var(--line);
   display: flex;
-  height: 43px;
-  justify-content: space-between;
+  height: 48px;
+  margin: 0 -20px;
+  min-width: 0;
+  padding: 0 20px;
+}
+.viewMode {
+  align-items: center;
+  border-right: 1px solid var(--line);
+  display: flex;
+  gap: 2px;
+  margin-right: 10px;
+  padding-right: 10px;
+}
+.viewMode button,
+.viewActions button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 34px;
+  justify-content: center;
+  width: 34px;
+}
+.viewMode button:hover,
+.viewMode button[aria-pressed='true'],
+.viewActions button:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.viewTabs {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.viewTabs::-webkit-scrollbar {
+  display: none;
+}
+.viewTabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 13px;
+  height: 34px;
   padding: 0 12px;
 }
-.tableMeta > div {
-  align-items: baseline;
+.viewTabs button:hover {
+  background: var(--surface-soft);
+}
+.viewTabs button[aria-selected='true'] {
+  background: #f0f1f3;
+  font-weight: 600;
+}
+.viewActions {
+  align-items: center;
   display: flex;
-  gap: 5px;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: 12px;
 }
-.tableMeta strong {
-  font-size: 13px;
-}
-.tableMeta span {
+.viewActions > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.tablePanel {
+  border-bottom: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  margin: 0 -20px;
+  min-height: 520px;
 }
 .tableViewport {
   min-height: 430px;
@@ -602,17 +694,17 @@
 .table {
   border-collapse: separate;
   border-spacing: 0;
-  min-width: 1180px;
+  min-width: 1420px;
   width: 100%;
 }
 .table th {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
-  height: 36px;
-  padding: 0 11px;
+  height: 48px;
+  padding: 0 12px;
   position: sticky;
   text-align: left;
   top: 0;
@@ -620,24 +712,37 @@
   z-index: 4;
 }
 .table th button {
+  align-items: center;
   background: transparent;
   border: 0;
   color: inherit;
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  gap: 5px;
+  gap: 6px;
   padding: 0;
 }
-.table th button span {
+.sortArrow {
   color: #a0a3ab;
+}
+.table th > span,
+.headerLabel {
+  display: inline-grid;
+  line-height: 1.1;
+}
+.table th small,
+.headerLabel small {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+  margin-top: 2px;
 }
 .table td {
   border-bottom: 1px solid var(--line-soft);
   color: var(--text);
-  font-size: 12px;
-  height: 48px;
-  padding: 0 11px;
+  font-size: 12.5px;
+  height: 41px;
+  padding: 0 12px;
   white-space: nowrap;
 }
 .table tbody tr {
@@ -649,7 +754,6 @@
   background: #f5f7fb;
 }
 .numeric {
-  font-family: var(--font-geist-mono), monospace;
   font-variant-numeric: tabular-nums;
   text-align: right !important;
 }
@@ -666,22 +770,41 @@
 .symbolCell {
   align-items: center;
   display: flex;
-  gap: 8px;
-  min-width: 220px;
+  gap: 9px;
+  max-width: 330px;
+  min-width: 330px;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+  width: 330px;
+}
+.table th:first-child {
+  left: 0;
+  z-index: 5;
+}
+.table tbody tr:hover .symbolCell,
+.table tbody tr:focus-visible .symbolCell {
+  background: #f5f7fb;
 }
 .symbolCell > span:last-child {
-  display: grid;
+  align-items: center;
+  display: flex;
+  gap: 10px;
   min-width: 0;
 }
 .symbolCell strong {
+  background: #f0f1f3;
+  border-radius: 5px;
   color: var(--text);
-  font-size: 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 4px 9px;
 }
 .symbolCell small {
   color: var(--muted);
-  font-size: 10px;
-  margin-top: 2px;
-  max-width: 180px;
+  font-size: 12px;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -695,9 +818,15 @@
   flex: 0 0 auto;
   font-size: 8px;
   font-weight: 800;
-  height: 26px;
+  height: 24px;
   justify-content: center;
-  width: 26px;
+  overflow: hidden;
+  width: 24px;
+}
+.assetBadge img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
 }
 .marketCell {
   color: var(--muted) !important;
@@ -737,7 +866,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
-  inset: 36px 0 0;
+  inset: 48px 0 0;
   justify-content: center;
   min-height: 390px;
   position: absolute;
@@ -788,6 +917,17 @@
   width: 29px;
 }
 
+@media (max-width: 1100px) {
+  .presetRow input,
+  .presetStatus,
+  .syncState {
+    display: none;
+  }
+  .viewActions > span {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   .topbar {
     height: 48px;
@@ -799,10 +939,14 @@
     display: none;
   }
   .workspace {
-    padding: 14px 0 24px;
+    padding: 0 0 24px;
   }
   .headingRow {
-    padding: 0 12px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    min-height: 0;
+    padding: 14px 12px;
   }
   .headingRow h1 {
     font-size: 24px;
@@ -810,16 +954,24 @@
   .universeButton {
     font-size: 13px;
   }
+  .headingActions {
+    justify-content: space-between;
+    width: 100%;
+  }
   .controlDeck {
     border-left: 0;
     border-radius: 0;
     border-right: 0;
+    margin: 0;
+    padding: 0 12px;
   }
   .assetStrip {
-    padding-left: 12px;
-    padding-right: 12px;
+    padding-left: 0;
+    padding-right: 0;
   }
   .filterRow {
+    flex-wrap: nowrap;
+    min-height: 49px;
     overflow-x: auto;
     overflow-y: visible;
     scrollbar-width: none;
@@ -845,8 +997,8 @@
     max-height: min(520px, calc(100vh - 190px));
   }
   .presetRow {
-    align-items: stretch;
-    flex-wrap: wrap;
+    align-items: center;
+    flex: 1;
   }
   .presetRow > svg {
     display: none;
@@ -858,14 +1010,29 @@
     width: auto;
   }
   .presetStatus {
-    flex-basis: 100%;
-    min-height: 11px;
+    display: none;
   }
-  .tableMeta {
+  .viewBar {
+    margin: 0;
     padding: 0 10px;
   }
+  .viewMode {
+    margin-right: 6px;
+    padding-right: 6px;
+  }
+  .viewActions {
+    display: none;
+  }
+  .viewTabs button {
+    padding: 0 10px;
+  }
+  .tablePanel {
+    border-left: 0;
+    border-right: 0;
+    margin: 0;
+  }
   .table td {
-    height: 47px;
+    height: 43px;
   }
   .pagination {
     padding: 0 10px;

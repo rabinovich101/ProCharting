@@ -73,6 +73,7 @@ export const TRADINGVIEW_STOCK_COLUMNS = [
   'postmarket_change',
   'premarket_volume',
   'postmarket_volume',
+  'logoid',
   'float_shares_outstanding',
   'total_shares_outstanding_fundamental',
   'number_of_employees',
@@ -132,6 +133,7 @@ export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] =>
     if (rows.has(id)) continue;
     const volume = numberValue(field('volume'));
     const tradedValue = numberValue(field('Value.Traded'));
+    const logoId = textValue(field('logoid'));
     rows.set(id, {
       id,
       symbol,
@@ -211,6 +213,9 @@ export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] =>
       analystRating: optionalNumberValue(field('recommendation_mark')),
       earningsNextDate: epochMillisecondsValue(field('earnings_release_next_date')),
       earningsDate: epochMillisecondsValue(field('earnings_release_date')),
+      iconUrl: /^[a-z0-9/_-]+$/i.test(logoId)
+        ? `https://s3-symbol-logo.tradingview.com/${logoId}--big.svg`
+        : undefined,
     });
   }
 

@@ -1,3 +1,37 @@
+# TradingView-Density Scanner Redesign
+
+## Goal
+
+Recompose the existing light scanner to match the supplied TradingView stock-screener reference more closely: a compact preset/title area, visible multi-row filter controls, view tabs, and a dense fundamentals-rich table, without changing ProCharting branding or the live filter/provider boundary.
+
+## Investigation / Decisions
+
+- The reference is a 1543×1012 desktop capture. Its defining proportions are a shallow global header, an approximately 125px preset/filter region, a 48px view-tab row, a 48px table header, and 41px result rows.
+- Preserve the existing ProCharting header and saved-preset behavior, but move the preset selector into the scanner title area and reduce unused vertical space.
+- Show a TradingView-like starter filter rail even when no filters are active. Starter chips open the existing 73-field editor; active filters replace the matching starter chip with a dark removable state.
+- Add functional table-view tabs. The default Custom view mirrors the reference with price, short-term performance, volume, relative volume, market cap, P/E, diluted EPS, sector, and analyst rating. Other tabs expose already-normalized live metrics without changing the API contract.
+- Keep non-stock asset groups working. Missing stock-only metrics display as an em dash, and mobile retains horizontal table/filter scrolling rather than hiding controls.
+- Use the existing Lucide dependency and ProCharting brand treatment; the reference contains no new raster content that belongs in this product. Company-logo fallbacks remain the scanner's existing badges unless a provider supplies `iconUrl`.
+
+## Checklist
+
+- [x] Recompose the scanner header, preset controls, filter rail, and view navigation to match the reference hierarchy.
+- [x] Add functional data-view tabs and dense live-metric table columns.
+- [x] Retune typography, spacing, borders, chips, table density, sticky areas, and responsive behavior.
+- [x] Update focused Playwright coverage for starter chips, active filters, view switching, desktop density, and mobile usability.
+- [x] Update architecture and complete the design-QA comparison report.
+- [x] Run TypeScript, unit, focused/full Playwright, production build, and live browser/console QA.
+- [x] Clean generated artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Rebuilt the scanner around the supplied TradingView density and hierarchy: compact screen/preset header, visible two-row starter filter rail, dark active filters, 48px view navigation, 48px headers, and 41px result rows.
+- Added nine functional data views. Custom now mirrors the reference with price, daily/weekly/monthly performance, volume, relative volume, market cap, P/E, diluted EPS, sector, and analyst rating; the other views expose the already-normalized overview, performance, technical, extended-hours, valuation, dividend, profitability, and income-statement metrics.
+- Added TradingView `logoid` normalization so live stock rows use real company SVG logos where available. Existing colored initials remain only as the missing-data fallback.
+- Preserved the complete stock universe, multi-asset selection, all 73 filters, live pagination, presets, row-to-chart navigation, light theme, and provider failure behavior.
+- `design-qa.md` records a passing full/focused comparison at 1543×970 and responsive QA at 390×844. The final production browser pass returned 11,262 stocks, 50 rows, 45 loaded company logos in the viewport, no page overflow, and no console warnings or errors.
+- Verification passed: TypeScript, scanner unit coverage, four focused scanner Playwright tests, all 29 Playwright tests, production build, `git diff --check`, live filter/view interactions, and production browser/console QA.
+
 # Maximum TradingView-Style Filter Catalog
 
 ## Goal

@@ -125,6 +125,20 @@ normalized to milliseconds and edited with browser date inputs. Older preset JSO
 without `fieldFilters` remains valid and is migrated into the structured list when
 loaded.
 
+The scanner's presentation layer mirrors TradingView's high-density stock-screener
+hierarchy without copying its brand shell. A curated starter rail keeps frequently
+used filters visible before selection and routes every chip into the same validated
+73-field editor; an applied starter becomes a dark editable/removable chip. The
+table has client-owned data views for Custom, Overview, Performance, Technicals,
+Extended hours, Valuation, Dividends, Profitability, and Income statement. These
+views select columns from the already-normalized `ScannerRow` returned for the
+current server-paginated result set; they do not introduce a second query or data
+contract. Missing stock-only cells display an em dash. TradingView's optional
+`logoid` is normalized into a source SVG URL for company identity, while the
+existing colored badge remains the fallback for rows without a logo. The table's
+first identity column stays sticky and filters/table views scroll independently on
+narrow screens.
+
 Crypto normalization includes only USD-equivalent quote markets (`USD`, `USDT`,
 `USDC`, `FDUSD`, `TUSD`, and `DAI`) so traded-value filters and ordering remain
 comparable across crypto venues and Yahoo assets without inferred FX conversion.

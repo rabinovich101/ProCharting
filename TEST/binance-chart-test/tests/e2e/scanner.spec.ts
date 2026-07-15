@@ -253,7 +253,7 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await filterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
   await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('spinbutton').fill('2');
   await page.getByRole('button', { name: 'Apply' }).click();
-  await expect(page.getByText('Change % greater than or equal 2')).toBeVisible();
+  await expect(page.getByText('Chg % greater than or equal 2')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 
@@ -275,7 +275,7 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
   await installMocks(page);
   await page.goto('/scanner');
 
-  await expect(page.getByRole('heading', { name: 'Market Screener' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'All markets' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stocks' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -293,7 +293,7 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
     };
   });
 
-  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: false });
+  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: true });
   await page.getByRole('button', { name: 'Add filter' }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
 });
@@ -305,6 +305,18 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await page.goto('/scanner');
 
   await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'P/E', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rel vol', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Valuation', exact: true }).click();
+  await expect(page.getByRole('columnheader', { name: 'Enterprise value' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Custom', exact: true }).click();
+  const density = await page.evaluate(() => ({
+    headerHeight: document.querySelector('thead tr')?.getBoundingClientRect().height,
+    rowHeight: document.querySelector('tbody tr')?.getBoundingClientRect().height,
+  }));
+  expect(density.headerHeight).toBeLessThanOrEqual(49);
+  expect(density.rowHeight).toBeLessThanOrEqual(42);
   await page.getByRole('button', { name: 'Add filter' }).click();
   const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
   await expect(filterCatalog.getByRole('heading', { name: /Technicals · Stocks/ })).toBeVisible();
@@ -330,7 +342,7 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await page.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
   await page.getByRole('spinbutton', { name: 'Value' }).fill('40');
   await page.getByRole('button', { name: 'Apply' }).click();
-  await expect(page.getByText('P/E ratio (TTM) less than 40')).toBeVisible();
+  await expect(page.getByText('P/E less than 40')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });
