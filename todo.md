@@ -1,3 +1,39 @@
+# Light TradingView-Style Scanner Filters
+
+## Goal
+
+Redesign the existing unified scanner as a light, high-density TradingView-style workbench and add a discoverable filter catalog/editor without exposing metrics the current Yahoo, Binance, and Bybit providers do not supply.
+
+## Investigation / Decisions
+
+- TradingView desktop uses a white canvas, compact title/filter rows, low-contrast dividers, dense tabular data, and anchored filter menus. Its mobile layout collapses the chip rows into one `Filters` control while preserving horizontal table scrolling.
+- The current normalized scanner rows can reliably filter by asset type, symbol/name, venue/market, currency/quote asset, price, absolute change, percentage change, day high, day low, base volume, and traded value. Fundamentals and technical indicators are intentionally excluded until a provider boundary supplies them for the relevant asset class.
+- Existing presets must remain backward-compatible. The structured filter list will be optional during migration and defaults to an empty list for old local or Supabase definitions.
+- Existing provider normalization, cached API fan-out, asset combinations, sorting, pagination, preset synchronization, and chart routing remain the architectural boundaries.
+- Open Design was commissioned as requested, but its local transport is currently closed. The captured TradingView desktop/mobile/filter states are the authoritative visual source while the connection is retried.
+
+## Checklist
+
+- [x] Capture TradingView desktop, mobile, filter catalog, and filter preset evidence.
+- [ ] Generate a light scanner design direction through Open Design.
+- [x] Extend the scanner contract and API query logic with provider-backed dynamic filters.
+- [x] Rebuild the scanner UI in a light TradingView-style layout with filter catalog, search, editor, active chips, reset, and presets.
+- [x] Preserve multi-asset selection, sorting, paging, refresh, preset sync, and row-to-chart navigation.
+- [x] Add focused unit and Playwright coverage for dynamic filters, light UI, persistence, and responsive behavior.
+- [x] Update `ARCHITECTURE.md` with the dynamic filter contract and supported-field boundary.
+- [x] Run TypeScript, unit, full Playwright, production build, and diff checks.
+- [x] Perform matching desktop/mobile browser and DevTools QA and complete `design-qa.md` with a passing result.
+- [x] Clean generated artifacts, complete this review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Rebuilt `/scanner` as a compact light workbench grounded in captured TradingView desktop, mobile, filter-catalog, and price-preset states while retaining ProCharting branding and the existing scanner icon/navigation.
+- Added a searchable two-category filter catalog, numeric/text operators, between ranges, TradingView-observed price presets, active removable chips, editing, reset, and saved-preset persistence.
+- Added validated server-side dynamic filtering for market, currency/quote, price, absolute change, percentage change, high, low, volume, and traded value. Unsupported fundamentals/technicals remain excluded rather than presenting invented data.
+- Preserved stocks as the default and retained combined stocks, indices, spot, and perpetual futures, live provider normalization, partial failure warnings, sorting, paging, refresh, local/Supabase presets, and row-to-chart routing.
+- Verification passed: TypeScript, focused scanner unit coverage, four focused scanner Playwright tests, all 29 Playwright tests, production build, `git diff --check`, and matching desktop/mobile visual comparisons. `design-qa.md` records `final result: passed`.
+- Open Design was attempted repeatedly as requested, but the local MCP transport remained closed and no Open Design daemon was running. No generated result was substituted or falsely claimed.
+
 # Unified Multi-Asset Scanner
 
 ## Goal

@@ -92,9 +92,9 @@ applies that symbol to the first pane after saved-layout hydration. Provider
 prefixes therefore remain owned by the chart's established routing model.
 
 `TEST/binance-chart-test/app/api/scanner/route.ts` is the browser's only scanner
-data boundary. It parses common price, daily/24-hour change, and traded-value
-filters plus server-side sort and pagination, loads only the selected asset
-groups, and returns normalized `ScannerRow` values. Provider loading and
+data boundary. It parses the legacy price, daily/24-hour change, and traded-value
+ranges plus a validated structured filter list, server-side sort, and pagination,
+loads only the selected asset groups, and returns normalized `ScannerRow` values. Provider loading and
 normalization live in `lib/scannerProviders.ts`: Yahoo daily chart metadata for
 the shared curated stock and index catalogs, Binance 24-hour ticker plus
 exchange-info payloads for spot/USD-M/COIN-M, and Bybit ticker plus instrument
@@ -103,6 +103,16 @@ as a warning while successful groups remain usable. Five-second crypto and
 15-second Yahoo caches use the existing resilient Redis L2 helper with a
 process-local stale fallback; the query-specific response remains private and
 uncached.
+
+The light scanner UI owns a TradingView-style filter catalog and operator/value
+editor. Its catalog is deliberately limited to fields present in every normalized
+row: market, currency/quote asset, price, absolute and percentage change, day
+high/low, base volume, and traded value. `lib/scanner.ts` validates at most 20
+structured filters and applies numeric comparison/range or text equality/contains
+operators after provider normalization. Fundamentals and technical indicators do
+not appear until a provider boundary supplies them for the relevant asset class.
+Older preset JSON without `fieldFilters` remains valid and is migrated into the
+structured list when loaded.
 
 Crypto normalization includes only USD-equivalent quote markets (`USD`, `USDT`,
 `USDC`, `FDUSD`, `TUSD`, and `DAI`) so traded-value filters and ordering remain
