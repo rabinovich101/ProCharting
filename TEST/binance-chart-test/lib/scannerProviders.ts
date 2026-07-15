@@ -1,0 +1,342 @@
+import 'server-only';
+
+import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
+import { redisJsonCache } from '@/lib/redis-cache';
+import { isUsdEquivalentQuote, type ScannerAssetGroup, type ScannerRow } from '@/lib/scanner';
+import { fetchYahooChartData, getPreviousClose } from '@/app/api/stocks/_lib';
+
+const CRYPTO_CACHE_MS = 5_000;
+const YAHOO_CACHE_MS = 15_000;
+const YAHOO_LOOKBACK_MS = 10 * 24 * 60 * 60 * 1000;
+
+interface CachedRows {
+  expiresAt: number;
+  rows: ScannerRow[];
+}
+
+interface BinanceMarketConfig {
+  key: string;
+  assetGroup: 'spot' | 'futures';
+  market: string;
+  venue: string;
+  prefix: string;
+  exchangeInfoUrl: string;
+  tickerUrl: string;
+  statusField: 'status' | 'contractStatus';
+}
+
+interface BybitMarketConfig {
+  key: string;
+  category: 'spot' | 'linear' | 'inverse';
+  assetGroup: 'spot' | 'futures';
+  market: string;
+  venue: string;
+  prefix: string;
+}
+
+const memoryCache = new Map<string, CachedRows>();
+
+const BINANCE_MARKETS: readonly BinanceMarketConfig[] = [
+  {
+    key: 'binance-spot',
+    assetGroup: 'spot',
+    market: 'Binance',
+    venue: 'binance-spot',
+    prefix: '',
+    exchangeInfoUrl: 'https://api.binance.com/api/v3/exchangeInfo',
+    tickerUrl: 'https://api.binance.com/api/v3/ticker/24hr',
+    statusField: 'status',
+  },
+  {
+    key: 'binance-futures',
+    assetGroup: 'futures',
+    market: 'Binance USD-M',
+    venue: 'binance-futures',
+    prefix: 'BINANCE_FUTURES:',
+    exchangeInfoUrl: 'https://fapi.binance.com/fapi/v1/exchangeInfo',
+    tickerUrl: 'https://fapi.binance.com/fapi/v1/ticker/24hr',
+    statusField: 'status',
+  },
+  {
+    key: 'binance-coinm',
+    assetGroup: 'futures',
+    market: 'Binance COIN-M',
+    venue: 'binance-coinm',
+    prefix: 'BINANCE_COINM:',
+    exchangeInfoUrl: 'https://dapi.binance.com/dapi/v1/exchangeInfo',
+    tickerUrl: 'https://dapi.binance.com/dapi/v1/ticker/24hr',
+    statusField: 'contractStatus',
+  },
+];
+
+const BYBIT_MARKETS: readonly BybitMarketConfig[] = [
+  {
+    key: 'bybit-spot',
+    category: 'spot',
+    assetGroup: 'spot',
+    market: 'Bybit',
+    venue: 'bybit-spot',
+    prefix: 'BYBIT:',
+  },
+  {
+    key: 'bybit-linear',
+    category: 'linear',
+    assetGroup: 'futures',
+    market: 'Bybit Linear',
+    venue: 'bybit-futures',
+    prefix: 'BYBIT_FUTURES:',
+  },
+  {
+    key: 'bybit-inverse',
+    category: 'inverse',
+    assetGroup: 'futures',
+    market: 'Bybit Inverse',
+    venue: 'bybit-inverse',
+    prefix: 'BYBIT_INVERSE:',
+  },
+];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const textValue = (value: unknown) => (typeof value === 'string' ? value : '');
+
+const numberValue = (value: unknown) => {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const fetchJson = async (url: string): Promise<unknown> => {
+  const response = await fetch(url, { cache: 'no-store' });
+  const data: unknown = await response.json();
+  if (!response.ok) throw new Error(`Market provider returned HTTP ${response.status}.`);
+  return data;
+};
+
+const withCachedRows = async (key: string, ttlMs: number, load: () => Promise<ScannerRow[]>) => {
+  const now = Date.now();
+  const cached = memoryCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.rows;
+
+  const redisCached = await redisJsonCache.get<ScannerRow[]>(`scanner:${key}`);
+  if (redisCached) {
+    memoryCache.set(key, { expiresAt: now + ttlMs, rows: redisCached });
+    return redisCached;
+  }
+
+  try {
+    const rows = await load();
+    memoryCache.set(key, { expiresAt: now + ttlMs, rows });
+    await redisJsonCache.set(`scanner:${key}`, rows, ttlMs);
+    return rows;
+  } catch (error) {
+    if (cached) return cached.rows;
+    throw error;
+  }
+};
+
+export const normalizeBinanceScannerRows = (
+  tickerPayload: unknown,
+  exchangeInfoPayload: unknown,
+  config: BinanceMarketConfig,
+): ScannerRow[] => {
+  if (!Array.isArray(tickerPayload) || !isRecord(exchangeInfoPayload) || !Array.isArray(exchangeInfoPayload.symbols)) {
+    throw new Error(`${config.market} returned an unexpected scanner payload.`);
+  }
+
+  const instruments = new Map<string, { base: string; quote: string }>();
+  for (const value of exchangeInfoPayload.symbols) {
+    if (!isRecord(value)) continue;
+    const symbol = textValue(value.symbol);
+    const base = textValue(value.baseAsset);
+    const quote = textValue(value.quoteAsset);
+    const status = textValue(value[config.statusField]);
+    if (!symbol || !base || !quote || status !== 'TRADING') continue;
+    if (!isUsdEquivalentQuote(quote)) continue;
+    if (config.assetGroup === 'futures' && textValue(value.contractType) && !textValue(value.contractType).includes('PERPETUAL')) continue;
+    instruments.set(symbol, { base, quote });
+  }
+
+  return tickerPayload.flatMap((value): ScannerRow[] => {
+    if (!isRecord(value)) return [];
+    const symbol = textValue(value.symbol);
+    const instrument = instruments.get(symbol);
+    if (!instrument) return [];
+    const price = numberValue(value.lastPrice);
+    if (price <= 0) return [];
+
+    return [{
+      id: `${config.prefix}${symbol}`,
+      symbol,
+      name: `${instrument.base} / ${instrument.quote}`,
+      assetGroup: config.assetGroup,
+      venue: config.venue,
+      market: config.market,
+      currency: instrument.quote,
+      price,
+      change: numberValue(value.priceChange),
+      changePercent: numberValue(value.priceChangePercent),
+      high: numberValue(value.highPrice),
+      low: numberValue(value.lowPrice),
+      volume: numberValue(value.volume),
+      quoteVolume: numberValue(value.quoteVolume),
+    }];
+  });
+};
+
+const loadBinanceMarket = (config: BinanceMarketConfig) =>
+  withCachedRows(config.key, CRYPTO_CACHE_MS, async () => {
+    const [exchangeInfo, tickers] = await Promise.all([
+      fetchJson(config.exchangeInfoUrl),
+      fetchJson(config.tickerUrl),
+    ]);
+    return normalizeBinanceScannerRows(tickers, exchangeInfo, config);
+  });
+
+const loadBybitInstruments = async (category: BybitMarketConfig['category']) => {
+  const instruments: unknown[] = [];
+  let cursor = '';
+
+  do {
+    const url = new URL('https://api.bybit.com/v5/market/instruments-info');
+    url.searchParams.set('category', category);
+    url.searchParams.set('limit', '1000');
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const payload = await fetchJson(url.toString());
+    if (!isRecord(payload) || numberValue(payload.retCode) !== 0 || !isRecord(payload.result) || !Array.isArray(payload.result.list)) {
+      throw new Error('Bybit returned an unexpected instruments payload.');
+    }
+    instruments.push(...payload.result.list);
+    cursor = textValue(payload.result.nextPageCursor);
+  } while (cursor);
+
+  return instruments;
+};
+
+export const normalizeBybitScannerRows = (
+  tickerPayload: unknown,
+  instrumentPayload: unknown[],
+  config: BybitMarketConfig,
+): ScannerRow[] => {
+  if (!isRecord(tickerPayload) || numberValue(tickerPayload.retCode) !== 0 || !isRecord(tickerPayload.result) || !Array.isArray(tickerPayload.result.list)) {
+    throw new Error(`${config.market} returned an unexpected ticker payload.`);
+  }
+
+  const instruments = new Map<string, { base: string; quote: string }>();
+  for (const value of instrumentPayload) {
+    if (!isRecord(value) || textValue(value.status) !== 'Trading') continue;
+    const symbol = textValue(value.symbol);
+    const base = textValue(value.baseCoin);
+    const quote = textValue(value.quoteCoin);
+    if (symbol && base && quote && isUsdEquivalentQuote(quote)) instruments.set(symbol, { base, quote });
+  }
+
+  return tickerPayload.result.list.flatMap((value): ScannerRow[] => {
+    if (!isRecord(value)) return [];
+    const symbol = textValue(value.symbol);
+    const instrument = instruments.get(symbol);
+    if (!instrument) return [];
+    const price = numberValue(value.lastPrice);
+    if (price <= 0) return [];
+    const previous = numberValue(value.prevPrice24h);
+    const change = previous > 0 ? price - previous : 0;
+
+    return [{
+      id: `${config.prefix}${symbol}`,
+      symbol,
+      name: `${instrument.base} / ${instrument.quote}`,
+      assetGroup: config.assetGroup,
+      venue: config.venue,
+      market: config.market,
+      currency: instrument.quote,
+      price,
+      change,
+      changePercent: numberValue(value.price24hPcnt) * 100,
+      high: numberValue(value.highPrice24h),
+      low: numberValue(value.lowPrice24h),
+      volume: numberValue(value.volume24h),
+      quoteVolume: numberValue(value.turnover24h),
+    }];
+  });
+};
+
+const loadBybitMarket = (config: BybitMarketConfig) =>
+  withCachedRows(config.key, CRYPTO_CACHE_MS, async () => {
+    const tickerUrl = new URL('https://api.bybit.com/v5/market/tickers');
+    tickerUrl.searchParams.set('category', config.category);
+    const [instruments, tickers] = await Promise.all([
+      loadBybitInstruments(config.category),
+      fetchJson(tickerUrl.toString()),
+    ]);
+    return normalizeBybitScannerRows(tickers, instruments, config);
+  });
+
+const mapWithConcurrency = async <T, R>(
+  values: readonly T[],
+  concurrency: number,
+  mapper: (value: T) => Promise<R>,
+) => {
+  const results = new Array<R>(values.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+    while (nextIndex < values.length) {
+      const index = nextIndex++;
+      results[index] = await mapper(values[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+};
+
+const loadYahooGroup = (assetGroup: 'stocks' | 'indices') =>
+  withCachedRows(`yahoo-${assetGroup}`, YAHOO_CACHE_MS, async () => {
+    const now = Date.now();
+    const seeds = assetGroup === 'stocks'
+      ? STOCK_SEEDS.map((seed) => ({ ...seed }))
+      : INDEX_SEEDS.map(([symbol, name, exchange]) => ({ symbol, name, exchange, color: '#2962ff' }));
+    const results = await mapWithConcurrency(seeds, 6, async (seed): Promise<ScannerRow | null> => {
+      try {
+        const chart = await fetchYahooChartData(seed.symbol, '1d', now, now - YAHOO_LOOKBACK_MS);
+        const latest = chart.candles[chart.candles.length - 1];
+        if (!latest) return null;
+        const price = chart.meta.regularMarketPrice ?? latest.close;
+        const previous = getPreviousClose(chart.candles, chart.meta.chartPreviousClose) ?? price;
+        const volume = chart.meta.regularMarketVolume ?? latest.volume;
+        const change = price - previous;
+
+        return {
+          id: `${assetGroup === 'stocks' ? 'STOCK:' : 'INDEX:'}${seed.symbol}`,
+          symbol: seed.symbol,
+          name: seed.name,
+          assetGroup,
+          venue: assetGroup,
+          market: chart.meta.fullExchangeName || seed.exchange,
+          currency: chart.meta.currency || '',
+          price,
+          change,
+          changePercent: previous ? (change / previous) * 100 : 0,
+          high: chart.meta.regularMarketDayHigh ?? latest.high,
+          low: chart.meta.regularMarketDayLow ?? latest.low,
+          volume,
+          quoteVolume: price * volume,
+          color: seed.color,
+        };
+      } catch {
+        return null;
+      }
+    });
+    return results.filter((row): row is ScannerRow => row !== null);
+  });
+
+export const loadScannerAssetGroup = async (group: ScannerAssetGroup): Promise<ScannerRow[]> => {
+  if (group === 'stocks' || group === 'indices') return loadYahooGroup(group);
+  const configs = group === 'spot'
+    ? [BINANCE_MARKETS[0]!, BYBIT_MARKETS[0]!]
+    : [...BINANCE_MARKETS.slice(1), ...BYBIT_MARKETS.slice(1)];
+  const results = await Promise.allSettled(
+    configs.map((config) => 'exchangeInfoUrl' in config ? loadBinanceMarket(config) : loadBybitMarket(config)),
+  );
+  const rows = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+  if (rows.length === 0) throw new Error(`No ${group} scanner providers are available.`);
+  return rows;
+};

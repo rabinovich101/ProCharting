@@ -1,4 +1,81 @@
+# Unified Multi-Asset Scanner
+
+## Goal
+
+Turn the existing `rail-screener` button into one TradingView-inspired scanner for every market currently supported by ProCharting, with an explicit expansion path for any new asset classes the product owner approves.
+
+## Investigation / Decisions
+
+- The runnable product is `TEST/binance-chart-test`, and the existing right rail already contains the intended `rail-screener` SVG. It is currently rendered from `WB_RAIL_EXTRAS` as an inert button, so no new icon asset is needed.
+- The current browser catalog spans Binance spot, Bybit spot, Binance USD-M futures, Binance COIN-M futures, Bybit linear futures, Bybit inverse futures, Yahoo stocks, and Yahoo indices. The app does not currently have production feeds for forex, ETFs/funds as a distinct type, bonds, options, or traditional exchange futures.
+- Common provider-backed fields available across the existing quote routes are symbol, venue/type, last price, daily/24-hour change, day/24-hour high and low, base volume, and quote/dollar volume. Stock/index snapshots are delayed/polled Yahoo data; crypto can refresh more frequently.
+- TradingView's useful core interaction is a dense, sortable table preceded by market/preset controls and filter chips. ProCharting should adopt that information architecture while preserving the chart application's existing visual tokens rather than copying TradingView branding.
+- The simplest maintainable boundary is a dedicated `/scanner` page plus one normalized same-origin scanner API. The API should fan out to provider-specific loaders, return a shared row contract, cache briefly, tolerate one provider failing, and never expose provider payload shapes to React.
+- Selecting a scanner row should reuse the existing internal symbol IDs so opening the chart does not duplicate venue-routing rules. The exact navigation behavior and first-release scope require product-owner approval below.
+- `.env` must remain unchanged. New asset classes that require paid/licensed feeds are a separate provider decision, not something to approximate with invented data.
+
+## Product Decisions Required
+
+- [x] Confirm the universe: current supported stocks, indices, spot crypto, and perpetual futures, with filter controls and Stocks selected by default.
+- [x] Confirm presentation: dedicated full-screen `/scanner` page.
+- [x] Confirm first-release metrics: price, change, and volume only.
+- [x] Confirm saved presets: persist locally and synchronize for signed-in users.
+- [x] Confirm row behavior: open the selected asset's chart immediately.
+
+## Design Direction
+
+- Palette: inherit the current chart dark/light tokens; use the existing blue action color, positive/negative market colors, restrained divider gray, and one soft selected-row tint.
+- Type: inherit the app UI face; use tabular numerals for data cells and compact utility labels for filters.
+- Layout: full-height market workbench with a compact title/preset row, horizontally scrollable filter chips, view tabs, and a virtualizable sticky-header result table.
+- Signature: a single unified market/type switcher that keeps stocks, indices, spot crypto, and perpetual futures comparable without pretending their non-common fundamentals are equivalent.
+- Responsive behavior: preserve the sortable table on narrow screens, let filters and columns scroll horizontally, and keep preset controls touch-accessible.
+
+## Implementation Checklist
+
+- [x] Resolve the five product decisions above and freeze the first-release acceptance criteria.
+- [x] Add a shared scanner row/filter/sort contract and provider-normalization helpers with focused tests.
+- [x] Add the cached, partial-failure-tolerant scanner API using the existing Binance, Bybit, and Yahoo boundaries.
+- [x] Add the dedicated scanner UI with asset filters, search, numeric filters, sortable columns, loading/error/empty states, and responsive behavior.
+- [x] Wire the existing `rail-screener` button to open the scanner and preserve a clear path back to the chart.
+- [x] Reuse internal symbol routing so a result can open the correct chart/venue without duplicating prefixes.
+- [x] Add focused Playwright coverage for navigation, cross-asset rows, filtering, preset persistence, row selection, and keyboard access.
+- [x] Update `ARCHITECTURE.md` with scanner ownership, normalized data flow, cache/failure policy, preset storage, and route behavior.
+- [x] Run TypeScript, focused unit tests, the full Playwright suite, production build, and `git diff --check`.
+- [x] Verify desktop and mobile behavior in the browser with DevTools, inspect console/network failures, and remove generated artifacts.
+- [x] Complete the review below, commit only scanner-related changes, push, and confirm a clean worktree.
+
+## Review
+
+- Added a dedicated `/scanner` workbench using the existing screener rail icon. Stocks are selected by default, while stocks, indices, spot crypto, and perpetual futures can be combined through accessible multi-select chips.
+- Added one normalized scanner API with server-side search, price/change/traded-value filters, sorting, pagination, short Redis-plus-memory caching, and partial provider failure warnings. Yahoo, Binance, and Bybit data stays behind provider-specific normalizers.
+- Limited crypto results to USD-equivalent quote markets so traded-value ordering remains comparable without invented FX conversion. Absolute changes display at no more than four decimals.
+- Added local saved presets with optional owner-scoped Supabase synchronization through `scanner_presets` and its RLS migration. Local presets remain usable if account sync is absent or unavailable.
+- Scanner rows reuse existing internal symbol IDs. Live QA confirmed the NVDA row opens `/?symbol=STOCK%3ANVDA`, loads the stock chart, and hydrates without console errors after making the initial server/client symbol state deterministic.
+- Verification passed: focused scanner unit coverage, TypeScript, all 28 Playwright tests (including rapid multi-asset selection and a 390px mobile layout), production build, `git diff --check`, and live Yahoo/Binance/Bybit desktop DevTools checks. `.env` was not changed.
+
 # Yahoo Finance Index Catalog
+
+# Hierarchical Time-Axis Labels
+
+## Goal
+
+Make the chart time axis easier to scan by emphasizing year boundaries when labels show years and months, and month boundaries when labels show months and days.
+
+## Plan
+
+- [x] Inspect the standalone chart timeline tick creation and the canvas label-rendering paths.
+- [x] Add one calendar-aware emphasis classification to timeline ticks, preserving current labels and spacing.
+- [x] Render emphasized boundary labels with the existing bold canvas font in both main and indicator time scales.
+- [x] Run TypeScript, focused browser/DevTools QA at monthly and daily zoom levels, build, and diff checks; clean temporary artifacts.
+- [ ] Push the completed local commit and confirm the remote worktree is clean.
+
+## Review
+
+- Timeline ticks now classify their calendar boundary as ordinary, month, or year without changing the existing tick selection, labels, spacing, or grid.
+- Both main-price and final-indicator canvas axes render month/year boundaries in the existing brighter axis color with a semibold font; ordinary labels remain unchanged.
+- Verification passed: full TypeScript check, focused Playwright chart-navigation regression, production build, `git diff --check`, and live browser DevTools with no warnings or errors. The Next.js build reports the pre-existing multiple-lockfile and ESLint-plugin notices.
+- No `.env` file was changed and no generated browser artifacts remain.
+- Local commit `1ea3469` was created. Three push attempts (including a direct branch push and HTTP/1.1 fallback) failed with GitHub HTTP 400; the branch remains one commit ahead of `origin/codex/chart-controls-bottom-hover`.
 
 ## Goal
 

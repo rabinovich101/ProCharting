@@ -1,0 +1,144 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+const rows = [
+  {
+    id: 'STOCK:AAPL', symbol: 'AAPL', name: 'Apple Inc.', assetGroup: 'stocks', venue: 'stocks',
+    market: 'NASDAQ', currency: 'USD', price: 210, change: 2.5, changePercent: 1.2,
+    high: 212, low: 205, volume: 50_000_000, quoteVolume: 10_500_000_000, color: '#a2aaad',
+  },
+  {
+    id: 'STOCK:NVDA', symbol: 'NVDA', name: 'NVIDIA Corporation', assetGroup: 'stocks', venue: 'stocks',
+    market: 'NASDAQ', currency: 'USD', price: 180, change: 6, changePercent: 3.45,
+    high: 182, low: 174, volume: 80_000_000, quoteVolume: 14_400_000_000, color: '#76b900',
+  },
+  {
+    id: 'BTCUSDT', symbol: 'BTCUSDT', name: 'Bitcoin / Tether', assetGroup: 'spot', venue: 'binance-spot',
+    market: 'Binance', currency: 'USDT', price: 65_000, change: -1_000, changePercent: -1.51,
+    high: 67_000, low: 64_500, volume: 20_000, quoteVolume: 1_300_000_000, color: '#f7931a',
+  },
+  {
+    id: 'INDEX:^GSPC', symbol: '^GSPC', name: 'S&P 500', assetGroup: 'indices', venue: 'indices',
+    market: 'SNP', currency: 'USD', price: 6_100, change: 20, changePercent: 0.33,
+    high: 6_120, low: 6_050, volume: 2_000_000_000, quoteVolume: 12_200_000_000_000, color: '#2962ff',
+  },
+  {
+    id: 'BINANCE_FUTURES:ETHUSDT', symbol: 'ETHUSDT', name: 'ETH / USDT', assetGroup: 'futures', venue: 'binance-futures',
+    market: 'Binance USD-M', currency: 'USDT', price: 3_500, change: 105, changePercent: 3.1,
+    high: 3_560, low: 3_360, volume: 600_000, quoteVolume: 2_100_000_000, color: '#627eea',
+  },
+] as const;
+
+const fulfillApi = async (route: Route) => {
+  const url = new URL(route.request().url());
+  if (url.pathname === '/api/scanner') {
+    const groups = (url.searchParams.get('assets') ?? 'stocks').split(',');
+    const query = (url.searchParams.get('query') ?? '').toUpperCase();
+    const minChange = Number(url.searchParams.get('minChange') || '-Infinity');
+    const sort = url.searchParams.get('sort') ?? 'quoteVolume';
+    const direction = url.searchParams.get('direction') === 'asc' ? 1 : -1;
+    const filtered = rows
+      .filter((row) => groups.includes(row.assetGroup))
+      .filter((row) => !query || `${row.symbol} ${row.name} ${row.market}`.toUpperCase().includes(query))
+      .filter((row) => row.changePercent >= minChange)
+      .sort((left, right) => {
+        const leftValue = sort === 'symbol' ? left.symbol : Number(left[sort as keyof typeof left]);
+        const rightValue = sort === 'symbol' ? right.symbol : Number(right[sort as keyof typeof right]);
+        return (typeof leftValue === 'string'
+          ? leftValue.localeCompare(String(rightValue))
+          : leftValue - Number(rightValue)) * direction;
+      });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ rows: filtered, total: filtered.length, offset: 0, limit: 50, updatedAt: Date.now(), warnings: [] }),
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/binance') {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+    return;
+  }
+
+  if (url.pathname.includes('ticker')) {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tickers: [] }) });
+    return;
+  }
+
+  await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+};
+
+const installMocks = async (page: Page) => {
+  await page.route('https://www.googletagmanager.com/gtag/js**', (route) => route.fulfill({ status: 200, body: '' }));
+  await page.route('**/api/**', fulfillApi);
+};
+
+test('opens from the existing rail icon and scans multiple asset types', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Screeners' }).click();
+  await expect(page).toHaveURL(/\/scanner$/);
+
+  const stocks = page.getByRole('button', { name: 'Stocks' });
+  const spot = page.getByRole('button', { name: 'Spot crypto' });
+  await expect(stocks).toHaveAttribute('aria-pressed', 'true');
+  await expect(spot).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('Bitcoin / Tether')).toHaveCount(0);
+
+  await spot.click();
+  await expect(spot).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Bitcoin / Tether')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Indices' }).click();
+  await page.getByRole('button', { name: 'Perpetual futures' }).click();
+  await expect(page.getByRole('button', { name: 'Indices' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Perpetual futures' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByPlaceholder('Search symbol, company or market').fill('btc');
+  await expect(page.getByText('Bitcoin / Tether')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('filters, saves a preset, and opens the selected chart', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  await page.getByText('Min change %').locator('..').getByRole('spinbutton').fill('2');
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Momentum stocks');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Saved scanner presets' }).selectOption({ label: 'Momentum stocks' });
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await page.getByRole('link', { name: 'Open NVDA chart' }).click();
+  await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
+});
+
+test('keeps scanner controls and results usable on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await expect(page.getByRole('heading', { name: 'Asset scanner' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stocks' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+
+  const layout = await page.evaluate(() => {
+    const table = document.querySelector('table');
+    const tableViewport = table?.parentElement;
+    const filterRow = document.querySelector('input[type="search"]')?.parentElement?.parentElement;
+    return {
+      pageFitsViewport: document.documentElement.scrollWidth <= window.innerWidth,
+      tableScrolls: Boolean(tableViewport && tableViewport.scrollWidth > tableViewport.clientWidth),
+      filtersScroll: Boolean(filterRow && filterRow.scrollWidth > filterRow.clientWidth),
+    };
+  });
+
+  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: true });
+});
