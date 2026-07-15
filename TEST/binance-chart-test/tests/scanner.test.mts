@@ -41,6 +41,7 @@ const tradingViewRows = normalizeTradingViewStockRows({
         volume: 124_378_464,
         'Value.Traded': 26_343_358_675.2,
         sector: 'Electronic Technology',
+        logoid: 'nvidia',
         price_earnings_ttm: 45.6,
         RSI: 61.2,
         earnings_release_next_date: 1_786_752_000,
@@ -91,6 +92,7 @@ assert.equal(tradingViewRows[0]?.sector, 'Electronic Technology');
 assert.equal(tradingViewRows[0]?.peRatio, 45.6);
 assert.equal(tradingViewRows[0]?.rsi, 61.2);
 assert.equal(tradingViewRows[0]?.earningsNextDate, 1_786_752_000_000);
+assert.equal(tradingViewRows[0]?.iconUrl, 'https://s3-symbol-logo.tradingview.com/nvidia--big.svg');
 assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
 assert.equal(tradingViewRows[1]?.symbol, 'BRK.A');
 

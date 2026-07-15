@@ -8,14 +8,17 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  LineChart,
+  MoreHorizontal,
   Plus,
   RotateCw,
   Save,
   Search,
+  Table2,
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   DEFAULT_SCANNER_FILTERS,
@@ -221,6 +224,237 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   },
 ];
 
+const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
+  'price',
+  'changePercent',
+  'marketCap',
+  'peRatio',
+  'epsGrowth',
+  'dividendYield',
+  'sector',
+  'analystRating',
+  'performance1m',
+  'revenueGrowth',
+  'roe',
+  'beta1y',
+  'earningsDate',
+  'earningsNextDate',
+  'relativeVolume10d',
+  'ema20',
+];
+
+const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
+  price: 'Price',
+  changePercent: 'Chg %',
+  marketCap: 'Mkt cap',
+  peRatio: 'P/E',
+  epsGrowth: 'EPS dil growth',
+  dividendYield: 'Div yield %',
+  sector: 'Sector',
+  analystRating: 'Analyst rating',
+  performance1m: 'Perf %',
+  revenueGrowth: 'Revenue growth',
+  roe: 'ROE',
+  beta1y: 'Beta',
+  earningsDate: 'Recent earnings date',
+  earningsNextDate: 'Upcoming earnings date',
+  relativeVolume10d: 'Rel vol',
+  ema20: 'EMA',
+};
+
+type ScannerTableView =
+  | 'custom'
+  | 'overview'
+  | 'performance'
+  | 'technicals'
+  | 'extendedHours'
+  | 'valuation'
+  | 'dividends'
+  | 'profitability'
+  | 'incomeStatement';
+
+const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
+  { id: 'custom', label: 'Custom' },
+  { id: 'overview', label: 'Overview' },
+  { id: 'performance', label: 'Performance' },
+  { id: 'technicals', label: 'Technicals' },
+  { id: 'extendedHours', label: 'Extended hours' },
+  { id: 'valuation', label: 'Valuation' },
+  { id: 'dividends', label: 'Dividends' },
+  { id: 'profitability', label: 'Profitability' },
+  { id: 'incomeStatement', label: 'Income statement' },
+];
+
+type TableValueFormat =
+  | 'analyst'
+  | 'change'
+  | 'compact'
+  | 'compactCurrency'
+  | 'percent'
+  | 'price'
+  | 'ratio'
+  | 'text';
+
+interface ScannerTableColumn {
+  key: keyof ScannerRow;
+  label: string;
+  sublabel?: string;
+  format: TableValueFormat;
+  numeric?: boolean;
+  sort?: ScannerSortKey;
+  tone?: 'analyst' | 'change';
+}
+
+const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
+  custom: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'changePercent',
+      label: 'Chg %',
+      format: 'percent',
+      numeric: true,
+      sort: 'changePercent',
+      tone: 'change',
+    },
+    {
+      key: 'performance1w',
+      label: 'Chg %',
+      sublabel: '1W',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    {
+      key: 'performance1m',
+      label: 'Chg %',
+      sublabel: '1M',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'volume', label: 'Vol', format: 'compact', numeric: true, sort: 'volume' },
+    { key: 'relativeVolume10d', label: 'Rel vol', format: 'ratio', numeric: true },
+    { key: 'marketCap', label: 'Mkt cap', format: 'compactCurrency', numeric: true },
+    { key: 'peRatio', label: 'P/E', format: 'ratio', numeric: true },
+    { key: 'epsDiluted', label: 'EPS dil', sublabel: 'TTM', format: 'price', numeric: true },
+    { key: 'sector', label: 'Sector', format: 'text' },
+    { key: 'analystRating', label: 'Analyst rating', format: 'analyst', tone: 'analyst' },
+  ],
+  overview: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'assetGroup', label: 'Type', format: 'text' },
+    { key: 'market', label: 'Market', format: 'text' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'changePercent',
+      label: 'Change %',
+      format: 'percent',
+      numeric: true,
+      sort: 'changePercent',
+      tone: 'change',
+    },
+    { key: 'change', label: 'Change', format: 'change', numeric: true, tone: 'change' },
+    { key: 'volume', label: 'Volume', format: 'compact', numeric: true, sort: 'volume' },
+    {
+      key: 'quoteVolume',
+      label: 'Traded value',
+      format: 'compactCurrency',
+      numeric: true,
+      sort: 'quoteVolume',
+    },
+    { key: 'high', label: 'High', format: 'price', numeric: true },
+    { key: 'low', label: 'Low', format: 'price', numeric: true },
+  ],
+  performance: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'changePercent',
+      label: 'Today',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'performance1w', label: '1W', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance1m', label: '1M', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance3m', label: '3M', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance6m', label: '6M', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performanceYtd', label: 'YTD', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance1y', label: '1Y', format: 'percent', numeric: true, tone: 'change' },
+  ],
+  technicals: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    { key: 'rsi', label: 'RSI', sublabel: '14', format: 'ratio', numeric: true },
+    { key: 'sma20', label: 'SMA', sublabel: '20', format: 'price', numeric: true },
+    { key: 'sma50', label: 'SMA', sublabel: '50', format: 'price', numeric: true },
+    { key: 'sma200', label: 'SMA', sublabel: '200', format: 'price', numeric: true },
+    { key: 'ema20', label: 'EMA', sublabel: '20', format: 'price', numeric: true },
+    { key: 'ema50', label: 'EMA', sublabel: '50', format: 'price', numeric: true },
+    { key: 'macd', label: 'MACD', format: 'ratio', numeric: true },
+    { key: 'macdSignal', label: 'Signal', format: 'ratio', numeric: true },
+  ],
+  extendedHours: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'premarketChangePercent',
+      label: 'Pre-market %',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'premarketVolume', label: 'Pre-market vol', format: 'compact', numeric: true },
+    {
+      key: 'postmarketChangePercent',
+      label: 'Post-market %',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'postmarketVolume', label: 'Post-market vol', format: 'compact', numeric: true },
+  ],
+  valuation: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    { key: 'marketCap', label: 'Market cap', format: 'compactCurrency', numeric: true },
+    { key: 'enterpriseValue', label: 'Enterprise value', format: 'compactCurrency', numeric: true },
+    { key: 'peRatio', label: 'P/E', format: 'ratio', numeric: true },
+    { key: 'priceToBook', label: 'P/B', format: 'ratio', numeric: true },
+    { key: 'priceToSales', label: 'P/S', format: 'ratio', numeric: true },
+    { key: 'priceToFreeCashFlow', label: 'P/FCF', format: 'ratio', numeric: true },
+    { key: 'evToEbitda', label: 'EV/EBITDA', format: 'ratio', numeric: true },
+  ],
+  dividends: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    { key: 'dividendYield', label: 'Dividend yield', format: 'percent', numeric: true },
+    { key: 'dividendPerShare', label: 'Dividend/share', format: 'price', numeric: true },
+    { key: 'payoutRatio', label: 'Payout ratio', format: 'percent', numeric: true },
+  ],
+  profitability: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'grossMargin', label: 'Gross margin', format: 'percent', numeric: true },
+    { key: 'operatingMargin', label: 'Operating margin', format: 'percent', numeric: true },
+    { key: 'netMargin', label: 'Net margin', format: 'percent', numeric: true },
+    { key: 'roe', label: 'ROE', format: 'percent', numeric: true },
+    { key: 'roa', label: 'ROA', format: 'percent', numeric: true },
+    { key: 'roic', label: 'ROIC', format: 'percent', numeric: true },
+  ],
+  incomeStatement: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'totalRevenue', label: 'Revenue', format: 'compactCurrency', numeric: true },
+    { key: 'revenueGrowth', label: 'Revenue growth', format: 'percent', numeric: true },
+    { key: 'grossProfit', label: 'Gross profit', format: 'compactCurrency', numeric: true },
+    { key: 'grossProfitGrowth', label: 'Gross profit growth', format: 'percent', numeric: true },
+    { key: 'netIncome', label: 'Net income', format: 'compactCurrency', numeric: true },
+    { key: 'netIncomeGrowth', label: 'Net income growth', format: 'percent', numeric: true },
+    { key: 'epsDiluted', label: 'Diluted EPS', format: 'price', numeric: true },
+    { key: 'epsGrowth', label: 'EPS growth', format: 'percent', numeric: true },
+  ],
+};
+
 const NUMERIC_FILTERS = new Set<ScannerFilterField>(SCANNER_NUMERIC_FILTER_FIELDS);
 const DATE_FILTERS = new Set<ScannerFilterField>(SCANNER_DATE_FILTER_FIELDS);
 const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
@@ -326,6 +560,42 @@ const formatCompact = (value: number) =>
 
 const formatPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 
+const formatAnalystRating = (value: number) => {
+  if (value <= 1.5) return 'Strong buy';
+  if (value <= 2.5) return 'Buy';
+  if (value < 3.5) return 'Neutral';
+  if (value < 4.5) return 'Sell';
+  return 'Strong sell';
+};
+
+const formatTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
+  const value = row[column.key];
+  if (column.key === 'assetGroup') return ASSET_LABELS[row.assetGroup];
+  if (value === undefined || value === null || value === '') return '—';
+  if (column.format === 'text') return String(value);
+  if (typeof value !== 'number') return String(value);
+  if (column.format === 'analyst') return formatAnalystRating(value);
+  if (column.format === 'change') {
+    return `${value > 0 ? '+' : ''}${formatChange(value, row.currency)}`;
+  }
+  if (column.format === 'compact') return formatCompact(value);
+  if (column.format === 'compactCurrency') {
+    return `${formatCompact(value)}${row.currency ? ` ${row.currency}` : ''}`;
+  }
+  if (column.format === 'percent') return formatPercent(value);
+  if (column.format === 'price') return formatPrice(value, row.currency);
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+
+const tableValueTone = (row: ScannerRow, column: ScannerTableColumn) => {
+  const value = row[column.key];
+  if (typeof value !== 'number' || !column.tone) return undefined;
+  if (column.tone === 'analyst') {
+    return value <= 2.5 ? 'positive' : value >= 3.5 ? 'negative' : 'flat';
+  }
+  return value > 0 ? 'positive' : value < 0 ? 'negative' : 'flat';
+};
+
 const scannerParams = (filters: ScannerFilterState, page: number) => {
   const params = new URLSearchParams({
     assets: filters.assetGroups.join(','),
@@ -363,6 +633,7 @@ export default function ScannerPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [filterSearch, setFilterSearch] = useState('');
+  const [tableView, setTableView] = useState<ScannerTableView>('custom');
   const [editingField, setEditingField] = useState<ScannerFilterField | null>(null);
   const [editingOperator, setEditingOperator] = useState<ScannerFilterOperator>('gte');
   const [editingValue, setEditingValue] = useState('');
@@ -660,13 +931,11 @@ export default function ScannerPage() {
       filter.operator === 'between'
         ? `${filter.value}–${filter.valueTo ?? ''}`
         : `${OPERATOR_LABELS[filter.operator].toLocaleLowerCase()} ${filter.value}`;
-    return `${FILTER_LABELS[filter.field]} ${suffix}`;
+    return `${FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field]} ${suffix}`;
   };
 
-  const activeAssetLabel = useMemo(
-    () => filters.assetGroups.map((group) => ASSET_LABELS[group]).join(' + '),
-    [filters.assetGroups],
-  );
+  const activePresetName = presets.find((preset) => preset.id === activePresetId)?.name;
+  const tableColumns = TABLE_COLUMNS[tableView];
 
   return (
     <main className={styles.shell}>
@@ -688,14 +957,56 @@ export default function ScannerPage() {
 
       <section className={styles.workspace} aria-labelledby="scanner-title">
         <div className={styles.headingRow}>
-          <div>
-            <h1 id="scanner-title">Market Screener</h1>
+          <div className={styles.titleStack}>
             <button className={styles.universeButton} type="button" aria-label="Selected markets">
-              {activeAssetLabel}
+              Stock Screener
               <ChevronDown size={15} />
             </button>
+            <h1 id="scanner-title">{activePresetName ?? 'All markets'}</h1>
           </div>
           <div className={styles.headingActions}>
+            <div className={styles.presetRow}>
+              <Bookmark size={15} aria-hidden="true" />
+              <select
+                aria-label="Saved scanner presets"
+                value={activePresetId}
+                onChange={(event) => applyPreset(event.target.value)}
+              >
+                <option value="">Saved screens</option>
+                {presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Preset name"
+                type="text"
+                maxLength={80}
+                placeholder="Screen name"
+                value={presetName}
+                onChange={(event) => setPresetName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void savePreset();
+                }}
+              />
+              <button className={styles.saveButton} type="button" onClick={() => void savePreset()}>
+                <Save size={14} />
+                Save
+              </button>
+              <button
+                className={styles.iconButton}
+                type="button"
+                aria-label="Delete selected preset"
+                disabled={!activePresetId}
+                onClick={() => void deletePreset()}
+              >
+                <Trash2 size={15} />
+              </button>
+              <span className={styles.presetStatus} role="status">
+                {presetStatus}
+              </span>
+            </div>
             <span className={styles.syncState} data-synced={authUser ? 'true' : 'false'}>
               <span />
               {authUser ? 'Synced' : 'Local presets'}
@@ -741,26 +1052,67 @@ export default function ScannerPage() {
                 onChange={(event) => updateFilters({ query: event.target.value })}
               />
             </label>
-            {activeFieldFilters.map((filter) => (
-              <div className={styles.activeFilter} key={filter.field}>
+            {FILTER_RAIL_FIELDS.map((field) => {
+              const filter = activeFieldFilters.find((value) => value.field === field);
+              if (filter) {
+                return (
+                  <div className={styles.activeFilter} key={field}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterMenuOpen(true);
+                        openFilterEditor(field);
+                      }}
+                    >
+                      {filterSummary(filter)}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${FILTER_LABELS[field]} filter`}
+                      onClick={() => removeFieldFilter(field)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                );
+              }
+              return (
                 <button
+                  className={styles.starterFilter}
                   type="button"
+                  key={field}
                   onClick={() => {
                     setFilterMenuOpen(true);
-                    openFilterEditor(filter.field);
+                    openFilterEditor(field);
                   }}
                 >
-                  {filterSummary(filter)}
+                  {FILTER_RAIL_LABELS[field] ?? FILTER_LABELS[field]}
+                  <ChevronDown size={13} />
                 </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
-                  onClick={() => removeFieldFilter(filter.field)}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            ))}
+              );
+            })}
+            {activeFieldFilters
+              .filter((filter) => !FILTER_RAIL_FIELDS.includes(filter.field))
+              .map((filter) => (
+                <div className={styles.activeFilter} key={filter.field}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterMenuOpen(true);
+                      openFilterEditor(filter.field);
+                    }}
+                  >
+                    {filterSummary(filter)}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
+                    onClick={() => removeFieldFilter(filter.field)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
             <div className={styles.filterMenuWrap}>
               <button
                 className={styles.addFilterButton}
@@ -947,49 +1299,6 @@ export default function ScannerPage() {
               Reset
             </button>
           </div>
-
-          <div className={styles.presetRow}>
-            <Bookmark size={15} aria-hidden="true" />
-            <select
-              aria-label="Saved scanner presets"
-              value={activePresetId}
-              onChange={(event) => applyPreset(event.target.value)}
-            >
-              <option value="">Saved presets</option>
-              {presets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Preset name"
-              type="text"
-              maxLength={80}
-              placeholder="Preset name"
-              value={presetName}
-              onChange={(event) => setPresetName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void savePreset();
-              }}
-            />
-            <button className={styles.saveButton} type="button" onClick={() => void savePreset()}>
-              <Save size={14} />
-              Save
-            </button>
-            <button
-              className={styles.iconButton}
-              type="button"
-              aria-label="Delete selected preset"
-              disabled={!activePresetId}
-              onClick={() => void deletePreset()}
-            >
-              <Trash2 size={15} />
-            </button>
-            <span className={styles.presetStatus} role="status">
-              {presetStatus}
-            </span>
-          </div>
         </div>
 
         {warnings.length > 0 && (
@@ -998,69 +1307,87 @@ export default function ScannerPage() {
           </div>
         )}
 
-        <section className={styles.tablePanel} aria-label="Scanner results">
-          <div className={styles.tableMeta}>
-            <div>
-              <strong>{total.toLocaleString()}</strong>
-              <span>matching assets</span>
-            </div>
+        <div className={styles.viewBar}>
+          <div className={styles.viewMode} aria-label="Result display">
+            <button type="button" aria-pressed="true" aria-label="Table view">
+              <Table2 size={18} />
+            </button>
+            <button
+              type="button"
+              aria-pressed={tableView === 'performance'}
+              aria-label="Performance view"
+              onClick={() => setTableView('performance')}
+            >
+              <LineChart size={18} />
+            </button>
+          </div>
+          <div className={styles.viewTabs} role="tablist" aria-label="Scanner data views">
+            {TABLE_VIEWS.map((view) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tableView === view.id}
+                key={view.id}
+                onClick={() => setTableView(view.id)}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+          <div className={styles.viewActions}>
             <span>
               {updatedAt
-                ? `Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                ? `Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                 : 'Loading market data'}
             </span>
+            <button
+              type="button"
+              aria-label="Refresh scanner results"
+              onClick={() => setRefreshNonce((value) => value + 1)}
+            >
+              <RotateCw size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="More scanner views"
+              onClick={() => setTableView('overview')}
+            >
+              <MoreHorizontal size={17} />
+            </button>
           </div>
+        </div>
 
+        <section className={styles.tablePanel} aria-label="Scanner results">
           <div className={styles.tableViewport} aria-busy={loading}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <SortHeader label="Symbol" sort="symbol" filters={filters} onSort={changeSort} />
-                  <th>Type</th>
-                  <th>Market</th>
-                  <SortHeader
-                    label="Price"
-                    sort="price"
-                    filters={filters}
-                    onSort={changeSort}
-                    numeric
-                  />
-                  <SortHeader
-                    label="Change %"
-                    sort="changePercent"
-                    filters={filters}
-                    onSort={changeSort}
-                    numeric
-                  />
-                  <th className={styles.numeric}>Change</th>
-                  <SortHeader
-                    label="Volume"
-                    sort="volume"
-                    filters={filters}
-                    onSort={changeSort}
-                    numeric
-                  />
-                  <SortHeader
-                    label="Traded value"
-                    sort="quoteVolume"
-                    filters={filters}
-                    onSort={changeSort}
-                    numeric
-                  />
-                  <th className={styles.numeric}>High</th>
-                  <th className={styles.numeric}>Low</th>
+                  {tableColumns.map((column) =>
+                    column.sort ? (
+                      <SortHeader
+                        key={column.key}
+                        label={column.label}
+                        sublabel={
+                          column.key === 'symbol' ? total.toLocaleString() : column.sublabel
+                        }
+                        sort={column.sort}
+                        filters={filters}
+                        onSort={changeSort}
+                        numeric={column.numeric}
+                      />
+                    ) : (
+                      <th className={column.numeric ? styles.numeric : undefined} key={column.key}>
+                        <span>{column.label}</span>
+                        {column.sublabel && <small>{column.sublabel}</small>}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {!loading &&
                   !error &&
                   rows.map((row) => {
-                    const tone =
-                      row.changePercent > 0
-                        ? 'positive'
-                        : row.changePercent < 0
-                          ? 'negative'
-                          : 'flat';
                     return (
                       <tr
                         key={`${row.venue}:${row.symbol}`}
@@ -1072,40 +1399,41 @@ export default function ScannerPage() {
                           if (event.key === 'Enter' || event.key === ' ') openChart(row);
                         }}
                       >
-                        <td className={styles.symbolCell}>
-                          <span
-                            className={styles.assetBadge}
-                            style={
-                              { '--asset-color': row.color ?? '#5078ff' } as React.CSSProperties
-                            }
-                          >
-                            {row.symbol.replace(/[^A-Z0-9]/gi, '').slice(0, 2)}
-                          </span>
-                          <span>
-                            <strong>{row.symbol}</strong>
-                            <small>{row.name}</small>
-                          </span>
-                        </td>
-                        <td>
-                          <span className={styles.typePill} data-type={row.assetGroup}>
-                            {ASSET_LABELS[row.assetGroup]}
-                          </span>
-                        </td>
-                        <td className={styles.marketCell}>{row.market}</td>
-                        <td className={styles.numeric}>{formatPrice(row.price, row.currency)}</td>
-                        <td className={styles.numeric} data-tone={tone}>
-                          {formatPercent(row.changePercent)}
-                        </td>
-                        <td className={styles.numeric} data-tone={tone}>
-                          {row.change > 0 ? '+' : ''}
-                          {formatChange(row.change, row.currency)}
-                        </td>
-                        <td className={styles.numeric}>{formatCompact(row.volume)}</td>
-                        <td className={styles.numeric}>
-                          {formatCompact(row.quoteVolume)} {row.currency}
-                        </td>
-                        <td className={styles.numeric}>{formatPrice(row.high, row.currency)}</td>
-                        <td className={styles.numeric}>{formatPrice(row.low, row.currency)}</td>
+                        {tableColumns.map((column) => {
+                          if (column.key === 'symbol') {
+                            return (
+                              <td className={styles.symbolCell} key={column.key}>
+                                <span
+                                  className={styles.assetBadge}
+                                  style={
+                                    {
+                                      '--asset-color': row.color ?? '#5078ff',
+                                    } as React.CSSProperties
+                                  }
+                                >
+                                  {row.iconUrl ? (
+                                    <img src={row.iconUrl} alt="" />
+                                  ) : (
+                                    row.symbol.replace(/[^A-Z0-9]/gi, '').slice(0, 2)
+                                  )}
+                                </span>
+                                <span>
+                                  <strong>{row.symbol}</strong>
+                                  <small>{row.name}</small>
+                                </span>
+                              </td>
+                            );
+                          }
+                          return (
+                            <td
+                              className={column.numeric ? styles.numeric : undefined}
+                              data-tone={tableValueTone(row, column)}
+                              key={column.key}
+                            >
+                              {formatTableValue(row, column)}
+                            </td>
+                          );
+                        })}
                       </tr>
                     );
                   })}
@@ -1173,12 +1501,14 @@ export default function ScannerPage() {
 
 function SortHeader({
   label,
+  sublabel,
   sort,
   filters,
   onSort,
   numeric = false,
 }: {
   label: string;
+  sublabel?: string;
   sort: ScannerSortKey;
   filters: ScannerFilterState;
   onSort: (sort: ScannerSortKey) => void;
@@ -1191,8 +1521,13 @@ function SortHeader({
       aria-sort={active ? (filters.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
     >
       <button type="button" onClick={() => onSort(sort)}>
-        {label}
-        <span aria-hidden="true">{active ? (filters.direction === 'asc' ? '↑' : '↓') : '↕'}</span>
+        <span className={styles.headerLabel}>
+          {label}
+          {sublabel && <small>{sublabel}</small>}
+        </span>
+        <span className={styles.sortArrow} aria-hidden="true">
+          {active ? (filters.direction === 'asc' ? '↑' : '↓') : '↕'}
+        </span>
       </button>
     </th>
   );
