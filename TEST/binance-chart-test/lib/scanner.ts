@@ -23,8 +23,72 @@ export const SCANNER_FILTER_FIELDS = [
   'quoteVolume',
   'high',
   'low',
+  'open',
   'market',
   'currency',
+  'sector',
+  'industry',
+  'country',
+  'averageVolume10d',
+  'averageVolume30d',
+  'relativeVolume10d',
+  'volatility',
+  'gapPercent',
+  'changeFromOpenPercent',
+  'premarketChangePercent',
+  'postmarketChangePercent',
+  'premarketVolume',
+  'postmarketVolume',
+  'marketCap',
+  'enterpriseValue',
+  'floatShares',
+  'sharesOutstanding',
+  'employees',
+  'peRatio',
+  'priceToBook',
+  'priceToSales',
+  'priceToFreeCashFlow',
+  'evToEbitda',
+  'evToRevenue',
+  'epsDiluted',
+  'epsGrowth',
+  'totalRevenue',
+  'revenueGrowth',
+  'grossProfit',
+  'grossProfitGrowth',
+  'netIncome',
+  'netIncomeGrowth',
+  'grossMargin',
+  'operatingMargin',
+  'netMargin',
+  'roe',
+  'roa',
+  'roic',
+  'debtToEquity',
+  'currentRatio',
+  'quickRatio',
+  'dividendYield',
+  'dividendPerShare',
+  'payoutRatio',
+  'beta1y',
+  'performance1w',
+  'performance1m',
+  'performance3m',
+  'performance6m',
+  'performance1y',
+  'performanceYtd',
+  'sma20',
+  'sma50',
+  'sma200',
+  'ema20',
+  'ema50',
+  'ema200',
+  'rsi',
+  'macd',
+  'macdSignal',
+  'analystRating',
+  'earningsNextDate',
+  'earningsDate',
 ] as const;
 export type ScannerFilterField = (typeof SCANNER_FILTER_FIELDS)[number];
 
@@ -41,7 +105,7 @@ export const SCANNER_FILTER_OPERATORS = [
 ] as const;
 export type ScannerFilterOperator = (typeof SCANNER_FILTER_OPERATORS)[number];
 
-const NUMERIC_FILTER_FIELDS = new Set<ScannerFilterField>([
+export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'price',
   'changePercent',
   'change',
@@ -49,6 +113,73 @@ const NUMERIC_FILTER_FIELDS = new Set<ScannerFilterField>([
   'quoteVolume',
   'high',
   'low',
+  'open',
+  'averageVolume10d',
+  'averageVolume30d',
+  'relativeVolume10d',
+  'volatility',
+  'gapPercent',
+  'changeFromOpenPercent',
+  'premarketChangePercent',
+  'postmarketChangePercent',
+  'premarketVolume',
+  'postmarketVolume',
+  'marketCap',
+  'enterpriseValue',
+  'floatShares',
+  'sharesOutstanding',
+  'employees',
+  'peRatio',
+  'priceToBook',
+  'priceToSales',
+  'priceToFreeCashFlow',
+  'evToEbitda',
+  'evToRevenue',
+  'epsDiluted',
+  'epsGrowth',
+  'totalRevenue',
+  'revenueGrowth',
+  'grossProfit',
+  'grossProfitGrowth',
+  'netIncome',
+  'netIncomeGrowth',
+  'grossMargin',
+  'operatingMargin',
+  'netMargin',
+  'roe',
+  'roa',
+  'roic',
+  'debtToEquity',
+  'currentRatio',
+  'quickRatio',
+  'dividendYield',
+  'dividendPerShare',
+  'payoutRatio',
+  'beta1y',
+  'performance1w',
+  'performance1m',
+  'performance3m',
+  'performance6m',
+  'performance1y',
+  'performanceYtd',
+  'sma20',
+  'sma50',
+  'sma200',
+  'ema20',
+  'ema50',
+  'ema200',
+  'rsi',
+  'macd',
+  'macdSignal',
+  'analystRating',
+];
+export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
+  'earningsNextDate',
+  'earningsDate',
+];
+const NUMERIC_FILTER_FIELDS = new Set<ScannerFilterField>([
+  ...SCANNER_NUMERIC_FILTER_FIELDS,
+  ...SCANNER_DATE_FILTER_FIELDS,
 ]);
 const NUMERIC_FILTER_OPERATORS = new Set<ScannerFilterOperator>([
   'gt',
@@ -82,6 +213,70 @@ export interface ScannerRow {
   low: number;
   volume: number;
   quoteVolume: number;
+  open?: number;
+  sector?: string;
+  industry?: string;
+  country?: string;
+  averageVolume10d?: number;
+  averageVolume30d?: number;
+  relativeVolume10d?: number;
+  volatility?: number;
+  gapPercent?: number;
+  changeFromOpenPercent?: number;
+  premarketChangePercent?: number;
+  postmarketChangePercent?: number;
+  premarketVolume?: number;
+  postmarketVolume?: number;
+  marketCap?: number;
+  enterpriseValue?: number;
+  floatShares?: number;
+  sharesOutstanding?: number;
+  employees?: number;
+  peRatio?: number;
+  priceToBook?: number;
+  priceToSales?: number;
+  priceToFreeCashFlow?: number;
+  evToEbitda?: number;
+  evToRevenue?: number;
+  epsDiluted?: number;
+  epsGrowth?: number;
+  totalRevenue?: number;
+  revenueGrowth?: number;
+  grossProfit?: number;
+  grossProfitGrowth?: number;
+  netIncome?: number;
+  netIncomeGrowth?: number;
+  grossMargin?: number;
+  operatingMargin?: number;
+  netMargin?: number;
+  roe?: number;
+  roa?: number;
+  roic?: number;
+  debtToEquity?: number;
+  currentRatio?: number;
+  quickRatio?: number;
+  dividendYield?: number;
+  dividendPerShare?: number;
+  payoutRatio?: number;
+  beta1y?: number;
+  performance1w?: number;
+  performance1m?: number;
+  performance3m?: number;
+  performance6m?: number;
+  performance1y?: number;
+  performanceYtd?: number;
+  sma20?: number;
+  sma50?: number;
+  sma200?: number;
+  ema20?: number;
+  ema50?: number;
+  ema200?: number;
+  rsi?: number;
+  macd?: number;
+  macdSignal?: number;
+  analystRating?: number;
+  earningsNextDate?: number;
+  earningsDate?: number;
   color?: string;
   iconUrl?: string;
 }
@@ -160,7 +355,7 @@ const parseFieldFilters = (value: string | null): ScannerFieldFilter[] => {
   if (!value) return [];
   try {
     const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter(isScannerFieldFilter).slice(0, 20) : [];
+    return Array.isArray(parsed) ? parsed.filter(isScannerFieldFilter).slice(0, 100) : [];
   } catch {
     return [];
   }
@@ -224,9 +419,16 @@ export const applyScannerQuery = (
     if (maxVolume !== null && row.quoteVolume > maxVolume) return false;
     for (const filter of fieldFilters) {
       const rowValue = row[filter.field];
+      if (rowValue === undefined || rowValue === null) return false;
       if (typeof rowValue === 'number') {
-        const value = finiteOrNull(filter.value);
-        const valueTo = finiteOrNull(filter.valueTo ?? '');
+        const dateField = SCANNER_DATE_FILTER_FIELDS.includes(filter.field);
+        const parseValue = (value: string) => {
+          if (!dateField) return finiteOrNull(value);
+          const parsed = Date.parse(value);
+          return Number.isFinite(parsed) ? parsed : null;
+        };
+        const value = parseValue(filter.value);
+        const valueTo = parseValue(filter.valueTo ?? '');
         if (value === null) continue;
         if (filter.operator === 'gt' && !(rowValue > value)) return false;
         if (filter.operator === 'gte' && !(rowValue >= value)) return false;

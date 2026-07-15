@@ -16,6 +16,10 @@ const rows = [
     low: 205,
     volume: 50_000_000,
     quoteVolume: 10_500_000_000,
+    sector: 'Technology Services',
+    peRatio: 31.5,
+    rsi: 48,
+    earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
   },
   {
@@ -33,6 +37,10 @@ const rows = [
     low: 174,
     volume: 80_000_000,
     quoteVolume: 14_400_000_000,
+    sector: 'Electronic Technology',
+    peRatio: 45.6,
+    rsi: 61.2,
+    earningsNextDate: Date.parse('2026-08-20'),
     color: '#76b900',
   },
   {
@@ -50,6 +58,10 @@ const rows = [
     low: 64_500,
     volume: 20_000,
     quoteVolume: 1_300_000_000,
+    sector: undefined,
+    peRatio: undefined,
+    rsi: undefined,
+    earningsNextDate: undefined,
     color: '#f7931a',
   },
   {
@@ -67,6 +79,10 @@ const rows = [
     low: 6_050,
     volume: 2_000_000_000,
     quoteVolume: 12_200_000_000_000,
+    sector: undefined,
+    peRatio: undefined,
+    rsi: undefined,
+    earningsNextDate: undefined,
     color: '#2962ff',
   },
   {
@@ -84,6 +100,10 @@ const rows = [
     low: 3_360,
     volume: 600_000,
     quoteVolume: 2_100_000_000,
+    sector: undefined,
+    peRatio: undefined,
+    rsi: undefined,
+    earningsNextDate: undefined,
     color: '#627eea',
   },
 ] as const;
@@ -111,6 +131,7 @@ const fulfillApi = async (route: Route) => {
       .filter((row) =>
         fieldFilters.every((filter) => {
           const rowValue = row[filter.field];
+          if (rowValue === undefined || rowValue === null) return false;
           if (typeof rowValue === 'number') {
             const value = Number(filter.value);
             const valueTo = Number(filter.valueTo);
@@ -286,6 +307,10 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.getByRole('button', { name: 'Add filter' }).click();
   const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
+  await expect(filterCatalog.getByRole('heading', { name: /Technicals · Stocks/ })).toBeVisible();
+  await expect(filterCatalog.getByRole('heading', { name: /Valuation · Stocks/ })).toBeVisible();
+  await expect(filterCatalog.getByRole('heading', { name: /Growth · Stocks/ })).toBeVisible();
+  await expect(filterCatalog.getByRole('heading', { name: /Dividends · Stocks/ })).toBeVisible();
   await filterCatalog.getByRole('searchbox', { name: 'Search available filters' }).fill('market');
   await expect(filterCatalog.getByRole('button', { name: 'Market', exact: true })).toBeVisible();
   await expect(filterCatalog.getByRole('button', { name: 'Price', exact: true })).toHaveCount(0);
@@ -297,4 +322,15 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await page.getByRole('button', { name: 'Remove Market filter' }).click();
   await expect(page.getByText('Market is NASDAQ')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const valuationCatalog = page.getByRole('dialog', { name: 'Filters' });
+  await valuationCatalog.getByRole('searchbox', { name: 'Search available filters' }).fill('P/E');
+  await valuationCatalog.getByRole('button', { name: 'P/E ratio (TTM)' }).click();
+  await page.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
+  await page.getByRole('spinbutton', { name: 'Value' }).fill('40');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('P/E ratio (TTM) less than 40')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });

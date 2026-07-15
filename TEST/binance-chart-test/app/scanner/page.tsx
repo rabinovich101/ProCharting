@@ -20,6 +20,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ASSET_GROUPS,
+  SCANNER_DATE_FILTER_FIELDS,
+  SCANNER_NUMERIC_FILTER_FIELDS,
   isScannerFilterState,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
@@ -55,27 +57,182 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   quoteVolume: 'Traded value',
   high: 'Day high',
   low: 'Day low',
+  open: 'Open',
   market: 'Market',
   currency: 'Currency / quote',
+  sector: 'Sector',
+  industry: 'Industry',
+  country: 'Country',
+  averageVolume10d: 'Average volume (10D)',
+  averageVolume30d: 'Average volume (30D)',
+  relativeVolume10d: 'Relative volume (10D)',
+  volatility: 'Volatility (1D)',
+  gapPercent: 'Gap %',
+  changeFromOpenPercent: 'Change from open %',
+  premarketChangePercent: 'Pre-market change %',
+  postmarketChangePercent: 'Post-market change %',
+  premarketVolume: 'Pre-market volume',
+  postmarketVolume: 'Post-market volume',
+  marketCap: 'Market capitalization',
+  enterpriseValue: 'Enterprise value',
+  floatShares: 'Float shares',
+  sharesOutstanding: 'Shares outstanding',
+  employees: 'Employees',
+  peRatio: 'P/E ratio (TTM)',
+  priceToBook: 'Price to book',
+  priceToSales: 'Price to sales',
+  priceToFreeCashFlow: 'Price to free cash flow',
+  evToEbitda: 'EV / EBITDA',
+  evToRevenue: 'EV / revenue',
+  epsDiluted: 'Diluted EPS (TTM)',
+  epsGrowth: 'Diluted EPS growth %',
+  totalRevenue: 'Revenue',
+  revenueGrowth: 'Revenue growth %',
+  grossProfit: 'Gross profit',
+  grossProfitGrowth: 'Gross profit growth %',
+  netIncome: 'Net income',
+  netIncomeGrowth: 'Net income growth %',
+  grossMargin: 'Gross margin %',
+  operatingMargin: 'Operating margin %',
+  netMargin: 'Net margin %',
+  roe: 'Return on equity %',
+  roa: 'Return on assets %',
+  roic: 'Return on invested capital %',
+  debtToEquity: 'Debt to equity',
+  currentRatio: 'Current ratio',
+  quickRatio: 'Quick ratio',
+  dividendYield: 'Dividend yield %',
+  dividendPerShare: 'Dividend per share',
+  payoutRatio: 'Dividend payout ratio %',
+  beta1y: 'Beta (1Y)',
+  performance1w: 'Performance (1W)',
+  performance1m: 'Performance (1M)',
+  performance3m: 'Performance (3M)',
+  performance6m: 'Performance (6M)',
+  performance1y: 'Performance (1Y)',
+  performanceYtd: 'Performance (YTD)',
+  sma20: 'Simple moving average (20)',
+  sma50: 'Simple moving average (50)',
+  sma200: 'Simple moving average (200)',
+  ema20: 'Exponential moving average (20)',
+  ema50: 'Exponential moving average (50)',
+  ema200: 'Exponential moving average (200)',
+  rsi: 'RSI (14)',
+  macd: 'MACD level',
+  macdSignal: 'MACD signal',
+  analystRating: 'Analyst rating',
+  earningsNextDate: 'Next earnings date',
+  earningsDate: 'Most recent earnings date',
 };
 
 const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
-  { title: 'Security info', fields: ['market', 'currency'] },
+  {
+    title: 'Security info',
+    fields: ['market', 'currency', 'sector', 'industry', 'country'],
+  },
   {
     title: 'Market data',
-    fields: ['price', 'changePercent', 'change', 'volume', 'quoteVolume', 'high', 'low'],
+    fields: [
+      'price',
+      'changePercent',
+      'change',
+      'open',
+      'high',
+      'low',
+      'volume',
+      'quoteVolume',
+      'averageVolume10d',
+      'averageVolume30d',
+      'relativeVolume10d',
+      'volatility',
+      'gapPercent',
+      'changeFromOpenPercent',
+    ],
+  },
+  {
+    title: 'Extended hours · Stocks',
+    fields: [
+      'premarketChangePercent',
+      'premarketVolume',
+      'postmarketChangePercent',
+      'postmarketVolume',
+    ],
+  },
+  {
+    title: 'Performance · Stocks',
+    fields: [
+      'performance1w',
+      'performance1m',
+      'performance3m',
+      'performance6m',
+      'performanceYtd',
+      'performance1y',
+      'beta1y',
+    ],
+  },
+  {
+    title: 'Technicals · Stocks',
+    fields: ['rsi', 'macd', 'macdSignal', 'sma20', 'sma50', 'sma200', 'ema20', 'ema50', 'ema200'],
+  },
+  {
+    title: 'Company size · Stocks',
+    fields: ['marketCap', 'enterpriseValue', 'floatShares', 'sharesOutstanding', 'employees'],
+  },
+  {
+    title: 'Valuation · Stocks',
+    fields: [
+      'peRatio',
+      'priceToBook',
+      'priceToSales',
+      'priceToFreeCashFlow',
+      'evToEbitda',
+      'evToRevenue',
+    ],
+  },
+  {
+    title: 'Growth · Stocks',
+    fields: [
+      'epsDiluted',
+      'epsGrowth',
+      'totalRevenue',
+      'revenueGrowth',
+      'grossProfit',
+      'grossProfitGrowth',
+      'netIncome',
+      'netIncomeGrowth',
+    ],
+  },
+  {
+    title: 'Profitability · Stocks',
+    fields: ['grossMargin', 'operatingMargin', 'netMargin', 'roe', 'roa', 'roic'],
+  },
+  {
+    title: 'Balance sheet · Stocks',
+    fields: ['debtToEquity', 'currentRatio', 'quickRatio'],
+  },
+  {
+    title: 'Dividends · Stocks',
+    fields: ['dividendYield', 'dividendPerShare', 'payoutRatio'],
+  },
+  { title: 'Analyst · Stocks', fields: ['analystRating'] },
+  {
+    title: 'Earnings dates · Stocks',
+    fields: ['earningsNextDate', 'earningsDate'],
   },
 ];
 
-const NUMERIC_FILTERS = new Set<ScannerFilterField>([
-  'price',
-  'changePercent',
-  'change',
-  'volume',
-  'quoteVolume',
-  'high',
-  'low',
+const NUMERIC_FILTERS = new Set<ScannerFilterField>(SCANNER_NUMERIC_FILTER_FIELDS);
+const DATE_FILTERS = new Set<ScannerFilterField>(SCANNER_DATE_FILTER_FIELDS);
+const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
+  ...SCANNER_NUMERIC_FILTER_FIELDS,
+  ...SCANNER_DATE_FILTER_FIELDS,
 ]);
+
+const filterInputType = (field: ScannerFilterField) =>
+  DATE_FILTERS.has(field) ? 'date' : NUMERIC_FILTERS.has(field) ? 'number' : 'text';
+
+const filterInputPlaceholder = (field: ScannerFilterField) =>
+  DATE_FILTERS.has(field) ? undefined : NUMERIC_FILTERS.has(field) ? '0' : 'Enter value';
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   gt: 'Greater than',
@@ -462,7 +619,7 @@ export default function ScannerPage() {
   const openFilterEditor = (field: ScannerFilterField) => {
     const existing = activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
-    setEditingOperator(existing?.operator ?? (NUMERIC_FILTERS.has(field) ? 'gte' : 'is'));
+    setEditingOperator(existing?.operator ?? (COMPARABLE_FILTERS.has(field) ? 'gte' : 'is'));
     setEditingValue(existing?.value ?? '');
     setEditingValueTo(existing?.valueTo ?? '');
   };
@@ -716,7 +873,7 @@ export default function ScannerPage() {
                             setEditingOperator(event.target.value as ScannerFilterOperator)
                           }
                         >
-                          {(NUMERIC_FILTERS.has(editingField)
+                          {(COMPARABLE_FILTERS.has(editingField)
                             ? ['gt', 'gte', 'lt', 'lte', 'eq', 'between']
                             : ['is', 'isNot', 'contains']
                           ).map((operator) => (
@@ -730,11 +887,11 @@ export default function ScannerPage() {
                         <label className={styles.editorField}>
                           <span>{editingOperator === 'between' ? 'From' : 'Value'}</span>
                           <input
-                            type={NUMERIC_FILTERS.has(editingField) ? 'number' : 'text'}
+                            type={filterInputType(editingField)}
                             inputMode={NUMERIC_FILTERS.has(editingField) ? 'decimal' : undefined}
                             value={editingValue}
                             onChange={(event) => setEditingValue(event.target.value)}
-                            placeholder={NUMERIC_FILTERS.has(editingField) ? '0' : 'Enter value'}
+                            placeholder={filterInputPlaceholder(editingField)}
                             autoFocus
                           />
                         </label>
@@ -742,11 +899,11 @@ export default function ScannerPage() {
                           <label className={styles.editorField}>
                             <span>To</span>
                             <input
-                              type="number"
-                              inputMode="decimal"
+                              type={filterInputType(editingField)}
+                              inputMode={NUMERIC_FILTERS.has(editingField) ? 'decimal' : undefined}
                               value={editingValueTo}
                               onChange={(event) => setEditingValueTo(event.target.value)}
-                              placeholder="0"
+                              placeholder={filterInputPlaceholder(editingField)}
                             />
                           </label>
                         )}
