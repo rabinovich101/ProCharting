@@ -3,11 +3,14 @@ import 'server-only';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import { redisJsonCache } from '@/lib/redis-cache';
 import { isUsdEquivalentQuote, type ScannerAssetGroup, type ScannerRow } from '@/lib/scanner';
+import { normalizeTradingViewStockRows, TRADINGVIEW_STOCK_COLUMNS } from '@/lib/scannerTradingView';
 import { fetchYahooChartData, getPreviousClose } from '@/app/api/stocks/_lib';
 
 const CRYPTO_CACHE_MS = 5_000;
 const YAHOO_CACHE_MS = 15_000;
 const YAHOO_LOOKBACK_MS = 10 * 24 * 60 * 60 * 1000;
+const TRADINGVIEW_STOCK_CACHE_MS = 60_000;
+const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/america/scan';
 
 interface CachedRows {
   expiresAt: number;
@@ -110,6 +113,26 @@ const fetchJson = async (url: string): Promise<unknown> => {
   const response = await fetch(url, { cache: 'no-store' });
   const data: unknown = await response.json();
   if (!response.ok) throw new Error(`Market provider returned HTTP ${response.status}.`);
+  return data;
+};
+
+const fetchTradingViewStocks = async (): Promise<unknown> => {
+  const response = await fetch(TRADINGVIEW_STOCK_SCAN_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+      options: { lang: 'en' },
+      markets: ['america'],
+      symbols: { query: { types: [] }, tickers: [] },
+      columns: TRADINGVIEW_STOCK_COLUMNS,
+      sort: { sortBy: 'Value.Traded', sortOrder: 'desc' },
+      range: [0, 20_000],
+    }),
+    cache: 'no-store',
+  });
+  const data: unknown = await response.json();
+  if (!response.ok) throw new Error(`TradingView scanner returned HTTP ${response.status}.`);
   return data;
 };
 
@@ -328,8 +351,22 @@ const loadYahooGroup = (assetGroup: 'stocks' | 'indices') =>
     return results.filter((row): row is ScannerRow => row !== null);
   });
 
+const loadTradingViewStocks = () =>
+  withCachedRows('tradingview-stocks', TRADINGVIEW_STOCK_CACHE_MS, async () => {
+    const rows = normalizeTradingViewStockRows(await fetchTradingViewStocks());
+    if (rows.length === 0) throw new Error('TradingView returned no stock scanner rows.');
+    return rows;
+  });
+
 export const loadScannerAssetGroup = async (group: ScannerAssetGroup): Promise<ScannerRow[]> => {
-  if (group === 'stocks' || group === 'indices') return loadYahooGroup(group);
+  if (group === 'stocks') {
+    try {
+      return await loadTradingViewStocks();
+    } catch {
+      return loadYahooGroup('stocks');
+    }
+  }
+  if (group === 'indices') return loadYahooGroup(group);
   const configs = group === 'spot'
     ? [BINANCE_MARKETS[0]!, BYBIT_MARKETS[0]!]
     : [...BINANCE_MARKETS.slice(1), ...BYBIT_MARKETS.slice(1)];

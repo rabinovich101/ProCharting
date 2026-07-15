@@ -1,3 +1,33 @@
+# Complete Stock Scanner Universe
+
+## Goal
+
+Replace the 23-symbol curated stock seed in the scanner with the complete TradingView America stock universe so an unfiltered Stocks view represents thousands of securities instead of only the chart selector's favorites.
+
+## Investigation / Decisions
+
+- Root cause: `loadYahooGroup('stocks')` maps only `STOCK_SEEDS`, so the scanner can never return more than the 23 curated chart-selector symbols.
+- Yahoo's chart endpoint is appropriate for a chosen symbol but cannot efficiently snapshot an entire exchange universe one symbol at a time.
+- The referenced TradingView screener exposes one server-side America scan response containing the full stock universe and all normalized fields already used by ProCharting. Use that read-only server boundary for scanner stocks, cache it for 60 seconds, and retain the existing curated Yahoo loader only as a stale/provider fallback.
+- Preserve indices on Yahoo and preserve Yahoo `STOCK:` chart routing for selected rows. Normalize TradingView dot-class symbols to Yahoo hyphen syntax in the row id while retaining the public display ticker.
+- Do not change `.env` or the chart's stock provider.
+
+## Checklist
+
+- [x] Add and test strict TradingView stock-scan payload normalization.
+- [x] Load the complete stock universe through the cached scanner provider with curated Yahoo fallback.
+- [x] Update scanner end-to-end coverage to prove an unfiltered total larger than 23.
+- [x] Update architecture and the review below.
+- [x] Run TypeScript, unit, focused/full Playwright, production build, and browser/DevTools QA.
+- [x] Clean generated artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Replaced the seed-only stock scanner path with one TradingView America scan request covering every stock row returned by the referenced screener. Live verification returned 11,261 normalized, priced stock rows instead of 23.
+- Added strict payload validation, finite-value normalization, duplicate removal, and Yahoo-compatible internal ids for dot-class tickers such as `BRK.A` → `STOCK:BRK-A`.
+- Added a 60-second memory/Redis cache for the whole-market payload. The previous 23-symbol Yahoo loader remains only as an upstream-outage fallback; indices remain on Yahoo and crypto providers are unchanged.
+- Focused coverage now validates whole-market row normalization and an unfiltered total of 11,634 in the UI contract. Verification passed: TypeScript, scanner unit coverage, four focused scanner Playwright tests, all 29 Playwright tests, production build, `git diff --check`, and live browser/API QA showing 11,261 matching assets with 50-row pagination.
+
 # Light TradingView-Style Scanner Filters
 
 ## Goal
