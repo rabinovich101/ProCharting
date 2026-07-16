@@ -28,7 +28,7 @@ Replace the reverted top-toolbar settings work with the missing functions from T
 - [x] Run TypeScript, changed-file ESLint, production build, Playwright test discovery, and diff checks.
 - [x] Attempt the final focused/full Playwright and browser/DevTools pass and record the environment blocker accurately.
 - [ ] Rerun the final focused/full Playwright suite and desktop/mobile browser/DevTools QA when local test-server binding is permitted.
-- [ ] Clean generated artifacts, commit, push, and confirm a clean synchronized worktree.
+- [x] Clean generated artifacts, commit, push, and confirm a clean synchronized worktree.
 
 ## Review
 
