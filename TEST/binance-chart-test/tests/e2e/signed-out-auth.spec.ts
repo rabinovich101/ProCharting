@@ -118,70 +118,6 @@ const openApp = async (page: Page) => {
   await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 };
 
-const openAuthenticatedApp = async (page: Page) => {
-  await page.addInitScript(() => {
-    const issuedAt = Math.floor(Date.now() / 1000);
-    const expiresAt = issuedAt + 60 * 60;
-    const userId = '00000000-0000-4000-8000-000000000001';
-    const encodeJwtPart = (value: Record<string, unknown>) =>
-      window
-        .btoa(JSON.stringify(value))
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/g, '');
-    const accessToken = [
-      encodeJwtPart({ alg: 'HS256', typ: 'JWT' }),
-      encodeJwtPart({
-        aud: 'authenticated',
-        email: 'playwright@example.com',
-        exp: expiresAt,
-        iat: issuedAt,
-        role: 'authenticated',
-        sub: userId,
-      }),
-      'playwright-signature',
-    ].join('.');
-    const now = new Date().toISOString();
-
-    window.localStorage.setItem(
-      'sb-playwright-auth-token',
-      JSON.stringify({
-        access_token: accessToken,
-        expires_at: expiresAt,
-        expires_in: 60 * 60,
-        refresh_token: 'playwright-refresh-token',
-        token_type: 'bearer',
-        user: {
-          app_metadata: { provider: 'email', providers: ['email'] },
-          aud: 'authenticated',
-          confirmed_at: now,
-          created_at: now,
-          email: 'playwright@example.com',
-          email_confirmed_at: now,
-          id: userId,
-          identities: [],
-          is_anonymous: false,
-          last_sign_in_at: now,
-          phone: '',
-          role: 'authenticated',
-          updated_at: now,
-          user_metadata: {},
-        },
-      })
-    );
-  });
-
-  await page.route('https://playwright.supabase.invalid/**', async (route) => {
-    await route.abort();
-  });
-  await page.route((url) => url.pathname === '/api/user-tracking', async (route) => {
-    await route.fulfill({ status: 204 });
-  });
-  await installMarketMocks(page);
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: /Signed in as .*\. Sign out/ })).toBeVisible();
-};
-
 const getReadyCanvasBox = async (page: Page) => {
   const canvas = page.locator('canvas').first();
   await expect(canvas).toBeVisible();
@@ -754,6 +690,363 @@ test.describe('signed-out chart access', () => {
     expect(mobileMenuBounds.bottom).toBeLessThanOrEqual(844);
   });
 
+  test('configures TradingView-style price scale appearance from the pane gear', async ({ page }) => {
+    await openApp(page);
+
+    const { box, canvas } = await getReadyCanvasBox(page);
+    const scaleSettings = page.locator('[data-chart-scale-settings="true"]');
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    const labelsItem = scaleSettingsMenu.getByRole('menuitem', { name: 'Labels', exact: true });
+    const linesItem = scaleSettingsMenu.getByRole('menuitem', { name: 'Lines', exact: true });
+    const openScaleSettings = async () => {
+      await scaleSettingsTrigger.click();
+      await expect(scaleSettingsMenu).toBeVisible();
+    };
+    const expectFocusableAriaDisabled = async (item: Locator) => {
+      await expect(item).toHaveAttribute('aria-disabled', 'true');
+      expect(await item.evaluate((node: HTMLButtonElement) => node.disabled)).toBe(false);
+      await item.focus();
+      await expect(item).toBeFocused();
+    };
+
+    await expect(canvas).toHaveAttribute('data-price-scale-position', 'right');
+    await expect(scaleSettings).toHaveAttribute('data-price-scale-position', 'right');
+    const rightGearBox = await scaleSettings.boundingBox();
+    expect(rightGearBox).not.toBeNull();
+    expect(rightGearBox!.x + rightGearBox!.width / 2).toBeGreaterThan(box.x + box.width / 2);
+
+    await openScaleSettings();
+    await expect(
+      scaleSettingsMenu.getByRole('menuitem', { name: 'Move scale to left', exact: true })
+    ).toBeVisible();
+    await expect(labelsItem).toBeVisible();
+    await expect(linesItem).toBeVisible();
+    await expect(
+      scaleSettingsMenu.getByRole('menuitemcheckbox', { name: 'Plus button', exact: true })
+    ).toBeVisible();
+    await expect(
+      scaleSettingsMenu.getByRole('menuitem', { name: 'More settings…', exact: true })
+    ).toBeVisible();
+
+    const labelsMenu = page.getByRole('menu', { name: 'Price scale labels' });
+    const firstLabelItem = labelsMenu.getByRole('menuitemcheckbox', {
+      name: 'Symbol name label',
+      exact: true,
+    });
+    await labelsItem.focus();
+    await expect(labelsMenu).toBeHidden();
+    await labelsItem.press('ArrowRight');
+    await expect(labelsMenu).toBeVisible();
+    await expect(firstLabelItem).toBeFocused();
+    await firstLabelItem.press('ArrowUp');
+    await expect(
+      labelsMenu.getByRole('menuitemcheckbox', {
+        name: 'No overlapping labels',
+        exact: true,
+      })
+    ).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(firstLabelItem).toBeFocused();
+    await firstLabelItem.press('ArrowLeft');
+    await expect(labelsMenu).toBeHidden();
+    await expect(labelsItem).toBeFocused();
+
+    await labelsItem.click();
+    await expect(labelsMenu).toBeVisible();
+    await expect(firstLabelItem).toBeFocused();
+    await expect(labelsMenu.getByRole('menuitemcheckbox')).toHaveCount(10);
+    for (const label of [
+      'Symbol name label',
+      'Symbol last price label',
+      'Symbol previous day close price label',
+      'Pre/post/night market price label',
+      'High and low price labels',
+      'Bid and ask labels',
+      'Indicators and financials name labels',
+      'Indicators and financials value labels',
+      'Countdown to bar close',
+      'No overlapping labels',
+    ]) {
+      await expect(
+        labelsMenu.getByRole('menuitemcheckbox', { name: label, exact: true })
+      ).toBeVisible();
+    }
+    const lastPriceLabel = labelsMenu.getByRole('menuitemcheckbox', {
+      name: 'Symbol last price label',
+      exact: true,
+    });
+    await expect(lastPriceLabel).toHaveAttribute('aria-checked', 'true');
+    await expectFocusableAriaDisabled(
+      labelsMenu.getByRole('menuitemcheckbox', {
+        name: 'Symbol previous day close price label',
+        exact: true,
+      })
+    );
+    await expectFocusableAriaDisabled(
+      labelsMenu.getByRole('menuitemcheckbox', {
+        name: 'Pre/post/night market price label',
+        exact: true,
+      })
+    );
+    await expectFocusableAriaDisabled(
+      labelsMenu.getByRole('menuitemcheckbox', { name: 'Bid and ask labels', exact: true })
+    );
+
+    await lastPriceLabel.click();
+    await expect(scaleSettingsMenu).toBeVisible();
+    await expect(labelsMenu).toBeVisible();
+    await expect(lastPriceLabel).toHaveAttribute('aria-checked', 'false');
+    await expect(canvas).toHaveAttribute('data-price-scale-last-label', 'false');
+    await lastPriceLabel.press('ArrowLeft');
+    await expect(labelsMenu).toBeHidden();
+    await expect(labelsItem).toBeFocused();
+
+    const linesMenu = page.getByRole('menu', { name: 'Price scale lines' });
+    const firstLineItem = linesMenu.getByRole('menuitemcheckbox', {
+      name: 'Price line',
+      exact: true,
+    });
+    await linesItem.focus();
+    await expect(linesMenu).toBeHidden();
+    await linesItem.press('Enter');
+    await expect(linesMenu).toBeVisible();
+    await expect(firstLineItem).toBeFocused();
+    await expect(linesMenu.getByRole('menuitemcheckbox')).toHaveCount(5);
+    for (const label of [
+      'Price line',
+      'Previous day close price line',
+      'Pre/post/night market price line',
+      'High and low price lines',
+      'Bid and ask lines',
+    ]) {
+      await expect(
+        linesMenu.getByRole('menuitemcheckbox', { name: label, exact: true })
+      ).toBeVisible();
+    }
+    const lastPriceLine = linesMenu.getByRole('menuitemcheckbox', {
+      name: 'Price line',
+      exact: true,
+    });
+    await expect(lastPriceLine).toHaveAttribute('aria-checked', 'true');
+    await expectFocusableAriaDisabled(
+      linesMenu.getByRole('menuitemcheckbox', {
+        name: 'Previous day close price line',
+        exact: true,
+      })
+    );
+    await expectFocusableAriaDisabled(
+      linesMenu.getByRole('menuitemcheckbox', {
+        name: 'Pre/post/night market price line',
+        exact: true,
+      })
+    );
+    await expectFocusableAriaDisabled(
+      linesMenu.getByRole('menuitemcheckbox', { name: 'Bid and ask lines', exact: true })
+    );
+
+    await lastPriceLine.click();
+    await expect(scaleSettingsMenu).toBeVisible();
+    await expect(linesMenu).toBeVisible();
+    await expect(lastPriceLine).toHaveAttribute('aria-checked', 'false');
+    await expect(canvas).toHaveAttribute('data-price-scale-last-line', 'false');
+    await lastPriceLine.press('ArrowLeft');
+    await expect(linesMenu).toBeHidden();
+    await expect(linesItem).toBeFocused();
+    await linesItem.press('Tab');
+    await expect(scaleSettingsMenu).toBeHidden();
+    await openScaleSettings();
+
+    await scaleSettingsMenu
+      .getByRole('menuitem', { name: 'Move scale to left', exact: true })
+      .click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect(canvas).toHaveAttribute('data-price-scale-position', 'left');
+    await expect(scaleSettings).toHaveAttribute('data-price-scale-position', 'left');
+    const leftGearBox = await scaleSettings.boundingBox();
+    expect(leftGearBox).not.toBeNull();
+    expect(leftGearBox!.x + leftGearBox!.width / 2).toBeLessThan(box.x + box.width / 2);
+    expect(leftGearBox!.x).toBeLessThan(rightGearBox!.x);
+
+    await openScaleSettings();
+    await expect(
+      scaleSettingsMenu.getByRole('menuitem', { name: 'Move scale to right', exact: true })
+    ).toBeVisible();
+    await scaleSettingsMenu.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
+
+    const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settingsDialog).toBeVisible();
+    await expect(
+      settingsDialog.getByRole('tab', { name: 'Scales and lines', exact: true })
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(settingsDialog.locator('.settings-content > strong')).toHaveText('Scales and lines');
+
+    const currentPriceMaster = settingsDialog.getByRole('checkbox', {
+      name: 'Current price display (all panes)',
+      exact: true,
+    });
+    const dialogLastPriceLabel = settingsDialog.getByRole('checkbox', {
+      name: 'Symbol last price label',
+      exact: true,
+    });
+    const dialogLastPriceLine = settingsDialog.getByRole('checkbox', {
+      name: 'Price line',
+      exact: true,
+    });
+    await dialogLastPriceLabel.check();
+    await dialogLastPriceLine.check();
+    await currentPriceMaster.uncheck();
+    await expect(dialogLastPriceLabel).toBeChecked();
+    await expect(dialogLastPriceLabel).toBeDisabled();
+    await expect(dialogLastPriceLine).toBeChecked();
+    await expect(dialogLastPriceLine).toBeDisabled();
+
+    await settingsDialog.getByRole('button', { name: 'Close menu' }).click();
+    await page.setViewportSize({ width: 390, height: 480 });
+    await openScaleSettings();
+    const compactMenuBounds = await scaleSettingsMenu.boundingBox();
+    expect(compactMenuBounds).not.toBeNull();
+    expect(compactMenuBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(compactMenuBounds!.y).toBeGreaterThanOrEqual(0);
+    expect(compactMenuBounds!.x + compactMenuBounds!.width).toBeLessThanOrEqual(390);
+    expect(compactMenuBounds!.y + compactMenuBounds!.height).toBeLessThanOrEqual(480);
+    await labelsItem.click();
+    await expect(lastPriceLabel).toHaveAttribute('aria-checked', 'true');
+    await expect(lastPriceLabel).toHaveAttribute('aria-disabled', 'true');
+    const mobileLabelsBounds = await labelsMenu.boundingBox();
+    expect(mobileLabelsBounds).not.toBeNull();
+    expect(mobileLabelsBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(mobileLabelsBounds!.y).toBeGreaterThanOrEqual(0);
+    expect(mobileLabelsBounds!.x + mobileLabelsBounds!.width).toBeLessThanOrEqual(390);
+    expect(mobileLabelsBounds!.y + mobileLabelsBounds!.height).toBeLessThanOrEqual(480);
+    const backToScaleSettings = labelsMenu.getByRole('menuitem', {
+      name: 'Back to price scale settings',
+      exact: true,
+    });
+    await expect(backToScaleSettings).toBeVisible();
+    await backToScaleSettings.click();
+    await expect(labelsMenu).toBeHidden();
+    await expect(scaleSettingsMenu).toBeVisible();
+  });
+
+  test('restores pane price-scale appearance from a saved layout snapshot', async ({ page }) => {
+    await openApp(page);
+
+    await page.evaluate(() => {
+      const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
+      const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
+      const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+      const layout = Array.isArray(layouts)
+        ? layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0]
+        : null;
+      if (!layout?.panes?.[0]) throw new Error('Expected a seeded chart layout.');
+
+      layout.panes[0].priceScaleAppearance = {
+        ...layout.panes[0].priceScaleAppearance,
+        position: 'left',
+        showLastPriceLabel: false,
+        showLastPriceLine: false,
+        showPlusButton: false,
+      };
+      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+      window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
+    });
+
+    await page.reload();
+    const { canvas } = await getReadyCanvasBox(page);
+    await expect(canvas).toHaveAttribute('data-price-scale-position', 'left');
+    await expect(canvas).toHaveAttribute('data-price-scale-last-label', 'false');
+    await expect(canvas).toHaveAttribute('data-price-scale-last-line', 'false');
+    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'false');
+
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    await scaleSettingsTrigger.click();
+    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    await expect(
+      scaleSettingsMenu.getByRole('menuitem', { name: 'Move scale to right', exact: true })
+    ).toBeVisible();
+    await expect(
+      scaleSettingsMenu.getByRole('menuitemcheckbox', { name: 'Plus button', exact: true })
+    ).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('toggles and opens the crosshair price action plus control', async ({ page }) => {
+    await openApp(page);
+
+    const { box, canvas } = await getReadyCanvasBox(page);
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    const plusSetting = scaleSettingsMenu.getByRole('menuitemcheckbox', {
+      name: 'Plus button',
+      exact: true,
+    });
+
+    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'true');
+    await scaleSettingsTrigger.click();
+    await expect(plusSetting).toHaveAttribute('aria-checked', 'true');
+    await plusSetting.click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'false');
+
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await expect(page.locator('[data-price-scale-plus-actions="true"]')).toHaveCount(0);
+
+    await scaleSettingsTrigger.click();
+    await expect(plusSetting).toHaveAttribute('aria-checked', 'false');
+    await plusSetting.click();
+    await expect(scaleSettingsMenu).toBeHidden();
+    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'true');
+
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    const plusActions = page.locator('[data-price-scale-plus-actions="true"]');
+    const plusButton = page.getByRole('button', { name: /^Open price actions at / });
+    await expect(plusActions).toBeVisible();
+    await expect(plusActions).toHaveAttribute('data-price-scale-position', 'right');
+    await expect(plusButton).toHaveAttribute('aria-expanded', 'false');
+    const plusActionsBounds = await plusActions.boundingBox();
+    expect(plusActionsBounds).not.toBeNull();
+    expect(plusActionsBounds!.x + plusActionsBounds!.width).toBeLessThan(box.x + box.width - 40);
+
+    await plusButton.click();
+    await expect(plusButton).toHaveAttribute('aria-expanded', 'true');
+    const priceActionsMenu = page.getByRole('menu', { name: /^Price actions at / });
+    await expect(priceActionsMenu).toBeVisible();
+    const drawLineAction = priceActionsMenu.getByRole('menuitem');
+    await expect(drawLineAction).toBeFocused();
+    await expect(drawLineAction).toContainText('Draw horizontal line at');
+    await expect(drawLineAction).not.toContainText('Alt + H');
+    const priceActionsBounds = await priceActionsMenu.boundingBox();
+    expect(priceActionsBounds).not.toBeNull();
+    expect(priceActionsBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(priceActionsBounds!.y).toBeGreaterThanOrEqual(0);
+    expect(priceActionsBounds!.x + priceActionsBounds!.width).toBeLessThanOrEqual(
+      page.viewportSize()!.width
+    );
+    expect(priceActionsBounds!.y + priceActionsBounds!.height).toBeLessThanOrEqual(
+      page.viewportSize()!.height
+    );
+    await page.keyboard.press('Escape');
+    await expect(priceActionsMenu).toBeHidden();
+    await expect(plusButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(plusButton).toBeFocused();
+
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45);
+    await expect(plusActions).toBeVisible();
+    await page.mouse.wheel(0, -120);
+    await expect(plusActions).toHaveCount(0);
+
+    await canvas.focus();
+    await expect(plusButton).toBeVisible();
+    await plusButton.focus();
+    await plusButton.press('ArrowDown');
+    await expect(priceActionsMenu).toBeVisible();
+    await expect(drawLineAction).toBeFocused();
+    await drawLineAction.click();
+    const signupDialog = page.getByRole('dialog', { name: 'Sign up' });
+    await expect(signupDialog).toBeVisible();
+    await expect(signupDialog.getByText('Sign up to use drawing tools.')).toBeVisible();
+  });
+
   test('loads and fits complete paginated history by default', async ({ page }) => {
     const completeHistory = createMockDailyHistory();
     const historyRequests: Array<{ count: number; endTime: string | null }> = [];
@@ -1191,311 +1484,5 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
       authInsideTopbar: true,
       hasHorizontalOverflow: false,
     });
-  });
-});
-
-test.describe('authenticated chart settings', () => {
-  test.skip(
-    process.env.PLAYWRIGHT_FAKE_AUTH !== '1',
-    'Run with PLAYWRIGHT_FAKE_AUTH=1 so the local app exposes authenticated chart controls.'
-  );
-
-  test('applies TradingView-style settings, restores defaults, and upgrades older saved layouts', async ({
-    page,
-  }) => {
-    const browserErrors: string[] = [];
-    page.on('console', (message) => {
-      if (message.type() === 'error' || message.type() === 'warning') {
-        browserErrors.push(`${message.type()}: ${message.text()}`);
-      }
-    });
-    page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`));
-
-    await openAuthenticatedApp(page);
-
-    const canvas = page.locator('canvas.chart-canvas').first();
-    await expect(canvas).toBeVisible();
-    await expect(canvas).toHaveAttribute('data-candle-up-color', /^#[0-9a-f]{6}$/i);
-
-    const defaultAppearance = await canvas.evaluate((node) => ({
-      backgroundBottomColor: node.dataset.backgroundBottomColor ?? '',
-      backgroundMode: node.dataset.backgroundMode ?? '',
-      backgroundTopColor: node.dataset.backgroundTopColor ?? '',
-      candleDownBorderColor: node.dataset.candleDownBorderColor ?? '',
-      candleDownColor: node.dataset.candleDownColor ?? '',
-      candleDownWickColor: node.dataset.candleDownWickColor ?? '',
-      candleUpBorderColor: node.dataset.candleUpBorderColor ?? '',
-      candleUpColor: node.dataset.candleUpColor ?? '',
-      candleUpWickColor: node.dataset.candleUpWickColor ?? '',
-      crosshairColor: node.dataset.crosshairColor ?? '',
-      scaleTextSize: node.dataset.scaleTextSize ?? '',
-      watermarkColor: node.dataset.watermarkColor ?? '',
-    }));
-    const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
-    const chartSettingsButton = page
-      .locator('.chart-topbar')
-      .getByRole('button', { name: 'Settings', exact: true });
-    const openSettings = async () => {
-      await chartSettingsButton.click();
-      await expect(settingsDialog).toBeVisible();
-    };
-
-    await openSettings();
-
-    const closeSettingsButton = settingsDialog.getByRole('button', { name: 'Close settings' });
-    const okSettingsButton = settingsDialog.getByRole('button', { name: 'Ok', exact: true });
-    const symbolTab = settingsDialog.getByRole('tab', { name: 'Symbol', exact: true });
-    const statusTab = settingsDialog.getByRole('tab', { name: 'Status line', exact: true });
-    const eventsTab = settingsDialog.getByRole('tab', { name: 'Events', exact: true });
-    const symbolPanel = settingsDialog.getByRole('tabpanel', { name: 'Symbol', exact: true });
-    const symbolTabId = await symbolTab.getAttribute('id');
-    const symbolPanelId = await symbolPanel.getAttribute('id');
-
-    expect(symbolTabId).toBeTruthy();
-    expect(symbolPanelId).toBeTruthy();
-    await expect(symbolTab).toBeFocused();
-    await expect(symbolTab).toHaveAttribute('tabindex', '0');
-    await expect(statusTab).toHaveAttribute('tabindex', '-1');
-    await expect(symbolTab).toHaveAttribute('aria-controls', symbolPanelId!);
-    await expect(symbolPanel).toHaveAttribute('aria-labelledby', symbolTabId!);
-
-    await symbolTab.press('ArrowRight');
-    await expect(statusTab).toBeFocused();
-    await expect(statusTab).toHaveAttribute('aria-selected', 'true');
-    await statusTab.press('End');
-    await expect(eventsTab).toBeFocused();
-    await expect(eventsTab).toHaveAttribute('aria-selected', 'true');
-    await eventsTab.press('Home');
-    await expect(symbolTab).toBeFocused();
-    await expect(symbolTab).toHaveAttribute('aria-selected', 'true');
-
-    const chartTypeGroup = symbolPanel.getByRole('radiogroup', { name: 'Chart type' });
-    const candleRadio = chartTypeGroup.getByRole('radio', { name: 'Candle', exact: true });
-    const hollowRadio = chartTypeGroup.getByRole('radio', { name: 'Hollow', exact: true });
-    await expect(candleRadio).toHaveAttribute('aria-checked', 'true');
-    await expect(candleRadio).toHaveAttribute('tabindex', '0');
-    await expect(hollowRadio).toHaveAttribute('tabindex', '-1');
-    await candleRadio.focus();
-    await candleRadio.press('ArrowRight');
-    await expect(hollowRadio).toBeFocused();
-    await expect(hollowRadio).toHaveAttribute('aria-checked', 'true');
-
-    await okSettingsButton.focus();
-    await okSettingsButton.press('Tab');
-    await expect(closeSettingsButton).toBeFocused();
-    await closeSettingsButton.press('Shift+Tab');
-    await expect(okSettingsButton).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(settingsDialog).toBeHidden();
-    await expect(chartSettingsButton).toBeFocused();
-    await openSettings();
-    await expect(symbolTab).toBeFocused();
-
-    await expect(hollowRadio).toHaveAttribute('aria-checked', 'true');
-    await expect(canvas).toHaveAttribute('data-candle-color-source', 'open-close');
-    await symbolPanel
-      .getByRole('checkbox', { name: 'Color bars based on previous close' })
-      .check();
-    await expect(canvas).toHaveAttribute('data-candle-color-source', 'previous-close');
-    await symbolPanel.getByRole('checkbox', { name: 'Wick', exact: true }).uncheck();
-    await setColorInputValue(symbolPanel.getByLabel('Up candle body color'), '#123456');
-    await setColorInputValue(symbolPanel.getByLabel('Down candle body color'), '#654321');
-    await expect(canvas).toHaveAttribute('data-candle-up-color', '#123456');
-    await expect(canvas).toHaveAttribute('data-candle-down-color', '#654321');
-    await expect(canvas).toHaveAttribute(
-      'data-candle-up-border-color',
-      defaultAppearance.candleUpBorderColor
-    );
-    await expect(canvas).toHaveAttribute(
-      'data-candle-down-border-color',
-      defaultAppearance.candleDownBorderColor
-    );
-    await expect(canvas).toHaveAttribute('data-candle-up-wick-color', defaultAppearance.candleUpWickColor);
-    await expect(canvas).toHaveAttribute(
-      'data-candle-down-wick-color',
-      defaultAppearance.candleDownWickColor
-    );
-    await expect(canvas).toHaveAttribute('data-candle-wicks-visible', 'false');
-    await expect(canvas).toHaveAttribute('data-current-price-color', /^(#123456|#654321)$/);
-    await expect(canvas).toHaveAttribute('data-current-price-text-color', '#ffffff');
-
-    await setColorInputValue(symbolPanel.getByLabel('Up candle body color'), '#ffffff');
-    await setColorInputValue(symbolPanel.getByLabel('Down candle body color'), '#ffffff');
-    await expect(canvas).toHaveAttribute('data-current-price-color', '#ffffff');
-    await expect(canvas).toHaveAttribute('data-current-price-text-color', '#150f23');
-    await setColorInputValue(symbolPanel.getByLabel('Up candle body color'), '#123456');
-    await setColorInputValue(symbolPanel.getByLabel('Down candle body color'), '#654321');
-    await expect(canvas).toHaveAttribute('data-candle-up-color', '#123456');
-    await expect(canvas).toHaveAttribute('data-candle-down-color', '#654321');
-
-    await hollowRadio.focus();
-    await hollowRadio.press('ArrowLeft');
-    await expect(candleRadio).toBeFocused();
-    await expect(candleRadio).toHaveAttribute('aria-checked', 'true');
-
-    await settingsDialog.getByRole('tab', { name: 'Status line' }).click();
-    const statusPanel = settingsDialog.getByRole('tabpanel', { name: 'Status line' });
-    const instrumentSection = statusPanel.locator('.settings-section').nth(0);
-    const indicatorSection = statusPanel.locator('.settings-section').nth(1);
-    await instrumentSection.getByRole('checkbox', { name: 'Title', exact: true }).uncheck();
-    await instrumentSection.getByRole('checkbox', { name: 'Background', exact: true }).uncheck();
-    await indicatorSection.getByRole('checkbox', { name: 'Values', exact: true }).uncheck();
-    await indicatorSection.getByRole('checkbox', { name: 'Background', exact: true }).check();
-    await expect(page.locator('.instrument-legend-overlay').first()).toHaveAttribute('data-background', 'false');
-    await expect(page.locator('.instrument-legend-symbol')).toHaveCount(0);
-    await expect(page.locator('.indicator-legend-row').first()).toHaveAttribute('data-background', 'true');
-    await expect(page.locator('.indicator-legend-value')).toHaveCount(0);
-
-    await settingsDialog.getByRole('tab', { name: 'Scales and lines' }).click();
-    const scalesPanel = settingsDialog.getByRole('tabpanel', { name: 'Scales and lines' });
-    await scalesPanel.getByRole('radio', { name: 'Percent', exact: true }).click();
-    await expect(canvas).toHaveAttribute('data-price-scale-mode', 'percent');
-    await expect
-      .poll(() => canvas.getAttribute('data-price-scale-current-label'))
-      .toContain('%');
-
-    await settingsDialog.getByRole('tab', { name: 'Canvas' }).click();
-    const canvasPanel = settingsDialog.getByRole('tabpanel', { name: 'Canvas' });
-    await canvasPanel.getByRole('radio', { name: 'Solid', exact: true }).click();
-    await setColorInputValue(canvasPanel.getByLabel('Background top color'), '#112233');
-
-    const gridSection = canvasPanel.locator('.settings-section').nth(2);
-    await gridSection.getByRole('checkbox', { name: 'Vertical grid', exact: true }).uncheck();
-    await setColorInputValue(gridSection.getByLabel('Horizontal grid color'), '#778899');
-
-    const crosshairSection = canvasPanel.locator('.settings-section').nth(3);
-    await setColorInputValue(crosshairSection.getByLabel('Crosshair color'), '#abcdef');
-    await crosshairSection.getByRole('checkbox', { name: 'Symbol watermark' }).check();
-    await setColorInputValue(crosshairSection.getByLabel('Watermark color'), '#334455');
-    await canvasPanel.getByLabel('Scale text size').selectOption('18');
-    await canvasPanel.getByRole('checkbox', { name: 'Navigation buttons' }).uncheck();
-
-    await expect(canvas).toHaveAttribute('data-background-mode', 'solid');
-    await expect(canvas).toHaveAttribute('data-background-top-color', '#112233');
-    await expect(canvas).toHaveAttribute('data-background-bottom-color', '#112233');
-    await expect(canvas).toHaveAttribute('data-crosshair-color', '#abcdef');
-    await expect(canvas).toHaveAttribute('data-horizontal-grid-color', '#778899');
-    await expect(canvas).toHaveAttribute('data-vertical-grid-visible', 'false');
-    await expect(canvas).toHaveAttribute('data-scale-text-size', '18');
-    await expect(canvas).toHaveAttribute('data-watermark-color', '#334455');
-    await expect(canvas).toHaveAttribute('data-watermark-visible', 'true');
-    await expect(page.getByRole('toolbar', { name: 'Chart navigation for pane 1' })).toHaveCount(0);
-
-    await settingsDialog.getByRole('button', { name: 'Ok', exact: true }).click();
-    await expect(settingsDialog).toBeHidden();
-    await openSettings();
-    await expect(settingsDialog.getByRole('radio', { name: 'Solid', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
-    await expect(settingsDialog.getByLabel('Scale text size')).toHaveValue('18');
-    await expect(settingsDialog.getByRole('checkbox', { name: 'Symbol watermark' })).toBeChecked();
-
-    const expectMobileSettingsLayout = async (width: number) => {
-      await page.setViewportSize({ width, height: 844 });
-      const mobileLayout = await settingsDialog.evaluate((dialog) => {
-        const tabs = dialog.querySelector('.settings-tabs')?.getBoundingClientRect();
-        const contentElement = dialog.querySelector<HTMLElement>('.settings-content');
-        const content = contentElement?.getBoundingClientRect();
-        const footer = dialog.querySelector('.settings-footer')?.getBoundingClientRect();
-        const visualRow = dialog.querySelector('.settings-visual-row')?.getBoundingClientRect();
-        const colorRow = dialog.querySelector('.settings-color-pair')?.getBoundingClientRect();
-        const bounds = dialog.getBoundingClientRect();
-        const horizontallyContained = (child: DOMRect | undefined, parent: DOMRect | undefined) =>
-          Boolean(child && parent && child.left >= parent.left - 1 && child.right <= parent.right + 1);
-
-        return {
-          colorRowInsideContent: horizontallyContained(colorRow, content),
-          contentHasNoHorizontalOverflow: Boolean(
-            contentElement && contentElement.scrollWidth <= contentElement.clientWidth
-          ),
-          dialogInsideViewport:
-            bounds.left >= 0 &&
-            bounds.top >= 0 &&
-            bounds.right <= window.innerWidth &&
-            bounds.bottom <= window.innerHeight,
-          footerInsideDialog: Boolean(
-            footer &&
-              footer.left >= bounds.left - 1 &&
-              footer.right <= bounds.right + 1 &&
-              footer.top >= bounds.top - 1 &&
-              footer.bottom <= bounds.bottom + 1
-          ),
-          hasHorizontalPageOverflow: document.documentElement.scrollWidth > window.innerWidth,
-          tabsAboveContent: Boolean(tabs && content && tabs.bottom <= content.top + 1),
-          visualRowInsideContent: horizontallyContained(visualRow, content),
-        };
-      });
-      expect(mobileLayout, `settings layout at ${width}px`).toEqual({
-        colorRowInsideContent: true,
-        contentHasNoHorizontalOverflow: true,
-        dialogInsideViewport: true,
-        footerInsideDialog: true,
-        hasHorizontalPageOverflow: false,
-        tabsAboveContent: true,
-        visualRowInsideContent: true,
-      });
-    };
-
-    await expectMobileSettingsLayout(390);
-    await expectMobileSettingsLayout(320);
-
-    await settingsDialog.getByRole('button', { name: 'Restore appearance defaults' }).click();
-    await expect(canvas).toHaveAttribute('data-background-mode', defaultAppearance.backgroundMode);
-    await expect(canvas).toHaveAttribute('data-background-top-color', defaultAppearance.backgroundTopColor);
-    await expect(canvas).toHaveAttribute('data-background-bottom-color', defaultAppearance.backgroundBottomColor);
-    await expect(canvas).toHaveAttribute('data-candle-up-color', defaultAppearance.candleUpColor);
-    await expect(canvas).toHaveAttribute('data-candle-down-color', defaultAppearance.candleDownColor);
-    await expect(canvas).toHaveAttribute('data-candle-color-source', 'open-close');
-    await expect(canvas).toHaveAttribute('data-candle-wicks-visible', 'true');
-    await expect(canvas).toHaveAttribute('data-crosshair-color', defaultAppearance.crosshairColor);
-    await expect(canvas).toHaveAttribute('data-scale-text-size', defaultAppearance.scaleTextSize);
-    await expect(canvas).toHaveAttribute('data-watermark-color', defaultAppearance.watermarkColor);
-    await expect(canvas).toHaveAttribute('data-watermark-visible', 'false');
-    await expect(page.getByRole('toolbar', { name: 'Chart navigation for pane 1' })).toHaveCount(1);
-
-    await settingsDialog.getByRole('button', { name: 'Ok', exact: true }).click();
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await page.evaluate(() => {
-      const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-      const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-      if (!Array.isArray(layouts) || layouts.length === 0) throw new Error('Expected a saved chart layout');
-
-      layouts[0].chartSettings = {
-        showCrosshair: true,
-        showCurrentPriceLine: true,
-        showGridLines: true,
-        showIndicatorLegend: true,
-        showStatusLine: true,
-        showVolumePane: true,
-      };
-      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-    });
-    await page.reload();
-    await expect(page.getByRole('button', { name: /Signed in as .*\. Sign out/ })).toBeVisible();
-    await expect(canvas).toHaveAttribute('data-background-mode', 'gradient');
-    await expect(canvas).toHaveAttribute('data-horizontal-grid-visible', 'true');
-    await expect(canvas).toHaveAttribute('data-vertical-grid-visible', 'true');
-    await expect(canvas).toHaveAttribute('data-scale-text-size', '14');
-
-    await openSettings();
-    await settingsDialog.getByRole('tab', { name: 'Canvas' }).click();
-    const restoredCanvasPanel = settingsDialog.getByRole('tabpanel', { name: 'Canvas' });
-    await expect(restoredCanvasPanel.getByRole('checkbox', { name: 'Vertical grid' })).toBeChecked();
-    await expect(restoredCanvasPanel.getByRole('checkbox', { name: 'Horizontal grid' })).toBeChecked();
-    await expect(restoredCanvasPanel.getByLabel('Scale text size')).toHaveValue('14');
-
-    await settingsDialog.getByRole('tab', { name: 'Alerts' }).click();
-    const alertsPanel = settingsDialog.getByRole('tabpanel', { name: 'Alerts' });
-    await alertsPanel.getByRole('button', { name: 'Open Alerts' }).click();
-    const alertsDialog = page.getByRole('dialog', { name: 'Create alert' });
-    const closeAlertsButton = alertsDialog.getByRole('button', { name: 'Close menu' });
-    await expect(alertsDialog).toBeVisible();
-    await expect(closeAlertsButton).toBeFocused();
-    await closeAlertsButton.click();
-    await expect(alertsDialog).toBeHidden();
-    await expect(chartSettingsButton).toBeFocused();
-
-    expect(browserErrors).toEqual([]);
   });
 });

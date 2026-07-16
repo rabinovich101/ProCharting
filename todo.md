@@ -1,47 +1,43 @@
-# TradingView Main Chart Settings
+# Complete TradingView Price Scale Gear
 
 ## Goal
 
-Replace the main chart's mostly static Settings dialog with working TradingView-informed chart controls for symbol styling, status/indicator legends, price scales and lines, and canvas appearance, while preserving ProCharting's existing renderer, saved-layout, authentication, and provider boundaries.
+Replace the reverted top-toolbar settings work with the missing functions from TradingView's pane-local price-scale gear: move the scale, control price-axis labels and lines, expose the crosshair-price Plus button, and route More settings to the existing Scales and lines dialog.
 
 ## Investigation / Decisions
 
-- Live TradingView inspection on 2026-07-16 confirmed seven sections: Symbol, Status line, Scales and lines, Canvas, Trading, Alerts, and Events. The current ProCharting dialog already mirrors those tab labels, but only six broad booleans work; most Symbol rows are static text, Canvas only switches theme, and Alerts/Events are placeholders.
-- Implement the settings the current app can render truthfully: candle body/border/wick visibility and colors, previous-close coloring, granular status/indicator legend content, price-scale modes and flags, current-price/crosshair controls, separate horizontal/vertical grids and colors, background mode/colors, scale text size, watermark, volume-pane visibility, and navigation controls.
-- Reuse the existing pane-local price-scale handlers. Price mode, auto scale, ratio lock, price-only scaling, and inversion remain pane state and keep their existing saved-layout semantics; global appearance settings remain in `ChartSettingsState` and continue to be serialized with saved layouts.
-- Keep the existing authenticated chart-settings policy unchanged. This task does not authorize changing product access rules.
-- Do not invent broker execution settings, alert-notification infrastructure, economic/news/session event feeds, data modification, precision, or timezone behavior. The Trading, Alerts, and Events tabs will explain their real ownership instead of presenting non-functional switches.
-- Preserve old saved layouts by merging every restored `chartSettings` object over expanded defaults. No database, provider, Supabase, renderer-package, or `.env` change is needed.
-- Keep live-preview behavior consistent with the existing dialog: controls apply immediately; `Restore defaults` intentionally resets chart appearance, while Cancel/OK continue to close the live settings surface.
-
-## Design Direction
-
-- Palette: reuse each active chart theme as the source of truth; custom color inputs only override the selected canvas element and can be reset to the theme default.
-- Type: retain the existing Geist/Rubik UI hierarchy and canvas utility type; add no font or decorative typography.
-- Layout: keep the 206px tab rail, but group controls into compact TradingView-like sections with aligned labels, switches/selects, and paired color swatches inside the scrollable content pane.
-- Signature: the dialog's memorable element is a restrained live appearance lab—paired up/down swatches and canvas color controls update the real chart rather than acting as static documentation.
-- Critique: a visual clone of TradingView would dilute ProCharting's aubergine/lime identity and add unsupported product concepts. The revised direction keeps the existing shell and copies only the proven control hierarchy and density.
+- The requested control is the bottom-right gear rendered beside each chart pane's price scale (`Price scale settings`), not the theme control or top command-bar Settings dialog. The incorrect top-toolbar expansion is reverted in local commit `8105d91`.
+- Live TradingView inspection confirmed the existing ProCharting menu already covers Auto, price-to-bar-ratio locking, price-only autoscale, inversion, and all four scale modes. The missing rows are `Move scale to left`, `Labels`, `Lines`, `Plus button`, and `More settings…`.
+- Match TradingView's two flyouts. Labels contain symbol name, last price, previous close, extended-hours price, high/low, bid/ask, indicator name/value, countdown, and overlap controls. Lines contain price, previous close, extended-hours, high/low, and bid/ask controls.
+- Keep appearance state pane-local and persist it with `SavedChartPaneSnapshot`, alongside the pane's existing scale mode and interaction state. Older saved layouts receive the current right-side/current-price defaults.
+- Implement controls backed by available chart data: current price, the latest loaded candle close from an earlier UTC calendar day, visible high/low, price-overlay indicator labels, countdown, label collision avoidance, and the scale-side Plus button. Keep extended-hours and bid/ask entries visibly disabled because the candle feeds do not provide those values; do not invent quotes, orders, or broker execution.
+- The Plus button follows the live crosshair price and offers the supported `Draw horizontal line` action. Signed-out drawing attempts use the existing account gate; unsupported alert/order shortcuts are not fabricated.
+- Moving the scale mirrors main and indicator canvas geometry, hit-testing, labels, crosshair markers, and the gear position without changing raw candles, indicators, drawings, providers, or lower-level renderer packages.
+- `More settings…` opens the existing Settings dialog directly on `Scales and lines`, with the active pane's current-price label/line controls represented there.
+- Do not change `.env`, auth/provider routes, scanner code, or unrelated chart tools.
 
 ## Checklist
 
-- [x] Expand and backward-compatibly default the chart-settings state.
-- [x] Wire symbol colors and body/border/wick switches into candle-family rendering.
-- [x] Add granular instrument/indicator legend controls and optional backgrounds.
-- [x] Expose the existing active-pane scale modes/flags plus current-price and crosshair controls.
-- [x] Add separate grid axes/colors, background mode/colors, scale text size, watermark, volume, and navigation controls to the canvas.
-- [x] Replace static/placeholder settings content with accessible, responsive functional sections and an explicit unsupported-feature boundary.
-- [x] Add focused Playwright regression coverage for settings behavior and saved-layout compatibility.
-- [x] Update `ARCHITECTURE.md` with settings ownership and rendering/persistence boundaries.
-- [x] Run formatting checks, TypeScript, focused/full Playwright, production build, live browser/DevTools QA, and diff checks.
-- [x] Clean generated artifacts, complete the review below, commit, push, and confirm a clean worktree.
+- [x] Add typed, backward-compatible pane appearance state and saved-layout persistence.
+- [x] Mirror canvas geometry, price-axis rendering, hit-testing, and the gear when the scale moves left.
+- [x] Add functional TradingView-style Labels and Lines flyouts, including honest disabled feed-only items.
+- [x] Add the crosshair-price Plus button and supported horizontal-line action.
+- [x] Route More settings to Scales and lines and keep that dialog synchronized with the active pane.
+- [x] Add focused Playwright coverage for persistence, rendering behavior, keyboard/flyout access, Plus action, desktop placement, and mobile bounds.
+- [x] Update `ARCHITECTURE.md` and complete the review below.
+- [x] Run TypeScript, changed-file ESLint, production build, Playwright test discovery, and diff checks.
+- [x] Attempt the final focused/full Playwright and browser/DevTools pass and record the environment blocker accurately.
+- [ ] Rerun the final focused/full Playwright suite and desktop/mobile browser/DevTools QA when local test-server binding is permitted.
+- [ ] Clean generated artifacts, commit, push, and confirm a clean synchronized worktree.
 
 ## Review
 
-- Replaced the static chart-settings rows with live controls across Symbol, Status line, Scales and lines, and Canvas while keeping Trading, Alerts, and Events honest about their existing broker, notification, and provider boundaries. Old saved layouts merge over the expanded defaults, so no migration or `.env` change is required.
-- Routed every candle-family renderer through the same body/border/wick visibility, independent color, and previous-close direction settings. Current-price labels now choose a readable foreground from the effective custom marker color, and the app exposes bounded canvas render-state attributes for regression coverage.
-- Added a proper modal keyboard model: initial focus, Tab/Shift+Tab containment, Escape close, focus restoration, linked tabs/panels, roving tab and radio navigation, and explicit focus handoff to the existing Trade/Alerts dialogs. The responsive dialog keeps its footer and visual/color rows contained at both 390px and 320px.
-- Verification passed: full workspace TypeScript; the official E2E command with 32 normal tests passed, 1 authenticated test intentionally skipped in that phase, and the required fake-auth Settings phase passed separately; production build; `git diff --check`; and live production browser/DevTools QA at 1280×720 with a rendered 929×671 chart, no page overflow, and no console warnings or errors.
-- Generated `.next` and Playwright test artifacts were removed. The build reported only the repository's existing multiple-lockfile and missing Next.js ESLint-plugin notices.
+- Reverted the incorrect top-toolbar theme/settings expansion in `8105d91`; the theme control is unchanged. All new behavior is attached to each pane's existing price-axis gear.
+- Added TradingView's missing scale-side rows and functional Labels/Lines flyouts. Current price, the latest loaded candle close from an earlier UTC calendar day, visible high/low, price-overlay indicator labels, countdown, and collision avoidance use real chart data; extended-hours and bid/ask rows remain honestly unavailable.
+- Mirrored the price axis, labels, crosshair badges, hit testing, gear, and plot legend boundary when the scale moves left. Appearance is pane-local, backward compatible, and restored through saved pane snapshots.
+- Added viewport-aware floating menus with scrolling, keyboard roving focus, Tab dismissal, compact touch Back navigation, and an explicit dependent-control state under the legacy all-pane current-price master.
+- Added the plot-side crosshair Plus control with truthful horizontal-line behavior and the existing signed-out drawing gate. Its menu is viewport-clamped; structural view/scale/layout changes clear stale targets, while live auto-range geometry changes reposition the current target without dismissing its open action menu.
+- Five focused price-scale Playwright scenarios passed before the final keyboard/portal/live-range hardening. The final focused rerun was attempted but executed zero tests because Playwright's local server hit `listen EPERM 127.0.0.1:3100`; the environment rejected the required escalation, so the identical full-suite server start and desktop/mobile browser/DevTools pass remain pending. Full TypeScript, changed-file ESLint, production build, Playwright discovery (35 tests), and `git diff --check` pass after the final Plus-menu geometry fix.
 
 # Price Scale Settings Layering
 
