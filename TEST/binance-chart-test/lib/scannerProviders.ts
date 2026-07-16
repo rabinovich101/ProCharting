@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { getAssetIconUrl } from '@/lib/assetIcons';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import { redisJsonCache } from '@/lib/redis-cache';
 import { isUsdEquivalentQuote, type ScannerAssetGroup, type ScannerRow } from '@/lib/scanner';
@@ -203,6 +204,7 @@ export const normalizeBinanceScannerRows = (
       low: numberValue(value.lowPrice),
       volume: numberValue(value.volume),
       quoteVolume: numberValue(value.quoteVolume),
+      iconUrl: getAssetIconUrl(instrument.base),
     }];
   });
 };
@@ -279,6 +281,7 @@ export const normalizeBybitScannerRows = (
       low: numberValue(value.lowPrice24h),
       volume: numberValue(value.volume24h),
       quoteVolume: numberValue(value.turnover24h),
+      iconUrl: getAssetIconUrl(instrument.base),
     }];
   });
 };

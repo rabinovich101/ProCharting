@@ -36,6 +36,7 @@ import {
   type ScannerRow,
   type ScannerSortKey,
 } from '@/lib/scanner';
+import { getAssetIconFallback } from '@/lib/assetIcons';
 import styles from './scanner.module.css';
 
 const PAGE_SIZE = 50;
@@ -1407,16 +1408,28 @@ export default function ScannerPage() {
                               <td className={styles.symbolCell} key={column.key}>
                                 <span
                                   className={styles.assetBadge}
+                                  data-asset-icon={row.symbol}
                                   style={
                                     {
                                       '--asset-color': row.color ?? '#5078ff',
                                     } as React.CSSProperties
                                   }
                                 >
-                                  {row.iconUrl ? (
-                                    <img src={row.iconUrl} alt="" />
-                                  ) : (
-                                    row.symbol.replace(/[^A-Z0-9]/gi, '').slice(0, 2)
+                                  <span className={styles.assetBadgeFallback}>
+                                    {getAssetIconFallback(row.symbol)}
+                                  </span>
+                                  {row.iconUrl && (
+                                    <img
+                                      key={row.iconUrl}
+                                      src={row.iconUrl}
+                                      alt=""
+                                      loading="lazy"
+                                      decoding="async"
+                                      draggable={false}
+                                      onError={(event) => {
+                                        event.currentTarget.style.display = 'none';
+                                      }}
+                                    />
                                   )}
                                 </span>
                                 <span>

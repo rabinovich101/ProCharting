@@ -11,6 +11,7 @@ import {
   normalizeTradingViewStockRows,
   TRADINGVIEW_STOCK_COLUMNS,
 } from '../lib/scannerTradingView';
+import { getAssetIconFallback, getAssetIconUrl } from '../lib/assetIcons';
 
 const tradingViewFields = (
   values: Partial<Record<(typeof TRADINGVIEW_STOCK_COLUMNS)[number], unknown>>,
@@ -30,6 +31,12 @@ assert.equal(parseScannerNumber('1,000'), 1_000);
 assert.equal(parseScannerNumber('1e6'), 1_000_000);
 assert.equal(parseScannerNumber('1MM'), null);
 assert.equal(parseScannerNumber('hello'), null);
+assert.equal(getAssetIconUrl('BTC'), 'https://assets.coincap.io/assets/icons/btc@2x.png');
+assert.equal(getAssetIconUrl('1000PEPE'), 'https://assets.coincap.io/assets/icons/pepe@2x.png');
+assert.equal(getAssetIconUrl(''), undefined);
+assert.equal(getAssetIconFallback('BTC'), 'BT');
+assert.equal(getAssetIconFallback('^GSPC'), 'GS');
+assert.equal(getAssetIconFallback('', ''), '?');
 
 const tradingViewRows = normalizeTradingViewStockRows({
   totalCount: 3,

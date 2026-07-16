@@ -50,6 +50,7 @@ import {
 import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 import { buildRatioCandles, parseSymbolExpression } from '@/lib/symbolExpressions';
+import { getAssetIconFallback, getAssetIconUrl } from '@/lib/assetIcons';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import {
   ASSET_DETAIL_STANDARDS,
@@ -2718,30 +2719,11 @@ const SYMBOL_SEARCH_TABS: Array<{ id: SymbolSearchCategory; label: string }> = [
   { id: 'options', label: 'Options' },
 ];
 
-const SYMBOL_ICON_BASE_URL = 'https://assets.coincap.io/assets/icons/';
 const BINANCE_EXCHANGE_LOGO_URL =
   '/api/binance/asset-logo?url=https%3A%2F%2Fbin.bnbstatic.com%2Fstatic%2Fimages%2Fcommon%2Ffavicon.ico';
-const SYMBOL_ICON_SLUG_OVERRIDES: Record<string, string> = {
-  '1000BONK': 'bonk',
-  '1000FLOKI': 'floki',
-  '1000PEPE': 'pepe',
-  '1000SHIB': 'shib',
-};
-const getSymbolIconSlug = (asset: string) => {
-  const normalizedAsset = asset.trim().toUpperCase();
-
-  if (!normalizedAsset) return '';
-
-  return SYMBOL_ICON_SLUG_OVERRIDES[normalizedAsset] ?? normalizedAsset.toLowerCase();
-};
-const getSymbolIconUrl = (asset: string) => {
-  const slug = getSymbolIconSlug(asset);
-
-  return slug ? `${SYMBOL_ICON_BASE_URL}${slug}@2x.png` : undefined;
-};
 const withSymbolIcon = (option: SymbolSearchOption): SymbolSearchOption => ({
   ...option,
-  iconUrl: option.iconUrl ?? getSymbolIconUrl(option.base),
+  iconUrl: option.iconUrl ?? getAssetIconUrl(option.base),
 });
 
 const SYMBOL_SEARCH_OPTIONS: SymbolSearchOption[] = ([
@@ -6747,7 +6729,7 @@ const isBinanceTickerOption = (value: unknown): value is BinanceTickerOption =>
   (value.iconUrl === undefined || (typeof value.iconUrl === 'string' && value.iconUrl.length > 0));
 
 const getTickerIconUrl = (ticker: BinanceTickerOption, iconsByBase: ReadonlyMap<string, string>) =>
-  iconsByBase.get(ticker.base) ?? getSymbolIconUrl(ticker.base);
+  iconsByBase.get(ticker.base) ?? getAssetIconUrl(ticker.base);
 
 const isBybitTickerOption = (value: unknown): value is BybitTickerOption =>
   isObjectRecord(value) &&
@@ -6814,7 +6796,7 @@ const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption =>
     tags: [isFutures ? 'futures' : 'spot', 'crypto'],
     categories: ['crypto'],
     color: getGeneratedSymbolColor(symbol),
-    iconUrl: getSymbolIconUrl(base),
+    iconUrl: getAssetIconUrl(base),
   };
 };
 
@@ -6897,7 +6879,7 @@ const normalizeBybitSymbolOptions = (payload: unknown): SymbolSearchOption[] => 
       tags: ['spot', 'crypto', ticker.quote.toLowerCase()],
       categories: ['crypto'],
       color: getGeneratedSymbolColor(symbol),
-      iconUrl: getSymbolIconUrl(ticker.base),
+      iconUrl: getAssetIconUrl(ticker.base),
     });
 
     return options;
@@ -6935,7 +6917,7 @@ const normalizeFuturesTickerOptions = (
       tags: ['futures', 'crypto', ticker.quote.toLowerCase()],
       categories: ['futures', 'crypto'],
       color: getGeneratedSymbolColor(symbol),
-      iconUrl: getSymbolIconUrl(ticker.base),
+      iconUrl: getAssetIconUrl(ticker.base),
     });
 
     return options;
@@ -6987,13 +6969,13 @@ const getSymbolSearchOption = (
 ) => options.find((option) => option.symbol === symbol) ?? createFallbackSymbolSearchOption(symbol);
 
 const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
-  const fallbackIconUrl = parseSymbolExpression(option.symbol) ? undefined : getSymbolIconUrl(option.base);
+  const fallbackIconUrl = parseSymbolExpression(option.symbol) ? undefined : getAssetIconUrl(option.base);
   const iconUrl = option.iconUrl ?? fallbackIconUrl;
   const fallbackSrc = option.iconUrl && fallbackIconUrl !== option.iconUrl ? fallbackIconUrl : undefined;
 
   return (
     <span className={className} style={{ '--symbol-color': option.color } as CSSProperties} aria-hidden="true">
-      <span className="symbol-logo-fallback">{option.base.slice(0, 1) || option.symbol.slice(0, 1)}</span>
+      <span className="symbol-logo-fallback">{getAssetIconFallback(option.base, option.symbol)}</span>
       {iconUrl && (
         <img
           key={iconUrl}
