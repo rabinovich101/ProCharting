@@ -4957,7 +4957,7 @@ button.watchlist-advanced-row:hover {
   bottom: 4px;
   position: absolute;
   right: 8px;
-  z-index: 21;
+  z-index: 72;
 }
 
 .chart-scale-settings-trigger {
@@ -4999,6 +4999,7 @@ button.watchlist-advanced-row:hover {
   padding: 4px 0;
   position: absolute;
   right: -4px;
+  z-index: 1;
 }
 
 .chart-scale-settings-item {
@@ -5070,7 +5071,6 @@ button.watchlist-advanced-row:hover {
 @media (max-width: 520px) {
   .chart-scale-settings {
     right: 3px;
-    z-index: 71;
   }
 
   .chart-scale-settings-menu {

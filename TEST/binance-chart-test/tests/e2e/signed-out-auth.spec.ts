@@ -485,8 +485,10 @@ test.describe('signed-out chart access', () => {
     await openApp(page);
 
     const { box, canvas } = await getReadyCanvasBox(page);
+    const scaleSettings = page.locator('[data-chart-scale-settings="true"]');
     const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
     const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    const widgetPanel = page.locator('.wb-container');
     const ratioLockItem = scaleSettingsMenu.getByRole('menuitemcheckbox', {
       name: 'Lock price to bar ratio',
     });
@@ -554,6 +556,13 @@ test.describe('signed-out chart access', () => {
       .toBe(0);
     await openScaleSettings();
     await expectSelectedMode('Regular');
+    const [settingsZIndex, menuZIndex, widgetZIndex] = await Promise.all([
+      scaleSettings.evaluate((node) => Number(window.getComputedStyle(node).zIndex)),
+      scaleSettingsMenu.evaluate((node) => Number(window.getComputedStyle(node).zIndex)),
+      widgetPanel.evaluate((node) => Number(window.getComputedStyle(node).zIndex)),
+    ]);
+    expect(settingsZIndex).toBeGreaterThan(widgetZIndex);
+    expect(menuZIndex).toBeGreaterThan(0);
     await expect(modeItem('Regular')).toBeFocused();
     await expect(modeItem('Regular')).toHaveAttribute('tabindex', '0');
     await expect(modeItem('Percent')).toHaveAttribute('tabindex', '-1');
