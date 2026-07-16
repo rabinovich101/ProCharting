@@ -1,3 +1,42 @@
+# Universal Asset Icons
+
+## Goal
+
+Give every tradable asset a scanner-style icon across scanner rows and the chart's existing symbol surfaces, using a real provider logo when one is available and a stable two-character badge when it is not.
+
+## Investigation / Decisions
+
+- The scanner already receives TradingView `logoid` values for most stocks, while Binance and Bybit rows currently omit `iconUrl` even though the chart app already knows how to resolve crypto logos.
+- The chart's `SymbolLogo` is already the shared rendering path for symbol search, the command bar, watchlists, advanced watchlist rows, and asset details. Keep that path and align its fallback with the scanner instead of duplicating UI.
+- Centralize crypto logo URL and fallback-label generation in one app-local utility. Scanner providers and chart UI will consume the same rules.
+- Always render the fallback underneath the image and hide only the failed image. This guarantees a visible icon for stocks, indices, spot pairs, futures, expressions, and unknown symbols without inventing a provider logo.
+- Keep the current 24px scanner geometry, colors, typography, table density, provider requests, `.env`, and saved-state contracts unchanged.
+
+## Design Direction
+
+- Palette: retain scanner white `#ffffff`, ink `#131722`, line `#d9dce3`, provider asset colors, and chart surface tokens.
+- Type: retain the existing scanner/chart utility fonts; use the established compact bold ticker initials in fallback badges.
+- Layout: preserve every row and toolbar measurement; icons remain circular in dense lists and use the existing rounded command-bar treatment.
+- Signature: every symbol has one continuous identity treatment—provider mark above a deterministic two-character badge—so loading and failure states never leave a visual hole.
+
+## Checklist
+
+- [x] Add shared asset-icon URL and fallback-label utilities.
+- [x] Add crypto/futures icon URLs to Binance and Bybit scanner normalization.
+- [x] Make scanner and chart symbol icons use the same resilient two-character fallback.
+- [x] Add focused unit and Playwright regression coverage for universal icon presence and image failure.
+- [x] Update `ARCHITECTURE.md` and complete the review below.
+- [x] Run TypeScript, unit tests, focused/full Playwright, production build, browser/DevTools QA, and diff checks.
+- [x] Clean generated artifacts, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Added `lib/assetIcons.ts` as the single source for CoinCap asset-logo URLs, leveraged-token slug overrides, and scanner-style two-character fallbacks. The chart's existing `SymbolLogo` path now uses it across search, command bar, watchlists, advanced rows, and details.
+- Binance and Bybit scanner normalizers now attach base-asset logos to spot and perpetual rows. Scanner badges always render their fallback underneath the provider image and hide only a failed image, so stocks, indices, crypto, futures, expressions, and unknown symbols cannot render an empty or broken identity slot.
+- Added unit coverage for standard, overridden, empty, and index icon rules plus browser coverage for successful logo loading and failed-image fallback. Verification passed: full workspace TypeScript, changed-file ESLint, scanner unit tests, all 5 focused scanner Playwright tests, all 35 Playwright tests, production build, and `git diff --check`.
+- Live production QA returned 50 rows and 50 icon containers. At 1440×900 all 12 visible provider images loaded and crypto rows used the new CoinCap URLs; at 390×844 all visible fallbacks remained available, icons stayed in bounds, the page fit the viewport, and horizontal table scrolling remained functional. The console contained only the environment's blocked Google Analytics DNS request.
+- Generated `.next`, Playwright result, report, trace, and screenshot artifacts were removed. No `.env`, provider credential, saved-state, auth, renderer-package, or market-data request boundary changed.
+
 # Complete TradingView Price Scale Gear
 
 ## Goal

@@ -162,10 +162,14 @@ Extended hours, Valuation, Dividends, Profitability, and Income statement. These
 views select columns from the already-normalized `ScannerRow` returned for the
 current server-paginated result set; they do not introduce a second query or data
 contract. Missing stock-only cells display an em dash. TradingView's optional
-`logoid` is normalized into a source SVG URL for company identity, while the
-existing colored badge remains the fallback for rows without a logo. The table's
-first identity column stays sticky and filters/table views scroll independently on
-narrow screens.
+`logoid` is normalized into a source SVG URL for company identity. Binance and
+Bybit rows resolve their base asset through the same CoinCap icon rules used by
+chart symbol search and watchlists. `lib/assetIcons.ts` owns those URL rules and
+the shared two-character fallback label. Scanner and chart renderers keep that
+fallback beneath each provider image and hide only an image that fails, so stocks,
+indices, crypto, futures, expressions, and unknown symbols always retain an icon.
+The table's first identity column stays sticky and filters/table views scroll
+independently on narrow screens.
 
 Crypto normalization includes only USD-equivalent quote markets (`USD`, `USDT`,
 `USDC`, `FDUSD`, `TUSD`, and `DAI`) so traded-value filters and ordering remain
@@ -302,11 +306,11 @@ public asset metadata so fetched pairs carry the base asset's official
 are exposed to the browser through the same-origin `/api/binance/asset-logo`
 proxy, which only accepts `https://bin.bnbstatic.com/*` image sources. The
 Symbol trigger and Symbol search result rows render that proxied logo when
-available, fall back to the CoinCap slug URL pattern when needed, and keep the
-generated color/initial badge as the final fallback for missing or failed icon
-assets. The Symbol search exchange column also uses the same proxy to render
-Binance's hosted exchange favicon instead of a generated letter badge, with
-the letter kept as the fallback.
+available, fall back to the shared `lib/assetIcons.ts` CoinCap slug rules when
+needed, and keep the generated color/two-character badge as the final fallback for
+missing or failed icon assets. The Symbol search exchange column also uses the
+same proxy to render Binance's hosted exchange favicon instead of a generated
+letter badge, with the letter kept as the fallback.
 
 Canvas drawings in the standalone app are browser-local chart annotations, not
 saved-layout state. `app/page.tsx` persists the `ChartDrawing[]` collection under

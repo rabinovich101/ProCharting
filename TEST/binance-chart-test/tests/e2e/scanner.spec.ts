@@ -24,6 +24,8 @@ const rows = [
     rsi: 48,
     earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
+    iconUrl:
+      'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"%3E%3Ccircle cx="12" cy="12" r="12" fill="%23000000"/%3E%3C/svg%3E',
   },
   {
     id: 'STOCK:NVDA',
@@ -46,6 +48,7 @@ const rows = [
     rsi: 61.2,
     earningsNextDate: Date.parse('2026-08-20'),
     color: '#76b900',
+    iconUrl: '/missing-asset-logo.svg',
   },
   {
     id: 'BTCUSDT',
@@ -230,6 +233,13 @@ test('opens from the existing rail icon and scans multiple asset types', async (
   await expect(page.getByText('11,634', { exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('Bitcoin / Tether')).toHaveCount(0);
+
+  const appleIcon = page.locator('[data-asset-icon="AAPL"]');
+  const nvidiaIcon = page.locator('[data-asset-icon="NVDA"]');
+  await expect(appleIcon).toContainText('AA');
+  await expect(appleIcon.locator('img')).toBeVisible();
+  await expect(nvidiaIcon).toContainText('NV');
+  await expect(nvidiaIcon.locator('img')).toHaveCSS('display', 'none');
 
   await spot.click();
   await expect(spot).toHaveAttribute('aria-pressed', 'true');
