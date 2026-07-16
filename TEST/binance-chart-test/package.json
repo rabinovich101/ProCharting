@@ -9,8 +9,7 @@
     "start": "next start",
     "gen:icons": "node scripts/gen-icon-data.mjs",
     "lint": "next lint",
-    "test:e2e": "playwright test && pnpm run test:e2e:settings",
-    "test:e2e:settings": "PLAYWRIGHT_FAKE_AUTH=1 playwright test tests/e2e/signed-out-auth.spec.ts -g \"applies TradingView-style settings\""
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",

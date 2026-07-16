@@ -1,17 +1,5 @@
 # ProCharting Architecture
 
-## Main Chart Settings
-
-The authenticated main-chart Settings button in `TEST/binance-chart-test/app/page.tsx` owns global chart appearance through `ChartSettingsState`. Symbol styling covers candle body, border, and wick visibility/colors plus previous-close direction; status settings control instrument and indicator legend content/backgrounds; canvas settings control theme overrides, solid/gradient backgrounds, independent horizontal and vertical grids, crosshair and watermark colors, scale text size, volume visibility, and navigation controls. These values are applied as live preview and remain app-local—no provider, API, database, renderer-package, or `.env` boundary is involved.
-
-The Settings surface is one modal focus boundary. Opening focuses the active section tab; the dialog traps Tab/Shift+Tab, closes on Escape, and restores the main Settings trigger. Section tabs and the chart-type, price-mode, theme, and background groups use roving keyboard focus with arrow/Home/End navigation. Transitions from Settings to the existing Trade or Alerts dialogs explicitly hand off focus and return it to the Settings trigger when the destination closes.
-
-Global appearance is distinct from pane-local scale state. Price-scale mode, automatic/manual range, price-to-bar-ratio lock, price-only scaling, and inversion remain in each `ChartPaneState` and continue to persist through `SavedChartPaneSnapshot`. The main Settings dialog invokes the same pane handlers as the bottom-right scale gear instead of duplicating scale state. Trading, Alerts, and Events tabs only link to their existing product surfaces or describe the missing provider boundary; they do not simulate broker execution, notification delivery, or event/news feeds.
-
-The app-local Canvas2D path resolves nullable custom colors against the active theme immediately before drawing. Body, border, and wick defaults resolve independently so editing one swatch does not mutate the others, and the current-price marker chooses its text color from the effective marker luminance. Candle-family renderers receive the resolved colors, grid axes are drawn independently, and legend/navigation DOM follows the same settings state. `showGridLines` remains the backward-compatible master switch while the horizontal and vertical flags provide finer control. Canvas `data-*` render-state attributes expose the effective values to browser regression tests without changing chart data contracts.
-
-`SavedChartLayout.chartSettings` stores a complete appearance snapshot. Restore always merges a stored object over `DEFAULT_CHART_SETTINGS`, so layouts created before these fields existed inherit current defaults instead of losing legends, grid axes, navigation, or candle parts. `Restore appearance defaults` resets only global appearance; pane-local price-scale state and the selected theme remain under their existing owners.
-
 ## Price Scale Settings
 
 Each standalone chart pane owns its price-scale behavior in `ChartPaneState` and persists it through `SavedChartPaneSnapshot`. The bottom-right price-scale settings gear exposes a mutually exclusive TradingView-style mode group (`Regular`, `Percent`, `Indexed to 100`, and `Logarithmic`) above the existing Auto, price-to-bar-ratio, `Scale price chart only`, and `Invert scale` controls. Older saved layouts default the optional mode to Regular and both optional checkbox fields to off.

@@ -759,42 +759,12 @@ interface SavedChartLayout {
 }
 
 interface ChartSettingsState {
-  backgroundBottomColor: string | null;
-  backgroundMode: 'solid' | 'gradient';
-  backgroundTopColor: string | null;
-  candleDownBorderColor: string | null;
-  candleDownColor: string | null;
-  candleDownWickColor: string | null;
-  candleUpBorderColor: string | null;
-  candleUpColor: string | null;
-  candleUpWickColor: string | null;
-  colorBarsBasedOnPreviousClose: boolean;
-  crosshairColor: string | null;
-  horizontalGridColor: string | null;
-  scaleTextSize: number;
-  showBarChangeValues: boolean;
-  showCandleBodies: boolean;
-  showCandleBorders: boolean;
-  showCandleWicks: boolean;
   showStatusLine: boolean;
-  showStatusBackground: boolean;
-  showInstrumentTitle: boolean;
-  showOhlcValues: boolean;
   showIndicatorLegend: boolean;
-  showIndicatorArguments: boolean;
-  showIndicatorBackground: boolean;
-  showIndicatorTitles: boolean;
-  showIndicatorValues: boolean;
   showGridLines: boolean;
-  showHorizontalGridLines: boolean;
-  showVerticalGridLines: boolean;
   showCurrentPriceLine: boolean;
   showVolumePane: boolean;
   showCrosshair: boolean;
-  showNavigationButtons: boolean;
-  showWatermark: boolean;
-  verticalGridColor: string | null;
-  watermarkColor: string | null;
 }
 
 interface ChartPaneState {
@@ -984,42 +954,12 @@ const DEFAULT_LAYOUT_SYNC: Record<LayoutSyncKey, boolean> = {
   dateRange: false,
 };
 const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
-  backgroundBottomColor: null,
-  backgroundMode: 'gradient',
-  backgroundTopColor: null,
-  candleDownBorderColor: null,
-  candleDownColor: null,
-  candleDownWickColor: null,
-  candleUpBorderColor: null,
-  candleUpColor: null,
-  candleUpWickColor: null,
-  colorBarsBasedOnPreviousClose: false,
-  crosshairColor: null,
-  horizontalGridColor: null,
-  scaleTextSize: 14,
-  showBarChangeValues: true,
-  showCandleBodies: true,
-  showCandleBorders: true,
-  showCandleWicks: true,
   showStatusLine: true,
-  showStatusBackground: true,
-  showInstrumentTitle: true,
-  showOhlcValues: true,
   showIndicatorLegend: true,
-  showIndicatorArguments: true,
-  showIndicatorBackground: false,
-  showIndicatorTitles: true,
-  showIndicatorValues: true,
   showGridLines: true,
-  showHorizontalGridLines: true,
-  showVerticalGridLines: true,
   showCurrentPriceLine: true,
   showVolumePane: true,
   showCrosshair: true,
-  showNavigationButtons: true,
-  showWatermark: false,
-  verticalGridColor: null,
-  watermarkColor: null,
 };
 const DEFAULT_PRICE_SCALE_MODE: PriceScaleMode = 'regular';
 const PRICE_SCALE_MODE_OPTIONS: ReadonlyArray<{ value: PriceScaleMode; label: string }> = [
@@ -2960,25 +2900,6 @@ const hexToRgba = (hex: string, alpha: number) => {
   const blue = parseInt(input.slice(5, 7), 16);
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-};
-const resolveChartSettingColor = (value: string | null, fallback: string) =>
-  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
-const getHexColorLuminance = (hex: string) => {
-  const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
-  const [red, green, blue] = channels.map((channel) =>
-    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-  );
-  return red! * 0.2126 + green! * 0.7152 + blue! * 0.0722;
-};
-const getReadableChartLabelColor = (background: string) => {
-  const backgroundLuminance = getHexColorLuminance(background);
-  const darkLabel = '#150f23';
-  const lightLabel = '#ffffff';
-  const darkContrast =
-    (Math.max(backgroundLuminance, getHexColorLuminance(darkLabel)) + 0.05) /
-    (Math.min(backgroundLuminance, getHexColorLuminance(darkLabel)) + 0.05);
-  const lightContrast = (1.05) / (backgroundLuminance + 0.05);
-  return darkContrast >= lightContrast ? darkLabel : lightLabel;
 };
 const CHART_AXIS_FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
 const getCanvasFont = (fontSize: number, fontFamily = CHART_AXIS_FONT_FAMILY, fontWeight = '400') =>
@@ -9130,11 +9051,6 @@ export default function Home() {
   const stockEventSourceRef = useRef<EventSource | null>(null);
   const stockActiveSymbolsRef = useRef<Set<string>>(new Set());
   const controlRackRef = useRef<HTMLDivElement>(null);
-  const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const settingsDialogRef = useRef<HTMLDivElement | null>(null);
-  const settingsTabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
-  const settingsDestinationDialogRef = useRef<HTMLDivElement | null>(null);
-  const settingsDestinationPanelRef = useRef<'alert' | 'trade' | null>(null);
   const drawingToolsRef = useRef<HTMLDivElement>(null);
   const selectedDrawingToolbarRef = useRef<HTMLDivElement>(null);
   const symbolSearchInputRef = useRef<HTMLInputElement>(null);
@@ -9771,28 +9687,6 @@ export default function Home() {
   const [authLoading, setAuthLoading] = useState(false);
 
   useEffect(() => {
-    if (headerPanel !== 'settings') return;
-
-    const focusFrame = window.requestAnimationFrame(() => {
-      (settingsTabRefs.current[settingsTab] ?? settingsDialogRef.current)?.focus();
-    });
-
-    return () => window.cancelAnimationFrame(focusFrame);
-  }, [headerPanel, settingsTab]);
-
-  useEffect(() => {
-    const destinationPanel = settingsDestinationPanelRef.current;
-    if (!destinationPanel || headerPanel !== destinationPanel) return;
-
-    const focusFrame = window.requestAnimationFrame(() => {
-      const dialog = settingsDestinationDialogRef.current;
-      (dialog?.querySelector<HTMLElement>('button:not([disabled])') ?? dialog)?.focus();
-    });
-
-    return () => window.cancelAnimationFrame(focusFrame);
-  }, [headerPanel]);
-
-  useEffect(() => {
     if (scaleSettingsPaneIndex === null) return;
 
     const focusFrame = window.requestAnimationFrame(() => {
@@ -9842,31 +9736,7 @@ export default function Home() {
     () => getPasswordSecurityReport(authForm.password, authForm),
     [authForm]
   );
-  const themePalette = PALETTES[theme];
-  const backgroundTopColor = resolveChartSettingColor(chartSettings.backgroundTopColor, themePalette.canvasTop);
-  const backgroundBottomColor =
-    chartSettings.backgroundMode === 'gradient'
-      ? resolveChartSettingColor(chartSettings.backgroundBottomColor, themePalette.canvasBottom)
-      : backgroundTopColor;
-  const horizontalGridColor = resolveChartSettingColor(chartSettings.horizontalGridColor, themePalette.grid);
-  const verticalGridColor = resolveChartSettingColor(chartSettings.verticalGridColor, themePalette.grid);
-  const palette: Palette = {
-    ...themePalette,
-    canvasTop: backgroundTopColor,
-    canvasBottom: backgroundBottomColor,
-    crosshair: resolveChartSettingColor(chartSettings.crosshairColor, themePalette.crosshair),
-    grid: horizontalGridColor,
-  };
-  const candleUpColor = resolveChartSettingColor(chartSettings.candleUpColor, themePalette.green);
-  const candleDownColor = resolveChartSettingColor(chartSettings.candleDownColor, themePalette.red);
-  const candleUpBorderColor = resolveChartSettingColor(chartSettings.candleUpBorderColor, themePalette.green);
-  const candleDownBorderColor = resolveChartSettingColor(chartSettings.candleDownBorderColor, themePalette.red);
-  const candleUpWickColor = resolveChartSettingColor(chartSettings.candleUpWickColor, themePalette.green);
-  const candleDownWickColor = resolveChartSettingColor(chartSettings.candleDownWickColor, themePalette.red);
-  const watermarkColor = resolveChartSettingColor(
-    chartSettings.watermarkColor,
-    colorToInputValue(themePalette.text, theme === 'dark' ? '#bdb8c0' : '#746783')
-  );
+  const palette = PALETTES[theme];
   const selectedLayout = getLayoutOptionById(selectedLayoutId);
   const selectedLayoutCells = selectedLayout.cells;
   const paneCount = selectedLayoutCells.length;
@@ -10133,13 +10003,8 @@ export default function Home() {
     const compactChart = width < 520;
     const rightAxisWidth = compactChart ? 82 : 102;
     const bottomAxisHeight = isLastIndicatorPane ? (compactChart ? 31 : 38) : 0;
-    const configuredScaleTextSize = clamp(
-      Number.isFinite(chartSettings.scaleTextSize) ? chartSettings.scaleTextSize : DEFAULT_CHART_SETTINGS.scaleTextSize,
-      10,
-      18
-    );
-    const axisFontSize = clamp(configuredScaleTextSize - (compactChart ? 1 : 0), 10, 18);
-    const indicatorPaneFontSize = clamp(axisFontSize - 1, 10, 17);
+    const axisFontSize = compactChart ? 13 : 14;
+    const indicatorPaneFontSize = compactChart ? 12 : 13;
     const leftPlotGutter = getChartLeftPlotGutter(compactChart);
     const rightPlotInset = getChartRightPlotInset(compactChart);
     const chartArea = {
@@ -10274,7 +10139,7 @@ export default function Home() {
     }
 
     const tickInfo = createPriceTicks(minValue, maxValue, chartArea.height);
-    if (chartSettings.showGridLines && chartSettings.showHorizontalGridLines) {
+    if (chartSettings.showGridLines) {
       tickInfo.ticks.forEach((tick) => {
         const y = valueToY(tick);
         if (y < chartArea.top || y > chartArea.top + chartArea.height) return;
@@ -10287,12 +10152,10 @@ export default function Home() {
         ctx.lineTo(chartArea.left + chartArea.width, alignedY);
         ctx.stroke();
       });
-    }
 
-    if (chartSettings.showGridLines && chartSettings.showVerticalGridLines) {
       timeTicks.forEach((tick) => {
         const alignedX = Math.round(tick.x) + 0.5;
-        ctx.strokeStyle = verticalGridColor;
+        ctx.strokeStyle = palette.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(alignedX, chartArea.top);
@@ -16897,30 +16760,6 @@ export default function Home() {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-    canvas.dataset.backgroundMode = chartSettings.backgroundMode;
-    canvas.dataset.backgroundTopColor = palette.canvasTop;
-    canvas.dataset.backgroundBottomColor = palette.canvasBottom;
-    canvas.dataset.crosshairColor = palette.crosshair;
-    canvas.dataset.horizontalGridColor = horizontalGridColor;
-    canvas.dataset.horizontalGridVisible =
-      chartSettings.showGridLines && chartSettings.showHorizontalGridLines ? 'true' : 'false';
-    canvas.dataset.verticalGridColor = verticalGridColor;
-    canvas.dataset.verticalGridVisible =
-      chartSettings.showGridLines && chartSettings.showVerticalGridLines ? 'true' : 'false';
-    canvas.dataset.candleUpColor = candleUpColor;
-    canvas.dataset.candleDownColor = candleDownColor;
-    canvas.dataset.candleUpBorderColor = candleUpBorderColor;
-    canvas.dataset.candleDownBorderColor = candleDownBorderColor;
-    canvas.dataset.candleUpWickColor = candleUpWickColor;
-    canvas.dataset.candleDownWickColor = candleDownWickColor;
-    canvas.dataset.candleColorSource = chartSettings.colorBarsBasedOnPreviousClose ? 'previous-close' : 'open-close';
-    canvas.dataset.candleBodiesVisible = chartSettings.showCandleBodies ? 'true' : 'false';
-    canvas.dataset.candleBordersVisible = chartSettings.showCandleBorders ? 'true' : 'false';
-    canvas.dataset.candleWicksVisible = chartSettings.showCandleWicks ? 'true' : 'false';
-    canvas.dataset.scaleTextSize = clamp(chartSettings.scaleTextSize, 10, 18).toString();
-    canvas.dataset.watermarkColor = watermarkColor;
-    canvas.dataset.watermarkVisible = chartSettings.showWatermark ? 'true' : 'false';
-
     if (candles.length === 0) return;
 
     const paneVisibleIndicators = getVisibleIndicatorsForPane(paneIndex);
@@ -16946,13 +16785,8 @@ export default function Home() {
       showVolume: paneShowVolume,
       oscillatorIndicators: [],
     });
-    const configuredScaleTextSize = clamp(
-      Number.isFinite(chartSettings.scaleTextSize) ? chartSettings.scaleTextSize : DEFAULT_CHART_SETTINGS.scaleTextSize,
-      10,
-      18
-    );
-    const axisFontSize = clamp(configuredScaleTextSize - (compactChart ? 1 : 0), 10, 18);
-    const indicatorPaneFontSize = clamp(axisFontSize - 1, 10, 17);
+    const axisFontSize = compactChart ? 13 : 14;
+    const indicatorPaneFontSize = compactChart ? 12 : 13;
 
     const visibleIndexedCandles: Array<{ candle: Candle; index: number }> = [];
     const firstVisibleIndex = Math.max(0, Math.floor(viewRange.startIndex));
@@ -17120,7 +16954,7 @@ export default function Home() {
     ctx.font = getCanvasFont(axisFontSize);
     ctx.lineWidth = 1;
 
-    if (chartSettings.showGridLines && chartSettings.showHorizontalGridLines) {
+    if (chartSettings.showGridLines) {
       for (const scaleValue of priceTickInfo.ticks) {
         const y = scaleValueToY(scaleValue);
         if (y < chartArea.top || y > chartArea.top + chartArea.height) continue;
@@ -17132,31 +16966,15 @@ export default function Home() {
         ctx.lineTo(chartArea.left + chartArea.width, alignedY);
         ctx.stroke();
       }
-    }
 
-    if (chartSettings.showGridLines && chartSettings.showVerticalGridLines) {
       for (const tick of timeTicks) {
         const alignedX = Math.round(tick.x) + 0.5;
-        ctx.strokeStyle = verticalGridColor;
+        ctx.strokeStyle = palette.grid;
         ctx.beginPath();
         ctx.moveTo(alignedX, chartArea.top);
         ctx.lineTo(alignedX, chartArea.top + chartArea.height);
         ctx.stroke();
       }
-    }
-
-    if (chartSettings.showWatermark) {
-      ctx.save();
-      ctx.fillStyle = hexToRgba(watermarkColor, theme === 'dark' ? 0.1 : 0.075);
-      ctx.font = getCanvasFont(clamp(chartArea.width * 0.075, 30, 76), CHART_AXIS_FONT_FAMILY, '700');
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        formatSymbol(pane.symbol, symbolSearchOptions),
-        chartArea.left + chartArea.width / 2,
-        chartArea.top + chartArea.height / 2
-      );
-      ctx.restore();
     }
 
     const closePoints = visibleIndexedCandles.map(({ candle, index }) => ({
@@ -17186,11 +17004,6 @@ export default function Home() {
       drawLinePath(ctx, points, lineColor, 2.2);
     };
 
-    const isUpCandle = (candle: Candle, index: number) =>
-      chartSettings.colorBarsBasedOnPreviousClose
-        ? candle.close >= (renderCandles[index - 1]?.close ?? candle.open)
-        : candle.close >= candle.open;
-
     const drawCandleBodies = (
       items: Array<{ candle: Candle; index: number }>,
       bodyMode: 'filled' | 'hollow-by-trend'
@@ -17202,42 +17015,39 @@ export default function Home() {
         const openY = priceToY(candle.open);
         const closeY = priceToY(candle.close);
         const isBullishBody = candle.close >= candle.open;
-        const isUp = isUpCandle(candle, index);
-        const bodyColor = isUp ? candleUpColor : candleDownColor;
-        const borderColor = isUp ? candleUpBorderColor : candleDownBorderColor;
-        const wickColor = isUp ? candleUpWickColor : candleDownWickColor;
+        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
+        const trendColor =
+          bodyMode === 'hollow-by-trend'
+            ? candle.close >= prevClose
+              ? palette.green
+              : palette.red
+            : isBullishBody
+              ? palette.green
+              : palette.red;
 
-        if (chartSettings.showCandleWicks) {
-          ctx.strokeStyle = wickColor;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x, highY);
-          ctx.lineTo(x, lowY);
-          ctx.stroke();
-        }
+        ctx.strokeStyle = trendColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
 
         const bodyHeight = Math.max(1, Math.abs(closeY - openY));
         const bodyY = Math.min(openY, closeY);
         const hollow = bodyMode === 'hollow-by-trend' && isBullishBody;
-        const bodyX = x - candleWidth / 2;
 
-        if (chartSettings.showCandleBodies && !hollow) {
-          ctx.fillStyle = bodyColor;
-          ctx.fillRect(bodyX, bodyY, candleWidth, bodyHeight);
-        } else if (chartSettings.showCandleBodies && hollow && !chartSettings.showCandleBorders) {
-          ctx.fillStyle = hexToRgba(bodyColor, 0.16);
-          ctx.fillRect(bodyX, bodyY, candleWidth, bodyHeight);
-        }
-
-        if (chartSettings.showCandleBorders) {
-          ctx.strokeStyle = borderColor;
+        if (hollow) {
+          ctx.strokeStyle = trendColor;
           ctx.lineWidth = 1.4;
           ctx.strokeRect(
-            bodyX + 0.7,
+            x - candleWidth / 2 + 0.7,
             bodyY + 0.7,
             Math.max(0, candleWidth - 1.4),
             Math.max(0, bodyHeight - 1.4)
           );
+        } else {
+          ctx.fillStyle = trendColor;
+          ctx.fillRect(x - candleWidth / 2, bodyY, candleWidth, bodyHeight);
         }
       });
     };
@@ -17250,28 +17060,20 @@ items.forEach(({ candle, index }) => {
         const lowY = priceToY(candle.low);
         const openY = priceToY(candle.open);
         const closeY = priceToY(candle.close);
-        const isBullish = isUpCandle(candle, index);
+        const isBullish = candle.close >= candle.open;
         const width = clamp((candle.volume / maxVolume) * candleSpacing * 0.92, 1, candleSpacing * 0.92);
 
-        if (chartSettings.showCandleWicks) {
-          ctx.strokeStyle = isBullish ? candleUpWickColor : candleDownWickColor;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x, highY);
-          ctx.lineTo(x, lowY);
-          ctx.stroke();
-        }
+        ctx.strokeStyle = isBullish ? palette.green : palette.red;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, highY);
+        ctx.lineTo(x, lowY);
+        ctx.stroke();
 
         const bodyHeight = Math.max(1, Math.abs(closeY - openY));
         const bodyY = Math.min(openY, closeY);
-        if (chartSettings.showCandleBodies) {
-          ctx.fillStyle = isBullish ? candleUpColor : candleDownColor;
-          ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
-        }
-        if (chartSettings.showCandleBorders) {
-          ctx.strokeStyle = isBullish ? candleUpBorderColor : candleDownBorderColor;
-          ctx.strokeRect(x - width / 2 + 0.5, bodyY + 0.5, Math.max(0, width - 1), Math.max(0, bodyHeight - 1));
-        }
+        ctx.fillStyle = isBullish ? palette.green : palette.red;
+        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
 });
 };
 
@@ -17607,8 +17409,8 @@ ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
 const tick = Math.max(2, candleWidth * 0.42);
 items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
-        const isBullish = isUpCandle(candle, index);
-        ctx.strokeStyle = isBullish ? candleUpColor : candleDownColor;
+        const isBullish = candle.close >= candle.open;
+        ctx.strokeStyle = isBullish ? palette.green : palette.red;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(x, priceToY(candle.high));
@@ -17637,9 +17439,10 @@ items.forEach(({ candle, index }) => {
       const bottomY = chartArea.top + chartArea.height;
       items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
-        const isBullish = isUpCandle(candle, index);
+        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
+        const isBullish = candle.close >= prevClose;
         const closeY = priceToY(candle.close);
-        ctx.fillStyle = hexToRgba(isBullish ? candleUpColor : candleDownColor, 0.6);
+        ctx.fillStyle = hexToRgba(isBullish ? palette.green : palette.red, 0.6);
         ctx.fillRect(x - candleWidth / 2, Math.min(closeY, bottomY), candleWidth, Math.abs(bottomY - closeY));
       });
     };
@@ -17898,12 +17701,7 @@ case 'line-break':
     canvas.dataset.currentPriceY = currentPriceY.toString();
     canvas.dataset.priceScaleCurrentValue = currentPriceScaleValue.toString();
     canvas.dataset.priceScaleCurrentLabel = currentPriceScaleLabel;
-    const currentPriceColor = isUpCandle(latestCandle!, renderCandles.length - 1)
-      ? candleUpColor
-      : candleDownColor;
-    const currentPriceTextColor = getReadableChartLabelColor(currentPriceColor);
-    canvas.dataset.currentPriceColor = currentPriceColor;
-    canvas.dataset.currentPriceTextColor = currentPriceTextColor;
+    const currentPriceColor = latestCandle!.close >= latestCandle!.open ? palette.green : palette.red;
     const currentPriceInside =
       currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
     if (chartSettings.showCurrentPriceLine && currentPriceInside) {
@@ -18047,7 +17845,7 @@ case 'line-break':
       }
 
       const tickInfo = createPriceTicks(minValue, maxValue, pane.height);
-      if (chartSettings.showGridLines && chartSettings.showHorizontalGridLines) {
+      if (chartSettings.showGridLines) {
         tickInfo.ticks.forEach((tick) => {
           const y = valueToY(tick);
           if (y < pane.top || y > pane.top + pane.height) return;
@@ -18142,7 +17940,7 @@ case 'line-break':
 
       ctx.fillStyle = currentPriceColor;
       ctx.fillRect(chartArea.left + chartArea.width + 1, markerY, rightAxisWidth - 6, markerHeight);
-      ctx.fillStyle = currentPriceTextColor;
+      ctx.fillStyle = theme === 'dark' ? '#150f23' : '#ffffff';
       ctx.font = getCanvasFont(axisFontSize);
       ctx.textAlign = 'left';
       ctx.fillText(currentPriceScaleLabel, chartArea.left + chartArea.width + 7, markerY + 18);
@@ -18401,118 +18199,6 @@ case 'line-break':
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
   };
-  const restoreSettingsTriggerFocus = () => {
-    window.requestAnimationFrame(() => settingsTriggerRef.current?.focus());
-  };
-  const closeSettingsDialog = () => {
-    closeHeaderOverlays();
-    restoreSettingsTriggerFocus();
-  };
-  const closeSettingsDestinationDialog = () => {
-    const restoreSettingsFocus = settingsDestinationPanelRef.current === headerPanel;
-    settingsDestinationPanelRef.current = null;
-    closeHeaderOverlays();
-    if (restoreSettingsFocus) restoreSettingsTriggerFocus();
-  };
-  const handleSettingsDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeSettingsDialog();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-
-    const dialog = settingsDialogRef.current;
-    if (!dialog) return;
-    const focusableElements = Array.from(
-      dialog.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      )
-    ).filter(
-      (element) =>
-        element.tabIndex >= 0 && element.getAttribute('aria-hidden') !== 'true' && element.offsetParent !== null
-    );
-    if (focusableElements.length === 0) {
-      event.preventDefault();
-      dialog.focus();
-      return;
-    }
-
-    const firstElement = focusableElements[0]!;
-    const lastElement = focusableElements[focusableElements.length - 1]!;
-    const activeElement = document.activeElement;
-    if (event.shiftKey && (activeElement === firstElement || !dialog.contains(activeElement))) {
-      event.preventDefault();
-      lastElement.focus();
-    } else if (!event.shiftKey && (activeElement === lastElement || !dialog.contains(activeElement))) {
-      event.preventDefault();
-      firstElement.focus();
-    }
-  };
-  const handleSettingsTabsKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    const currentIndex = SETTINGS_TABS.findIndex((tab) => tab.id === settingsTab);
-    const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
-    const nextIndex =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? SETTINGS_TABS.length - 1
-          : previous
-            ? currentIndex <= 0
-              ? SETTINGS_TABS.length - 1
-              : currentIndex - 1
-            : currentIndex < 0 || currentIndex === SETTINGS_TABS.length - 1
-              ? 0
-              : currentIndex + 1;
-    const nextTab = SETTINGS_TABS[nextIndex];
-    if (!nextTab) return;
-
-    setSettingsTab(nextTab.id);
-    window.requestAnimationFrame(() => settingsTabRefs.current[nextTab.id]?.focus());
-  };
-  const handleSettingsRadioGroupKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
-      return;
-    }
-
-    const radios = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')
-    );
-    if (radios.length === 0) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-    const currentIndex = radios.findIndex((radio) => radio === document.activeElement);
-    const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
-    const nextIndex =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? radios.length - 1
-          : currentIndex < 0
-            ? previous
-              ? radios.length - 1
-              : 0
-            : previous
-              ? currentIndex === 0
-                ? radios.length - 1
-                : currentIndex - 1
-              : currentIndex === radios.length - 1
-                ? 0
-                : currentIndex + 1;
-    const nextRadio = radios[nextIndex];
-    if (!nextRadio) return;
-
-    nextRadio.focus();
-    nextRadio.click();
-  };
   const openAuthPanel = (mode: AuthMode, actionLabel = '') => {
     setOpenMenu(null);
     setHeaderPanel(null);
@@ -18759,10 +18445,6 @@ case 'line-break':
     setMoreTarget(null);
     setSnapshotStatus('');
     setHeaderPanel((current) => (current === panel ? null : panel));
-  };
-  const openSettingsDestinationDialog = (panel: 'alert' | 'trade') => {
-    settingsDestinationPanelRef.current = panel;
-    toggleHeaderPanel(panel);
   };
   const openQuickSearch = () => {
     if (!requireAuthenticatedAction('quickSearch')) return;
@@ -19012,11 +18694,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const updateLayoutSync = (key: LayoutSyncKey, checked: boolean) => {
     setLayoutSync((current) => ({ ...current, [key]: checked }));
   };
-  const updateChartSetting = <Key extends keyof ChartSettingsState>(
-    key: Key,
-    value: ChartSettingsState[Key]
-  ) => {
-    setChartSettings((current) => ({ ...current, [key]: value }));
+  const updateChartSetting = (key: keyof ChartSettingsState, checked: boolean) => {
+    setChartSettings((current) => ({ ...current, [key]: checked }));
   };
   const openToolbarMenu = (menuKey: MenuKey) => {
     setHeaderPanel(null);
@@ -19143,47 +18822,36 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const renderInstrumentLegend = (paneIndex: number) => {
     const { pane, legendCandle, legendChange, legendChangePercent, legendTone } = getPaneLegendSnapshot(paneIndex);
     const timeframeLabel = pane ? formatTimeframeLabel(pane.timeframe) : '';
-    const hasVisibleStatusContent =
-      chartSettings.showInstrumentTitle || chartSettings.showOhlcValues || chartSettings.showBarChangeValues;
 
-    return chartSettings.showStatusLine && hasVisibleStatusContent && pane && legendCandle ? (
+    return chartSettings.showStatusLine && pane && legendCandle ? (
         <div
           className="instrument-legend-overlay"
           aria-label={`${formatSymbol(pane.symbol, symbolSearchOptions)} ${timeframeLabel} OHLC legend pane ${paneIndex + 1}`}
-          data-background={chartSettings.showStatusBackground}
         >
-          {chartSettings.showInstrumentTitle && (
-            <span className="instrument-legend-symbol">
-              {formatSymbol(pane.symbol, symbolSearchOptions)} {timeframeLabel}
-            </span>
-          )}
-          {chartSettings.showOhlcValues && (
-            <>
-              <span className="instrument-legend-field">
-                <span>O</span>
-                {formatPrice(legendCandle.open)}
-              </span>
-              <span className="instrument-legend-field">
-                <span>H</span>
-                {formatPrice(legendCandle.high)}
-              </span>
-              <span className="instrument-legend-field">
-                <span>L</span>
-                {formatPrice(legendCandle.low)}
-              </span>
-              <span className="instrument-legend-field">
-                <span>C</span>
-                {formatPrice(legendCandle.close)}
-              </span>
-            </>
-          )}
-          {chartSettings.showBarChangeValues && (
-            <span className={`instrument-legend-change ${legendTone}`}>
-              {legendChange >= 0 ? '+' : ''}
-              {formatPrice(legendChange)} ({legendChangePercent >= 0 ? '+' : ''}
-              {legendChangePercent.toFixed(2)}%)
-            </span>
-          )}
+          <span className="instrument-legend-symbol">
+            {formatSymbol(pane.symbol, symbolSearchOptions)} {timeframeLabel}
+          </span>
+          <span className="instrument-legend-field">
+            <span>O</span>
+            {formatPrice(legendCandle.open)}
+          </span>
+          <span className="instrument-legend-field">
+            <span>H</span>
+            {formatPrice(legendCandle.high)}
+          </span>
+          <span className="instrument-legend-field">
+            <span>L</span>
+            {formatPrice(legendCandle.low)}
+          </span>
+          <span className="instrument-legend-field">
+            <span>C</span>
+            {formatPrice(legendCandle.close)}
+          </span>
+          <span className={`instrument-legend-change ${legendTone}`}>
+            {legendChange >= 0 ? '+' : ''}
+            {formatPrice(legendChange)} ({legendChangePercent >= 0 ? '+' : ''}
+            {legendChangePercent.toFixed(2)}%)
+          </span>
         </div>
       ) : null;
   };
@@ -19226,9 +18894,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     ) => {
       const definition = getIndicatorDefinition(indicator.definitionId);
       const computed = activeIndicatorSeries[indicator.id];
-      const indicatorLegendTitle = chartSettings.showIndicatorArguments
-        ? getIndicatorLegendName(indicator, pane.symbol)
-        : definition.shortName;
       const indicatorValues = getIndicatorLegendValues({
         indicator,
         definition,
@@ -19293,22 +18958,18 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           data-settings-open={settingsTarget?.indicatorId === indicator.id && settingsTarget.paneIndex === paneIndex}
           data-more-open={moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex}
           data-settings-placement={settingsPlacement}
-          data-background={chartSettings.showIndicatorBackground}
         >
           <div className="indicator-legend-main">
-            {chartSettings.showIndicatorTitles && (
-              <span className="indicator-legend-title">{indicatorLegendTitle}</span>
-            )}
-            {chartSettings.showIndicatorValues &&
-              indicatorValues.map((item) => (
-                <span
-                  key={`${paneIndex}-${indicator.id}-${item.label}`}
-                  className="indicator-legend-value"
-                  style={{ color: item.color }}
-                >
-                  {formatIndicatorNumber(item.value)}
-                </span>
-              ))}
+            <span className="indicator-legend-title">{getIndicatorLegendName(indicator, pane.symbol)}</span>
+            {indicatorValues.map((item) => (
+              <span
+                key={`${paneIndex}-${indicator.id}-${item.label}`}
+                className="indicator-legend-value"
+                style={{ color: item.color }}
+              >
+                {formatIndicatorNumber(item.value)}
+              </span>
+            ))}
             <span className="indicator-legend-actions">
               <button
                 type="button"
@@ -23366,13 +23027,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <HeaderIcon name="search" />
             </button>
             <button
-              ref={settingsTriggerRef}
               type="button"
               className="tool-toggle icon-tool"
               aria-label="Settings"
-              aria-controls="chart-settings-dialog"
-              aria-expanded={headerPanel === 'settings'}
-              aria-haspopup="dialog"
               title="Settings"
               data-active={headerPanel === 'settings'}
               onClick={() => toggleHeaderPanel('settings')}
@@ -24001,19 +23658,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {featureDialog && (
-            <div className="header-modal-backdrop" onMouseDown={closeSettingsDestinationDialog}>
+            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
               <div
-                ref={settingsDestinationDialogRef}
                 className="header-modal feature-dialog"
                 role="dialog"
                 aria-modal="true"
                 aria-label={featureDialog.eyebrow}
-                tabIndex={-1}
                 onMouseDown={(event) => event.stopPropagation()}
               >
                 <div className="header-modal-title">
                   <strong>{featureDialog.eyebrow}</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeSettingsDestinationDialog}>
+                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
                     ×
                   </button>
                 </div>
@@ -24021,10 +23676,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   <strong>{featureDialog.title}</strong>
                   <span>{featureDialog.body}</span>
                   <div className="feature-dialog-actions">
-                    <button type="button" className="settings-ok" onClick={closeSettingsDestinationDialog}>
+                    <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
                       Join for free
                     </button>
-                    <button type="button" onClick={closeSettingsDestinationDialog}>
+                    <button type="button" onClick={closeHeaderOverlays}>
                       Learn more
                     </button>
                   </div>
@@ -24033,19 +23688,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {headerPanel === 'trade' && (
-            <div className="header-modal-backdrop" onMouseDown={closeSettingsDestinationDialog}>
+            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
               <div
-                ref={settingsDestinationDialogRef}
                 className="header-modal broker-dialog"
                 role="dialog"
                 aria-modal="true"
                 aria-label="Trade with your broker"
-                tabIndex={-1}
                 onMouseDown={(event) => event.stopPropagation()}
               >
                 <div className="header-modal-title">
                   <strong>Trade with your broker</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeSettingsDestinationDialog}>
+                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
                     ×
                   </button>
                 </div>
@@ -24078,7 +23731,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 </div>
                 <div className="settings-footer">
                   <span className="selected-broker-status">{selectedBroker}</span>
-                  <button type="button" className="settings-ok" onClick={closeSettingsDestinationDialog}>
+                  <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
                     Connect
                   </button>
                 </div>
@@ -24277,44 +23930,29 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {headerPanel === 'settings' && (
-            <div className="header-modal-backdrop settings-modal-backdrop" onMouseDown={closeSettingsDialog}>
+            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
               <div
-                ref={settingsDialogRef}
-                id="chart-settings-dialog"
                 className="header-modal settings-dialog"
                 role="dialog"
                 aria-modal="true"
-                aria-labelledby="chart-settings-title"
-                tabIndex={-1}
-                onKeyDown={handleSettingsDialogKeyDown}
+                aria-label="Settings"
                 onMouseDown={(event) => event.stopPropagation()}
               >
                 <div className="header-modal-title">
-                  <strong id="chart-settings-title">Settings</strong>
-                  <button type="button" aria-label="Close settings" onClick={closeSettingsDialog}>
+                  <strong>Settings</strong>
+                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
                     ×
                   </button>
                 </div>
                 <div className="settings-body">
-                  <div
-                    className="settings-tabs"
-                    role="tablist"
-                    aria-label="Settings sections"
-                    onKeyDown={handleSettingsTabsKeyDown}
-                  >
+                  <div className="settings-tabs" role="tablist" aria-label="Settings sections">
                     {SETTINGS_TABS.map((tab) => (
                       <button
-                        ref={(node) => {
-                          settingsTabRefs.current[tab.id] = node;
-                        }}
                         key={tab.id}
-                        id={`chart-settings-tab-${tab.id}`}
                         type="button"
                         role="tab"
-                        aria-controls={`chart-settings-panel-${tab.id}`}
                         aria-selected={settingsTab === tab.id}
                         data-active={settingsTab === tab.id}
-                        tabIndex={settingsTab === tab.id ? 0 : -1}
                         onClick={() => setSettingsTab(tab.id)}
                       >
                         {tab.label}
@@ -24323,347 +23961,152 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   </div>
                   <div className="settings-content">
                     {settingsTab === 'symbol' && (
-                      <div
-                        id="chart-settings-panel-symbol"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-symbol"
-                      >
-                        <div className="settings-section">
-                          <span className="settings-section-title">Symbol</span>
-                          <span className="settings-current-symbol">{formatSymbol(activeSymbol, symbolSearchOptions)}</span>
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Chart type</span>
-                          <div
-                            className="settings-segmented settings-segmented--wrap"
-                            role="radiogroup"
-                            aria-label="Chart type"
-                            onKeyDown={handleSettingsRadioGroupKeyDown}
-                          >
-                            {CHART_STYLE_OPTIONS.map((option) => (
-                              <button
-                                key={option.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={chartStyle === option.value}
-                                data-active={chartStyle === option.value}
-                                tabIndex={chartStyle === option.value ? 0 : -1}
-                                onClick={() => setChartStyle(option.value)}
-                              >
-                                {option.shortLabel || option.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Bars and candles</span>
-                          <label className="setting-row">
-                            <input
-                              type="checkbox"
-                              checked={chartSettings.colorBarsBasedOnPreviousClose}
-                              onChange={(event) =>
-                                updateChartSetting('colorBarsBasedOnPreviousClose', event.target.checked)
-                              }
-                            />
-                            <span>Color bars based on previous close</span>
-                          </label>
-                          {[
-                            ['Body', 'showCandleBodies', candleUpColor, candleDownColor, 'candleUpColor', 'candleDownColor'],
-                            ['Borders', 'showCandleBorders', candleUpBorderColor, candleDownBorderColor, 'candleUpBorderColor', 'candleDownBorderColor'],
-                            ['Wick', 'showCandleWicks', candleUpWickColor, candleDownWickColor, 'candleUpWickColor', 'candleDownWickColor'],
-                          ].map(([label, visibilityKey, upColor, downColor, upKey, downKey]) => (
-                            <div key={label} className="settings-visual-row">
-                              <label className="setting-row">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(chartSettings[visibilityKey as keyof ChartSettingsState])}
-                                  onChange={(event) =>
-                                    updateChartSetting(visibilityKey as keyof ChartSettingsState, event.target.checked)
-                                  }
-                                />
-                                <span>{label}</span>
-                              </label>
-                              <div className="settings-color-pair" role="group" aria-label={`${label} colors`}>
-                                <label>
-                                  <span>Up</span>
-                                  <input
-                                    type="color"
-                                    aria-label={`Up candle ${label.toLowerCase()} color`}
-                                    value={colorToInputValue(upColor as string)}
-                                    onChange={(event) =>
-                                      updateChartSetting(upKey as keyof ChartSettingsState, event.target.value)
-                                    }
-                                  />
-                                </label>
-                                <label>
-                                  <span>Down</span>
-                                  <input
-                                    type="color"
-                                    aria-label={`Down candle ${label.toLowerCase()} color`}
-                                    value={colorToInputValue(downColor as string)}
-                                    onChange={(event) =>
-                                      updateChartSetting(downKey as keyof ChartSettingsState, event.target.value)
-                                    }
-                                  />
-                                </label>
-                              </div>
-                            </div>
+                      <>
+                        <strong>Symbol</strong>
+                        <span className="settings-current-symbol">{formatSymbol(activeSymbol, symbolSearchOptions)}</span>
+                        <div className="settings-segmented settings-segmented--wrap" aria-label="Chart type">
+                          {CHART_STYLE_OPTIONS.map((option) => (
+                            <button
+                              key={option.value}
+                              type="button"
+                              data-active={chartStyle === option.value}
+                              onClick={() => setChartStyle(option.value)}
+                            >
+                              {option.shortLabel || option.label}
+                            </button>
                           ))}
                         </div>
-                      </div>
+                        <div className="settings-static-list" aria-label="Symbol visual settings">
+                          <span className="setting-row static-setting">
+                            <span>Color bars based on previous close</span>
+                            <small>On</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Body</span>
+                            <small>Up / Down</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Borders</span>
+                            <small>Visible</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Wick</span>
+                            <small>Visible</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Data modification</span>
+                            <small>Off</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Precision</span>
+                            <small>Default</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Timezone</span>
+                            <small>UTC</small>
+                          </span>
+                          <span className="setting-row static-setting">
+                            <span>Template</span>
+                            <small>Default</small>
+                          </span>
+                        </div>
+                      </>
                     )}
                     {settingsTab === 'status' && (
-                      <div
-                        id="chart-settings-panel-status"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-status"
-                      >
-                        <div className="settings-section">
-                          <span className="settings-section-title">Instrument</span>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={chartSettings.showStatusLine} onChange={(event) => updateChartSetting('showStatusLine', event.target.checked)} />
-                            <span>Status line</span>
-                          </label>
-                          {[
-                            ['Title', 'showInstrumentTitle'],
-                            ['Chart values', 'showOhlcValues'],
-                            ['Bar change values', 'showBarChangeValues'],
-                            ['Background', 'showStatusBackground'],
-                          ].map(([label, key]) => (
-                            <label key={key} className="setting-row settings-subrow">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(chartSettings[key as keyof ChartSettingsState])}
-                                disabled={!chartSettings.showStatusLine}
-                                onChange={(event) => updateChartSetting(key as keyof ChartSettingsState, event.target.checked)}
-                              />
-                              <span>{label}</span>
-                            </label>
-                          ))}
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Indicators</span>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={chartSettings.showIndicatorLegend} onChange={(event) => updateChartSetting('showIndicatorLegend', event.target.checked)} />
-                            <span>Indicator legend</span>
-                          </label>
-                          {[
-                            ['Titles', 'showIndicatorTitles'],
-                            ['Inputs', 'showIndicatorArguments'],
-                            ['Values', 'showIndicatorValues'],
-                            ['Background', 'showIndicatorBackground'],
-                          ].map(([label, key]) => (
-                            <label key={key} className="setting-row settings-subrow">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(chartSettings[key as keyof ChartSettingsState])}
-                                disabled={!chartSettings.showIndicatorLegend || (key === 'showIndicatorArguments' && !chartSettings.showIndicatorTitles)}
-                                onChange={(event) => updateChartSetting(key as keyof ChartSettingsState, event.target.checked)}
-                              />
-                              <span>{label}</span>
-                            </label>
-                          ))}
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Pane</span>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={chartSettings.showVolumePane} onChange={(event) => updateChartSetting('showVolumePane', event.target.checked)} />
-                            <span>Volume on chart</span>
-                          </label>
-                        </div>
-                      </div>
+                      <>
+                        <strong>Status line</strong>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={chartSettings.showStatusLine}
+                            onChange={(event) => updateChartSetting('showStatusLine', event.target.checked)}
+                          />
+                          <span>OHLC values</span>
+                        </label>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={chartSettings.showIndicatorLegend}
+                            onChange={(event) => updateChartSetting('showIndicatorLegend', event.target.checked)}
+                          />
+                          <span>Indicator values</span>
+                        </label>
+                      </>
                     )}
                     {settingsTab === 'scales' && (
-                      <div
-                        id="chart-settings-panel-scales"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-scales"
-                      >
-                        <div className="settings-section">
-                          <span className="settings-section-title">Price scale · active pane</span>
-                          <div
-                            className="settings-segmented settings-segmented--wrap"
-                            role="radiogroup"
-                            aria-label="Price scale mode"
-                            onKeyDown={handleSettingsRadioGroupKeyDown}
-                          >
-                            {PRICE_SCALE_MODE_OPTIONS.map((option) => (
-                              <button key={option.value} type="button" role="radio" aria-checked={activePane.priceScaleMode === option.value} data-active={activePane.priceScaleMode === option.value} tabIndex={activePane.priceScaleMode === option.value ? 0 : -1} onClick={() => selectPriceScaleMode(activePaneIndex, option.value)}>
-                                {option.label}
-                              </button>
-                            ))}
-                          </div>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={activePane.manualPriceRange === null && activePane.lockedPriceToBarRatio === null} disabled={activePane.candles.length === 0 || activePane.lockedPriceToBarRatio !== null} onChange={() => toggleAutoPriceScale(activePaneIndex)} />
-                            <span>Auto (fits data to screen)</span>
-                          </label>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={activePane.lockedPriceToBarRatio !== null} disabled={activePane.candles.length === 0 || !getCurrentPriceRange(activePaneIndex)} onChange={() => togglePriceToBarRatioLock(activePaneIndex)} />
-                            <span>Lock price to bar ratio</span>
-                          </label>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={activePane.scalePriceChartOnly} disabled={activePane.candles.length === 0} onChange={() => toggleScalePriceChartOnly(activePaneIndex)} />
-                            <span>Scale price chart only</span>
-                          </label>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={activePane.invertPriceScale} disabled={activePane.candles.length === 0} onChange={() => toggleInvertPriceScale(activePaneIndex)} />
-                            <span>Invert scale</span>
-                          </label>
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Price labels and lines</span>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={chartSettings.showCurrentPriceLine} onChange={(event) => updateChartSetting('showCurrentPriceLine', event.target.checked)} />
-                            <span>Current price line</span>
-                          </label>
-                        </div>
-                      </div>
+                      <>
+                        <strong>Scales and lines</strong>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={chartSettings.showGridLines}
+                            onChange={(event) => updateChartSetting('showGridLines', event.target.checked)}
+                          />
+                          <span>Grid lines</span>
+                        </label>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={chartSettings.showCurrentPriceLine}
+                            onChange={(event) => updateChartSetting('showCurrentPriceLine', event.target.checked)}
+                          />
+                          <span>Current price line</span>
+                        </label>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={chartSettings.showCrosshair}
+                            onChange={(event) => updateChartSetting('showCrosshair', event.target.checked)}
+                          />
+                          <span>Crosshair labels</span>
+                        </label>
+                      </>
                     )}
                     {settingsTab === 'canvas' && (
-                      <div
-                        id="chart-settings-panel-canvas"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-canvas"
-                      >
-                        <div className="settings-section">
-                          <span className="settings-section-title">Theme</span>
-                          <div className="settings-segmented" role="radiogroup" aria-label="Theme" onKeyDown={handleSettingsRadioGroupKeyDown}>
-                            {(['dark', 'light'] as ThemeName[]).map((themeName) => (
-                              <button key={themeName} type="button" role="radio" aria-checked={theme === themeName} data-active={theme === themeName} tabIndex={theme === themeName ? 0 : -1} onClick={() => setTheme(themeName)}>
-                                {themeName === 'dark' ? 'Dark' : 'Light'}
-                              </button>
-                            ))}
-                          </div>
+                      <>
+                        <strong>Canvas</strong>
+                        <div className="settings-segmented" aria-label="Theme">
+                          <button type="button" data-active={theme === 'dark'} onClick={() => setTheme('dark')}>
+                            Dark
+                          </button>
+                          <button type="button" data-active={theme === 'light'} onClick={() => setTheme('light')}>
+                            Light
+                          </button>
                         </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Background</span>
-                          <div className="settings-segmented" role="radiogroup" aria-label="Background type" onKeyDown={handleSettingsRadioGroupKeyDown}>
-                            {(['solid', 'gradient'] as const).map((mode) => (
-                              <button key={mode} type="button" role="radio" aria-checked={chartSettings.backgroundMode === mode} data-active={chartSettings.backgroundMode === mode} tabIndex={chartSettings.backgroundMode === mode ? 0 : -1} onClick={() => updateChartSetting('backgroundMode', mode)}>
-                                {mode === 'solid' ? 'Solid' : 'Gradient'}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="settings-color-pair settings-color-pair--wide" role="group" aria-label="Background colors">
-                            <label>
-                              <span>{chartSettings.backgroundMode === 'gradient' ? 'Top' : 'Color'}</span>
-                              <input type="color" aria-label="Background top color" value={colorToInputValue(backgroundTopColor)} onChange={(event) => updateChartSetting('backgroundTopColor', event.target.value)} />
-                            </label>
-                            <label>
-                              <span>Bottom</span>
-                              <input type="color" aria-label="Background bottom color" value={colorToInputValue(backgroundBottomColor)} disabled={chartSettings.backgroundMode !== 'gradient'} onChange={(event) => updateChartSetting('backgroundBottomColor', event.target.value)} />
-                            </label>
-                          </div>
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Grid</span>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={chartSettings.showGridLines} onChange={(event) => updateChartSetting('showGridLines', event.target.checked)} />
-                            <span>Grid lines</span>
-                          </label>
-                          {[
-                            ['Vertical grid', 'showVerticalGridLines', 'verticalGridColor', verticalGridColor],
-                            ['Horizontal grid', 'showHorizontalGridLines', 'horizontalGridColor', horizontalGridColor],
-                          ].map(([label, visibilityKey, colorKey, color]) => (
-                            <div key={label} className="settings-visual-row settings-subrow">
-                              <label className="setting-row">
-                                <input type="checkbox" checked={Boolean(chartSettings[visibilityKey as keyof ChartSettingsState])} disabled={!chartSettings.showGridLines} onChange={(event) => updateChartSetting(visibilityKey as keyof ChartSettingsState, event.target.checked)} />
-                                <span>{label}</span>
-                              </label>
-                              <input type="color" aria-label={`${label} color`} value={colorToInputValue(color as string)} disabled={!chartSettings.showGridLines || !chartSettings[visibilityKey as keyof ChartSettingsState]} onChange={(event) => updateChartSetting(colorKey as keyof ChartSettingsState, event.target.value)} />
-                            </div>
-                          ))}
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Crosshair and watermark</span>
-                          <div className="settings-visual-row">
-                            <label className="setting-row">
-                              <input type="checkbox" checked={chartSettings.showCrosshair} onChange={(event) => updateChartSetting('showCrosshair', event.target.checked)} />
-                              <span>Crosshair</span>
-                            </label>
-                            <input type="color" aria-label="Crosshair color" value={colorToInputValue(palette.crosshair)} disabled={!chartSettings.showCrosshair} onChange={(event) => updateChartSetting('crosshairColor', event.target.value)} />
-                          </div>
-                          <div className="settings-visual-row">
-                            <label className="setting-row">
-                              <input type="checkbox" checked={chartSettings.showWatermark} onChange={(event) => updateChartSetting('showWatermark', event.target.checked)} />
-                              <span>Symbol watermark</span>
-                            </label>
-                            <input type="color" aria-label="Watermark color" value={colorToInputValue(watermarkColor)} disabled={!chartSettings.showWatermark} onChange={(event) => updateChartSetting('watermarkColor', event.target.value)} />
-                          </div>
-                        </div>
-                        <div className="settings-section">
-                          <span className="settings-section-title">Scales and controls</span>
-                          <label className="settings-select-row">
-                            <span>Scale text size</span>
-                            <select aria-label="Scale text size" value={clamp(chartSettings.scaleTextSize, 10, 18)} onChange={(event) => updateChartSetting('scaleTextSize', Number(event.target.value))}>
-                              {[10, 12, 14, 16, 18].map((fontSize) => <option key={fontSize} value={fontSize}>{fontSize}px</option>)}
-                            </select>
-                          </label>
-                          <label className="setting-row">
-                            <input type="checkbox" checked={chartSettings.showNavigationButtons} onChange={(event) => updateChartSetting('showNavigationButtons', event.target.checked)} />
-                            <span>Navigation buttons</span>
-                          </label>
-                        </div>
-                      </div>
+                      </>
                     )}
                     {settingsTab === 'trading' && (
-                      <div
-                        id="chart-settings-panel-trading"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-trading"
-                      >
-                        <div className="settings-section settings-feature-boundary">
-                          <span className="settings-section-title">Trading</span>
-                          <strong>{selectedBroker}</strong>
-                          <p>Order, position, and execution display settings belong to the connected broker session.</p>
-                          <button type="button" className="settings-link-action" onClick={() => openSettingsDestinationDialog('trade')}>Open Trade</button>
-                        </div>
-                      </div>
+                      <>
+                        <strong>Trading</strong>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={chartSettings.showVolumePane}
+                            onChange={(event) => updateChartSetting('showVolumePane', event.target.checked)}
+                          />
+                          <span>Volume on chart</span>
+                        </label>
+                      </>
                     )}
                     {settingsTab === 'alerts' && (
-                      <div
-                        id="chart-settings-panel-alerts"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-alerts"
-                      >
-                        <div className="settings-section settings-feature-boundary">
-                          <span className="settings-section-title">Alerts</span>
-                          <strong>Feed {activeFeedStatus}</strong>
-                          <p>Alert delivery, sound, and toast preferences are configured with the alert itself.</p>
-                          <button type="button" className="settings-link-action" onClick={() => openSettingsDestinationDialog('alert')}>Open Alerts</button>
-                        </div>
-                      </div>
+                      <>
+                        <strong>Alerts</strong>
+                        <span className="settings-current-symbol">Feed {activeFeedStatus}</span>
+                      </>
                     )}
                     {settingsTab === 'events' && (
-                      <div
-                        id="chart-settings-panel-events"
-                        className="settings-panel"
-                        role="tabpanel"
-                        aria-labelledby="chart-settings-tab-events"
-                      >
-                        <div className="settings-section settings-feature-boundary">
-                          <span className="settings-section-title">Events</span>
-                          <strong>No event feed connected</strong>
-                          <p>Economic events, session breaks, ideas, and news markers require a dedicated event-data provider.</p>
-                        </div>
-                      </div>
+                      <>
+                        <strong>Events</strong>
+                        <span className="settings-current-symbol">BTC/USDT spot</span>
+                      </>
                     )}
                   </div>
                 </div>
                 <div className="settings-footer">
-                  <button type="button" className="settings-restore" onClick={() => setChartSettings({ ...DEFAULT_CHART_SETTINGS })}>
-                    Restore appearance defaults
-                  </button>
-                  <button type="button" onClick={closeSettingsDialog}>
+                  <button type="button" onClick={closeHeaderOverlays}>
                     Cancel
                   </button>
-                  <button type="button" className="settings-ok" onClick={closeSettingsDialog}>
+                  <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
                     Ok
                   </button>
                 </div>
@@ -24769,10 +24212,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 indicatorPanes={indicatorPanes}
                 navigationControls={
                   <>
-                    {chartSettings.showNavigationButtons && (
-                      <>
-                        <div className="chart-navigation-controls-trigger" aria-hidden="true" />
-                        <div className="chart-navigation-controls" role="toolbar" aria-label={`Chart navigation for pane ${paneIndex + 1}`}>
+                    <div className="chart-navigation-controls-trigger" aria-hidden="true" />
+                    <div className="chart-navigation-controls" role="toolbar" aria-label={`Chart navigation for pane ${paneIndex + 1}`}>
                       <div className="chart-navigation-controls-group">
                         <button
                           type="button"
@@ -24827,9 +24268,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       >
                         <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
-                        </div>
-                      </>
-                    )}
+                    </div>
                     <div className="chart-scale-settings" data-chart-scale-settings="true">
                       <button
                         ref={(node) => {
