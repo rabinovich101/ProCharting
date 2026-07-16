@@ -1,3 +1,48 @@
+# TradingView Main Chart Settings
+
+## Goal
+
+Replace the main chart's mostly static Settings dialog with working TradingView-informed chart controls for symbol styling, status/indicator legends, price scales and lines, and canvas appearance, while preserving ProCharting's existing renderer, saved-layout, authentication, and provider boundaries.
+
+## Investigation / Decisions
+
+- Live TradingView inspection on 2026-07-16 confirmed seven sections: Symbol, Status line, Scales and lines, Canvas, Trading, Alerts, and Events. The current ProCharting dialog already mirrors those tab labels, but only six broad booleans work; most Symbol rows are static text, Canvas only switches theme, and Alerts/Events are placeholders.
+- Implement the settings the current app can render truthfully: candle body/border/wick visibility and colors, previous-close coloring, granular status/indicator legend content, price-scale modes and flags, current-price/crosshair controls, separate horizontal/vertical grids and colors, background mode/colors, scale text size, watermark, volume-pane visibility, and navigation controls.
+- Reuse the existing pane-local price-scale handlers. Price mode, auto scale, ratio lock, price-only scaling, and inversion remain pane state and keep their existing saved-layout semantics; global appearance settings remain in `ChartSettingsState` and continue to be serialized with saved layouts.
+- Keep the existing authenticated chart-settings policy unchanged. This task does not authorize changing product access rules.
+- Do not invent broker execution settings, alert-notification infrastructure, economic/news/session event feeds, data modification, precision, or timezone behavior. The Trading, Alerts, and Events tabs will explain their real ownership instead of presenting non-functional switches.
+- Preserve old saved layouts by merging every restored `chartSettings` object over expanded defaults. No database, provider, Supabase, renderer-package, or `.env` change is needed.
+- Keep live-preview behavior consistent with the existing dialog: controls apply immediately; `Restore defaults` intentionally resets chart appearance, while Cancel/OK continue to close the live settings surface.
+
+## Design Direction
+
+- Palette: reuse each active chart theme as the source of truth; custom color inputs only override the selected canvas element and can be reset to the theme default.
+- Type: retain the existing Geist/Rubik UI hierarchy and canvas utility type; add no font or decorative typography.
+- Layout: keep the 206px tab rail, but group controls into compact TradingView-like sections with aligned labels, switches/selects, and paired color swatches inside the scrollable content pane.
+- Signature: the dialog's memorable element is a restrained live appearance lab—paired up/down swatches and canvas color controls update the real chart rather than acting as static documentation.
+- Critique: a visual clone of TradingView would dilute ProCharting's aubergine/lime identity and add unsupported product concepts. The revised direction keeps the existing shell and copies only the proven control hierarchy and density.
+
+## Checklist
+
+- [x] Expand and backward-compatibly default the chart-settings state.
+- [x] Wire symbol colors and body/border/wick switches into candle-family rendering.
+- [x] Add granular instrument/indicator legend controls and optional backgrounds.
+- [x] Expose the existing active-pane scale modes/flags plus current-price and crosshair controls.
+- [x] Add separate grid axes/colors, background mode/colors, scale text size, watermark, volume, and navigation controls to the canvas.
+- [x] Replace static/placeholder settings content with accessible, responsive functional sections and an explicit unsupported-feature boundary.
+- [x] Add focused Playwright regression coverage for settings behavior and saved-layout compatibility.
+- [x] Update `ARCHITECTURE.md` with settings ownership and rendering/persistence boundaries.
+- [x] Run formatting checks, TypeScript, focused/full Playwright, production build, live browser/DevTools QA, and diff checks.
+- [x] Clean generated artifacts, complete the review below, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Replaced the static chart-settings rows with live controls across Symbol, Status line, Scales and lines, and Canvas while keeping Trading, Alerts, and Events honest about their existing broker, notification, and provider boundaries. Old saved layouts merge over the expanded defaults, so no migration or `.env` change is required.
+- Routed every candle-family renderer through the same body/border/wick visibility, independent color, and previous-close direction settings. Current-price labels now choose a readable foreground from the effective custom marker color, and the app exposes bounded canvas render-state attributes for regression coverage.
+- Added a proper modal keyboard model: initial focus, Tab/Shift+Tab containment, Escape close, focus restoration, linked tabs/panels, roving tab and radio navigation, and explicit focus handoff to the existing Trade/Alerts dialogs. The responsive dialog keeps its footer and visual/color rows contained at both 390px and 320px.
+- Verification passed: full workspace TypeScript; the official E2E command with 32 normal tests passed, 1 authenticated test intentionally skipped in that phase, and the required fake-auth Settings phase passed separately; production build; `git diff --check`; and live production browser/DevTools QA at 1280×720 with a rendered 929×671 chart, no page overflow, and no console warnings or errors.
+- Generated `.next` and Playwright test artifacts were removed. The build reported only the repository's existing multiple-lockfile and missing Next.js ESLint-plugin notices.
+
 # Price Scale Settings Layering
 
 ## Goal
