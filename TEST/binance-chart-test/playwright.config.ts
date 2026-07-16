@@ -4,6 +4,9 @@ import path from 'node:path';
 const PORT = 3100;
 const baseURL = `http://127.0.0.1:${PORT}`;
 const adminCredentialsFile = path.join(process.cwd(), 'test-results', 'admin-credentials.json');
+const useFakeAuth = process.env.PLAYWRIGHT_FAKE_AUTH === '1';
+const fakeSupabaseUrl = 'https://playwright.supabase.invalid';
+const fakeSupabasePublicKey = 'playwright-public-key';
 
 process.env.PROCHARTS_ADMIN_CREDENTIALS_FILE = adminCredentialsFile;
 
@@ -19,9 +22,9 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     env: {
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: '',
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '',
-      NEXT_PUBLIC_SUPABASE_URL: '',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: useFakeAuth ? fakeSupabasePublicKey : '',
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: useFakeAuth ? fakeSupabasePublicKey : '',
+      NEXT_PUBLIC_SUPABASE_URL: useFakeAuth ? fakeSupabaseUrl : '',
       NEXT_TELEMETRY_DISABLED: '1',
       PROCHARTS_ADMIN_CREDENTIALS_FILE: adminCredentialsFile,
       PROCHARTS_ADMIN_PASSWORD: 'test-password',
