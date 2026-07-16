@@ -11086,7 +11086,7 @@ export default function Home() {
         if (!response.ok || cancelled) return;
 
         const data = await response.json();
-        const results: { symbol: string; name: string; exchange: string; kind?: 'stock' | 'index' }[] = Array.isArray(data?.results)
+        const results: { symbol: string; name: string; exchange: string; kind?: 'stock' | 'index'; iconUrl?: string }[] = Array.isArray(data?.results)
           ? data.results
           : [];
         if (cancelled || results.length === 0) return;
@@ -11102,15 +11102,24 @@ export default function Home() {
             tags: isIndex ? ['index', 'indices', 'yahoo-finance'] : ['stocks', 'equity'],
             categories: isIndex ? ['indices'] : ['stocks'],
             color: getGeneratedSymbolColor(result.symbol),
+            iconUrl: result.iconUrl,
           };
         });
 
-        // Additive merge only — never overwrite an entry that may already carry a
-        // Finnhub-backfilled logo from a previous selection.
+        // Preserve stronger existing logos (for example Finnhub), while allowing
+        // curated seed rows to receive the CDN logo returned by live search.
         setSymbolSearchOptions((current) => {
-          const known = new Set(current.map((option) => option.symbol));
+          const incoming = new Map(mapped.map((option) => [option.symbol, option]));
+          let updated = false;
+          const enriched = current.map((option) => {
+            const next = incoming.get(option.symbol);
+            if (option.iconUrl || !next?.iconUrl) return option;
+            updated = true;
+            return { ...option, iconUrl: next.iconUrl };
+          });
+          const known = new Set(enriched.map((option) => option.symbol));
           const fresh = mapped.filter((option) => !known.has(option.symbol));
-          return fresh.length > 0 ? [...current, ...fresh] : current;
+          return updated || fresh.length > 0 ? [...enriched, ...fresh] : current;
         });
       } catch {
         // Live search enrichment is best-effort; the curated seed list still works.

@@ -1,5 +1,7 @@
 export const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/chart';
 export const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
+export const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/america/scan';
+const TRADINGVIEW_LOGO_CDN_URL = 'https://s3-symbol-logo.tradingview.com';
 
 export const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
 // Yahoo index symbols use caret prefixes (for example, ^GSPC) and some
@@ -72,7 +74,85 @@ export interface YahooSearchResult {
   name: string;
   exchange: string;
   kind: 'stock' | 'index';
+  iconUrl?: string;
 }
+
+const TRADINGVIEW_EXCHANGE_ALIASES: Record<string, string> = {
+  NASDAQCM: 'NASDAQ',
+  NASDAQGM: 'NASDAQ',
+  NASDAQGS: 'NASDAQ',
+  NYSEAMERICAN: 'AMEX',
+  NYSEARCA: 'AMEX',
+};
+
+const getTradingViewSearchTicker = (result: YahooSearchResult) => {
+  if (result.kind !== 'stock') return null;
+  const normalizedExchange = result.exchange.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const exchange = TRADINGVIEW_EXCHANGE_ALIASES[normalizedExchange] ?? normalizedExchange;
+  const symbol = result.symbol.replace(/-([A-Z])$/, '.$1');
+  return exchange && YAHOO_SYMBOL_PATTERN.test(symbol) ? `${exchange}:${symbol}` : null;
+};
+
+export const parseTradingViewSearchLogoUrls = (
+  payload: unknown,
+  results: readonly YahooSearchResult[],
+) => {
+  const requestedSymbols = new Map(
+    results.flatMap((result) => {
+      const ticker = getTradingViewSearchTicker(result);
+      return ticker ? [[ticker, result.symbol] as const] : [];
+    }),
+  );
+  const rows =
+    payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
+      ? (payload as { data: unknown[] }).data
+      : [];
+  const iconUrls: Record<string, string> = {};
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const ticker = (row as { s?: unknown }).s;
+    const fields = (row as { d?: unknown }).d;
+    if (typeof ticker !== 'string' || !Array.isArray(fields)) continue;
+    const symbol = requestedSymbols.get(ticker);
+    const logoId = fields[1];
+    if (!symbol || typeof logoId !== 'string' || !/^[a-z0-9/_-]+$/i.test(logoId)) continue;
+    iconUrls[symbol] = `${TRADINGVIEW_LOGO_CDN_URL}/${logoId}--big.svg`;
+  }
+
+  return iconUrls;
+};
+
+export const fetchTradingViewSearchLogoUrls = async (
+  results: readonly YahooSearchResult[],
+): Promise<Record<string, string>> => {
+  const tickers = results.flatMap((result) => {
+    const ticker = getTradingViewSearchTicker(result);
+    return ticker ? [ticker] : [];
+  });
+  if (tickers.length === 0) return {};
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(TRADINGVIEW_STOCK_SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        symbols: { tickers, query: { types: [] } },
+        columns: ['name', 'logoid'],
+        range: [0, tickers.length],
+      }),
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`TradingView logo lookup failed with ${response.status}.`);
+    return parseTradingViewSearchLogoUrls(await response.json(), results);
+  } finally {
+    clearTimeout(timeout);
+  }
+};
 
 export const normalizeStockSymbol = (value: string) => value.trim().toUpperCase();
 

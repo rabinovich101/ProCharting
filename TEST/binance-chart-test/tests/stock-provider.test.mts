@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { fetchYahooChartData, isValidStockSymbol } from '../app/api/stocks/_lib';
+import {
+  fetchYahooChartData,
+  isValidStockSymbol,
+  parseTradingViewSearchLogoUrls,
+} from '../app/api/stocks/_lib';
 
 const originalFetch = globalThis.fetch;
 const requestedUrls: string[] = [];
@@ -37,6 +41,27 @@ try {
   assert.equal(isValidStockSymbol('^GSPC'), true);
   assert.equal(isValidStockSymbol('000001.SS'), true);
   assert.equal(isValidStockSymbol('^GSPC/../../etc'), false);
+  assert.deepEqual(
+    parseTradingViewSearchLogoUrls(
+      {
+        data: [
+          { s: 'NASDAQ:AAPL', d: ['AAPL', 'apple'] },
+          { s: 'NYSE:APLE', d: ['APLE', 'apple-hospitality-reit'] },
+          { s: 'NASDAQ:BAD', d: ['BAD', '../unsafe'] },
+          { s: 'NASDAQ:OTHER', d: ['OTHER', 'other'] },
+        ],
+      },
+      [
+        { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', kind: 'stock' },
+        { symbol: 'APLE', name: 'Apple Hospitality REIT', exchange: 'NYSE', kind: 'stock' },
+        { symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' },
+      ],
+    ),
+    {
+      AAPL: 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+      APLE: 'https://s3-symbol-logo.tradingview.com/apple-hospitality-reit--big.svg',
+    },
+  );
 
   const data = await fetchYahooChartData('aapl', '4h', Date.UTC(2026, 0, 3), Date.UTC(2026, 0, 1));
 

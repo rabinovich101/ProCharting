@@ -76,6 +76,14 @@ const installMarketMocks = async (page: Page) => {
     await route.fulfill({ body: '', contentType: 'application/javascript', status: 200 });
   });
 
+  await page.route('https://s3-symbol-logo.tradingview.com/**', async (route) => {
+    await route.fulfill({
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#111827"/></svg>',
+      contentType: 'image/svg+xml',
+      status: 200,
+    });
+  });
+
   await page.route(
     (url) => url.pathname.endsWith('/tickers'),
     async (route) => {
@@ -232,8 +240,19 @@ const installMarketMocks = async (page: Page) => {
       const results =
         query === 'apple'
           ? [
-              { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ' },
-              { symbol: 'APLE', name: 'Apple Hospitality REIT, Inc.', exchange: 'NYSE' },
+              {
+                symbol: 'AAPL',
+                name: 'Apple Inc.',
+                exchange: 'NASDAQ',
+                iconUrl: 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+              },
+              {
+                symbol: 'APLE',
+                name: 'Apple Hospitality REIT, Inc.',
+                exchange: 'NYSE',
+                iconUrl:
+                  'https://s3-symbol-logo.tradingview.com/apple-hospitality-reit--big.svg',
+              },
             ]
           : query === 's&p'
             ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
@@ -338,6 +357,11 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   await expect(results.first()).toContainText('Apple Inc.');
   await expect(results.first()).not.toContainText('STOCK:');
   await expect(results.last()).toContainText('APLE');
+  await expect(results.first().locator('.symbol-result-badge img')).toHaveAttribute(
+    'src',
+    'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+  );
+  await expect(results.first().locator('.symbol-result-badge img')).toBeVisible();
 
   const layers = await page.locator('.symbol-search-dialog').evaluate((dialog) => {
     const getLayer = (selector: string) => {

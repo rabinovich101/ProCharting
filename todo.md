@@ -1,3 +1,41 @@
+# Asset Search CDN Logos
+
+## Goal
+
+Show real CDN-backed company logos immediately in asset-search results, including curated stock rows that already exist before a Yahoo company-name search completes.
+
+## Investigation / Decisions
+
+- The visible badge component is working. The missing image originates earlier: `/api/stocks/search` returns no `iconUrl`, the client mapping drops any possibility of one, and its additive merge refuses to update existing seed rows such as `AAPL`.
+- Keep Yahoo Finance as the search and relevance source. After Yahoo returns at most 30 results, request only those stock tickers from TradingView's scanner with the two lightweight identity columns needed for logo resolution; do not load the 11,557-row scanner catalog.
+- Return TradingView's existing CDN SVG URL as optional `iconUrl`. A TradingView failure must not fail Yahoo search; rows continue to use the existing two-character badge.
+- Version the Redis search-cache key so previously cached logo-less responses do not survive deployment.
+- Merge incoming search identity into existing options only when they do not already have a higher-priority logo, preserving any Finnhub/Binance enrichment while allowing seeded stock rows to gain their search logo.
+- Do not download icons, change `.env`, alter search ranking, or change dialog layout and density.
+
+## Design Direction
+
+- Reuse the existing 36px symbol-result badge, active-row treatment, typography, spacing, and palette unchanged.
+- The only visible change is identity continuity: the real company mark appears in the same reserved badge slot, with the current two-letter badge underneath during loading or failure.
+
+## Checklist
+
+- [x] Add a narrow TradingView logo lookup and defensive response normalization for Yahoo search results.
+- [x] Return `iconUrl` from stock search and update both new and seeded client options without overwriting stronger logos.
+- [x] Add unit and Playwright coverage for CDN enrichment, seeded-row replacement, and fallback behavior.
+- [x] Update `ARCHITECTURE.md` and complete the review below.
+- [x] Run TypeScript, unit, focused/full Playwright, production build, and browser/DevTools QA.
+- [x] Clean generated artifacts, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Confirmed the missing image was a data-flow bug rather than a badge/CSS problem: Yahoo search omitted `iconUrl`, client mapping did not accept it, and the additive catalog merge discarded enrichment for existing seeds such as `AAPL`.
+- Yahoo remains authoritative for discovery and relevance. `/api/stocks/search` now sends only Yahoo's returned stock tickers to TradingView's America scanner, requests only `name` and `logoid`, validates the response, and returns direct CDN SVG URLs. A failed identity lookup leaves search results and two-character fallbacks unchanged.
+- Versioned the Redis search key to prevent old logo-less responses from surviving deployment. The client now enriches a seeded row only when it lacks an image, preserving higher-priority Finnhub/provider logos.
+- Added parser coverage for valid, unsafe, unrelated, and index rows plus Playwright coverage proving the pre-existing AAPL seed receives and displays its CDN image. Verification passed: full workspace TypeScript, changed-file ESLint, stock-provider unit tests, all 5 focused stock-symbol Playwright tests, all 35 Playwright tests, production build, and `git diff --check`.
+- Live production QA for `apple` returned HTTP 200 from search and loaded both Apple result SVGs from TradingView CDN with HTTP 200. At 390×844 the dialog and page remained in bounds and the first logo rendered at 24×24; the console contained only the environment's blocked Google Analytics DNS request.
+- Generated `.next`, Playwright result, report, trace, and screenshot artifacts were removed. No icons were downloaded, and no `.env`, ranking, chart-data, auth, saved-state, or layout contract changed.
+
 # Universal Asset Icons
 
 ## Goal
