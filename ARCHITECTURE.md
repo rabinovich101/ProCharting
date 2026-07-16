@@ -196,6 +196,16 @@ Standalone chart app stock symbols are app-local `SymbolSearchOption` entries pr
 
 The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
 
+Stock search keeps Yahoo Finance as the discovery and relevance source, then
+performs one best-effort TradingView scanner request containing only the returned
+stock tickers and the `name`/`logoid` columns. Valid logo ids become direct
+TradingView CDN SVG URLs on the search result; lookup failure leaves Yahoo results
+and the shared two-character fallback intact. Search-cache keys are versioned so
+pre-logo responses are not reused after deployment. The client enriches existing
+seed rows that lack an image while preserving any stronger Finnhub/provider logo,
+so an already-curated ticker such as `AAPL` gains its logo as soon as search
+returns rather than only after selection.
+
 ## Yahoo Finance Index Catalog
 
 Yahoo Finance index symbols use the app-local `INDEX:` prefix and share the same
