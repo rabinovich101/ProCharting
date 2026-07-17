@@ -253,6 +253,12 @@ const installMarketMocks = async (page: Page) => {
                 iconUrl:
                   'https://s3-symbol-logo.tradingview.com/apple-hospitality-reit--big.svg',
               },
+              {
+                symbol: 'APC.DE',
+                name: 'Apple Inc.',
+                exchange: 'XETRA',
+                iconUrl: 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+              },
             ]
           : query === 's&p'
             ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
@@ -349,14 +355,19 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   await searchInput.fill('apple');
 
   await expect(searchInput).toHaveValue('apple');
-  await expect(page.getByRole('status').filter({ hasText: '2 matching symbols' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '3 matching symbols' })).toBeVisible();
 
   const results = page.getByRole('option');
-  await expect(results).toHaveCount(2);
+  await expect(results).toHaveCount(3);
   await expect(results.first()).toContainText('AAPL');
   await expect(results.first()).toContainText('Apple Inc.');
   await expect(results.first()).not.toContainText('STOCK:');
-  await expect(results.last()).toContainText('APLE');
+  await expect(results.nth(1)).toContainText('APLE');
+  await expect(results.last()).toContainText('APC.DE');
+  await expect(results.last().locator('.symbol-result-badge img')).toHaveAttribute(
+    'src',
+    'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+  );
   await expect(results.first().locator('.symbol-result-badge img')).toHaveAttribute(
     'src',
     'https://s3-symbol-logo.tradingview.com/apple--big.svg',
@@ -388,7 +399,9 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   expect(layers.tabs.zIndex).toBeGreaterThan(layers.results.zIndex);
 
   await searchInput.press('ArrowDown');
+  await searchInput.press('ArrowDown');
   await expect(results.last()).toHaveAttribute('aria-selected', 'true');
+  await searchInput.press('ArrowUp');
   await searchInput.press('ArrowUp');
   await expect(results.first()).toHaveAttribute('aria-selected', 'true');
   await searchInput.press('Enter');
@@ -408,8 +421,15 @@ test('indices tab exposes Yahoo benchmarks and selects an index through the Yaho
   await searchInput.fill('');
   await expect(page.getByRole('option', { name: /\^GSPC.*S&P 500/i })).toBeVisible();
   await searchInput.fill('s&p');
-  await expect(page.getByRole('option', { name: /\^GSPC.*S&P 500/i })).toBeVisible();
-  await page.getByRole('option', { name: /\^GSPC.*S&P 500/i }).click();
+  const indexOption = page.getByRole('option', { name: /\^GSPC.*S&P 500/i });
+  await expect(indexOption).toBeVisible();
+  await expect(indexOption.locator('.symbol-result-badge svg')).toBeVisible();
+  await expect(indexOption.locator('.symbol-result-badge')).toHaveAttribute(
+    'data-symbol-logo-kind',
+    'indices',
+  );
+  await expect(indexOption.locator('.symbol-result-badge img')).toHaveCount(0);
+  await indexOption.click();
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('^GSPC');
   await expect(page.getByText('^GSPC 1D')).toBeVisible();

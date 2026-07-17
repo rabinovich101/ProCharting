@@ -1,3 +1,36 @@
+# Complete Asset Search Icons
+
+## Goal
+
+Ensure every asset-search result has an intentional scanner-style icon, using the best available provider/CDN logo for domestic and international stocks, crypto spot pairs, futures, indices, and expressions.
+
+## Investigation / Decisions
+
+- The shared `SymbolLogo` currently treats CoinCap as a fallback for every non-expression instrument. That produces invalid crypto-logo requests for stocks such as `AAPL.SW` and hides the failed image, leaving only the old text badge.
+- TradingView's global scanner resolves the missing Yahoo international listings when Yahoo exchange labels and suffixes are translated to TradingView identifiers: `XETRA → XETR`, `Swiss → SIX`, `Tokyo Stock Exchange → TSE`, `Frankfurt → FWB`, and `Buenos Aires → BCBA`.
+- TradingView's CDN also publishes base-currency SVGs under `crypto/XTVC…`, including Binance and Bybit spot and perpetual assets. Keep official Binance/provider images first, then TradingView crypto CDN, then CoinCap where applicable.
+- Never try a crypto CDN for stocks, indices, or expressions. If every published image fails or the instrument has no publisher logo, render a compact type-aware vector glyph rather than a text-only badge, so the icon slot is always visibly intentional.
+- Keep search ranking, row dimensions, `.env`, saved state, and market-data routing unchanged. Version the stock-search Redis key so previous international logo misses do not remain cached.
+
+## Checklist
+
+- [x] Expand stock-logo lookup to TradingView global listings with defensive Yahoo exchange/suffix translation.
+- [x] Add TradingView crypto CDN fallback and venue-aware image fallback sequencing.
+- [x] Replace text-only final search fallback with a type-aware vector asset icon.
+- [x] Add unit and Playwright regression coverage for international, crypto, and unavailable-logo cases.
+- [x] Update `ARCHITECTURE.md` and complete the review below.
+- [x] Run TypeScript, focused/full Playwright, production build, browser/DevTools QA, and diff checks.
+- [x] Clean generated artifacts, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Replaced the America-only stock identity lookup with TradingView's global scanner and translated only the Yahoo exchange/suffix combinations needed to form its symbol identifiers. Live `apple` search now resolves AAPL, APLE, APC.DE, AAPL.SW, 2788.T, D90.F, and AAPLC.BA to CDN SVGs without changing the Yahoo symbols used for market data.
+- The shared chart/search logo renderer now uses an ordered, venue-aware source list: provider logo, TradingView base-currency SVG, then CoinCap for crypto instruments. Stocks, indices, and expressions no longer issue invalid CoinCap requests.
+- Added a type-aware vector fallback for stock, index, expression, and crypto venues. It remains beneath every image and becomes visible only when no publisher image succeeds, so every search, command-bar, watchlist, and details icon slot has an intentional visual mark.
+- Added unit coverage for global exchange translation and TradingView crypto URL generation, plus Playwright coverage for international stock logos and the no-image index glyph. Verification passed: app TypeScript, lint-configured changed-file ESLint, both executable unit suites, all 5 focused stock-symbol browser tests, all 35 Playwright tests, production build, and `git diff --check`.
+- Live production QA returned 7 Apple results with 7 visible 56×56 provider SVGs in 24×24 badges. Crypto futures retained visible provider/CDN images; live index results used the vector fallback. At 390×844 the 362×527 dialog and all 24×24 badges stayed inside the viewport, and browser DevTools reported no warnings or errors.
+- Generated `.next`, Playwright results, traces, reports, and screenshots were removed. No `.env`, search ranking, saved-state, authentication, or market-data contract changed.
+
 # Asset Search CDN Logos
 
 ## Goal

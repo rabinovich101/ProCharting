@@ -1,6 +1,6 @@
 export const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/chart';
 export const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
-export const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/america/scan';
+export const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/global/scan';
 const TRADINGVIEW_LOGO_CDN_URL = 'https://s3-symbol-logo.tradingview.com';
 
 export const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
@@ -78,18 +78,46 @@ export interface YahooSearchResult {
 }
 
 const TRADINGVIEW_EXCHANGE_ALIASES: Record<string, string> = {
+  BUENOSAIRES: 'BCBA',
+  BUE: 'BCBA',
+  EBS: 'SIX',
+  FRA: 'FWB',
+  FRANKFURT: 'FWB',
+  GER: 'XETR',
+  JPX: 'TSE',
   NASDAQCM: 'NASDAQ',
   NASDAQGM: 'NASDAQ',
   NASDAQGS: 'NASDAQ',
   NYSEAMERICAN: 'AMEX',
   NYSEARCA: 'AMEX',
+  SWISS: 'SIX',
+  TOKYOSTOCKEXCHANGE: 'TSE',
+  XETRA: 'XETR',
+};
+
+const TRADINGVIEW_YAHOO_SUFFIXES: Record<string, string> = {
+  BUENOSAIRES: '.BA',
+  BUE: '.BA',
+  EBS: '.SW',
+  FRA: '.F',
+  FRANKFURT: '.F',
+  GER: '.DE',
+  JPX: '.T',
+  SWISS: '.SW',
+  TOKYOSTOCKEXCHANGE: '.T',
+  XETRA: '.DE',
 };
 
 const getTradingViewSearchTicker = (result: YahooSearchResult) => {
   if (result.kind !== 'stock') return null;
   const normalizedExchange = result.exchange.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const exchange = TRADINGVIEW_EXCHANGE_ALIASES[normalizedExchange] ?? normalizedExchange;
-  const symbol = result.symbol.replace(/-([A-Z])$/, '.$1');
+  const yahooSuffix = TRADINGVIEW_YAHOO_SUFFIXES[normalizedExchange];
+  const unsuffixedSymbol =
+    yahooSuffix && result.symbol.endsWith(yahooSuffix)
+      ? result.symbol.slice(0, -yahooSuffix.length)
+      : result.symbol;
+  const symbol = unsuffixedSymbol.replace(/-([A-Z])$/, '.$1');
   return exchange && YAHOO_SYMBOL_PATTERN.test(symbol) ? `${exchange}:${symbol}` : null;
 };
 

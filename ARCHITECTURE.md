@@ -197,14 +197,15 @@ Standalone chart app stock symbols are app-local `SymbolSearchOption` entries pr
 The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
 
 Stock search keeps Yahoo Finance as the discovery and relevance source, then
-performs one best-effort TradingView scanner request containing only the returned
-stock tickers and the `name`/`logoid` columns. Valid logo ids become direct
-TradingView CDN SVG URLs on the search result; lookup failure leaves Yahoo results
-and the shared two-character fallback intact. Search-cache keys are versioned so
-pre-logo responses are not reused after deployment. The client enriches existing
-seed rows that lack an image while preserving any stronger Finnhub/provider logo,
-so an already-curated ticker such as `AAPL` gains its logo as soon as search
-returns rather than only after selection.
+performs one best-effort TradingView global-scanner request containing only the
+returned stock tickers and the `name`/`logoid` columns. Yahoo exchange labels and
+international suffixes are translated only at this identity boundary (for example,
+`APC.DE` on XETRA becomes `XETR:APC`); market-data symbols remain unchanged. Valid
+logo ids become direct TradingView CDN SVG URLs on the search result. Search-cache
+keys are versioned so earlier regional misses are not reused after deployment. The
+client enriches existing seed rows that lack an image while preserving any stronger
+Finnhub/provider logo, so an already-curated ticker such as `AAPL` gains its logo as
+soon as search returns rather than only after selection.
 
 ## Yahoo Finance Index Catalog
 
@@ -316,11 +317,13 @@ public asset metadata so fetched pairs carry the base asset's official
 are exposed to the browser through the same-origin `/api/binance/asset-logo`
 proxy, which only accepts `https://bin.bnbstatic.com/*` image sources. The
 Symbol trigger and Symbol search result rows render that proxied logo when
-available, fall back to the shared `lib/assetIcons.ts` CoinCap slug rules when
-needed, and keep the generated color/two-character badge as the final fallback for
-missing or failed icon assets. The Symbol search exchange column also uses the
-same proxy to render Binance's hosted exchange favicon instead of a generated
-letter badge, with the letter kept as the fallback.
+available. Crypto instruments then try TradingView's base-currency CDN SVG and the
+shared `lib/assetIcons.ts` CoinCap slug rules; stock, index, and expression rows do
+not issue crypto-logo requests. Missing or failed publisher images reveal a compact
+venue-aware vector glyph, so every symbol surface retains a visible icon without
+claiming that a generic mark is an official asset logo. The Symbol search exchange
+column also uses the same proxy to render Binance's hosted exchange favicon instead
+of a generated letter badge, with the letter kept as the fallback.
 
 Canvas drawings in the standalone app are browser-local chart annotations, not
 saved-layout state. `app/page.tsx` persists the `ChartDrawing[]` collection under

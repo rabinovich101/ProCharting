@@ -1,4 +1,6 @@
 const ASSET_ICON_BASE_URL = 'https://assets.coincap.io/assets/icons/';
+const TRADINGVIEW_CRYPTO_ICON_BASE_URL =
+  'https://s3-symbol-logo.tradingview.com/crypto/XTVC';
 
 const ASSET_ICON_SLUG_OVERRIDES: Record<string, string> = {
   '1000BONK': 'bonk',
@@ -19,6 +21,14 @@ export const getAssetIconUrl = (asset: string) => {
   const slug = getAssetIconSlug(asset);
 
   return slug ? `${ASSET_ICON_BASE_URL}${slug}@2x.png` : undefined;
+};
+
+export const getTradingViewAssetIconUrl = (asset: string) => {
+  const normalizedAsset = asset.trim().toUpperCase();
+
+  return /^[A-Z0-9]+$/.test(normalizedAsset)
+    ? `${TRADINGVIEW_CRYPTO_ICON_BASE_URL}${normalizedAsset}--big.svg`
+    : undefined;
 };
 
 export const getAssetIconFallback = (asset: string, symbol = asset) =>

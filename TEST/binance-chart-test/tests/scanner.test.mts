@@ -11,7 +11,11 @@ import {
   normalizeTradingViewStockRows,
   TRADINGVIEW_STOCK_COLUMNS,
 } from '../lib/scannerTradingView';
-import { getAssetIconFallback, getAssetIconUrl } from '../lib/assetIcons';
+import {
+  getAssetIconFallback,
+  getAssetIconUrl,
+  getTradingViewAssetIconUrl,
+} from '../lib/assetIcons';
 
 const tradingViewFields = (
   values: Partial<Record<(typeof TRADINGVIEW_STOCK_COLUMNS)[number], unknown>>,
@@ -34,6 +38,12 @@ assert.equal(parseScannerNumber('hello'), null);
 assert.equal(getAssetIconUrl('BTC'), 'https://assets.coincap.io/assets/icons/btc@2x.png');
 assert.equal(getAssetIconUrl('1000PEPE'), 'https://assets.coincap.io/assets/icons/pepe@2x.png');
 assert.equal(getAssetIconUrl(''), undefined);
+assert.equal(
+  getTradingViewAssetIconUrl('1000PEPE'),
+  'https://s3-symbol-logo.tradingview.com/crypto/XTVC1000PEPE--big.svg',
+);
+assert.equal(getTradingViewAssetIconUrl('BTC/USDT'), undefined);
+assert.equal(getTradingViewAssetIconUrl(''), undefined);
 assert.equal(getAssetIconFallback('BTC'), 'BT');
 assert.equal(getAssetIconFallback('^GSPC'), 'GS');
 assert.equal(getAssetIconFallback('', ''), '?');

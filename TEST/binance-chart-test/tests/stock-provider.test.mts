@@ -3,6 +3,7 @@ import {
   fetchYahooChartData,
   isValidStockSymbol,
   parseTradingViewSearchLogoUrls,
+  TRADINGVIEW_STOCK_SCAN_URL,
 } from '../app/api/stocks/_lib';
 
 const originalFetch = globalThis.fetch;
@@ -41,12 +42,18 @@ try {
   assert.equal(isValidStockSymbol('^GSPC'), true);
   assert.equal(isValidStockSymbol('000001.SS'), true);
   assert.equal(isValidStockSymbol('^GSPC/../../etc'), false);
+  assert.equal(TRADINGVIEW_STOCK_SCAN_URL, 'https://scanner.tradingview.com/global/scan');
   assert.deepEqual(
     parseTradingViewSearchLogoUrls(
       {
         data: [
           { s: 'NASDAQ:AAPL', d: ['AAPL', 'apple'] },
           { s: 'NYSE:APLE', d: ['APLE', 'apple-hospitality-reit'] },
+          { s: 'XETR:APC', d: ['APC', 'apple'] },
+          { s: 'SIX:AAPL', d: ['AAPL', 'apple'] },
+          { s: 'TSE:2788', d: ['2788', 'apple-international-co-ltd'] },
+          { s: 'FWB:D90', d: ['D90', 'apple-international-co-ltd'] },
+          { s: 'BCBA:AAPLC', d: ['AAPLC', 'apple'] },
           { s: 'NASDAQ:BAD', d: ['BAD', '../unsafe'] },
           { s: 'NASDAQ:OTHER', d: ['OTHER', 'other'] },
         ],
@@ -54,12 +61,22 @@ try {
       [
         { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', kind: 'stock' },
         { symbol: 'APLE', name: 'Apple Hospitality REIT', exchange: 'NYSE', kind: 'stock' },
+        { symbol: 'APC.DE', name: 'Apple Inc.', exchange: 'XETRA', kind: 'stock' },
+        { symbol: 'AAPL.SW', name: 'Apple Inc.', exchange: 'Swiss', kind: 'stock' },
+        { symbol: '2788.T', name: 'Apple International', exchange: 'Tokyo Stock Exchange', kind: 'stock' },
+        { symbol: 'D90.F', name: 'Apple International', exchange: 'Frankfurt', kind: 'stock' },
+        { symbol: 'AAPLC.BA', name: 'Apple Inc.', exchange: 'Buenos Aires', kind: 'stock' },
         { symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' },
       ],
     ),
     {
       AAPL: 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+      'AAPL.SW': 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+      'AAPLC.BA': 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
       APLE: 'https://s3-symbol-logo.tradingview.com/apple-hospitality-reit--big.svg',
+      'APC.DE': 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+      '2788.T': 'https://s3-symbol-logo.tradingview.com/apple-international-co-ltd--big.svg',
+      'D90.F': 'https://s3-symbol-logo.tradingview.com/apple-international-co-ltd--big.svg',
     },
   );
 
