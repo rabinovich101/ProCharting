@@ -291,6 +291,26 @@ summary {
   width: 100%;
 }
 
+.symbol-logo-fallback svg {
+  fill: none;
+  height: 62%;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 62%;
+}
+
+.symbol-logo-fallback-label {
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
 .header-icon {
   color: currentColor;
   fill: none;

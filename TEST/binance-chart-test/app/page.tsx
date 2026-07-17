@@ -50,7 +50,11 @@ import {
 import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 import { buildRatioCandles, parseSymbolExpression } from '@/lib/symbolExpressions';
-import { getAssetIconFallback, getAssetIconUrl } from '@/lib/assetIcons';
+import {
+  getAssetIconFallback,
+  getAssetIconUrl,
+  getTradingViewAssetIconUrl,
+} from '@/lib/assetIcons';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import {
   ASSET_DETAIL_STANDARDS,
@@ -70,10 +74,14 @@ import {
 import {
   Bell,
   Bookmark,
+  Building2,
+  ChartNoAxesCombined,
   ChevronLeft,
   Check,
   ChevronRight,
+  Coins,
   Copy,
+  Divide,
   Eye,
   EyeOff,
   GripVertical,
@@ -6969,28 +6977,57 @@ const getSymbolSearchOption = (
 ) => options.find((option) => option.symbol === symbol) ?? createFallbackSymbolSearchOption(symbol);
 
 const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
-  const fallbackIconUrl = parseSymbolExpression(option.symbol) ? undefined : getAssetIconUrl(option.base);
-  const iconUrl = option.iconUrl ?? fallbackIconUrl;
-  const fallbackSrc = option.iconUrl && fallbackIconUrl !== option.iconUrl ? fallbackIconUrl : undefined;
+  const venue = getSymbolVenue(option.symbol);
+  const supportsCryptoLogo = !['stocks', 'indices', 'expression'].includes(venue);
+  const iconSources = Array.from(
+    new Set(
+      [
+        option.iconUrl,
+        supportsCryptoLogo ? getTradingViewAssetIconUrl(option.base) : undefined,
+        supportsCryptoLogo ? getAssetIconUrl(option.base) : undefined,
+      ].filter((source): source is string => Boolean(source)),
+    ),
+  );
+  const iconUrl = iconSources[0];
 
   return (
-    <span className={className} style={{ '--symbol-color': option.color } as CSSProperties} aria-hidden="true">
-      <span className="symbol-logo-fallback">{getAssetIconFallback(option.base, option.symbol)}</span>
+    <span
+      className={className}
+      data-symbol-logo-kind={venue}
+      style={{ '--symbol-color': option.color } as CSSProperties}
+      aria-hidden="true"
+    >
+      <span className="symbol-logo-fallback">
+        {venue === 'stocks' ? (
+          <Building2 />
+        ) : venue === 'indices' ? (
+          <ChartNoAxesCombined />
+        ) : venue === 'expression' ? (
+          <Divide />
+        ) : (
+          <Coins />
+        )}
+        <span className="symbol-logo-fallback-label">
+          {getAssetIconFallback(option.base, option.symbol)}
+        </span>
+      </span>
       {iconUrl && (
         <img
-          key={iconUrl}
+          key={iconSources.join('|')}
           src={iconUrl}
           alt=""
-          data-fallback-src={fallbackSrc}
+          data-icon-source-index="0"
           loading="lazy"
           decoding="async"
           draggable={false}
           onError={(event) => {
             const image = event.currentTarget;
-            const nextSrc = image.dataset.fallbackSrc;
+            const currentIndex = Number(image.dataset.iconSourceIndex ?? '0');
+            const nextIndex = currentIndex + 1;
+            const nextSrc = iconSources[nextIndex];
 
             if (nextSrc) {
-              image.removeAttribute('data-fallback-src');
+              image.dataset.iconSourceIndex = String(nextIndex);
               image.src = nextSrc;
               return;
             }
