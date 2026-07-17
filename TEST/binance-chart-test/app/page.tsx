@@ -4967,9 +4967,6 @@ const TIMELINE_STEPS: TimeStep[] = [
   { unit: 'year', step: 5, durationMs: 5 * YEAR_MS },
 ];
 
-const getMaxStartIndex = (candleCount: number, candlesPerView: number) =>
-  Math.max(0, candleCount + MAX_FUTURE_BARS - candlesPerView);
-
 const timeframeToMilliseconds = (value: string) => TIMEFRAME_INTERVAL_MS[value] ?? MINUTE_MS;
 
 const scalePriceRange = (range: PriceRange, anchorPrice: number, scaleFactor: number): PriceRange => {
@@ -5069,6 +5066,9 @@ const getPriceDeltaForScaleStep = (
 
 const getVisibleBarCount = (viewRange: ViewRange) =>
   Math.max(1, viewRange.endIndex - viewRange.startIndex);
+
+const isLatestCandleVisible = (viewRange: ViewRange, candleCount: number) =>
+  viewRange.startIndex < candleCount && viewRange.endIndex >= candleCount;
 
 const getPriceToBarRatio = (range: PriceRange, viewRange: ViewRange) =>
   (range.maxPrice - range.minPrice) / getVisibleBarCount(viewRange);
@@ -7096,8 +7096,7 @@ const normalizeViewRange = (
 ): ViewRange => {
   const maxVisibleBars = Math.max(MIN_VISIBLE_BARS, Math.min(MAX_VISIBLE_BARS, candleCount + futureBars));
   const visibleBars = Math.round(clamp(candlesPerView, MIN_VISIBLE_BARS, maxVisibleBars));
-  const maxStartIndex = Math.max(0, candleCount + futureBars - visibleBars);
-  const nextStartIndex = clamp(startIndex, 0, maxStartIndex);
+  const nextStartIndex = Number.isFinite(startIndex) ? startIndex : 0;
 
   return {
     startIndex: nextStartIndex,
@@ -12262,7 +12261,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -12272,11 +12271,7 @@ export default function Home() {
             updated.push(newCandle);
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -12426,7 +12421,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -12436,11 +12431,7 @@ export default function Home() {
             updated.push(newCandle);
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -12590,7 +12581,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -12600,11 +12591,7 @@ export default function Home() {
             updated.push(newCandle);
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -12761,7 +12748,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -12771,11 +12758,7 @@ export default function Home() {
             updated.push(newCandle);
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -12925,7 +12908,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -12935,11 +12918,7 @@ export default function Home() {
             updated.push(newCandle);
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -13084,7 +13063,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13094,11 +13073,7 @@ export default function Home() {
             updated.push(newCandle);
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -13263,7 +13238,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = currentRange.endIndex >= pane.candles.length;
+          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13287,11 +13262,7 @@ export default function Home() {
             });
 
             if (wasPinnedToLatest) {
-              const nextStartIndex = clamp(
-                updated.length + futureBars - currentRange.candlesPerView,
-                0,
-                getMaxStartIndex(updated.length, currentRange.candlesPerView)
-              );
+              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
 
               nextViewRange = {
                 ...currentRange,
@@ -15669,8 +15640,7 @@ export default function Home() {
         const { startViewRange } = dragState;
         const candleWidth = chartArea.width / Math.max(1, startViewRange.candlesPerView);
         const candlesDelta = deltaX / Math.max(1, candleWidth);
-        const maxStartIndex = getMaxStartIndex(pane.candles.length, startViewRange.candlesPerView);
-        const newStartIndex = clamp(startViewRange.startIndex - candlesDelta, 0, maxStartIndex);
+        const newStartIndex = startViewRange.startIndex - candlesDelta;
 
         updatePaneState(paneIndex, (currentPane) => ({
           ...currentPane,
@@ -15882,8 +15852,7 @@ export default function Home() {
 
     const candleWidth = chartArea.width / Math.max(1, gesture.startViewRange.candlesPerView);
     const candlesDelta = (firstPoint.x - gesture.startX) / Math.max(1, candleWidth);
-    const maxStartIndex = getMaxStartIndex(pane.candles.length, gesture.startViewRange.candlesPerView);
-    const newStartIndex = clamp(gesture.startViewRange.startIndex - candlesDelta, 0, maxStartIndex);
+    const newStartIndex = gesture.startViewRange.startIndex - candlesDelta;
 
     updatePaneState(paneIndex, (currentPane) => ({
       ...currentPane,

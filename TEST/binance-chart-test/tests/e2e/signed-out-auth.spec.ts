@@ -381,7 +381,7 @@ test.describe('signed-out chart access', () => {
   test('navigates the active chart pane with TradingView-style controls', async ({ page }) => {
     await openApp(page);
 
-    const { canvas } = await getReadyCanvasBox(page);
+    const { box, canvas } = await getReadyCanvasBox(page);
     const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
     const controlsTrigger = page.locator('.chart-navigation-controls-trigger');
     const readViewRange = async () =>
@@ -432,6 +432,29 @@ test.describe('signed-out chart access', () => {
     const scrolledLeftRange = await readViewRange();
     await controls.getByRole('button', { name: 'Scroll to the right' }).click();
     await expect.poll(async () => (await readViewRange()).startIndex).toBeGreaterThan(scrolledLeftRange.startIndex);
+
+    await controls.getByRole('button', { name: 'Reset chart view' }).click();
+    await expect.poll(readViewRange).toEqual(initialRange);
+
+    const dragTimeline = async (fromRatio: number, toRatio: number) => {
+      const y = box.y + box.height * 0.45;
+      const startX = box.x + box.width * fromRatio;
+      const endX = box.x + box.width * toRatio;
+      await canvas.dispatchEvent('mousedown', { button: 0, buttons: 1, clientX: startX, clientY: y });
+      await canvas.dispatchEvent('mousemove', { button: 0, buttons: 1, clientX: endX, clientY: y });
+      await canvas.dispatchEvent('mouseup', { button: 0, buttons: 0, clientX: endX, clientY: y });
+    };
+
+    const mockCandleCount = 180;
+    const formerMaxFutureBars = 120;
+    const formerFutureBoundary = mockCandleCount + formerMaxFutureBars - initialVisibleBars;
+    await dragTimeline(0.86, 0.08);
+    await expect.poll(async () => (await readViewRange()).startIndex).toBeGreaterThan(formerFutureBoundary);
+
+    await controls.getByRole('button', { name: 'Reset chart view' }).click();
+    await expect.poll(readViewRange).toEqual(initialRange);
+    await dragTimeline(0.08, 0.86);
+    await expect.poll(async () => (await readViewRange()).startIndex).toBeLessThan(0);
 
     await controls.getByRole('button', { name: 'Reset chart view' }).click();
     await expect.poll(readViewRange).toEqual(initialRange);

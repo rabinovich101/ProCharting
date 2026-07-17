@@ -10703,3 +10703,41 @@ Add TradingView-equivalent `Scale price chart only` and `Invert scale` controls 
 - Added focused Playwright coverage using an extreme Bollinger overlay to prove the autoscale change and rendered-coordinate diagnostics to prove inversion. The same test checks menu accessibility and viewport bounds at 390×844.
 - Live desktop and mobile DevTools QA verified the checked states, inverted axis, and fully visible mobile menu; the browser console reported zero warnings or errors.
 - Verification passed: full TypeScript, the focused scale-settings test, all 31 Playwright tests, the final production build, and `git diff --check`.
+
+# TradingView-Style Unbounded Timeline Panning
+
+## Goal
+
+Let every chart pane pan far beyond the latest candle and before the earliest loaded candle, matching TradingView's blank virtual timeline behavior in both directions.
+
+## Investigation / Decisions
+
+- TradingView inspection confirmed that dragging left preserves bar scale while moving the latest candle left and continuing the time axis through a large blank future region.
+- The standalone chart already renders logical/virtual bar slots and can extrapolate timestamps on either side of the loaded candle array. The renderer is therefore capable of the requested behavior.
+- The actual limitation is interaction normalization: `normalizeViewRange()` clamps the first visible logical index to `0..candleCount + 120`, while desktop and touch drag handlers repeat the same clamp directly.
+- Preserve the existing `MAX_FUTURE_BARS` value only as a zoom-out/default-capacity allowance. It should not be a panning boundary.
+- Allow any finite logical start index. This keeps normal reset, wheel zoom, toolbar scrolling, desktop dragging, and touch dragging on one viewport contract while guarding saved or calculated state from `NaN`/infinite values.
+- Historical backfill remains active near the left edge. When older candles are available, prepending them will keep the same time under the viewport; once history is exhausted, users can continue into blank pre-history slots.
+- No visual redesign is needed. This is a navigation behavior correction that reuses the existing chart canvas, timeline ticks, and controls.
+- `.env` will not be modified.
+
+## Checklist
+
+- [x] Remove the hard left/right panning bounds from shared viewport normalization.
+- [x] Make desktop mouse and mobile touch drags use the same free virtual-index range.
+- [x] Extend focused Playwright coverage to prove panning beyond the former 120-future-bar limit and before logical index zero.
+- [x] Update `ARCHITECTURE.md` with two-sided virtual timeline ownership and backfill behavior.
+- [x] Run TypeScript, focused/full Playwright, production build, and `git diff --check`.
+- [x] Verify the behavior in the browser with Playwright and DevTools, including console diagnostics.
+- [x] Clean generated artifacts, complete this review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Removed the logical timeline's `0..candleCount + 120` start-index clamp. Shared normalization now accepts any finite logical start, and desktop mouse plus mobile touch drags use that same unrestricted range.
+- Kept `MAX_FUTURE_BARS` as a zoom/default-capacity allowance only. Reset behavior and initial right offset are unchanged.
+- Tightened realtime following so a candle append advances the viewport only when the latest candle is actually visible. A pane positioned entirely in blank future space now stays where the user put it instead of snapping back toward live data.
+- Extended the existing chart-navigation Playwright test to drag past the former 120-future-bar boundary, drag before logical index zero, and verify reset restores the original range.
+- Updated `ARCHITECTURE.md` with the two-sided virtual-slot contract and the way older-history backfill preserves the visible time window before yielding to blank pre-history slots.
+- Verification passed: root and app TypeScript checks, the focused navigation test, all 35 Playwright tests, the root package build, the Next.js production build, and `git diff --check`.
+- Live browser QA used real pointer drags on BTC/USDT 1D. The canvas moved from logical `start=0` to `start=600` with projected future years visible, then to `start=-600` with blank space before the first available candle. DevTools reported zero warnings or errors; relevant chart/history requests returned HTTP 200.
+- Generated Playwright results were removed, the temporary browser tabs were released, and the local development server was stopped.

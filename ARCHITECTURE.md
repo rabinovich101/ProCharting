@@ -1023,10 +1023,14 @@ The chart app supports:
   locked; direct price-axis scaling establishes a new locked ratio. The
   bottom-right DOM settings menu is only a controller for this pane state and
   does not introduce a second renderer viewport.
-- TradingView-style future time panning: the chart view is modeled as logical
+- TradingView-style two-sided time panning: the chart view is modeled as logical
   bar slots rather than only `candles.slice(start, end)`, so horizontal pan and
-  wheel zoom can preserve empty future slots to the right of the latest candle
-  while candles, gridlines, crosshair labels, and time labels stay aligned.
+  wheel zoom can preserve empty slots both to the right of the latest candle and
+  before the earliest loaded candle while candles, gridlines, crosshair labels,
+  and time labels stay aligned. Logical start indices are finite but otherwise
+  unbounded; the existing older-history backfill still prepends available data
+  without moving the visible time window, then leaves virtual pre-history slots
+  available after the provider's history is exhausted.
   Wheel and drag gestures may leave the logical range on fractional slots, so
   timeline tick generation converts slot positions into interpolated candle
   timestamps instead of indexing the candle array directly.
