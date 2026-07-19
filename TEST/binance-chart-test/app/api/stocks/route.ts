@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import {
+  fetchAlpacaIntradayCandles,
   fetchYahooChartData,
   isValidStockSymbol,
   limitCandles,
   normalizeStockSymbol,
+  supportsAlpacaIntradayHistory,
 } from './_lib';
 
 export const runtime = 'nodejs';
@@ -47,6 +49,26 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(requestedLimit) ? requestedLimit : 1000;
 
   try {
+    if (supportsAlpacaIntradayHistory(symbol, interval)) {
+      try {
+        const alpacaCandles = await fetchAlpacaIntradayCandles(symbol, interval, endTime, limit);
+        if (alpacaCandles !== null) {
+          return NextResponse.json(
+            limitCandles(alpacaCandles, limit).map((candle) => [
+              candle.time,
+              candle.open,
+              candle.high,
+              candle.low,
+              candle.close,
+              candle.volume,
+            ]),
+          );
+        }
+      } catch {
+        // Yahoo remains the credential-free fallback for temporary Alpaca failures.
+      }
+    }
+
     const chartData = await fetchYahooChartData(symbol, interval, endTime);
     const candles = limitCandles(chartData.candles, limit);
     return NextResponse.json(

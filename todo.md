@@ -10741,3 +10741,38 @@ Let every chart pane pan far beyond the latest candle and before the earliest lo
 - Verification passed: root and app TypeScript checks, the focused navigation test, all 35 Playwright tests, the root package build, the Next.js production build, and `git diff --check`.
 - Live browser QA used real pointer drags on BTC/USDT 1D. The canvas moved from logical `start=0` to `start=600` with projected future years visible, then to `start=-600` with blank space before the first available candle. DevTools reported zero warnings or errors; relevant chart/history requests returned HTTP 200.
 - Generated Playwright results were removed, the temporary browser tabs were released, and the local development server was stopped.
+
+# Full 30-Minute Stock History
+
+## Goal
+
+Let stock charts load the complete available 30-minute history instead of stopping at Yahoo Finance's roughly 60-day intraday boundary.
+
+## Investigation / Decisions
+
+- The chart's existing older-history effect already paginates by `endTime`; the empty/failed pages originate at the provider boundary, not in canvas navigation.
+- Yahoo Finance restricts 30-minute candles to roughly the most recent 60 days, which matches the reported May cutoff.
+- The project already has non-empty Alpaca credentials in `.env`; their values were not displayed or changed. A read-only provider check confirmed the configured IEX feed returns older 30-minute AAPL bars and begins in July 2020.
+- Use Alpaca only for intraday history of Alpaca-compatible US equity symbols. Keep Yahoo as the route for indices/international symbols and as a fallback if Alpaca credentials or requests are unavailable.
+- Preserve the browser candle contract and existing paging effect. Raise the shared chart-history ceiling from 10,000 to 50,000 bars so the full currently available 30-minute IEX history can be loaded and fitted without introducing unbounded memory use.
+- Keep Yahoo search, snapshots, and SSE polling unchanged. Do not edit `.env`.
+
+## Checklist
+
+- [x] Add a tested Alpaca historical-candle helper with interval mapping, credential handling, response validation, and an explicit provider-history floor.
+- [x] Route eligible intraday US-stock history through Alpaca with Yahoo fallback while preserving the existing API response shape.
+- [x] Increase the bounded chart history capacity enough to hold complete available 30-minute history.
+- [x] Add provider and browser regression coverage for stock history pagination beyond Yahoo's cutoff.
+- [x] Update `ARCHITECTURE.md` with the hybrid stock-history boundary and revised history ceiling.
+- [x] Run TypeScript, focused tests, production build, diff checks, and Playwright/DevTools verification.
+- [x] Clean generated browser artifacts, complete this review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Added authenticated Alpaca IEX intraday history for compatible US equity symbols while preserving Yahoo for daily candles, indices, international symbols, missing credentials, and transient Alpaca failures.
+- The helper validates and normalizes bars, maps every existing intraday interval, consumes Alpaca `next_page_token` pages internally, deduplicates timestamps, and terminates at the confirmed July 27, 2020 IEX history floor.
+- The `/api/stocks` browser payload remains unchanged, so the existing `endTime` backfill path required no UI contract change. The bounded chart capacity is now 50,000 bars, enough for the complete currently available AAPL 30-minute series.
+- Added provider coverage for routing eligibility, timeframe/query parameters, token pagination, sort normalization, and terminal history; added Playwright coverage proving a 30-minute stock chart loads six mocked pages across more than 60 days.
+- Live verification loaded 21,140 AAPL 30-minute candles in `[5000, 5000, 5000, 5000, 1140, 0]` pages from 2020-07-27 through 2026-07-17. The rendered chart showed the multi-year series and DevTools reported no warnings or errors.
+- Verification passed: app/root TypeScript checks, provider test, focused stock Playwright regression, optimized Next.js production build, all 36 Playwright tests, and `git diff --check`.
+- `.env` was read only for configured credential presence/live verification and was not modified. Browser tabs, the local dev server, and generated Playwright artifacts were cleaned.

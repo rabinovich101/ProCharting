@@ -1,17 +1,40 @@
 import assert from 'node:assert/strict';
 import {
+  ALPACA_HISTORY_START_MS,
+  fetchAlpacaIntradayCandles,
   fetchYahooChartData,
   isValidStockSymbol,
   parseTradingViewSearchLogoUrls,
+  supportsAlpacaIntradayHistory,
   TRADINGVIEW_STOCK_SCAN_URL,
-} from '../app/api/stocks/_lib';
+} from '../app/api/stocks/_lib.ts';
 
 const originalFetch = globalThis.fetch;
+const originalAlpacaApiKey = process.env.ALPACA_API_KEY;
+const originalAlpacaSecretKey = process.env.ALPACA_SECRET_KEY;
 const requestedUrls: string[] = [];
 const firstTime = Math.floor(Date.UTC(2026, 0, 2, 0, 0) / 1000);
 
 globalThis.fetch = async (input) => {
-  requestedUrls.push(String(input));
+  const requestUrl = String(input);
+  requestedUrls.push(requestUrl);
+  if (requestUrl.startsWith('https://data.alpaca.markets/')) {
+    const pageToken = new URL(requestUrl).searchParams.get('page_token');
+    return new Response(
+      JSON.stringify({
+        bars: pageToken
+          ? [{ t: '2024-01-01T15:00:00Z', o: 98, h: 101, l: 97, c: 100, v: 5 }]
+          : [
+              { t: '2024-01-03T15:00:00Z', o: 102, h: 106, l: 101, c: 105, v: 20 },
+              { t: '2024-01-02T15:00:00Z', o: 100, h: 104, l: 99, c: 102, v: 10 },
+            ],
+        next_page_token: pageToken ? null : 'older-page',
+        symbol: 'AAPL',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+
   return new Response(
     JSON.stringify({
       chart: {
@@ -39,9 +62,14 @@ globalThis.fetch = async (input) => {
 };
 
 try {
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
   assert.equal(isValidStockSymbol('^GSPC'), true);
   assert.equal(isValidStockSymbol('000001.SS'), true);
   assert.equal(isValidStockSymbol('^GSPC/../../etc'), false);
+  assert.equal(supportsAlpacaIntradayHistory('AAPL', '30m'), true);
+  assert.equal(supportsAlpacaIntradayHistory('^GSPC', '30m'), false);
+  assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), false);
   assert.equal(TRADINGVIEW_STOCK_SCAN_URL, 'https://scanner.tradingview.com/global/scan');
   assert.deepEqual(
     parseTradingViewSearchLogoUrls(
@@ -80,11 +108,45 @@ try {
     },
   );
 
+  const alpacaCandles = await fetchAlpacaIntradayCandles('aapl', '30m', Date.UTC(2024, 1, 1), 3);
+  assert.deepEqual(alpacaCandles, [
+    {
+      time: Date.parse('2024-01-01T15:00:00Z'),
+      open: 98,
+      high: 101,
+      low: 97,
+      close: 100,
+      volume: 5,
+    },
+    {
+      time: Date.parse('2024-01-02T15:00:00Z'),
+      open: 100,
+      high: 104,
+      low: 99,
+      close: 102,
+      volume: 10,
+    },
+    {
+      time: Date.parse('2024-01-03T15:00:00Z'),
+      open: 102,
+      high: 106,
+      low: 101,
+      close: 105,
+      volume: 20,
+    },
+  ]);
+  assert.match(requestedUrls[0]!, /\/v2\/stocks\/AAPL\/bars\?/);
+  assert.match(requestedUrls[0]!, /timeframe=30Min/);
+  assert.match(requestedUrls[0]!, /feed=iex/);
+  assert.match(requestedUrls[0]!, /sort=desc/);
+  assert.match(requestedUrls[1]!, /page_token=older-page/);
+  assert.deepEqual(await fetchAlpacaIntradayCandles('AAPL', '30m', ALPACA_HISTORY_START_MS), []);
+
   const data = await fetchYahooChartData('aapl', '4h', Date.UTC(2026, 0, 3), Date.UTC(2026, 0, 1));
 
-  assert.equal(requestedUrls.length, 1);
-  assert.match(requestedUrls[0]!, /\/AAPL\?/);
-  assert.match(requestedUrls[0]!, /interval=60m/);
+  assert.equal(requestedUrls.length, 3);
+  assert.match(requestedUrls[2]!, /\/AAPL\?/);
+  assert.match(requestedUrls[2]!, /interval=60m/);
   assert.deepEqual(data.candles, [
     {
       time: Date.UTC(2026, 0, 2),
@@ -99,4 +161,8 @@ try {
   console.log('Yahoo stock provider parsing passed');
 } finally {
   globalThis.fetch = originalFetch;
+  if (originalAlpacaApiKey === undefined) delete process.env.ALPACA_API_KEY;
+  else process.env.ALPACA_API_KEY = originalAlpacaApiKey;
+  if (originalAlpacaSecretKey === undefined) delete process.env.ALPACA_SECRET_KEY;
+  else process.env.ALPACA_SECRET_KEY = originalAlpacaSecretKey;
 }

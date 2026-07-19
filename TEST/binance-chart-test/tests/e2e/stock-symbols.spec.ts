@@ -14,7 +14,10 @@ const createMockCandles = () => {
   });
 };
 
-const installMarketMocks = async (page: Page) => {
+const installMarketMocks = async (
+  page: Page,
+  getStockCandles = (_requestUrl: URL) => createMockCandles(),
+) => {
   await page.addInitScript(() => {
     class MockWebSocket {
       static readonly CONNECTING = 0;
@@ -225,8 +228,9 @@ const installMarketMocks = async (page: Page) => {
   await page.route(
     (url) => url.pathname === '/api/stocks',
     async (route) => {
+      const requestUrl = new URL(route.request().url());
       await route.fulfill({
-        body: JSON.stringify(createMockCandles()),
+        body: JSON.stringify(getStockCandles(requestUrl)),
         contentType: 'application/json',
         status: 200,
       });
@@ -342,6 +346,46 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await expect(page.getByText('Day high')).toBeVisible();
   await expect(page.getByText('Volume (shares)')).toBeVisible();
   await expect(page.getByText('Dollar volume')).toHaveCount(0);
+});
+
+test('loads complete paginated 30-minute stock history beyond Yahoo intraday range', async ({
+  page,
+}) => {
+  const start = Date.UTC(2025, 0, 1);
+  const completeHistory = Array.from({ length: 4200 }, (_unused, index) => {
+    const open = 180 + index * 0.01;
+    return [start + index * 30 * 60 * 1000, open, open + 1, open - 1, open + 0.5, 1000 + index];
+  });
+  const historyRequests: Array<{ count: number; endTime: string | null }> = [];
+
+  await installMarketMocks(page, (requestUrl) => {
+    if (requestUrl.searchParams.get('interval') !== '30m') return createMockCandles();
+
+    const limit = Number(requestUrl.searchParams.get('limit') ?? '1000');
+    const endTime = requestUrl.searchParams.get('endTime');
+    const endTimestamp = endTime ? Number(endTime) : Number.POSITIVE_INFINITY;
+    const candles = completeHistory
+      .filter((candle) => Number(candle[0]) <= endTimestamp)
+      .slice(-limit);
+    historyRequests.push({ count: candles.length, endTime });
+    return candles;
+  });
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Stocks' }).click();
+  await page.getByLabel('Search symbols').fill('AAPL');
+  await page.getByRole('option', { name: /AAPL.*Apple Inc/i }).click();
+  await page.getByRole('button', { name: 'Timeframe' }).click();
+  await page.locator('#timeframe-menu [data-menu-value="30m"]').click();
+
+  await expect(page.locator('canvas.chart-canvas')).toHaveAttribute(
+    'aria-label',
+    'AAPL 30m chart pane 1',
+  );
+  await expect.poll(() => historyRequests.at(-1)?.count).toBe(0);
+  expect(historyRequests.map((request) => request.count)).toEqual([1000, 1000, 1000, 1000, 200, 0]);
+  expect(completeHistory.at(-1)![0] - completeHistory[0]![0]).toBeGreaterThan(60 * 86_400_000);
 });
 
 test('company-name search ranks and selects related stock tickers', async ({ page }) => {

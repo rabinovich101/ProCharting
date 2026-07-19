@@ -1,6 +1,7 @@
 export const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/chart';
 export const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
 export const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/global/scan';
+export const ALPACA_DATA_BASE = 'https://data.alpaca.markets';
 const TRADINGVIEW_LOGO_CDN_URL = 'https://s3-symbol-logo.tradingview.com';
 
 export const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
@@ -14,6 +15,18 @@ const INTRADAY_LOOKBACK_MS = 60 * DAY_MS;
 const ONE_MINUTE_LOOKBACK_MS = 7 * DAY_MS;
 const DAILY_LOOKBACK_MS = 5 * 365 * DAY_MS;
 const FETCH_TIMEOUT_MS = 12_000;
+export const ALPACA_HISTORY_START_MS = Date.UTC(2020, 6, 27);
+
+const ALPACA_INTRADAY_TIMEFRAMES: Record<string, string> = {
+  '1m': '1Min',
+  '5m': '5Min',
+  '15m': '15Min',
+  '30m': '30Min',
+  '1h': '1Hour',
+  '4h': '4Hour',
+  '8h': '8Hour',
+  '12h': '12Hour',
+};
 
 const DIRECT_YAHOO_INTERVALS: Record<string, string> = {
   '1m': '1m',
@@ -186,6 +199,10 @@ export const normalizeStockSymbol = (value: string) => value.trim().toUpperCase(
 
 export const isValidStockSymbol = (value: string) => YAHOO_SYMBOL_PATTERN.test(value);
 
+export const supportsAlpacaIntradayHistory = (symbol: string, interval: string) =>
+  STOCK_SYMBOL_PATTERN.test(normalizeStockSymbol(symbol)) &&
+  ALPACA_INTRADAY_TIMEFRAMES[interval] !== undefined;
+
 export const parseYahooSearchResults = (payload: unknown): YahooSearchResult[] => {
   if (!payload || typeof payload !== 'object') return [];
 
@@ -227,6 +244,124 @@ export const parseYahooSearchResults = (payload: unknown): YahooSearchResult[] =
 const toFiniteNumber = (value: unknown): number | undefined => {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 };
+
+const getAlpacaHeaders = (): Record<string, string> | null => {
+  const keyId = process.env.ALPACA_API_KEY ?? process.env.ALPACA_API_KEY_ID;
+  const secretKey = process.env.ALPACA_SECRET_KEY ?? process.env.ALPACA_API_SECRET_KEY;
+  if (!keyId || !secretKey) return null;
+
+  return {
+    'APCA-API-KEY-ID': keyId,
+    'APCA-API-SECRET-KEY': secretKey,
+  };
+};
+
+const parseAlpacaPage = (
+  payload: unknown,
+  symbol: string,
+): { candles: StockCandle[]; nextPageToken: string | null } => {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error(`Alpaca returned no chart data for ${symbol}.`);
+  }
+
+  const rawBars = (payload as { bars?: unknown }).bars;
+  const rawNextPageToken = (payload as { next_page_token?: unknown }).next_page_token;
+  const nextPageToken = typeof rawNextPageToken === 'string' ? rawNextPageToken : null;
+  if (rawBars === null) return { candles: [], nextPageToken };
+  if (!Array.isArray(rawBars)) {
+    throw new Error(`Alpaca returned an incomplete chart for ${symbol}.`);
+  }
+
+  const candles = rawBars
+    .flatMap<StockCandle>((rawBar) => {
+      if (!rawBar || typeof rawBar !== 'object') return [];
+
+      const bar = rawBar as Record<string, unknown>;
+      const time = typeof bar.t === 'string' ? Date.parse(bar.t) : Number.NaN;
+      const open = toFiniteNumber(bar.o);
+      const high = toFiniteNumber(bar.h);
+      const low = toFiniteNumber(bar.l);
+      const close = toFiniteNumber(bar.c);
+      const volume = toFiniteNumber(bar.v);
+      if (
+        !Number.isFinite(time) ||
+        open === undefined ||
+        high === undefined ||
+        low === undefined ||
+        close === undefined ||
+        volume === undefined
+      ) {
+        return [];
+      }
+
+      return [{ time, open, high, low, close, volume }];
+    })
+    .sort((left, right) => left.time - right.time);
+
+  return { candles, nextPageToken };
+};
+
+export async function fetchAlpacaIntradayCandles(
+  symbol: string,
+  interval: string,
+  endTime = Date.now(),
+  limit = 1000,
+): Promise<StockCandle[] | null> {
+  const normalizedSymbol = normalizeStockSymbol(symbol);
+  const timeframe = ALPACA_INTRADAY_TIMEFRAMES[interval];
+  const headers = getAlpacaHeaders();
+  if (!timeframe || !STOCK_SYMBOL_PATTERN.test(normalizedSymbol) || !headers) return null;
+  if (endTime <= ALPACA_HISTORY_START_MS) return [];
+  const safeLimit = Math.max(1, Math.min(10_000, Math.floor(limit)));
+
+  const url = new URL(`${ALPACA_DATA_BASE}/v2/stocks/${encodeURIComponent(normalizedSymbol)}/bars`);
+  url.searchParams.set('timeframe', timeframe);
+  url.searchParams.set('start', new Date(ALPACA_HISTORY_START_MS).toISOString());
+  url.searchParams.set('end', new Date(endTime).toISOString());
+  url.searchParams.set('limit', String(safeLimit));
+  url.searchParams.set('feed', 'iex');
+  url.searchParams.set('sort', 'desc');
+  url.searchParams.set('adjustment', 'all');
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const candles: StockCandle[] = [];
+    let nextPageToken: string | null = null;
+
+    for (let page = 0; page < 25; page += 1) {
+      if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
+      else url.searchParams.delete('page_token');
+
+      const response = await fetch(url, {
+        headers,
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      const payload = (await response.json()) as unknown;
+      if (!response.ok) {
+        const message =
+          payload &&
+          typeof payload === 'object' &&
+          typeof (payload as { message?: unknown }).message === 'string'
+            ? (payload as { message: string }).message
+            : 'Alpaca returned an error response.';
+        throw new Error(message);
+      }
+
+      const alpacaPage = parseAlpacaPage(payload, normalizedSymbol);
+      candles.push(...alpacaPage.candles);
+      nextPageToken = alpacaPage.nextPageToken;
+      if (candles.length >= safeLimit || !nextPageToken) break;
+    }
+
+    return Array.from(new Map(candles.map((candle) => [candle.time, candle])).values())
+      .sort((left, right) => left.time - right.time)
+      .slice(-safeLimit);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 const getLookbackMs = (interval: string) => {
   if (interval === '1m') return ONE_MINUTE_LOOKBACK_MS;
