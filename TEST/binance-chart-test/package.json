@@ -9,6 +9,8 @@
     "start": "next start",
     "gen:icons": "node scripts/gen-icon-data.mjs",
     "lint": "next lint",
+    "test": "pnpm run test:strategy",
+    "test:strategy": "node --experimental-strip-types tests/strategy.test.mts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

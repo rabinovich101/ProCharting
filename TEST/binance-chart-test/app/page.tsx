@@ -63,6 +63,7 @@ import {
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
+import { StrategyLab } from '@/components/strategy/StrategyLab';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
   ICON_CATEGORIES,
@@ -8221,9 +8222,14 @@ const WB_RAIL_PAGES: Array<{ id: WidgetbarPageId; icon: string; label: string }>
   { id: 'objectTree', icon: 'rail-object-tree', label: 'Object tree and data window' },
 ];
 
-const WB_RAIL_EXTRAS: Array<{ icon: string; label: string; href?: string }> = [
+const WB_RAIL_EXTRAS: Array<{
+  icon: string;
+  label: string;
+  href?: string;
+  action?: 'strategy';
+}> = [
   { icon: 'rail-screener', label: 'Screeners', href: '/scanner' },
-  { icon: 'rail-pine', label: 'Pine' },
+  { icon: 'rail-pine', label: 'Strategy tester', action: 'strategy' },
   { icon: 'rail-calendar', label: 'Calendars' },
   { icon: 'rail-community', label: 'Community' },
   { icon: 'rail-notifications', label: 'Notifications' },
@@ -9418,6 +9424,7 @@ export default function Home() {
   const [widgetbarPage, setWidgetbarPage] = useState<WidgetbarPageId | null>('watchlist');
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
+  const [strategyLabOpen, setStrategyLabOpen] = useState(false);
   const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
   const [assetDetailsBySymbol, setAssetDetailsBySymbol] = useState<Record<string, AssetDetails>>({});
   // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
@@ -23763,9 +23770,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               type="button"
               key={entry.icon}
               className="wb-rail-button"
+              data-active={entry.action === 'strategy' && strategyLabOpen ? 'true' : 'false'}
               aria-label={entry.label}
+              aria-pressed={entry.action === 'strategy' ? strategyLabOpen : undefined}
               title={entry.label}
-              onClick={entry.href ? () => window.location.assign(entry.href!) : undefined}
+              onClick={() => {
+                if (entry.action === 'strategy') {
+                  setStrategyLabOpen((current) => !current);
+                  return;
+                }
+                if (entry.href) window.location.assign(entry.href);
+              }}
             >
               <WbIcon name={entry.icon} size={44} />
             </button>
@@ -26146,6 +26161,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         {renderWidgetbar()}
         {renderContentToolDialog()}
       </section>
+      {strategyLabOpen && (
+        <StrategyLab
+          candles={activePane.candles}
+          symbol={formatSymbol(activePane.symbol, symbolSearchOptions)}
+          timeframe={activePane.timeframe}
+          onClose={() => setStrategyLabOpen(false)}
+        />
+      )}
     </main>
   );
 }
