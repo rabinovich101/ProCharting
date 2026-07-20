@@ -373,7 +373,7 @@ Redesign the existing unified scanner as a light, high-density TradingView-style
 - [x] Run TypeScript, unit, full Playwright, production build, and diff checks.
 - [x] Perform matching desktop/mobile browser and DevTools QA and complete `design-qa.md` with a passing result.
 - [x] Clean generated artifacts, complete this review, commit, and confirm a clean worktree.
-- [ ] Push the commit to the existing GitHub upstream after explicit approval.
+- [x] Push the commit to the existing GitHub upstream after explicit approval.
 
 ## Review
 
@@ -10811,4 +10811,4 @@ Let a user edit the scanner while a named saved screen is selected, press Save, 
 - Interactive browser/DevTools QA created, edited, updated, reloaded, and restored one saved screen. The same id remained selected, the stored query/view restored, browser console warnings/errors were empty, and relevant scanner requests returned HTTP 200.
 - Verification passed: full workspace TypeScript, changed-source Prettier, `git diff --check`, the 7-test scanner suite, all 38 Playwright tests, the root package build, and the optimized Next.js production build.
 - Generated `.next` and Playwright test-result artifacts were removed. `.env` was not modified.
-- The local commit is complete; pushing it is pending explicit approval for the configured GitHub remote.
+- The completed commits were pushed to `origin/codex/price-scale-gear-complete` after explicit approval.
