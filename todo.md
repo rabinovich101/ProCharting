@@ -34,7 +34,7 @@ Turn the existing inert Pine-shaped widget-bar control into an integrated strate
 - [x] Add focused Playwright coverage for opening, running, error recovery, trade/guide navigation, resizing, and mobile bounds.
 - [x] Update `ARCHITECTURE.md` with the language, execution, data, persistence, and UI boundaries.
 - [x] Run TypeScript, unit tests, focused/full Playwright, production build, desktop/mobile browser and DevTools QA, and `git diff --check`.
-- [ ] Remove generated browser/build artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+- [x] Remove generated browser/build artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
 
 ## Review
 
@@ -44,6 +44,7 @@ Turn the existing inert Pine-shaped widget-bar control into an integrated strate
 - Signals evaluate at a completed bar close and fill at the next bar open. The integration excludes a still-forming newest candle, distinguishes closed versus loaded bars, and refreshes a result only when the completed-candle revision changes, so live ticks neither leak into historical results nor cause constant reruns.
 - Verification passed: the packaged strategy unit command, TypeScript, changed-file ESLint, production build, the full 40-test Playwright suite, focused Strategy Lab Playwright after the completed-bar correction (2/2), 1440×900 DevTools/visual QA, 390×844 responsive bounds/overflow QA, zero browser console errors, and `git diff --check`. The direct TypeScript unit runner still emits Node's harmless typeless-package warning; the build retains the repository's existing multiple-lockfile and Next.js ESLint-plugin warnings.
 - No dependency, route, provider, database, authentication, saved-layout, or `.env` change was introduced. Temporary Playwright screenshots, reports, traces, results, and build output were removed after verification.
+- Implementation commit `90e89df` was pushed to `origin/codex/price-scale-gear-complete`; the completion record below is the final administrative update.
 
 # Complete Asset Search Icons
 
