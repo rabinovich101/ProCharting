@@ -1,3 +1,50 @@
+# Integrated Strategy Lab and ProScript Backtester
+
+## Goal
+
+Turn the existing inert Pine-shaped widget-bar control into an integrated strategy workspace where a user can write a strategy, run it over the active chart's loaded historical candles, and inspect reproducible performance and trades without leaving the chart.
+
+## Research / Decision
+
+- TradingView documents Pine Script as a cloud-hosted language whose scripts execute on TradingView's servers. Its own Advanced Charts / Trading Platform FAQ explicitly says Pine Script is not supported there and recommends JavaScript custom indicators instead. No documented official public Pine compiler, runtime, or execution API is available: <https://www.tradingview.com/pine-script-docs/welcome/> and <https://www.tradingview.com/charting-library-docs/latest/getting_started/Frequently-Asked-Questions/#11-is-it-possible-to-use-pine-script-for-creating-and-editing-indicators> (reviewed 2026-07-20).
+- Do not imply Pine compatibility or reuse Pine/TradingView branding for the feature. The existing icon will open **Strategy Lab**, and the editor will identify its language as **ProScript v1 — Pine-inspired, not Pine-compatible**.
+- Do not execute arbitrary JavaScript with `eval`, `Function`, or an in-page worker. A worker does not by itself remove network or resource-abuse capabilities, and user code would widen the app's security boundary.
+- Third-party Pine-compatible runtimes are not the right default for this product: current candidates remain incomplete relative to TradingView's broker emulator, and PineTS uses AGPL-3.0 or a separate commercial license. Exact Pine import can be evaluated later only as a licensed, conformance-tested product decision.
+- Build a small product-owned, line-oriented DSL parsed into a typed AST. ProScript v1 supports `open/high/low/close/volume`, `sma`, `ema`, `rsi`, comparisons, `and`/`or`, `crossover`/`crossunder`, long/short entries and exits, initial capital, position size, commission, and slippage. Reject unknown syntax with the exact source line and enforce tight source/series/rule/length limits.
+- Match TradingView's default market-order timing where it is both useful and defensible: evaluate signals after a bar closes, then fill at the next bar's open. The engine processes candles in ascending order, uses only current/past values, applies configured percentage slippage and commission to every fill, supports one position at a time plus opposite-side reversal, and marks any final open position closed at the last available close.
+- ProScript v1 intentionally omits limit, stop, stop-limit, pyramiding, multi-symbol data, and same-bar intrabar fills. Those need an explicit broker-emulator model and, for trustworthy fills, lower-timeframe data. The UI must disclose the current fill model and that results use only the active pane's loaded history.
+- Keep the implementation app-local: pure parser/backtester code in `lib`, a focused client component for the docked workspace, and the existing active pane's candles as the only data input. Do not add a dependency, provider request, server route, database schema, auth gate, saved-layout field, or `.env` change.
+- Persist only the editor source in local storage. Results are recomputed from the current symbol, timeframe, source, and loaded candle snapshot; no result is presented as live-trading advice.
+
+## Design Direction
+
+- Subject and job: a compact quant workbench for chart users; its one job is to move from a readable rule set to an auditable historical result without breaking chart context.
+- Palette: inherit the chart's Aubergine `#150f23`, Plum `#1f1633`, Paper `#fffaff`, Lime `#c2ef4e`, Pink `#fa7faa`, and existing border tokens. No new decorative palette.
+- Type: retain the established Rubik/system utility face for controls and use the existing monospace stack for source, figures, and the execution ledger.
+- Layout: a resizable bottom dock with a narrow execution-model strip; desktop splits the source editor and result ledger, while narrow screens switch the same content through compact tabs so the chart and controls remain usable.
+- Signature: one continuous lime equity trace over a restrained pink drawdown field, visually connecting strategy code to its execution history. Keep the rest of the panel flat and ledger-like rather than introducing generic dashboard cards.
+- Critique: a full IDE shell or standalone route would duplicate the chart and hide the exact data being tested. The integrated dock is both more distinctive to this charting product and materially clearer about strategy context.
+
+## Checklist
+
+- [x] Add the typed ProScript parser, series functions, condition evaluator, and deterministic market-order backtest engine.
+- [x] Add focused engine coverage for parsing, exact line errors, warm-up behavior, next-open fills, fees/slippage, long/short reversals, completed-bar selection, and no-lookahead execution.
+- [x] Build the responsive, resizable Strategy Lab dock with source persistence, run/error states, overview metrics, equity/drawdown visualization, trade ledger, and concise language guide.
+- [x] Wire the existing Pine-shaped rail control to toggle Strategy Lab for the active pane and expose an honest active/accessible state.
+- [x] Add focused Playwright coverage for opening, running, error recovery, trade/guide navigation, resizing, and mobile bounds.
+- [x] Update `ARCHITECTURE.md` with the language, execution, data, persistence, and UI boundaries.
+- [x] Run TypeScript, unit tests, focused/full Playwright, production build, desktop/mobile browser and DevTools QA, and `git diff --check`.
+- [ ] Remove generated browser/build artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Research ruled out claiming native Pine support: TradingView does not provide an embeddable Pine runtime for Advanced Charts / Trading Platform, and the available third-party compatibility route would add incomplete behavior plus AGPL/commercial licensing constraints. The shipped language is therefore the explicitly labeled, product-owned **ProScript v1** DSL.
+- The existing Pine-shaped rail control now opens a resizable Strategy Lab against the active chart pane. The editor persists only its source locally; runs, metrics, equity/drawdown, properties, and trades remain transient and tied to the visible symbol, timeframe, and loaded history.
+- The pure engine compiles source into a bounded typed AST and implements SMA, EMA, Wilder RSI, boolean/cross conditions, long/short entries and exits, percent-equity sizing, adverse slippage, per-fill commission, reversal, and deterministic end-of-data close accounting without `eval` or arbitrary script capabilities.
+- Signals evaluate at a completed bar close and fill at the next bar open. The integration excludes a still-forming newest candle, distinguishes closed versus loaded bars, and refreshes a result only when the completed-candle revision changes, so live ticks neither leak into historical results nor cause constant reruns.
+- Verification passed: the packaged strategy unit command, TypeScript, changed-file ESLint, production build, the full 40-test Playwright suite, focused Strategy Lab Playwright after the completed-bar correction (2/2), 1440×900 DevTools/visual QA, 390×844 responsive bounds/overflow QA, zero browser console errors, and `git diff --check`. The direct TypeScript unit runner still emits Node's harmless typeless-package warning; the build retains the repository's existing multiple-lockfile and Next.js ESLint-plugin warnings.
+- No dependency, route, provider, database, authentication, saved-layout, or `.env` change was introduced. Temporary Playwright screenshots, reports, traces, results, and build output were removed after verification.
+
 # Complete Asset Search Icons
 
 ## Goal
