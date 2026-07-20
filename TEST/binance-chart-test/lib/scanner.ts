@@ -15,6 +15,19 @@ export const SCANNER_SORT_KEYS = [
 export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
 export type ScannerSortDirection = 'asc' | 'desc';
 
+export const SCANNER_TABLE_VIEWS = [
+  'custom',
+  'overview',
+  'performance',
+  'technicals',
+  'extendedHours',
+  'valuation',
+  'dividends',
+  'profitability',
+  'incomeStatement',
+] as const;
+export type ScannerTableView = (typeof SCANNER_TABLE_VIEWS)[number];
+
 export const SCANNER_FILTER_FIELDS = [
   'price',
   'changePercent',
@@ -299,8 +312,14 @@ export interface ScannerPreset {
   id: string;
   name: string;
   filters: ScannerFilterState;
+  tableView: ScannerTableView;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface ScannerPresetDefinition {
+  filters: ScannerFilterState;
+  tableView: ScannerTableView;
 }
 
 export interface ScannerQuery extends ScannerFilterState {
@@ -502,3 +521,24 @@ export const isScannerFilterState = (value: unknown): value is ScannerFilterStat
     (candidate.direction === 'asc' || candidate.direction === 'desc')
   );
 };
+
+export const isScannerTableView = (value: unknown): value is ScannerTableView =>
+  typeof value === 'string' && SCANNER_TABLE_VIEWS.includes(value as ScannerTableView);
+
+export const parseScannerPresetDefinition = (value: unknown): ScannerPresetDefinition | null => {
+  if (isScannerFilterState(value)) return { filters: value, tableView: 'custom' };
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as Partial<ScannerPresetDefinition>;
+  if (!isScannerFilterState(candidate.filters)) return null;
+  return {
+    filters: candidate.filters,
+    tableView: isScannerTableView(candidate.tableView) ? candidate.tableView : 'custom',
+  };
+};
+
+export const serializeScannerPresetDefinition = (
+  preset: ScannerPreset,
+): ScannerPresetDefinition => ({
+  filters: preset.filters,
+  tableView: preset.tableView,
+});

@@ -26,6 +26,9 @@ import {
   SCANNER_DATE_FILTER_FIELDS,
   SCANNER_NUMERIC_FILTER_FIELDS,
   isScannerFilterState,
+  isScannerTableView,
+  parseScannerPresetDefinition,
+  serializeScannerPresetDefinition,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerFilterField,
@@ -35,6 +38,7 @@ import {
   type ScannerResponse,
   type ScannerRow,
   type ScannerSortKey,
+  type ScannerTableView,
 } from '@/lib/scanner';
 import { getAssetIconFallback } from '@/lib/assetIcons';
 import styles from './scanner.module.css';
@@ -262,17 +266,6 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   relativeVolume10d: 'Rel vol',
   ema20: 'EMA',
 };
-
-type ScannerTableView =
-  | 'custom'
-  | 'overview'
-  | 'performance'
-  | 'technicals'
-  | 'extendedHours'
-  | 'valuation'
-  | 'dividends'
-  | 'profitability'
-  | 'incomeStatement';
 
 const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
   { id: 'custom', label: 'Custom' },
@@ -514,16 +507,28 @@ const loadLocalPresets = (): ScannerPreset[] => {
     const value: unknown = JSON.parse(window.localStorage.getItem(PRESET_STORAGE_KEY) ?? '[]');
     if (!Array.isArray(value)) return [];
     return value
-      .filter((preset): preset is ScannerPreset => {
-        if (!preset || typeof preset !== 'object') return false;
+      .flatMap((preset): ScannerPreset[] => {
+        if (!preset || typeof preset !== 'object') return [];
         const candidate = preset as Partial<ScannerPreset>;
-        return (
-          typeof candidate.id === 'string' &&
-          typeof candidate.name === 'string' &&
-          typeof candidate.createdAt === 'number' &&
-          typeof candidate.updatedAt === 'number' &&
-          isScannerFilterState(candidate.filters)
-        );
+        if (
+          typeof candidate.id !== 'string' ||
+          typeof candidate.name !== 'string' ||
+          typeof candidate.createdAt !== 'number' ||
+          typeof candidate.updatedAt !== 'number' ||
+          !isScannerFilterState(candidate.filters)
+        ) {
+          return [];
+        }
+        return [
+          {
+            id: candidate.id,
+            name: candidate.name,
+            filters: candidate.filters,
+            tableView: isScannerTableView(candidate.tableView) ? candidate.tableView : 'custom',
+            createdAt: candidate.createdAt,
+            updatedAt: candidate.updatedAt,
+          },
+        ];
       })
       .slice(0, MAX_PRESETS);
   } catch {
@@ -617,6 +622,7 @@ const scannerParams = (filters: ScannerFilterState, page: number) => {
 
 export default function ScannerPage() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
+  const presetStatusRevisionRef = useRef(0);
   const [filters, setFilters] = useState<ScannerFilterState>({ ...DEFAULT_SCANNER_FILTERS });
   const [rows, setRows] = useState<ScannerRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -639,11 +645,20 @@ export default function ScannerPage() {
   const [editingValue, setEditingValue] = useState('');
   const [editingValueTo, setEditingValueTo] = useState('');
 
-  const updateFilters = useCallback((patch: Partial<ScannerFilterState>) => {
-    setFilters((current) => ({ ...current, ...patch }));
-    setPage(0);
-    setActivePresetId('');
-  }, []);
+  const markPresetDirty = useCallback(() => {
+    if (!activePresetId) return;
+    presetStatusRevisionRef.current += 1;
+    setPresetStatus('Unsaved changes.');
+  }, [activePresetId]);
+
+  const updateFilters = useCallback(
+    (patch: Partial<ScannerFilterState>) => {
+      setFilters((current) => ({ ...current, ...patch }));
+      setPage(0);
+      markPresetDirty();
+    },
+    [markPresetDirty],
+  );
 
   useEffect(() => {
     setPresets(loadLocalPresets());
@@ -673,6 +688,7 @@ export default function ScannerPage() {
     let cancelled = false;
 
     const syncPresets = async () => {
+      const statusRevision = presetStatusRevisionRef.current;
       const { data, error: syncError } = await supabase
         .from('scanner_presets')
         .select('id, name, definition, created_at, updated_at')
@@ -680,17 +696,21 @@ export default function ScannerPage() {
         .limit(MAX_PRESETS);
       if (cancelled) return;
       if (syncError) {
-        setPresetStatus('Presets are saved locally; account sync is unavailable.');
+        if (presetStatusRevisionRef.current === statusRevision) {
+          setPresetStatus('Presets are saved locally; account sync is unavailable.');
+        }
         return;
       }
 
       const remote = ((data ?? []) as ScannerPresetRow[]).flatMap((row): ScannerPreset[] => {
-        if (!isScannerFilterState(row.definition)) return [];
+        const definition = parseScannerPresetDefinition(row.definition);
+        if (!definition) return [];
         return [
           {
             id: row.id,
             name: row.name,
-            filters: row.definition,
+            filters: definition.filters,
+            tableView: definition.tableView,
             createdAt: Date.parse(row.created_at),
             updatedAt: Date.parse(row.updated_at),
           },
@@ -704,13 +724,13 @@ export default function ScannerPage() {
         id: preset.id,
         user_id: authUser.id,
         name: preset.name,
-        definition: preset.filters,
+        definition: serializeScannerPresetDefinition(preset),
         created_at: new Date(preset.createdAt).toISOString(),
         updated_at: new Date(preset.updatedAt).toISOString(),
       }));
       if (rowsToSync.length > 0) {
         const { error: upsertError } = await supabase.from('scanner_presets').upsert(rowsToSync);
-        if (!cancelled) {
+        if (!cancelled && presetStatusRevisionRef.current === statusRevision) {
           setPresetStatus(
             upsertError
               ? 'Presets are saved locally; account sync is unavailable.'
@@ -766,18 +786,13 @@ export default function ScannerPage() {
   const resultEnd = Math.min(total, (page + 1) * PAGE_SIZE);
 
   const toggleAssetGroup = (group: ScannerAssetGroup) => {
-    setFilters((current) => {
-      const selected = current.assetGroups.includes(group);
-      if (selected && current.assetGroups.length === 1) return current;
-      return {
-        ...current,
-        assetGroups: selected
-          ? current.assetGroups.filter((value) => value !== group)
-          : SCANNER_ASSET_GROUPS.filter((value) => [...current.assetGroups, group].includes(value)),
-      };
+    const selected = filters.assetGroups.includes(group);
+    if (selected && filters.assetGroups.length === 1) return;
+    updateFilters({
+      assetGroups: selected
+        ? filters.assetGroups.filter((value) => value !== group)
+        : SCANNER_ASSET_GROUPS.filter((value) => [...filters.assetGroups, group].includes(value)),
     });
-    setPage(0);
-    setActivePresetId('');
   };
 
   const changeSort = (sort: ScannerSortKey) => {
@@ -788,6 +803,7 @@ export default function ScannerPage() {
   };
 
   const savePreset = async () => {
+    const statusRevision = ++presetStatusRevisionRef.current;
     const name = presetName.trim();
     if (!name) {
       setPresetStatus('Name the preset before saving.');
@@ -806,6 +822,7 @@ export default function ScannerPage() {
         assetGroups: [...filters.assetGroups],
         fieldFilters: (filters.fieldFilters ?? []).map((filter) => ({ ...filter })),
       },
+      tableView,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
@@ -829,24 +846,31 @@ export default function ScannerPage() {
         id: preset.id,
         user_id: authUser.id,
         name: preset.name,
-        definition: preset.filters,
+        definition: serializeScannerPresetDefinition(preset),
         created_at: new Date(preset.createdAt).toISOString(),
         updated_at: new Date(preset.updatedAt).toISOString(),
       });
-      setPresetStatus(
-        syncError ? 'Preset saved locally; account sync failed.' : 'Preset saved to your account.',
-      );
+      if (presetStatusRevisionRef.current === statusRevision) {
+        setPresetStatus(
+          syncError
+            ? 'Preset saved locally; account sync failed.'
+            : 'Preset saved to your account.',
+        );
+      }
     }
   };
 
   const applyPreset = (presetId: string) => {
+    presetStatusRevisionRef.current += 1;
     setActivePresetId(presetId);
     const preset = presets.find((value) => value.id === presetId);
     if (!preset) {
       setPresetName('');
+      setPresetStatus('');
       return;
     }
     setPresetName(preset.name);
+    setTableView(preset.tableView);
     const migrated = migrateScannerFilters(preset.filters);
     setFilters({
       ...migrated,
@@ -859,6 +883,7 @@ export default function ScannerPage() {
 
   const deletePreset = async () => {
     if (!activePresetId) return;
+    presetStatusRevisionRef.current += 1;
     const next = presets.filter((preset) => preset.id !== activePresetId);
     setPresets(next);
     persistLocalPresets(next);
@@ -875,10 +900,15 @@ export default function ScannerPage() {
   const resetFilters = () => {
     setFilters({ ...DEFAULT_SCANNER_FILTERS, assetGroups: ['stocks'] });
     setPage(0);
-    setActivePresetId('');
-    setPresetName('');
+    markPresetDirty();
     setFilterMenuOpen(false);
     setEditingField(null);
+  };
+
+  const changeTableView = (view: ScannerTableView) => {
+    if (view === tableView) return;
+    setTableView(view);
+    markPresetDirty();
   };
 
   const openChart = (row: ScannerRow) => {
@@ -985,7 +1015,10 @@ export default function ScannerPage() {
                 maxLength={80}
                 placeholder="Screen name"
                 value={presetName}
-                onChange={(event) => setPresetName(event.target.value)}
+                onChange={(event) => {
+                  setPresetName(event.target.value);
+                  markPresetDirty();
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') void savePreset();
                 }}
@@ -1319,7 +1352,7 @@ export default function ScannerPage() {
               type="button"
               aria-pressed={tableView === 'performance'}
               aria-label="Performance view"
-              onClick={() => setTableView('performance')}
+              onClick={() => changeTableView('performance')}
             >
               <LineChart size={18} />
             </button>
@@ -1331,7 +1364,7 @@ export default function ScannerPage() {
                 role="tab"
                 aria-selected={tableView === view.id}
                 key={view.id}
-                onClick={() => setTableView(view.id)}
+                onClick={() => changeTableView(view.id)}
               >
                 {view.label}
               </button>
@@ -1353,7 +1386,7 @@ export default function ScannerPage() {
             <button
               type="button"
               aria-label="More scanner views"
-              onClick={() => setTableView('overview')}
+              onClick={() => changeTableView('overview')}
             >
               <MoreHorizontal size={17} />
             </button>

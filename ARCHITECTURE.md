@@ -185,10 +185,17 @@ universe. Those require new provider boundaries rather than inferred rows.
 Scanner presets use `procharting.scannerPresets` in localStorage so they work
 when Supabase is absent or the user is signed out. Signed-in sessions merge and
 upsert the same preset ids through `public.scanner_presets`, introduced by
-`infra/supabase/migrations/004_scanner_presets.sql`. The table stores one JSON
-filter definition per named preset and uses row-level policies for owner-only
-select, insert, update, and delete. A sync failure never removes the local copy
-or blocks market scanning.
+`infra/supabase/migrations/004_scanner_presets.sql`. A selected screen remains
+attached while its markets, search, filters, sort, name, reset state, or data
+view changes; Save updates that same id instead of creating a duplicate. The
+saved definition contains the filter state and selected table-view id, while
+pagination, refresh state, and open dialogs stay transient. The JSON column also
+accepts the previous filters-only account shape, and local preset objects without
+a table-view id default to Custom, so this expansion needs no database migration.
+Row-level policies remain responsible for owner-only select, insert, update, and
+delete. Sync completion messages are revision-guarded so an in-flight account
+operation cannot hide newer unsaved changes. A sync failure never removes the
+local copy or blocks market scanning.
 
 ## Recent Stock Symbol Note
 

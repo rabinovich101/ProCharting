@@ -1,6 +1,11 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
-import { parseScannerNumber } from '../../lib/scanner';
+import {
+  DEFAULT_SCANNER_FILTERS,
+  parseScannerNumber,
+  parseScannerPresetDefinition,
+  serializeScannerPresetDefinition,
+} from '../../lib/scanner';
 
 const rows = [
   {
@@ -220,6 +225,68 @@ const installMocks = async (page: Page) => {
   await page.route('**/api/**', fulfillApi);
 };
 
+test('migrates legacy and current saved-screen definitions', () => {
+  const legacyFilters = {
+    ...DEFAULT_SCANNER_FILTERS,
+    assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+    fieldFilters: [],
+  };
+  expect(parseScannerPresetDefinition(legacyFilters)).toEqual({
+    filters: legacyFilters,
+    tableView: 'custom',
+  });
+
+  const currentDefinition = { filters: legacyFilters, tableView: 'technicals' as const };
+  expect(parseScannerPresetDefinition(currentDefinition)).toEqual(currentDefinition);
+  expect(
+    serializeScannerPresetDefinition({
+      id: 'screen-id',
+      name: 'Current screen',
+      ...currentDefinition,
+      createdAt: 1,
+      updatedAt: 2,
+    }),
+  ).toEqual(currentDefinition);
+});
+
+test('loads a legacy local saved screen without a table view', async ({ page }) => {
+  await installMocks(page);
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          {
+            id: 'legacy-screen',
+            name: 'Legacy screen',
+            filters,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        query: 'aapl',
+        fieldFilters: [],
+      },
+    },
+  );
+
+  await page.goto('/scanner');
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Legacy screen' });
+  await expect(page.getByPlaceholder('Search symbols')).toHaveValue('aapl');
+  await expect(page.getByRole('tab', { name: 'Custom', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
 test('opens from the existing rail icon and scans multiple asset types', async ({ page }) => {
   await installMocks(page);
   await page.goto('/');
@@ -280,10 +347,90 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status')).toContainText('Preset saved locally');
 
-  await page.reload();
+  const savedScreens = page.getByRole('combobox', { name: 'Saved scanner presets' });
+  const originalPresetId = await savedScreens.inputValue();
+  expect(originalPresetId).not.toBe('');
+
+  await page.getByRole('button', { name: 'More scanner views' }).click();
+  await expect(savedScreens).toHaveValue(originalPresetId);
+  await expect(page.getByRole('status')).toContainText('Unsaved changes');
+
+  await page.getByRole('button', { name: 'Reset options' }).click();
+  await expect(savedScreens).toHaveValue(originalPresetId);
+  await expect(page.getByText('Chg % greater than or equal 2')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Spot crypto' }).click();
+  await expect(savedScreens).toHaveValue(originalPresetId);
+  await expect(page.getByRole('button', { name: 'Spot crypto' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Momentum leaders');
+  await expect(savedScreens).toHaveValue(originalPresetId);
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const updatedFilterCatalog = page.getByRole('dialog', { name: 'Filters' });
+  await updatedFilterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('textbox').fill('2');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(savedScreens).toHaveValue(originalPresetId);
+
+  await page.getByPlaceholder('Search symbols').fill('nvda');
+  await page.getByRole('tab', { name: 'Valuation', exact: true }).click();
   await page
-    .getByRole('combobox', { name: 'Saved scanner presets' })
-    .selectOption({ label: 'Momentum stocks' });
+    .getByRole('columnheader', { name: 'Price', exact: true })
+    .getByRole('button', { name: 'Price', exact: true })
+    .click();
+  await expect(savedScreens).toHaveValue(originalPresetId);
+  await expect(page.getByRole('status')).toContainText('Unsaved changes');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+
+  const storedScreens = await page.evaluate(() =>
+    JSON.parse(window.localStorage.getItem('procharting.scannerPresets') ?? '[]'),
+  );
+  expect(storedScreens).toHaveLength(1);
+  expect(storedScreens[0]).toMatchObject({
+    id: originalPresetId,
+    name: 'Momentum leaders',
+    tableView: 'valuation',
+    filters: {
+      assetGroups: ['stocks', 'spot'],
+      query: 'nvda',
+      fieldFilters: [{ field: 'changePercent', operator: 'gte', value: '2' }],
+      sort: 'price',
+      direction: 'desc',
+    },
+  });
+
+  await page.reload();
+  const restoredRequestPromise = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('query') === 'nvda'
+    );
+  });
+  await savedScreens.selectOption({ label: 'Momentum leaders' });
+  const restoredRequestUrl = new URL((await restoredRequestPromise).url());
+  expect(restoredRequestUrl.searchParams.get('assets')).toBe('stocks,spot');
+  expect(restoredRequestUrl.searchParams.get('sort')).toBe('price');
+  expect(restoredRequestUrl.searchParams.get('direction')).toBe('desc');
+  expect(JSON.parse(restoredRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'changePercent', operator: 'gte', value: '2' },
+  ]);
+  await expect(page.getByRole('heading', { name: 'Momentum leaders' })).toBeVisible();
+  await expect(page.getByPlaceholder('Search symbols')).toHaveValue('nvda');
+  await expect(page.getByRole('button', { name: 'Spot crypto' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByText('Chg % greater than or equal 2')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Valuation', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('columnheader', { name: 'Enterprise value' })).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await page.getByRole('link', { name: 'Open NVDA chart' }).click();
   await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
