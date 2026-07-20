@@ -372,7 +372,8 @@ Redesign the existing unified scanner as a light, high-density TradingView-style
 - [x] Update `ARCHITECTURE.md` with the dynamic filter contract and supported-field boundary.
 - [x] Run TypeScript, unit, full Playwright, production build, and diff checks.
 - [x] Perform matching desktop/mobile browser and DevTools QA and complete `design-qa.md` with a passing result.
-- [x] Clean generated artifacts, complete this review, commit, push, and confirm a clean worktree.
+- [x] Clean generated artifacts, complete this review, commit, and confirm a clean worktree.
+- [ ] Push the commit to the existing GitHub upstream after explicit approval.
 
 ## Review
 
@@ -10776,3 +10777,38 @@ Let stock charts load the complete available 30-minute history instead of stoppi
 - Live verification loaded 21,140 AAPL 30-minute candles in `[5000, 5000, 5000, 5000, 1140, 0]` pages from 2020-07-27 through 2026-07-17. The rendered chart showed the multi-year series and DevTools reported no warnings or errors.
 - Verification passed: app/root TypeScript checks, provider test, focused stock Playwright regression, optimized Next.js production build, all 36 Playwright tests, and `git diff --check`.
 - `.env` was read only for configured credential presence/live verification and was not modified. Browser tabs, the local dev server, and generated Playwright artifacts were cleaned.
+
+# Scanner Saved-Screen Updates
+
+## Goal
+
+Let a user edit the scanner while a named saved screen is selected, press Save, and update that same screen with the complete scanner configuration so it restores after reload or account sync.
+
+## Investigation / Decisions
+
+- The scanner already treats named presets as “Saved screens,” so no second workspace or persistence system is needed.
+- The existing `savePreset()` function can update a selected preset by id, but every filter and asset-group change clears `activePresetId`. That makes the update branch unreachable after normal edits and causes Save to create a duplicate screen instead.
+- Keep the selected screen id and name while its configuration is edited. Configuration changes will report `Unsaved changes.` and Save will update the same id. Selecting the blank `Saved screens` option remains the explicit path for creating a new screen from the current configuration.
+- A saved screen includes asset groups, search, structured filters, sorting, and the selected result-table data view. Pagination, refresh state, and open dialogs remain transient navigation state.
+- Add the table-view id to the typed preset model and to Supabase's JSON definition. Local presets without that field and account rows containing the previous filters-only JSON shape will load as the `Custom` view, preserving backward compatibility without a database migration.
+- Keep the change focused on scanner state, scanner tests, and scanner architecture documentation. `.env` will not be modified.
+
+## Checklist
+
+- [x] Keep a selected saved screen active while its filters, markets, sort, name, reset state, or data view are edited.
+- [x] Save the selected table/data view locally and through account sync, with backward-compatible preset loading.
+- [x] Add focused Playwright coverage for updating one screen in place and restoring all saved state after reload.
+- [x] Update `ARCHITECTURE.md` with the complete saved-screen contract and compatibility behavior.
+- [x] Run scanner Playwright coverage, TypeScript, production build, diff checks, and browser/DevTools QA.
+- [x] Clean generated artifacts, complete this review, commit, push, and confirm a clean worktree.
+
+## Review
+
+- Saved screens now remain selected while markets, search, structured filters, sorting, names, reset state, or table/data views change. The shared dirty path reports `Unsaved changes.`, and Save updates the existing id rather than creating a duplicate.
+- Persisted screen definitions now include filters plus the selected table view for both localStorage and Supabase. The shared parser accepts the previous filters-only account JSON, while local objects without `tableView` hydrate to Custom.
+- Added a revision guard so a slow account-sync or save completion cannot overwrite a newer dirty, loaded, or deleted status message.
+- Expanded scanner Playwright coverage exercises every distinct configuration mutation path, proves the selected id and single-record count remain stable, verifies the complete saved request state after reload, and covers legacy local plus legacy/current account definition formats.
+- Interactive browser/DevTools QA created, edited, updated, reloaded, and restored one saved screen. The same id remained selected, the stored query/view restored, browser console warnings/errors were empty, and relevant scanner requests returned HTTP 200.
+- Verification passed: full workspace TypeScript, changed-source Prettier, `git diff --check`, the 7-test scanner suite, all 38 Playwright tests, the root package build, and the optimized Next.js production build.
+- Generated `.next` and Playwright test-result artifacts were removed. `.env` was not modified.
+- The local commit is complete; pushing it is pending explicit approval for the configured GitHub remote.
