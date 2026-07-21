@@ -19,7 +19,7 @@ import styles from './IndicatorEditorDialog.module.css';
 interface IndicatorEditorDialogProps {
   open: boolean;
   onClose: () => void;
-  onSave: (program: CompiledProScriptIndicator) => void;
+  onSave: (program: CompiledProScriptIndicator) => Promise<void>;
 }
 
 export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditorDialogProps) {
@@ -32,8 +32,10 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const publishingRef = useRef(false);
   const [source, setSource] = useState(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
   const [compilerError, setCompilerError] = useState<string | null>(null);
+  const [isPublishing, setIsPublishing] = useState(false);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -51,7 +53,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
-        onCloseRef.current();
+        if (!publishingRef.current) onCloseRef.current();
         return;
       }
 
@@ -88,7 +90,9 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     };
   }, [open]);
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
+    if (publishingRef.current) return;
+
     let program: CompiledProScriptIndicator;
 
     try {
@@ -101,9 +105,20 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     }
 
     setCompilerError(null);
-    onSave(program);
-    setSource(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
-    onClose();
+    publishingRef.current = true;
+    setIsPublishing(true);
+    try {
+      await onSave(program);
+      setSource(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+      onClose();
+    } catch (error) {
+      setCompilerError(
+        error instanceof Error ? error.message : 'The indicator could not be published.',
+      );
+    } finally {
+      publishingRef.current = false;
+      setIsPublishing(false);
+    }
   }, [onClose, onSave, source]);
 
   const handleSourceChange = (nextSource: string) => {
@@ -114,7 +129,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   const handleSourceKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
-      handleSave();
+      void handleSave();
     }
   };
 
@@ -129,12 +144,13 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     <div
       className={styles.backdrop}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (!isPublishing && event.target === event.currentTarget) onClose();
       }}
     >
       <div
         aria-labelledby={titleId}
         aria-modal="true"
+        aria-busy={isPublishing}
         className={styles.dialog}
         ref={dialogRef}
         role="dialog"
@@ -143,17 +159,18 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
           <div className={styles.heading}>
             <div className={styles.titleRow}>
               <h2 className={styles.title} id={titleId}>
-                Create indicator
+                Publish indicator
               </h2>
               <span className={styles.badge}>ProScript v1</span>
             </div>
             <p className={styles.subtitle}>
-              Write a chart study, compile it, and add it to this chart.
+              Publish a chart study for everyone, then add it to this chart.
             </p>
           </div>
           <button
-            aria-label="Close Create indicator dialog"
+            aria-label="Close Publish indicator dialog"
             className={styles.closeButton}
+            disabled={isPublishing}
             onClick={onClose}
             type="button"
           >
@@ -177,6 +194,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
               autoComplete="off"
               autoCorrect="off"
               className={styles.source}
+              disabled={isPublishing}
               id={sourceId}
               onChange={(event) => handleSourceChange(event.target.value)}
               onKeyDown={handleSourceKeyDown}
@@ -191,7 +209,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
             )}
             <div className={styles.editorHint} id={sourceHintId}>
               <span>Statements run from top to bottom.</span>
-              <span>Ctrl/⌘ Enter to save</span>
+              <span>Ctrl/⌘ Enter to publish</span>
             </div>
           </section>
 
@@ -232,20 +250,33 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
         </div>
 
         <footer className={styles.actions}>
-          <button className={styles.restoreButton} onClick={restoreExample} type="button">
+          <button
+            className={styles.restoreButton}
+            disabled={isPublishing}
+            onClick={restoreExample}
+            type="button"
+          >
             Restore example
           </button>
           <div className={styles.actionGroup}>
-            <button className={styles.cancelButton} onClick={onClose} type="button">
+            <button
+              className={styles.cancelButton}
+              disabled={isPublishing}
+              onClick={onClose}
+              type="button"
+            >
               Cancel
             </button>
             <button
               aria-keyshortcuts="Control+Enter Meta+Enter"
               className={styles.saveButton}
-              onClick={handleSave}
+              disabled={isPublishing}
+              onClick={() => {
+                void handleSave();
+              }}
               type="button"
             >
-              Save and add to chart
+              {isPublishing ? 'Publishing…' : 'Publish and add to chart'}
             </button>
           </div>
         </footer>

@@ -201,3 +201,19 @@ verification, and identity-provider records in the `auth` schema.
   revoked. Writes go through the Next.js `/api/user-tracking` route after
   Supabase bearer-token validation, and admin reads use the server-only
   service-role boundary.
+
+## Shared ProScript Indicator Schema
+
+`migrations/005_proscript_indicators.sql` creates
+`public.proscript_indicators` for the chart-wide community library:
+
+- every valid row stores the server-derived ProScript v1 title, source, pane,
+  schema version, creator id, and publication timestamp;
+- a generated SHA-256 source hash prevents identical scripts from appearing
+  more than once in the shared catalog;
+- the API limits each authenticated account to 50 unique publications;
+- Row Level Security is enabled and direct `anon`/`authenticated` table access
+  is revoked;
+- public reads and authenticated publications go through the Next.js
+  `/api/indicators` route, which recompiles source before insertion and uses
+  the server-only service role for database access.
