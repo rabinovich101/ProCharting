@@ -371,6 +371,16 @@
   filter: brightness(1.05);
 }
 
+.closeButton:disabled,
+.restoreButton:disabled,
+.cancelButton:disabled,
+.saveButton:disabled {
+  cursor: wait;
+  filter: none;
+  opacity: 0.58;
+  transform: none;
+}
+
 .saveButton:active,
 .restoreButton:active,
 .cancelButton:active {

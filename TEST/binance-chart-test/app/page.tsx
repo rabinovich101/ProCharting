@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -37,11 +38,12 @@ import {
   type IndicatorSmoothingType,
   type IndicatorSource,
 } from '@/lib/indicators';
+import { type CompiledProScriptIndicator } from '@/lib/strategy';
 import {
-  compileProScriptIndicator,
-  type CompiledProScriptIndicator,
-  type ProScriptIndicatorPane,
-} from '@/lib/strategy';
+  fetchSharedProScriptIndicators,
+  publishSharedProScriptIndicator,
+  type SharedProScriptIndicator,
+} from '@/lib/sharedIndicators';
 import {
   buildKagiSegments,
   buildLineBreakBricks,
@@ -781,14 +783,6 @@ interface IndicatorTemplate {
   indicators: ActiveIndicator[];
 }
 
-interface SavedProScriptIndicator {
-  id: string;
-  title: string;
-  source: string;
-  pane: ProScriptIndicatorPane;
-  createdAt: number;
-}
-
 interface SavedChartPaneSnapshot {
   symbol: string;
   timeframe: string;
@@ -983,60 +977,17 @@ const getSymbolVenue = (symbol: string): Venue => {
 
 const isYahooFinanceVenue = (venue: Venue) => venue === 'stocks' || venue === 'indices';
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
-const PROSCRIPT_INDICATOR_STORAGE_KEY = 'procharting.proscript.indicators.v1';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
 const USER_TRACKING_DEVICE_STORAGE_KEY = 'procharting.userTrackingDevice';
 const MAX_SAVED_CHART_LAYOUTS = 12;
-const MAX_SAVED_PROSCRIPT_INDICATORS = 50;
 const DEFAULT_ACCOUNT_LAYOUT_ID = 'layout-default';
 const DEFAULT_ACCOUNT_LAYOUT_NAME = 'Default';
 const DEFAULT_ACCOUNT_LAYOUT_SYMBOL = 'BTCUSDT';
 const DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME = '1d';
 const DEFAULT_ACCOUNT_LAYOUT_THEME: ThemeName = 'light';
 
-const parseSavedProScriptIndicators = (raw: string): SavedProScriptIndicator[] => {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-
-    const ids = new Set<string>();
-    const indicators: SavedProScriptIndicator[] = [];
-    for (const candidate of parsed.slice(0, MAX_SAVED_PROSCRIPT_INDICATORS)) {
-      if (!candidate || typeof candidate !== 'object') continue;
-      const record = candidate as Record<string, unknown>;
-      if (
-        typeof record.id !== 'string' ||
-        record.id.length === 0 ||
-        ids.has(record.id) ||
-        typeof record.source !== 'string' ||
-        typeof record.createdAt !== 'number' ||
-        !Number.isFinite(record.createdAt)
-      ) {
-        continue;
-      }
-
-      try {
-        const program = compileProScriptIndicator(record.source);
-        ids.add(record.id);
-        indicators.push({
-          id: record.id,
-          title: program.title,
-          source: program.source,
-          pane: program.pane,
-          createdAt: record.createdAt,
-        });
-      } catch {
-        // Ignore malformed browser storage without making the chart unavailable.
-      }
-    }
-
-    return indicators;
-  } catch {
-    return [];
-  }
-};
 const LAYOUT_SYNC_LABELS: Record<LayoutSyncKey, string> = {
   symbol: 'Symbol',
   interval: 'Interval',
@@ -8456,12 +8407,14 @@ interface IndicatorsDropdownProps {
   onAddIndicator: (definitionId: string) => void;
   favoriteIndicatorIds: string[];
   onToggleFavorite: (definitionId: string) => void;
-  savedProScriptIndicators: SavedProScriptIndicator[];
+  savedProScriptIndicators: SharedProScriptIndicator[];
+  sharedCatalogStatus: 'loading' | 'ready' | 'error';
   onCreateIndicator: () => void;
-  onAddProScriptIndicator: (script: SavedProScriptIndicator) => void;
+  onAddProScriptIndicator: (script: SharedProScriptIndicator) => void;
+  onRefreshProScriptIndicators: () => void;
 }
 
-type IndicatorPickerCategory = 'Favorites' | 'My scripts' | 'Technicals' | 'Fundamentals';
+type IndicatorPickerCategory = 'Favorites' | 'Community' | 'Technicals' | 'Fundamentals';
 
 function IndicatorsDropdown({
   count,
@@ -8472,8 +8425,10 @@ function IndicatorsDropdown({
   favoriteIndicatorIds,
   onToggleFavorite,
   savedProScriptIndicators,
+  sharedCatalogStatus,
   onCreateIndicator,
   onAddProScriptIndicator,
+  onRefreshProScriptIndicators,
 }: IndicatorsDropdownProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -8483,7 +8438,7 @@ function IndicatorsDropdown({
   const favoriteIdSet = useMemo(() => new Set(favoriteIndicatorIds), [favoriteIndicatorIds]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const options = INDICATOR_DEFINITIONS.filter((definition) => {
-    if (category === 'My scripts') return false;
+    if (category === 'Community') return false;
     const matchesCategory =
       category === 'Favorites'
         ? favoriteIdSet.has(definition.id)
@@ -8499,7 +8454,7 @@ function IndicatorsDropdown({
     return matchesCategory && matchesSearch;
   });
   const proScriptOptions =
-    category === 'My scripts'
+    category === 'Community'
       ? savedProScriptIndicators.filter(
           (script) =>
             normalizedQuery.length === 0 ||
@@ -8522,6 +8477,7 @@ function IndicatorsDropdown({
     if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       setOpenMenu('indicators');
+      onRefreshProScriptIndicators();
       window.requestAnimationFrame(() => searchRef.current?.focus());
     }
   };
@@ -8557,7 +8513,7 @@ function IndicatorsDropdown({
 
   const handleProScriptItemKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
-    script: SavedProScriptIndicator,
+    script: SharedProScriptIndicator,
     index: number
   ) => {
     if (event.key === 'ArrowDown') {
@@ -8600,7 +8556,10 @@ function IndicatorsDropdown({
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls="indicators-menu"
-        onClick={() => setOpenMenu(isOpen ? null : 'indicators')}
+        onClick={() => {
+          setOpenMenu(isOpen ? null : 'indicators');
+          if (!isOpen) onRefreshProScriptIndicators();
+        }}
         onKeyDown={handleTriggerKeyDown}
       >
         <HeaderIcon name="indicators" />
@@ -8629,11 +8588,11 @@ function IndicatorsDropdown({
               <button
                 type="button"
                 className="indicator-create-button"
-                aria-label="Create new indicator"
+                aria-label="Publish new indicator"
                 onClick={onCreateIndicator}
               >
                 <Plus aria-hidden="true" />
-                <span>Create new indicator</span>
+                <span>Publish indicator</span>
               </button>
               <button type="button" className="picker-close" aria-label="Close indicators" onClick={closeMenu}>
                 <span aria-hidden="true" />
@@ -8678,11 +8637,11 @@ function IndicatorsDropdown({
               <button
                 type="button"
                 className="indicator-category-button"
-                data-active={category === 'My scripts'}
-                aria-pressed={category === 'My scripts'}
-                onClick={() => setCategory('My scripts')}
+                data-active={category === 'Community'}
+                aria-pressed={category === 'Community'}
+                onClick={() => setCategory('Community')}
               >
-                My scripts
+                Community
               </button>
               <span>Built-in</span>
               <button
@@ -8713,24 +8672,34 @@ function IndicatorsDropdown({
                 <span>Patterns</span>
               </div>
               <span className="indicator-results-label">
-                {category === 'My scripts' ? 'My script name' : 'Script name'}
+                {category === 'Community' ? 'Community script name' : 'Script name'}
               </span>
-              {category === 'My scripts' && proScriptOptions.length === 0 && (
+              {category === 'Community' && proScriptOptions.length === 0 && (
                 <div className="indicator-favorites-empty indicator-scripts-empty">
                   <ChartNoAxesCombined aria-hidden="true" />
                   <strong>
-                    {normalizedQuery.length === 0
-                      ? 'No custom indicators yet'
-                      : 'No custom indicators match your search'}
+                    {sharedCatalogStatus === 'loading'
+                      ? 'Loading community indicators'
+                      : sharedCatalogStatus === 'error'
+                        ? 'Community library unavailable'
+                        : normalizedQuery.length === 0
+                          ? 'No community indicators yet'
+                          : 'No community indicators match your search'}
                   </strong>
                   <small>
-                    {normalizedQuery.length === 0
-                      ? 'Create a ProScript v1 indicator and save it in this browser.'
-                      : 'Try another search or create a new indicator.'}
+                    {sharedCatalogStatus === 'loading'
+                      ? 'Checking the shared ProScript catalog.'
+                      : sharedCatalogStatus === 'error'
+                        ? 'Open Indicators again to retry the shared catalog.'
+                        : normalizedQuery.length === 0
+                          ? 'Publish a ProScript v1 indicator for everyone to use.'
+                          : 'Try another search or publish a new indicator.'}
                   </small>
-                  <button type="button" onClick={onCreateIndicator}>
-                    Create your first indicator
-                  </button>
+                  {sharedCatalogStatus !== 'loading' && (
+                    <button type="button" onClick={onCreateIndicator}>
+                      Publish an indicator
+                    </button>
+                  )}
                 </div>
               )}
               {category === 'Favorites' && options.length === 0 && (
@@ -8764,7 +8733,7 @@ function IndicatorsDropdown({
                       <span className="menu-item-copy">
                         <strong>{script.title}</strong>
                         <small>
-                          ProScript v1 · {script.pane === 'price' ? 'Price overlay' : 'Separate pane'}
+                          Community · ProScript v1 · {script.pane === 'price' ? 'Price overlay' : 'Separate pane'}
                         </small>
                       </span>
                       <span className="indicator-kind">ProScript</span>
@@ -10078,7 +10047,11 @@ export default function Home() {
     if (activeDrawingTool) setRailZoomActive(false);
   }, [activeDrawingTool]);
   const [activeIndicators, setActiveIndicators] = useState<ActiveIndicator[]>(createDefaultActiveIndicators);
-  const [savedProScriptIndicators, setSavedProScriptIndicators] = useState<SavedProScriptIndicator[]>([]);
+  const [savedProScriptIndicators, setSavedProScriptIndicators] = useState<SharedProScriptIndicator[]>([]);
+  const [sharedIndicatorCatalogStatus, setSharedIndicatorCatalogStatus] = useState<
+    'loading' | 'ready' | 'error'
+  >('loading');
+  const sharedIndicatorRequestIdRef = useRef(0);
   const [indicatorEditorOpen, setIndicatorEditorOpen] = useState(false);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
@@ -11619,14 +11592,28 @@ export default function Home() {
     });
   };
 
-  useEffect(() => {
+  const refreshSharedProScriptIndicators = useCallback(async () => {
+    const requestId = sharedIndicatorRequestIdRef.current + 1;
+    sharedIndicatorRequestIdRef.current = requestId;
+    setSharedIndicatorCatalogStatus('loading');
+
     try {
-      const rawIndicators = window.localStorage.getItem(PROSCRIPT_INDICATOR_STORAGE_KEY);
-      setSavedProScriptIndicators(rawIndicators ? parseSavedProScriptIndicators(rawIndicators) : []);
+      const indicators = await fetchSharedProScriptIndicators();
+      if (sharedIndicatorRequestIdRef.current !== requestId) return;
+      setSavedProScriptIndicators(indicators);
+      setSharedIndicatorCatalogStatus('ready');
     } catch {
-      setSavedProScriptIndicators([]);
+      if (sharedIndicatorRequestIdRef.current !== requestId) return;
+      setSharedIndicatorCatalogStatus('error');
     }
   }, []);
+
+  useEffect(() => {
+    void refreshSharedProScriptIndicators();
+    return () => {
+      sharedIndicatorRequestIdRef.current += 1;
+    };
+  }, [refreshSharedProScriptIndicators]);
 
   useEffect(() => {
     try {
@@ -11902,17 +11889,7 @@ export default function Home() {
     });
   };
 
-  const persistSavedProScriptIndicators = (indicators: SavedProScriptIndicator[]) => {
-    const nextIndicators = indicators.slice(0, MAX_SAVED_PROSCRIPT_INDICATORS);
-    setSavedProScriptIndicators(nextIndicators);
-    try {
-      window.localStorage.setItem(PROSCRIPT_INDICATOR_STORAGE_KEY, JSON.stringify(nextIndicators));
-    } catch {
-      // Browser persistence is optional; the new indicator remains usable this session.
-    }
-  };
-
-  const createActiveProScriptIndicator = (script: SavedProScriptIndicator): ActiveIndicator => ({
+  const createActiveProScriptIndicator = (script: SharedProScriptIndicator): ActiveIndicator => ({
     ...createActiveIndicator(
       PROSCRIPT_INDICATOR_DEFINITION_ID,
       `${script.id}-${Date.now()}-${activeIndicators.length}`,
@@ -11926,7 +11903,7 @@ export default function Home() {
     },
   });
 
-  const addSavedProScriptIndicator = (script: SavedProScriptIndicator) => {
+  const addSavedProScriptIndicator = (script: SharedProScriptIndicator) => {
     setAndPersistActiveIndicators([...activeIndicators, createActiveProScriptIndicator(script)]);
   };
 
@@ -11939,24 +11916,26 @@ export default function Home() {
 
   const openIndicatorEditor = () => {
     setOpenMenu(null);
+    if (!isAuthenticated) {
+      openAuthPanel('signup', 'publish community indicators');
+      return;
+    }
     setIndicatorEditorOpen(true);
   };
 
-  const saveProScriptIndicator = (program: CompiledProScriptIndicator) => {
-    const createdAt = Date.now();
-    const idSuffix =
-      typeof window.crypto?.randomUUID === 'function'
-        ? window.crypto.randomUUID()
-        : `${createdAt}-${Math.random().toString(36).slice(2)}`;
-    const script: SavedProScriptIndicator = {
-      id: `proscript-${idSuffix}`,
-      title: program.title,
-      source: program.source,
-      pane: program.pane,
-      createdAt,
-    };
+  const saveProScriptIndicator = async (program: CompiledProScriptIndicator) => {
+    const currentSession =
+      authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null);
+    if (!currentSession?.access_token) {
+      throw new Error('Log in again to publish this indicator.');
+    }
 
-    persistSavedProScriptIndicators([script, ...savedProScriptIndicators]);
+    const script = await publishSharedProScriptIndicator(program, currentSession.access_token);
+    setSavedProScriptIndicators((current) => [
+      script,
+      ...current.filter((candidate) => candidate.id !== script.id),
+    ]);
+    setSharedIndicatorCatalogStatus('ready');
     setAndPersistActiveIndicators([...activeIndicators, createActiveProScriptIndicator(script)]);
   };
 
@@ -24331,8 +24310,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             favoriteIndicatorIds={favoriteIndicatorIds}
             onToggleFavorite={toggleIndicatorFavorite}
             savedProScriptIndicators={savedProScriptIndicators}
+            sharedCatalogStatus={sharedIndicatorCatalogStatus}
             onCreateIndicator={openIndicatorEditor}
             onAddProScriptIndicator={addSavedProScriptIndicator}
+            onRefreshProScriptIndicators={() => {
+              void refreshSharedProScriptIndicators();
+            }}
           />
 
           {isAuthenticated && (

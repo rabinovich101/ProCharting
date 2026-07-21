@@ -1,3 +1,44 @@
+# Shared ProScript Indicator Catalog
+
+## Goal
+
+Make every newly published ProScript indicator available to all chart users, including signed-out visitors, instead of keeping the reusable library in one browser profile.
+
+## Investigation / Decisions
+
+- The current `procharting.proscript.indicators.v1` library is browser-local, so another user or device cannot discover it. Active saved layouts already keep immutable source snapshots and should continue doing so after the catalog moves server-side.
+- Add a project-owned `public.proscript_indicators` Supabase table through migration `005`. The existing deploy helper already applies numbered migrations before the app restarts.
+- Keep direct table access closed to `anon` and `authenticated`. A new Next.js `/api/indicators` route will use the server-only service role, matching the existing user-tracking security boundary.
+- `GET /api/indicators` is public and returns the newest bounded catalog entries. `POST /api/indicators` requires a valid Supabase bearer token, recompiles the source with the product-owned ProScript v1 compiler, derives the trusted title/pane, and stores only valid programs.
+- Deduplicate identical source globally with a database-generated SHA-256 hash. A repeated publication returns the existing shared record instead of producing duplicate rows.
+- Publishing requires login; reading and adding community indicators remains available to everyone. This avoids exposing an anonymous public write endpoint that could be spammed or abused.
+- Rename the picker destination from `My scripts` to `Community` and use `Publish indicator` / `Publish and add to chart` language so the interface accurately describes the shared side effect.
+- Refresh the catalog on initial load and whenever the Indicators picker opens. A successful publication is inserted immediately into the current catalog and active chart.
+- Do not automatically upload old browser-local scripts. They were created under a private-storage contract; silently publishing them would be an unexpected data disclosure. Existing active layout snapshots continue rendering unchanged.
+- Keep the editor’s existing Aubergine/Plum/Paper/Lime/Pink palette, Rubik/monospace type roles, two-column desktop layout, stacked mobile layout, and focus behavior. The only visual change is precise publishing/community language plus an in-dialog pending/error state.
+- `.env` will not be modified.
+
+## Checklist
+
+- [x] Add the Supabase shared-indicator migration and deployment documentation.
+- [x] Add the public-read/authenticated-publish API with server validation and duplicate suppression.
+- [x] Replace browser-local catalog loading/saving with shared API loading and publishing.
+- [x] Update the picker/editor language, authentication gate, pending state, and recoverable errors.
+- [x] Add focused unit and Playwright coverage for public discovery, auth gating, invalid rows, refresh, and layout restoration.
+- [x] Update `ARCHITECTURE.md` with persistence, API, auth, migration, and legacy-local boundaries.
+- [x] Run TypeScript, unit tests, focused/full Playwright, production builds, browser/DevTools QA, formatting, and diff checks.
+- [ ] Remove generated artifacts, complete the review, commit, push, deploy/migrate if authorized, and confirm a clean synchronized worktree.
+
+## Review
+
+- Added `public.proscript_indicators` through migration `005`, with server-derived metadata, a generated SHA-256 source hash, creator attribution, publication timestamps, bounded source/title fields, RLS, and no direct `anon` or `authenticated` table privileges. The service role is the only database access path.
+- Added public `GET /api/indicators` discovery and authenticated `POST /api/indicators` publishing. The publish route validates the Supabase bearer token, recompiles source with the product-owned ProScript v1 compiler, suppresses duplicate source, limits each account to 50 unique publications, and never trusts client title or pane metadata.
+- Replaced the browser-local reusable library with a shared Community catalog. It loads on startup, refreshes whenever Indicators opens, lets signed-out visitors search and add scripts, and inserts a successful publication into both the current catalog and chart immediately. Existing full-source layout snapshots still restore independently; old private local scripts are not silently disclosed.
+- Updated the picker/editor to use explicit Publish/Community language, require sign-up before opening the publishing editor, disable dismissal and editing while a request is pending, and retain server errors in the dialog for recovery.
+- Verification passed: both unit suites, app and root TypeScript, focused custom-indicator Playwright (3/3), full Playwright (43/43), optimized Next.js build, root package build, migration application/schema inspection, live public-GET and anonymous-POST smoke tests, and `git diff --check`.
+- Desktop browser QA confirmed the public empty Community state and sign-up gate. At 390×844 the Community dialog measured 370×360 at a 10px horizontal inset, the document remained exactly 390px wide, and DevTools reported no warnings or errors.
+- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. The numbered migration and API become production-visible when this branch is merged/deployed; no unrequested production deployment was performed.
+
 # Custom ProScript Indicators
 
 ## Goal
