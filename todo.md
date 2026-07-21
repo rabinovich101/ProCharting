@@ -50,7 +50,7 @@ Let a chart user create a real custom indicator from the Indicators picker, writ
 - [x] Add focused Playwright coverage for invalid recovery, rendering, My scripts reuse, local-storage/layout restoration, refresh, and mobile bounds.
 - [x] Update `ARCHITECTURE.md` with the language grammar, runtime, persistence, rendering, and security boundaries.
 - [x] Run app typecheck, unit tests, focused/full Playwright, production build, desktop/mobile browser and DevTools QA, and `git diff --check`.
-- [ ] Remove generated browser/build artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+- [x] Remove generated browser/build artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
 
 ## Review
 
@@ -62,6 +62,7 @@ Let a chart user create a real custom indicator from the Indicators picker, writ
 - Verification passed: ProScript unit tests, app and root TypeScript checks, focused custom-indicator Playwright (3/3), the full Playwright suite (43/43), the optimized Next.js production build, the root package production build, new-file Prettier checks, and `git diff --check`.
 - Desktop browser QA confirmed the editor layout and chart context. At 390×844 the dialog measured 374×828 at an 8px inset, retained visible sticky actions, and caused no page overflow. DevTools reported zero warnings or errors.
 - Generated `.next` and Playwright test-result artifacts were removed. `.env` was not modified. Node's existing typeless-package warning and Next.js's existing multiple-lockfile/ESLint-plugin notices remain unrelated.
+- Implementation commit `27b0dc3` was pushed to `origin/codex/price-scale-gear-complete`; this completion record is the final administrative update.
 
 # Integrated Strategy Lab and ProScript Backtester
 
