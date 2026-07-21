@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 
 import {
   ProScriptError,
+  compileProScriptIndicator,
   compileProScript,
+  runProScriptIndicator,
   runProScript,
   selectCompletedStrategyCandles,
   type StrategyCandle,
@@ -45,6 +47,76 @@ assert.deepEqual(
   ['fast', 'slow'],
 );
 assert.equal(compiled.rules.length, 2);
+
+const compiledIndicator = compileProScriptIndicator(`indicator "Trend ribbon"
+overlay = false
+average = sma(close, 3)
+smooth = ema(average, 2)
+strength = rsi(close, 3)
+plot average
+plot smooth
+plot(strength)`);
+
+assert.equal(compiledIndicator.version, 1);
+assert.equal(compiledIndicator.title, 'Trend ribbon');
+assert.equal(compiledIndicator.pane, 'oscillator');
+assert.deepEqual(
+  compiledIndicator.series.map((definition) => definition.name),
+  ['average', 'smooth', 'strength'],
+);
+assert.deepEqual(
+  compiledIndicator.plots.map((plot) => plot.series),
+  ['average', 'smooth', 'strength'],
+);
+assert.equal(
+  compileProScriptIndicator('indicator "Price overlay"\nplot close').pane,
+  'price',
+);
+
+const customIndicatorResult = runProScriptIndicator(compiledIndicator.source, [
+  candle(1, 1),
+  candle(2, 2),
+  candle(3, 3),
+  candle(4, 4),
+  candle(5, 5),
+]);
+
+assert.deepEqual(customIndicatorResult.plots[0].values, [null, null, 2, 3, 4]);
+assert.deepEqual(customIndicatorResult.plots[1].values, [null, null, null, 2.5, 3.5]);
+assert.deepEqual(customIndicatorResult.plots[2].values, [null, null, null, 100, 100]);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "Broken"\nplot missing'),
+  (error) =>
+    error instanceof ProScriptError &&
+    error.line === 2 &&
+    /Unknown plot series "missing"/.test(error.message),
+);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "No output"\nvalue = ema(close, 3)'),
+  (error) => error instanceof ProScriptError && /at least one plot/i.test(error.message),
+);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "Strategy syntax"\nenter long when close > 1'),
+  (error) =>
+    error instanceof ProScriptError &&
+    error.line === 2 &&
+    /Unknown indicator statement/.test(error.message),
+);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "Duplicate"\nplot close\nplot close'),
+  (error) =>
+    error instanceof ProScriptError && error.line === 3 && /already plotted/.test(error.message),
+);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "Lookback"\nvalue = sma(close, 2001)\nplot value'),
+  (error) =>
+    error instanceof ProScriptError && error.line === 2 && /between 1 and 2000/.test(error.message),
+);
 
 assert.throws(
   () => compileProScript('strategy "Broken"\nthis is not ProScript'),

@@ -25,7 +25,9 @@ import {
   getIndicatorColorLabel,
   getIndicatorDefinition,
   getIndicatorLegendSuffix,
+  getIndicatorPane,
   getIndicatorSettingLabel,
+  PROSCRIPT_INDICATOR_DEFINITION_ID,
   sanitizePeriod,
   type ActiveIndicator,
   type IndicatorComputedSeries,
@@ -35,6 +37,11 @@ import {
   type IndicatorSmoothingType,
   type IndicatorSource,
 } from '@/lib/indicators';
+import {
+  compileProScriptIndicator,
+  type CompiledProScriptIndicator,
+  type ProScriptIndicatorPane,
+} from '@/lib/strategy';
 import {
   buildKagiSegments,
   buildLineBreakBricks,
@@ -64,6 +71,7 @@ import {
   type AssetType,
 } from '@/lib/assetDetails';
 import { StrategyLab } from '@/components/strategy/StrategyLab';
+import { IndicatorEditorDialog } from '@/components/indicators/IndicatorEditorDialog';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
   ICON_CATEGORIES,
@@ -773,6 +781,14 @@ interface IndicatorTemplate {
   indicators: ActiveIndicator[];
 }
 
+interface SavedProScriptIndicator {
+  id: string;
+  title: string;
+  source: string;
+  pane: ProScriptIndicatorPane;
+  createdAt: number;
+}
+
 interface SavedChartPaneSnapshot {
   symbol: string;
   timeframe: string;
@@ -967,16 +983,60 @@ const getSymbolVenue = (symbol: string): Venue => {
 
 const isYahooFinanceVenue = (venue: Venue) => venue === 'stocks' || venue === 'indices';
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
+const PROSCRIPT_INDICATOR_STORAGE_KEY = 'procharting.proscript.indicators.v1';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
 const USER_TRACKING_DEVICE_STORAGE_KEY = 'procharting.userTrackingDevice';
 const MAX_SAVED_CHART_LAYOUTS = 12;
+const MAX_SAVED_PROSCRIPT_INDICATORS = 50;
 const DEFAULT_ACCOUNT_LAYOUT_ID = 'layout-default';
 const DEFAULT_ACCOUNT_LAYOUT_NAME = 'Default';
 const DEFAULT_ACCOUNT_LAYOUT_SYMBOL = 'BTCUSDT';
 const DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME = '1d';
 const DEFAULT_ACCOUNT_LAYOUT_THEME: ThemeName = 'light';
+
+const parseSavedProScriptIndicators = (raw: string): SavedProScriptIndicator[] => {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+
+    const ids = new Set<string>();
+    const indicators: SavedProScriptIndicator[] = [];
+    for (const candidate of parsed.slice(0, MAX_SAVED_PROSCRIPT_INDICATORS)) {
+      if (!candidate || typeof candidate !== 'object') continue;
+      const record = candidate as Record<string, unknown>;
+      if (
+        typeof record.id !== 'string' ||
+        record.id.length === 0 ||
+        ids.has(record.id) ||
+        typeof record.source !== 'string' ||
+        typeof record.createdAt !== 'number' ||
+        !Number.isFinite(record.createdAt)
+      ) {
+        continue;
+      }
+
+      try {
+        const program = compileProScriptIndicator(record.source);
+        ids.add(record.id);
+        indicators.push({
+          id: record.id,
+          title: program.title,
+          source: program.source,
+          pane: program.pane,
+          createdAt: record.createdAt,
+        });
+      } catch {
+        // Ignore malformed browser storage without making the chart unavailable.
+      }
+    }
+
+    return indicators;
+  } catch {
+    return [];
+  }
+};
 const LAYOUT_SYNC_LABELS: Record<LayoutSyncKey, string> = {
   symbol: 'Symbol',
   interval: 'Interval',
@@ -7346,6 +7406,8 @@ const createDefaultSavedChartLayout = (timestamp = Date.now()): SavedChartLayout
 
 
 const getIndicatorLegendName = (indicator: ActiveIndicator, symbol: string) => {
+  if (indicator.proScript) return indicator.proScript.title;
+
   const definition = getIndicatorDefinition(indicator.definitionId);
 
   if (definition.formula === 'volume') return `Vol · ${formatSymbol(symbol).split('/')[0]}`;
@@ -8394,9 +8456,12 @@ interface IndicatorsDropdownProps {
   onAddIndicator: (definitionId: string) => void;
   favoriteIndicatorIds: string[];
   onToggleFavorite: (definitionId: string) => void;
+  savedProScriptIndicators: SavedProScriptIndicator[];
+  onCreateIndicator: () => void;
+  onAddProScriptIndicator: (script: SavedProScriptIndicator) => void;
 }
 
-type IndicatorPickerCategory = 'Favorites' | 'Technicals' | 'Fundamentals';
+type IndicatorPickerCategory = 'Favorites' | 'My scripts' | 'Technicals' | 'Fundamentals';
 
 function IndicatorsDropdown({
   count,
@@ -8406,6 +8471,9 @@ function IndicatorsDropdown({
   onAddIndicator,
   favoriteIndicatorIds,
   onToggleFavorite,
+  savedProScriptIndicators,
+  onCreateIndicator,
+  onAddProScriptIndicator,
 }: IndicatorsDropdownProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -8415,6 +8483,7 @@ function IndicatorsDropdown({
   const favoriteIdSet = useMemo(() => new Set(favoriteIndicatorIds), [favoriteIndicatorIds]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const options = INDICATOR_DEFINITIONS.filter((definition) => {
+    if (category === 'My scripts') return false;
     const matchesCategory =
       category === 'Favorites'
         ? favoriteIdSet.has(definition.id)
@@ -8429,6 +8498,15 @@ function IndicatorsDropdown({
 
     return matchesCategory && matchesSearch;
   });
+  const proScriptOptions =
+    category === 'My scripts'
+      ? savedProScriptIndicators.filter(
+          (script) =>
+            normalizedQuery.length === 0 ||
+            script.title.toLowerCase().includes(normalizedQuery) ||
+            script.source.toLowerCase().includes(normalizedQuery)
+        )
+      : [];
 
   // Fundamentals stay grouped by statement; other categories are alphabetical like TradingView.
   if (category !== 'Fundamentals') {
@@ -8477,6 +8555,35 @@ function IndicatorsDropdown({
     }
   };
 
+  const handleProScriptItemKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    script: SavedProScriptIndicator,
+    index: number
+  ) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      focusMenuItem('indicators', (index + 1) % proScriptOptions.length);
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      focusMenuItem('indicators', (index - 1 + proScriptOptions.length) % proScriptOptions.length);
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu();
+      return;
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onAddProScriptIndicator(script);
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       window.requestAnimationFrame(() => searchRef.current?.focus());
@@ -8490,7 +8597,7 @@ function IndicatorsDropdown({
         type="button"
         className="toolbar-trigger"
         aria-label={`Indicators, ${count} active`}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls="indicators-menu"
         onClick={() => setOpenMenu(isOpen ? null : 'indicators')}
@@ -8508,15 +8615,34 @@ function IndicatorsDropdown({
           id="indicators-menu"
           role="dialog"
           aria-label="Indicators, metrics, and strategies"
+          onKeyDownCapture={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              closeMenu();
+            }
+          }}
         >
           <div className="indicator-picker-header">
             <strong>Indicators, metrics, and strategies</strong>
-            <button type="button" className="picker-close" aria-label="Close indicators" onClick={closeMenu}>
-              <span aria-hidden="true" />
-            </button>
+            <div className="indicator-picker-header-actions">
+              <button
+                type="button"
+                className="indicator-create-button"
+                aria-label="Create new indicator"
+                onClick={onCreateIndicator}
+              >
+                <Plus aria-hidden="true" />
+                <span>Create new indicator</span>
+              </button>
+              <button type="button" className="picker-close" aria-label="Close indicators" onClick={closeMenu}>
+                <span aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <label className="indicator-search">
+            <span className="sr-only">Search indicators</span>
             <span className="search-glyph" aria-hidden="true" />
             <input
               ref={searchRef}
@@ -8541,6 +8667,7 @@ function IndicatorsDropdown({
                 type="button"
                 className="indicator-category-button"
                 data-active={category === 'Favorites'}
+                aria-pressed={category === 'Favorites'}
                 onClick={() => setCategory('Favorites')}
               >
                 <svg className="category-glyph" viewBox="0 0 20 20" aria-hidden="true">
@@ -8548,7 +8675,13 @@ function IndicatorsDropdown({
                 </svg>
                 Favorites
               </button>
-              <button type="button" disabled>
+              <button
+                type="button"
+                className="indicator-category-button"
+                data-active={category === 'My scripts'}
+                aria-pressed={category === 'My scripts'}
+                onClick={() => setCategory('My scripts')}
+              >
                 My scripts
               </button>
               <span>Built-in</span>
@@ -8556,6 +8689,7 @@ function IndicatorsDropdown({
                 type="button"
                 className="indicator-category-button"
                 data-active={category === 'Technicals'}
+                aria-pressed={category === 'Technicals'}
                 onClick={() => setCategory('Technicals')}
               >
                 Technicals
@@ -8564,6 +8698,7 @@ function IndicatorsDropdown({
                 type="button"
                 className="indicator-category-button"
                 data-active={category === 'Fundamentals'}
+                aria-pressed={category === 'Fundamentals'}
                 onClick={() => setCategory('Fundamentals')}
               >
                 Fundamentals
@@ -8577,7 +8712,27 @@ function IndicatorsDropdown({
                 <span>Profiles</span>
                 <span>Patterns</span>
               </div>
-              <span className="indicator-results-label">Script name</span>
+              <span className="indicator-results-label">
+                {category === 'My scripts' ? 'My script name' : 'Script name'}
+              </span>
+              {category === 'My scripts' && proScriptOptions.length === 0 && (
+                <div className="indicator-favorites-empty indicator-scripts-empty">
+                  <ChartNoAxesCombined aria-hidden="true" />
+                  <strong>
+                    {normalizedQuery.length === 0
+                      ? 'No custom indicators yet'
+                      : 'No custom indicators match your search'}
+                  </strong>
+                  <small>
+                    {normalizedQuery.length === 0
+                      ? 'Create a ProScript v1 indicator and save it in this browser.'
+                      : 'Try another search or create a new indicator.'}
+                  </small>
+                  <button type="button" onClick={onCreateIndicator}>
+                    Create your first indicator
+                  </button>
+                </div>
+              )}
               {category === 'Favorites' && options.length === 0 && (
                 <div className="indicator-favorites-empty">
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -8587,6 +8742,36 @@ function IndicatorsDropdown({
                   <small>Click the star next to any indicator to add it to your favorites.</small>
                 </div>
               )}
+              {proScriptOptions.map((script, index) => {
+                const active = activeIndicators.some(
+                  (indicator) => indicator.proScript?.scriptId === script.id
+                );
+
+                return (
+                  <div className="indicator-row indicator-script-row" key={script.id}>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={active}
+                      className="toolbar-menu-item indicator-menu-item"
+                      data-active={active}
+                      data-menu-key="indicators"
+                      data-menu-value={script.id}
+                      onClick={() => onAddProScriptIndicator(script)}
+                      onKeyDown={(event) => handleProScriptItemKeyDown(event, script, index)}
+                    >
+                      <span className="menu-check" aria-hidden="true" />
+                      <span className="menu-item-copy">
+                        <strong>{script.title}</strong>
+                        <small>
+                          ProScript v1 · {script.pane === 'price' ? 'Price overlay' : 'Separate pane'}
+                        </small>
+                      </span>
+                      <span className="indicator-kind">ProScript</span>
+                    </button>
+                  </div>
+                );
+              })}
               {options.map((option, index) => {
                 const active = activeIndicators.some((indicator) => indicator.definitionId === option.id);
                 const favorited = favoriteIdSet.has(option.id);
@@ -9893,6 +10078,8 @@ export default function Home() {
     if (activeDrawingTool) setRailZoomActive(false);
   }, [activeDrawingTool]);
   const [activeIndicators, setActiveIndicators] = useState<ActiveIndicator[]>(createDefaultActiveIndicators);
+  const [savedProScriptIndicators, setSavedProScriptIndicators] = useState<SavedProScriptIndicator[]>([]);
+  const [indicatorEditorOpen, setIndicatorEditorOpen] = useState(false);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
   const [moreTarget, setMoreTarget] = useState<IndicatorLegendTarget | null>(null);
@@ -10423,7 +10610,7 @@ export default function Home() {
     getIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const getVisibleOscillatorIndicatorsForPane = (paneIndex: number) =>
     getVisibleIndicatorsForPane(paneIndex).filter(
-      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'oscillator'
+      (indicator) => getIndicatorPane(indicator) === 'oscillator'
     );
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
   useEffect(() => {
@@ -10519,7 +10706,7 @@ export default function Home() {
     .map((paneIndicators) =>
       paneIndicators
         .filter(
-          (indicator) => indicator.visible && getIndicatorDefinition(indicator.definitionId).pane === 'oscillator'
+          (indicator) => indicator.visible && getIndicatorPane(indicator) === 'oscillator'
         )
         .map((indicator) => indicator.id)
         .join(',')
@@ -11434,6 +11621,15 @@ export default function Home() {
 
   useEffect(() => {
     try {
+      const rawIndicators = window.localStorage.getItem(PROSCRIPT_INDICATOR_STORAGE_KEY);
+      setSavedProScriptIndicators(rawIndicators ? parseSavedProScriptIndicators(rawIndicators) : []);
+    } catch {
+      setSavedProScriptIndicators([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
       const rawTemplates = window.localStorage.getItem(INDICATOR_TEMPLATE_STORAGE_KEY);
       if (!rawTemplates) return;
 
@@ -11704,6 +11900,64 @@ export default function Home() {
         ),
       };
     });
+  };
+
+  const persistSavedProScriptIndicators = (indicators: SavedProScriptIndicator[]) => {
+    const nextIndicators = indicators.slice(0, MAX_SAVED_PROSCRIPT_INDICATORS);
+    setSavedProScriptIndicators(nextIndicators);
+    try {
+      window.localStorage.setItem(PROSCRIPT_INDICATOR_STORAGE_KEY, JSON.stringify(nextIndicators));
+    } catch {
+      // Browser persistence is optional; the new indicator remains usable this session.
+    }
+  };
+
+  const createActiveProScriptIndicator = (script: SavedProScriptIndicator): ActiveIndicator => ({
+    ...createActiveIndicator(
+      PROSCRIPT_INDICATOR_DEFINITION_ID,
+      `${script.id}-${Date.now()}-${activeIndicators.length}`,
+      activePaneIndex
+    ),
+    proScript: {
+      scriptId: script.id,
+      title: script.title,
+      source: script.source,
+      pane: script.pane,
+    },
+  });
+
+  const addSavedProScriptIndicator = (script: SavedProScriptIndicator) => {
+    setAndPersistActiveIndicators([...activeIndicators, createActiveProScriptIndicator(script)]);
+  };
+
+  const closeIndicatorEditor = () => {
+    setIndicatorEditorOpen(false);
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('[aria-controls="indicators-menu"]')?.focus();
+    });
+  };
+
+  const openIndicatorEditor = () => {
+    setOpenMenu(null);
+    setIndicatorEditorOpen(true);
+  };
+
+  const saveProScriptIndicator = (program: CompiledProScriptIndicator) => {
+    const createdAt = Date.now();
+    const idSuffix =
+      typeof window.crypto?.randomUUID === 'function'
+        ? window.crypto.randomUUID()
+        : `${createdAt}-${Math.random().toString(36).slice(2)}`;
+    const script: SavedProScriptIndicator = {
+      id: `proscript-${idSuffix}`,
+      title: program.title,
+      source: program.source,
+      pane: program.pane,
+      createdAt,
+    };
+
+    persistSavedProScriptIndicators([script, ...savedProScriptIndicators]);
+    setAndPersistActiveIndicators([...activeIndicators, createActiveProScriptIndicator(script)]);
   };
 
   const addIndicator = (definitionId: string) => {
@@ -17666,7 +17920,7 @@ export default function Home() {
 
     const paneVisibleIndicators = getVisibleIndicatorsForPane(paneIndex);
     const paneVisibleVolumeIndicator = paneVisibleIndicators.find(
-      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'volume'
+      (indicator) => getIndicatorPane(indicator) === 'volume'
     );
     const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
     const paneShowVolume = chartSettings.showVolumePane && paneVisibleVolumeIndicator !== undefined;
@@ -17767,7 +18021,7 @@ export default function Home() {
       ? visibleIndexedCandles.map(({ candle }) => candle)
       : [latestCandle!];
     const visiblePriceIndicators = paneVisibleIndicators.filter(
-      (indicator) => getIndicatorDefinition(indicator.definitionId).pane === 'price'
+      (indicator) => getIndicatorPane(indicator) === 'price'
     );
     const indicatorPrices = visiblePriceIndicators.flatMap((indicator) => {
       const computed = activeIndicatorSeries[indicator.id];
@@ -20065,16 +20319,16 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const indicatorPaneStack = indicatorPaneStackRefs.current[paneIndex] ?? null;
     const oscillatorRowNodes = indicatorPaneRowRefs.current[paneIndex] ?? {};
     const priceIndicators = paneIndicators.filter((indicator) => {
-      const definition = getIndicatorDefinition(indicator.definitionId);
+      const indicatorPane = getIndicatorPane(indicator);
 
-      if (definition.pane === 'price') return true;
+      if (indicatorPane === 'price') return true;
       if (!indicator.visible) return true;
       // Volume is overlaid on the price pane, so its legend belongs in the
       // top-left price stack (under the OHLC legend) like TradingView — not as a
       // floating label down where the volume bars are drawn.
-      if (definition.pane === 'volume') return true;
+      if (indicatorPane === 'volume') return true;
       // Visible oscillators get a legend in their own pane (portalled below).
-      if (definition.pane === 'oscillator') return !oscillatorIdSet.has(indicator.id);
+      if (indicatorPane === 'oscillator') return !oscillatorIdSet.has(indicator.id);
       return false;
     });
     const priceIndicatorIds = priceIndicators.map((indicator) => indicator.id);
@@ -20085,6 +20339,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       visualGroupIds: string[]
     ) => {
       const definition = getIndicatorDefinition(indicator.definitionId);
+      const indicatorDisplayName = indicator.proScript?.title ?? definition.name;
       const computed = activeIndicatorSeries[indicator.id];
       const indicatorValues = getIndicatorLegendValues({
         indicator,
@@ -20166,7 +20421,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <button
                 type="button"
                 className="legend-action-button"
-                aria-label={`${indicator.visible ? 'Hide' : 'Show'} ${definition.name}`}
+                aria-label={`${indicator.visible ? 'Hide' : 'Show'} ${indicatorDisplayName}`}
                 title={indicator.visible ? 'Hide' : 'Show'}
                 onClick={() => toggleIndicatorVisibility(indicator.id)}
               >
@@ -20179,7 +20434,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <button
                 type="button"
                 className="legend-action-button"
-                aria-label={`Settings for ${definition.name}`}
+                aria-label={`Settings for ${indicatorDisplayName}`}
                 title="Settings"
                 onClick={() => {
                   setSettingsTarget((current) =>
@@ -20195,7 +20450,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <button
                 type="button"
                 className="legend-action-button"
-                aria-label={`Remove ${definition.name}`}
+                aria-label={`Remove ${indicatorDisplayName}`}
                 title="Remove"
                 onClick={() => removeIndicator(indicator.id)}
               >
@@ -20204,7 +20459,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <button
                 type="button"
                 className="legend-action-button"
-                aria-label={`More actions for ${definition.name}`}
+                aria-label={`More actions for ${indicatorDisplayName}`}
                 title="More"
                 onClick={() => {
                   setMoreTarget((current) =>
@@ -20221,7 +20476,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           </div>
 
           {settingsTarget?.indicatorId === indicator.id && settingsTarget.paneIndex === paneIndex && (
-            <div className="indicator-settings-panel" role="group" aria-label={`${definition.name} settings`}>
+            <div className="indicator-settings-panel" role="group" aria-label={`${indicatorDisplayName} settings`}>
               {canEditPrimaryColor && (
                 <label>
                   <span>{primaryColorLabel}</span>
@@ -20625,17 +20880,21 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           )}
 
           {moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex && (
-            <div className="indicator-more-panel" role="menu" aria-label={`${definition.name} actions`}>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  toggleIndicatorFavorite(indicator.definitionId);
-                  setMoreTarget(null);
-                }}
-              >
-                {favoriteIndicatorIds.includes(indicator.definitionId) ? 'Remove from favorites' : 'Add to favorites'}
-              </button>
+            <div className="indicator-more-panel" role="menu" aria-label={`${indicatorDisplayName} actions`}>
+              {!indicator.proScript && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    toggleIndicatorFavorite(indicator.definitionId);
+                    setMoreTarget(null);
+                  }}
+                >
+                  {favoriteIndicatorIds.includes(indicator.definitionId)
+                    ? 'Remove from favorites'
+                    : 'Add to favorites'}
+                </button>
+              )}
               <button type="button" role="menuitem" onClick={() => duplicateIndicator(indicator.id)}>
                 Duplicate
               </button>
@@ -20680,7 +20939,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 className="indicator-legend-overlay indicator-legend-overlay-oscillator"
                 data-visual-pane="oscillator"
                 style={{ top: rowNode.offsetTop + 4 }}
-                aria-label={`${getIndicatorDefinition(indicator.definitionId).name} pane ${paneIndex + 1}`}
+                aria-label={`${indicator.proScript?.title ?? getIndicatorDefinition(indicator.definitionId).name} pane ${paneIndex + 1}`}
               >
                 {renderLegendRow(indicator, settingsPlacement, oscillatorGroupIds)}
               </div>
@@ -24071,6 +24330,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             onAddIndicator={addIndicator}
             favoriteIndicatorIds={favoriteIndicatorIds}
             onToggleFavorite={toggleIndicatorFavorite}
+            savedProScriptIndicators={savedProScriptIndicators}
+            onCreateIndicator={openIndicatorEditor}
+            onAddProScriptIndicator={addSavedProScriptIndicator}
           />
 
           {isAuthenticated && (
@@ -26161,6 +26423,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         {renderWidgetbar()}
         {renderContentToolDialog()}
       </section>
+      <IndicatorEditorDialog
+        open={indicatorEditorOpen}
+        onClose={closeIndicatorEditor}
+        onSave={saveProScriptIndicator}
+      />
       {strategyLabOpen && (
         <StrategyLab
           candles={activePane.candles}

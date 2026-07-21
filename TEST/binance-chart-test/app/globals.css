@@ -2372,6 +2372,43 @@ button.watchlist-advanced-row:hover {
   font-weight: 720;
 }
 
+.indicator-picker-header-actions {
+  align-items: center;
+  display: flex;
+  gap: 7px;
+}
+
+.indicator-create-button {
+  align-items: center;
+  background: var(--accent);
+  border: 0;
+  border-radius: 7px;
+  color: var(--accent-contrast);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 720;
+  gap: 6px;
+  height: 34px;
+  justify-content: center;
+  outline: 0;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.indicator-create-button svg {
+  height: 14px;
+  stroke-width: 2.2;
+  width: 14px;
+}
+
+.indicator-create-button:hover {
+  filter: brightness(1.05);
+}
+
+.indicator-create-button:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
 .picker-close {
   align-items: center;
   background: transparent;
@@ -2600,6 +2637,10 @@ button.watchlist-advanced-row:hover {
   min-width: 0;
 }
 
+.indicator-script-row {
+  padding-left: 30px;
+}
+
 .indicator-fav-toggle {
   align-items: center;
   background: transparent;
@@ -2676,6 +2717,26 @@ button.watchlist-advanced-row:hover {
 .indicator-favorites-empty small {
   font-size: 12.5px;
   max-width: 320px;
+}
+
+.indicator-scripts-empty button {
+  background: var(--accent);
+  border: 0;
+  border-radius: 7px;
+  color: var(--accent-contrast);
+  font-size: 12px;
+  font-weight: 720;
+  min-height: 36px;
+  outline: 0;
+  padding: 0 13px;
+}
+
+.indicator-scripts-empty button:hover {
+  filter: brightness(1.05);
+}
+
+.indicator-scripts-empty button:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
 .instrument-legend-overlay {
@@ -5497,7 +5558,22 @@ button.watchlist-advanced-row:hover {
   }
 
   .indicator-picker-header strong {
+    font-size: 0;
+  }
+
+  .indicator-picker-header strong::after {
+    content: "Indicators";
     font-size: 15px;
+  }
+
+  .indicator-create-button {
+    height: 44px;
+    padding: 0;
+    width: 44px;
+  }
+
+  .indicator-create-button span {
+    display: none;
   }
 
   .indicator-search {
@@ -5537,6 +5613,10 @@ button.watchlist-advanced-row:hover {
   .indicator-results {
     max-height: calc(100vh - 260px);
     padding: 10px;
+  }
+
+  .indicator-scripts-empty button {
+    min-height: 44px;
   }
 
   .symbol-search-dialog {
