@@ -1,3 +1,69 @@
+# Custom ProScript Indicators
+
+## Goal
+
+Let a chart user create a real custom indicator from the Indicators picker, write it in the existing bounded ProScript v1 language, save it in the browser, add it to the active chart, and reuse it later from My scripts.
+
+## Investigation / Decisions
+
+- The existing Indicators picker in `TEST/binance-chart-test/app/page.tsx` already contains a disabled `My scripts` destination, but it has no create action, storage model, or runtime adapter.
+- ProScript v1 in `TEST/binance-chart-test/lib/strategy.ts` is currently strategy-only: `compileProScript` accepts `strategy` declarations and requires an entry rule. Extend the same safe parser/runtime boundary with a dedicated indicator program rather than opening the strategy editor under a misleading label or evaluating arbitrary JavaScript.
+- Keep the grammar deliberately small and versioned: `indicator "Name"`, optional `overlay = true|false`, the existing `sma` / `ema` / `rsi` named-series assignments, and one to five `plot <series>` statements. Existing strategy syntax and execution behavior must remain unchanged.
+- Reuse the engine's existing source/line/series/lookback/bar limits, OHLCV validation, indicator math, warm-up behavior, and `ProScriptError` line reporting. A custom program produces only plotted numeric series; it cannot access the DOM, network, storage, mutable chart state, or arbitrary JavaScript.
+- Represent a chart instance with a built-in internal `proscript` indicator adapter plus an immutable snapshot of its script id, title, source, and pane. This lets saved layouts restore the exact plotted program even if the library entry later changes, without mutating the built-in indicator registry.
+- `overlay = true` plots on the price pane; `overlay = false` creates an oscillator pane. Route all pane decisions through one helper so rendering, legend placement, sizing, and restored layouts agree.
+- Store the reusable script library under a new versioned local-storage key. Creating indicators remains available to signed-out users, matching built-in indicators and Strategy Lab. Do not add a server route, database record, provider call, auth gate, dependency, or `.env` value.
+- Validate before saving. Invalid source stays in the editor with its exact compiler error, and no script or active indicator is created. Defensive runtime handling must keep malformed manually edited storage from crashing the chart.
+- Keep the first workflow intentionally narrow: create, save-and-add, list, search, and add again. Editing, publishing, cloud sync, imports, alerts, and live execution are separate product decisions.
+
+## Design Direction
+
+- Subject and job: a compact chart-native script workbench whose single job is to turn a short ProScript definition into a visible indicator without leaving chart context.
+- Palette: inherit Aubergine `#150f23`, Plum `#1f1633`, Paper `#fffaff`, Lime `#c2ef4e`, Pink `#fa7faa`, and the existing border/focus tokens. Add no decorative palette.
+- Type: retain Rubik/system text for controls and the established monospace stack for source, syntax, line count, and the `ProScript v1` badge.
+- Desktop layout:
+
+  ```text
+  Indicators header                 [+ Create new indicator] [×]
+  ----------------------------------------------------------------
+  Personal rail     | My scripts / built-ins result list
+
+  Create indicator dialog
+  ---------------------------------------------------------------
+  ProScript v1 source editor        | concise language reference
+  ---------------------------------------------------------------
+  exact compiler status             | [Cancel] [Save and add]
+  ```
+
+- Narrow layout: keep the create action in the picker header; stack the editor above its reference, fit the dialog inside the viewport, and keep the primary action visible without horizontal page overflow.
+- Signature: the restrained lime `ProScript v1` language badge and compiler-status rail visually connect this editor to Strategy Lab while the monospaced plot declaration remains the focal point.
+- Critique: a full IDE, separate route, or new bottom dock would duplicate Strategy Lab and obscure the simple create action. The final direction uses one modal editor and the picker’s existing My scripts location, preserving the chart and current interaction vocabulary.
+
+## Checklist
+
+- [x] Extend ProScript v1 with a bounded custom-indicator compiler/evaluator while preserving all strategy behavior.
+- [x] Add focused unit coverage for valid price/oscillator programs, ordered plots, warm-up values, exact line errors, and strategy regression.
+- [x] Add the internal custom-indicator adapter, pane routing, chart series computation, legend naming, and saved-layout-safe instance metadata.
+- [x] Add versioned browser persistence and defensive loading for reusable custom scripts.
+- [x] Add the Indicators picker create action, enabled/searchable My scripts category, and reusable script rows.
+- [x] Build the accessible responsive Create indicator editor with example source, exact compiler errors, keyboard behavior, and Save and add.
+- [x] Add focused Playwright coverage for invalid recovery, rendering, My scripts reuse, local-storage/layout restoration, refresh, and mobile bounds.
+- [x] Update `ARCHITECTURE.md` with the language grammar, runtime, persistence, rendering, and security boundaries.
+- [x] Run app typecheck, unit tests, focused/full Playwright, production build, desktop/mobile browser and DevTools QA, and `git diff --check`.
+- [x] Remove generated browser/build artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Added a chart-native `Create new indicator` action to the Indicators picker and enabled its existing My scripts category. Saved ProScript indicators can be searched, added again, and remain available to signed-out users.
+- Added an accessible responsive editor with a starter script, concise syntax guide, exact line-aware compiler errors, focus trapping/restoration, Escape handling, Ctrl/Command+Enter save, and `Save and add to chart` behavior.
+- Extended the bounded ProScript v1 engine with a dedicated indicator grammar and evaluator. Programs support one declaration, optional price/oscillator placement, the existing `sma`/`ema`/`rsi` series functions, and up to five ordered plots without `eval` or access to browser/application capabilities.
+- Added one internal rendering adapter whose active instances carry immutable script metadata. Price overlays and oscillator panes share one placement helper, render through the existing line/legend/autoscale paths, and survive saved-layout refresh independently of later library changes.
+- Added a versioned, schema-bounded local script library that recompiles stored source, derives trusted title/pane metadata, deduplicates ids, limits entries to 50, and ignores malformed records without crashing the chart.
+- Verification passed: ProScript unit tests, app and root TypeScript checks, focused custom-indicator Playwright (3/3), the full Playwright suite (43/43), the optimized Next.js production build, the root package production build, new-file Prettier checks, and `git diff --check`.
+- Desktop browser QA confirmed the editor layout and chart context. At 390×844 the dialog measured 374×828 at an 8px inset, retained visible sticky actions, and caused no page overflow. DevTools reported zero warnings or errors.
+- Generated `.next` and Playwright test-result artifacts were removed. `.env` was not modified. Node's existing typeless-package warning and Next.js's existing multiple-lockfile/ESLint-plugin notices remain unrelated.
+- Implementation commit `27b0dc3` was pushed to `origin/codex/price-scale-gear-complete`; this completion record is the final administrative update.
+
 # Integrated Strategy Lab and ProScript Backtester
 
 ## Goal

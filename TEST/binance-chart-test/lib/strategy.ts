@@ -119,6 +119,31 @@ export interface CompiledProScript {
   rules: StrategyRule[];
 }
 
+export type ProScriptIndicatorPane = 'price' | 'oscillator';
+
+interface ProScriptIndicatorPlot {
+  series: string;
+  line: number;
+}
+
+export interface CompiledProScriptIndicator {
+  version: 1;
+  source: string;
+  title: string;
+  pane: ProScriptIndicatorPane;
+  series: SeriesDefinition[];
+  plots: ProScriptIndicatorPlot[];
+}
+
+export interface ProScriptIndicatorRunResult {
+  program: CompiledProScriptIndicator;
+  candles: StrategyCandle[];
+  plots: Array<{
+    label: string;
+    values: Array<number | null>;
+  }>;
+}
+
 const BASE_SERIES = new Set(['open', 'high', 'low', 'close', 'volume']);
 const RESERVED_NAMES = new Set([
   ...BASE_SERIES,
@@ -140,6 +165,14 @@ const RESERVED_NAMES = new Set([
   'ema',
   'rsi',
 ]);
+const INDICATOR_RESERVED_NAMES = new Set([
+  ...RESERVED_NAMES,
+  'indicator',
+  'overlay',
+  'plot',
+  'true',
+  'false',
+]);
 const DEFAULT_SETTINGS: StrategySettings = {
   initialCapital: 10_000,
   commissionPercent: 0.1,
@@ -150,6 +183,7 @@ const MAX_SOURCE_LENGTH = 20_000;
 const MAX_SOURCE_LINES = 400;
 const MAX_SERIES = 32;
 const MAX_RULES = 16;
+const MAX_INDICATOR_PLOTS = 5;
 const MAX_LOOKBACK = 2_000;
 const MAX_BARS = 100_000;
 
@@ -204,6 +238,16 @@ enter long when crossover(fast, slow)
 exit long when crossunder(fast, slow)
 enter short when crossunder(fast, slow)
 exit short when crossover(fast, slow)`;
+
+export const DEFAULT_PROSCRIPT_INDICATOR_SOURCE = `# ProScript v1 — custom indicator
+indicator "EMA ribbon"
+overlay = true
+
+fast = ema(close, 9)
+slow = ema(close, 21)
+
+plot fast
+plot slow`;
 
 export class ProScriptError extends Error {
   readonly line: number | null;
@@ -435,7 +479,7 @@ const parseSettingValue = (
   return value;
 };
 
-export const compileProScript = (source: string): CompiledProScript => {
+const readProScriptLines = (source: string) => {
   if (source.length > MAX_SOURCE_LENGTH) {
     throw new ProScriptError(
       `Source is limited to ${MAX_SOURCE_LENGTH.toLocaleString()} characters.`,
@@ -446,6 +490,70 @@ export const compileProScript = (source: string): CompiledProScript => {
   if (lines.length > MAX_SOURCE_LINES) {
     throw new ProScriptError(`Source is limited to ${MAX_SOURCE_LINES} lines.`);
   }
+
+  return lines;
+};
+
+const parseSeriesDefinition = ({
+  line,
+  lineNumber,
+  series,
+  knownSeries,
+  reservedNames,
+  programKind,
+}: {
+  line: string;
+  lineNumber: number;
+  series: SeriesDefinition[];
+  knownSeries: Set<string>;
+  reservedNames: Set<string>;
+  programKind: 'strategy' | 'indicator';
+}) => {
+  const match = line.match(
+    /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(sma|ema|rsi)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(\d+)\s*\)$/i,
+  );
+  if (!match) return false;
+
+  if (series.length >= MAX_SERIES) {
+    const article = programKind === 'indicator' ? 'An' : 'A';
+    throw new ProScriptError(
+      `${article} ${programKind} can define at most ${MAX_SERIES} series.`,
+      lineNumber,
+    );
+  }
+
+  const seriesName = match[1].toLowerCase();
+  const sourceName = match[3].toLowerCase();
+  const length = Number(match[4]);
+  if (reservedNames.has(seriesName) || knownSeries.has(seriesName)) {
+    throw new ProScriptError(
+      `Series name "${seriesName}" is reserved or already defined.`,
+      lineNumber,
+    );
+  }
+  if (!knownSeries.has(sourceName)) {
+    throw new ProScriptError(`Unknown source series "${sourceName}".`, lineNumber);
+  }
+  if (!Number.isInteger(length) || length < 1 || length > MAX_LOOKBACK) {
+    throw new ProScriptError(
+      `Indicator length must be between 1 and ${MAX_LOOKBACK}.`,
+      lineNumber,
+    );
+  }
+
+  series.push({
+    name: seriesName,
+    fn: match[2].toLowerCase() as SeriesFunction,
+    source: sourceName,
+    length,
+    line: lineNumber,
+  });
+  knownSeries.add(seriesName);
+  return true;
+};
+
+export const compileProScript = (source: string): CompiledProScript => {
+  const lines = readProScriptLines(source);
 
   const settings = { ...DEFAULT_SETTINGS };
   const settingLines = new Set<string>();
@@ -505,39 +613,16 @@ export const compileProScript = (source: string): CompiledProScript => {
       return;
     }
 
-    const seriesDefinition = line.match(
-      /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(sma|ema|rsi)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(\d+)\s*\)$/i,
-    );
-    if (seriesDefinition) {
-      if (series.length >= MAX_SERIES) {
-        throw new ProScriptError(`A strategy can define at most ${MAX_SERIES} series.`, lineNumber);
-      }
-      const seriesName = seriesDefinition[1].toLowerCase();
-      const sourceName = seriesDefinition[3].toLowerCase();
-      const length = Number(seriesDefinition[4]);
-      if (RESERVED_NAMES.has(seriesName) || knownSeries.has(seriesName)) {
-        throw new ProScriptError(
-          `Series name "${seriesName}" is reserved or already defined.`,
-          lineNumber,
-        );
-      }
-      if (!knownSeries.has(sourceName)) {
-        throw new ProScriptError(`Unknown source series "${sourceName}".`, lineNumber);
-      }
-      if (!Number.isInteger(length) || length < 1 || length > MAX_LOOKBACK) {
-        throw new ProScriptError(
-          `Indicator length must be between 1 and ${MAX_LOOKBACK}.`,
-          lineNumber,
-        );
-      }
-      series.push({
-        name: seriesName,
-        fn: seriesDefinition[2].toLowerCase() as SeriesFunction,
-        source: sourceName,
-        length,
-        line: lineNumber,
-      });
-      knownSeries.add(seriesName);
+    if (
+      parseSeriesDefinition({
+        line,
+        lineNumber,
+        series,
+        knownSeries,
+        reservedNames: RESERVED_NAMES,
+        programKind: 'strategy',
+      })
+    ) {
       return;
     }
 
@@ -581,6 +666,100 @@ export const compileProScript = (source: string): CompiledProScript => {
     positionSizePercent: settings.positionSizePercent,
     series,
     rules,
+  };
+};
+
+export const compileProScriptIndicator = (source: string): CompiledProScriptIndicator => {
+  const lines = readProScriptLines(source);
+  const series: SeriesDefinition[] = [];
+  const plots: ProScriptIndicatorPlot[] = [];
+  const knownSeries = new Set(BASE_SERIES);
+  const plottedSeries = new Set<string>();
+  let name = 'Untitled indicator';
+  let declarationSeen = false;
+  let overlay = true;
+  let overlaySeen = false;
+
+  lines.forEach((rawLine, zeroBasedLine) => {
+    const lineNumber = zeroBasedLine + 1;
+    const line = stripComment(rawLine).trim();
+    if (!line) return;
+
+    const declaration =
+      line.match(/^indicator\s+(?:"([^"]+)"|'([^']+)')\s*$/i) ??
+      line.match(/^indicator\s*\(\s*(?:"([^"]+)"|'([^']+)')\s*\)\s*$/i);
+    if (declaration) {
+      if (declarationSeen) {
+        throw new ProScriptError('Only one indicator declaration is allowed.', lineNumber);
+      }
+      name = (declaration[1] ?? declaration[2] ?? '').trim();
+      if (!name) throw new ProScriptError('Indicator name cannot be empty.', lineNumber);
+      if (name.length > 80) {
+        throw new ProScriptError('Indicator name is limited to 80 characters.', lineNumber);
+      }
+      declarationSeen = true;
+      return;
+    }
+
+    const overlaySetting = line.match(/^overlay\s*=\s*(true|false)\s*$/i);
+    if (overlaySetting) {
+      if (overlaySeen) throw new ProScriptError('overlay is already configured.', lineNumber);
+      overlay = overlaySetting[1].toLowerCase() === 'true';
+      overlaySeen = true;
+      return;
+    }
+
+    if (
+      parseSeriesDefinition({
+        line,
+        lineNumber,
+        series,
+        knownSeries,
+        reservedNames: INDICATOR_RESERVED_NAMES,
+        programKind: 'indicator',
+      })
+    ) {
+      return;
+    }
+
+    const plot =
+      line.match(/^plot\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/i) ??
+      line.match(/^plot\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i);
+    if (plot) {
+      const seriesName = plot[1].toLowerCase();
+      if (!knownSeries.has(seriesName)) {
+        throw new ProScriptError(`Unknown plot series "${seriesName}".`, lineNumber);
+      }
+      if (plottedSeries.has(seriesName)) {
+        throw new ProScriptError(`Series "${seriesName}" is already plotted.`, lineNumber);
+      }
+      if (plots.length >= MAX_INDICATOR_PLOTS) {
+        throw new ProScriptError(
+          `An indicator can plot at most ${MAX_INDICATOR_PLOTS} series.`,
+          lineNumber,
+        );
+      }
+      plottedSeries.add(seriesName);
+      plots.push({ series: seriesName, line: lineNumber });
+      return;
+    }
+
+    throw new ProScriptError(
+      'Unknown indicator statement. Use indicator, overlay, a series definition, or plot.',
+      lineNumber,
+    );
+  });
+
+  if (!declarationSeen) throw new ProScriptError('Add an indicator "Name" declaration.');
+  if (plots.length === 0) throw new ProScriptError('Add at least one plot statement.');
+
+  return {
+    version: 1,
+    source,
+    title: name,
+    pane: overlay ? 'price' : 'oscillator',
+    series,
+    plots,
   };
 };
 
@@ -719,7 +898,10 @@ const validateCandles = (candles: readonly StrategyCandle[]) => {
   });
 };
 
-const buildSeries = (program: CompiledProScript, candles: readonly StrategyCandle[]) => {
+const buildSeries = (
+  program: { series: readonly SeriesDefinition[] },
+  candles: readonly StrategyCandle[],
+) => {
   const series: Record<string, number[]> = {
     open: candles.map((candle) => candle.open),
     high: candles.map((candle) => candle.high),
@@ -738,6 +920,25 @@ const buildSeries = (program: CompiledProScript, candles: readonly StrategyCandl
   }
 
   return series;
+};
+
+export const runProScriptIndicator = (
+  source: string,
+  inputCandles: readonly StrategyCandle[],
+): ProScriptIndicatorRunResult => {
+  const program = compileProScriptIndicator(source);
+  validateCandles(inputCandles);
+  const candles = inputCandles.map((candle) => ({ ...candle }));
+  const series = buildSeries(program, candles);
+
+  return {
+    program,
+    candles,
+    plots: program.plots.map((plot) => ({
+      label: plot.series,
+      values: series[plot.series].map((value) => (Number.isFinite(value) ? value : null)),
+    })),
+  };
 };
 
 const valueAt = (expression: ValueExpression, index: number, series: Record<string, number[]>) =>

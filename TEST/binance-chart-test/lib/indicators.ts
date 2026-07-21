@@ -1,4 +1,6 @@
-// TradingView-style built-in indicator engine: types, math, definitions, and series computation.
+import { runProScriptIndicator } from './strategy';
+
+// TradingView-style indicator engine: types, math, definitions, and series computation.
 // Formulas follow the published TradingView/Pine v5 reference implementations.
 
 export interface Candle {
@@ -102,6 +104,7 @@ export type IndicatorFormula =
   | 'rvol'
   | 'asi'
   | 'woodies-cci'
+  | 'proscript'
   | 'fundamental';
 
 export interface IndicatorSettings {
@@ -154,6 +157,12 @@ export interface ActiveIndicator {
   paneIndex?: number;
   visible: boolean;
   settings: IndicatorSettings;
+  proScript?: {
+    scriptId: string;
+    title: string;
+    source: string;
+    pane: Exclude<IndicatorPaneKind, 'volume'>;
+  };
 }
 
 export type IndicatorLineStyle = 'line' | 'step' | 'dots' | 'cross';
@@ -1323,6 +1332,27 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
 
     case 'fundamental':
       return { lines: [], noData: true };
+
+    case 'proscript': {
+      if (!indicator.proScript || candles.length < 2) {
+        return { lines: [], noData: true };
+      }
+
+      try {
+        const result = runProScriptIndicator(indicator.proScript.source, candles);
+        const plotColors = [color, secondaryColor, tertiaryColor, quaternaryColor, quinaryColor];
+
+        return {
+          lines: result.plots.map((plot, index) => ({
+            label: plot.label,
+            color: plotColors[index] ?? color,
+            values: plot.values,
+          })),
+        };
+      } catch {
+        return { lines: [], noData: true };
+      }
+    }
 
     case 'sma':
       return { lines: [{ label: shortName, color, values: simpleMovingAverageValues(values, period) }] };
@@ -3792,6 +3822,25 @@ const FUNDAMENTAL_DEFINITIONS: IndicatorDefinition[] = FUNDAMENTAL_SPECS.map((sp
   singleton: true,
 }));
 
+export const PROSCRIPT_INDICATOR_DEFINITION_ID = 'proscript';
+
+const PROSCRIPT_INDICATOR_DEFINITION: IndicatorDefinition = {
+  id: PROSCRIPT_INDICATOR_DEFINITION_ID,
+  name: 'ProScript indicator',
+  shortName: 'ProScript',
+  description: 'Custom ProScript v1 indicator',
+  category: 'Trend',
+  pane: 'price',
+  formula: 'proscript',
+  defaults: {
+    color: '#2962ff',
+    secondaryColor: '#ff6d00',
+    tertiaryColor: '#7c8da6',
+    quaternaryColor: '#43a047',
+    quinaryColor: '#f23645',
+  },
+};
+
 export const INDICATOR_DEFINITIONS: IndicatorDefinition[] = [
   ...TECHNICAL_DEFINITIONS,
   ...FUNDAMENTAL_DEFINITIONS,
@@ -3811,6 +3860,10 @@ const LEGACY_INDICATOR_IDS: Record<string, string> = {
 };
 
 export const getIndicatorDefinition = (definitionId: string): IndicatorDefinition => {
+  if (definitionId === PROSCRIPT_INDICATOR_DEFINITION_ID) {
+    return PROSCRIPT_INDICATOR_DEFINITION;
+  }
+
   const direct = INDICATOR_DEFINITIONS.find((definition) => definition.id === definitionId);
   if (direct) return direct;
 
@@ -3822,6 +3875,9 @@ export const getIndicatorDefinition = (definitionId: string): IndicatorDefinitio
 
   return INDICATOR_DEFINITIONS[0];
 };
+
+export const getIndicatorPane = (indicator: ActiveIndicator): IndicatorPaneKind =>
+  indicator.proScript?.pane ?? getIndicatorDefinition(indicator.definitionId).pane;
 
 export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settings: IndicatorSettings): string => {
   const defaults = definition.defaults;
@@ -4022,6 +4078,13 @@ export const getIndicatorSettingLabel = (formula: IndicatorFormula, field: strin
   SETTING_LABEL_OVERRIDES[formula]?.[field] ?? GENERIC_SETTING_LABELS[field] ?? field;
 
 const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<string, string>>>> = {
+  proscript: {
+    color: 'Plot 1 color',
+    secondaryColor: 'Plot 2 color',
+    tertiaryColor: 'Plot 3 color',
+    quaternaryColor: 'Plot 4 color',
+    quinaryColor: 'Plot 5 color',
+  },
   volume: { color: 'Up color', secondaryColor: 'Down color' },
   bb: { color: 'Basis color', secondaryColor: 'Upper color', tertiaryColor: 'Lower color' },
   keltner: { color: 'Basis color', secondaryColor: 'Upper color', tertiaryColor: 'Lower color' },

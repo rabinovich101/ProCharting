@@ -1,0 +1,255 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import {
+  DEFAULT_PROSCRIPT_INDICATOR_SOURCE,
+  ProScriptError,
+  compileProScriptIndicator,
+  type CompiledProScriptIndicator,
+} from '@/lib/strategy';
+import styles from './IndicatorEditorDialog.module.css';
+
+interface IndicatorEditorDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onSave: (program: CompiledProScriptIndicator) => void;
+}
+
+export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditorDialogProps) {
+  const titleId = useId();
+  const sourceId = useId();
+  const sourceHintId = useId();
+  const errorId = useId();
+  const guideId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const [source, setSource] = useState(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+  const [compilerError, setCompilerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    textareaRef.current?.focus();
+
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable.at(-1)!;
+      const activeElement = document.activeElement;
+      if (event.shiftKey && (activeElement === first || !dialog.contains(activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleDocumentKeyDown, true);
+
+    return () => {
+      document.removeEventListener('keydown', handleDocumentKeyDown, true);
+      const previousFocus = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [open]);
+
+  const handleSave = useCallback(() => {
+    let program: CompiledProScriptIndicator;
+
+    try {
+      program = compileProScriptIndicator(source);
+    } catch (error) {
+      setCompilerError(
+        error instanceof ProScriptError ? error.message : 'The indicator could not be compiled.',
+      );
+      return;
+    }
+
+    setCompilerError(null);
+    onSave(program);
+    setSource(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+    onClose();
+  }, [onClose, onSave, source]);
+
+  const handleSourceChange = (nextSource: string) => {
+    setSource(nextSource);
+    setCompilerError(null);
+  };
+
+  const handleSourceKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      handleSave();
+    }
+  };
+
+  const restoreExample = () => {
+    handleSourceChange(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+    textareaRef.current?.focus();
+  };
+
+  if (!open) return null;
+
+  return (
+    <div
+      className={styles.backdrop}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        aria-labelledby={titleId}
+        aria-modal="true"
+        className={styles.dialog}
+        ref={dialogRef}
+        role="dialog"
+      >
+        <header className={styles.header}>
+          <div className={styles.heading}>
+            <div className={styles.titleRow}>
+              <h2 className={styles.title} id={titleId}>
+                Create indicator
+              </h2>
+              <span className={styles.badge}>ProScript v1</span>
+            </div>
+            <p className={styles.subtitle}>
+              Write a chart study, compile it, and add it to this chart.
+            </p>
+          </div>
+          <button
+            aria-label="Close Create indicator dialog"
+            className={styles.closeButton}
+            onClick={onClose}
+            type="button"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
+
+        <div className={styles.content}>
+          <section className={styles.editorPanel}>
+            <div className={styles.editorHeader}>
+              <label className={styles.sourceLabel} htmlFor={sourceId}>
+                ProScript indicator source
+              </label>
+              <span className={styles.lineCount}>{source.split('\n').length} lines</span>
+            </div>
+            <textarea
+              aria-describedby={compilerError ? `${sourceHintId} ${errorId}` : sourceHintId}
+              aria-invalid={compilerError ? 'true' : undefined}
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              className={styles.source}
+              id={sourceId}
+              onChange={(event) => handleSourceChange(event.target.value)}
+              onKeyDown={handleSourceKeyDown}
+              ref={textareaRef}
+              spellCheck={false}
+              value={source}
+            />
+            {compilerError && (
+              <div className={styles.compilerError} id={errorId} role="alert">
+                {compilerError}
+              </div>
+            )}
+            <div className={styles.editorHint} id={sourceHintId}>
+              <span>Statements run from top to bottom.</span>
+              <span>Ctrl/⌘ Enter to save</span>
+            </div>
+          </section>
+
+          <aside aria-labelledby={guideId} className={styles.guide}>
+            <div className={styles.guideHeading}>
+              <span className={styles.guideMarker} aria-hidden="true">
+                {`{ }`}
+              </span>
+              <div>
+                <h3 id={guideId}>Syntax guide</h3>
+                <p>Define each series before you plot it.</p>
+              </div>
+            </div>
+
+            <ul className={styles.syntaxList}>
+              <li>
+                <span>Indicator declaration</span>
+                <code>indicator &quot;Momentum&quot;</code>
+              </li>
+              <li>
+                <span>Chart placement</span>
+                <code>overlay = true</code>
+                <code>overlay = false</code>
+                <small>True draws on price; false opens an oscillator pane.</small>
+              </li>
+              <li>
+                <span>Series</span>
+                <code>ma = sma(close, 20)</code>
+                <code>trend = ema(close, 9)</code>
+                <code>strength = rsi(close, 14)</code>
+              </li>
+              <li>
+                <span>Output</span>
+                <code>plot ma</code>
+              </li>
+            </ul>
+          </aside>
+        </div>
+
+        <footer className={styles.actions}>
+          <button className={styles.restoreButton} onClick={restoreExample} type="button">
+            Restore example
+          </button>
+          <div className={styles.actionGroup}>
+            <button className={styles.cancelButton} onClick={onClose} type="button">
+              Cancel
+            </button>
+            <button
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              className={styles.saveButton}
+              onClick={handleSave}
+              type="button"
+            >
+              Save and add to chart
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
