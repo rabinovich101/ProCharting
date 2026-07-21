@@ -27,7 +27,7 @@ Make every newly published ProScript indicator available to all chart users, inc
 - [x] Add focused unit and Playwright coverage for public discovery, auth gating, invalid rows, refresh, and layout restoration.
 - [x] Update `ARCHITECTURE.md` with persistence, API, auth, migration, and legacy-local boundaries.
 - [x] Run TypeScript, unit tests, focused/full Playwright, production builds, browser/DevTools QA, formatting, and diff checks.
-- [ ] Remove generated artifacts, complete the review, commit, push, deploy/migrate if authorized, and confirm a clean synchronized worktree.
+- [x] Remove generated artifacts, complete the review, commit, push, deploy/migrate if authorized, and confirm a clean synchronized worktree.
 
 ## Review
 
@@ -38,6 +38,7 @@ Make every newly published ProScript indicator available to all chart users, inc
 - Verification passed: both unit suites, app and root TypeScript, focused custom-indicator Playwright (3/3), full Playwright (43/43), optimized Next.js build, root package build, migration application/schema inspection, live public-GET and anonymous-POST smoke tests, and `git diff --check`.
 - Desktop browser QA confirmed the public empty Community state and sign-up gate. At 390×844 the Community dialog measured 370×360 at a 10px horizontal inset, the document remained exactly 390px wide, and DevTools reported no warnings or errors.
 - Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. The numbered migration and API become production-visible when this branch is merged/deployed; no unrequested production deployment was performed.
+- Implementation commit `257b3d7` was pushed to `origin/codex/price-scale-gear-complete`; this completion record is the final administrative update.
 
 # Custom ProScript Indicators
 
