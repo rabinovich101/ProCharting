@@ -1,3 +1,60 @@
+# Near-Flush Price Tick Follow-up
+
+## Goal
+
+Remove the remaining visible gutter between ordinary gray price ticks and the chart divider, without reducing the internal padding of colored price badges or losing dynamic width support for short and long values.
+
+## Investigation / Decisions
+
+- The divider-relative fix is working, but its intentional 4px tick gutter remains visibly larger than requested.
+- Introduce a dedicated 1px ordinary-tick gap. Keep the existing 4px badge text inset so current-price, crosshair, indicator, and drawing badges remain readable inside their colored backgrounds.
+- Preserve the measured axis width, left/right mirroring, price formatting, fonts, pane alignment, and existing diagnostic contract; update the diagnostic expectation to the actual 1px render coordinate.
+- This is a canvas spacing constant only. It does not change saved state, providers, APIs, dependencies, authentication, or `.env`.
+
+## Checklist
+
+- [x] Separate the ordinary tick gap from badge padding and set ticks to 1px from the divider.
+- [x] Update Playwright coverage and the architecture contract to the near-flush 1px geometry.
+- [x] Run TypeScript, focused/full Playwright, production build, browser/DevTools QA, and `git diff --check`.
+- [x] Clean generated artifacts, complete the review, commit, and leave the branch clean.
+
+## Review
+
+- Added a dedicated 1px ordinary-tick divider gap and left the 4px colored-badge text inset unchanged. Main-chart and indicator ticks remain divider-anchored and mirror correctly when the scale moves left.
+- Updated the computed canvas diagnostic and Playwright assertions so short prices, long prices, right scales, left scales, and detached indicator panes must all render the 1px gap while retaining dynamic shared axis widths.
+- Verification passed: app TypeScript, both app unit suites, focused price-scale Playwright (1/1), full Playwright (44/44), app production build, live browser visual QA, DevTools console inspection, and `git diff --check`.
+- Live BTC/USDT QA measured an 85px dynamic shared main/CRSI strip, a 1px ordinary-tick gap, and the preserved 4px badge inset. The visual gutter is effectively gone, and DevTools reported no warnings or errors.
+- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. Implementation commits `17b91e5` and `b65b224` were pushed to `origin/codex/price-scale-gear-complete` after explicit approval.
+
+# Divider-Anchored Price Ticks Follow-up
+
+## Goal
+
+Remove the remaining variable whitespace between ordinary gray price-tick text and the chart divider, while preserving the price scale's content-measured width for both short and long formatted prices.
+
+## Investigation / Decisions
+
+- The prior dynamic-width change correctly shrinks and expands the price-axis strip, but regular gray ticks still align to the canvas outer edge. Only the widest tick is therefore predictably close to the divider; every shorter tick retains a larger divider-to-text gap.
+- Current-price and drawing badges already anchor their text 4 CSS pixels from the divider. Use the same divider-relative geometry for ordinary main-chart and indicator-pane ticks: left-aligned text to the right of a right-side divider, and right-aligned text to the left of a left-side divider.
+- Keep the canvas-measured width, existing minimum/maximum bounds, price formatting, palette, font, badges, and pane alignment unchanged. Add a render diagnostic derived from the actual tick coordinate so Playwright can catch any return to outer-edge anchoring.
+- This is a local canvas-layout correction only. It does not change saved state, APIs, providers, authentication, dependencies, or `.env`.
+
+## Checklist
+
+- [x] Anchor ordinary price ticks 4px from the plot divider on right and left scales.
+- [x] Expose the actual divider-to-tick gap/alignment and extend Playwright coverage for short, long, right, and left configurations.
+- [x] Update `ARCHITECTURE.md` with the divider-anchored tick contract.
+- [x] Run TypeScript, focused/full Playwright, production builds, browser/DevTools QA, and `git diff --check`.
+- [ ] Remove generated artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Changed ordinary main-chart and indicator-pane price ticks from outer-edge alignment to divider-relative alignment. Right-scale text now begins 4px after the divider; left-scale text ends 4px before it, so short and long labels keep the same visible gap.
+- Preserved the canvas-measured dynamic axis width and shared pane geometry. Added diagnostics derived from the actual render coordinates, with Playwright assertions for short prices, long prices, right alignment, left mirroring, and detached indicator panes.
+- Verification passed: app TypeScript, both app unit suites, the focused price-scale Playwright regression (1/1), the full Playwright suite (44/44), the app production build, the root workspace build, live browser visual QA, DevTools console inspection, and `git diff --check`.
+- Live BTC/USDT QA measured an 85px shared main/CRSI strip with a 4px divider-to-tick gap on both sides. Right-side ticks reported left text alignment, mirrored left-side ticks reported right text alignment, and DevTools reported no warnings or errors.
+- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. Existing multiple-lockfile, ESLint-plugin, and typeless-package warnings remain unrelated.
+
 # Dynamic Price-Scale Width
 
 ## Goal
