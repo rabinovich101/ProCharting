@@ -1,3 +1,34 @@
+# TradingView Price-Scale Geometry
+
+## Goal
+
+Match TradingView's price-scale spacing and sizing instead of tuning the two sides independently: content-measured axis width, outside-edge-aligned text, and badges that fill the full axis strip.
+
+## Investigation / Decisions
+
+- Live TradingView inspection at 1280px measured separate plot and price-axis canvases. BTC/USDT used an 80px axis for `66,500.00`-style labels; TradingView's empty/short-price minimum was 52px.
+- TradingView right-aligns right-scale text 8px from the outside edge (and mirrors that on a left scale). The axis width supplies the matching room between the widest label and plot divider; shorter tick strings intentionally share the same outer alignment.
+- TradingView's current-price badge begins at the plot divider and fills the axis to its outside edge. The local renderer currently offsets badges 1px from the divider, shortens them by 6px, and therefore leaves a visible 5px white strip on the outside.
+- Use one 8px TradingView-style text inset on both sides of the widest measured label, a 52px minimum, existing bounded maximums, full-width axis badges, and exact left/right mirroring. Preserve fonts, colors, price formatting, interactions, pane alignment, and saved state.
+- This is a canvas geometry correction only. It does not change providers, APIs, authentication, dependencies, or `.env`.
+
+## Checklist
+
+- [x] Match TradingView's dynamic width, 52px minimum, outer-aligned ticks, and mirrored text geometry.
+- [x] Make current-price, crosshair, drawing, and indicator badges fill the price-axis strip without an outer white gutter.
+- [x] Update render diagnostics, Playwright coverage, and `ARCHITECTURE.md` for the TradingView geometry contract.
+- [x] Run TypeScript, focused/full Playwright, production build, local browser/DevTools comparison, and `git diff --check`.
+- [ ] Clean generated artifacts, complete the review, commit, push, and confirm a clean synchronized branch.
+
+## Review
+
+- Measured TradingView directly at 1280px: its BTC chart used an 80px standalone axis canvas for `66,500.00`-style ticks, 8px outside-edge text alignment, and a badge that filled the axis; its empty/short-price floor was 52px.
+- Replaced the locally tuned divider anchoring with TradingView's content-width rule: widest visible label plus 8px on each side, bounded at 52–136px desktop and 52–112px compact. Right scales right-align at the outside inset, left scales mirror it.
+- Removed the hidden desktop/compact plot-to-axis strip and made current-price, crosshair, drawing, and indicator badges fill the complete axis from divider to outside edge. Text fitting reserves the same two 8px insets.
+- Added computed diagnostics and Playwright coverage for outside alignment, zero badge gutter, the 52px floor, short/long content growth, left mirroring, and shared main/indicator widths.
+- Verification passed: app TypeScript, both app unit suites, focused TradingView price-scale Playwright (1/1), full Playwright (44/44), app production build, live reference/local visual comparison, DevTools console inspection, and `git diff --check`.
+- Live local BTC/USDT QA measured an 89px main/CRSI axis for its wider `120,000.00` tick, with an 8px outer inset and 0px badge gutter on both canvases. Generated `.next` and Playwright artifacts were removed; `.env` was not modified.
+
 # Near-Flush Price Tick Follow-up
 
 ## Goal

@@ -3121,13 +3121,11 @@ const HISTORY_BACKFILL_TRIGGER_BARS = 300;
 const Y_AXIS_SCALE_SPEED = 1.7;
 const CHART_LEFT_PLOT_GUTTER = 18;
 const COMPACT_CHART_LEFT_PLOT_GUTTER = 12;
-const CHART_RIGHT_PLOT_INSET = 6;
-const COMPACT_CHART_RIGHT_PLOT_INSET = 2;
+const CHART_RIGHT_PLOT_INSET = 0;
+const COMPACT_CHART_RIGHT_PLOT_INSET = 0;
 const PLOT_EDGE_STROKE_GUARD = 6;
-const PRICE_AXIS_INNER_GAP = 4;
-const PRICE_AXIS_TICK_GAP = 1;
-const PRICE_AXIS_OUTER_INSET = 8;
-const PRICE_AXIS_MIN_WIDTH = 56;
+const PRICE_AXIS_TEXT_INSET = 8;
+const PRICE_AXIS_MIN_WIDTH = 52;
 const COMPACT_PRICE_AXIS_MIN_WIDTH = 52;
 const PRICE_AXIS_MAX_WIDTH = 136;
 const COMPACT_PRICE_AXIS_MAX_WIDTH = 112;
@@ -3140,19 +3138,20 @@ const getChartRightPlotInset = (compactChart: boolean) =>
 
 const getPriceAxisRenderMetrics = (
   chartArea: ChartCanvasArea,
+  canvasWidth: number,
   position: PriceScalePosition
 ) => {
   const boundaryX = position === 'left' ? chartArea.left : chartArea.left + chartArea.width;
 
   return {
     boundaryX,
-    labelX: (width: number) => (position === 'left' ? boundaryX - width - 1 : boundaryX + 1),
-    labelTextAlign: position === 'left' ? ('right' as const) : ('left' as const),
+    labelX: (width: number) => (position === 'left' ? boundaryX - width : boundaryX),
+    labelTextAlign: position === 'left' ? ('left' as const) : ('right' as const),
     labelTextX:
-      position === 'left' ? boundaryX - PRICE_AXIS_INNER_GAP : boundaryX + PRICE_AXIS_INNER_GAP,
-    tickTextAlign: position === 'left' ? ('right' as const) : ('left' as const),
+      position === 'left' ? PRICE_AXIS_TEXT_INSET : canvasWidth - PRICE_AXIS_TEXT_INSET,
+    tickTextAlign: position === 'left' ? ('left' as const) : ('right' as const),
     tickTextX:
-      position === 'left' ? boundaryX - PRICE_AXIS_TICK_GAP : boundaryX + PRICE_AXIS_TICK_GAP,
+      position === 'left' ? PRICE_AXIS_TEXT_INSET : canvasWidth - PRICE_AXIS_TEXT_INSET,
   };
 };
 
@@ -3174,7 +3173,7 @@ const getDynamicPriceAxisWidth = (
 
   return Math.ceil(
     clamp(
-      widestLabel + PRICE_AXIS_INNER_GAP + PRICE_AXIS_OUTER_INSET,
+      widestLabel + PRICE_AXIS_TEXT_INSET * 2,
       compactChart ? COMPACT_PRICE_AXIS_MIN_WIDTH : PRICE_AXIS_MIN_WIDTH,
       compactChart ? COMPACT_PRICE_AXIS_MAX_WIDTH : PRICE_AXIS_MAX_WIDTH
     )
@@ -10936,14 +10935,25 @@ export default function Home() {
       );
     const priceAxisMetrics = getPriceAxisRenderMetrics(
       chartArea,
+      canvasWidth,
       pane.priceScaleAppearance.position
     );
     canvas.dataset.priceScaleWidth = rightAxisWidth.toString();
-    canvas.dataset.priceScaleInnerGap = PRICE_AXIS_INNER_GAP.toString();
+    canvas.dataset.priceScaleTextInset = PRICE_AXIS_TEXT_INSET.toString();
     canvas.dataset.priceScaleTickGap = Math.abs(
       priceAxisMetrics.tickTextX - priceAxisMetrics.boundaryX
     ).toString();
     canvas.dataset.priceScaleTickAlign = priceAxisMetrics.tickTextAlign;
+    canvas.dataset.priceScaleTickOuterInset = (
+      pane.priceScaleAppearance.position === 'left'
+        ? priceAxisMetrics.tickTextX
+        : canvasWidth - priceAxisMetrics.tickTextX
+    ).toString();
+    canvas.dataset.priceScaleBadgeOuterGap = (
+      pane.priceScaleAppearance.position === 'left'
+        ? priceAxisMetrics.labelX(rightAxisWidth)
+        : canvasWidth - (priceAxisMetrics.labelX(rightAxisWidth) + rightAxisWidth)
+    ).toString();
 
     if (!computed || candles.length === 0 || chartArea.width <= 0 || chartArea.height <= 0) return;
 
@@ -11152,7 +11162,7 @@ export default function Home() {
       if (label.y < chartArea.top || label.y > chartArea.top + chartArea.height) return;
 
       const labelText = formatIndicatorNumber(label.price);
-      const labelWidth = Math.min(rightAxisWidth - 8, Math.max(58, ctx.measureText(labelText).width + 14));
+      const labelWidth = rightAxisWidth;
       const labelHeight = 22;
       const labelY = clamp(label.y - labelHeight / 2, chartArea.top, chartArea.top + chartArea.height - labelHeight);
 
@@ -11208,15 +11218,19 @@ export default function Home() {
         const valueLabel = formatIndicatorNumber(indicatorValue);
         ctx.fillStyle = palette.axisBg;
         ctx.fillRect(
-          priceAxisMetrics.labelX(rightAxisWidth - 6),
+          priceAxisMetrics.labelX(rightAxisWidth),
           crosshairPosition.y - 11,
-          rightAxisWidth - 6,
+          rightAxisWidth,
           22
         );
         ctx.fillStyle = palette.textBright;
         ctx.font = getCanvasFont(axisFontSize);
         ctx.textAlign = priceAxisMetrics.labelTextAlign;
-        ctx.fillText(valueLabel, priceAxisMetrics.labelTextX, crosshairPosition.y + 5);
+        ctx.fillText(
+          fitCanvasText(ctx, valueLabel, rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2),
+          priceAxisMetrics.labelTextX,
+          crosshairPosition.y + 5
+        );
       }
     }
 
@@ -18027,6 +18041,7 @@ export default function Home() {
     });
     const priceAxisMetrics = getPriceAxisRenderMetrics(
       chartArea,
+      canvasWidth,
       pane.priceScaleAppearance.position
     );
     const axisFontSize = compactChart ? 13 : 14;
@@ -18229,11 +18244,21 @@ export default function Home() {
     canvas.dataset.priceChartOnly = scalePriceChartOnly ? 'true' : 'false';
     canvas.dataset.priceScalePosition = priceScaleAppearance.position;
     canvas.dataset.priceScaleWidth = rightAxisWidth.toString();
-    canvas.dataset.priceScaleInnerGap = PRICE_AXIS_INNER_GAP.toString();
+    canvas.dataset.priceScaleTextInset = PRICE_AXIS_TEXT_INSET.toString();
     canvas.dataset.priceScaleTickGap = Math.abs(
       priceAxisMetrics.tickTextX - priceAxisMetrics.boundaryX
     ).toString();
     canvas.dataset.priceScaleTickAlign = priceAxisMetrics.tickTextAlign;
+    canvas.dataset.priceScaleTickOuterInset = (
+      priceScaleAppearance.position === 'left'
+        ? priceAxisMetrics.tickTextX
+        : canvasWidth - priceAxisMetrics.tickTextX
+    ).toString();
+    canvas.dataset.priceScaleBadgeOuterGap = (
+      priceScaleAppearance.position === 'left'
+        ? priceAxisMetrics.labelX(rightAxisWidth)
+        : canvasWidth - (priceAxisMetrics.labelX(rightAxisWidth) + rightAxisWidth)
+    ).toString();
     canvas.dataset.priceScaleLastLabel = priceScaleAppearance.showLastPriceLabel ? 'true' : 'false';
     canvas.dataset.priceScaleLastLine = priceScaleAppearance.showLastPriceLine ? 'true' : 'false';
     canvas.dataset.priceScalePlusButton = priceScaleAppearance.showPlusButton ? 'true' : 'false';
@@ -19097,7 +19122,7 @@ case 'line-break':
     });
     ctx.restore();
 
-    const axisLabelWidth = rightAxisWidth - 6;
+    const axisLabelWidth = rightAxisWidth;
     const axisLabels: Array<{
       id: string;
       targetY: number;
@@ -19277,7 +19302,7 @@ case 'line-break':
       ctx.font = getCanvasFont(axisFontSize);
       ctx.textAlign = priceAxisMetrics.labelTextAlign;
       ctx.fillText(
-        fitCanvasText(ctx, label.text, axisLabelWidth - 6),
+        fitCanvasText(ctx, label.text, axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2),
         priceAxisMetrics.labelTextX,
         label.top + (label.subtext ? 18 : Math.min(18, label.height - 7))
       );
@@ -19285,7 +19310,7 @@ case 'line-break':
         ctx.globalAlpha = 0.84;
         ctx.font = getCanvasFont(Math.max(12, axisFontSize - 1));
         ctx.fillText(
-          fitCanvasText(ctx, label.subtext, axisLabelWidth - 6),
+          fitCanvasText(ctx, label.subtext, axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2),
           priceAxisMetrics.labelTextX,
           label.top + 33
         );
@@ -19586,16 +19611,16 @@ case 'line-break':
         const priceLabelTop = crosshairPriceLabelTop ?? crosshairPosition.y - 11;
         ctx.fillStyle = palette.axisBg;
         ctx.fillRect(
-          priceAxisMetrics.labelX(rightAxisWidth - 6),
+          priceAxisMetrics.labelX(rightAxisWidth),
           priceLabelTop,
-          rightAxisWidth - 6,
+          rightAxisWidth,
           22
         );
         ctx.fillStyle = palette.textBright;
         ctx.font = getCanvasFont(axisFontSize);
         ctx.textAlign = priceAxisMetrics.labelTextAlign;
         ctx.fillText(
-          fitCanvasText(ctx, priceLabel, rightAxisWidth - 12),
+          fitCanvasText(ctx, priceLabel, rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2),
           priceAxisMetrics.labelTextX,
           priceLabelTop + 16
         );
