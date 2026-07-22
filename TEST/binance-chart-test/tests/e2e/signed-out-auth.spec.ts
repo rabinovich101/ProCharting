@@ -646,6 +646,58 @@ test.describe('signed-out chart access', () => {
     await expect(scaleSettingsTrigger).toBeFocused();
   });
 
+  test('keeps price text close to a dynamically sized price-scale divider', async ({ browser }) => {
+    const readPriceAxisMetrics = async (priceMultiplier: number) => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await installMarketMocks(page, () =>
+        createMockKlines().map(([time, open, high, low, close, volume]) => [
+          time,
+          (Number(open) * priceMultiplier).toFixed(2),
+          (Number(high) * priceMultiplier).toFixed(2),
+          (Number(low) * priceMultiplier).toFixed(2),
+          (Number(close) * priceMultiplier).toFixed(2),
+          volume,
+        ])
+      );
+      await page.goto('/');
+      const { canvas } = await getReadyCanvasBox(page);
+      if (priceMultiplier === 0.001) {
+        await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
+        await page
+          .locator('#indicators-menu')
+          .getByRole('menuitemcheckbox', {
+            name: 'Relative Strength Index Momentum oscillator RSI',
+          })
+          .click();
+        await page.keyboard.press('Escape');
+      }
+      await expect
+        .poll(async () => Number(await canvas.getAttribute('data-price-scale-width')))
+        .toBeGreaterThan(0);
+      const alignedAxisWidths = await page
+        .locator('canvas[data-price-scale-width]')
+        .evaluateAll((canvases) =>
+          canvases.map((node) => Number((node as HTMLCanvasElement).dataset.priceScaleWidth))
+        );
+      const metrics = await canvas.evaluate((node) => ({
+        innerGap: Number(node.dataset.priceScaleInnerGap),
+        width: Number(node.dataset.priceScaleWidth),
+      }));
+      await page.close();
+      return { ...metrics, alignedAxisWidths };
+    };
+
+    const shortPriceAxis = await readPriceAxisMetrics(0.001);
+    const longPriceAxis = await readPriceAxisMetrics(100_000);
+
+    expect(shortPriceAxis.innerGap).toBe(4);
+    expect(shortPriceAxis.width).toBeLessThan(82);
+    expect(shortPriceAxis.alignedAxisWidths.length).toBeGreaterThan(1);
+    expect(new Set(shortPriceAxis.alignedAxisWidths)).toEqual(new Set([shortPriceAxis.width]));
+    expect(longPriceAxis.width).toBeGreaterThan(shortPriceAxis.width);
+    expect(longPriceAxis.width).toBeLessThanOrEqual(136);
+  });
+
   test('scales the price chart only and inverts the main price scale from the scale settings gear', async ({ page }) => {
     await openApp(page);
 

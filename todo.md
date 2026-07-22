@@ -1,3 +1,43 @@
+# Dynamic Price-Scale Width
+
+## Goal
+
+Reduce the excess whitespace between the chart's vertical price-scale divider and its price text, while allowing the price-scale strip to grow and shrink with the currently formatted price values.
+
+## Investigation / Decisions
+
+- The standalone chart currently reserves a fixed 102 CSS pixels for the desktop price scale and 82 CSS pixels for compact charts. Tick labels are aligned 8 pixels from the canvas edge, so the unused divider-to-text gap changes with the price length and is especially large for short prices.
+- Derive one pane-owned width from real canvas text measurement using the active axis font and the visible price range. Include manual scale bounds and the countdown width when those can be displayed.
+- Keep a precise 4-pixel divider-to-text inset and the existing 8-pixel outer inset. Clamp the result to compact, usable bounds so extreme labels cannot consume the plot.
+- Use the same width derivation for the main price canvas and its detached indicator canvases so their vertical dividers, time axes, hit areas, and plot geometry remain aligned.
+- Preserve the existing left/right scale mirroring, label collision policy, price formatting, chart colors, typography, scale interactions, and saved-layout schema. No provider, API, database, authentication, or `.env` changes are needed.
+
+## Design Direction
+
+- Subject and job: a dense professional market chart whose price scale should feel attached to the plot rather than like a separate empty sidebar.
+- Palette and type: retain the chart's existing Aubergine/Plum/Paper palette and established canvas axis font; this is a spacing correction, not a visual restyle.
+- Layout: `plot | 4px inner gap | measured price text | 8px outer inset`, mirrored exactly when the price scale is on the left.
+- Signature: the divider remains visually stable while the scale breathes only as much as the current numeric content requires.
+- Critique: changing only the text coordinate would reduce one inset but leave the fixed empty strip intact. Measuring the content fixes the observed whitespace at its layout source and protects long prices from clipping.
+
+## Checklist
+
+- [x] Add a bounded canvas-measured price-axis width helper and compact divider inset.
+- [x] Apply the shared dynamic width to main and indicator-pane layouts without changing scale behavior.
+- [x] Expose focused render diagnostics and add Playwright coverage for short and long formatted prices.
+- [x] Update `ARCHITECTURE.md` with the dynamic shared-axis geometry.
+- [x] Run TypeScript, focused/full Playwright, production build, browser/DevTools QA, and `git diff --check`.
+- [ ] Remove generated artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+
+## Review
+
+- Replaced the fixed 102px desktop / 82px compact price strip with a canvas-measured width derived from the formatted tick labels, current price, and enabled supporting text. The result is bounded to 56–136px on desktop and 52–112px on compact charts.
+- Reduced the price badge's divider inset from 7px to 4px and matched its usable text width to the new geometry, keeping both short and long values legible without the previous empty gutter.
+- Cached the next measured width and applied one rendered width to the main and detached indicator canvases in each animation frame. Their dividers, time axes, plot areas, and indicator pointer geometry therefore stay aligned without rescanning candle history.
+- Added render diagnostics plus Playwright coverage that compares short and long prices and confirms an added RSI pane uses the same width. Final verification passed: root/app TypeScript, both app unit suites, focused price-scale Playwright (6/6), full Playwright (44/44), the app production build, the root package build, browser visual QA, DevTools console inspection, and `git diff --check`.
+- Live BTC/USDT browser QA measured an 84px desktop strip instead of the old 102px reservation, with a 4px inner inset and identical widths on the main and CRSI canvases. DevTools reported no warnings or errors.
+- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. The existing multiple-lockfile, ESLint-plugin, and typeless-package warnings remain unrelated.
+
 # Shared ProScript Indicator Catalog
 
 ## Goal

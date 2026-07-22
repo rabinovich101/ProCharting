@@ -3124,6 +3124,12 @@ const COMPACT_CHART_LEFT_PLOT_GUTTER = 12;
 const CHART_RIGHT_PLOT_INSET = 6;
 const COMPACT_CHART_RIGHT_PLOT_INSET = 2;
 const PLOT_EDGE_STROKE_GUARD = 6;
+const PRICE_AXIS_INNER_GAP = 4;
+const PRICE_AXIS_OUTER_INSET = 8;
+const PRICE_AXIS_MIN_WIDTH = 56;
+const COMPACT_PRICE_AXIS_MIN_WIDTH = 52;
+const PRICE_AXIS_MAX_WIDTH = 136;
+const COMPACT_PRICE_AXIS_MAX_WIDTH = 112;
 
 const getChartLeftPlotGutter = (compactChart: boolean) =>
   compactChart ? COMPACT_CHART_LEFT_PLOT_GUTTER : CHART_LEFT_PLOT_GUTTER;
@@ -3142,11 +3148,42 @@ const getPriceAxisRenderMetrics = (
     boundaryX,
     labelX: (width: number) => (position === 'left' ? boundaryX - width - 1 : boundaryX + 1),
     labelTextAlign: position === 'left' ? ('right' as const) : ('left' as const),
-    labelTextX: position === 'left' ? boundaryX - 7 : boundaryX + 7,
+    labelTextX:
+      position === 'left' ? boundaryX - PRICE_AXIS_INNER_GAP : boundaryX + PRICE_AXIS_INNER_GAP,
     tickTextAlign: position === 'left' ? ('left' as const) : ('right' as const),
-    tickTextX: position === 'left' ? 8 : canvasWidth - 8,
+    tickTextX:
+      position === 'left' ? PRICE_AXIS_OUTER_INSET : canvasWidth - PRICE_AXIS_OUTER_INSET,
   };
 };
+
+const getDynamicPriceAxisWidth = (
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  labels: readonly string[]
+) => {
+  const compactChart = canvasWidth < 520;
+  const axisFontSize = compactChart ? 13 : 14;
+
+  ctx.save();
+  ctx.font = getCanvasFont(axisFontSize);
+  const widestLabel = labels.reduce(
+    (widest, label) => Math.max(widest, ctx.measureText(label).width),
+    0
+  );
+  ctx.restore();
+
+  return Math.ceil(
+    clamp(
+      widestLabel + PRICE_AXIS_INNER_GAP + PRICE_AXIS_OUTER_INSET,
+      compactChart ? COMPACT_PRICE_AXIS_MIN_WIDTH : PRICE_AXIS_MIN_WIDTH,
+      compactChart ? COMPACT_PRICE_AXIS_MAX_WIDTH : PRICE_AXIS_MAX_WIDTH
+    )
+  );
+};
+
+const getRenderedPriceAxisWidth = (canvas: HTMLCanvasElement, canvasWidth: number) =>
+  Number(canvas.dataset.priceScaleWidth) ||
+  (canvasWidth < 520 ? COMPACT_PRICE_AXIS_MIN_WIDTH : PRICE_AXIS_MIN_WIDTH);
 
 const getPreviousSessionClose = (candles: Candle[], timeframe: string): number | null => {
   if (timeframe.includes('w') || timeframe.includes('M')) return null;
@@ -3287,16 +3324,18 @@ const getChartVisualLayout = ({
   showVolume,
   oscillatorIndicators,
   priceScalePosition,
+  priceAxisWidth,
 }: {
   width: number;
   height: number;
   showVolume: boolean;
   oscillatorIndicators: ActiveIndicator[];
   priceScalePosition: PriceScalePosition;
+  priceAxisWidth: number;
 }): ChartVisualLayout => {
   const compactChart = width < 520;
   const narrowChart = width < 620;
-  const rightAxisWidth = compactChart ? 82 : 102;
+  const rightAxisWidth = priceAxisWidth;
   const bottomAxisHeight = compactChart ? 31 : 38;
   const topPlotInset = 0;
   const leftPlotGutter = getChartLeftPlotGutter(compactChart);
@@ -9508,6 +9547,8 @@ export default function Home() {
   const paneStatesRef = useRef<ChartPaneState[]>([]);
   const historyBackfillRef = useRef<Map<string, { loading: boolean; exhausted: boolean }>>(new Map());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
+  const priceAxisWidthRefs = useRef<number[]>([]);
+  const renderedPriceAxisWidthRefs = useRef<number[]>([]);
   const dragStateRef = useRef<ChartDragState>(createDragState());
   const touchGestureRef = useRef<ChartTouchGestureState>(createTouchGestureState());
   const drawingDragRef = useRef<DrawingDragState>(createDrawingDragState());
@@ -10825,10 +10866,11 @@ export default function Home() {
     width: number,
     height: number,
     isLastIndicatorPane: boolean,
-    priceScalePosition: PriceScalePosition
+    priceScalePosition: PriceScalePosition,
+    priceAxisWidth: number
   ) => {
     const compactChart = width < 520;
-    const rightAxisWidth = compactChart ? 82 : 102;
+    const rightAxisWidth = priceAxisWidth;
     const bottomAxisHeight = isLastIndicatorPane ? (compactChart ? 31 : 38) : 0;
     const axisFontSize = compactChart ? 13 : 14;
     const indicatorPaneFontSize = compactChart ? 12 : 13;
@@ -10869,18 +10911,36 @@ export default function Home() {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
+    const fallbackPriceScaleBase = getPriceScaleBase(candles, viewRange);
+    const fallbackLatestCandle = candles[candles.length - 1];
+    const fallbackAxisLabels = fallbackLatestCandle
+      ? [
+          formatPriceForScale(
+            fallbackLatestCandle.close,
+            pane.priceScaleMode,
+            fallbackPriceScaleBase
+          ),
+        ]
+      : [];
+    const dynamicPriceAxisWidth =
+      renderedPriceAxisWidthRefs.current[paneIndex] ??
+      priceAxisWidthRefs.current[paneIndex] ??
+      getDynamicPriceAxisWidth(ctx, canvasWidth, fallbackAxisLabels);
     const { compactChart, rightAxisWidth, bottomAxisHeight, axisFontSize, indicatorPaneFontSize, chartArea } =
       getIndicatorPaneVisualLayout(
         canvasWidth,
         canvasHeight,
         isLastIndicatorPane,
-        pane.priceScaleAppearance.position
+        pane.priceScaleAppearance.position,
+        dynamicPriceAxisWidth
       );
     const priceAxisMetrics = getPriceAxisRenderMetrics(
       chartArea,
       canvasWidth,
       pane.priceScaleAppearance.position
     );
+    canvas.dataset.priceScaleWidth = rightAxisWidth.toString();
+    canvas.dataset.priceScaleInnerGap = PRICE_AXIS_INNER_GAP.toString();
 
     if (!computed || candles.length === 0 || chartArea.width <= 0 || chartArea.height <= 0) return;
 
@@ -14446,7 +14506,8 @@ export default function Home() {
     y: number,
     width: number,
     height: number,
-    isLastIndicatorPane: boolean
+    isLastIndicatorPane: boolean,
+    priceAxisWidth: number
   ): ChartPointerArea => {
     const priceScalePosition =
       paneStatesRef.current[paneIndex]?.priceScaleAppearance.position ??
@@ -14455,7 +14516,8 @@ export default function Home() {
       width,
       height,
       isLastIndicatorPane,
-      priceScalePosition
+      priceScalePosition,
+      priceAxisWidth
     );
     const insideX = x >= chartArea.left && x <= chartArea.left + chartArea.width;
     const insideY = y >= chartArea.top && y <= chartArea.top + chartArea.height;
@@ -15091,7 +15153,15 @@ export default function Home() {
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const area = surface
-      ? getIndicatorPanePointerArea(paneIndex, x, y, rect.width, rect.height, surface.isLast)
+      ? getIndicatorPanePointerArea(
+          paneIndex,
+          x,
+          y,
+          rect.width,
+          rect.height,
+          surface.isLast,
+          getRenderedPriceAxisWidth(event.currentTarget, rect.width)
+        )
       : getPointerArea(paneIndex, x, y);
     const wheelScale = Math.exp(clamp(event.deltaY / 100, -3, 3) * 0.16);
 
@@ -15196,7 +15266,15 @@ export default function Home() {
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const area = surface
-      ? getIndicatorPanePointerArea(paneIndex, x, y, rect.width, rect.height, surface.isLast)
+      ? getIndicatorPanePointerArea(
+          paneIndex,
+          x,
+          y,
+          rect.width,
+          rect.height,
+          surface.isLast,
+          getRenderedPriceAxisWidth(event.currentTarget, rect.width)
+        )
       : getPointerArea(paneIndex, x, y);
 
     if (area === 'outside') return;
@@ -15662,7 +15740,15 @@ export default function Home() {
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const area = surface
-      ? getIndicatorPanePointerArea(paneIndex, x, y, rect.width, rect.height, surface.isLast)
+      ? getIndicatorPanePointerArea(
+          paneIndex,
+          x,
+          y,
+          rect.width,
+          rect.height,
+          surface.isLast,
+          getRenderedPriceAxisWidth(event.currentTarget, rect.width)
+        )
       : getPointerArea(paneIndex, x, y);
     const updateHover = () => {
       if (surface) {
@@ -17905,6 +17991,20 @@ export default function Home() {
     const paneShowVolume = chartSettings.showVolumePane && paneVisibleVolumeIndicator !== undefined;
     const hasExternalIndicatorPanes = paneVisibleOscillatorIndicators.length > 0;
     const externalIndicatorBottomAxisHeight = hasExternalIndicatorPanes ? (canvasWidth < 520 ? 31 : 38) : 0;
+    const initialPriceScaleBase = getPriceScaleBase(candles, viewRange);
+    const initialAxisLabels = latestCandle
+      ? [formatPriceForScale(latestCandle.close, priceScaleMode, initialPriceScaleBase)]
+      : [];
+    if (priceScaleAppearance.showCountdown && priceScaleAppearance.showLastPriceLabel) {
+      initialAxisLabels.push('00:00:00');
+    }
+    if (priceScaleAppearance.showSymbolNameLabel) {
+      initialAxisLabels.push(formatSymbol(pane.symbol, symbolSearchOptions));
+    }
+    const dynamicPriceAxisWidth =
+      priceAxisWidthRefs.current[paneIndex] ??
+      getDynamicPriceAxisWidth(ctx, canvasWidth, initialAxisLabels);
+    renderedPriceAxisWidthRefs.current[paneIndex] = dynamicPriceAxisWidth;
     const {
       chartArea,
       volumeArea,
@@ -17920,6 +18020,7 @@ export default function Home() {
       showVolume: paneShowVolume,
       oscillatorIndicators: [],
       priceScalePosition: pane.priceScaleAppearance.position,
+      priceAxisWidth: dynamicPriceAxisWidth,
     });
     const priceAxisMetrics = getPriceAxisRenderMetrics(
       chartArea,
@@ -18125,6 +18226,8 @@ export default function Home() {
     canvas.dataset.priceScaleInverted = invertPriceScale ? 'true' : 'false';
     canvas.dataset.priceChartOnly = scalePriceChartOnly ? 'true' : 'false';
     canvas.dataset.priceScalePosition = priceScaleAppearance.position;
+    canvas.dataset.priceScaleWidth = rightAxisWidth.toString();
+    canvas.dataset.priceScaleInnerGap = PRICE_AXIS_INNER_GAP.toString();
     canvas.dataset.priceScaleLastLabel = priceScaleAppearance.showLastPriceLabel ? 'true' : 'false';
     canvas.dataset.priceScaleLastLine = priceScaleAppearance.showLastPriceLine ? 'true' : 'false';
     canvas.dataset.priceScalePlusButton = priceScaleAppearance.showPlusButton ? 'true' : 'false';
@@ -18144,6 +18247,21 @@ export default function Home() {
       return lastCandleInData.time + (index - (candles.length - 1)) * intervalMs;
     };
     const priceTickInfo = createPriceTicks(minPaddedPrice, maxPaddedPrice, chartArea.height);
+    const measuredAxisLabels = priceTickInfo.ticks.map((value) =>
+      formatPriceScaleValue(value, priceScaleMode, priceScaleBase)
+    );
+    measuredAxisLabels.push(formatPriceForScale(latestCandle!.close, priceScaleMode, priceScaleBase));
+    if (priceScaleAppearance.showCountdown && priceScaleAppearance.showLastPriceLabel) {
+      measuredAxisLabels.push('00:00:00');
+    }
+    if (priceScaleAppearance.showSymbolNameLabel) {
+      measuredAxisLabels.push(formatSymbol(pane.symbol, symbolSearchOptions));
+    }
+    priceAxisWidthRefs.current[paneIndex] = getDynamicPriceAxisWidth(
+      ctx,
+      canvasWidth,
+      measuredAxisLabels
+    );
     const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, narrowChart)
       .map((tick) => ({
         ...tick,
@@ -19153,7 +19271,7 @@ case 'line-break':
       ctx.font = getCanvasFont(axisFontSize);
       ctx.textAlign = priceAxisMetrics.labelTextAlign;
       ctx.fillText(
-        fitCanvasText(ctx, label.text, axisLabelWidth - 12),
+        fitCanvasText(ctx, label.text, axisLabelWidth - 6),
         priceAxisMetrics.labelTextX,
         label.top + (label.subtext ? 18 : Math.min(18, label.height - 7))
       );
@@ -19161,7 +19279,7 @@ case 'line-break':
         ctx.globalAlpha = 0.84;
         ctx.font = getCanvasFont(Math.max(12, axisFontSize - 1));
         ctx.fillText(
-          fitCanvasText(ctx, label.subtext, axisLabelWidth - 12),
+          fitCanvasText(ctx, label.subtext, axisLabelWidth - 6),
           priceAxisMetrics.labelTextX,
           label.top + 33
         );
@@ -19471,7 +19589,7 @@ case 'line-break':
         ctx.font = getCanvasFont(axisFontSize);
         ctx.textAlign = priceAxisMetrics.labelTextAlign;
         ctx.fillText(
-          fitCanvasText(ctx, priceLabel, rightAxisWidth - 18),
+          fitCanvasText(ctx, priceLabel, rightAxisWidth - 12),
           priceAxisMetrics.labelTextX,
           priceLabelTop + 16
         );
