@@ -18,7 +18,7 @@ Match TradingView's price-scale spacing and sizing instead of tuning the two sid
 - [x] Make current-price, crosshair, drawing, and indicator badges fill the price-axis strip without an outer white gutter.
 - [x] Update render diagnostics, Playwright coverage, and `ARCHITECTURE.md` for the TradingView geometry contract.
 - [x] Run TypeScript, focused/full Playwright, production build, local browser/DevTools comparison, and `git diff --check`.
-- [ ] Clean generated artifacts, complete the review, commit, push, and confirm a clean synchronized branch.
+- [x] Clean generated artifacts, complete the review, commit, push, and confirm a clean synchronized branch.
 
 ## Review
 
@@ -28,6 +28,7 @@ Match TradingView's price-scale spacing and sizing instead of tuning the two sid
 - Added computed diagnostics and Playwright coverage for outside alignment, zero badge gutter, the 52px floor, short/long content growth, left mirroring, and shared main/indicator widths.
 - Verification passed: app TypeScript, both app unit suites, focused TradingView price-scale Playwright (1/1), full Playwright (44/44), app production build, live reference/local visual comparison, DevTools console inspection, and `git diff --check`.
 - Live local BTC/USDT QA measured an 89px main/CRSI axis for its wider `120,000.00` tick, with an 8px outer inset and 0px badge gutter on both canvases. Generated `.next` and Playwright artifacts were removed; `.env` was not modified.
+- Implementation commit `54b0217` was pushed to `origin/codex/price-scale-gear-complete`; this completion record is the final administrative update.
 
 # Near-Flush Price Tick Follow-up
 
