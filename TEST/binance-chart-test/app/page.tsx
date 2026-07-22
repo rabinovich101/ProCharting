@@ -3139,7 +3139,6 @@ const getChartRightPlotInset = (compactChart: boolean) =>
 
 const getPriceAxisRenderMetrics = (
   chartArea: ChartCanvasArea,
-  canvasWidth: number,
   position: PriceScalePosition
 ) => {
   const boundaryX = position === 'left' ? chartArea.left : chartArea.left + chartArea.width;
@@ -3150,9 +3149,9 @@ const getPriceAxisRenderMetrics = (
     labelTextAlign: position === 'left' ? ('right' as const) : ('left' as const),
     labelTextX:
       position === 'left' ? boundaryX - PRICE_AXIS_INNER_GAP : boundaryX + PRICE_AXIS_INNER_GAP,
-    tickTextAlign: position === 'left' ? ('left' as const) : ('right' as const),
+    tickTextAlign: position === 'left' ? ('right' as const) : ('left' as const),
     tickTextX:
-      position === 'left' ? PRICE_AXIS_OUTER_INSET : canvasWidth - PRICE_AXIS_OUTER_INSET,
+      position === 'left' ? boundaryX - PRICE_AXIS_INNER_GAP : boundaryX + PRICE_AXIS_INNER_GAP,
   };
 };
 
@@ -10936,11 +10935,14 @@ export default function Home() {
       );
     const priceAxisMetrics = getPriceAxisRenderMetrics(
       chartArea,
-      canvasWidth,
       pane.priceScaleAppearance.position
     );
     canvas.dataset.priceScaleWidth = rightAxisWidth.toString();
     canvas.dataset.priceScaleInnerGap = PRICE_AXIS_INNER_GAP.toString();
+    canvas.dataset.priceScaleTickGap = Math.abs(
+      priceAxisMetrics.tickTextX - priceAxisMetrics.boundaryX
+    ).toString();
+    canvas.dataset.priceScaleTickAlign = priceAxisMetrics.tickTextAlign;
 
     if (!computed || candles.length === 0 || chartArea.width <= 0 || chartArea.height <= 0) return;
 
@@ -18024,7 +18026,6 @@ export default function Home() {
     });
     const priceAxisMetrics = getPriceAxisRenderMetrics(
       chartArea,
-      canvasWidth,
       pane.priceScaleAppearance.position
     );
     const axisFontSize = compactChart ? 13 : 14;
@@ -18228,6 +18229,10 @@ export default function Home() {
     canvas.dataset.priceScalePosition = priceScaleAppearance.position;
     canvas.dataset.priceScaleWidth = rightAxisWidth.toString();
     canvas.dataset.priceScaleInnerGap = PRICE_AXIS_INNER_GAP.toString();
+    canvas.dataset.priceScaleTickGap = Math.abs(
+      priceAxisMetrics.tickTextX - priceAxisMetrics.boundaryX
+    ).toString();
+    canvas.dataset.priceScaleTickAlign = priceAxisMetrics.tickTextAlign;
     canvas.dataset.priceScaleLastLabel = priceScaleAppearance.showLastPriceLabel ? 'true' : 'false';
     canvas.dataset.priceScaleLastLine = priceScaleAppearance.showLastPriceLine ? 'true' : 'false';
     canvas.dataset.priceScalePlusButton = priceScaleAppearance.showPlusButton ? 'true' : 'false';

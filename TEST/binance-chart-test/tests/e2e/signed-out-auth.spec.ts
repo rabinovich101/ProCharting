@@ -647,7 +647,10 @@ test.describe('signed-out chart access', () => {
   });
 
   test('keeps price text close to a dynamically sized price-scale divider', async ({ browser }) => {
-    const readPriceAxisMetrics = async (priceMultiplier: number) => {
+    const readPriceAxisMetrics = async (
+      priceMultiplier: number,
+      position: 'left' | 'right' = 'right'
+    ) => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await installMarketMocks(page, () =>
         createMockKlines().map(([time, open, high, low, close, volume]) => [
@@ -661,6 +664,14 @@ test.describe('signed-out chart access', () => {
       );
       await page.goto('/');
       const { canvas } = await getReadyCanvasBox(page);
+      if (position === 'left') {
+        await page.getByRole('button', { name: 'Price scale settings' }).click();
+        await page
+          .getByRole('menu', { name: 'Price scale settings for pane 1' })
+          .getByRole('menuitem', { name: 'Move scale to left', exact: true })
+          .click();
+        await expect(canvas).toHaveAttribute('data-price-scale-position', 'left');
+      }
       if (priceMultiplier === 0.001) {
         await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
         await page
@@ -679,23 +690,50 @@ test.describe('signed-out chart access', () => {
         .evaluateAll((canvases) =>
           canvases.map((node) => Number((node as HTMLCanvasElement).dataset.priceScaleWidth))
         );
+      const alignedTickMetrics = await page
+        .locator('canvas[data-price-scale-tick-gap]')
+        .evaluateAll((canvases) =>
+          canvases.map((node) => ({
+            align: (node as HTMLCanvasElement).dataset.priceScaleTickAlign,
+            gap: Number((node as HTMLCanvasElement).dataset.priceScaleTickGap),
+          }))
+        );
       const metrics = await canvas.evaluate((node) => ({
         innerGap: Number(node.dataset.priceScaleInnerGap),
+        position: node.dataset.priceScalePosition,
+        tickAlign: node.dataset.priceScaleTickAlign,
+        tickGap: Number(node.dataset.priceScaleTickGap),
         width: Number(node.dataset.priceScaleWidth),
       }));
       await page.close();
-      return { ...metrics, alignedAxisWidths };
+      return { ...metrics, alignedAxisWidths, alignedTickMetrics };
     };
 
     const shortPriceAxis = await readPriceAxisMetrics(0.001);
     const longPriceAxis = await readPriceAxisMetrics(100_000);
+    const leftPriceAxis = await readPriceAxisMetrics(0.001, 'left');
 
     expect(shortPriceAxis.innerGap).toBe(4);
+    expect(shortPriceAxis.tickGap).toBe(4);
+    expect(shortPriceAxis.tickAlign).toBe('left');
     expect(shortPriceAxis.width).toBeLessThan(82);
     expect(shortPriceAxis.alignedAxisWidths.length).toBeGreaterThan(1);
     expect(new Set(shortPriceAxis.alignedAxisWidths)).toEqual(new Set([shortPriceAxis.width]));
+    expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([4]));
+    expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ align }) => align))).toEqual(
+      new Set(['left'])
+    );
     expect(longPriceAxis.width).toBeGreaterThan(shortPriceAxis.width);
     expect(longPriceAxis.width).toBeLessThanOrEqual(136);
+    expect(longPriceAxis.tickGap).toBe(4);
+    expect(longPriceAxis.tickAlign).toBe('left');
+    expect(leftPriceAxis.position).toBe('left');
+    expect(leftPriceAxis.tickGap).toBe(4);
+    expect(leftPriceAxis.tickAlign).toBe('right');
+    expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([4]));
+    expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ align }) => align))).toEqual(
+      new Set(['right'])
+    );
   });
 
   test('scales the price chart only and inverts the main price scale from the scale settings gear', async ({ page }) => {
