@@ -714,23 +714,23 @@ test.describe('signed-out chart access', () => {
     const leftPriceAxis = await readPriceAxisMetrics(0.001, 'left');
 
     expect(shortPriceAxis.innerGap).toBe(4);
-    expect(shortPriceAxis.tickGap).toBe(4);
+    expect(shortPriceAxis.tickGap).toBe(1);
     expect(shortPriceAxis.tickAlign).toBe('left');
     expect(shortPriceAxis.width).toBeLessThan(82);
     expect(shortPriceAxis.alignedAxisWidths.length).toBeGreaterThan(1);
     expect(new Set(shortPriceAxis.alignedAxisWidths)).toEqual(new Set([shortPriceAxis.width]));
-    expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([4]));
+    expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([1]));
     expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ align }) => align))).toEqual(
       new Set(['left'])
     );
     expect(longPriceAxis.width).toBeGreaterThan(shortPriceAxis.width);
     expect(longPriceAxis.width).toBeLessThanOrEqual(136);
-    expect(longPriceAxis.tickGap).toBe(4);
+    expect(longPriceAxis.tickGap).toBe(1);
     expect(longPriceAxis.tickAlign).toBe('left');
     expect(leftPriceAxis.position).toBe('left');
-    expect(leftPriceAxis.tickGap).toBe(4);
+    expect(leftPriceAxis.tickGap).toBe(1);
     expect(leftPriceAxis.tickAlign).toBe('right');
-    expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([4]));
+    expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([1]));
     expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ align }) => align))).toEqual(
       new Set(['right'])
     );

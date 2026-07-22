@@ -3125,6 +3125,7 @@ const CHART_RIGHT_PLOT_INSET = 6;
 const COMPACT_CHART_RIGHT_PLOT_INSET = 2;
 const PLOT_EDGE_STROKE_GUARD = 6;
 const PRICE_AXIS_INNER_GAP = 4;
+const PRICE_AXIS_TICK_GAP = 1;
 const PRICE_AXIS_OUTER_INSET = 8;
 const PRICE_AXIS_MIN_WIDTH = 56;
 const COMPACT_PRICE_AXIS_MIN_WIDTH = 52;
@@ -3151,7 +3152,7 @@ const getPriceAxisRenderMetrics = (
       position === 'left' ? boundaryX - PRICE_AXIS_INNER_GAP : boundaryX + PRICE_AXIS_INNER_GAP,
     tickTextAlign: position === 'left' ? ('right' as const) : ('left' as const),
     tickTextX:
-      position === 'left' ? boundaryX - PRICE_AXIS_INNER_GAP : boundaryX + PRICE_AXIS_INNER_GAP,
+      position === 'left' ? boundaryX - PRICE_AXIS_TICK_GAP : boundaryX + PRICE_AXIS_TICK_GAP,
   };
 };
 

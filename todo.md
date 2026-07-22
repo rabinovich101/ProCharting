@@ -1,3 +1,31 @@
+# Near-Flush Price Tick Follow-up
+
+## Goal
+
+Remove the remaining visible gutter between ordinary gray price ticks and the chart divider, without reducing the internal padding of colored price badges or losing dynamic width support for short and long values.
+
+## Investigation / Decisions
+
+- The divider-relative fix is working, but its intentional 4px tick gutter remains visibly larger than requested.
+- Introduce a dedicated 1px ordinary-tick gap. Keep the existing 4px badge text inset so current-price, crosshair, indicator, and drawing badges remain readable inside their colored backgrounds.
+- Preserve the measured axis width, left/right mirroring, price formatting, fonts, pane alignment, and existing diagnostic contract; update the diagnostic expectation to the actual 1px render coordinate.
+- This is a canvas spacing constant only. It does not change saved state, providers, APIs, dependencies, authentication, or `.env`.
+
+## Checklist
+
+- [x] Separate the ordinary tick gap from badge padding and set ticks to 1px from the divider.
+- [x] Update Playwright coverage and the architecture contract to the near-flush 1px geometry.
+- [x] Run TypeScript, focused/full Playwright, production build, browser/DevTools QA, and `git diff --check`.
+- [x] Clean generated artifacts, complete the review, commit, and leave the branch clean.
+
+## Review
+
+- Added a dedicated 1px ordinary-tick divider gap and left the 4px colored-badge text inset unchanged. Main-chart and indicator ticks remain divider-anchored and mirror correctly when the scale moves left.
+- Updated the computed canvas diagnostic and Playwright assertions so short prices, long prices, right scales, left scales, and detached indicator panes must all render the 1px gap while retaining dynamic shared axis widths.
+- Verification passed: app TypeScript, both app unit suites, focused price-scale Playwright (1/1), full Playwright (44/44), app production build, live browser visual QA, DevTools console inspection, and `git diff --check`.
+- Live BTC/USDT QA measured an 85px dynamic shared main/CRSI strip, a 1px ordinary-tick gap, and the preserved 4px badge inset. The visual gutter is effectively gone, and DevTools reported no warnings or errors.
+- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. The remote remains unchanged because its earlier push was blocked pending explicit approval for the unverified GitHub destination.
+
 # Divider-Anchored Price Ticks Follow-up
 
 ## Goal
