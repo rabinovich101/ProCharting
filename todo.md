@@ -24,7 +24,7 @@ Remove the remaining visible gutter between ordinary gray price ticks and the ch
 - Updated the computed canvas diagnostic and Playwright assertions so short prices, long prices, right scales, left scales, and detached indicator panes must all render the 1px gap while retaining dynamic shared axis widths.
 - Verification passed: app TypeScript, both app unit suites, focused price-scale Playwright (1/1), full Playwright (44/44), app production build, live browser visual QA, DevTools console inspection, and `git diff --check`.
 - Live BTC/USDT QA measured an 85px dynamic shared main/CRSI strip, a 1px ordinary-tick gap, and the preserved 4px badge inset. The visual gutter is effectively gone, and DevTools reported no warnings or errors.
-- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. The remote remains unchanged because its earlier push was blocked pending explicit approval for the unverified GitHub destination.
+- Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. Implementation commits `17b91e5` and `b65b224` were pushed to `origin/codex/price-scale-gear-complete` after explicit approval.
 
 # Divider-Anchored Price Ticks Follow-up
 
