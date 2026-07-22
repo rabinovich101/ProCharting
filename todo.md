@@ -27,7 +27,7 @@ Reduce the excess whitespace between the chart's vertical price-scale divider an
 - [x] Expose focused render diagnostics and add Playwright coverage for short and long formatted prices.
 - [x] Update `ARCHITECTURE.md` with the dynamic shared-axis geometry.
 - [x] Run TypeScript, focused/full Playwright, production build, browser/DevTools QA, and `git diff --check`.
-- [ ] Remove generated artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
+- [x] Remove generated artifacts, complete the review below, commit, push, and confirm a clean synchronized worktree.
 
 ## Review
 
@@ -37,6 +37,7 @@ Reduce the excess whitespace between the chart's vertical price-scale divider an
 - Added render diagnostics plus Playwright coverage that compares short and long prices and confirms an added RSI pane uses the same width. Final verification passed: root/app TypeScript, both app unit suites, focused price-scale Playwright (6/6), full Playwright (44/44), the app production build, the root package build, browser visual QA, DevTools console inspection, and `git diff --check`.
 - Live BTC/USDT browser QA measured an 84px desktop strip instead of the old 102px reservation, with a 4px inner inset and identical widths on the main and CRSI canvases. DevTools reported no warnings or errors.
 - Generated `.next` and Playwright result artifacts were removed. `.env` was not modified. The existing multiple-lockfile, ESLint-plugin, and typeless-package warnings remain unrelated.
+- Implementation commit `48e99bd` was pushed to `origin/codex/price-scale-gear-complete`; this completion record is the final administrative update.
 
 # Shared ProScript Indicator Catalog
 
