@@ -646,7 +646,7 @@ test.describe('signed-out chart access', () => {
     await expect(scaleSettingsTrigger).toBeFocused();
   });
 
-  test('keeps price text close to a dynamically sized price-scale divider', async ({ browser }) => {
+  test('matches TradingView price-scale spacing for short and long prices', async ({ browser }) => {
     const readPriceAxisMetrics = async (
       priceMultiplier: number,
       position: 'left' | 'right' = 'right'
@@ -695,14 +695,18 @@ test.describe('signed-out chart access', () => {
         .evaluateAll((canvases) =>
           canvases.map((node) => ({
             align: (node as HTMLCanvasElement).dataset.priceScaleTickAlign,
+            badgeOuterGap: Number((node as HTMLCanvasElement).dataset.priceScaleBadgeOuterGap),
             gap: Number((node as HTMLCanvasElement).dataset.priceScaleTickGap),
+            outerInset: Number((node as HTMLCanvasElement).dataset.priceScaleTickOuterInset),
           }))
         );
       const metrics = await canvas.evaluate((node) => ({
-        innerGap: Number(node.dataset.priceScaleInnerGap),
+        badgeOuterGap: Number(node.dataset.priceScaleBadgeOuterGap),
         position: node.dataset.priceScalePosition,
+        textInset: Number(node.dataset.priceScaleTextInset),
         tickAlign: node.dataset.priceScaleTickAlign,
         tickGap: Number(node.dataset.priceScaleTickGap),
+        tickOuterInset: Number(node.dataset.priceScaleTickOuterInset),
         width: Number(node.dataset.priceScaleWidth),
       }));
       await page.close();
@@ -713,26 +717,43 @@ test.describe('signed-out chart access', () => {
     const longPriceAxis = await readPriceAxisMetrics(100_000);
     const leftPriceAxis = await readPriceAxisMetrics(0.001, 'left');
 
-    expect(shortPriceAxis.innerGap).toBe(4);
-    expect(shortPriceAxis.tickGap).toBe(1);
-    expect(shortPriceAxis.tickAlign).toBe('left');
+    expect(shortPriceAxis.textInset).toBe(8);
+    expect(shortPriceAxis.tickGap).toBe(shortPriceAxis.width - 8);
+    expect(shortPriceAxis.tickOuterInset).toBe(8);
+    expect(shortPriceAxis.tickAlign).toBe('right');
+    expect(shortPriceAxis.badgeOuterGap).toBe(0);
+    expect(shortPriceAxis.width).toBeGreaterThanOrEqual(52);
     expect(shortPriceAxis.width).toBeLessThan(82);
     expect(shortPriceAxis.alignedAxisWidths.length).toBeGreaterThan(1);
     expect(new Set(shortPriceAxis.alignedAxisWidths)).toEqual(new Set([shortPriceAxis.width]));
-    expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([1]));
+    expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ outerInset }) => outerInset))).toEqual(
+      new Set([8])
+    );
+    expect(
+      new Set(shortPriceAxis.alignedTickMetrics.map(({ badgeOuterGap }) => badgeOuterGap))
+    ).toEqual(new Set([0]));
     expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ align }) => align))).toEqual(
-      new Set(['left'])
+      new Set(['right'])
     );
     expect(longPriceAxis.width).toBeGreaterThan(shortPriceAxis.width);
     expect(longPriceAxis.width).toBeLessThanOrEqual(136);
-    expect(longPriceAxis.tickGap).toBe(1);
-    expect(longPriceAxis.tickAlign).toBe('left');
+    expect(longPriceAxis.tickGap).toBe(longPriceAxis.width - 8);
+    expect(longPriceAxis.tickOuterInset).toBe(8);
+    expect(longPriceAxis.tickAlign).toBe('right');
+    expect(longPriceAxis.badgeOuterGap).toBe(0);
     expect(leftPriceAxis.position).toBe('left');
-    expect(leftPriceAxis.tickGap).toBe(1);
-    expect(leftPriceAxis.tickAlign).toBe('right');
-    expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ gap }) => gap))).toEqual(new Set([1]));
+    expect(leftPriceAxis.tickGap).toBe(leftPriceAxis.width - 8);
+    expect(leftPriceAxis.tickOuterInset).toBe(8);
+    expect(leftPriceAxis.tickAlign).toBe('left');
+    expect(leftPriceAxis.badgeOuterGap).toBe(0);
+    expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ outerInset }) => outerInset))).toEqual(
+      new Set([8])
+    );
+    expect(
+      new Set(leftPriceAxis.alignedTickMetrics.map(({ badgeOuterGap }) => badgeOuterGap))
+    ).toEqual(new Set([0]));
     expect(new Set(leftPriceAxis.alignedTickMetrics.map(({ align }) => align))).toEqual(
-      new Set(['right'])
+      new Set(['left'])
     );
   });
 
