@@ -3066,6 +3066,21 @@ const fitCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return `${text.slice(0, low)}${ellipsis}`;
 };
 
+const getFittedCanvasFontSize = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  preferredSize: number,
+  minimumSize: number,
+) => {
+  for (let fontSize = preferredSize; fontSize > minimumSize; fontSize -= 1) {
+    ctx.font = getCanvasFont(fontSize);
+    if (ctx.measureText(text).width <= maxWidth) return fontSize;
+  }
+
+  return minimumSize;
+};
+
 const PALETTES: Record<ThemeName, Palette> = {
   dark: {
     canvasTop: '#1f1633',
@@ -18012,9 +18027,6 @@ export default function Home() {
     const initialAxisLabels = latestCandle
       ? [formatPriceForScale(latestCandle.close, priceScaleMode, initialPriceScaleBase)]
       : [];
-    if (priceScaleAppearance.showCountdown && priceScaleAppearance.showLastPriceLabel) {
-      initialAxisLabels.push('00:00:00');
-    }
     if (priceScaleAppearance.showSymbolNameLabel) {
       initialAxisLabels.push(formatSymbol(pane.symbol, symbolSearchOptions));
     }
@@ -18282,9 +18294,6 @@ export default function Home() {
       formatPriceScaleValue(value, priceScaleMode, priceScaleBase)
     );
     measuredAxisLabels.push(formatPriceForScale(latestCandle!.close, priceScaleMode, priceScaleBase));
-    if (priceScaleAppearance.showCountdown && priceScaleAppearance.showLastPriceLabel) {
-      measuredAxisLabels.push('00:00:00');
-    }
     if (priceScaleAppearance.showSymbolNameLabel) {
       measuredAxisLabels.push(formatSymbol(pane.symbol, symbolSearchOptions));
     }
@@ -19308,9 +19317,17 @@ case 'line-break':
       );
       if (label.subtext) {
         ctx.globalAlpha = 0.84;
-        ctx.font = getCanvasFont(Math.max(12, axisFontSize - 1));
+        const subtextMaxWidth = axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2;
+        const subtextFontSize = getFittedCanvasFontSize(
+          ctx,
+          label.subtext,
+          subtextMaxWidth,
+          Math.max(12, axisFontSize - 1),
+          9,
+        );
+        ctx.font = getCanvasFont(subtextFontSize);
         ctx.fillText(
-          fitCanvasText(ctx, label.subtext, axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2),
+          fitCanvasText(ctx, label.subtext, subtextMaxWidth),
           priceAxisMetrics.labelTextX,
           label.top + 33
         );

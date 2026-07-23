@@ -1,3 +1,34 @@
+# Price Scale Countdown Width Correction
+
+## Goal
+
+Make the shared price-scale column contract to the widest visible price or tick label instead of reserving extra horizontal space for the current-price countdown.
+
+## Investigation / Decisions
+
+- The supplied AAPL production screenshot shows the plot-to-label gap clearly: six-character labels such as `340.00` sit inside a roughly 77px scale.
+- The measured width currently includes a synthetic `00:00:00` label whenever countdown display is enabled. That timestamp, rather than the price labels, owns the AAPL scale width and creates the blank strip.
+- Keep the existing 8px outside text inset, right alignment, zero badge outer gap, shared main/indicator width, and long-price clipping protection.
+- Remove countdown text from column measurement. Fit its secondary line by reducing only the countdown font when necessary, so the full timestamp remains readable inside a price-sized badge.
+- `.env` will not be modified.
+
+## Checklist
+
+- [x] Remove countdown text from initial and per-frame price-axis width measurement.
+- [x] Fit countdown subtext within the price-driven width.
+- [x] Tighten the short-price Playwright regression to prove countdown no longer sets the width.
+- [x] Update `ARCHITECTURE.md` with the corrected width ownership.
+- [x] Run TypeScript, focused/full Playwright, builds, diff checks, and browser/DevTools QA.
+- [x] Clean generated artifacts and complete review.
+
+## Review
+
+- Removed synthetic `00:00:00` measurement from both the first frame and continuous price-axis measurement. Visible numeric ticks, current price, and an enabled symbol badge now exclusively determine the shared scale width.
+- Countdown text keeps its full value and dynamically reduces only its secondary font down to 9px when needed; existing ellipsis remains the final bounded fallback.
+- The supplied AAPL case changed from a 77px scale to 63px while keeping `325.89`, countdown, main chart, and CRSI scale aligned. The outer badge gap remains 0 and the outside text inset remains 8px.
+- Verification passed: TypeScript, both unit suites, focused price-scale Playwright regression, all 44 Playwright tests, standalone Next.js production build, root workspace build, `git diff --check`, and local AAPL browser/DevTools QA with no warnings or errors.
+- Generated `.next` and Playwright test-result artifacts were removed. `.env` was not modified.
+
 # TradingView Price-Scale Geometry
 
 ## Goal
