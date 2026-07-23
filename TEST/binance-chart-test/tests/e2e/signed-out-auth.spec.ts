@@ -722,8 +722,7 @@ test.describe('signed-out chart access', () => {
     expect(shortPriceAxis.tickOuterInset).toBe(8);
     expect(shortPriceAxis.tickAlign).toBe('right');
     expect(shortPriceAxis.badgeOuterGap).toBe(0);
-    expect(shortPriceAxis.width).toBeGreaterThanOrEqual(52);
-    expect(shortPriceAxis.width).toBeLessThan(82);
+    expect(shortPriceAxis.width).toBe(52);
     expect(shortPriceAxis.alignedAxisWidths.length).toBeGreaterThan(1);
     expect(new Set(shortPriceAxis.alignedAxisWidths)).toEqual(new Set([shortPriceAxis.width]));
     expect(new Set(shortPriceAxis.alignedTickMetrics.map(({ outerInset }) => outerInset))).toEqual(
