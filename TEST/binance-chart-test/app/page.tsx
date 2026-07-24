@@ -15241,9 +15241,7 @@ export default function Home() {
         Math.min(getMaxVisibleBarsForWidth(chartWidth), pane.candles.length + MAX_FUTURE_BARS)
       )
     );
-    const mouseRatio = clamp((event.clientX - rect.left - chartArea.left) / chartWidth, 0, 1);
-    const pointerIndex = pane.viewRange.startIndex + mouseRatio * pane.viewRange.candlesPerView;
-    const newStartIndex = pointerIndex - newCandlesPerView * mouseRatio;
+    const newStartIndex = pane.viewRange.endIndex - newCandlesPerView;
 
     updatePaneState(paneIndex, (currentPane) => {
       const viewRange = normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length);

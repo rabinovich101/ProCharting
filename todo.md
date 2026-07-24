@@ -11129,3 +11129,36 @@ Let a user edit the scanner while a named saved screen is selected, press Save, 
 - Verification passed: full workspace TypeScript, changed-source Prettier, `git diff --check`, the 7-test scanner suite, all 38 Playwright tests, the root package build, and the optimized Next.js production build.
 - Generated `.next` and Playwright test-result artifacts were removed. `.env` was not modified.
 - The completed commits were pushed to `origin/codex/price-scale-gear-complete` after explicit approval.
+
+# TradingView-Style Wheel Zoom (Right-Edge Anchor)
+
+## Goal
+
+Mouse-wheel zoom on the chart must behave like TradingView: the last visible candle / right edge of the visible range stays pinned on screen while history expands or contracts leftward. Current behavior zooms around the cursor position, so both edges move.
+
+## Investigation / Decisions
+
+- The live site (procharts.thefiscalwire.com) is the Next.js app in `TEST/binance-chart-test` (the repo Dockerfile builds exactly that directory, port 3000). The wheel handler is `handleWheel` in `TEST/binance-chart-test/app/page.tsx` (~line 15171).
+- Root cause: `page.tsx:15244-15246` anchors zoom at the cursor (`mouseRatio`/`pointerIndex` math). Replace those three lines with one endIndex-anchored line: `const newStartIndex = pane.viewRange.endIndex - newCandlesPerView;`
+- `normalizeViewRange` (~line 7156) never clamps `startIndex` and future whitespace is representable via `MAX_FUTURE_BARS`, so pinning `endIndex` also pins any right-offset whitespace — TradingView semantics both at the live edge and when panned into history.
+- Intentionally untouched: pinch zoom midpoint anchor (touch-only), `applyMarqueeZoom` (box zoom), price-scale wheel branch, shift+wheel/deltaX pan, and `packages/core/src/chart.ts` `zoomTimeAt` (standalone library, not used by the site).
+- Existing e2e wheel usages assert no cursor anchoring (`signed-out-auth.spec.ts:563-570`, `:1168`), so no test updates are expected.
+
+## Checklist
+
+- [x] Replace cursor-anchored math in `handleWheel` with the endIndex-anchored `newStartIndex` (remove `mouseRatio`/`pointerIndex`).
+- [x] Start the app dev server in `TEST/binance-chart-test` and verify with Playwright/camoufox + DevTools: rightmost candle screen-x stays fixed across wheel zoom in/out at mid-chart cursor; date under cursor changes.
+- [x] Edge case: zoom out into future whitespace — right edge (incl. whitespace) stays pinned.
+- [x] Edge case: pan back into history, then wheel-zoom — same right-edge anchor holds.
+- [x] Run the related existing Playwright wheel specs (at minimum `signed-out-auth.spec.ts`) for regression.
+- [x] Note the behavior change in `ARCHITECTURE.md` if a note fits (one-line anchor change, no structural change).
+- [x] Clean all generated screenshots/test artifacts, complete this review section, and present the diff. No commit/push without explicit approval.
+
+## Review
+
+- `handleWheel` in `TEST/binance-chart-test/app/page.tsx` now anchors wheel zoom at the right edge: `newStartIndex = pane.viewRange.endIndex - newCandlesPerView` replaced the three cursor-anchored lines (`mouseRatio`/`pointerIndex`). The last visible bar — including any right-offset future whitespace — stays pinned while history expands/contracts leftward, matching TradingView.
+- Live Playwright verification (dev server, 7 screenshots reviewed): zoom-in kept `data-view-end` fixed at 2007 while `data-view-start` moved 0→1373; zooming out backfilled older history and re-based both view bounds equally (`page.tsx:12497-12498`), so the same right-edge candle stayed at the same screen x (visually confirmed); max-density zoom-out clamp kept the right edge pinned; after panning into history, zoom in/out kept the panned right edge fixed at 2234.56.
+- One e2e adaptation in `tests/e2e/signed-out-auth.spec.ts` (price-scale-modes test): its setup relied on the old cursor math leaving a fractional `viewStart`. Wheel zoom now keeps integer slots, so the test obtains its fractional left edge from a small `deltaX` wheel pan instead; all assertions (partial-candle baseline, mode switching, ratio lock) are unchanged and the test passes.
+- `ARCHITECTURE.md` updated: "cursor-anchored wheel zoom" → "right-edge-anchored wheel zoom (last visible bar pinned, history expands/contracts leftward)".
+- Verification passed: `tsc --noEmit` clean; full `signed-out-auth.spec.ts` run 18/19 (the one failure was the setup above), fixed test re-run green; no other specs reference the wheel-zoom anchor.
+- Generated `zoom-verify-tmp/` screenshots/script and Playwright `test-results/` artifacts were removed; dev server stopped. `.env` was not modified. Not committed/pushed — awaiting explicit approval.
