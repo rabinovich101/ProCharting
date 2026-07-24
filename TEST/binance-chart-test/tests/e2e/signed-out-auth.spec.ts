@@ -561,7 +561,8 @@ test.describe('signed-out chart access', () => {
     };
 
     await page.mouse.move(box.x + box.width * 0.37, box.y + box.height * 0.5);
-    await page.mouse.wheel(0, -100);
+    // Pan a fraction of a bar so the left edge cuts a candle (wheel zoom keeps integer slots).
+    await page.mouse.wheel(37, 0);
     await expect
       .poll(async () => {
         const { viewStart } = await readScaleState();

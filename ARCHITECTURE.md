@@ -1043,7 +1043,8 @@ The chart app supports:
 - TradingView-style chart scale behavior: interval-specific default bar density,
   a small right-side future offset, semantic time-axis ticks, pixel-targeted
   nice price ticks, a dotted current-price guide with a right-axis marker,
-  cursor-anchored wheel zoom, center-anchored left-rail zoom button,
+  right-edge-anchored wheel zoom (the last visible bar stays pinned while
+  history expands/contracts leftward), center-anchored left-rail zoom button,
   horizontal/Shift-wheel timeline pan, reset, crosshair, DOM-rendered
   high-contrast OHLC overlay, and responsive desktop/tablet/mobile
   layouts.
