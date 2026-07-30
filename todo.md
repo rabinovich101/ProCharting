@@ -1,103 +1,104 @@
-# TradingView-exact OHLC legend + right-click status-line menu
+# Fix ratio (pair) symbols: make `ANY/ANY` work for all stocks/crypto/indices
 
-## Goal
-Make the OHLC legend in `TEST/binance-chart-test` look and size **exactly** like TradingView,
-and add the same right-click context menu on the legend with the same working toggles.
+## Root cause (confirmed)
 
-## TradingView spec (measured live on tradingview.com)
+`AAPL/BTC` works, `MU/SKHY` does not. Both legs of `MU/SKHY` are real NASDAQ symbols
+(verified on Yahoo: MU = Micron, SKHY = SK hynix). Three issues in
+`TEST/binance-chart-test/lib/symbolExpressions.ts` + `app/page.tsx`:
 
-### Legend
-- Position: absolute, 4px from pane top/left. No background pill, no border, no shadow — plain text on chart.
-- Font: `13px`, weight 400, family `-apple-system, "system-ui", "Trebuchet MS", Roboto, Ubuntu, sans-serif` (NOT mono).
-- First line: `[status dot] Symbol 16px · timeframe` then OHLC values on the SAME line (13px).
-- Each field: letter `O/H/L/C` in muted text color + value in bar-direction color
-  (TV: `#089981` up / `#F23645` down → we use the app's candle palette colors, theme-aware).
-- Bar change: `+8.50 (+2.63%)` (close−open, direction color), 6px between fields.
-- Optional inline `Vol 62.97 M` item (direction-colored, compact format) — off by default.
-- Optional `Last day change values` item `+11.36 (+3.53%)` (vs previous UTC day close) — off by default.
-- Buy/Sell buttons below the legend (34px tall): SELL `#F23645`, BUY `#2962FF`, price + label, spread between.
+1. **Short tickers rejected (the user's case).** `UNPREFIXED_SYMBOL_PATTERN` requires
+   `{3,40}` chars, so bare 1–2 char tickers (`MU`, `GM`, `BA`, `KO`, `MS`, `GS`, `F`, `T`,
+   `V`, `MA`…) fail `parseExpressionLeg` → `parseSymbolExpression('MU/SKHY')` returns `null`
+   → app treats the whole string as a plain Binance symbol → Binance API "invalid symbol".
+   `LEG_PATTERN`'s `{2,40}` also rejects 1-char prefixed legs (`NASDAQ:F`).
+2. **Intraday mixed pairs silently wrong.** `fetchMarketCandles` uses `matchBy: 'utc-date'`
+   for ALL timeframes whenever a Yahoo leg is involved. On intraday timeframes the
+   denominator map keeps only the LAST bar of each UTC date, so every intraday numerator bar
+   is divided by the day's last denominator bar → garbage ratios. Daily+ is fine (this is
+   why it looked like it worked).
+3. **Index legs unsupported.** `INDEX:^GSPC` venue exists in the app but the expression
+   parser can't parse index legs (`^GSPC/BTC`).
 
-### Right-click menu (on the legend)
-- Opens at cursor. White/surface bg, 6px radius, shadow `0 2px 4px rgba(0,0,0,.2)`.
-- Rows 32px tall, 14px font. Check icon cell on left (~32px). Unchecked = empty cell (same indent).
-- Separators: 13px (1px line + 6px vertical padding).
-- Items (per captured reference menu `tv-legend-menu-reference.png`): Symbol title / Chart values /
-  Bar change values / Volume / Last day change values ─ Show Buy/Sell buttons ─ Indicator titles /
-  Indicator inputs / Indicator values ─ Settings… (gear icon).
-- Click on a toggle: applies immediately and menu CLOSES (verified live).
-- Settings… → opens chart settings dialog on the Status line tab.
-- Closes on outside click / Escape.
+## Design
 
-## Files touched
-- `TEST/binance-chart-test/app/page.tsx` — legend render, context menu, settings state, indicator legend toggles
-- `TEST/binance-chart-test/app/globals.css` — TV-exact legend/menu/button styles
-- `TEST/binance-chart-test/tests/e2e/signed-out-auth.spec.ts` — legend assertion updated to new markup
-- `ARCHITECTURE.md` — legend/menu section updated
+All parsing/selection flows already funnel through `parseSymbolExpression`
+(search dropdown 10889, Enter 25763, select 20052, venue 977, fetch 6778), so the fix is
+centralized in `lib/symbolExpressions.ts` plus the match-mode choice in `fetchMarketCandles`.
+
+- `UNPREFIXED_SYMBOL_PATTERN` `{3,40}` → `{1,40}`; `LEG_PATTERN` rawSymbol `{2,40}` → `{1,40}`.
+  Precedence inside `parseExpressionLeg` is unchanged (quoted-crypto → common-crypto →
+  1–5 letter stock → Binance fallback), so 1–2 letter bare legs resolve as stocks — correct
+  for every real 1–2 letter ticker; explicit prefixes (`BINANCE:`, `NASDAQ:`…) unchanged.
+- Add INDEX legs: explicit `INDEX:^GSPC` prefix (own pattern allowing `^`) and bare
+  `^GSPC` leg support. Fetches already work (indices venue → `/api/stocks`).
+- `buildRatioCandles`: add `matchBy: 'forward-fill'` + `maxGapMs`. Two-pointer walk: each
+  numerator bar takes the latest denominator bar with `time <= numerator.time`, skipped when
+  the gap exceeds `maxGapMs`. Exact matches win naturally.
+- `fetchMarketCandles` match-mode choice:
+  - no Yahoo leg → `'time'` (unchanged, aligned crypto bars)
+  - Yahoo leg + daily-or-longer (`1d`/`1w`/`1M`) → `'utc-date'` (unchanged, handles
+    exchange-timezone day-bar timestamps)
+  - Yahoo leg + intraday → `'forward-fill'` with `maxGapMs = timeframeToMilliseconds(timeframe)`
+    (fixes 1h `:30`-offset stock bars vs `:00` crypto bars; weekend/holiday gaps stay gaps
+    like TradingView)
 
 ## Checklist
-- [x] 1. Extend `ChartSettingsState` + `DEFAULT_CHART_SETTINGS` (new keys: showSymbolTitle,
-       showBarChangeValues, showVolumeValue, showLastDayChange, showBuySellButtons,
-       showIndicatorLegendTitles, showIndicatorLegendInputs). Saved-layout apply already merges
-       `{ ...DEFAULT_CHART_SETTINGS, ...layout.chartSettings }` (page.tsx:20161). The separate
-       "Open market status" key was dropped: the captured TV reference menu has no such row, so the
-       status dot is part of the Symbol title.
-- [x] 2. Rewrite `renderInstrumentLegend` to TV structure/style (13px system font, no pill,
-       direction-colored values, Vol + day-change items, market dot, symbol title).
-- [x] 3. `getPaneLegendSnapshot`: add day-change (vs previous UTC day close) computation.
-- [x] 4. Buy/Sell buttons overlay under legend (TV style, last close price, opens broker dialog).
-- [x] 5. Legend context menu component (portal, TV metrics, working toggles, Settings… opens
-       settings dialog at Status line tab, outside-click/Escape close, viewport clamping).
-- [x] 6. `onContextMenu` on legend overlay (pointer-events: auto, user-select: none).
-- [x] 7. Indicator legend rows: honor titles/inputs/values toggles (values-only / title-only /
-       hidden combinations); reflow top position when Buy/Sell buttons hidden.
-- [x] 8. Settings dialog Status tab: full TV-parity toggle list.
-- [x] 9. Typecheck pass (`npx tsc --noEmit` clean).
-- [x] 10. Playwright visual test: legend vs TV, menu open, each toggle, Settings…, Buy/Sell,
-        dark+light themes. Screenshots reviewed.
-- [x] 11. Cleanup test artifacts (screenshots), update ARCHITECTURE.md.
+
+- [x] 1. Parser: relax min lengths, add INDEX leg support (`INDEX:` prefix + bare `^…`).
+- [x] 2. `buildRatioCandles`: add `forward-fill` mode + `maxGapMs` (extract shared ratio builder).
+- [x] 3. `fetchMarketCandles`: pick `time` / `utc-date` / `forward-fill` per above.
+- [x] 4. Extend `tests/symbol-expressions.test.mts`: MU/SKHY, 1-char legs, prefixed 1-char,
+       INDEX legs, forward-fill (incl. tolerance skip), regression: 3-part expressions still null.
+- [x] 5. `npx tsc --noEmit` clean + `node --experimental-strip-types` test run green.
+- [x] 6. Browser verify (Playwright): AAPL/BTC 1d, MU/SKHY 1d, mixed intraday (AAPL/BTC 1h),
+       stock/stock intraday (MU/SKHY 15m) render; console clean.
+- [x] 7. Update ARCHITECTURE.md (symbol-expressions section), write Review section here,
+       clean screenshots/artifacts. Ask user before git commit/push.
 
 ## Review
 
 ### What changed
-- `page.tsx`
-  - `ChartSettingsState` + `DEFAULT_CHART_SETTINGS`: 7 new toggles (defaults match TV: Volume and
-    Last day change off, everything else on).
-  - `legendMenu` state + document pointerdown/Escape close effect (same pattern as the scale
-    settings menu).
-  - `getIndicatorLegendParts` helper splits indicator name into title + inputs suffix so the
-    titles/inputs toggles work independently; `getIndicatorLegendName` untouched for other callers.
-  - `getPaneLegendSnapshot` now also returns `legendDayChange`/`legendDayChangePercent` (legend
-    candle close vs the close of the last candle before that candle's UTC day; candle.time is ms).
-  - `renderInstrumentLegend` rewritten: status dot, 16px symbol title, 13px OHLC letters+values
-    (direction colors from `PALETTES[theme]`), bar change, optional Vol + day-change items,
-    `onContextMenu` opens the menu at cursor, Buy/Sell outline buttons (latest close, `0.00`
-    spread, click opens the existing broker dialog via `setHeaderPanel('trade')`).
-  - `renderLegendContextMenu`: portal to `.chart-terminal`, TV menu metrics, 9 `menuitemcheckbox`
-    toggles + `Settings…` (gear icon) which opens the settings dialog on the Status tab. Toggles
-    apply immediately and close the menu, exactly like TV.
-  - Indicator legend: gate changed to "any of titles/inputs/values on"; rows render title (title
-    and/or inputs per toggles) and values (values toggle) independently, row hidden when all off;
-    price-pane overlay top reflows (64/28/44/8px) based on legend line + Buy/Sell visibility.
-  - Settings dialog Status tab now lists all 9 toggles in TV-parity order.
-- `globals.css`
-  - `.instrument-legend-*` rewritten: no pill, 4px inset, 13px system font, `pointer-events: auto`,
-    `user-select: none`; old light-theme pill override and `-symbol`/`.positive/.negative` rules
-    removed.
-  - New `.buy-sell-*` styles (65×34 outline buttons, SELL `#f23645`, BUY `#2962ff`).
-  - New `.legend-context-menu*` styles (213px min-width, 32px rows, 32px check cell, separators),
-    `z-index: 95` so the menu never slides under the topbar (z 90).
-  - Mobile media query updated for the pill-less legend.
-- `tests/e2e/signed-out-auth.spec.ts`: legend assertion updated (`.instrument-legend-symbol` →
-  `.instrument-legend-title`, text `BTC/USDT· 1m`).
+- `TEST/binance-chart-test/lib/symbolExpressions.ts`
+  - `UNPREFIXED_SYMBOL_PATTERN` min length 3 → 1 and `LEG_PATTERN` rawSymbol min 2 → 1:
+    bare 1–2 char tickers (`MU`, `GM`, `BA`, `F`, `T`, `V`…) and prefixed 1-char legs
+    (`NASDAQ:F`) now parse. Leg precedence unchanged (quoted-crypto → common-crypto →
+    1–5 letter stock → Binance fallback), so short alphabetic legs resolve as stocks.
+  - INDEX legs: explicit `INDEX:^GSPC` prefix and bare `^GSPC` resolve to the indices
+    venue (`/api/stocks`), completing any/any pairs (stocks, crypto, indices).
+  - `buildRatioCandles` gained `matchBy: 'forward-fill'` + `maxGapMs` (two-pointer walk,
+    latest denominator bar ≤ numerator bar, skip when older than one timeframe step).
+    Shared per-pair math extracted into `buildRatioCandle`; `time`/`utc-date` paths
+    behave exactly as before.
+- `TEST/binance-chart-test/app/page.tsx` (`fetchMarketCandles`)
+  - Match mode is now chosen per timeframe: crypto-only → `time` (unchanged);
+    Yahoo leg + `1d`/`1w`/`1M` → `utc-date` (unchanged); Yahoo leg + intraday →
+    `forward-fill` with `maxGapMs = timeframeToMilliseconds(timeframe)`. Previously
+    `utc-date` was used for ALL timeframes, which collapsed each intraday denominator
+    series to its last bar per date — silently wrong ratios on every intraday
+    stock-involving pair.
+- `TEST/binance-chart-test/tests/symbol-expressions.test.mts`
+  - Fixed the pre-existing broken import (`../lib/symbolExpressions` → `.ts`; the file
+    was never wired into npm scripts), added cases: `MU/SKHY`, `F/T`, `NASDAQ:F/NYSE:MU`,
+    `MU/BTC`, `INDEX:^GSPC/BTC`, `^GSPC/AAPL`, forward-fill matching incl. tolerance
+    skip, unlimited gap, and no-early-denominator.
+- `TEST/binance-chart-test/package.json`: `test:symbol-expressions` script added to `pnpm test`.
+- `ARCHITECTURE.md`: Mixed Crypto Stock Expression Note updated (short tickers, index
+  legs, per-timeframe bar alignment).
 
 ### Verification
-- `npx tsc --noEmit` — clean.
-- Playwright against `next dev`: legend renders TV-exact (screenshot compared with live TV
-  capture); right-click opens the menu at the cursor with correct default checks; every toggle
-  applies immediately and closes the menu (Volume, Last day change, Buy/Sell off→indicator overlay
-  reflows to 28px, Symbol title off, Indicator values off, titles+inputs off → rows hidden);
-  `Settings…` opens the dialog on the Status tab with all 9 toggles; BUY opens the broker dialog;
-  hover over historical candles updates OHLC/change while Buy/Sell prices stay at latest close;
-  dark + light themes verified by screenshot; menu renders above the topbar.
-- `npx playwright test -g "lowercase minute timeframe"` — 1 passed.
-- Console clean during all interactions (only the pre-existing external gtag network error).
+- `pnpm test` — all three suites green; `npx tsc --noEmit` clean.
+- Playwright against `next dev` (console free of any pair-related errors; only the
+  pre-existing gtag/Supabase-offline noise):
+  - `MU/SKHY` (the reported failure): appears in Symbol search as a ratio expression,
+    renders on 4H and 1D (~5.84, matches MU/SKHY price ratio).
+  - `AAPL/BTC` regression: 1D long history OK; 1H renders correct forward-filled
+    intraday ratio — spot-checked 331.98/64774.00 = 0.00513 vs chart.
+  - `F/T` (single-char tickers): 1H renders (~0.64, matches F/T price ratio).
+
+### Notes
+- No server route, provider credential, saved-layout schema, or renderer package changed;
+  the whole fix is the app-local parser + pure ratio helpers.
+- Ambiguity rule is unchanged in spirit: bare 3–5 letter legs that are not in the common
+  crypto list resolve as stocks; users can always force a venue with an explicit prefix
+  (`BINANCE:…`, `NASDAQ:…`, `INDEX:…`).
+- Git commit/push intentionally left for the user to confirm.

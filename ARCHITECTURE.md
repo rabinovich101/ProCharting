@@ -65,7 +65,7 @@ TradingView-style ratio expressions use matching-field ratios (`open/open`, `hig
 
 ## Mixed Crypto Stock Expression Note
 
-Ratio expression parsing accepts user-friendly mixed legs such as `BTC/AAPL` by resolving common crypto asset shorthands to Binance spot USDT pairs and equity-looking bare tickers to the Yahoo-backed stock route. Explicit TradingView-style stock exchanges such as `NASDAQ:AAPL` and `NYSE:TSLA` also map to internal `STOCK:` symbols. When an expression contains a stock leg, ratio candles align component bars by UTC calendar date so Binance daily candles at midnight can divide Yahoo stock daily candles at market-session timestamps. The rendered ratio candle keeps the numerator candle timestamp.
+Ratio expression parsing accepts user-friendly mixed legs such as `BTC/AAPL` by resolving common crypto asset shorthands to Binance spot USDT pairs and equity-looking bare tickers (any length, including 1–2 character tickers such as `MU`, `F`, or `T`) to the Yahoo-backed stock route. Explicit TradingView-style stock exchanges such as `NASDAQ:AAPL` and `NYSE:TSLA` also map to internal `STOCK:` symbols, and Yahoo index legs work via `INDEX:^GSPC` or a bare `^GSPC`. Bar alignment depends on timeframe: crypto-only expressions intersect exact timestamps; expressions with a Yahoo leg align daily-or-longer bars by UTC calendar date (Binance daily candles at midnight vs Yahoo session-timestamped daily candles) and forward-fill intraday bars, taking the latest denominator bar at or before each numerator bar within one timeframe step so `:30`-offset stock bars still match `:00` crypto bars while weekend/holiday gaps stay gaps. The rendered ratio candle keeps the numerator candle timestamp.
 
 ## Recent Ratio Expression Chart Note
 
