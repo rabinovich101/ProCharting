@@ -41,9 +41,13 @@ const INTERNAL_PREFIX_TO_EXCHANGE: Array<{ prefix: string; exchange: string }> =
   { prefix: 'STOCK:', exchange: 'STOCK' },
 ];
 
-const LEG_PATTERN = /^([A-Z][A-Z0-9_]*):([A-Z0-9._-]{2,40})$/;
-const UNPREFIXED_SYMBOL_PATTERN = /^[A-Z0-9._-]{3,40}$/;
+const LEG_PATTERN = /^([A-Z][A-Z0-9_]*):([A-Z0-9._-]{1,40})$/;
+const UNPREFIXED_SYMBOL_PATTERN = /^[A-Z0-9._-]{1,40}$/;
 const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
+const INDEX_SYMBOL_PREFIX = 'INDEX:';
+// Yahoo index symbols use caret prefixes (for example, ^GSPC) and some
+// international indices use numeric or multi-part tickers.
+const INDEX_RAW_SYMBOL_PATTERN = /^\^[A-Z0-9][A-Z0-9.^-]{0,29}$/;
 const STOCK_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX', 'ARCA', 'BATS', 'OTC', 'OTCMKTS']);
 const COMMON_CRYPTO_ASSETS = new Set([
   'AAVE',
@@ -86,6 +90,26 @@ const QUOTED_CRYPTO_SYMBOL_PATTERN =
 const normalizeInput = (value: string) => value.trim().toUpperCase().replace(/\s+/g, '');
 
 const parseExpressionLeg = (value: string): SymbolExpressionLeg | null => {
+  if (value.startsWith(INDEX_SYMBOL_PREFIX)) {
+    const rawSymbol = value.slice(INDEX_SYMBOL_PREFIX.length);
+    if (!INDEX_RAW_SYMBOL_PATTERN.test(rawSymbol)) return null;
+    return {
+      exchange: 'INDEX',
+      rawSymbol,
+      symbol: `${INDEX_SYMBOL_PREFIX}${rawSymbol}`,
+      display: `${INDEX_SYMBOL_PREFIX}${rawSymbol}`,
+    };
+  }
+
+  if (INDEX_RAW_SYMBOL_PATTERN.test(value)) {
+    return {
+      exchange: 'INDEX',
+      rawSymbol: value,
+      symbol: `${INDEX_SYMBOL_PREFIX}${value}`,
+      display: `${INDEX_SYMBOL_PREFIX}${value}`,
+    };
+  }
+
   for (const { prefix, exchange } of INTERNAL_PREFIX_TO_EXCHANGE) {
     if (value.startsWith(prefix)) {
       const rawSymbol = value.slice(prefix.length);
@@ -191,11 +215,64 @@ const divide = (numerator: number, denominator: number) => {
 };
 
 export interface RatioCandleOptions {
-  matchBy?: 'time' | 'utc-date';
+  matchBy?: 'time' | 'utc-date' | 'forward-fill';
+  /** Only used with `forward-fill`: skip numerator bars whose matched
+   *  denominator bar is older than this many milliseconds. */
+  maxGapMs?: number;
 }
 
 const getCandleMatchKey = (candle: ExpressionCandle, matchBy: RatioCandleOptions['matchBy']) =>
   matchBy === 'utc-date' ? new Date(candle.time).toISOString().slice(0, 10) : String(candle.time);
+
+const buildRatioCandle = (
+  numerator: ExpressionCandle,
+  denominator: ExpressionCandle
+): ExpressionCandle | null => {
+  const open = divide(numerator.open, denominator.open);
+  const close = divide(numerator.close, denominator.close);
+  const highCandidate = divide(numerator.high, denominator.high);
+  const lowCandidate = divide(numerator.low, denominator.low);
+  if (open === null || close === null || highCandidate === null || lowCandidate === null) {
+    return null;
+  }
+
+  return {
+    time: numerator.time,
+    open,
+    high: Math.max(open, close, highCandidate, lowCandidate),
+    low: Math.min(open, close, highCandidate, lowCandidate),
+    close,
+    volume: 0,
+  };
+};
+
+const buildForwardFilledRatioCandles = (
+  numeratorCandles: readonly ExpressionCandle[],
+  denominatorCandles: readonly ExpressionCandle[],
+  maxGapMs: number | undefined
+): ExpressionCandle[] => {
+  const sortedDenominator = [...denominatorCandles].sort((left, right) => left.time - right.time);
+  const ratioCandles: ExpressionCandle[] = [];
+  let denominatorIndex = -1;
+
+  for (const numerator of numeratorCandles) {
+    while (
+      denominatorIndex + 1 < sortedDenominator.length &&
+      sortedDenominator[denominatorIndex + 1]!.time <= numerator.time
+    ) {
+      denominatorIndex += 1;
+    }
+    if (denominatorIndex < 0) continue;
+
+    const denominator = sortedDenominator[denominatorIndex]!;
+    if (maxGapMs !== undefined && numerator.time - denominator.time > maxGapMs) continue;
+
+    const ratioCandle = buildRatioCandle(numerator, denominator);
+    if (ratioCandle) ratioCandles.push(ratioCandle);
+  }
+
+  return ratioCandles;
+};
 
 export const buildRatioCandles = (
   numeratorCandles: readonly ExpressionCandle[],
@@ -203,6 +280,10 @@ export const buildRatioCandles = (
   options: RatioCandleOptions = {}
 ): ExpressionCandle[] => {
   const matchBy = options.matchBy ?? 'time';
+  if (matchBy === 'forward-fill') {
+    return buildForwardFilledRatioCandles(numeratorCandles, denominatorCandles, options.maxGapMs);
+  }
+
   const denominatorByTime = new Map(
     denominatorCandles.map((candle) => [getCandleMatchKey(candle, matchBy), candle])
   );
@@ -212,20 +293,8 @@ export const buildRatioCandles = (
     const denominator = denominatorByTime.get(getCandleMatchKey(numerator, matchBy));
     if (!denominator) continue;
 
-    const open = divide(numerator.open, denominator.open);
-    const close = divide(numerator.close, denominator.close);
-    const highCandidate = divide(numerator.high, denominator.high);
-    const lowCandidate = divide(numerator.low, denominator.low);
-    if (open === null || close === null || highCandidate === null || lowCandidate === null) continue;
-
-    ratioCandles.push({
-      time: numerator.time,
-      open,
-      high: Math.max(open, close, highCandidate, lowCandidate),
-      low: Math.min(open, close, highCandidate, lowCandidate),
-      close,
-      volume: 0,
-    });
+    const ratioCandle = buildRatioCandle(numerator, denominator);
+    if (ratioCandle) ratioCandles.push(ratioCandle);
   }
 
   return ratioCandles;

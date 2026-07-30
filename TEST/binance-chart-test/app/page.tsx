@@ -6787,9 +6787,15 @@ const fetchMarketCandles = async (
   const hasYahooFinanceLeg =
     isYahooFinanceVenue(getSymbolVenue(expression.left.symbol)) ||
     isYahooFinanceVenue(getSymbolVenue(expression.right.symbol));
-  const ratioCandles = buildRatioCandles(leftCandles, rightCandles, {
-    matchBy: hasYahooFinanceLeg ? 'utc-date' : 'time',
-  });
+  // Daily+ Yahoo bars are timestamped in the exchange timezone, so match by UTC date.
+  // Intraday Yahoo bars can be offset from crypto bars (e.g. 1h stock bars open at :30),
+  // so forward-fill the latest denominator bar within one timeframe step instead.
+  const ratioOptions = !hasYahooFinanceLeg
+    ? ({ matchBy: 'time' } as const)
+    : timeframe === '1d' || timeframe === '1w' || timeframe === '1M'
+      ? ({ matchBy: 'utc-date' } as const)
+      : ({ matchBy: 'forward-fill', maxGapMs: timeframeToMilliseconds(timeframe) } as const);
+  const ratioCandles = buildRatioCandles(leftCandles, rightCandles, ratioOptions);
   if (ratioCandles.length === 0) {
     throw new Error('No overlapping candles were available for this ratio expression.');
   }
