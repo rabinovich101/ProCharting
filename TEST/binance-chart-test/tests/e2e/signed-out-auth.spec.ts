@@ -1235,7 +1235,7 @@ test.describe('signed-out chart access', () => {
       'aria-label',
       'BTC/USDT 1m OHLC legend pane 1'
     );
-    await expect(page.locator('.instrument-legend-symbol')).toHaveText('BTC/USDT 1m');
+    await expect(page.locator('.instrument-legend-title')).toHaveText('BTC/USDT· 1m');
   });
 
   test('adds stable candle timestamps to persisted drawing anchors across timeframe changes', async ({ page }) => {
