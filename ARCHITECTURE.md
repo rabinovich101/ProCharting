@@ -906,7 +906,27 @@ The chart app supports:
   longer paints that instrument row directly, which keeps the white-rectangle
   OHLC area crisp and readable over the dark grid. The canvas plot/grid begins
   at the top of the chart stage behind this overlay instead of reserving a blank
-  legend strip, matching TradingView's floating-legend layout.
+  legend strip, matching TradingView's floating-legend layout. The overlay
+  mirrors TradingView's status line exactly: plain 13px system-font text (no
+  pill/background), a market-status dot, a 16px symbol/timeframe title, and
+  muted O/H/L/C letters with values colored by bar direction from the active
+  candle palette. Optional inline items (bar change, compact `Vol`, last-day
+  change vs the previous UTC day's close) and TradingView-style SELL/BUY outline
+  buttons (last close price, opening the broker dialog) sit beneath the title;
+  all of them are toggleable.
+- Right-clicking the instrument legend opens a TradingView-parity context menu
+  (portal at the cursor, 32px rows, left check cell, separators, gear-icon
+  `Settings…` item that opens the chart settings dialog on the Status line tab).
+  Every toggle applies immediately and closes the menu. The toggles live in
+  `ChartSettingsState` (`showSymbolTitle`, `showStatusLine` = Chart values,
+  `showBarChangeValues`, `showVolumeValue`, `showLastDayChange`,
+  `showBuySellButtons`, `showIndicatorLegendTitles`,
+  `showIndicatorLegendInputs`, `showIndicatorLegend` = Indicator values) and are
+  merged over `DEFAULT_CHART_SETTINGS` when saved layouts apply, so older
+  layouts keep working. Indicator legend rows honor the titles/inputs/values
+  toggles independently (title-only, values-only, or hidden), and the price-pane
+  indicator legend reflows its top offset based on legend line and Buy/Sell
+  button visibility.
 - Chart canvas layout keeps an internal left plot gutter inside the chart layer
   so moving candle, grid, drawing, volume, indicator, and crosshair lines start
   away from the drawing-tool rail boundary, matching TradingView's visual
