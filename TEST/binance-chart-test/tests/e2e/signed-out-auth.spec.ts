@@ -757,16 +757,50 @@ test.describe('signed-out chart access', () => {
     );
   });
 
-  test('scales the price chart only and inverts the main price scale from the scale settings gear', async ({ page }) => {
+  test('keeps all indicator values off the price scale while scaling and inverting the chart', async ({ page }) => {
     await openApp(page);
 
     const { canvas } = await getReadyCanvasBox(page);
     await expect
       .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
       .toBeGreaterThan(0);
-    const priceScaleLabelCountBeforeBollinger = Number(
+    const priceScaleLabelCountBeforeIndicators = Number(
       await canvas.getAttribute('data-price-scale-label-count')
     );
+
+    const movingAverageSettingsButton = page.getByRole('button', {
+      name: 'Settings for Moving Average Simple',
+    });
+    await movingAverageSettingsButton.focus();
+    await movingAverageSettingsButton.press('Enter');
+    const movingAverageSettings = page.getByRole('group', {
+      name: 'Moving Average Simple settings',
+    });
+    await settingControlByLabel(movingAverageSettings, 'Length').fill('200');
+    await movingAverageSettingsButton.press('Enter');
+    await expect(page.getByText('SMA 200', { exact: false }).first()).toBeVisible();
+    const priceScaleLabelCountWithMovingAverage = Number(
+      await canvas.getAttribute('data-price-scale-label-count')
+    );
+    const hideMovingAverageButton = page.getByRole('button', {
+      name: 'Hide Moving Average Simple',
+    });
+    await hideMovingAverageButton.focus();
+    await hideMovingAverageButton.press('Enter');
+    const showMovingAverageButton = page.getByRole('button', {
+      name: 'Show Moving Average Simple',
+    });
+    await expect(showMovingAverageButton).toBeVisible();
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
+      .toBe(priceScaleLabelCountWithMovingAverage);
+    await showMovingAverageButton.focus();
+    await showMovingAverageButton.press('Enter');
+    await expect(hideMovingAverageButton).toBeVisible();
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
+      .toBe(priceScaleLabelCountWithMovingAverage);
+
     await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
     await page
       .locator('#indicators-menu')
@@ -777,7 +811,7 @@ test.describe('signed-out chart access', () => {
     await page.keyboard.press('Escape');
     await expect
       .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
-      .toBe(priceScaleLabelCountBeforeBollinger);
+      .toBe(priceScaleLabelCountWithMovingAverage);
 
     const bollingerSettingsButton = page.getByRole('button', { name: 'Settings for Bollinger Bands' });
     await bollingerSettingsButton.focus();
@@ -898,7 +932,7 @@ test.describe('signed-out chart access', () => {
     await labelsItem.click();
     await expect(labelsMenu).toBeVisible();
     await expect(firstLabelItem).toBeFocused();
-    await expect(labelsMenu.getByRole('menuitemcheckbox')).toHaveCount(10);
+    await expect(labelsMenu.getByRole('menuitemcheckbox')).toHaveCount(8);
     for (const label of [
       'Symbol name label',
       'Symbol last price label',
@@ -906,8 +940,6 @@ test.describe('signed-out chart access', () => {
       'Pre/post/night market price label',
       'High and low price labels',
       'Bid and ask labels',
-      'Indicators and financials name labels',
-      'Indicators and financials value labels',
       'Countdown to bar close',
       'No overlapping labels',
     ]) {

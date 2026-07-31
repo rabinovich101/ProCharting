@@ -175,7 +175,6 @@ export interface IndicatorLineSeries {
   lineWidth?: number;
   colors?: Array<string | null>;
   connectNulls?: boolean;
-  showPriceScaleLabel?: boolean;
 }
 
 export interface IndicatorMarker {
@@ -1456,9 +1455,9 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
         fillColor,
         fills: fillColor ? [{ upper: 1, lower: 2, color: fillColor }] : undefined,
         lines: [
-          { label: 'Basis', color, values: bands.basis, showPriceScaleLabel: false },
-          { label: 'Upper', color: secondaryColor, values: bands.upper, showPriceScaleLabel: false },
-          { label: 'Lower', color: tertiaryColor, values: bands.lower, showPriceScaleLabel: false },
+          { label: 'Basis', color, values: bands.basis },
+          { label: 'Upper', color: secondaryColor, values: bands.upper },
+          { label: 'Lower', color: tertiaryColor, values: bands.lower },
         ],
       };
     }
