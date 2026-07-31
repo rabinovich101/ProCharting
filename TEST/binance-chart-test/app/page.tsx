@@ -270,8 +270,6 @@ interface PriceScaleAppearance {
   showLastPriceLabel: boolean;
   showPreviousCloseLabel: boolean;
   showHighLowLabels: boolean;
-  showIndicatorNameLabels: boolean;
-  showIndicatorValueLabels: boolean;
   showCountdown: boolean;
   avoidLabelOverlap: boolean;
   showLastPriceLine: boolean;
@@ -1050,8 +1048,6 @@ const DEFAULT_PRICE_SCALE_APPEARANCE: PriceScaleAppearance = {
   showLastPriceLabel: true,
   showPreviousCloseLabel: false,
   showHighLowLabels: false,
-  showIndicatorNameLabels: false,
-  showIndicatorValueLabels: true,
   showCountdown: true,
   avoidLabelOverlap: true,
   showLastPriceLine: true,
@@ -1079,14 +1075,6 @@ const createPriceScaleAppearance = (
     typeof value?.showHighLowLabels === 'boolean'
       ? value.showHighLowLabels
       : DEFAULT_PRICE_SCALE_APPEARANCE.showHighLowLabels,
-  showIndicatorNameLabels:
-    typeof value?.showIndicatorNameLabels === 'boolean'
-      ? value.showIndicatorNameLabels
-      : DEFAULT_PRICE_SCALE_APPEARANCE.showIndicatorNameLabels,
-  showIndicatorValueLabels:
-    typeof value?.showIndicatorValueLabels === 'boolean'
-      ? value.showIndicatorValueLabels
-      : DEFAULT_PRICE_SCALE_APPEARANCE.showIndicatorValueLabels,
   showCountdown:
     typeof value?.showCountdown === 'boolean'
       ? value.showCountdown
@@ -1127,8 +1115,6 @@ const PRICE_SCALE_LABEL_OPTIONS: ReadonlyArray<{
   { key: null, label: 'Pre/post/night market price label' },
   { key: 'showHighLowLabels', label: 'High and low price labels' },
   { key: null, label: 'Bid and ask labels' },
-  { key: 'showIndicatorNameLabels', label: 'Indicators and financials name labels' },
-  { key: 'showIndicatorValueLabels', label: 'Indicators and financials value labels' },
   { key: 'showCountdown', label: 'Countdown to bar close' },
   { key: 'avoidLabelOverlap', label: 'No overlapping labels' },
 ];
@@ -19281,52 +19267,6 @@ case 'line-break':
           priority: 45,
         });
       }
-    }
-
-    if (
-      priceScaleAppearance.showIndicatorNameLabels ||
-      priceScaleAppearance.showIndicatorValueLabels
-    ) {
-      visiblePriceIndicators.forEach((indicator) => {
-        const computed = activeIndicatorSeries[indicator.id];
-        if (!computed) return;
-        const indicatorName = getIndicatorLegendName(indicator, pane.symbol);
-
-        computed.lines.forEach((line, lineIndex) => {
-          if (line.showPriceScaleLabel === false) return;
-
-          let value: number | null = null;
-          for (let index = Math.min(lastVisibleIndex, line.values.length - 1); index >= firstVisibleIndex; index -= 1) {
-            const candidate = line.values[index];
-            if (candidate !== null && candidate !== undefined && Number.isFinite(candidate)) {
-              value = candidate;
-              break;
-            }
-          }
-          if (value === null) return;
-          const targetY = priceToY(value);
-          if (targetY < chartArea.top || targetY > chartArea.top + chartArea.height) return;
-
-          const name =
-            priceScaleAppearance.showIndicatorNameLabels
-              ? computed.lines.length > 1
-                ? `${indicatorName} ${line.label}`
-                : indicatorName
-              : '';
-          const formattedValue = priceScaleAppearance.showIndicatorValueLabels
-            ? formatPriceForScale(value, priceScaleMode, priceScaleBase)
-            : '';
-          axisLabels.push({
-            id: `indicator-${indicator.id}-${lineIndex}`,
-            targetY,
-            height: 22,
-            text: [name, formattedValue].filter(Boolean).join(' '),
-            color: line.color,
-            textColor: '#ffffff',
-            priority: 35,
-          });
-        });
-      });
     }
 
     const crosshairPriceLabelTop =
