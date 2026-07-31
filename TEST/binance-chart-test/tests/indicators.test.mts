@@ -242,6 +242,20 @@ assertSeriesEqual(averageTrueRangeValues(candles, 14), refRMA(refTR(candles), 14
     basis.map((b, i) => (b === null || dev[i] === null ? null : b - 2 * dev[i]!)),
     'BB lower'
   );
+
+  const computed = computeIndicatorSeries(
+    {
+      id: 'bb-price-scale-label-test',
+      definitionId: 'bb',
+      visible: true,
+      settings: { ...getIndicatorDefinition('bb').defaults },
+    },
+    candles
+  );
+  assert(
+    computed.lines.length === 3 && computed.lines.every((line) => line.showPriceScaleLabel === false),
+    'BB lines opt out of price-scale labels'
+  );
 }
 
 {
