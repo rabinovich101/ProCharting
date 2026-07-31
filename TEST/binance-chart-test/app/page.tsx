@@ -19293,6 +19293,8 @@ case 'line-break':
         const indicatorName = getIndicatorLegendName(indicator, pane.symbol);
 
         computed.lines.forEach((line, lineIndex) => {
+          if (line.showPriceScaleLabel === false) return;
+
           let value: number | null = null;
           for (let index = Math.min(lastVisibleIndex, line.values.length - 1); index >= firstVisibleIndex; index -= 1) {
             const candidate = line.values[index];

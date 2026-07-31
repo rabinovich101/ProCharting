@@ -761,6 +761,12 @@ test.describe('signed-out chart access', () => {
     await openApp(page);
 
     const { canvas } = await getReadyCanvasBox(page);
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
+      .toBeGreaterThan(0);
+    const priceScaleLabelCountBeforeBollinger = Number(
+      await canvas.getAttribute('data-price-scale-label-count')
+    );
     await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
     await page
       .locator('#indicators-menu')
@@ -769,6 +775,9 @@ test.describe('signed-out chart access', () => {
       })
       .click();
     await page.keyboard.press('Escape');
+    await expect
+      .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
+      .toBe(priceScaleLabelCountBeforeBollinger);
 
     const bollingerSettingsButton = page.getByRole('button', { name: 'Settings for Bollinger Bands' });
     await bollingerSettingsButton.focus();
