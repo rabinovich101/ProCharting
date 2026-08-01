@@ -287,6 +287,13 @@ Status/OHLC and indicator legend left alignment is owned by
 `TEST/binance-chart-test/app/globals.css`; both overlays use a tight
 pane-edge inset to mirror TradingView's chart-relative legend placement.
 
+Indicator gear actions keep only the target indicator id and pane index in
+legend state. The selected indicator's shared settings fields render once in a
+root-level `header-modal-backdrop` dialog, outside the height-capped legend
+overlay; edits still apply live, while Defaults resets the indicator settings
+and Escape, backdrop, close, or OK dismiss the dialog. The compact More actions
+menu remains anchored to its legend row.
+
 Pane separation lives in `chart-pane-stack` as a real grid gutter track
 controlled by `--chart-pane-gap-height`. The gutter row doubles as resize
 handle, so price and oscillator canvases stay separate rows with visible
@@ -873,10 +880,11 @@ top command-bar symbol and timeframe controls then update that pane only unless
 the corresponding layout sync toggle is enabled. New panes still start as copies
 of the active pane, then diverge independently after selection. A single Binance
 websocket subscribes to the unique streams required by visible panes and routes
-incoming klines to matching pane sessions. Indicator legend popovers remain
-targeted by pane index and indicator id so shared overlay controls do not open
-the same menu in every pane. These split-pane behaviors remain local to the QA
-harness and do not change packaged renderer contracts.
+incoming klines to matching pane sessions. Indicator legend menus and the
+root-level indicator settings dialog remain targeted by pane index and
+indicator id so shared overlay controls do not open the same control in every
+pane. These split-pane behaviors remain local to the QA harness and do not
+change packaged renderer contracts.
 
 The chart app supports:
 

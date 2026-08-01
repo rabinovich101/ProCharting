@@ -3182,7 +3182,19 @@ button.watchlist-advanced-row:hover {
   width: 3px;
 }
 
-.indicator-settings-panel,
+.indicator-settings-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(680px, calc(100vh - 40px));
+  width: min(420px, calc(100vw - 28px));
+}
+
+.indicator-settings-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+
 .indicator-more-panel {
   background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border: 1px solid var(--border-strong);
@@ -3197,15 +3209,6 @@ button.watchlist-advanced-row:hover {
   display: grid;
   gap: 8px;
   grid-template-columns: repeat(2, minmax(126px, 1fr));
-  max-width: min(480px, calc(100vw - 34px));
-}
-
-.indicator-legend-row[data-settings-placement="above"] .indicator-settings-panel {
-  bottom: calc(100% + 4px);
-  left: 0;
-  margin-top: 0;
-  position: absolute;
-  z-index: 4;
 }
 
 .indicator-settings-panel label {
@@ -5829,7 +5832,6 @@ button.watchlist-advanced-row:hover {
 
   .indicator-settings-panel {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: calc(100vw - 22px);
   }
 
   .auth-dialog-body {
