@@ -131,6 +131,7 @@ Dockerfile                 # Docker build for the chart app
 docker-compose.yml         # Local Docker run configuration
 TEST/binance-chart-test/   # Standalone Next.js chart app
 packages/core/             # createChart API and renderer orchestration
+packages/mcp/              # Standalone MCP server (stdio) for LLM scan/backtest tools
 packages/prices/           # Optional normalized price-data client
 packages/types/            # Shared TypeScript interfaces
 packages/utils/            # Shared utilities
@@ -139,6 +140,60 @@ packages/webgpu/           # WebGPU renderer
 infra/supabase/            # Docker-only Supabase helper boundary
 ARCHITECTURE.md            # Architecture notes
 ```
+
+## MCP Server (LLM Tools)
+
+The repository ships an MCP server that lets LLM clients (Kimi Code, Claude,
+Cursor, and other MCP-capable tools) scan markets and backtest ProScript
+strategies through the same engines the app uses.
+
+Tools exposed:
+
+| Tool | Purpose |
+| --- | --- |
+| `scan_market` | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and paging (for example `rsi < 30`, `changePercent > 5`). |
+| `backtest_proscript` | Fetch candles from Binance, Bybit, or Yahoo Finance and run a ProScript v1 strategy backtest, returning metrics, trades, and the equity curve. |
+| `validate_proscript` | Compile a ProScript v1 strategy and report errors with line numbers before running a backtest. |
+
+All market data comes from public, keyless provider endpoints, and ProScript
+keeps its sandboxed no-`eval` boundary. Using the MCP server does not grant any
+additional license rights.
+
+### Run Locally (stdio)
+
+Build the standalone server once:
+
+```bash
+pnpm install
+pnpm --filter procharting-mcp build
+```
+
+Then point your MCP client at `packages/mcp/dist/index.js`. Example client
+configuration:
+
+```json
+{
+  "mcpServers": {
+    "procharting": {
+      "command": "node",
+      "args": ["/absolute/path/to/ProCharting/packages/mcp/dist/index.js"]
+    }
+  }
+}
+```
+
+### Run Hosted (HTTP)
+
+The chart app also serves a stateless streamable-HTTP MCP endpoint at
+`/api/mcp`, deployed together with Docker or the hosted app:
+
+```text
+POST https://your-procharting-host/api/mcp
+```
+
+Configure a remote MCP client with that URL. The endpoint is public and serves
+only market data and sandboxed strategy computation, matching the existing
+`/api/scanner` posture.
 
 ## Troubleshooting
 

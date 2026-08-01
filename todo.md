@@ -1,84 +1,59 @@
-# Remove price-scale badges from every indicator
+# TODO: ProCharting MCP Server (scan + backtest)
 
-## Root cause
-
-The previous Bollinger Bands fix added an optional `showPriceScaleLabel` property to each
-computed indicator line and opted out only Bollinger's three plots. The shared price-axis
-renderer still builds a badge for every other visible price-pane indicator line, so the
-default moving average—and every other overlay that does not set that special flag—continues
-to place its latest value on the price scale.
-
-The renderer is the complete shared boundary for built-in and custom price overlays. Fixing
-the behavior there guarantees that current and future indicators cannot add price-scale
-badges, without changing indicator math, plot strokes, fills, legends, visibility, or
-autoscale contribution.
-
-## Plan
-
-- Remove indicator name/value price-scale options from the appearance model and price-scale
-  Labels menu so the UI no longer offers controls for a display that must stay disabled.
-- Remove the shared renderer loop that converts price-indicator line values into axis badges.
-- Retire the obsolete `IndicatorLineSeries.showPriceScaleLabel` contract and Bollinger-only
-  annotations now that all price indicators follow one renderer-level rule.
-- Expand the browser regression around the user's moving-average example and a composite
-  Bollinger overlay, proving that indicator changes do not increase the price-scale badge
-  count while their chart legends remain present.
-- Update the architecture note to document that indicator values belong to chart legends,
-  never the price scale.
-- Run focused and project verification, inspect the live UI with Playwright/devtools, clean
-  generated artifacts, then commit and push the scoped change.
+Approved plan: MCP server exposing `scan_market`, `backtest_proscript`, `validate_proscript`
+to LLMs, delivered as (a) local stdio package `packages/mcp` and (b) hosted HTTP endpoint
+`app/api/mcp` in the Next.js app. Docs: root README.md + ARCHITECTURE.md.
 
 ## Checklist
 
-- [x] 1. Remove indicator price-scale label state, menu rows, and rendering.
-- [x] 2. Remove the obsolete per-line opt-out from the indicator contract and Bollinger output.
-- [x] 3. Update automated coverage for moving-average and composite price indicators.
-- [x] 4. Update `ARCHITECTURE.md` with the renderer-level invariant.
-- [x] 5. Run typechecking, indicator tests, and focused Playwright coverage.
-- [x] 6. Verify the live chart and browser console with Playwright/devtools.
-- [x] 7. Complete this Review, clean artifacts, commit, push, and confirm a clean worktree.
+- [x] 1. `TEST/binance-chart-test/lib/mcp/candles.ts` — candle fetch adapters (Binance spot/futures, Bybit spot/linear/inverse, Yahoo)
+- [x] 2. `TEST/binance-chart-test/lib/mcp/tools.ts` — tool definitions + handlers (scan_market, backtest_proscript, validate_proscript)
+- [x] 3. `TEST/binance-chart-test/lib/mcp/server.ts` — shared MCP `Server` factory (low-level SDK, plain JSON Schema)
+- [x] 4. `packages/mcp/` — stdio package (package.json, tsconfig, src/index.ts, shims, build.mjs) + pnpm install
+- [x] 5. `TEST/binance-chart-test/app/api/mcp/route.ts` — stateless streamable HTTP endpoint
+- [x] 6. Build + typecheck + lint green (packages + TEST app; repo-wide lint has 224 pre-existing errors in unrelated packages, new files are clean)
+- [x] 7. Scripted verification: stdio JSON-RPC + HTTP calls return real scan/backtest data
+- [x] 8. Playwright smoke test of the app; cleanup temp artifacts
+- [x] 9. README.md "MCP Server" section + ARCHITECTURE.md update
+- [x] 10. Review section in this file
 
 ## Review
 
-### What changed
+**What was built**
 
-- `TEST/binance-chart-test/app/page.tsx`
-  - Removed indicator name/value fields from the normalized price-scale appearance model.
-    Older saved snapshots may still contain those keys, but hydration now ignores them, so
-    legacy state cannot restore indicator badges.
-  - Removed the two indicator-label rows from the price-scale Labels flyout.
-  - Removed the renderer loop that converted visible price-overlay line values into axis
-    badges. Current price, previous close, high/low, crosshair, and drawing labels are
-    unchanged.
-- `TEST/binance-chart-test/lib/indicators.ts`
-  - Removed the obsolete per-line `showPriceScaleLabel` hint and the Bollinger-only
-    annotations. All built-in and custom price indicators now inherit the renderer-level
-    no-badge behavior automatically.
-- Regression coverage
-  - The focused browser scenario changes the default moving average to SMA 200, confirms
-    that hiding and showing it does not change the price-scale label count, then repeats
-    the assertion after adding the three-line Bollinger overlay.
-  - The price-scale appearance scenario now verifies the reduced Labels menu without the
-    two retired indicator rows.
-- `ARCHITECTURE.md` records the shared invariant and keeps indicator strokes, fills,
-  legends, settings, and autoscale contribution explicitly in scope.
+- Shared tool core in `TEST/binance-chart-test/lib/mcp/` (new, no changes to existing files):
+  - `candles.ts` — keyless candle adapters: Binance spot/futures klines, Bybit v5
+    spot/linear/inverse klines, Yahoo via existing `fetchYahooChartData`. All normalized to
+    epoch-ms `StrategyCandle[]`; symbol validation mirrors the existing API routes.
+  - `tools.ts` — `scan_market` (reuses `loadScannerAssetGroup` + `applyScannerQuery`, trims
+    rows to essential + filter/sort fields), `backtest_proscript` (drops the still-open
+    candle via `selectCompletedStrategyCandles`, runs `runProScript`, returns metrics +
+    newest 200 trades + downsampled equity curve), `validate_proscript` (compile-only,
+    line-numbered errors).
+  - `server.ts` — low-level SDK `Server` factory with plain JSON Schema (no zod dep).
+- Stdio transport: `packages/mcp` — esbuild bundle to a self-contained `dist/index.js`
+  (shebang, chmod 755); alias plugin maps the app's `@/` imports and shims `server-only`
+  (empty) and `@/lib/redis-cache` (in-memory TTL). tsconfig typechecks against the TEST
+  app's strictness level since it compiles that app's files.
+- HTTP transport: `TEST/binance-chart-test/app/api/mcp/route.ts` — stateless
+  `WebStandardStreamableHTTPServerTransport` (`sessionIdGenerator: undefined`), fresh
+  server per request, GET/POST/DELETE; public like `/api/scanner`.
+- Deps: `@modelcontextprotocol/sdk@^1.17` (resolved 1.30.0) in `packages/mcp` (pnpm) and in
+  the TEST app (npm, for the route); esbuild devDep in `packages/mcp`.
+- Docs: README "MCP Server (LLM Tools)" section + layout entry; ARCHITECTURE.md MCP
+  boundary section at the top.
 
-### Verification
+**Verification**
 
-- `pnpm run typecheck:test` — passed.
-- `pnpm test` in `TEST/binance-chart-test` — strategy, shared-indicator catalog, and symbol
-  expression suites passed.
-- `npx -y tsx tests/indicators.test.mts` — all 91,641 checks passed across the registry,
-  including all 86 technical and 26 fundamental definitions.
-- Focused Playwright Chromium run — both the indicator/scale scenario and price-scale
-  appearance scenario passed.
-- Live in-app browser/devtools check against BTC/USDT — SMA 200 and Bollinger strokes plus
-  legend values were present, while the main price scale retained only one symbol-price
-  badge before and after the SMA change; console warnings/errors: zero.
-- Temporary Playwright failure trace/result metadata, the final browser tab, and the local
-  development server were removed/stopped after verification.
-
-### Scope
-
-No indicator math, drawing behavior, autoscale inputs, provider/server route, database,
-credential, `.env`, or lower-level renderer package changed.
+- `pnpm install` / `prepare` (workspace build incl. `packages/mcp`) passes.
+- `typecheck:packages` and `typecheck:test` both pass. eslint clean on all new files.
+- Stdio smoke (spawned JSON-RPC client): initialize, tools/list, `scan_market` spot
+  (total=1305 rows), `backtest_proscript` BTCUSDT 1h (299 bars, 8 trades, metrics),
+  `validate_proscript` good + bad sources — all pass.
+- HTTP smoke (dev server on :3100): initialize, `scan_market` futures with
+  `changePercent > 5` filter (141 matches), `backtest_proscript` AAPL 1d via Yahoo
+  (299 bars, full metrics) — all pass.
+- Playwright: home chart and `/scanner` pages render with live data; only console error is
+  a pre-existing external Google Analytics DNS failure, unrelated.
+- Temp smoke script, screenshots, dev-server log deleted; old tracked `.playwright-mcp`
+  files restored untouched. No git commits made (awaiting user instruction).

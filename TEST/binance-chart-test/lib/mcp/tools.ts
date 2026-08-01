@@ -1,0 +1,309 @@
+import {
+  applyScannerQuery,
+  SCANNER_ASSET_GROUPS,
+  SCANNER_FILTER_FIELDS,
+  SCANNER_FILTER_OPERATORS,
+  SCANNER_SORT_KEYS,
+  type ScannerAssetGroup,
+  type ScannerFieldFilter,
+  type ScannerQuery,
+  type ScannerRow,
+} from '@/lib/scanner';
+import { loadScannerAssetGroup } from '@/lib/scannerProviders';
+import {
+  compileProScript,
+  DEFAULT_PROSCRIPT_SOURCE,
+  ProScriptError,
+  runProScript,
+  selectCompletedStrategyCandles,
+} from '@/lib/strategy';
+import {
+  fetchMcpCandles,
+  MCP_MARKETS,
+  MCP_MAX_BARS,
+  MCP_TIMEFRAMES,
+  type McpMarket,
+  type McpTimeframe,
+} from './candles';
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+const BASE_ROW_FIELDS = [
+  'symbol',
+  'name',
+  'assetGroup',
+  'venue',
+  'market',
+  'currency',
+  'price',
+  'changePercent',
+  'volume',
+  'quoteVolume',
+  'marketCap',
+  'sector',
+  'rsi',
+] as const;
+
+const trimScannerRow = (
+  row: ScannerRow,
+  extraFields: ReadonlySet<string>,
+): Record<string, unknown> => {
+  const trimmed: Record<string, unknown> = {};
+  for (const field of BASE_ROW_FIELDS) {
+    if (row[field] !== undefined) trimmed[field] = row[field];
+  }
+  for (const field of extraFields) {
+    const value = row[field as keyof ScannerRow];
+    if (value !== undefined && trimmed[field] === undefined) trimmed[field] = value;
+  }
+  return trimmed;
+};
+
+const asStringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+const handleScanMarket = async (args: Record<string, unknown>) => {
+  const requestedGroups = asStringArray(args.assetGroups).filter((group) =>
+    (SCANNER_ASSET_GROUPS as readonly string[]).includes(group),
+  ) as ScannerAssetGroup[];
+  const assetGroups: ScannerAssetGroup[] =
+    requestedGroups.length > 0
+      ? Array.from(new Set(requestedGroups))
+      : ['spot', 'futures'];
+
+  const fieldFilters: ScannerFieldFilter[] = Array.isArray(args.filters)
+    ? args.filters.flatMap((filter): ScannerFieldFilter[] => {
+        if (!filter || typeof filter !== 'object') return [];
+        const candidate = filter as Partial<ScannerFieldFilter>;
+        if (
+          !(SCANNER_FILTER_FIELDS as readonly string[]).includes(candidate.field as string) ||
+          !(SCANNER_FILTER_OPERATORS as readonly string[]).includes(candidate.operator as string) ||
+          typeof candidate.value !== 'string'
+        ) {
+          return [];
+        }
+        return [{
+          field: candidate.field as ScannerFieldFilter['field'],
+          operator: candidate.operator as ScannerFieldFilter['operator'],
+          value: candidate.value.slice(0, 80),
+          ...(typeof candidate.valueTo === 'string' ? { valueTo: candidate.valueTo.slice(0, 80) } : {}),
+        }];
+      }).slice(0, 20)
+    : [];
+
+  const query: ScannerQuery = {
+    assetGroups,
+    query: typeof args.search === 'string' ? args.search.trim().slice(0, 80) : '',
+    minPrice: '',
+    maxPrice: '',
+    minChange: '',
+    maxChange: '',
+    minVolume: '',
+    maxVolume: '',
+    fieldFilters,
+    sort: (SCANNER_SORT_KEYS as readonly string[]).includes(args.sort as string)
+      ? (args.sort as ScannerQuery['sort'])
+      : 'quoteVolume',
+    direction: args.direction === 'asc' ? 'asc' : 'desc',
+    offset: Math.max(0, Math.floor(Number(args.offset)) || 0),
+    limit: Math.max(1, Math.min(100, Math.floor(Number(args.limit)) || 25)),
+  };
+
+  const results = await Promise.allSettled(assetGroups.map(loadScannerAssetGroup));
+  const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+  const warnings = results.flatMap((result, index) =>
+    result.status === 'rejected'
+      ? [`${assetGroups[index]} data is temporarily unavailable.`]
+      : [],
+  );
+  if (rows.length === 0) {
+    throw new Error('Scanner data is temporarily unavailable for the requested asset groups.');
+  }
+
+  const { rows: matched, total } = applyScannerQuery(rows, query);
+  const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
+  return {
+    total,
+    offset: query.offset,
+    limit: query.limit,
+    updatedAt: Date.now(),
+    warnings,
+    rows: matched.map((row) => trimScannerRow(row, extraFields)),
+  };
+};
+
+const MAX_TRADES_RETURNED = 200;
+const MAX_EQUITY_POINTS = 500;
+
+const downsampleEquity = <T>(points: readonly T[]): T[] => {
+  if (points.length <= MAX_EQUITY_POINTS) return [...points];
+  const stride = Math.ceil(points.length / MAX_EQUITY_POINTS);
+  const sampled = points.filter((_, index) => index % stride === 0);
+  const last = points.at(-1);
+  if (last !== undefined && sampled.at(-1) !== last) sampled.push(last);
+  return sampled;
+};
+
+const handleBacktestProscript = async (args: Record<string, unknown>) => {
+  const market = args.market as McpMarket;
+  if (!(MCP_MARKETS as readonly string[]).includes(market)) {
+    throw new Error(`market must be one of: ${MCP_MARKETS.join(', ')}.`);
+  }
+  const timeframe = args.timeframe as McpTimeframe;
+  if (!(MCP_TIMEFRAMES as readonly string[]).includes(timeframe)) {
+    throw new Error(`timeframe must be one of: ${MCP_TIMEFRAMES.join(', ')}.`);
+  }
+  if (typeof args.symbol !== 'string' || !args.symbol.trim()) {
+    throw new Error('symbol is required.');
+  }
+  const source =
+    typeof args.source === 'string' && args.source.trim()
+      ? args.source
+      : DEFAULT_PROSCRIPT_SOURCE;
+
+  const candles = await fetchMcpCandles(
+    market,
+    args.symbol,
+    timeframe,
+    Number(args.bars) || 500,
+  );
+  const completed = selectCompletedStrategyCandles(candles, timeframe);
+  const result = runProScript(source, completed);
+
+  return {
+    market,
+    symbol: args.symbol.trim().toUpperCase(),
+    timeframe,
+    testedBars: result.candles.length,
+    range: {
+      start: new Date(result.candles[0]?.time ?? 0).toISOString(),
+      end: new Date(result.candles.at(-1)?.time ?? 0).toISOString(),
+    },
+    strategy: result.program.title,
+    metrics: result.metrics,
+    series: Object.keys(result.series),
+    trades: result.trades.slice(-MAX_TRADES_RETURNED),
+    truncatedTrades: Math.max(0, result.trades.length - MAX_TRADES_RETURNED),
+    equityCurve: downsampleEquity(result.equityCurve),
+  };
+};
+
+const handleValidateProscript = (args: Record<string, unknown>) => {
+  if (typeof args.source !== 'string' || !args.source.trim()) {
+    throw new Error('source is required.');
+  }
+  try {
+    const program = compileProScript(args.source);
+    return {
+      ok: true as const,
+      title: program.title,
+      initialCapital: program.initialCapital,
+      commissionPercent: program.commissionPercent,
+      slippagePercent: program.slippagePercent,
+      positionSizePercent: program.positionSizePercent,
+      series: program.series.map((series) => series.name),
+      rules: program.rules.length,
+    };
+  } catch (error) {
+    if (error instanceof ProScriptError) {
+      return { ok: false as const, error: error.message, line: error.line };
+    }
+    throw error;
+  }
+};
+
+export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
+  {
+    name: 'scan_market',
+    description:
+      'Scan ProCharting markets (stocks, indices, crypto spot, crypto futures) with the ProCharting scanner engine. ' +
+      'Returns matching symbols with price, change, volume, and any fields referenced by filters/sort. ' +
+      'Numeric filter values accept plain numbers or K/M/B/T suffixes (for example "100M"). ' +
+      'Numeric operators: gt, gte, lt, lte, eq, between (between requires valueTo). ' +
+      'Text operators for market/currency/sector/industry/country: is, isNot, contains. ' +
+      'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        assetGroups: {
+          type: 'array',
+          items: { type: 'string', enum: [...SCANNER_ASSET_GROUPS] },
+          description: 'Markets to scan. Defaults to ["spot", "futures"] (fast crypto scan).',
+        },
+        filters: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              field: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
+              operator: { type: 'string', enum: [...SCANNER_FILTER_OPERATORS] },
+              value: { type: 'string' },
+              valueTo: { type: 'string', description: 'Second bound, only for "between".' },
+            },
+            required: ['field', 'operator', 'value'],
+          },
+          description: 'Field filters, for example {field: "rsi", operator: "lt", value: "30"}.',
+        },
+        search: { type: 'string', description: 'Free-text match on symbol, name, market, currency.' },
+        sort: { type: 'string', enum: [...SCANNER_SORT_KEYS], description: 'Defaults to quoteVolume.' },
+        direction: { type: 'string', enum: ['asc', 'desc'], description: 'Defaults to desc.' },
+        limit: { type: 'number', description: 'Rows to return, 1-100. Defaults to 25.' },
+        offset: { type: 'number', description: 'Rows to skip for paging. Defaults to 0.' },
+      },
+    },
+  },
+  {
+    name: 'backtest_proscript',
+    description:
+      'Backtest a ProScript v1 strategy on historical candles from Binance, Bybit, or Yahoo Finance. ' +
+      'ProScript v1 strategies declare series (sma/ema/rsi) and enter/exit rules, for example:\n' +
+      DEFAULT_PROSCRIPT_SOURCE +
+      '\nReturns performance metrics, capped trade list (newest 200), and a downsampled equity curve. ' +
+      'Use validate_proscript first to iterate on script errors without fetching market data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        market: {
+          type: 'string',
+          enum: [...MCP_MARKETS],
+          description: 'Candle source: binance_spot, binance_futures, bybit_spot, bybit_linear, bybit_inverse, or yahoo (stocks/indices).',
+        },
+        symbol: { type: 'string', description: 'For example BTCUSDT (crypto) or AAPL / ^GSPC (yahoo).' },
+        timeframe: { type: 'string', enum: [...MCP_TIMEFRAMES], description: 'Candle interval.' },
+        bars: {
+          type: 'number',
+          description: `Candles to load, 50-${MCP_MAX_BARS}. Defaults to 500. The last still-open candle is dropped before testing.`,
+        },
+        source: { type: 'string', description: 'ProScript v1 strategy source. Defaults to the EMA crossover example.' },
+      },
+      required: ['market', 'symbol', 'timeframe'],
+    },
+  },
+  {
+    name: 'validate_proscript',
+    description:
+      'Compile a ProScript v1 strategy without running it. Returns ok with the parsed program summary, ' +
+      'or ok:false with the error message and line number. Use it to fix script errors before backtest_proscript.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'ProScript v1 strategy source.' },
+      },
+      required: ['source'],
+    },
+  },
+];
+
+export const callMcpTool = async (
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> => {
+  if (name === 'scan_market') return handleScanMarket(args);
+  if (name === 'backtest_proscript') return handleBacktestProscript(args);
+  if (name === 'validate_proscript') return handleValidateProscript(args);
+  throw new Error(`Unknown tool "${name}".`);
+};

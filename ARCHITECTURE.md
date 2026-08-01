@@ -1,5 +1,11 @@
 # ProCharting Architecture
 
+## MCP Server (LLM Scan/Backtest Boundary)
+
+The MCP server exposes three tools to LLM clients — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks). All tool logic lives once in `TEST/binance-chart-test/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+
+Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `TEST/binance-chart-test` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `TEST/binance-chart-test/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. The ProScript sandbox boundary is unchanged — the server only calls the existing compile/run functions.
+
 ## Custom ProScript Indicators
 
 The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `TEST/binance-chart-test/components/indicators/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.

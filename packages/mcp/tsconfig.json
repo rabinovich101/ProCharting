@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "incremental": false,
+    // This package bundles code owned by TEST/binance-chart-test, so it follows
+    // that app's strictness (plain "strict") instead of the root extras.
+    "noUncheckedIndexedAccess": false,
+    "noPropertyAccessFromIndexSignature": false,
+    "noImplicitOverride": false,
+    "noImplicitReturns": false,
+    "noFallthroughCasesInSwitch": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "paths": {
+      "server-only": ["./src/shims/server-only.ts"],
+      "@/lib/redis-cache": ["./src/shims/redis-cache.ts"],
+      "@/*": ["../../TEST/binance-chart-test/*"]
+    }
+  },
+  "include": ["src/**/*"]
+}
