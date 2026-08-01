@@ -141,35 +141,100 @@ infra/supabase/            # Docker-only Supabase helper boundary
 ARCHITECTURE.md            # Architecture notes
 ```
 
-## MCP Server (LLM Tools)
+## MCP Server (AI Market Tools)
 
-The repository ships an MCP server that lets LLM clients (Kimi Code, Claude,
-Cursor, and other MCP-capable tools) scan markets and backtest ProScript
-strategies through the same engines the app uses.
+ProCharting includes a Model Context Protocol (MCP) server for AI clients such
+as Codex, Claude Desktop, Cursor, Kimi Code, and other MCP-compatible tools. It
+uses the same market-data and ProScript engines as the chart application.
 
-Tools exposed:
+### Available Tools
 
-| Tool | Purpose |
-| --- | --- |
-| `scan_market` | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and paging (for example `rsi < 30`, `changePercent > 5`). |
-| `backtest_proscript` | Fetch candles from Binance, Bybit, or Yahoo Finance and run a ProScript v1 strategy backtest, returning metrics, trades, and the equity curve. |
-| `validate_proscript` | Compile a ProScript v1 strategy and report errors with line numbers before running a backtest. |
+| Tool                 | Purpose                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `scan_market`        | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and pagination.            |
+| `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                               |
+| `backtest_proscript` | Fetch candles from Binance, Bybit, or Yahoo Finance and return backtest metrics, trades, and an equity curve. |
 
-All market data comes from public, keyless provider endpoints, and ProScript
-keeps its sandboxed no-`eval` boundary. Using the MCP server does not grant any
-additional license rights.
+The server does not place trades or connect to brokerage accounts. Market data
+comes from public, keyless provider endpoints, and ProScript runs inside the
+existing sandboxed, no-`eval` execution boundary.
 
-### Run Locally (stdio)
+### Choose a Transport
 
-Build the standalone server once:
+| Transport   | Best for                                             | Requirements                                       | Data path                                                                                            |
+| ----------- | ---------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Local stdio | Development, privacy, and self-hosted workflows      | Repository checkout, Node.js, and a one-time build | Strategy code and computation stay on your machine; market requests go directly to public providers. |
+| Hosted HTTP | Fast setup and clients without local process support | A client that supports streamable HTTP MCP         | Tool arguments are sent to the configured ProCharting host.                                          |
+
+Do not configure both transports under the same server name. Use local stdio
+when strategies or parameters should not be sent to a hosted service.
+
+### Local Installation (Recommended)
+
+#### Prerequisites
+
+- Git.
+- Node.js 18 or newer.
+- pnpm 10.17.0 or another pnpm 10 release. The repository pins its package
+  manager in `package.json`.
+- Access to this repository and the appropriate ProCharting license.
+
+#### 1. Clone and build
 
 ```bash
-pnpm install
+git clone https://github.com/rabinovich101/ProCharting.git
+cd ProCharting
+corepack enable
+pnpm install --frozen-lockfile
 pnpm --filter procharting-mcp build
 ```
 
-Then point your MCP client at `packages/mcp/dist/index.js`. Example client
-configuration:
+The build creates a standalone executable bundle at
+`packages/mcp/dist/index.js`. No API key or MCP-specific environment variable
+is required.
+
+#### 2. Connect Codex
+
+From the repository root on macOS or Linux:
+
+```bash
+MCP_ENTRY="$(pwd)/packages/mcp/dist/index.js"
+codex mcp add procharting -- node "$MCP_ENTRY"
+codex mcp get procharting
+```
+
+From PowerShell on Windows:
+
+```powershell
+$McpEntry = (Resolve-Path ".\packages\mcp\dist\index.js").Path
+codex mcp add procharting -- node "$McpEntry"
+codex mcp get procharting
+```
+
+Restart the Codex desktop app or IDE extension after adding the server. For the
+Codex CLI, start a new session. Run `/mcp` inside Codex to confirm that
+`procharting` is enabled.
+
+Codex stores shared MCP configuration in `~/.codex/config.toml`. To configure
+the server manually, add the following and replace the placeholder with an
+absolute path:
+
+```toml
+[mcp_servers.procharting]
+command = "node"
+args = ["/absolute/path/to/ProCharting/packages/mcp/dist/index.js"]
+enabled = true
+startup_timeout_sec = 10
+tool_timeout_sec = 120
+```
+
+For a trusted repository, the same table can be placed in
+`.codex/config.toml` to scope it to that project.
+
+#### 3. Connect a JSON-configured client
+
+Open the client's MCP settings and merge this server into its existing
+`mcpServers` object:
 
 ```json
 {
@@ -182,39 +247,126 @@ configuration:
 }
 ```
 
-### Run Hosted (HTTP)
+Use an absolute path. On Windows, JSON paths must escape backslashes, for
+example `C:\\Users\\you\\ProCharting\\packages\\mcp\\dist\\index.js`.
+The settings location and restart action vary by client; preserve any other MCP
+servers already present in the file.
 
-The chart app also serves a stateless streamable-HTTP MCP endpoint at
-`/api/mcp`, deployed together with Docker or the hosted app:
+### Hosted Installation (No Local Build)
+
+The public ProCharting deployment exposes a stateless streamable-HTTP endpoint:
 
 ```text
-POST https://your-procharting-host/api/mcp
+https://procharts.thefiscalwire.com/api/mcp
 ```
 
-Configure a remote MCP client with that URL. The endpoint is public and serves
-only market data and sandboxed strategy computation, matching the existing
-`/api/scanner` posture.
+Add it to Codex with a distinct name:
+
+```bash
+codex mcp add procharting-remote \
+  --url https://procharts.thefiscalwire.com/api/mcp
+codex mcp get procharting-remote
+```
+
+For clients that accept remote MCP configuration as JSON:
+
+```json
+{
+  "mcpServers": {
+    "procharting-remote": {
+      "url": "https://procharts.thefiscalwire.com/api/mcp"
+    }
+  }
+}
+```
+
+The client must support the streamable HTTP MCP transport. For a self-hosted
+deployment, replace the hostname with the HTTPS origin serving the ProCharting
+app and keep `/api/mcp` as the path.
+
+### Verify the Installation
+
+Check the Codex registration:
+
+```bash
+codex mcp list
+codex mcp get procharting
+```
+
+For a protocol-level local check, open the server with the official MCP
+Inspector and confirm that the three tools are listed:
+
+```bash
+npx -y @modelcontextprotocol/inspector \
+  node /absolute/path/to/ProCharting/packages/mcp/dist/index.js
+```
+
+Then try prompts such as:
+
+- `Use ProCharting to scan crypto spot markets for RSI below 30.`
+- `Validate this ProScript strategy and explain every compiler error: ...`
+- `Backtest this ProScript strategy on BTCUSDT using Binance daily candles: ...`
+
+For the safest strategy workflow, call `validate_proscript` before
+`backtest_proscript`.
+
+### Update or Remove the Server
+
+Rebuild after pulling a new version. The client registration does not need to
+change while the checkout remains at the same path:
+
+```bash
+git pull --ff-only
+pnpm install --frozen-lockfile
+pnpm --filter procharting-mcp build
+```
+
+Restart clients that keep the stdio process running. To remove either Codex
+registration:
+
+```bash
+codex mcp remove procharting
+codex mcp remove procharting-remote
+```
+
+For other clients, remove the corresponding entry from `mcpServers` and
+restart the client.
+
+### MCP Troubleshooting
+
+| Problem                                                | Fix                                                                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `node` or `pnpm` is not found                          | Install Node.js 18+ and enable pnpm with `corepack enable`, then open a new terminal.                                           |
+| The client reports `ENOENT` or cannot start the server | Run the MCP build command and configure the absolute path to `packages/mcp/dist/index.js`.                                      |
+| The server is configured but its tools are missing     | Restart the desktop app or IDE extension, or start a new CLI session, then check `/mcp`.                                        |
+| The repository was moved or renamed                    | Remove the old registration and add it again using the new absolute path.                                                       |
+| A backtest times out                                   | Increase the client's MCP tool timeout. The Codex example above uses 120 seconds.                                               |
+| Market data requests fail                              | Confirm internet access and retry later; upstream public providers can rate-limit requests or experience outages.               |
+| A client rejects the hosted URL                        | Confirm that the client supports streamable HTTP MCP. Otherwise use the local stdio transport.                                  |
+| JSON configuration does not load                       | Validate the JSON, escape Windows backslashes, and merge the entry without replacing the client's existing `mcpServers` object. |
+
+Using the MCP server does not grant additional ProCharting license rights.
 
 ## Troubleshooting
 
-| Problem | Fix |
-| --- | --- |
-| Docker Compose is not available | Install Docker Desktop or Docker Engine with the Compose v2 plugin, then rerun `docker compose up --build`. |
-| Host port `3000` is already in use | Change the host-side port in `docker-compose.yml`, for example `3001:3000`, then open `http://localhost:3001`. |
+| Problem                                              | Fix                                                                                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Docker Compose is not available                      | Install Docker Desktop or Docker Engine with the Compose v2 plugin, then rerun `docker compose up --build`.              |
+| Host port `3000` is already in use                   | Change the host-side port in `docker-compose.yml`, for example `3001:3000`, then open `http://localhost:3001`.           |
 | Account buttons show that accounts are not connected | Provide `NEXT_PUBLIC_SUPABASE_URL` and either `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY`. |
-| Iframe is too short or clipped | Increase the iframe height or use a responsive wrapper with a minimum height of at least `520px`. |
+| Iframe is too short or clipped                       | Increase the iframe height or use a responsive wrapper with a minimum height of at least `520px`.                        |
 
 ## Support The Project
 
 If you want to contribute to ProCharting by supporting the project, you can use
 one of these crypto addresses:
 
-| Network | Address |
-| --- | --- |
-| Bitcoin | `bc1qfk3wug57fqt42m7ghtvuvlghwk9v6h4x28uryw` |
-| Solana | `GV64YGniKMgrk8v992hkuNVzvt7soGQL9vqWtDGge8ry` |
-| Ethereum | `0x88C8cAfd5D0163994A9C4099640ebDF1db604F11` |
-| BNB Smart Chain | `0x88C8cAfd5D0163994A9C4099640ebDF1db604F11` |
+| Network         | Address                                        |
+| --------------- | ---------------------------------------------- |
+| Bitcoin         | `bc1qfk3wug57fqt42m7ghtvuvlghwk9v6h4x28uryw`   |
+| Solana          | `GV64YGniKMgrk8v992hkuNVzvt7soGQL9vqWtDGge8ry` |
+| Ethereum        | `0x88C8cAfd5D0163994A9C4099640ebDF1db604F11`   |
+| BNB Smart Chain | `0x88C8cAfd5D0163994A9C4099640ebDF1db604F11`   |
 
 Voluntary support does not grant a license, usage rights, redistribution
 rights, or permission to embed ProCharting without prior written approval.

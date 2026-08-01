@@ -1,41 +1,28 @@
-# Match indicator settings dialog to TradingView recording
+# Publish professional ProCharting MCP installation documentation
 
-## Visual source of truth
+## Scope and decisions
 
-- Recording: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-01 at 20.28.23.mov`
-- Reference state: TradingView desktop indicator settings dialog for SMA/BB.
-- Key source frames extracted at 4.5s (Style), 10.5s (Inputs), and 12.0s (Visibility), 1916×1012 px.
-
-## Observed design target
-
-- Crisp chart remains visible behind the dialog: no dim overlay and no backdrop blur.
-- Compact white/light-surface dialog with a subtle border, 6px radius, and restrained shadow.
-- Dialog is about 380px wide for Inputs/Style and widens to about 460px for Visibility.
-- Title and close icon sit in a plain header; Inputs, Style, and Visibility tabs sit directly below with a dark active underline.
-- Inputs are sparse horizontal rows: left-aligned sentence-case label and a compact control on the right.
-- Style uses enabled rows with color swatches and line previews, followed by TradingView-style output/input value options.
-- Visibility uses functional enabled rows and min/max controls.
-- Footer stays fixed with Defaults on the left and Cancel + dark Ok on the right.
+- Expand the root `README.md` MCP section in place so GitHub visitors can install and operate the existing server without searching the codebase.
+- Document both supported transports: local stdio for privacy/development and hosted streamable HTTP for zero-install use.
+- Provide first-class Codex commands plus a portable `mcpServers` JSON example for Claude, Cursor, Kimi Code, and other compatible clients.
+- Cover prerequisites, clone/build, macOS/Linux and Windows path handling, verification, example prompts, updates, removal, privacy/security, and MCP-specific troubleshooting.
+- Do not change the MCP implementation or application architecture; preserve the unrelated user edit in `AGENTS.md`.
 
 ## Plan (checklist)
 
-- [x] 1. Add dialog-local tab, original-settings snapshot, and visibility-control state without changing `ActiveIndicator` persistence shape.
-- [x] 2. Make opening settings consistently initialize the Inputs tab and capture original settings; make Cancel/Escape/backdrop restore that snapshot, while Ok keeps live-applied changes.
-- [x] 3. Split the existing indicator controls into functional Inputs and Style views; add a functional Visibility view using dialog-local controls.
-- [x] 4. Rebuild the modal shell to match the recording: title, icon close button, three tabs, content area, and TradingView footer hierarchy.
-- [x] 5. Restyle the modal for source-accurate dimensions, spacing, type, controls, shadow, transparent backdrop, responsive fit, and existing light/dark themes.
-- [x] 6. Update `ARCHITECTURE.md` for the tabbed modal and cancel/commit behavior.
-- [x] 7. Run TypeScript, targeted ESLint, unit tests, production build, and diff whitespace checks.
-- [x] 8. Verify with Browser/Playwright and DevTools: open from price and oscillator panes; exercise all tabs, live inputs/colors, Defaults, Cancel rollback, Ok commit, ×/Escape/backdrop close, and small viewport fit.
-- [x] 9. Capture the implementation at the same open-dialog state, create a combined source/implementation comparison, and iterate until `design-qa.md` says `final result: passed`.
-- [x] 10. Clean temporary frames/screenshots/servers, review the final diff, commit only task files, and push.
+- [x] 1. Inspect the current README, MCP package/entry point, GitHub remote state, and current official Codex MCP guidance.
+- [x] 2. Confirm the documented tools and local/hosted transport boundaries against the implementation.
+- [x] 3. Replace the brief MCP setup section with a complete, scannable installation and operations guide.
+- [x] 4. Review Markdown structure, links, commands, placeholders, line wrapping, and repository diff; confirm `ARCHITECTURE.md` does not need an update.
+- [x] 5. Rebuild and type-check the MCP package, run its tests, and smoke-test both the local stdio server and hosted HTTP endpoint.
+- [x] 6. Commit only `README.md` and `todo.md`, push the current branch, and confirm the GitHub-rendered README with Browser/Playwright and DevTools.
+- [x] 7. Clean browser/test artifacts and confirm the final worktree contains only the pre-existing `AGENTS.md` modification.
 
 ## Review
 
-- Rebuilt the indicator settings experience around TradingView-style Inputs, Style, and Visibility tabs while preserving the existing indicator registry and persistence shape.
-- Inputs and color changes render live. Cancel, ×, Escape, and backdrop clicks restore the opening settings snapshot; Ok commits; Defaults remains reversible until commit; focus returns to the originating settings gear.
-- Visibility controls are dialog-local and functional, including paired min/max range handles for every timeframe.
-- Matched the recording’s neutral surface, transparent backdrop, footer hierarchy, fixed left edge, 380/460 px tab-dependent width, and responsive 332 px mobile fit.
-- Updated `ARCHITECTURE.md` for the new modal state and commit/rollback behavior.
-- Visual QA passed with source and implementation captured at 1916 × 1012; final Visibility dialog measured x=768, y=288, width=460, height=600.
-- Verification passed: production build, TypeScript, targeted ESLint, all unit tests, `git diff --check`, in-app Browser/Playwright interactions, responsive sizing, and devtools console review.
+- Expanded the root README MCP documentation from a minimal build/config snippet into a complete installation and operations guide.
+- Added a transport comparison, prerequisites, clone/build steps, Codex setup for macOS/Linux and Windows, manual TOML configuration, portable JSON configuration, hosted HTTP setup, verification, prompts, update/removal commands, and focused troubleshooting.
+- Documented the security and privacy boundary: no brokerage access or order placement, keyless public market providers, local strategy computation for stdio, and remote argument transmission for hosted HTTP.
+- Confirmed every Codex command and option against the installed CLI and current official Codex MCP guidance.
+- Verification passed: Prettier, `git diff --check`, MCP production build, TypeScript, package tests (no package-local test files), and live discovery of all three tools over both stdio and `https://procharts.thefiscalwire.com/api/mcp`.
+- No implementation or architecture changed, so `ARCHITECTURE.md` required no update. The unrelated user modification in `AGENTS.md` remains untouched and excluded.
