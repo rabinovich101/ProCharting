@@ -1,47 +1,41 @@
-# Fix: indicator settings gear → TradingView-style modal dialog
+# Match indicator settings dialog to TradingView recording
 
-## Problem (reproduced in browser)
+## Visual source of truth
 
-Clicking the gear ("Settings") button on an on-chart indicator opens an **inline panel inside the legend strip**:
+- Recording: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-01 at 20.28.23.mov`
+- Reference state: TradingView desktop indicator settings dialog for SMA/BB.
+- Key source frames extracted at 4.5s (Style), 10.5s (Inputs), and 12.0s (Visibility), 1916×1012 px.
 
-- The price-pane legend overlay is capped at `max-height: min(38vh, 188px); overflow-y: auto` (`globals.css:2945`), so the settings panel is squeezed/clipped into a scrolling strip at the chart's top-left and shoves legend rows around (measured: panel got 139px height inside the 188px box).
-- Playwright could not even click the gear reliably: `.indicator-legend-actions` animates `max-width: 0 → 100px` in-flow (`globals.css:3018-3038`), so the button slides under the cursor (intercepting elements alternated between `.indicator-legend-main`, `.indicator-legend-value`, the overlay).
+## Observed design target
 
-## Expected behavior (tradingview.com)
-
-Gear click opens a **floating modal dialog**: title bar with indicator name + close ×, body with the inputs, footer buttons; closes on ×, Escape, and backdrop click. Legend rows never move.
-
-## Root cause
-
-`TEST/binance-chart-test/app/page.tsx:20817-21219` renders `.indicator-settings-panel` **in-flow inside the legend row** (`renderLegendRow`), i.e. inside the height-capped, scrollable `.indicator-legend-overlay`.
+- Crisp chart remains visible behind the dialog: no dim overlay and no backdrop blur.
+- Compact white/light-surface dialog with a subtle border, 6px radius, and restrained shadow.
+- Dialog is about 380px wide for Inputs/Style and widens to about 460px for Visibility.
+- Title and close icon sit in a plain header; Inputs, Style, and Visibility tabs sit directly below with a dark active underline.
+- Inputs are sparse horizontal rows: left-aligned sentence-case label and a compact control on the right.
+- Style uses enabled rows with color swatches and line previews, followed by TradingView-style output/input value options.
+- Visibility uses functional enabled rows and min/max controls.
+- Footer stays fixed with Defaults on the left and Cancel + dark Ok on the right.
 
 ## Plan (checklist)
 
-Files: `TEST/binance-chart-test/app/page.tsx`, `TEST/binance-chart-test/app/globals.css`. Reuse existing modal pattern (`header-modal-backdrop` / `header-modal` / `header-modal-title` / `settings-footer` / `settings-ok`).
-
-- [x] 1. `page.tsx`: extract the settings fields JSX (the `canEdit*` flags + all `<label>` blocks, lines ~20680-20721 + 20819-21217) from `renderLegendRow` into a component-scope helper `renderIndicatorSettingsFields(indicator)` (pure function of `indicator` + its definition).
-- [x] 2. `page.tsx`: delete the inline `{settingsTarget && <div className="indicator-settings-panel">…}` block from the legend row; keep `data-settings-open` on the row (actions stay visible while dialog is open) and keep the more-panel inline as-is.
-- [x] 3. `page.tsx`: render one modal at root level (next to the other `header-modal-backdrop` dialogs, ~line 25302): backdrop click closes; `role="dialog" aria-modal="true"`; title = indicator display name + × close; body = `.indicator-settings-panel` grid with the extracted fields (live-apply via existing `updateIndicatorSettings`, unchanged); footer = "Defaults" (reset settings to `{}`) + "OK" (close).
-- [x] 4. `page.tsx`: outside-`pointerdown` closer (line 12181) — add `!targetElement?.closest('.indicator-settings-dialog')` so clicks inside the dialog don't close it.
-- [x] 5. `page.tsx`: global Escape handler (lines 12211-12232) — add `setSettingsTarget(null); setMoreTarget(null);` so Esc closes the dialog (TradingView behavior).
-- [x] 6. `globals.css`: add `.indicator-settings-dialog` (width `min(420px, calc(100vw - 28px))`) + `.indicator-settings-dialog-body` (padding, `overflow-y: auto`, max-height); remove card chrome (background/border/shadow/margin) from `.indicator-settings-panel` (modal supplies the card; keep that chrome on `.indicator-more-panel`); delete obsolete `[data-settings-placement="above"] .indicator-settings-panel` rule.
-- [x] 7. Verify with Playwright: gear on price-pane indicator (SMA) opens centered modal; edits apply live (change SMA period → legend/series update); close via ×, Esc, backdrop, OK; Defaults resets; no inline panel remains; gear also works on oscillator-pane indicator.
-- [x] 8. Run existing unit tests (`pnpm test` in `TEST/binance-chart-test`).
-- [x] 9. Update ARCHITECTURE.md if it references the inline settings panel.
-- [x] 10. Clean up Playwright screenshots/artifacts.
-
-## Notes / decisions
-
-- Keep live-apply semantics (chart updates as you edit) — footer gets "Defaults" + "OK" (both truthful); no misleading "Cancel".
-- The `max-width` slide-in animation of the action buttons is kept as-is (out of scope; cosmetic).
-- `settingsTarget` state shape `{ indicatorId, paneIndex }` is unchanged.
+- [x] 1. Add dialog-local tab, original-settings snapshot, and visibility-control state without changing `ActiveIndicator` persistence shape.
+- [x] 2. Make opening settings consistently initialize the Inputs tab and capture original settings; make Cancel/Escape/backdrop restore that snapshot, while Ok keeps live-applied changes.
+- [x] 3. Split the existing indicator controls into functional Inputs and Style views; add a functional Visibility view using dialog-local controls.
+- [x] 4. Rebuild the modal shell to match the recording: title, icon close button, three tabs, content area, and TradingView footer hierarchy.
+- [x] 5. Restyle the modal for source-accurate dimensions, spacing, type, controls, shadow, transparent backdrop, responsive fit, and existing light/dark themes.
+- [x] 6. Update `ARCHITECTURE.md` for the tabbed modal and cancel/commit behavior.
+- [x] 7. Run TypeScript, targeted ESLint, unit tests, production build, and diff whitespace checks.
+- [x] 8. Verify with Browser/Playwright and DevTools: open from price and oscillator panes; exercise all tabs, live inputs/colors, Defaults, Cancel rollback, Ok commit, ×/Escape/backdrop close, and small viewport fit.
+- [x] 9. Capture the implementation at the same open-dialog state, create a combined source/implementation comparison, and iterate until `design-qa.md` says `final result: passed`.
+- [x] 10. Clean temporary frames/screenshots/servers, review the final diff, commit only task files, and push.
 
 ## Review
 
-- Extracted the indicator settings form into one shared renderer and removed the duplicated inline form from legend rows.
-- Added one accessible root-level modal with live-applied inputs, Defaults/OK actions, and close handling for ×, Escape, and backdrop clicks.
-- Kept the More actions popover anchored to the legend and restored its move-order flags that were lost in the interrupted extraction.
-- Added constrained, scrollable desktop/mobile dialog styling without changing the existing indicator field styling or menu behavior.
-- Documented the root-level modal ownership and pane/id targeting in `ARCHITECTURE.md`.
-- Verification completed: the isolated production build, targeted TypeScript, and ESLint pass; all existing strategy/shared-indicator/symbol-expression tests pass; browser checks passed for SMA and RSI, live period changes, Defaults, every close path, stable legend geometry, and a 360×680 viewport; DevTools reported no warnings or errors.
-- Removed the interrupted session's untracked `initial.png` screenshot from the workspace (moved to Trash for recovery).
+- Rebuilt the indicator settings experience around TradingView-style Inputs, Style, and Visibility tabs while preserving the existing indicator registry and persistence shape.
+- Inputs and color changes render live. Cancel, ×, Escape, and backdrop clicks restore the opening settings snapshot; Ok commits; Defaults remains reversible until commit; focus returns to the originating settings gear.
+- Visibility controls are dialog-local and functional, including paired min/max range handles for every timeframe.
+- Matched the recording’s neutral surface, transparent backdrop, footer hierarchy, fixed left edge, 380/460 px tab-dependent width, and responsive 332 px mobile fit.
+- Updated `ARCHITECTURE.md` for the new modal state and commit/rollback behavior.
+- Visual QA passed with source and implementation captured at 1916 × 1012; final Visibility dialog measured x=768, y=288, width=460, height=600.
+- Verification passed: production build, TypeScript, targeted ESLint, all unit tests, `git diff --check`, in-app Browser/Playwright interactions, responsive sizing, and devtools console review.

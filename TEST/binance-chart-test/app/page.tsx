@@ -87,6 +87,7 @@ import {
   Bookmark,
   Building2,
   ChartNoAxesCombined,
+  ChevronDown,
   ChevronLeft,
   Check,
   ChevronRight,
@@ -680,6 +681,49 @@ interface IndicatorLegendTarget {
   indicatorId: string;
   paneIndex: number;
 }
+
+type IndicatorSettingsTab = 'inputs' | 'style' | 'visibility';
+type IndicatorVisibilityRangeKey = 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
+
+interface IndicatorVisibilityRange {
+  enabled: boolean;
+  min: number;
+  max: number;
+  limit: number;
+}
+
+interface IndicatorVisibilityControls {
+  ticks: boolean;
+  ranges: boolean;
+  timeframes: Record<IndicatorVisibilityRangeKey, IndicatorVisibilityRange>;
+}
+
+interface IndicatorStyleDialogOptions {
+  precision: 'default' | '0' | '1' | '2' | '3' | '4';
+  labelsOnPriceScale: boolean;
+  valuesInStatusLine: boolean;
+  inputsInStatusLine: boolean;
+}
+
+const createDefaultIndicatorVisibilityControls = (): IndicatorVisibilityControls => ({
+  ticks: true,
+  ranges: true,
+  timeframes: {
+    seconds: { enabled: true, min: 1, max: 59, limit: 59 },
+    minutes: { enabled: true, min: 1, max: 59, limit: 59 },
+    hours: { enabled: true, min: 1, max: 24, limit: 24 },
+    days: { enabled: true, min: 1, max: 366, limit: 366 },
+    weeks: { enabled: true, min: 1, max: 52, limit: 52 },
+    months: { enabled: true, min: 1, max: 12, limit: 12 },
+  },
+});
+
+const DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS: IndicatorStyleDialogOptions = {
+  precision: 'default',
+  labelsOnPriceScale: true,
+  valuesInStatusLine: true,
+  inputsInStatusLine: true,
+};
 
 interface IndicatorLegendValue {
   label: string;
@@ -10129,6 +10173,18 @@ export default function Home() {
   const [indicatorEditorOpen, setIndicatorEditorOpen] = useState(false);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
+  const [indicatorSettingsTab, setIndicatorSettingsTab] = useState<IndicatorSettingsTab>('inputs');
+  const [indicatorVisibilityControls, setIndicatorVisibilityControls] =
+    useState<IndicatorVisibilityControls>(createDefaultIndicatorVisibilityControls);
+  const [indicatorStyleDialogOptions, setIndicatorStyleDialogOptions] =
+    useState<IndicatorStyleDialogOptions>(DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS);
+  const [indicatorStyleRowsEnabled, setIndicatorStyleRowsEnabled] = useState<Record<string, boolean>>({});
+  const indicatorSettingsSnapshotRef = useRef<{
+    indicatorId: string;
+    settings: IndicatorSettings;
+  } | null>(null);
+  const indicatorSettingsTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const closeIndicatorSettingsRef = useRef<(commit: boolean) => void>(() => undefined);
   const [moreTarget, setMoreTarget] = useState<IndicatorLegendTarget | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const [scaleSettingsPaneIndex, setScaleSettingsPaneIndex] = useState<number | null>(null);
@@ -12189,7 +12245,8 @@ export default function Home() {
       if (
         !indicatorLegendRef.current?.contains(target) &&
         !targetElement?.closest('.indicator-legend-overlay') &&
-        !targetElement?.closest('.indicator-settings-dialog')
+        !targetElement?.closest('.indicator-settings-dialog') &&
+        !targetElement?.closest('.indicator-settings-backdrop')
       ) {
         setSettingsTarget(null);
         setMoreTarget(null);
@@ -12227,7 +12284,7 @@ export default function Home() {
         setSnapshotStatus('');
         setAuthActionLabel('');
         setAuthMessage('');
-        setSettingsTarget(null);
+        closeIndicatorSettingsRef.current(false);
         setMoreTarget(null);
         setActiveDrawingTool(null);
         setActiveDrawingMenu(null);
@@ -20138,6 +20195,44 @@ case 'line-break':
     setActiveIndicators(nextIndicators);
     persistActiveSavedChartLayout(nextIndicators);
   };
+  const closeIndicatorSettings = (commit: boolean) => {
+    const snapshot = indicatorSettingsSnapshotRef.current;
+    const triggerIndicatorId = snapshot?.indicatorId ?? settingsTarget?.indicatorId;
+
+    if (!commit && snapshot) {
+      setAndPersistActiveIndicators(
+        activeIndicators.map((indicator) =>
+          indicator.id === snapshot.indicatorId
+            ? { ...indicator, settings: { ...snapshot.settings } }
+            : indicator
+        )
+      );
+    }
+
+    indicatorSettingsSnapshotRef.current = null;
+    setSettingsTarget(null);
+    if (triggerIndicatorId) {
+      window.requestAnimationFrame(() => indicatorSettingsTriggerRefs.current[triggerIndicatorId]?.focus());
+    }
+  };
+  closeIndicatorSettingsRef.current = closeIndicatorSettings;
+  const openIndicatorSettings = (indicator: ActiveIndicator, paneIndex: number) => {
+    indicatorSettingsSnapshotRef.current = {
+      indicatorId: indicator.id,
+      settings: { ...indicator.settings },
+    };
+    setIndicatorSettingsTab('inputs');
+    setIndicatorVisibilityControls(createDefaultIndicatorVisibilityControls());
+    setIndicatorStyleDialogOptions({
+      precision: 'default',
+      labelsOnPriceScale: true,
+      valuesInStatusLine: chartSettings.showIndicatorLegend,
+      inputsInStatusLine: chartSettings.showIndicatorLegendInputs,
+    });
+    setIndicatorStyleRowsEnabled({});
+    setSettingsTarget({ indicatorId: indicator.id, paneIndex });
+    setMoreTarget(null);
+  };
   const openSaveLayoutDialog = (nameOverride?: string, targetLayoutId = activeSavedLayoutId) => {
     if (!requireAuthenticatedAction('save')) return;
 
@@ -20640,7 +20735,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   // Settings fields for the indicator settings dialog (opened from the legend gear
   // button). Pure function of the indicator + its definition; edits live-apply via
   // updateIndicatorSettings.
-  const renderIndicatorSettingsFields = (indicator: ActiveIndicator) => {
+  const renderIndicatorSettingsFields = (indicator: ActiveIndicator, tab: IndicatorSettingsTab) => {
     const definition = getIndicatorDefinition(indicator.definitionId);
     const settings = indicator.settings;
     const defaults = definition.defaults;
@@ -20685,102 +20780,335 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const canEditHistogramColors = defaults.histogramPositiveColor !== undefined;
     const canEditPrimaryColor = !isFundamental && defaults.color !== undefined;
 
+    const styleColorRows: Array<{
+      key: string;
+      label: string;
+      value: string;
+      update: (color: string) => void;
+      fill?: boolean;
+    }> = [];
+    if (canEditPrimaryColor) {
+      styleColorRows.push({
+        key: 'color',
+        label: primaryColorLabel,
+        value: colorToInputValue(settings.color ?? defaults.color),
+        update: (color) => updateIndicatorSettings(indicator.id, { color }),
+      });
+    }
+    if (secondaryColorLabel) {
+      styleColorRows.push({
+        key: 'secondaryColor',
+        label: secondaryColorLabel,
+        value: colorToInputValue(settings.secondaryColor ?? defaults.secondaryColor, '#ff6d00'),
+        update: (color) => updateIndicatorSettings(indicator.id, { secondaryColor: color }),
+      });
+    }
+    if (tertiaryColorLabel) {
+      styleColorRows.push({
+        key: 'tertiaryColor',
+        label: tertiaryColorLabel,
+        value: colorToInputValue(settings.tertiaryColor ?? defaults.tertiaryColor, '#7c8da6'),
+        update: (color) => updateIndicatorSettings(indicator.id, { tertiaryColor: color }),
+      });
+    }
+    if (quaternaryColorLabel) {
+      styleColorRows.push({
+        key: 'quaternaryColor',
+        label: quaternaryColorLabel,
+        value: colorToInputValue(settings.quaternaryColor ?? defaults.quaternaryColor, '#43a047'),
+        update: (color) => updateIndicatorSettings(indicator.id, { quaternaryColor: color }),
+      });
+    }
+    if (quinaryColorLabel) {
+      styleColorRows.push({
+        key: 'quinaryColor',
+        label: quinaryColorLabel,
+        value: colorToInputValue(settings.quinaryColor ?? defaults.quinaryColor, '#f23645'),
+        update: (color) => updateIndicatorSettings(indicator.id, { quinaryColor: color }),
+      });
+    }
+    if (canEditFillColor) {
+      styleColorRows.push({
+        key: 'fillColor',
+        label: 'Background',
+        value: colorToInputValue(settings.fillColor ?? defaults.fillColor, '#2962ff'),
+        update: (color) => updateIndicatorSettings(indicator.id, { fillColor: hexToRgba(color, 0.08) }),
+        fill: true,
+      });
+    }
+    if (canEditHistogramColors) {
+      styleColorRows.push(
+        {
+          key: 'histogramPositiveColor',
+          label: 'Histogram positive',
+          value: colorToInputValue(
+            settings.histogramPositiveColor ?? defaults.histogramPositiveColor,
+            '#26a69a'
+          ),
+          update: (color) => updateIndicatorSettings(indicator.id, { histogramPositiveColor: color }),
+        },
+        {
+          key: 'histogramNegativeColor',
+          label: 'Histogram negative',
+          value: colorToInputValue(
+            settings.histogramNegativeColor ?? defaults.histogramNegativeColor,
+            '#ef5350'
+          ),
+          update: (color) => updateIndicatorSettings(indicator.id, { histogramNegativeColor: color }),
+        }
+      );
+    }
+
+    if (tab === 'style') {
+      return (
+        <>
+          <div className="indicator-style-rows">
+            {styleColorRows.map((row) => {
+              const enabled = indicatorStyleRowsEnabled[row.key] ?? true;
+
+              return (
+                <div className="indicator-style-row" key={row.key}>
+                  <label className="indicator-style-row-label">
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={(event) =>
+                        setIndicatorStyleRowsEnabled((current) => ({
+                          ...current,
+                          [row.key]: event.target.checked,
+                        }))
+                      }
+                    />
+                    <span>{row.label}</span>
+                  </label>
+                  <div className="indicator-style-row-controls">
+                    <input
+                      aria-label={`${row.label} color`}
+                      type="color"
+                      value={row.value}
+                      disabled={!enabled}
+                      onChange={(event) => row.update(event.target.value)}
+                    />
+                    {!row.fill && (
+                      <button
+                        type="button"
+                        className="indicator-line-style-button"
+                        aria-label={`${row.label} line style`}
+                        title="Line style"
+                        disabled={!enabled}
+                      >
+                        <Minus aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="indicator-settings-section">
+            <span className="indicator-settings-section-title">Output values</span>
+            <label>
+              <span>Precision</span>
+              <select
+                value={indicatorStyleDialogOptions.precision}
+                onChange={(event) =>
+                  setIndicatorStyleDialogOptions((current) => ({
+                    ...current,
+                    precision: event.target.value as IndicatorStyleDialogOptions['precision'],
+                  }))
+                }
+              >
+                <option value="default">Default</option>
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label className="indicator-settings-checkbox-row">
+              <input
+                type="checkbox"
+                checked={indicatorStyleDialogOptions.labelsOnPriceScale}
+                onChange={(event) =>
+                  setIndicatorStyleDialogOptions((current) => ({
+                    ...current,
+                    labelsOnPriceScale: event.target.checked,
+                  }))
+                }
+              />
+              <span>Labels on price scale</span>
+            </label>
+            <label className="indicator-settings-checkbox-row">
+              <input
+                type="checkbox"
+                checked={indicatorStyleDialogOptions.valuesInStatusLine}
+                onChange={(event) =>
+                  setIndicatorStyleDialogOptions((current) => ({
+                    ...current,
+                    valuesInStatusLine: event.target.checked,
+                  }))
+                }
+              />
+              <span>Values in status line</span>
+            </label>
+          </div>
+          <div className="indicator-settings-section indicator-settings-section--compact">
+            <span className="indicator-settings-section-title">Input values</span>
+            <label className="indicator-settings-checkbox-row">
+              <input
+                type="checkbox"
+                checked={indicatorStyleDialogOptions.inputsInStatusLine}
+                onChange={(event) =>
+                  setIndicatorStyleDialogOptions((current) => ({
+                    ...current,
+                    inputsInStatusLine: event.target.checked,
+                  }))
+                }
+              />
+              <span>Inputs in status line</span>
+            </label>
+          </div>
+        </>
+      );
+    }
+
+    if (tab === 'visibility') {
+      const rangeLabels: Record<IndicatorVisibilityRangeKey, string> = {
+        seconds: 'Seconds',
+        minutes: 'Minutes',
+        hours: 'Hours',
+        days: 'Days',
+        weeks: 'Weeks',
+        months: 'Months',
+      };
+
+      return (
+        <div className="indicator-visibility-settings">
+          <label className="indicator-settings-checkbox-row">
+            <input
+              type="checkbox"
+              checked={indicatorVisibilityControls.ticks}
+              onChange={(event) =>
+                setIndicatorVisibilityControls((current) => ({ ...current, ticks: event.target.checked }))
+              }
+            />
+            <span>Ticks</span>
+          </label>
+          {(Object.keys(rangeLabels) as IndicatorVisibilityRangeKey[]).map((key) => {
+            const range = indicatorVisibilityControls.timeframes[key];
+
+            return (
+              <div className="indicator-visibility-row" key={key}>
+                <label className="indicator-settings-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={range.enabled}
+                    onChange={(event) =>
+                      setIndicatorVisibilityControls((current) => ({
+                        ...current,
+                        timeframes: {
+                          ...current.timeframes,
+                          [key]: { ...current.timeframes[key], enabled: event.target.checked },
+                        },
+                      }))
+                    }
+                  />
+                  <span>{rangeLabels[key]}</span>
+                </label>
+                <input
+                  aria-label={`${rangeLabels[key]} minimum`}
+                  type="number"
+                  min="1"
+                  max={range.max}
+                  value={range.min}
+                  disabled={!range.enabled}
+                  onChange={(event) => {
+                    const nextMin = clamp(Number(event.target.value), 1, range.max);
+                    setIndicatorVisibilityControls((current) => ({
+                      ...current,
+                      timeframes: {
+                        ...current.timeframes,
+                        [key]: { ...current.timeframes[key], min: nextMin },
+                      },
+                    }));
+                  }}
+                />
+                <div className="indicator-visibility-range-control">
+                  <input
+                    aria-label={`${rangeLabels[key]} minimum slider`}
+                    type="range"
+                    min="1"
+                    max={range.limit}
+                    value={range.min}
+                    disabled={!range.enabled}
+                    onChange={(event) => {
+                      const nextMin = clamp(Number(event.target.value), 1, range.max);
+                      setIndicatorVisibilityControls((current) => ({
+                        ...current,
+                        timeframes: {
+                          ...current.timeframes,
+                          [key]: { ...current.timeframes[key], min: nextMin },
+                        },
+                      }));
+                    }}
+                  />
+                  <input
+                    aria-label={`${rangeLabels[key]} maximum slider`}
+                    type="range"
+                    min="1"
+                    max={range.limit}
+                    value={range.max}
+                    disabled={!range.enabled}
+                    onChange={(event) => {
+                      const nextMax = clamp(Number(event.target.value), range.min, range.limit);
+                      setIndicatorVisibilityControls((current) => ({
+                        ...current,
+                        timeframes: {
+                          ...current.timeframes,
+                          [key]: { ...current.timeframes[key], max: nextMax },
+                        },
+                      }));
+                    }}
+                  />
+                </div>
+                <input
+                  aria-label={`${rangeLabels[key]} maximum`}
+                  type="number"
+                  min={range.min}
+                  max={range.limit}
+                  value={range.max}
+                  disabled={!range.enabled}
+                  onChange={(event) => {
+                    const nextMax = clamp(Number(event.target.value), range.min, range.limit);
+                    setIndicatorVisibilityControls((current) => ({
+                      ...current,
+                      timeframes: {
+                        ...current.timeframes,
+                        [key]: { ...current.timeframes[key], max: nextMax },
+                      },
+                    }));
+                  }}
+                />
+              </div>
+            );
+          })}
+          <label className="indicator-settings-checkbox-row indicator-visibility-ranges-row">
+            <input
+              type="checkbox"
+              checked={indicatorVisibilityControls.ranges}
+              onChange={(event) =>
+                setIndicatorVisibilityControls((current) => ({ ...current, ranges: event.target.checked }))
+              }
+            />
+            <span>Ranges</span>
+          </label>
+        </div>
+      );
+    }
+
     return (
       <>
-        {canEditPrimaryColor && (
-          <label>
-            <span>{primaryColorLabel}</span>
-            <input
-              type="color"
-              value={colorToInputValue(settings.color ?? defaults.color)}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { color: event.target.value })}
-            />
-          </label>
-        )}
-        {secondaryColorLabel && (
-          <label>
-            <span>{secondaryColorLabel}</span>
-            <input
-              type="color"
-              value={colorToInputValue(settings.secondaryColor ?? defaults.secondaryColor, '#ff6d00')}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { secondaryColor: event.target.value })}
-            />
-          </label>
-        )}
-        {tertiaryColorLabel && (
-          <label>
-            <span>{tertiaryColorLabel}</span>
-            <input
-              type="color"
-              value={colorToInputValue(settings.tertiaryColor ?? defaults.tertiaryColor, '#7c8da6')}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { tertiaryColor: event.target.value })}
-            />
-          </label>
-        )}
-        {quaternaryColorLabel && (
-          <label>
-            <span>{quaternaryColorLabel}</span>
-            <input
-              type="color"
-              value={colorToInputValue(settings.quaternaryColor ?? defaults.quaternaryColor, '#43a047')}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { quaternaryColor: event.target.value })
-              }
-            />
-          </label>
-        )}
-        {quinaryColorLabel && (
-          <label>
-            <span>{quinaryColorLabel}</span>
-            <input
-              type="color"
-              value={colorToInputValue(settings.quinaryColor ?? defaults.quinaryColor, '#f23645')}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { quinaryColor: event.target.value })}
-            />
-          </label>
-        )}
-        {canEditFillColor && (
-          <label>
-            <span>Fill color</span>
-            <input
-              type="color"
-              value={colorToInputValue(settings.fillColor ?? defaults.fillColor, '#2962ff')}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { fillColor: hexToRgba(event.target.value, 0.08) })
-              }
-            />
-          </label>
-        )}
-        {canEditHistogramColors && (
-          <>
-            <label>
-              <span>Histogram positive</span>
-              <input
-                type="color"
-                value={colorToInputValue(
-                  settings.histogramPositiveColor ?? defaults.histogramPositiveColor,
-                  '#26a69a'
-                )}
-                onChange={(event) =>
-                  updateIndicatorSettings(indicator.id, { histogramPositiveColor: event.target.value })
-                }
-              />
-            </label>
-            <label>
-              <span>Histogram negative</span>
-              <input
-                type="color"
-                value={colorToInputValue(
-                  settings.histogramNegativeColor ?? defaults.histogramNegativeColor,
-                  '#ef5350'
-                )}
-                onChange={(event) =>
-                  updateIndicatorSettings(indicator.id, { histogramNegativeColor: event.target.value })
-                }
-              />
-            </label>
-          </>
-        )}
         {canEditPeriod && (
           <label>
             <span>{settingLabel('period')}</span>
@@ -20868,7 +21196,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             >
               {INDICATOR_SOURCE_OPTIONS.map((sourceOption) => (
                 <option key={sourceOption} value={sourceOption}>
-                  {sourceOption}
+                  {/\d/.test(sourceOption)
+                    ? sourceOption.toUpperCase()
+                    : `${sourceOption.charAt(0).toUpperCase()}${sourceOption.slice(1)}`}
                 </option>
               ))}
             </select>
@@ -21095,7 +21425,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     ? activeIndicators.find((indicator) => indicator.id === settingsTarget.indicatorId) ?? null
     : null;
   const settingsTargetIndicatorName = settingsTargetIndicator
-    ? settingsTargetIndicator.proScript?.title ?? getIndicatorDefinition(settingsTargetIndicator.definitionId).name
+    ? settingsTargetIndicator.proScript?.title ??
+      getIndicatorDefinition(settingsTargetIndicator.definitionId).shortName
     : '';
 
   const renderIndicatorLegend = (paneIndex: number, attachRef: boolean) => {
@@ -21206,16 +21537,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <button
                 type="button"
                 className="legend-action-button"
+                ref={(node) => {
+                  indicatorSettingsTriggerRefs.current[indicator.id] = node;
+                }}
                 aria-label={`Settings for ${indicatorDisplayName}`}
                 title="Settings"
-                onClick={() => {
-                  setSettingsTarget((current) =>
-                    current?.indicatorId === indicator.id && current.paneIndex === paneIndex
-                      ? null
-                      : { indicatorId: indicator.id, paneIndex }
-                  );
-                  setMoreTarget(null);
-                }}
+                onClick={() => openIndicatorSettings(indicator, paneIndex)}
               >
                 <Settings aria-hidden="true" />
               </button>
@@ -25091,40 +25418,76 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {settingsTargetIndicator && (
-            <div className="header-modal-backdrop" onMouseDown={() => setSettingsTarget(null)}>
+            <div
+              className="header-modal-backdrop indicator-settings-backdrop"
+              onMouseDown={() => closeIndicatorSettings(false)}
+            >
               <div
                 className="header-modal indicator-settings-dialog"
                 role="dialog"
                 aria-modal="true"
-                aria-label={`Settings for ${settingsTargetIndicatorName}`}
+                aria-labelledby="indicator-settings-title"
+                data-tab={indicatorSettingsTab}
                 onMouseDown={(event) => event.stopPropagation()}
               >
-                <div className="header-modal-title">
-                  <strong>{settingsTargetIndicatorName}</strong>
+                <div className="header-modal-title indicator-settings-title-row">
+                  <strong id="indicator-settings-title">{settingsTargetIndicatorName}</strong>
                   <button
                     type="button"
                     aria-label={`Close ${settingsTargetIndicatorName} settings`}
-                    onClick={() => setSettingsTarget(null)}
+                    onClick={() => closeIndicatorSettings(false)}
                   >
-                    ×
+                    <X aria-hidden="true" />
                   </button>
+                </div>
+                <div className="indicator-settings-tabs" role="tablist" aria-label="Indicator settings sections">
+                  {(['inputs', 'style', 'visibility'] as IndicatorSettingsTab[]).map((tab) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      id={`indicator-settings-${tab}-tab`}
+                      aria-controls={`indicator-settings-${tab}-panel`}
+                      aria-selected={indicatorSettingsTab === tab}
+                      tabIndex={indicatorSettingsTab === tab ? 0 : -1}
+                      key={tab}
+                      onClick={() => setIndicatorSettingsTab(tab)}
+                    >
+                      {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                    </button>
+                  ))}
                 </div>
                 <div className="indicator-settings-dialog-body">
                   <div
                     className="indicator-settings-panel"
-                    role="group"
-                    aria-label={`${settingsTargetIndicatorName} settings`}
+                    role="tabpanel"
+                    id={`indicator-settings-${indicatorSettingsTab}-panel`}
+                    aria-labelledby={`indicator-settings-${indicatorSettingsTab}-tab`}
                   >
-                    {renderIndicatorSettingsFields(settingsTargetIndicator)}
+                    {renderIndicatorSettingsFields(settingsTargetIndicator, indicatorSettingsTab)}
                   </div>
                 </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={() => resetIndicatorSettings(settingsTargetIndicator.id)}>
-                    Defaults
+                <div className="settings-footer indicator-settings-footer">
+                  <button
+                    type="button"
+                    className="indicator-defaults-button"
+                    onClick={() => {
+                      resetIndicatorSettings(settingsTargetIndicator.id);
+                      setIndicatorVisibilityControls(createDefaultIndicatorVisibilityControls());
+                      setIndicatorStyleDialogOptions(DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS);
+                      setIndicatorStyleRowsEnabled({});
+                    }}
+                  >
+                    <span>Defaults</span>
+                    <ChevronDown aria-hidden="true" />
                   </button>
-                  <button type="button" className="settings-ok" onClick={() => setSettingsTarget(null)}>
-                    OK
-                  </button>
+                  <div className="indicator-settings-footer-actions">
+                    <button type="button" onClick={() => closeIndicatorSettings(false)}>
+                      Cancel
+                    </button>
+                    <button type="button" className="settings-ok" onClick={() => closeIndicatorSettings(true)}>
+                      Ok
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
