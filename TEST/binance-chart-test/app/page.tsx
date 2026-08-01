@@ -12132,6 +12132,14 @@ export default function Home() {
     );
   };
 
+  const resetIndicatorSettings = (indicatorId: string) => {
+    setAndPersistActiveIndicators(
+      activeIndicators.map((indicator) =>
+        indicator.id === indicatorId ? { ...indicator, settings: {} } : indicator
+      )
+    );
+  };
+
   const duplicateIndicator = (indicatorId: string) => {
     const sourceIndicator = activeIndicators.find((indicator) => indicator.id === indicatorId);
     if (!sourceIndicator) return;
@@ -12178,7 +12186,11 @@ export default function Home() {
         setActiveDrawingMenu(null);
       }
 
-      if (!indicatorLegendRef.current?.contains(target) && !targetElement?.closest('.indicator-legend-overlay')) {
+      if (
+        !indicatorLegendRef.current?.contains(target) &&
+        !targetElement?.closest('.indicator-legend-overlay') &&
+        !targetElement?.closest('.indicator-settings-dialog')
+      ) {
         setSettingsTarget(null);
         setMoreTarget(null);
       }
@@ -12215,6 +12227,8 @@ export default function Home() {
         setSnapshotStatus('');
         setAuthActionLabel('');
         setAuthMessage('');
+        setSettingsTarget(null);
+        setMoreTarget(null);
         setActiveDrawingTool(null);
         setActiveDrawingMenu(null);
         setActiveDrawingToolbarMenu(null);
@@ -20623,6 +20637,467 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       document.querySelector('.chart-terminal') ?? document.body
     );
   };
+  // Settings fields for the indicator settings dialog (opened from the legend gear
+  // button). Pure function of the indicator + its definition; edits live-apply via
+  // updateIndicatorSettings.
+  const renderIndicatorSettingsFields = (indicator: ActiveIndicator) => {
+    const definition = getIndicatorDefinition(indicator.definitionId);
+    const settings = indicator.settings;
+    const defaults = definition.defaults;
+    const isFundamental = definition.formula === 'fundamental';
+    const canEditPeriod = !isFundamental && (defaults.period !== undefined || settings.period !== undefined);
+    const canEditPeriod2 = defaults.period2 !== undefined;
+    const canEditPeriod3 = defaults.period3 !== undefined;
+    const canEditPeriod4 = defaults.period4 !== undefined;
+    const canEditFast = defaults.fastPeriod !== undefined;
+    const canEditSlow = defaults.slowPeriod !== undefined;
+    const canEditSource = defaults.source !== undefined || settings.source !== undefined;
+    const canEditDeviation = defaults.stdDev !== undefined;
+    const canEditMultiplier = defaults.multiplier !== undefined;
+    const canEditPercent = defaults.percent !== undefined;
+    const canEditOffset = defaults.offset !== undefined;
+    const canEditSigma = defaults.sigma !== undefined;
+    const canEditPsar = defaults.startValue !== undefined;
+    const canEditSmoothingType = defaults.smoothingType !== undefined;
+    const canEditMacd = definition.formula === 'macd';
+    const canEditMaType = defaults.oscillatorMaType !== undefined;
+    const canEditSignal = defaults.signalPeriod !== undefined;
+    const signalPeriodMax = canEditMacd ? 50 : 200;
+    const settingLabel = (field: string) => getIndicatorSettingLabel(definition.formula, field);
+    const primaryColorLabel = getIndicatorColorLabel(definition.formula, 'color') ?? 'Color';
+    const secondaryColorLabel =
+      defaults.secondaryColor !== undefined
+        ? getIndicatorColorLabel(definition.formula, 'secondaryColor') ?? 'Color 2'
+        : null;
+    const tertiaryColorLabel =
+      defaults.tertiaryColor !== undefined
+        ? getIndicatorColorLabel(definition.formula, 'tertiaryColor') ?? 'Color 3'
+        : null;
+    const quaternaryColorLabel =
+      defaults.quaternaryColor !== undefined
+        ? getIndicatorColorLabel(definition.formula, 'quaternaryColor') ?? 'Color 4'
+        : null;
+    const quinaryColorLabel =
+      defaults.quinaryColor !== undefined
+        ? getIndicatorColorLabel(definition.formula, 'quinaryColor') ?? 'Color 5'
+        : null;
+    const canEditFillColor = defaults.fillColor !== undefined;
+    const canEditHistogramColors = defaults.histogramPositiveColor !== undefined;
+    const canEditPrimaryColor = !isFundamental && defaults.color !== undefined;
+
+    return (
+      <>
+        {canEditPrimaryColor && (
+          <label>
+            <span>{primaryColorLabel}</span>
+            <input
+              type="color"
+              value={colorToInputValue(settings.color ?? defaults.color)}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { color: event.target.value })}
+            />
+          </label>
+        )}
+        {secondaryColorLabel && (
+          <label>
+            <span>{secondaryColorLabel}</span>
+            <input
+              type="color"
+              value={colorToInputValue(settings.secondaryColor ?? defaults.secondaryColor, '#ff6d00')}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { secondaryColor: event.target.value })}
+            />
+          </label>
+        )}
+        {tertiaryColorLabel && (
+          <label>
+            <span>{tertiaryColorLabel}</span>
+            <input
+              type="color"
+              value={colorToInputValue(settings.tertiaryColor ?? defaults.tertiaryColor, '#7c8da6')}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { tertiaryColor: event.target.value })}
+            />
+          </label>
+        )}
+        {quaternaryColorLabel && (
+          <label>
+            <span>{quaternaryColorLabel}</span>
+            <input
+              type="color"
+              value={colorToInputValue(settings.quaternaryColor ?? defaults.quaternaryColor, '#43a047')}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { quaternaryColor: event.target.value })
+              }
+            />
+          </label>
+        )}
+        {quinaryColorLabel && (
+          <label>
+            <span>{quinaryColorLabel}</span>
+            <input
+              type="color"
+              value={colorToInputValue(settings.quinaryColor ?? defaults.quinaryColor, '#f23645')}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { quinaryColor: event.target.value })}
+            />
+          </label>
+        )}
+        {canEditFillColor && (
+          <label>
+            <span>Fill color</span>
+            <input
+              type="color"
+              value={colorToInputValue(settings.fillColor ?? defaults.fillColor, '#2962ff')}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { fillColor: hexToRgba(event.target.value, 0.08) })
+              }
+            />
+          </label>
+        )}
+        {canEditHistogramColors && (
+          <>
+            <label>
+              <span>Histogram positive</span>
+              <input
+                type="color"
+                value={colorToInputValue(
+                  settings.histogramPositiveColor ?? defaults.histogramPositiveColor,
+                  '#26a69a'
+                )}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { histogramPositiveColor: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              <span>Histogram negative</span>
+              <input
+                type="color"
+                value={colorToInputValue(
+                  settings.histogramNegativeColor ?? defaults.histogramNegativeColor,
+                  '#ef5350'
+                )}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { histogramNegativeColor: event.target.value })
+                }
+              />
+            </label>
+          </>
+        )}
+        {canEditPeriod && (
+          <label>
+            <span>{settingLabel('period')}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={sanitizePeriod(settings.period, defaults.period ?? 20)}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { period: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditPeriod2 && (
+          <label>
+            <span>{settingLabel('period2')}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={sanitizePeriod(settings.period2, defaults.period2 ?? 20)}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { period2: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditPeriod3 && (
+          <label>
+            <span>{settingLabel('period3')}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={sanitizePeriod(settings.period3, defaults.period3 ?? 20)}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { period3: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditPeriod4 && (
+          <label>
+            <span>{settingLabel('period4')}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={sanitizePeriod(settings.period4, defaults.period4 ?? 20)}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { period4: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditFast && !canEditMacd && (
+          <label>
+            <span>{settingLabel('fastPeriod')}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={sanitizePeriod(settings.fastPeriod, defaults.fastPeriod ?? 12)}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { fastPeriod: Number(event.target.value) })
+              }
+            />
+          </label>
+        )}
+        {canEditSlow && !canEditMacd && (
+          <label>
+            <span>{settingLabel('slowPeriod')}</span>
+            <input
+              type="number"
+              min="1"
+              max="500"
+              value={sanitizePeriod(settings.slowPeriod, defaults.slowPeriod ?? 26)}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { slowPeriod: Number(event.target.value) })
+              }
+            />
+          </label>
+        )}
+        {canEditSource && (
+          <label>
+            <span>Source</span>
+            <select
+              value={settings.source ?? defaults.source ?? 'close'}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { source: event.target.value as IndicatorSource })
+              }
+            >
+              {INDICATOR_SOURCE_OPTIONS.map((sourceOption) => (
+                <option key={sourceOption} value={sourceOption}>
+                  {sourceOption}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {canEditDeviation && (
+          <label>
+            <span>{settingLabel('stdDev')}</span>
+            <input
+              type="number"
+              min="0.1"
+              max="10"
+              step="0.1"
+              value={settings.stdDev ?? defaults.stdDev ?? 2}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { stdDev: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditMultiplier && (
+          <label>
+            <span>{settingLabel('multiplier')}</span>
+            <input
+              type="number"
+              min="0.1"
+              max="100000"
+              step="0.1"
+              value={settings.multiplier ?? defaults.multiplier ?? 2}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { multiplier: Number(event.target.value) })
+              }
+            />
+          </label>
+        )}
+        {canEditPercent && (
+          <label>
+            <span>{settingLabel('percent')}</span>
+            <input
+              type="number"
+              min="0.01"
+              max="100"
+              step="0.1"
+              value={settings.percent ?? defaults.percent ?? 10}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { percent: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditOffset && (
+          <label>
+            <span>{settingLabel('offset')}</span>
+            <input
+              type="number"
+              min="-100"
+              max="100"
+              step="0.05"
+              value={settings.offset ?? defaults.offset ?? 0}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { offset: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditSigma && (
+          <label>
+            <span>{settingLabel('sigma')}</span>
+            <input
+              type="number"
+              min="0.1"
+              max="100"
+              step="0.5"
+              value={settings.sigma ?? defaults.sigma ?? 6}
+              onChange={(event) => updateIndicatorSettings(indicator.id, { sigma: Number(event.target.value) })}
+            />
+          </label>
+        )}
+        {canEditPsar && (
+          <>
+            <label>
+              <span>{settingLabel('startValue')}</span>
+              <input
+                type="number"
+                min="0.001"
+                max="1"
+                step="0.01"
+                value={settings.startValue ?? defaults.startValue ?? 0.02}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { startValue: Number(event.target.value) })
+                }
+              />
+            </label>
+            <label>
+              <span>{settingLabel('increment')}</span>
+              <input
+                type="number"
+                min="0.001"
+                max="1"
+                step="0.01"
+                value={settings.increment ?? defaults.increment ?? 0.02}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { increment: Number(event.target.value) })
+                }
+              />
+            </label>
+            <label>
+              <span>{settingLabel('maxValue')}</span>
+              <input
+                type="number"
+                min="0.01"
+                max="1"
+                step="0.01"
+                value={settings.maxValue ?? defaults.maxValue ?? 0.2}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { maxValue: Number(event.target.value) })
+                }
+              />
+            </label>
+          </>
+        )}
+        {canEditSmoothingType && (
+          <label>
+            <span>Smoothing</span>
+            <select
+              value={settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, {
+                  smoothingType: event.target.value as IndicatorSmoothingType,
+                })
+              }
+            >
+              {INDICATOR_SMOOTHING_OPTIONS.map((smoothingOption) => (
+                <option key={smoothingOption} value={smoothingOption}>
+                  {smoothingOption}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {canEditMacd && (
+          <>
+            <label>
+              <span>Fast length</span>
+              <input
+                type="number"
+                min="1"
+                max="500"
+                value={sanitizePeriod(settings.fastPeriod, defaults.fastPeriod ?? 12)}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { fastPeriod: Number(event.target.value) })
+                }
+              />
+            </label>
+            <label>
+              <span>Slow length</span>
+              <input
+                type="number"
+                min="1"
+                max="500"
+                value={sanitizePeriod(settings.slowPeriod, defaults.slowPeriod ?? 26)}
+                onChange={(event) =>
+                  updateIndicatorSettings(indicator.id, { slowPeriod: Number(event.target.value) })
+                }
+              />
+            </label>
+          </>
+        )}
+        {canEditMaType && (
+          <label>
+            <span>{canEditMacd ? 'Oscillator MA type' : 'MA type'}</span>
+            <select
+              value={settings.oscillatorMaType ?? defaults.oscillatorMaType ?? 'EMA'}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, {
+                  oscillatorMaType: event.target.value as IndicatorMaType,
+                })
+              }
+            >
+              {INDICATOR_MA_TYPE_OPTIONS.map((maType) => (
+                <option key={maType} value={maType}>
+                  {maType}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {canEditSignal && (
+          <label>
+            <span>{canEditMacd ? 'Signal smoothing' : settingLabel('signalPeriod')}</span>
+            <input
+              type="number"
+              min="1"
+              max={signalPeriodMax}
+              value={sanitizePeriod(settings.signalPeriod, defaults.signalPeriod ?? 9, 1, signalPeriodMax)}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { signalPeriod: Number(event.target.value) })
+              }
+            />
+          </label>
+        )}
+        {canEditMacd && (
+          <label>
+            <span>Signal line MA type</span>
+            <select
+              value={settings.signalMaType ?? defaults.signalMaType ?? 'EMA'}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { signalMaType: event.target.value as IndicatorMaType })
+              }
+            >
+              {INDICATOR_MA_TYPE_OPTIONS.map((maType) => (
+                <option key={maType} value={maType}>
+                  {maType}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isFundamental && (
+          <p className="indicator-settings-note">
+            Fundamental data is not available for crypto symbols.
+          </p>
+        )}
+      </>
+    );
+  };
+
+  // The indicator whose settings dialog is open (opened from the legend gear button).
+  const settingsTargetIndicator = settingsTarget
+    ? activeIndicators.find((indicator) => indicator.id === settingsTarget.indicatorId) ?? null
+    : null;
+  const settingsTargetIndicatorName = settingsTargetIndicator
+    ? settingsTargetIndicator.proScript?.title ?? getIndicatorDefinition(settingsTargetIndicator.definitionId).name
+    : '';
+
   const renderIndicatorLegend = (paneIndex: number, attachRef: boolean) => {
     const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(paneIndex);
     const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
@@ -20677,48 +21152,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         positiveColor: palette.green,
         negativeColor: palette.red,
       });
-      const settings = indicator.settings;
-      const defaults = definition.defaults;
-      const isFundamental = definition.formula === 'fundamental';
-      const canEditPeriod = !isFundamental && (defaults.period !== undefined || settings.period !== undefined);
-      const canEditPeriod2 = defaults.period2 !== undefined;
-      const canEditPeriod3 = defaults.period3 !== undefined;
-      const canEditPeriod4 = defaults.period4 !== undefined;
-      const canEditFast = defaults.fastPeriod !== undefined;
-      const canEditSlow = defaults.slowPeriod !== undefined;
-      const canEditSource = defaults.source !== undefined || settings.source !== undefined;
-      const canEditDeviation = defaults.stdDev !== undefined;
-      const canEditMultiplier = defaults.multiplier !== undefined;
-      const canEditPercent = defaults.percent !== undefined;
-      const canEditOffset = defaults.offset !== undefined;
-      const canEditSigma = defaults.sigma !== undefined;
-      const canEditPsar = defaults.startValue !== undefined;
-      const canEditSmoothingType = defaults.smoothingType !== undefined;
-      const canEditMacd = definition.formula === 'macd';
-      const canEditMaType = defaults.oscillatorMaType !== undefined;
-      const canEditSignal = defaults.signalPeriod !== undefined;
-      const signalPeriodMax = canEditMacd ? 50 : 200;
-      const settingLabel = (field: string) => getIndicatorSettingLabel(definition.formula, field);
-      const primaryColorLabel = getIndicatorColorLabel(definition.formula, 'color') ?? 'Color';
-      const secondaryColorLabel =
-        defaults.secondaryColor !== undefined
-          ? getIndicatorColorLabel(definition.formula, 'secondaryColor') ?? 'Color 2'
-          : null;
-      const tertiaryColorLabel =
-        defaults.tertiaryColor !== undefined
-          ? getIndicatorColorLabel(definition.formula, 'tertiaryColor') ?? 'Color 3'
-          : null;
-      const quaternaryColorLabel =
-        defaults.quaternaryColor !== undefined
-          ? getIndicatorColorLabel(definition.formula, 'quaternaryColor') ?? 'Color 4'
-          : null;
-      const quinaryColorLabel =
-        defaults.quinaryColor !== undefined
-          ? getIndicatorColorLabel(definition.formula, 'quinaryColor') ?? 'Color 5'
-          : null;
-      const canEditFillColor = defaults.fillColor !== undefined;
-      const canEditHistogramColors = defaults.histogramPositiveColor !== undefined;
-      const canEditPrimaryColor = !isFundamental && defaults.color !== undefined;
       const visualGroupIndex = visualGroupIds.indexOf(indicator.id);
       const canMoveUp = visualGroupIndex > 0;
       const canMoveDown = visualGroupIndex >= 0 && visualGroupIndex < visualGroupIds.length - 1;
@@ -20813,410 +21246,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               </button>
             </span>
           </div>
-
-          {settingsTarget?.indicatorId === indicator.id && settingsTarget.paneIndex === paneIndex && (
-            <div className="indicator-settings-panel" role="group" aria-label={`${indicatorDisplayName} settings`}>
-              {canEditPrimaryColor && (
-                <label>
-                  <span>{primaryColorLabel}</span>
-                  <input
-                    type="color"
-                    value={colorToInputValue(settings.color ?? defaults.color)}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { color: event.target.value })}
-                  />
-                </label>
-              )}
-              {secondaryColorLabel && (
-                <label>
-                  <span>{secondaryColorLabel}</span>
-                  <input
-                    type="color"
-                    value={colorToInputValue(settings.secondaryColor ?? defaults.secondaryColor, '#ff6d00')}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { secondaryColor: event.target.value })}
-                  />
-                </label>
-              )}
-              {tertiaryColorLabel && (
-                <label>
-                  <span>{tertiaryColorLabel}</span>
-                  <input
-                    type="color"
-                    value={colorToInputValue(settings.tertiaryColor ?? defaults.tertiaryColor, '#7c8da6')}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { tertiaryColor: event.target.value })}
-                  />
-                </label>
-              )}
-              {quaternaryColorLabel && (
-                <label>
-                  <span>{quaternaryColorLabel}</span>
-                  <input
-                    type="color"
-                    value={colorToInputValue(settings.quaternaryColor ?? defaults.quaternaryColor, '#43a047')}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { quaternaryColor: event.target.value })
-                    }
-                  />
-                </label>
-              )}
-              {quinaryColorLabel && (
-                <label>
-                  <span>{quinaryColorLabel}</span>
-                  <input
-                    type="color"
-                    value={colorToInputValue(settings.quinaryColor ?? defaults.quinaryColor, '#f23645')}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { quinaryColor: event.target.value })}
-                  />
-                </label>
-              )}
-              {canEditFillColor && (
-                <label>
-                  <span>Fill color</span>
-                  <input
-                    type="color"
-                    value={colorToInputValue(settings.fillColor ?? defaults.fillColor, '#2962ff')}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { fillColor: hexToRgba(event.target.value, 0.08) })
-                    }
-                  />
-                </label>
-              )}
-              {canEditHistogramColors && (
-                <>
-                  <label>
-                    <span>Histogram positive</span>
-                    <input
-                      type="color"
-                      value={colorToInputValue(
-                        settings.histogramPositiveColor ?? defaults.histogramPositiveColor,
-                        '#26a69a'
-                      )}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { histogramPositiveColor: event.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>Histogram negative</span>
-                    <input
-                      type="color"
-                      value={colorToInputValue(
-                        settings.histogramNegativeColor ?? defaults.histogramNegativeColor,
-                        '#ef5350'
-                      )}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { histogramNegativeColor: event.target.value })
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              {canEditPeriod && (
-                <label>
-                  <span>{settingLabel('period')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    value={sanitizePeriod(settings.period, defaults.period ?? 20)}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { period: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditPeriod2 && (
-                <label>
-                  <span>{settingLabel('period2')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    value={sanitizePeriod(settings.period2, defaults.period2 ?? 20)}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { period2: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditPeriod3 && (
-                <label>
-                  <span>{settingLabel('period3')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    value={sanitizePeriod(settings.period3, defaults.period3 ?? 20)}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { period3: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditPeriod4 && (
-                <label>
-                  <span>{settingLabel('period4')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    value={sanitizePeriod(settings.period4, defaults.period4 ?? 20)}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { period4: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditFast && !canEditMacd && (
-                <label>
-                  <span>{settingLabel('fastPeriod')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    value={sanitizePeriod(settings.fastPeriod, defaults.fastPeriod ?? 12)}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { fastPeriod: Number(event.target.value) })
-                    }
-                  />
-                </label>
-              )}
-              {canEditSlow && !canEditMacd && (
-                <label>
-                  <span>{settingLabel('slowPeriod')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    value={sanitizePeriod(settings.slowPeriod, defaults.slowPeriod ?? 26)}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { slowPeriod: Number(event.target.value) })
-                    }
-                  />
-                </label>
-              )}
-              {canEditSource && (
-                <label>
-                  <span>Source</span>
-                  <select
-                    value={settings.source ?? defaults.source ?? 'close'}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { source: event.target.value as IndicatorSource })
-                    }
-                  >
-                    {INDICATOR_SOURCE_OPTIONS.map((sourceOption) => (
-                      <option key={sourceOption} value={sourceOption}>
-                        {sourceOption}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {canEditDeviation && (
-                <label>
-                  <span>{settingLabel('stdDev')}</span>
-                  <input
-                    type="number"
-                    min="0.1"
-                    max="10"
-                    step="0.1"
-                    value={settings.stdDev ?? defaults.stdDev ?? 2}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { stdDev: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditMultiplier && (
-                <label>
-                  <span>{settingLabel('multiplier')}</span>
-                  <input
-                    type="number"
-                    min="0.1"
-                    max="100000"
-                    step="0.1"
-                    value={settings.multiplier ?? defaults.multiplier ?? 2}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { multiplier: Number(event.target.value) })
-                    }
-                  />
-                </label>
-              )}
-              {canEditPercent && (
-                <label>
-                  <span>{settingLabel('percent')}</span>
-                  <input
-                    type="number"
-                    min="0.01"
-                    max="100"
-                    step="0.1"
-                    value={settings.percent ?? defaults.percent ?? 10}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { percent: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditOffset && (
-                <label>
-                  <span>{settingLabel('offset')}</span>
-                  <input
-                    type="number"
-                    min="-100"
-                    max="100"
-                    step="0.05"
-                    value={settings.offset ?? defaults.offset ?? 0}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { offset: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditSigma && (
-                <label>
-                  <span>{settingLabel('sigma')}</span>
-                  <input
-                    type="number"
-                    min="0.1"
-                    max="100"
-                    step="0.5"
-                    value={settings.sigma ?? defaults.sigma ?? 6}
-                    onChange={(event) => updateIndicatorSettings(indicator.id, { sigma: Number(event.target.value) })}
-                  />
-                </label>
-              )}
-              {canEditPsar && (
-                <>
-                  <label>
-                    <span>{settingLabel('startValue')}</span>
-                    <input
-                      type="number"
-                      min="0.001"
-                      max="1"
-                      step="0.01"
-                      value={settings.startValue ?? defaults.startValue ?? 0.02}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { startValue: Number(event.target.value) })
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>{settingLabel('increment')}</span>
-                    <input
-                      type="number"
-                      min="0.001"
-                      max="1"
-                      step="0.01"
-                      value={settings.increment ?? defaults.increment ?? 0.02}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { increment: Number(event.target.value) })
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>{settingLabel('maxValue')}</span>
-                    <input
-                      type="number"
-                      min="0.01"
-                      max="1"
-                      step="0.01"
-                      value={settings.maxValue ?? defaults.maxValue ?? 0.2}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { maxValue: Number(event.target.value) })
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              {canEditSmoothingType && (
-                <label>
-                  <span>Smoothing</span>
-                  <select
-                    value={settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, {
-                        smoothingType: event.target.value as IndicatorSmoothingType,
-                      })
-                    }
-                  >
-                    {INDICATOR_SMOOTHING_OPTIONS.map((smoothingOption) => (
-                      <option key={smoothingOption} value={smoothingOption}>
-                        {smoothingOption}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {canEditMacd && (
-                <>
-                  <label>
-                    <span>Fast length</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="500"
-                      value={sanitizePeriod(settings.fastPeriod, defaults.fastPeriod ?? 12)}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { fastPeriod: Number(event.target.value) })
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>Slow length</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="500"
-                      value={sanitizePeriod(settings.slowPeriod, defaults.slowPeriod ?? 26)}
-                      onChange={(event) =>
-                        updateIndicatorSettings(indicator.id, { slowPeriod: Number(event.target.value) })
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              {canEditMaType && (
-                <label>
-                  <span>{canEditMacd ? 'Oscillator MA type' : 'MA type'}</span>
-                  <select
-                    value={settings.oscillatorMaType ?? defaults.oscillatorMaType ?? 'EMA'}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, {
-                        oscillatorMaType: event.target.value as IndicatorMaType,
-                      })
-                    }
-                  >
-                    {INDICATOR_MA_TYPE_OPTIONS.map((maType) => (
-                      <option key={maType} value={maType}>
-                        {maType}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {canEditSignal && (
-                <label>
-                  <span>{canEditMacd ? 'Signal smoothing' : settingLabel('signalPeriod')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max={signalPeriodMax}
-                    value={sanitizePeriod(settings.signalPeriod, defaults.signalPeriod ?? 9, 1, signalPeriodMax)}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { signalPeriod: Number(event.target.value) })
-                    }
-                  />
-                </label>
-              )}
-              {canEditMacd && (
-                <label>
-                  <span>Signal line MA type</span>
-                  <select
-                    value={settings.signalMaType ?? defaults.signalMaType ?? 'EMA'}
-                    onChange={(event) =>
-                      updateIndicatorSettings(indicator.id, { signalMaType: event.target.value as IndicatorMaType })
-                    }
-                  >
-                    {INDICATOR_MA_TYPE_OPTIONS.map((maType) => (
-                      <option key={maType} value={maType}>
-                        {maType}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {isFundamental && (
-                <p className="indicator-settings-note">
-                  Fundamental data is not available for crypto symbols.
-                </p>
-              )}
-            </div>
-          )}
 
           {moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex && (
             <div className="indicator-more-panel" role="menu" aria-label={`${indicatorDisplayName} actions`}>
@@ -25059,6 +25088,45 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               >
                 <span>Sign up</span>
               </button>
+            </div>
+          )}
+          {settingsTargetIndicator && (
+            <div className="header-modal-backdrop" onMouseDown={() => setSettingsTarget(null)}>
+              <div
+                className="header-modal indicator-settings-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Settings for ${settingsTargetIndicatorName}`}
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <div className="header-modal-title">
+                  <strong>{settingsTargetIndicatorName}</strong>
+                  <button
+                    type="button"
+                    aria-label={`Close ${settingsTargetIndicatorName} settings`}
+                    onClick={() => setSettingsTarget(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="indicator-settings-dialog-body">
+                  <div
+                    className="indicator-settings-panel"
+                    role="group"
+                    aria-label={`${settingsTargetIndicatorName} settings`}
+                  >
+                    {renderIndicatorSettingsFields(settingsTargetIndicator)}
+                  </div>
+                </div>
+                <div className="settings-footer">
+                  <button type="button" onClick={() => resetIndicatorSettings(settingsTargetIndicator.id)}>
+                    Defaults
+                  </button>
+                  <button type="button" className="settings-ok" onClick={() => setSettingsTarget(null)}>
+                    OK
+                  </button>
+                </div>
+              </div>
             </div>
           )}
           {headerPanel === 'templateSave' && (

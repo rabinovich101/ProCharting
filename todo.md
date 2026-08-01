@@ -1,59 +1,47 @@
-# TODO: ProCharting MCP Server (scan + backtest)
+# Fix: indicator settings gear → TradingView-style modal dialog
 
-Approved plan: MCP server exposing `scan_market`, `backtest_proscript`, `validate_proscript`
-to LLMs, delivered as (a) local stdio package `packages/mcp` and (b) hosted HTTP endpoint
-`app/api/mcp` in the Next.js app. Docs: root README.md + ARCHITECTURE.md.
+## Problem (reproduced in browser)
 
-## Checklist
+Clicking the gear ("Settings") button on an on-chart indicator opens an **inline panel inside the legend strip**:
 
-- [x] 1. `TEST/binance-chart-test/lib/mcp/candles.ts` — candle fetch adapters (Binance spot/futures, Bybit spot/linear/inverse, Yahoo)
-- [x] 2. `TEST/binance-chart-test/lib/mcp/tools.ts` — tool definitions + handlers (scan_market, backtest_proscript, validate_proscript)
-- [x] 3. `TEST/binance-chart-test/lib/mcp/server.ts` — shared MCP `Server` factory (low-level SDK, plain JSON Schema)
-- [x] 4. `packages/mcp/` — stdio package (package.json, tsconfig, src/index.ts, shims, build.mjs) + pnpm install
-- [x] 5. `TEST/binance-chart-test/app/api/mcp/route.ts` — stateless streamable HTTP endpoint
-- [x] 6. Build + typecheck + lint green (packages + TEST app; repo-wide lint has 224 pre-existing errors in unrelated packages, new files are clean)
-- [x] 7. Scripted verification: stdio JSON-RPC + HTTP calls return real scan/backtest data
-- [x] 8. Playwright smoke test of the app; cleanup temp artifacts
-- [x] 9. README.md "MCP Server" section + ARCHITECTURE.md update
-- [x] 10. Review section in this file
+- The price-pane legend overlay is capped at `max-height: min(38vh, 188px); overflow-y: auto` (`globals.css:2945`), so the settings panel is squeezed/clipped into a scrolling strip at the chart's top-left and shoves legend rows around (measured: panel got 139px height inside the 188px box).
+- Playwright could not even click the gear reliably: `.indicator-legend-actions` animates `max-width: 0 → 100px` in-flow (`globals.css:3018-3038`), so the button slides under the cursor (intercepting elements alternated between `.indicator-legend-main`, `.indicator-legend-value`, the overlay).
+
+## Expected behavior (tradingview.com)
+
+Gear click opens a **floating modal dialog**: title bar with indicator name + close ×, body with the inputs, footer buttons; closes on ×, Escape, and backdrop click. Legend rows never move.
+
+## Root cause
+
+`TEST/binance-chart-test/app/page.tsx:20817-21219` renders `.indicator-settings-panel` **in-flow inside the legend row** (`renderLegendRow`), i.e. inside the height-capped, scrollable `.indicator-legend-overlay`.
+
+## Plan (checklist)
+
+Files: `TEST/binance-chart-test/app/page.tsx`, `TEST/binance-chart-test/app/globals.css`. Reuse existing modal pattern (`header-modal-backdrop` / `header-modal` / `header-modal-title` / `settings-footer` / `settings-ok`).
+
+- [x] 1. `page.tsx`: extract the settings fields JSX (the `canEdit*` flags + all `<label>` blocks, lines ~20680-20721 + 20819-21217) from `renderLegendRow` into a component-scope helper `renderIndicatorSettingsFields(indicator)` (pure function of `indicator` + its definition).
+- [x] 2. `page.tsx`: delete the inline `{settingsTarget && <div className="indicator-settings-panel">…}` block from the legend row; keep `data-settings-open` on the row (actions stay visible while dialog is open) and keep the more-panel inline as-is.
+- [x] 3. `page.tsx`: render one modal at root level (next to the other `header-modal-backdrop` dialogs, ~line 25302): backdrop click closes; `role="dialog" aria-modal="true"`; title = indicator display name + × close; body = `.indicator-settings-panel` grid with the extracted fields (live-apply via existing `updateIndicatorSettings`, unchanged); footer = "Defaults" (reset settings to `{}`) + "OK" (close).
+- [x] 4. `page.tsx`: outside-`pointerdown` closer (line 12181) — add `!targetElement?.closest('.indicator-settings-dialog')` so clicks inside the dialog don't close it.
+- [x] 5. `page.tsx`: global Escape handler (lines 12211-12232) — add `setSettingsTarget(null); setMoreTarget(null);` so Esc closes the dialog (TradingView behavior).
+- [x] 6. `globals.css`: add `.indicator-settings-dialog` (width `min(420px, calc(100vw - 28px))`) + `.indicator-settings-dialog-body` (padding, `overflow-y: auto`, max-height); remove card chrome (background/border/shadow/margin) from `.indicator-settings-panel` (modal supplies the card; keep that chrome on `.indicator-more-panel`); delete obsolete `[data-settings-placement="above"] .indicator-settings-panel` rule.
+- [x] 7. Verify with Playwright: gear on price-pane indicator (SMA) opens centered modal; edits apply live (change SMA period → legend/series update); close via ×, Esc, backdrop, OK; Defaults resets; no inline panel remains; gear also works on oscillator-pane indicator.
+- [x] 8. Run existing unit tests (`pnpm test` in `TEST/binance-chart-test`).
+- [x] 9. Update ARCHITECTURE.md if it references the inline settings panel.
+- [x] 10. Clean up Playwright screenshots/artifacts.
+
+## Notes / decisions
+
+- Keep live-apply semantics (chart updates as you edit) — footer gets "Defaults" + "OK" (both truthful); no misleading "Cancel".
+- The `max-width` slide-in animation of the action buttons is kept as-is (out of scope; cosmetic).
+- `settingsTarget` state shape `{ indicatorId, paneIndex }` is unchanged.
 
 ## Review
 
-**What was built**
-
-- Shared tool core in `TEST/binance-chart-test/lib/mcp/` (new, no changes to existing files):
-  - `candles.ts` — keyless candle adapters: Binance spot/futures klines, Bybit v5
-    spot/linear/inverse klines, Yahoo via existing `fetchYahooChartData`. All normalized to
-    epoch-ms `StrategyCandle[]`; symbol validation mirrors the existing API routes.
-  - `tools.ts` — `scan_market` (reuses `loadScannerAssetGroup` + `applyScannerQuery`, trims
-    rows to essential + filter/sort fields), `backtest_proscript` (drops the still-open
-    candle via `selectCompletedStrategyCandles`, runs `runProScript`, returns metrics +
-    newest 200 trades + downsampled equity curve), `validate_proscript` (compile-only,
-    line-numbered errors).
-  - `server.ts` — low-level SDK `Server` factory with plain JSON Schema (no zod dep).
-- Stdio transport: `packages/mcp` — esbuild bundle to a self-contained `dist/index.js`
-  (shebang, chmod 755); alias plugin maps the app's `@/` imports and shims `server-only`
-  (empty) and `@/lib/redis-cache` (in-memory TTL). tsconfig typechecks against the TEST
-  app's strictness level since it compiles that app's files.
-- HTTP transport: `TEST/binance-chart-test/app/api/mcp/route.ts` — stateless
-  `WebStandardStreamableHTTPServerTransport` (`sessionIdGenerator: undefined`), fresh
-  server per request, GET/POST/DELETE; public like `/api/scanner`.
-- Deps: `@modelcontextprotocol/sdk@^1.17` (resolved 1.30.0) in `packages/mcp` (pnpm) and in
-  the TEST app (npm, for the route); esbuild devDep in `packages/mcp`.
-- Docs: README "MCP Server (LLM Tools)" section + layout entry; ARCHITECTURE.md MCP
-  boundary section at the top.
-
-**Verification**
-
-- `pnpm install` / `prepare` (workspace build incl. `packages/mcp`) passes.
-- `typecheck:packages` and `typecheck:test` both pass. eslint clean on all new files.
-- Stdio smoke (spawned JSON-RPC client): initialize, tools/list, `scan_market` spot
-  (total=1305 rows), `backtest_proscript` BTCUSDT 1h (299 bars, 8 trades, metrics),
-  `validate_proscript` good + bad sources — all pass.
-- HTTP smoke (dev server on :3100): initialize, `scan_market` futures with
-  `changePercent > 5` filter (141 matches), `backtest_proscript` AAPL 1d via Yahoo
-  (299 bars, full metrics) — all pass.
-- Playwright: home chart and `/scanner` pages render with live data; only console error is
-  a pre-existing external Google Analytics DNS failure, unrelated.
-- Temp smoke script, screenshots, dev-server log deleted; old tracked `.playwright-mcp`
-  files restored untouched. No git commits made (awaiting user instruction).
+- Extracted the indicator settings form into one shared renderer and removed the duplicated inline form from legend rows.
+- Added one accessible root-level modal with live-applied inputs, Defaults/OK actions, and close handling for ×, Escape, and backdrop clicks.
+- Kept the More actions popover anchored to the legend and restored its move-order flags that were lost in the interrupted extraction.
+- Added constrained, scrollable desktop/mobile dialog styling without changing the existing indicator field styling or menu behavior.
+- Documented the root-level modal ownership and pane/id targeting in `ARCHITECTURE.md`.
+- Verification completed: the isolated production build, targeted TypeScript, and ESLint pass; all existing strategy/shared-indicator/symbol-expression tests pass; browser checks passed for SMA and RSI, live period changes, Defaults, every close path, stable legend geometry, and a 360×680 viewport; DevTools reported no warnings or errors.
+- Removed the interrupted session's untracked `initial.png` screenshot from the workspace (moved to Trash for recovery).
