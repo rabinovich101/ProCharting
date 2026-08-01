@@ -36,6 +36,10 @@ await build({
   outfile,
   banner: { js: '#!/usr/bin/env node' },
   plugins: [appAliasPlugin],
+  // Shared sources under TEST/binance-chart-test import '@modelcontextprotocol/sdk'.
+  // Resolve those from this package's own node_modules so the bundle also builds
+  // where the Next app's dependencies are not installed (CI root pnpm install).
+  nodePaths: [path.join(here, 'node_modules'), path.join(here, '../../node_modules')],
   logLevel: 'info',
 });
 
