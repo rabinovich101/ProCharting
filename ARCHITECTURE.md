@@ -290,9 +290,14 @@ pane-edge inset to mirror TradingView's chart-relative legend placement.
 Indicator gear actions keep only the target indicator id and pane index in
 legend state. The selected indicator's shared settings fields render once in a
 root-level `header-modal-backdrop` dialog, outside the height-capped legend
-overlay; edits still apply live, while Defaults resets the indicator settings
-and Escape, backdrop, close, or OK dismiss the dialog. The compact More actions
-menu remains anchored to its legend row.
+overlay. The dialog owns TradingView-style Inputs, Style, and Visibility tabs:
+Inputs and color edits still apply live to the active indicator, while the
+output-value and timeframe-visibility controls are dialog-local because those
+options are not part of `ActiveIndicator` persistence. Opening captures a
+shallow settings snapshot; Cancel, Escape, backdrop, and close restore it,
+while Ok commits the live-applied values. Defaults applies the registry
+defaults but remains reversible until Ok. The compact More actions menu remains
+anchored to its legend row.
 
 Pane separation lives in `chart-pane-stack` as a real grid gutter track
 controlled by `--chart-pane-gap-height`. The gutter row doubles as resize
