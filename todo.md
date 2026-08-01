@@ -1,28 +1,51 @@
-# Publish professional ProCharting MCP installation documentation
+# Register the ProCharting MCP server with Claude Code and document it
 
 ## Scope and decisions
 
-- Expand the root `README.md` MCP section in place so GitHub visitors can install and operate the existing server without searching the codebase.
-- Document both supported transports: local stdio for privacy/development and hosted streamable HTTP for zero-install use.
-- Provide first-class Codex commands plus a portable `mcpServers` JSON example for Claude, Cursor, Kimi Code, and other compatible clients.
-- Cover prerequisites, clone/build, macOS/Linux and Windows path handling, verification, example prompts, updates, removal, privacy/security, and MCP-specific troubleshooting.
-- Do not change the MCP implementation or application architecture; preserve the unrelated user edit in `AGENTS.md`.
+- Register the existing local stdio server (`packages/mcp/dist/index.js`) with the
+  Claude Code CLI so its three tools are callable from this repository.
+- Use the default `local` scope for the working registration. The entry point is an
+  absolute, machine-specific path, so it must not be committed through a
+  project-scoped `.mcp.json`.
+- Extend the existing `README.md` MCP section with first-class Claude Code coverage
+  that mirrors the current Codex sections, rather than adding a separate top-level
+  section.
+- Document all three scopes (`local`, `user`, `project`) because Claude Code, unlike
+  Codex, exposes scope as an explicit install-time choice.
+- Do not change the MCP implementation, its build, or application architecture.
 
 ## Plan (checklist)
 
-- [x] 1. Inspect the current README, MCP package/entry point, GitHub remote state, and current official Codex MCP guidance.
-- [x] 2. Confirm the documented tools and local/hosted transport boundaries against the implementation.
-- [x] 3. Replace the brief MCP setup section with a complete, scannable installation and operations guide.
-- [x] 4. Review Markdown structure, links, commands, placeholders, line wrapping, and repository diff; confirm `ARCHITECTURE.md` does not need an update.
-- [x] 5. Rebuild and type-check the MCP package, run its tests, and smoke-test both the local stdio server and hosted HTTP endpoint.
-- [x] 6. Commit only `README.md` and `todo.md`, push the current branch, and confirm the GitHub-rendered README with Browser/Playwright and DevTools.
-- [x] 7. Clean browser/test artifacts and confirm the final worktree contains only the pre-existing `AGENTS.md` modification.
+- [x] 1. Confirm the built entry point, the `claude mcp add` syntax, and the available
+     scopes against the installed CLI.
+- [x] 2. Register `procharting` with Claude Code at local scope, then verify the
+     connection and tool discovery.
+- [x] 3. Add Claude Code to the README intro list and to the client sections: install,
+     hosted transport, verification, update/removal, and troubleshooting.
+- [x] 4. Renumber the local-installation subsections so the JSON-configured client step
+     stays last.
+- [x] 5. Run Prettier and `git diff --check` on the changed files.
+- [x] 6. Verify the rendered README with Playwright and confirm the tools respond.
+- [x] 7. Commit `README.md` and `todo.md`, push, and clean test artifacts.
 
 ## Review
 
-- Expanded the root README MCP documentation from a minimal build/config snippet into a complete installation and operations guide.
-- Added a transport comparison, prerequisites, clone/build steps, Codex setup for macOS/Linux and Windows, manual TOML configuration, portable JSON configuration, hosted HTTP setup, verification, prompts, update/removal commands, and focused troubleshooting.
-- Documented the security and privacy boundary: no brokerage access or order placement, keyless public market providers, local strategy computation for stdio, and remote argument transmission for hosted HTTP.
-- Confirmed every Codex command and option against the installed CLI and current official Codex MCP guidance.
-- Verification passed: Prettier, `git diff --check`, MCP production build, TypeScript, package tests (no package-local test files), and live discovery of all three tools over both stdio and `https://procharts.thefiscalwire.com/api/mcp`.
-- No implementation or architecture changed, so `ARCHITECTURE.md` required no update. The unrelated user modification in `AGENTS.md` remains untouched and excluded.
+- Registered the local stdio server with the Claude Code CLI at the default `local`
+  scope. `claude mcp get procharting` reports `✔ Connected`, and the registration
+  lives in `~/.claude.json` rather than a committed `.mcp.json`, so no
+  machine-specific absolute path entered the repository.
+- Added `#### 3. Connect Claude Code` to the README, mirroring the existing Codex
+  step with macOS/Linux and PowerShell commands, and renumbered the
+  JSON-configured client step to 4.
+- Documented the scope model (`local`, `user`, `project`) as a table, because scope
+  is an explicit install-time choice in Claude Code and the wrong one silently
+  hides the server in other directories.
+- Extended the hosted transport, verification, removal, and troubleshooting
+  sections with their Claude Code equivalents, and added Claude Code to the
+  supported-client list in the section intro.
+- Verified the server over stdio end to end: `tools/list` returns all three tools,
+  an unfiltered spot scan returned 1305 live Binance symbols, and
+  `validate_proscript` compiled an EMA-crossover strategy to `ok: true`.
+- Prettier reported `README.md` unchanged, so the new Markdown already matched
+  repository formatting. `git diff --check` passed.
+- No implementation or architecture changed, so `ARCHITECTURE.md` needed no update.

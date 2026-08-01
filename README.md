@@ -144,8 +144,9 @@ ARCHITECTURE.md            # Architecture notes
 ## MCP Server (AI Market Tools)
 
 ProCharting includes a Model Context Protocol (MCP) server for AI clients such
-as Codex, Claude Desktop, Cursor, Kimi Code, and other MCP-compatible tools. It
-uses the same market-data and ProScript engines as the chart application.
+as Codex, Claude Code, Claude Desktop, Cursor, Kimi Code, and other
+MCP-compatible tools. It uses the same market-data and ProScript engines as the
+chart application.
 
 ### Available Tools
 
@@ -231,7 +232,41 @@ tool_timeout_sec = 120
 For a trusted repository, the same table can be placed in
 `.codex/config.toml` to scope it to that project.
 
-#### 3. Connect a JSON-configured client
+#### 3. Connect Claude Code
+
+From the repository root on macOS or Linux:
+
+```bash
+MCP_ENTRY="$(pwd)/packages/mcp/dist/index.js"
+claude mcp add procharting -- node "$MCP_ENTRY"
+claude mcp get procharting
+```
+
+From PowerShell on Windows:
+
+```powershell
+$McpEntry = (Resolve-Path ".\packages\mcp\dist\index.js").Path
+claude mcp add procharting -- node "$McpEntry"
+claude mcp get procharting
+```
+
+Start a new Claude Code session, then run `/mcp` to confirm that `procharting`
+is connected. A server added during a session is picked up by the next one.
+
+Claude Code stores the registration in one of three scopes, selected with
+`--scope`:
+
+| Scope             | Stored in                      | Use it for                                                  |
+| ----------------- | ------------------------------ | ----------------------------------------------------------- |
+| `local` (default) | `~/.claude.json`, per project  | A personal checkout on a single machine.                    |
+| `user`            | `~/.claude.json`, all projects | Reaching the server from any directory on the same machine. |
+| `project`         | `.mcp.json` in the repository  | Sharing one configuration with collaborators.               |
+
+Prefer `local` or `user`, because both record the absolute path of your own
+checkout. Choose `project` only when every collaborator clones to the same path,
+because `.mcp.json` is committed to the repository.
+
+#### 4. Connect a JSON-configured client
 
 Open the client's MCP settings and merge this server into its existing
 `mcpServers` object:
@@ -268,6 +303,14 @@ codex mcp add procharting-remote \
 codex mcp get procharting-remote
 ```
 
+Add it to Claude Code with the HTTP transport:
+
+```bash
+claude mcp add --transport http procharting-remote \
+  https://procharts.thefiscalwire.com/api/mcp
+claude mcp get procharting-remote
+```
+
 For clients that accept remote MCP configuration as JSON:
 
 ```json
@@ -291,6 +334,13 @@ Check the Codex registration:
 ```bash
 codex mcp list
 codex mcp get procharting
+```
+
+Check the Claude Code registration, which also reports connection health:
+
+```bash
+claude mcp list
+claude mcp get procharting
 ```
 
 For a protocol-level local check, open the server with the official MCP
@@ -329,6 +379,13 @@ codex mcp remove procharting
 codex mcp remove procharting-remote
 ```
 
+To remove either Claude Code registration, passing the scope it was added with:
+
+```bash
+claude mcp remove procharting -s local
+claude mcp remove procharting-remote -s local
+```
+
 For other clients, remove the corresponding entry from `mcpServers` and
 restart the client.
 
@@ -340,6 +397,7 @@ restart the client.
 | The client reports `ENOENT` or cannot start the server | Run the MCP build command and configure the absolute path to `packages/mcp/dist/index.js`.                                      |
 | The server is configured but its tools are missing     | Restart the desktop app or IDE extension, or start a new CLI session, then check `/mcp`.                                        |
 | The repository was moved or renamed                    | Remove the old registration and add it again using the new absolute path.                                                       |
+| Claude Code does not list the server in another folder | The default `local` scope is per project. Re-add it with `--scope user` to reach it from any directory.                         |
 | A backtest times out                                   | Increase the client's MCP tool timeout. The Codex example above uses 120 seconds.                                               |
 | Market data requests fail                              | Confirm internet access and retry later; upstream public providers can rate-limit requests or experience outages.               |
 | A client rejects the hosted URL                        | Confirm that the client supports streamable HTTP MCP. Otherwise use the local stdio transport.                                  |
