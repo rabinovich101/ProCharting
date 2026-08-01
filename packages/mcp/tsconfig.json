@@ -18,7 +18,10 @@
     "paths": {
       "server-only": ["./src/shims/server-only.ts"],
       "@/lib/redis-cache": ["./src/shims/redis-cache.ts"],
-      "@/*": ["../../TEST/binance-chart-test/*"]
+      "@/*": ["../../TEST/binance-chart-test/*"],
+      // Shared TEST sources import the SDK; resolve its types from this
+      // package's own install so typecheck works without the Next app's deps.
+      "@modelcontextprotocol/sdk/*": ["./node_modules/@modelcontextprotocol/sdk/dist/esm/*"]
     }
   },
   "include": ["src/**/*"]
