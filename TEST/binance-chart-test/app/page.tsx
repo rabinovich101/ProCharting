@@ -5231,15 +5231,50 @@ const formatPriceToBarRatio = (ratio: number | null) => {
   return ratio.toLocaleString(undefined, { maximumFractionDigits: fractionDigits });
 };
 
-const formatPrice = (price: number) => {
+const MAX_PRICE_DECIMALS = 8;
+
+// Decimals a value actually carries, with float noise trimmed first so
+// 1857.2299999999999 counts as 2 rather than 16.
+const countPriceDecimals = (value: number) => {
+  if (!Number.isFinite(value) || value === 0) return 0;
+  const trimmed = Math.abs(value).toFixed(MAX_PRICE_DECIMALS).replace(/0+$/, '');
+  const dot = trimmed.indexOf('.');
+  return dot === -1 ? 0 : trimmed.length - dot - 1;
+};
+
+// Feeds send prices already aligned to the instrument's tick size, so a symbol's
+// real precision can be learned from its own values — no per-venue tick-size
+// endpoint needed, which matters because this app spans seven venues. Bucketing by
+// magnitude instead (">= 1 means 2 decimals") rendered XRP's 1.0802 as "1.08", so
+// live movement was invisible until a tick crossed a whole cent and the row looked
+// frozen. The remembered maximum is what keeps it from flickering back to "1.08"
+// on a tick that happens to land round.
+const priceDecimalsBySymbol = new Map<string, number>();
+
+const getPriceDecimals = (symbol: string | null | undefined, value: number) => {
+  const observed = countPriceDecimals(value);
+  if (!symbol) return Math.max(observed, 2);
+  const remembered = priceDecimalsBySymbol.get(symbol) ?? 0;
+  const decimals = Math.min(Math.max(remembered, observed, 2), MAX_PRICE_DECIMALS);
+  if (decimals > remembered) priceDecimalsBySymbol.set(symbol, decimals);
+  return decimals;
+};
+
+const formatPrice = (price: number, decimals?: number) => {
   if (!Number.isFinite(price)) return '-';
+  const fractionDigits = decimals ?? 2;
   return price.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
   });
 };
 
-const formatPriceScaleValue = (value: number, mode: PriceScaleMode, basePrice: number) => {
+const formatPriceScaleValue = (
+  value: number,
+  mode: PriceScaleMode,
+  basePrice: number,
+  decimals?: number
+) => {
   if (!Number.isFinite(value)) return '-';
   if (mode === 'percent') {
     return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
@@ -5249,11 +5284,15 @@ const formatPriceScaleValue = (value: number, mode: PriceScaleMode, basePrice: n
   }
 
   const price = mode === 'logarithmic' ? scaleValueToPrice(value, mode, basePrice) : value;
-  return formatPrice(price);
+  return formatPrice(price, decimals);
 };
 
-const formatPriceForScale = (price: number, mode: PriceScaleMode, basePrice: number) =>
-  formatPriceScaleValue(priceToScaleValue(price, mode, basePrice), mode, basePrice);
+const formatPriceForScale = (
+  price: number,
+  mode: PriceScaleMode,
+  basePrice: number,
+  decimals?: number
+) => formatPriceScaleValue(priceToScaleValue(price, mode, basePrice), mode, basePrice, decimals);
 
 const TEXT_DRAWING_FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const EMOJI_DRAWING_FONT_STACK =
@@ -7955,25 +7994,24 @@ type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'vol
 const WB_NARROW_SPACE = ' ';
 const WB_MINUS = '−';
 
-const formatWbPrice = (value: number) => {
+// `symbol` is what lets a row show the instrument's real precision (XRP 1.0802,
+// LINK 8.276) instead of a magnitude guess that flattened them to two decimals and
+// made live prices look static. See getPriceDecimals().
+const formatWbPrice = (value: number, symbol?: string) => {
   if (!Number.isFinite(value)) return '—';
-  const abs = Math.abs(value);
-  const decimals = abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs > 0 ? 6 : 2;
+  const decimals = getPriceDecimals(symbol, value);
   return value.toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
 };
 
-const wbPriceDecimals = (value: number) => {
-  const abs = Math.abs(value);
-  return abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs > 0 ? 6 : 2;
-};
+const wbPriceDecimals = (value: number, symbol?: string) => getPriceDecimals(symbol, value);
 
 // Change cells use the precision of the symbol's last price (TV keeps them aligned).
-const formatWbChange = (change: number, referencePrice: number, plus = false) => {
+const formatWbChange = (change: number, referencePrice: number, plus = false, symbol?: string) => {
   if (!Number.isFinite(change)) return '—';
-  const decimals = wbPriceDecimals(referencePrice);
+  const decimals = wbPriceDecimals(referencePrice, symbol);
   const text = Math.abs(change).toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -18196,7 +18234,7 @@ export default function Home() {
     const externalIndicatorBottomAxisHeight = hasExternalIndicatorPanes ? (canvasWidth < 520 ? 31 : 38) : 0;
     const initialPriceScaleBase = getPriceScaleBase(candles, viewRange);
     const initialAxisLabels = latestCandle
-      ? [formatPriceForScale(latestCandle.close, priceScaleMode, initialPriceScaleBase)]
+      ? [formatPriceForScale(latestCandle.close, priceScaleMode, initialPriceScaleBase, getPriceDecimals(pane.symbol, latestCandle.close))]
       : [];
     if (priceScaleAppearance.showSymbolNameLabel) {
       initialAxisLabels.push(formatSymbol(pane.symbol, symbolSearchOptions));
@@ -18461,10 +18499,15 @@ export default function Home() {
       return lastCandleInData.time + (index - (candles.length - 1)) * intervalMs;
     };
     const priceTickInfo = createPriceTicks(minPaddedPrice, maxPaddedPrice, chartArea.height);
+    // One precision for this instrument, shared by every axis label, the price line
+    // and the crosshair — measured here too so the axis is sized for what it draws.
+    const priceDecimals = getPriceDecimals(pane.symbol, latestCandle?.close ?? 0);
     const measuredAxisLabels = priceTickInfo.ticks.map((value) =>
-      formatPriceScaleValue(value, priceScaleMode, priceScaleBase)
+      formatPriceScaleValue(value, priceScaleMode, priceScaleBase, priceDecimals)
     );
-    measuredAxisLabels.push(formatPriceForScale(latestCandle!.close, priceScaleMode, priceScaleBase));
+    measuredAxisLabels.push(
+      formatPriceForScale(latestCandle!.close, priceScaleMode, priceScaleBase, priceDecimals)
+    );
     if (priceScaleAppearance.showSymbolNameLabel) {
       measuredAxisLabels.push(formatSymbol(pane.symbol, symbolSearchOptions));
     }
@@ -19229,7 +19272,8 @@ case 'line-break':
     const currentPriceScaleLabel = formatPriceScaleValue(
       currentPriceScaleValue,
       priceScaleMode,
-      priceScaleBase
+      priceScaleBase,
+      priceDecimals
     );
     const currentPriceY = priceToY(latestCandle!.close);
     canvas.dataset.currentPriceY = currentPriceY.toString();
@@ -19295,7 +19339,7 @@ case 'line-break':
       candleSpacing,
       priceToY,
       xForIndex,
-      formatValue: formatPrice,
+      formatValue: (value: number) => formatPrice(value, priceDecimals),
       timeframe: pane.timeframe,
       drawingPriceLabels,
       drawingTimeLabels,
@@ -19319,7 +19363,7 @@ case 'line-break':
         id: `drawing-${index}`,
         targetY: label.y,
         height: 22,
-        text: formatPriceForScale(label.price, priceScaleMode, priceScaleBase),
+        text: formatPriceForScale(label.price, priceScaleMode, priceScaleBase, priceDecimals),
         color: label.color,
         textColor: '#ffffff',
         opacity: label.selected ? 1 : 0.86,
@@ -19369,7 +19413,7 @@ case 'line-break':
         id: 'previous-close',
         targetY: previousSessionCloseY,
         height: 22,
-        text: `P ${formatPriceForScale(previousSessionClose, priceScaleMode, priceScaleBase)}`,
+        text: `P ${formatPriceForScale(previousSessionClose, priceScaleMode, priceScaleBase, priceDecimals)}`,
         color: palette.axisBg,
         textColor: palette.textBright,
         priority: 55,
@@ -19382,7 +19426,7 @@ case 'line-break':
           id: 'visible-high',
           targetY: visibleHighY,
           height: 22,
-          text: `H ${formatPriceForScale(visibleHigh, priceScaleMode, priceScaleBase)}`,
+          text: `H ${formatPriceForScale(visibleHigh, priceScaleMode, priceScaleBase, priceDecimals)}`,
           color: palette.green,
           textColor: '#ffffff',
           priority: 45,
@@ -19393,7 +19437,7 @@ case 'line-break':
           id: 'visible-low',
           targetY: visibleLowY,
           height: 22,
-          text: `L ${formatPriceForScale(visibleLow, priceScaleMode, priceScaleBase)}`,
+          text: `L ${formatPriceForScale(visibleLow, priceScaleMode, priceScaleBase, priceDecimals)}`,
           color: palette.red,
           textColor: '#ffffff',
           priority: 45,
@@ -19649,7 +19693,7 @@ case 'line-break':
       const y = scaleValueToY(scaleValue);
       if (y < chartArea.top + 8 || y > chartArea.top + chartArea.height - 8) continue;
       ctx.fillText(
-        formatPriceScaleValue(scaleValue, priceScaleMode, priceScaleBase),
+        formatPriceScaleValue(scaleValue, priceScaleMode, priceScaleBase, priceDecimals),
         priceAxisMetrics.tickTextX,
         y + 5
       );
@@ -19751,7 +19795,7 @@ case 'line-break':
       ctx.setLineDash([]);
 
       if (crosshairInsidePricePane) {
-        const priceLabel = formatPriceForScale(crosshairPosition.dataY, priceScaleMode, priceScaleBase);
+        const priceLabel = formatPriceForScale(crosshairPosition.dataY, priceScaleMode, priceScaleBase, priceDecimals);
         const priceLabelTop = crosshairPriceLabelTop ?? crosshairPosition.y - 11;
         ctx.fillStyle = palette.axisBg;
         ctx.fillRect(
@@ -20627,6 +20671,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const directionColor = legendTone === 'positive' ? palette.green : palette.red;
     const dayChangeColor = legendDayChange >= 0 ? palette.green : palette.red;
     const latestCandle = pane.candles[pane.candles.length - 1] ?? legendCandle;
+    // Same instrument precision the price axis uses, so the OHLC legend and the
+    // buy/sell buttons never disagree with the price line.
+    const legendPriceDecimals = getPriceDecimals(pane.symbol, latestCandle?.close ?? 0);
 
     return (
       <div
@@ -20651,24 +20698,24 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               <>
                 <span className="instrument-legend-field">
                   <span>O</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.open)}</em>
+                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.open, legendPriceDecimals)}</em>
                 </span>
                 <span className="instrument-legend-field">
                   <span>H</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.high)}</em>
+                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.high, legendPriceDecimals)}</em>
                 </span>
                 <span className="instrument-legend-field">
                   <span>L</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.low)}</em>
+                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.low, legendPriceDecimals)}</em>
                 </span>
                 <span className="instrument-legend-field">
                   <span>C</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.close)}</em>
+                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.close, legendPriceDecimals)}</em>
                 </span>
                 {showBarChangeValues && (
                   <span className="instrument-legend-change" style={{ color: directionColor }}>
                     {legendChange >= 0 ? '+' : ''}
-                    {formatPrice(legendChange)} ({legendChangePercent >= 0 ? '+' : ''}
+                    {formatPrice(legendChange, legendPriceDecimals)} ({legendChangePercent >= 0 ? '+' : ''}
                     {legendChangePercent.toFixed(2)}%)
                   </span>
                 )}
@@ -20683,7 +20730,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             {showLastDayChange && (
               <span className="instrument-legend-change" style={{ color: dayChangeColor }}>
                 {legendDayChange >= 0 ? '+' : ''}
-                {formatPrice(legendDayChange)} ({legendDayChangePercent >= 0 ? '+' : ''}
+                {formatPrice(legendDayChange, legendPriceDecimals)} ({legendDayChangePercent >= 0 ? '+' : ''}
                 {legendDayChangePercent.toFixed(2)}%)
               </span>
             )}
@@ -20694,26 +20741,26 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <button
               type="button"
               className="buy-sell-button sell"
-              aria-label={`Sell ${symbolLabel} at ${formatPrice(latestCandle.close)}`}
+              aria-label={`Sell ${symbolLabel} at ${formatPrice(latestCandle.close, legendPriceDecimals)}`}
               onClick={() => {
                 setActivePaneIndex(paneIndex);
                 setHeaderPanel('trade');
               }}
             >
-              <strong>{formatPrice(latestCandle.close)}</strong>
+              <strong>{formatPrice(latestCandle.close, legendPriceDecimals)}</strong>
               <span>SELL</span>
             </button>
             <span className="buy-sell-spread">0.00</span>
             <button
               type="button"
               className="buy-sell-button buy"
-              aria-label={`Buy ${symbolLabel} at ${formatPrice(latestCandle.close)}`}
+              aria-label={`Buy ${symbolLabel} at ${formatPrice(latestCandle.close, legendPriceDecimals)}`}
               onClick={() => {
                 setActivePaneIndex(paneIndex);
                 setHeaderPanel('trade');
               }}
             >
-              <strong>{formatPrice(latestCandle.close)}</strong>
+              <strong>{formatPrice(latestCandle.close, legendPriceDecimals)}</strong>
               <span>BUY</span>
             </button>
           </div>
@@ -24268,10 +24315,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                               </span>
                             </span>
                             <span className="wb-row-compact-pricestack">
-                              <span className="wb-row-compact-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
+                              <span className="wb-row-compact-last">{quote ? formatWbPrice(quote.last, symbol) : '—'}</span>
                               <span className={`wb-row-compact-chgline ${toneClass}`}>
                                 {quote
-                                  ? `${formatWbChange(quote.change, quote.last)} ${formatWbPercent(quote.changePercent)}`
+                                  ? `${formatWbChange(quote.change, quote.last, false, symbol)} ${formatWbPercent(quote.changePercent)}`
                                   : '—'}
                               </span>
                             </span>
@@ -24295,11 +24342,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             </span>
                           </span>
                           {watchlistColumns.last && (
-                            <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last) : '—'}</span>
+                            <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last, symbol) : '—'}</span>
                           )}
                           {watchlistColumns.change && (
                             <span className={`wb-col-num wb-col-chg ${toneClass}`}>
-                              {quote ? formatWbChange(quote.change, quote.last) : '—'}
+                              {quote ? formatWbChange(quote.change, quote.last, false, symbol) : '—'}
                             </span>
                           )}
                           {watchlistColumns.changePercent && (
@@ -24362,14 +24409,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
             <div className="wb-details-sector">{getSymbolMarketDescription(activeSymbol)}</div>
             <div className="wb-details-price-row">
-              <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last) : '—'}</span>
+              <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last, activeSymbol) : '—'}</span>
               {(selectedSymbolOption.quote || selectedAssetDetails?.currency) && (
                 <span className="wb-details-currency">
                   {selectedSymbolOption.quote || selectedAssetDetails?.currency}
                 </span>
               )}
               <span className={`wb-details-change ${(selectedQuote?.changePercent ?? 0) >= 0 ? 'wb-up' : 'wb-down'}`}>
-                {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true) : ''}{' '}
+                {selectedQuote ? formatWbChange(selectedQuote.change, selectedQuote.last, true, activeSymbol) : ''}{' '}
                 {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
               </span>
             </div>
@@ -24380,11 +24427,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <div className="wb-details-stats-title">Market data</div>
             <div className="wb-details-stat-row">
               <span>{selectedAssetType === 'stock' || isSelectedIndex ? 'Day high' : '24h high'}</span>
-              <span>{selectedQuote ? formatWbPrice(selectedQuote.high) : '—'}</span>
+              <span>{selectedQuote ? formatWbPrice(selectedQuote.high, activeSymbol) : '—'}</span>
             </div>
             <div className="wb-details-stat-row">
               <span>{selectedAssetType === 'stock' || isSelectedIndex ? 'Day low' : '24h low'}</span>
-              <span>{selectedQuote ? formatWbPrice(selectedQuote.low) : '—'}</span>
+              <span>{selectedQuote ? formatWbPrice(selectedQuote.low, activeSymbol) : '—'}</span>
             </div>
             {(selectedAssetType === 'stock' || isSelectedIndex) && (
               <div className="wb-details-stat-row">
@@ -24625,24 +24672,24 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         </div>
         <div className="wb-dw-row">
           <span className="wb-dw-label">Open</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.open)}</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.open, activeSymbol)}</span>
         </div>
         <div className="wb-dw-row">
           <span className="wb-dw-label">High</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.high)}</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.high, activeSymbol)}</span>
         </div>
         <div className="wb-dw-row">
           <span className="wb-dw-label">Low</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.low)}</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.low, activeSymbol)}</span>
         </div>
         <div className="wb-dw-row">
           <span className="wb-dw-label">Close</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.close)}</span>
+          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.close, activeSymbol)}</span>
         </div>
         <div className="wb-dw-row">
           <span className="wb-dw-label">Change</span>
           <span className={`wb-dw-value ${barToneClass}`}>
-            {formatWbChange(change, legendCandle.close)} ({formatWbPercent(changePercent)})
+            {formatWbChange(change, legendCandle.close, false, activeSymbol)} ({formatWbPercent(changePercent)})
           </span>
         </div>
         <div className="wb-dw-row">
@@ -24652,7 +24699,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         <div className="wb-dw-row">
           <span className="wb-dw-label">Last day change</span>
           <span className={`wb-dw-value ${lastChange >= 0 ? 'wb-up' : 'wb-down'}`}>
-            {formatWbChange(lastChange, latestCandle?.close ?? 0, true)} ({formatWbPercent(lastChangePercent, true)})
+            {formatWbChange(lastChange, latestCandle?.close ?? 0, true, activeSymbol)} ({formatWbPercent(lastChangePercent, true)})
           </span>
         </div>
         {paneIndicators.map((indicator) => {
@@ -26048,9 +26095,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                                   <span className="wb-row-name">{row.option.base}</span>
                                   <span className="watchlist-advanced-name">{row.option.name}</span>
                                 </span>
-                                <span className="wb-col-num">{row.quote ? formatWbPrice(row.quote.last) : '—'}</span>
+                                <span className="wb-col-num">{row.quote ? formatWbPrice(row.quote.last, row.symbol) : '—'}</span>
                                 <span className={`wb-col-num ${toneClass}`}>
-                                  {row.quote ? formatWbChange(row.quote.change, row.quote.last) : '—'}
+                                  {row.quote ? formatWbChange(row.quote.change, row.quote.last, false, row.symbol) : '—'}
                                 </span>
                                 <span className={`wb-col-num ${toneClass}`}>
                                   {row.quote ? formatWbPercent(row.quote.changePercent) : '—'}

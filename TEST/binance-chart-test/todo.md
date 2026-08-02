@@ -67,6 +67,48 @@ and matching the watchlist (0 mismatches).
 - [x] Add the one-time migration
 - [x] Verify from the legacy state on the dev server
 
+## Follow-up 2 — watchlist prices look static (measured on production)
+
+Measured on `procharts.thefiscalwire.com`, 30s window, distinct values per row:
+
+```
+BTC 3   ETH 7   SOL 4   BNB 3   ADA 3
+XRP 1   DOGE 1  AVAX 1  LINK 1        <- frozen
+```
+
+The poll was fine. The **formatting** was destroying the movement:
+
+| symbol | real feed value | app showed | digits lost |
+|---|---|---|---|
+| XRP | 1.0802 | `1.08` | 2 |
+| LINK | 8.276 | `8.28` | 1 |
+| AVAX | 6.578 | `6.58` | 1 |
+| DOGE | 0.07011 | `0.0701` | 1 |
+
+`formatWbPrice` bucketed decimals by magnitude (`>= 1 -> 2`), so XRP ticking
+1.0802 -> 1.0817 rendered as `1.08` the whole way and only appeared to change once a
+move crossed a whole cent — exactly "static, changes only after refresh". The chart's
+`formatPrice` was worse: hardcoded 2 decimals, so charting XRP showed `O1.08 H1.08
+L1.08 C1.08` and would have re-broken the price-line/watchlist match.
+
+**Fix:** one shared rule, `getPriceDecimals(symbol, value)` — derives precision from the
+values the feed sends (already tick-aligned) and remembers the per-symbol maximum so it
+cannot flicker narrower. Used by the price axis, last-price badge, crosshair, drawing
+labels, OHLC legend, buy/sell buttons and every watchlist cell; the axis width is
+measured with it too. Derived from data rather than a tick-size endpoint so one rule
+covers all seven venues.
+
+Verified on the dev server, 30s: XRP `1.0809 -> 1.0811`, DOGE `0.07013 -> 0.07014`,
+AVAX `6.571 -> 6.572`, LINK `8.271 -> 8.270` — all previously frozen. Charting XRP:
+axis, row, details and legend all read `1.0810`, 0 mismatches over 30 samples, legend
+`O1.0795 H1.0818 L1.0773 C1.0810`. BTC/ETH/SOL/BNB still 2 decimals.
+
+- [x] Measure the frozen rows on production
+- [x] Identify formatting (not the poll) as the cause
+- [x] Add the shared per-instrument precision
+- [x] Wire chart + watchlist surfaces to it
+- [x] Verify movement and cross-surface agreement on a low-priced symbol
+
 ## Review
 
 ### Changes
