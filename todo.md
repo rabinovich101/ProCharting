@@ -1,3 +1,24 @@
+# Task: Remove the indicator-search leading icon
+
+## Checklist
+
+- [x] Locate the indicator picker search input and identify the icon implementation.
+- [x] Remove the decorative icon markup and its unused CSS.
+- [x] Restore balanced input padding after removing the icon.
+- [x] Run focused static checks and verify the picker with Playwright and browser devtools.
+- [x] Review, commit, push, and leave the worktree clean.
+
+## Review
+
+Removed the decorative magnifying-glass span from the indicator picker and deleted its desktop and
+mobile CSS. The search input now uses symmetric 12px horizontal padding. All four project test suites
+and `tsc --noEmit` pass. Playwright/devtools verified the empty input contains no glyph and retains the
+expected padding at desktop and 390px mobile widths. The only console errors were unrelated environment
+failures from Google Analytics and the unavailable local indicators API. No architecture changed, so
+`ARCHITECTURE.md` did not require an update.
+
+---
+
 # Task: ADAPTIVE SWING ENGINE v6.0 — Pine → ProScript, backtest US large caps
 
 Convert the user's Pine v5 `ADAPTIVE SWING ENGINE v6.0` into ProScript, run it over every

@@ -8718,7 +8718,6 @@ function IndicatorsDropdown({
 
           <label className="indicator-search">
             <span className="sr-only">Search indicators</span>
-            <span className="search-glyph" aria-hidden="true" />
             <input
               ref={searchRef}
               type="search"
