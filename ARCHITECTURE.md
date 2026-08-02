@@ -4,6 +4,35 @@
 
 The MCP server exposes three tools to LLM clients — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks). All tool logic lives once in `TEST/binance-chart-test/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
 
+### Candle windowing
+
+`backtest_proscript` resolves a candle window from `bars` plus optional
+`startDate`/`endDate` (`YYYY-MM-DD` or ISO; a bare end date covers that whole
+day, future end dates clamp to now, and `startDate >= endDate` is rejected).
+`bars` is a maximum and always takes the most recent candles inside the window,
+so the parameter means the same thing on every market.
+
+For Yahoo, `candles.ts` computes the window itself and passes explicit
+`endTime`/`startTime` into `fetchYahooChartData`. This matters because that
+function's *defaults* are a fixed 5-year (`1d`/`1w`) or 60-day (intraday)
+lookback ending at `Date.now()` — shared with the app's stock API routes and
+deliberately left alone — so the MCP previously could not reach further back
+than 5 years and `bars` above ~1255 silently under-delivered. Bar counts are
+converted to calendar time via `CALENDAR_MS_PER_BAR`, which pads for equity
+sessions (24/7 calendar time runs ~5.2x ahead of a 6.5h/5-day session, so
+intraday budgets 6x; daily 1.6x, weekly 1.1x) and lets `limitCandles` trim the
+surplus. `YAHOO_MAX_LOOKBACK_MS` then clamps to what Yahoo actually serves per
+interval — 60 days for `5m`/`15m`/`30m`, 730 days for `1h`/`4h` (both read the
+`60m` feed), uncapped for `1d`/`1w` — because an over-long intraday range 404s.
+The clamp applies to caller-supplied starts too, and the response echoes
+`requestedRange` beside the actual `range` so a clamp is visible.
+
+Binance and Bybit take the same window as `startTime`/`endTime` and
+`start`/`end`. Both return the *oldest* `limit` candles once a start bound is
+set, the opposite of Yahoo, so `resolveCryptoRange` narrows the window from the
+left to hold at most `bars` candles first; crypto trades 24/7, so that
+conversion is exact and needs no session padding.
+
 Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `TEST/binance-chart-test` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `TEST/binance-chart-test/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. The ProScript sandbox boundary is unchanged — the server only calls the existing compile/run functions.
 
 ## Custom ProScript Indicators
