@@ -149,3 +149,39 @@ Playwright, BTCUSDT 4H, 40 samples at 500 ms:
   triggered.
 - Non-charted watchlist rows keep the 5 s poll — they have no price line beside
   them to contradict, and streaming all 40 would add a socket for no visible gain.
+
+## Follow-up 3 — "live in any asset", not just the venues I happened to test
+
+SKHYNIXUSDT is a Binance **USD-M futures** symbol. Auditing the quote paths showed only
+two of nine venues had a quote source at all:
+
+| venue | quote source before |
+|---|---|
+| binance-spot | `/api/binance/ticker24` — but only a **hardcoded** symbol list |
+| stocks / indices | `/api/stocks/snapshots` |
+| binance-futures, binance-coinm, bybit-spot, bybit-futures, bybit-inverse | **none** |
+
+So any user-added spot symbol, and every symbol on the five uncovered venues, had
+nothing to refresh it and sat frozen at whatever first populated it. The existing
+`/tickers` routes could not help — they are exchangeInfo symbol catalogs, not prices.
+
+**Fix (general, not per-symbol):**
+1. New `/api/crypto/quotes?venue=&symbols=` covering all six crypto venues in one
+   normalized shape. Binance spot takes a symbol list; futures/COIN-M/Bybit only serve
+   one symbol or the whole book, so those fetch the book once and filter behind the same
+   4s cache. Bybit's fractional `price24hPcnt` / `prevPrice24h` are normalized to the
+   Binance `priceChange` / `priceChangePercent` shape.
+2. The browser now groups the **active watchlist's** symbols (plus the charted one) by
+   venue and polls each group independently — one venue failing cannot blank the rest.
+3. `resolveWatchlistQuote` falls back to the streamed price for a charted symbol with no
+   quote yet, so a chart is never paired with an em dash.
+
+Verified with a watchlist holding a Binance-futures, a Bybit and two spot symbols:
+SKHYNIXUSDT went from frozen to **6 distinct values in 25s** (1,101.94 -> 1,101.95);
+charting it gave axis = row = details = `1,101.97`, 0 mismatches over 30 samples.
+Route checks: `binance-futures` -> SKHYNIXUSDT 1101.77, `bybit-spot` -> BTCUSDT 63135.8.
+
+- [x] Audit quote coverage across all nine venues
+- [x] Add the unified crypto quote endpoint
+- [x] Poll the real watchlist grouped by venue
+- [x] Live-stream fallback for charted symbols

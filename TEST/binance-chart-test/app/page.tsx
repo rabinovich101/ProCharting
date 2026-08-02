@@ -9789,43 +9789,6 @@ export default function Home() {
   const [widgetbarWidth, setWidgetbarWidth] = useState(302);
   const widgetbarPagesRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (widgetbarPage !== 'watchlist') return;
-
-    let cancelled = false;
-    const loadWatchlistQuotes = async () => {
-      try {
-        const response = await fetch(`/api/binance/ticker24?symbols=${WATCHLIST_DEFAULT_SYMBOLS.join(',')}`);
-        if (!response.ok) return;
-        const data = await response.json();
-        if (cancelled || !Array.isArray(data?.tickers)) return;
-        setWatchlistQuotes((current) => {
-          const next = { ...current };
-          for (const ticker of data.tickers) {
-            next[ticker.symbol] = {
-              last: ticker.lastPrice,
-              change: ticker.priceChange,
-              changePercent: ticker.priceChangePercent,
-              high: ticker.highPrice,
-              low: ticker.lowPrice,
-              volume: ticker.volume,
-              quoteVolume: ticker.quoteVolume,
-            };
-          }
-          return next;
-        });
-      } catch {
-        // Keep the previous quotes on transient network errors.
-      }
-    };
-
-    loadWatchlistQuotes();
-    const intervalId = window.setInterval(loadWatchlistQuotes, WIDGETBAR_QUOTE_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [widgetbarPage]);
 
   // Drag the panel's left gutter to resize its width (TV widget bar resizer).
   const handleWidgetbarResizeDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -10803,7 +10766,22 @@ export default function Home() {
   // stays consistent with the price shown next to it.
   const resolveWatchlistQuote = (symbol: string): WatchlistQuote | null => {
     const quote = watchlistQuotes[symbol] ?? null;
-    if (!quote) return null;
+    if (!quote) {
+      // No quote yet (first tick, or a venue whose endpoint is failing). If the symbol
+      // is on a chart its price is already streaming, so show that rather than an em
+      // dash — the 24h stats stay blank until a quote lands.
+      const streamed = liveLastBySymbol[symbol];
+      if (!Number.isFinite(streamed)) return null;
+      return {
+        last: streamed,
+        change: 0,
+        changePercent: 0,
+        high: Number.NaN,
+        low: Number.NaN,
+        volume: Number.NaN,
+        quoteVolume: Number.NaN,
+      };
+    }
     const liveLast = liveLastBySymbol[symbol];
     if (!Number.isFinite(liveLast) || liveLast === quote.last) return quote;
     const open24h = quote.last - quote.change;
@@ -10814,6 +10792,87 @@ export default function Home() {
       changePercent: open24h > 0 ? ((liveLast - open24h) / open24h) * 100 : quote.changePercent,
     };
   };
+
+  // Crypto quotes for whatever is actually in the watchlist, grouped by venue.
+  // This used to fetch a hardcoded Binance-spot symbol list, so anything the user
+  // added themselves — and every non-spot venue (Binance futures/COIN-M, all three
+  // Bybit categories) — never received a refresh and sat frozen at its first value.
+  // The charted symbol is always included so the details block stays covered even
+  // when it is not on the list.
+  const watchlistCryptoSymbols = useMemo(() => {
+    const symbols = new Set<string>(
+      activeWatchlistList.sections.flatMap((section) => section.symbols)
+    );
+    symbols.add(activeSymbol);
+    const byVenue = new Map<Venue, string[]>();
+    for (const symbol of symbols) {
+      const venue = getSymbolVenue(symbol);
+      if (isYahooFinanceVenue(venue) || venue === 'expression') continue;
+      const list = byVenue.get(venue) ?? [];
+      list.push(symbol);
+      byVenue.set(venue, list);
+    }
+    // Serialized so the effect re-runs on membership changes, not on every render.
+    return JSON.stringify(Array.from(byVenue.entries()).sort(([a], [b]) => a.localeCompare(b)));
+  }, [activeWatchlistList, activeSymbol]);
+
+  useEffect(() => {
+    if (widgetbarPage !== 'watchlist') return;
+    const groups = JSON.parse(watchlistCryptoSymbols) as [Venue, string[]][];
+    if (groups.length === 0) return;
+
+    let cancelled = false;
+    const loadWatchlistQuotes = async () => {
+      // Each venue answers independently; one venue failing must not blank the rest.
+      const responses = await Promise.all(
+        groups.map(async ([venue, symbols]) => {
+          try {
+            const tickers = symbols.map((symbol) => stripExchangePrefix(symbol)).join(',');
+            const response = await fetch(`/api/crypto/quotes?venue=${venue}&symbols=${tickers}`);
+            if (!response.ok) return null;
+            const data = await response.json();
+            if (!Array.isArray(data?.tickers)) return null;
+            // Map back to the prefixed watchlist key the UI stores quotes under.
+            const keyByTicker = new Map(symbols.map((s) => [stripExchangePrefix(s), s]));
+            return { tickers: data.tickers, keyByTicker };
+          } catch {
+            return null;
+          }
+        })
+      );
+      if (cancelled) return;
+
+      setWatchlistQuotes((current) => {
+        const next = { ...current };
+        let changed = false;
+        for (const result of responses) {
+          if (!result) continue;
+          for (const ticker of result.tickers) {
+            const key = result.keyByTicker.get(ticker.symbol);
+            if (!key) continue;
+            next[key] = {
+              last: ticker.lastPrice,
+              change: ticker.priceChange,
+              changePercent: ticker.priceChangePercent,
+              high: ticker.highPrice,
+              low: ticker.lowPrice,
+              volume: ticker.volume,
+              quoteVolume: ticker.quoteVolume,
+            };
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    };
+
+    loadWatchlistQuotes();
+    const intervalId = window.setInterval(loadWatchlistQuotes, WIDGETBAR_QUOTE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [widgetbarPage, watchlistCryptoSymbols]);
 
   const paneIndicatorsByPane = useMemo(
     () =>

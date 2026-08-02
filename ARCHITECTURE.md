@@ -174,6 +174,21 @@ the price axis, the last-price badge, the crosshair, drawing labels, the OHLC le
 the buy/sell buttons and every watchlist cell, so no two surfaces can disagree — and the
 axis width is measured with it, so wider labels are not clipped.
 
+Quotes are venue-routed. `/api/crypto/quotes?venue=&symbols=` is the single quote
+endpoint for all six crypto venues: Binance spot takes an explicit symbol list, Binance
+futures/COIN-M and all three Bybit categories only serve one symbol or the whole book,
+so those fetch the book once and filter behind the same 4s cache. Bybit's fraction
+`price24hPcnt` and `prevPrice24h` are normalised into the Binance `priceChange` /
+`priceChangePercent` shape. The browser groups the **active watchlist's** symbols (plus
+the charted one) by venue and polls each group independently, so one venue failing
+cannot blank the others. Previously the watchlist fetched a hardcoded Binance-spot list,
+which meant user-added symbols and every non-spot venue — Binance futures, COIN-M, all
+Bybit categories — had no refresh source at all and sat frozen at their first value;
+the `/tickers` routes could not fill that role because they are exchangeInfo symbol
+catalogs, not prices. `resolveWatchlistQuote` additionally falls back to the streamed
+price for a charted symbol that has no quote yet, so a chart is never paired with an em
+dash.
+
 Watchlist rows and the details block poll `/api/binance/ticker24` every 5s behind
 a 4s server cache, so their quote can trail the chart by ~9s — while the price
 line draws the kline socket's `latestCandle.close` on every trade. That let one
