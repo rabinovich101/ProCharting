@@ -31,7 +31,7 @@ export interface StrategyTrade {
   grossPnl: number;
   netPnl: number;
   returnPercent: number;
-  exitReason: 'rule' | 'reversal' | 'end-of-data';
+  exitReason: 'rule' | 'reversal' | 'stop' | 'end-of-data';
   entryRuleLine: number;
   exitRuleLine: number | null;
 }
@@ -76,34 +76,59 @@ export interface StrategyRunResult {
 
 export type StrategyBacktestResult = StrategyRunResult;
 
-type SeriesFunction = 'sma' | 'ema' | 'rsi';
+type SeriesFunction =
+  | 'sma'
+  | 'ema'
+  | 'rsi'
+  | 'rma'
+  | 'atr'
+  | 'highest'
+  | 'lowest'
+  | 'percentile';
 type ComparisonOperator = '>' | '>=' | '<' | '<=' | '==' | '!=';
+type ArithmeticOperator = '+' | '-' | '*' | '/';
+
+/**
+ * One grammar covers both values and conditions. A condition is simply an
+ * expression read for truthiness: true when the value is finite and non-zero.
+ * That keeps `close > sma50` and `up_trend ? pullback : na` in the same parser
+ * and lets boolean intermediates be stored as ordinary 1/0 series.
+ */
+type Expression =
+  | { kind: 'number'; value: number }
+  | { kind: 'series'; name: string }
+  | { kind: 'offset'; operand: Expression; bars: number }
+  | { kind: 'call'; fn: SeriesFunction; args: Expression[] }
+  | { kind: 'negate'; operand: Expression }
+  | { kind: 'not'; operand: Expression }
+  | { kind: 'arithmetic'; operator: ArithmeticOperator; left: Expression; right: Expression }
+  | { kind: 'comparison'; operator: ComparisonOperator; left: Expression; right: Expression }
+  | { kind: 'cross'; direction: 'over' | 'under'; left: Expression; right: Expression }
+  | { kind: 'and'; left: Expression; right: Expression }
+  | { kind: 'or'; left: Expression; right: Expression }
+  | { kind: 'conditional'; test: Expression; whenTrue: Expression; whenFalse: Expression };
 
 interface SeriesDefinition {
   name: string;
-  fn: SeriesFunction;
-  source: string;
-  length: number;
+  expression: Expression;
   line: number;
 }
-
-type ValueExpression = { kind: 'number'; value: number } | { kind: 'series'; name: string };
-
-type ConditionExpression =
-  | {
-      kind: 'comparison';
-      left: ValueExpression;
-      operator: ComparisonOperator;
-      right: ValueExpression;
-    }
-  | { kind: 'cross'; direction: 'over' | 'under'; left: string; right: string }
-  | { kind: 'and'; left: ConditionExpression; right: ConditionExpression }
-  | { kind: 'or'; left: ConditionExpression; right: ConditionExpression };
 
 interface StrategyRule {
   action: 'enter' | 'exit';
   side: StrategySide;
-  condition: ConditionExpression;
+  condition: Expression;
+  line: number;
+}
+
+/**
+ * A protective exit measured in multiples of a frozen unit. `series` names an
+ * indicator sampled once at entry (Pine's `atr_entry := atr_14[1]`); `percent`
+ * measures against the fill price instead.
+ */
+export interface RiskExitDefinition {
+  multiple: number;
+  unit: { kind: 'series'; name: string } | { kind: 'percent' };
   line: number;
 }
 
@@ -117,6 +142,8 @@ export interface CompiledProScript {
   positionSizePercent: number;
   series: SeriesDefinition[];
   rules: StrategyRule[];
+  stopLoss: RiskExitDefinition | null;
+  trailingStop: RiskExitDefinition | null;
 }
 
 export type ProScriptIndicatorPane = 'price' | 'oscillator';
@@ -144,14 +171,38 @@ export interface ProScriptIndicatorRunResult {
   }>;
 }
 
-const BASE_SERIES = new Set(['open', 'high', 'low', 'close', 'volume']);
+const BASE_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'bar_index']);
+
+/**
+ * Argument shape per function. `constantArgs` lists positions that must be
+ * written as plain numbers (window lengths and percentile ranks), matching
+ * Pine's requirement that lookbacks be compile-time constants.
+ */
+const FUNCTION_SPECS: Record<
+  SeriesFunction,
+  { arity: number; lengthArgs: readonly number[]; rankArg?: number }
+> = {
+  sma: { arity: 2, lengthArgs: [1] },
+  ema: { arity: 2, lengthArgs: [1] },
+  rsi: { arity: 2, lengthArgs: [1] },
+  rma: { arity: 2, lengthArgs: [1] },
+  highest: { arity: 2, lengthArgs: [1] },
+  lowest: { arity: 2, lengthArgs: [1] },
+  atr: { arity: 1, lengthArgs: [0] },
+  percentile: { arity: 3, lengthArgs: [1], rankArg: 2 },
+};
+const FUNCTION_NAMES = Object.keys(FUNCTION_SPECS) as SeriesFunction[];
+
 const RESERVED_NAMES = new Set([
   ...BASE_SERIES,
+  ...FUNCTION_NAMES,
   'strategy',
   'initial_capital',
   'commission',
   'slippage',
   'position_size',
+  'stop_loss',
+  'trailing_stop',
   'enter',
   'exit',
   'long',
@@ -159,11 +210,10 @@ const RESERVED_NAMES = new Set([
   'when',
   'and',
   'or',
+  'not',
+  'na',
   'crossover',
   'crossunder',
-  'sma',
-  'ema',
-  'rsi',
 ]);
 const INDICATOR_RESERVED_NAMES = new Set([
   ...RESERVED_NAMES,
@@ -260,9 +310,11 @@ export class ProScriptError extends Error {
 }
 
 interface Token {
-  kind: 'identifier' | 'number' | 'operator' | 'punctuation';
+  kind: 'identifier' | 'number' | 'operator' | 'punctuation' | 'arithmetic';
   value: string;
 }
+
+const PUNCTUATION = new Set(['(', ')', ',', '[', ']', '?', ':']);
 
 const tokenizeCondition = (source: string, line: number): Token[] => {
   const tokens: Token[] = [];
@@ -284,8 +336,14 @@ const tokenizeCondition = (source: string, line: number): Token[] => {
     }
 
     const punctuation = rest[0];
-    if (punctuation === '(' || punctuation === ')' || punctuation === ',') {
+    if (PUNCTUATION.has(punctuation)) {
       tokens.push({ kind: 'punctuation', value: punctuation });
+      index += 1;
+      continue;
+    }
+
+    if (punctuation === '+' || punctuation === '-' || punctuation === '*' || punctuation === '/') {
+      tokens.push({ kind: 'arithmetic', value: punctuation });
       index += 1;
       continue;
     }
@@ -310,7 +368,21 @@ const tokenizeCondition = (source: string, line: number): Token[] => {
   return tokens;
 };
 
-class ConditionParser {
+/**
+ * Recursive-descent parser over the single expression grammar, loosest binding
+ * first:
+ *
+ *   conditional := or ( "?" conditional ":" conditional )?
+ *   or          := and ( "or" and )*
+ *   and         := comparison ( "and" comparison )*
+ *   comparison  := additive ( ( ">" | ">=" | "<" | "<=" | "==" | "!=" ) additive )?
+ *   additive    := multiplicative ( ( "+" | "-" ) multiplicative )*
+ *   multiplicative := unary ( ( "*" | "/" ) unary )*
+ *   unary       := ( "-" | "not" ) unary | postfix
+ *   postfix     := primary ( "[" integer "]" )*
+ *   primary     := number | "na" | call | series | "(" conditional ")"
+ */
+class ExpressionParser {
   private index = 0;
   private readonly tokens: Token[];
   private readonly knownSeries: Set<string>;
@@ -322,18 +394,24 @@ class ConditionParser {
     this.line = line;
   }
 
-  parse(): ConditionExpression {
-    if (this.tokens.length === 0) {
-      throw new ProScriptError('A rule needs a condition after "when".', this.line);
-    }
-    const expression = this.parseOr();
+  parse(emptyMessage = 'A rule needs a condition after "when".'): Expression {
+    if (this.tokens.length === 0) throw new ProScriptError(emptyMessage, this.line);
+    const expression = this.parseConditional();
     if (this.peek()) {
-      throw new ProScriptError(`Unexpected token "${this.peek()!.value}" in condition.`, this.line);
+      throw new ProScriptError(`Unexpected token "${this.peek()!.value}" in expression.`, this.line);
     }
     return expression;
   }
 
-  private parseOr(): ConditionExpression {
+  private parseConditional(): Expression {
+    const test = this.parseOr();
+    if (!this.matchPunctuation('?')) return test;
+    const whenTrue = this.parseConditional();
+    this.expectPunctuation(':');
+    return { kind: 'conditional', test, whenTrue, whenFalse: this.parseConditional() };
+  }
+
+  private parseOr(): Expression {
     let left = this.parseAnd();
     while (this.matchIdentifier('or')) {
       left = { kind: 'or', left, right: this.parseAnd() };
@@ -341,77 +419,163 @@ class ConditionParser {
     return left;
   }
 
-  private parseAnd(): ConditionExpression {
-    let left = this.parsePrimary();
+  private parseAnd(): Expression {
+    let left = this.parseComparison();
     while (this.matchIdentifier('and')) {
-      left = { kind: 'and', left, right: this.parsePrimary() };
+      left = { kind: 'and', left, right: this.parseComparison() };
     }
     return left;
   }
 
-  private parsePrimary(): ConditionExpression {
+  private parseComparison(): Expression {
+    const left = this.parseAdditive();
+    const operator = this.peek();
+    if (operator?.kind !== 'operator') return left;
+    this.index += 1;
+    return {
+      kind: 'comparison',
+      operator: operator.value as ComparisonOperator,
+      left,
+      right: this.parseAdditive(),
+    };
+  }
+
+  private parseAdditive(): Expression {
+    let left = this.parseMultiplicative();
+    for (;;) {
+      const token = this.peek();
+      if (token?.kind !== 'arithmetic' || (token.value !== '+' && token.value !== '-')) break;
+      this.index += 1;
+      left = {
+        kind: 'arithmetic',
+        operator: token.value as ArithmeticOperator,
+        left,
+        right: this.parseMultiplicative(),
+      };
+    }
+    return left;
+  }
+
+  private parseMultiplicative(): Expression {
+    let left = this.parseUnary();
+    for (;;) {
+      const token = this.peek();
+      if (token?.kind !== 'arithmetic' || (token.value !== '*' && token.value !== '/')) break;
+      this.index += 1;
+      left = {
+        kind: 'arithmetic',
+        operator: token.value as ArithmeticOperator,
+        left,
+        right: this.parseUnary(),
+      };
+    }
+    return left;
+  }
+
+  private parseUnary(): Expression {
+    const token = this.peek();
+    if (token?.kind === 'arithmetic' && token.value === '-') {
+      this.index += 1;
+      return { kind: 'negate', operand: this.parseUnary() };
+    }
+    if (token?.kind === 'identifier' && token.value === 'not') {
+      this.index += 1;
+      return { kind: 'not', operand: this.parseUnary() };
+    }
+    return this.parsePostfix();
+  }
+
+  private parsePostfix(): Expression {
+    let operand = this.parsePrimary();
+    while (this.matchPunctuation('[')) {
+      const token = this.peek();
+      if (token?.kind !== 'number') {
+        throw new ProScriptError('A bar offset must be a whole number, as in close[1].', this.line);
+      }
+      this.index += 1;
+      const bars = Number(token.value);
+      if (!Number.isInteger(bars) || bars < 0 || bars > MAX_LOOKBACK) {
+        throw new ProScriptError(
+          `A bar offset must be between 0 and ${MAX_LOOKBACK}.`,
+          this.line,
+        );
+      }
+      this.expectPunctuation(']');
+      operand = { kind: 'offset', operand, bars };
+    }
+    return operand;
+  }
+
+  private parsePrimary(): Expression {
     if (this.matchPunctuation('(')) {
-      const expression = this.parseOr();
+      const expression = this.parseConditional();
       this.expectPunctuation(')');
       return expression;
     }
 
-    const next = this.peek();
-    if (
-      next?.kind === 'identifier' &&
-      (next.value === 'crossover' || next.value === 'crossunder')
-    ) {
-      this.index += 1;
-      this.expectPunctuation('(');
-      const left = this.parseSeriesName();
-      this.expectPunctuation(',');
-      const right = this.parseSeriesName();
-      this.expectPunctuation(')');
-      return {
-        kind: 'cross',
-        direction: next.value === 'crossover' ? 'over' : 'under',
-        left,
-        right,
-      };
-    }
-
-    const left = this.parseValue();
-    const operator = this.peek();
-    if (operator?.kind !== 'operator') {
-      throw new ProScriptError('Expected a comparison such as close > average.', this.line);
-    }
-    this.index += 1;
-    return {
-      kind: 'comparison',
-      left,
-      operator: operator.value as ComparisonOperator,
-      right: this.parseValue(),
-    };
-  }
-
-  private parseValue(): ValueExpression {
     const token = this.peek();
-    if (!token) throw new ProScriptError('Condition ended before a value was provided.', this.line);
+    if (!token) {
+      throw new ProScriptError('Expression ended before a value was provided.', this.line);
+    }
     this.index += 1;
 
-    if (token.kind === 'number') {
-      return { kind: 'number', value: Number(token.value) };
-    }
+    if (token.kind === 'number') return { kind: 'number', value: Number(token.value) };
     if (token.kind !== 'identifier') {
       throw new ProScriptError(`Expected a series or number, found "${token.value}".`, this.line);
     }
+    if (token.value === 'na') return { kind: 'number', value: Number.NaN };
+
+    if (token.value === 'crossover' || token.value === 'crossunder') {
+      this.expectPunctuation('(');
+      const left = this.parseConditional();
+      this.expectPunctuation(',');
+      const right = this.parseConditional();
+      this.expectPunctuation(')');
+      return { kind: 'cross', direction: token.value === 'crossover' ? 'over' : 'under', left, right };
+    }
+
+    if ((FUNCTION_NAMES as string[]).includes(token.value)) {
+      const fn = token.value as SeriesFunction;
+      const spec = FUNCTION_SPECS[fn];
+      this.expectPunctuation('(');
+      const args: Expression[] = [];
+      if (!this.matchPunctuation(')')) {
+        do {
+          args.push(this.parseConditional());
+        } while (this.matchPunctuation(','));
+        this.expectPunctuation(')');
+      }
+      if (args.length !== spec.arity) {
+        throw new ProScriptError(
+          `${fn}() takes ${spec.arity} argument${spec.arity === 1 ? '' : 's'}, found ${args.length}.`,
+          this.line,
+        );
+      }
+      for (const position of spec.lengthArgs) {
+        const argument = args[position];
+        const length = argument.kind === 'number' ? argument.value : Number.NaN;
+        if (!Number.isInteger(length) || length < 1 || length > MAX_LOOKBACK) {
+          throw new ProScriptError(
+            `Indicator length must be between 1 and ${MAX_LOOKBACK}.`,
+            this.line,
+          );
+        }
+      }
+      if (spec.rankArg !== undefined) {
+        const argument = args[spec.rankArg];
+        const rank = argument.kind === 'number' ? argument.value : Number.NaN;
+        if (!Number.isFinite(rank) || rank < 0 || rank > 1) {
+          throw new ProScriptError(
+            'A percentile rank must be a number between 0 and 1, as in percentile(x, 252, 0.6).',
+            this.line,
+          );
+        }
+      }
+      return { kind: 'call', fn, args };
+    }
+
     this.assertKnownSeries(token.value);
     return { kind: 'series', name: token.value };
-  }
-
-  private parseSeriesName(): string {
-    const token = this.peek();
-    if (token?.kind !== 'identifier') {
-      throw new ProScriptError('Cross functions accept two series names.', this.line);
-    }
-    this.index += 1;
-    this.assertKnownSeries(token.value);
-    return token.value;
   }
 
   private assertKnownSeries(name: string) {
@@ -440,7 +604,7 @@ class ConditionParser {
 
   private expectPunctuation(value: string) {
     if (!this.matchPunctuation(value)) {
-      throw new ProScriptError(`Expected "${value}" in condition.`, this.line);
+      throw new ProScriptError(`Expected "${value}" in expression.`, this.line);
     }
   }
 }
@@ -509,9 +673,7 @@ const parseSeriesDefinition = ({
   reservedNames: Set<string>;
   programKind: 'strategy' | 'indicator';
 }) => {
-  const match = line.match(
-    /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(sma|ema|rsi)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(\d+)\s*\)$/i,
-  );
+  const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
   if (!match) return false;
 
   if (series.length >= MAX_SERIES) {
@@ -523,33 +685,60 @@ const parseSeriesDefinition = ({
   }
 
   const seriesName = match[1].toLowerCase();
-  const sourceName = match[3].toLowerCase();
-  const length = Number(match[4]);
   if (reservedNames.has(seriesName) || knownSeries.has(seriesName)) {
     throw new ProScriptError(
       `Series name "${seriesName}" is reserved or already defined.`,
       lineNumber,
     );
   }
-  if (!knownSeries.has(sourceName)) {
-    throw new ProScriptError(`Unknown source series "${sourceName}".`, lineNumber);
+
+  const expression = new ExpressionParser(
+    tokenizeCondition(match[2], lineNumber),
+    knownSeries,
+    lineNumber,
+  ).parse(`Series "${seriesName}" needs a value.`);
+
+  series.push({ name: seriesName, expression, line: lineNumber });
+  knownSeries.add(seriesName);
+  return true;
+};
+
+const RISK_EXIT_PERCENT = /^(\d+(?:\.\d*)?|\.\d+)\s*%$/;
+const RISK_EXIT_MULTIPLE = /^(\d+(?:\.\d*)?|\.\d+)\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)$/;
+
+/**
+ * `stop_loss = 1.5 * atr14` or `stop_loss = 3%`. The multiple is fixed at
+ * compile time and the named series is sampled once at entry, so the protective
+ * distance cannot drift with later bars.
+ */
+const parseRiskExit = (
+  value: string,
+  lineNumber: number,
+  label: string,
+  knownSeries: ReadonlySet<string>,
+): RiskExitDefinition => {
+  const percent = value.match(RISK_EXIT_PERCENT);
+  if (percent) {
+    return { multiple: Number(percent[1]), unit: { kind: 'percent' }, line: lineNumber };
   }
-  if (!Number.isInteger(length) || length < 1 || length > MAX_LOOKBACK) {
+
+  const multiple = value.match(RISK_EXIT_MULTIPLE);
+  if (!multiple) {
     throw new ProScriptError(
-      `Indicator length must be between 1 and ${MAX_LOOKBACK}.`,
+      `${label} must be "<number> * <series>" or "<number>%", as in ${label} = 2 * atr14.`,
       lineNumber,
     );
   }
 
-  series.push({
-    name: seriesName,
-    fn: match[2].toLowerCase() as SeriesFunction,
-    source: sourceName,
-    length,
-    line: lineNumber,
-  });
-  knownSeries.add(seriesName);
-  return true;
+  const seriesName = multiple[2].toLowerCase();
+  if (!knownSeries.has(seriesName)) {
+    throw new ProScriptError(`Unknown series "${seriesName}". Define it above this rule.`, lineNumber);
+  }
+  const factor = Number(multiple[1]);
+  if (!Number.isFinite(factor) || factor <= 0) {
+    throw new ProScriptError(`${label} multiple must be greater than 0.`, lineNumber);
+  }
+  return { multiple: factor, unit: { kind: 'series', name: seriesName }, line: lineNumber };
 };
 
 export const compileProScript = (source: string): CompiledProScript => {
@@ -562,6 +751,8 @@ export const compileProScript = (source: string): CompiledProScript => {
   const knownSeries = new Set(BASE_SERIES);
   let name = 'Untitled strategy';
   let declarationSeen = false;
+  let stopLoss: RiskExitDefinition | null = null;
+  let trailingStop: RiskExitDefinition | null = null;
 
   lines.forEach((rawLine, zeroBasedLine) => {
     const lineNumber = zeroBasedLine + 1;
@@ -613,6 +804,18 @@ export const compileProScript = (source: string): CompiledProScript => {
       return;
     }
 
+    const riskExit = line.match(/^(stop_loss|trailing_stop)\s*=\s*(.+)$/i);
+    if (riskExit) {
+      const key = riskExit[1].toLowerCase();
+      if (settingLines.has(key))
+        throw new ProScriptError(`${key} is already configured.`, lineNumber);
+      settingLines.add(key);
+      const parsed = parseRiskExit(riskExit[2].trim(), lineNumber, key, knownSeries);
+      if (key === 'stop_loss') stopLoss = parsed;
+      else trailingStop = parsed;
+      return;
+    }
+
     if (
       parseSeriesDefinition({
         line,
@@ -631,7 +834,7 @@ export const compileProScript = (source: string): CompiledProScript => {
       if (rules.length >= MAX_RULES) {
         throw new ProScriptError(`A strategy can define at most ${MAX_RULES} rules.`, lineNumber);
       }
-      const condition = new ConditionParser(
+      const condition = new ExpressionParser(
         tokenizeCondition(rule[3], lineNumber),
         knownSeries,
         lineNumber,
@@ -666,6 +869,8 @@ export const compileProScript = (source: string): CompiledProScript => {
     positionSizePercent: settings.positionSizePercent,
     series,
     rules,
+    stopLoss,
+    trailingStop,
   };
 };
 
@@ -869,6 +1074,266 @@ const calculateRsi = (source: readonly number[], length: number) => {
   return output;
 };
 
+/** Wilder's smoothing: SMA seed, then `(previous * (n - 1) + value) / n`. */
+const calculateRma = (source: readonly number[], length: number) => {
+  const output = new Array<number>(source.length).fill(Number.NaN);
+  let seedSum = 0;
+  let seedCount = 0;
+  let previous = Number.NaN;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const value = source[index];
+    if (!Number.isFinite(value)) {
+      seedSum = 0;
+      seedCount = 0;
+      previous = Number.NaN;
+      continue;
+    }
+
+    if (!Number.isFinite(previous)) {
+      seedSum += value;
+      seedCount += 1;
+      if (seedCount === length) {
+        previous = seedSum / length;
+        output[index] = previous;
+      }
+      continue;
+    }
+
+    previous = (previous * (length - 1) + value) / length;
+    output[index] = previous;
+  }
+
+  return output;
+};
+
+/** Pine's `ta.tr(true)`: the first bar falls back to high − low. */
+const calculateTrueRange = (candles: readonly StrategyCandle[]) => {
+  const output = new Array<number>(candles.length).fill(Number.NaN);
+
+  for (let index = 0; index < candles.length; index += 1) {
+    const candle = candles[index];
+    if (index === 0) {
+      output[index] = candle.high - candle.low;
+      continue;
+    }
+    const previousClose = candles[index - 1].close;
+    output[index] = Math.max(
+      candle.high - candle.low,
+      Math.abs(candle.high - previousClose),
+      Math.abs(candle.low - previousClose),
+    );
+  }
+
+  return output;
+};
+
+const calculateExtreme = (source: readonly number[], length: number, wantHighest: boolean) => {
+  const output = new Array<number>(source.length).fill(Number.NaN);
+
+  for (let index = length - 1; index < source.length; index += 1) {
+    let best = wantHighest ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+    let complete = true;
+    for (let scan = index - length + 1; scan <= index; scan += 1) {
+      const value = source[scan];
+      if (!Number.isFinite(value)) {
+        complete = false;
+        break;
+      }
+      if (wantHighest ? value > best : value < best) best = value;
+    }
+    if (complete) output[index] = best;
+  }
+
+  return output;
+};
+
+/**
+ * Rolling percentile using Pine's nearest-rank convention
+ * (`idx = min(floor(size * rank), size - 1)` over the ascending window).
+ *
+ * Non-finite entries are skipped rather than poisoning the window, which is what
+ * makes conditional masking work: `up_trend ? pullback : na` contributes only on
+ * the bars that pass the mask, exactly like Pine pushing into an array under an
+ * `if`. The window must still be fully elapsed before any value is produced.
+ */
+const calculatePercentile = (source: readonly number[], length: number, rank: number) => {
+  const output = new Array<number>(source.length).fill(Number.NaN);
+  const scratch = new Float64Array(length);
+
+  for (let index = length - 1; index < source.length; index += 1) {
+    let size = 0;
+    for (let scan = index - length + 1; scan <= index; scan += 1) {
+      const value = source[scan];
+      if (Number.isFinite(value)) {
+        scratch[size] = value;
+        size += 1;
+      }
+    }
+    if (size === 0) continue;
+    const window = scratch.subarray(0, size);
+    window.sort();
+    output[index] = window[Math.min(Math.floor(size * rank), size - 1)];
+  }
+
+  return output;
+};
+
+interface ExpressionContext {
+  series: Record<string, number[]>;
+  candles: readonly StrategyCandle[];
+  cache: Map<Expression, number[]>;
+  trueRange: number[] | null;
+}
+
+/** A value counts as true only when it is a real number other than zero. */
+const truthy = (value: number) => Number.isFinite(value) && value !== 0;
+
+const constantArgument = (expression: Expression) =>
+  expression.kind === 'number' ? expression.value : Number.NaN;
+
+const compareValues = (operator: ComparisonOperator, left: number, right: number) => {
+  // Matches v1: a non-finite operand makes the comparison false rather than
+  // throwing, so warm-up bars simply do not fire rules.
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return 0;
+  if (operator === '>') return left > right ? 1 : 0;
+  if (operator === '>=') return left >= right ? 1 : 0;
+  if (operator === '<') return left < right ? 1 : 0;
+  if (operator === '<=') return left <= right ? 1 : 0;
+  if (operator === '==') return left === right ? 1 : 0;
+  return left !== right ? 1 : 0;
+};
+
+const applyArithmetic = (operator: ArithmeticOperator, left: number, right: number) => {
+  if (operator === '+') return left + right;
+  if (operator === '-') return left - right;
+  if (operator === '*') return left * right;
+  return right === 0 ? Number.NaN : left / right;
+};
+
+/**
+ * Expressions are evaluated once for the whole run and cached by node identity,
+ * so a series referenced from several rules is computed a single time.
+ */
+const materialize = (expression: Expression, context: ExpressionContext): number[] => {
+  const cached = context.cache.get(expression);
+  if (cached) return cached;
+
+  const barCount = context.candles.length;
+  let output: number[];
+
+  switch (expression.kind) {
+    case 'number': {
+      output = new Array<number>(barCount).fill(expression.value);
+      break;
+    }
+    case 'series': {
+      const values = context.series[expression.name];
+      if (!values) throw new ProScriptError(`Unknown series "${expression.name}".`);
+      output = values;
+      break;
+    }
+    case 'offset': {
+      const source = materialize(expression.operand, context);
+      output = new Array<number>(barCount).fill(Number.NaN);
+      for (let index = expression.bars; index < barCount; index += 1) {
+        output[index] = source[index - expression.bars];
+      }
+      break;
+    }
+    case 'negate': {
+      const source = materialize(expression.operand, context);
+      output = source.map((value) => -value);
+      break;
+    }
+    case 'not': {
+      const source = materialize(expression.operand, context);
+      output = source.map((value) => (truthy(value) ? 0 : 1));
+      break;
+    }
+    case 'arithmetic': {
+      const left = materialize(expression.left, context);
+      const right = materialize(expression.right, context);
+      output = new Array<number>(barCount);
+      for (let index = 0; index < barCount; index += 1) {
+        output[index] = applyArithmetic(expression.operator, left[index], right[index]);
+      }
+      break;
+    }
+    case 'comparison': {
+      const left = materialize(expression.left, context);
+      const right = materialize(expression.right, context);
+      output = new Array<number>(barCount);
+      for (let index = 0; index < barCount; index += 1) {
+        output[index] = compareValues(expression.operator, left[index], right[index]);
+      }
+      break;
+    }
+    case 'and':
+    case 'or': {
+      const left = materialize(expression.left, context);
+      const right = materialize(expression.right, context);
+      output = new Array<number>(barCount);
+      for (let index = 0; index < barCount; index += 1) {
+        const a = truthy(left[index]);
+        const b = truthy(right[index]);
+        output[index] = (expression.kind === 'and' ? a && b : a || b) ? 1 : 0;
+      }
+      break;
+    }
+    case 'conditional': {
+      const test = materialize(expression.test, context);
+      const whenTrue = materialize(expression.whenTrue, context);
+      const whenFalse = materialize(expression.whenFalse, context);
+      output = new Array<number>(barCount);
+      for (let index = 0; index < barCount; index += 1) {
+        output[index] = truthy(test[index]) ? whenTrue[index] : whenFalse[index];
+      }
+      break;
+    }
+    case 'cross': {
+      const left = materialize(expression.left, context);
+      const right = materialize(expression.right, context);
+      output = new Array<number>(barCount).fill(0);
+      for (let index = 1; index < barCount; index += 1) {
+        const currentLeft = left[index];
+        const previousLeft = left[index - 1];
+        const currentRight = right[index];
+        const previousRight = right[index - 1];
+        if (![currentLeft, previousLeft, currentRight, previousRight].every(Number.isFinite)) {
+          continue;
+        }
+        const crossed =
+          expression.direction === 'over'
+            ? currentLeft > currentRight && previousLeft <= previousRight
+            : currentLeft < currentRight && previousLeft >= previousRight;
+        output[index] = crossed ? 1 : 0;
+      }
+      break;
+    }
+    default: {
+      if (expression.fn === 'atr') {
+        context.trueRange ??= calculateTrueRange(context.candles);
+        output = calculateRma(context.trueRange, constantArgument(expression.args[0]));
+        break;
+      }
+      const source = materialize(expression.args[0], context);
+      const length = constantArgument(expression.args[1]);
+      if (expression.fn === 'sma') output = calculateSma(source, length);
+      else if (expression.fn === 'ema') output = calculateEma(source, length);
+      else if (expression.fn === 'rsi') output = calculateRsi(source, length);
+      else if (expression.fn === 'rma') output = calculateRma(source, length);
+      else if (expression.fn === 'highest') output = calculateExtreme(source, length, true);
+      else if (expression.fn === 'lowest') output = calculateExtreme(source, length, false);
+      else output = calculatePercentile(source, length, constantArgument(expression.args[2]));
+      break;
+    }
+  }
+
+  context.cache.set(expression, output);
+  return output;
+};
+
 const validateCandles = (candles: readonly StrategyCandle[]) => {
   if (candles.length < 2) throw new ProScriptError('At least two historical bars are required.');
   if (candles.length > MAX_BARS) {
@@ -898,29 +1363,33 @@ const validateCandles = (candles: readonly StrategyCandle[]) => {
   });
 };
 
-const buildSeries = (
+const buildSeriesContext = (
   program: { series: readonly SeriesDefinition[] },
   candles: readonly StrategyCandle[],
-) => {
+): ExpressionContext => {
   const series: Record<string, number[]> = {
     open: candles.map((candle) => candle.open),
     high: candles.map((candle) => candle.high),
     low: candles.map((candle) => candle.low),
     close: candles.map((candle) => candle.close),
     volume: candles.map((candle) => candle.volume),
+    bar_index: candles.map((_, index) => index),
   };
+  const context: ExpressionContext = { series, candles, cache: new Map(), trueRange: null };
 
+  // Definitions are compiled in source order and may only reference names
+  // declared above them, so a single forward pass resolves every dependency.
   for (const definition of program.series) {
-    const source = series[definition.source];
-    if (!source)
-      throw new ProScriptError(`Unknown source series "${definition.source}".`, definition.line);
-    if (definition.fn === 'sma') series[definition.name] = calculateSma(source, definition.length);
-    if (definition.fn === 'ema') series[definition.name] = calculateEma(source, definition.length);
-    if (definition.fn === 'rsi') series[definition.name] = calculateRsi(source, definition.length);
+    series[definition.name] = materialize(definition.expression, context);
   }
 
-  return series;
+  return context;
 };
+
+const buildSeries = (
+  program: { series: readonly SeriesDefinition[] },
+  candles: readonly StrategyCandle[],
+) => buildSeriesContext(program, candles).series;
 
 export const runProScriptIndicator = (
   source: string,
@@ -941,54 +1410,6 @@ export const runProScriptIndicator = (
   };
 };
 
-const valueAt = (expression: ValueExpression, index: number, series: Record<string, number[]>) =>
-  expression.kind === 'number'
-    ? expression.value
-    : (series[expression.name]?.[index] ?? Number.NaN);
-
-const evaluateCondition = (
-  condition: ConditionExpression,
-  index: number,
-  series: Record<string, number[]>,
-): boolean => {
-  if (condition.kind === 'and') {
-    return (
-      evaluateCondition(condition.left, index, series) &&
-      evaluateCondition(condition.right, index, series)
-    );
-  }
-  if (condition.kind === 'or') {
-    return (
-      evaluateCondition(condition.left, index, series) ||
-      evaluateCondition(condition.right, index, series)
-    );
-  }
-  if (condition.kind === 'cross') {
-    if (index === 0) return false;
-    const left = series[condition.left];
-    const right = series[condition.right];
-    const currentLeft = left?.[index] ?? Number.NaN;
-    const previousLeft = left?.[index - 1] ?? Number.NaN;
-    const currentRight = right?.[index] ?? Number.NaN;
-    const previousRight = right?.[index - 1] ?? Number.NaN;
-    if (![currentLeft, previousLeft, currentRight, previousRight].every(Number.isFinite))
-      return false;
-    return condition.direction === 'over'
-      ? currentLeft > currentRight && previousLeft <= previousRight
-      : currentLeft < currentRight && previousLeft >= previousRight;
-  }
-
-  const left = valueAt(condition.left, index, series);
-  const right = valueAt(condition.right, index, series);
-  if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
-  if (condition.operator === '>') return left > right;
-  if (condition.operator === '>=') return left >= right;
-  if (condition.operator === '<') return left < right;
-  if (condition.operator === '<=') return left <= right;
-  if (condition.operator === '==') return left === right;
-  return left !== right;
-};
-
 interface OpenPosition {
   side: StrategySide;
   entryIndex: number;
@@ -997,6 +1418,11 @@ interface OpenPosition {
   quantity: number;
   entryCommission: number;
   entryRuleLine: number;
+  /** Protective distances frozen at entry; null when the script declares none. */
+  stopDistance: number | null;
+  trailDistance: number | null;
+  /** Best close seen since entry — the anchor the trailing stop hangs from. */
+  extremeClose: number;
 }
 
 interface PendingAction {
@@ -1025,7 +1451,9 @@ export const runProScript = (
   const program = compileProScript(source);
   validateCandles(inputCandles);
   const candles = inputCandles.map((candle) => ({ ...candle }));
-  const numericSeries = buildSeries(program, candles);
+  const context = buildSeriesContext(program, candles);
+  const numericSeries = context.series;
+  const ruleValues = program.rules.map((rule) => materialize(rule.condition, context));
   const commissionRate = program.commissionPercent / 100;
   const trades: StrategyTrade[] = [];
   const equityCurve: StrategyEquityPoint[] = [];
@@ -1035,6 +1463,29 @@ export const runProScript = (
   let peakEquity = program.initialCapital;
   let exposureBars = 0;
   let totalCommission = 0;
+
+  /**
+   * Distance for a protective exit, frozen at entry.
+   *
+   * The unit series is read at `entryIndex - 1` — the signal bar — because the
+   * order fills at this bar's open, so the fill bar's own value is not knowable
+   * yet. This is Pine's `atr_entry := atr_14[1]`, and reading the fill bar
+   * instead would be lookahead.
+   */
+  const freezeRiskDistance = (
+    definition: RiskExitDefinition | null,
+    candleIndex: number,
+    entryPrice: number,
+  ): number | null => {
+    if (!definition) return null;
+    if (definition.unit.kind === 'percent') {
+      return (entryPrice * definition.multiple) / 100;
+    }
+    const unitIndex = Math.max(0, candleIndex - 1);
+    const unit = numericSeries[definition.unit.name]?.[unitIndex] ?? Number.NaN;
+    if (!Number.isFinite(unit) || unit <= 0) return null;
+    return unit * definition.multiple;
+  };
 
   const openPosition = (
     side: StrategySide,
@@ -1058,7 +1509,35 @@ export const runProScript = (
       quantity,
       entryCommission,
       entryRuleLine: ruleLine,
+      stopDistance: freezeRiskDistance(program.stopLoss, candleIndex, entryPrice),
+      trailDistance: freezeRiskDistance(program.trailingStop, candleIndex, entryPrice),
+      // Pine seeds the trail with `close[1]`: the signal bar's close is the last
+      // one known when the order is placed.
+      extremeClose: candleIndex > 0 ? candles[candleIndex - 1].close : entryPrice,
     };
+  };
+
+  /** Worst price the position may be held to, or null when nothing is armed. */
+  const stopLevelFor = (open: OpenPosition) => {
+    const levels: number[] = [];
+    if (open.stopDistance !== null) {
+      levels.push(
+        open.side === 'long'
+          ? open.entryPrice - open.stopDistance
+          : open.entryPrice + open.stopDistance,
+      );
+    }
+    if (open.trailDistance !== null) {
+      levels.push(
+        open.side === 'long'
+          ? open.extremeClose - open.trailDistance
+          : open.extremeClose + open.trailDistance,
+      );
+    }
+    if (levels.length === 0) return null;
+    // Whichever level is tightest wins, so the trail takes over once it passes
+    // the initial stop.
+    return open.side === 'long' ? Math.max(...levels) : Math.min(...levels);
   };
 
   const closePosition = (
@@ -1099,12 +1578,13 @@ export const runProScript = (
     position = null;
   };
 
+  const ruleFires = (ruleIndex: number, candleIndex: number) =>
+    truthy(ruleValues[ruleIndex][candleIndex]);
+
   const matchingRule = (action: StrategyRule['action'], side: StrategySide, candleIndex: number) =>
     program.rules.find(
-      (rule) =>
-        rule.action === action &&
-        rule.side === side &&
-        evaluateCondition(rule.condition, candleIndex, numericSeries),
+      (rule, ruleIndex) =>
+        rule.action === action && rule.side === side && ruleFires(ruleIndex, candleIndex),
     );
 
   const recordEquity = (candleIndex: number) => {
@@ -1142,17 +1622,46 @@ export const runProScript = (
       pending = null;
     }
 
+    // Protective exits are resting orders, so they trigger inside the bar rather
+    // than waiting for the next open. A bar that gaps through the level fills at
+    // the open, never at the unreachable stop price.
+    const armed = position as OpenPosition | null;
+    if (armed) {
+      const stopLevel = stopLevelFor(armed);
+      if (stopLevel !== null) {
+        const breached =
+          armed.side === 'long' ? candle.low <= stopLevel : candle.high >= stopLevel;
+        if (breached) {
+          const fill =
+            armed.side === 'long'
+              ? Math.min(candle.open, stopLevel)
+              : Math.max(candle.open, stopLevel);
+          closePosition(candleIndex, fill, 'stop', null);
+        } else {
+          armed.extremeClose =
+            armed.side === 'long'
+              ? Math.max(armed.extremeClose, candle.close)
+              : Math.min(armed.extremeClose, candle.close);
+        }
+      } else {
+        armed.extremeClose =
+          armed.side === 'long'
+            ? Math.max(armed.extremeClose, candle.close)
+            : Math.min(armed.extremeClose, candle.close);
+      }
+    }
+
     if (position) exposureBars += 1;
     recordEquity(candleIndex);
 
     if (candleIndex === candles.length - 1) continue;
     const currentPosition = position as OpenPosition | null;
     if (!currentPosition) {
-      const entryRule = program.rules.find(
-        (rule) =>
-          rule.action === 'enter' && evaluateCondition(rule.condition, candleIndex, numericSeries),
+      const entryRuleIndex = program.rules.findIndex(
+        (rule, ruleIndex) => rule.action === 'enter' && ruleFires(ruleIndex, candleIndex),
       );
-      if (entryRule) {
+      if (entryRuleIndex !== -1) {
+        const entryRule = program.rules[entryRuleIndex];
         pending = { kind: 'enter', side: entryRule.side, ruleLine: entryRule.line };
       }
       continue;

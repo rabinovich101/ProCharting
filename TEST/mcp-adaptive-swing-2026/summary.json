@@ -1,0 +1,82 @@
+{
+  "generatedAt": "2026-08-02T08:37:39.886Z",
+  "strategy": "ADAPTIVE SWING ENGINE v6.0 (Pine v5 → ProScript)",
+  "window": {
+    "evaluationStart": "2026-01-01",
+    "endDate": "2026-08-02",
+    "timeframe": "1d",
+    "market": "yahoo",
+    "barsLoaded": 1400,
+    "eligibilityBars": 1255,
+    "note": "The strategy requires bar_index >= 1255, so loading 1400 bars puts the first tradeable session on 2026-01-02."
+  },
+  "universe": {
+    "filter": "US stocks, marketCap >= $5B",
+    "symbols": 1166
+  },
+  "variants": [
+    {
+      "key": "ENVELOPE",
+      "label": "Envelope + gates (PHASE 4 wired in)"
+    },
+    {
+      "key": "GATES_ONLY",
+      "label": "Gates only (envelope dead, as Pine runs)"
+    }
+  ],
+  "results": [
+    {
+      "variant": "ENVELOPE",
+      "symbols": 1165,
+      "symbols_in_envelope": 2,
+      "symbols_with_trades": 3,
+      "total_trades": 8,
+      "trade_win_rate_pct": 0,
+      "profitable_symbols": 0,
+      "mean_net_profit_pct": -18.1801,
+      "median_net_profit_pct": -11.4725,
+      "aggregate_net_profit_usd": -54540.26,
+      "best": {
+        "symbol": "MS",
+        "net_profit_pct": -4.0635
+      },
+      "worst": {
+        "symbol": "WDC",
+        "net_profit_pct": -39.0043
+      }
+    },
+    {
+      "variant": "GATES_ONLY",
+      "symbols": 1165,
+      "symbols_in_envelope": 2,
+      "symbols_with_trades": 916,
+      "total_trades": 2583,
+      "trade_win_rate_pct": 32.6,
+      "profitable_symbols": 373,
+      "mean_net_profit_pct": 0.7235,
+      "median_net_profit_pct": -3.0606,
+      "aggregate_net_profit_usd": 662732.73,
+      "best": {
+        "symbol": "INTC",
+        "net_profit_pct": 153.1209
+      },
+      "worst": {
+        "symbol": "QBTS",
+        "net_profit_pct": -47.0792
+      }
+    }
+  ],
+  "failures": [
+    {
+      "symbol": "HUBB",
+      "variant": "ENVELOPE",
+      "error": "HUBB/ENVELOPE: Bar 85 has an invalid high/low range."
+    },
+    {
+      "symbol": "HUBB",
+      "variant": "GATES_ONLY",
+      "error": "HUBB/GATES_ONLY: Bar 85 has an invalid high/low range."
+    }
+  ],
+  "elapsedSeconds": 85.7
+}

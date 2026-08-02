@@ -774,8 +774,30 @@ export function StrategyLab({ candles, symbol, timeframe, onClose }: StrategyLab
                     <h3>Market series</h3>
                     <p>
                       Use the completed-bar series <code>open</code>, <code>high</code>,{' '}
-                      <code>low</code>, <code>close</code>, and <code>volume</code>. Derived series
-                      are evaluated from oldest to newest.
+                      <code>low</code>, <code>close</code>, <code>volume</code>, and{' '}
+                      <code>bar_index</code>. Read an earlier bar with a suffix:{' '}
+                      <code>close[1]</code> is the previous close. Derived series are evaluated
+                      from oldest to newest and may only reference names declared above them.
+                    </p>
+                  </section>
+                  <section className={styles.guideSection}>
+                    <h3>Expressions</h3>
+                    <p>
+                      Combine series with <code>+ - * /</code>, comparisons, <code>and</code>,{' '}
+                      <code>or</code>, <code>not</code>, and a conditional{' '}
+                      <code>test ? a : b</code>. Comparisons yield 1 or 0, so a named gate such as{' '}
+                      <code>trend = close &gt; sma50</code> can be reused in later rules. Use{' '}
+                      <code>na</code> to mask a bar out of a window.
+                    </p>
+                  </section>
+                  <section className={styles.guideSection}>
+                    <h3>Functions</h3>
+                    <p>
+                      <code>sma</code>, <code>ema</code>, <code>rsi</code>, <code>rma</code>,{' '}
+                      <code>highest</code>, <code>lowest</code> take a source and a length;{' '}
+                      <code>atr(length)</code> takes only a length;{' '}
+                      <code>percentile(source, length, rank)</code> takes a rank between 0 and 1
+                      and skips <code>na</code> bars. Lengths and ranks must be plain numbers.
                     </p>
                   </section>
                   <section className={styles.guideSection}>
@@ -784,6 +806,17 @@ export function StrategyLab({ candles, symbol, timeframe, onClose }: StrategyLab
                       Entry and exit rules read the current bar at its close. Orders fill at the
                       next bar open, with the declared commission and slippage applied. A reversal
                       closes first, then opens the opposite side.
+                    </p>
+                  </section>
+                  <section className={styles.guideSection}>
+                    <h3>Protective exits</h3>
+                    <p>
+                      <code>stop_loss</code> measures from the fill price and{' '}
+                      <code>trailing_stop</code> from the best close since entry. Write either as{' '}
+                      <code>2 * atr14</code> or <code>3%</code>. The named series is sampled once,
+                      on the signal bar, so the distance never drifts. Unlike rules, these are
+                      resting orders: they trigger inside the bar, and a bar that gaps through the
+                      level fills at the open.
                     </p>
                   </section>
                   <section className={styles.guideSection}>

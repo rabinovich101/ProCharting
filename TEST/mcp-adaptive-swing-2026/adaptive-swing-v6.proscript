@@ -1,0 +1,74 @@
+# ADAPTIVE SWING ENGINE v6.0 — converted from Pine Script v5.
+#
+# Faithful to the original except where the original was broken; every
+# deviation is called out inline and in README.md.
+strategy "Adaptive Swing Engine v6.0"
+initial_capital = 100000
+commission = 0.10%
+slippage = 0.05%
+position_size = 100%
+
+# ---- PHASE 1 — indicators ----
+# Volume and dollar-volume baselines exclude the current bar (Pine's [1]) so a
+# breakout bar cannot inflate its own baseline.
+atr14 = atr(14)
+sma50 = sma(close, 50)
+rsi14 = rsi(close, 14)
+dollar_vol = close * volume
+vol_avg20 = sma(volume[1], 20)
+addv20 = sma(dollar_vol[1], 20)
+vol_ratio = volume / vol_avg20
+
+# Consolidation high spans T-35..T-10, leaving the last nine bars out of the
+# base so the breakout is measured against the shelf, not against itself.
+cons_high = highest(high[10], 26)
+breakout = cons_high + 0.2 * atr14
+
+# ---- PHASE 2/3 — adaptive profile over the trailing 252 bars, ending at T-1 ----
+# Each percentile source is offset by one bar, which reproduces the Pine loop
+# `for i = 1 to 252` exactly: the current bar never profiles itself.
+vol_gate = percentile(vol_ratio[1], 252, 0.60)
+atr_pct = atr14 / close * 100
+atr_pct_med = percentile(atr_pct[1], 252, 0.50)
+addv_med = percentile(addv20[1], 252, 0.50)
+
+# FIX (Pine bug): `run_peak_close` was a running max seeded at the first loaded
+# bar and never reset, so the pullback was measured from the all-time high and a
+# p80 band of 1.33..1.69 ATR was unreachable for anything off its highs. A
+# rolling 252-bar peak is the statistic the band describes.
+peak_close = highest(close, 252)
+pullback = (peak_close - close) / atr14
+
+# Pine pushed a pullback sample only on bars closing above the 50-SMA. `na` masks
+# the other bars out of the percentile window instead.
+pb_up = close > sma50 ? pullback : na
+pb_p80 = percentile(pb_up[1], 252, 0.80)
+
+# ---- PHASE 4 — envelope (symbol eligibility) ----
+# FIX (Pine bug): the original computed this and never used it. Its thresholds
+# describe a tradeable symbol profile, so it belongs in the entry condition.
+env_atr = atr_pct_med >= 2.25 and atr_pct_med <= 5.64
+env_pb = pb_p80 >= 1.33 and pb_p80 <= 1.69
+env_addv = addv_med >= 500000000
+in_envelope = env_atr and env_pb and env_addv and bar_index >= 1255
+
+# ---- PHASE 5 — signal gates ----
+gate_liq = addv20 > 50000000
+gate_gap = open / close[1] - 1 <= 0.08
+gate_candle = close > open
+gate_trend = close > sma50
+gate_breakout = close >= breakout
+gate_volume = vol_ratio >= vol_gate and vol_gate > 0
+gate_rsi = rsi14 >= 50
+all_gates = gate_liq and gate_gap and gate_candle and gate_trend and gate_breakout and gate_volume and gate_rsi
+
+# ---- PHASE 6 — execution and risk ----
+# Pine's `enough_history` gate is redundant here: every percentile stays `na`
+# until its window is complete, so no rule can fire on a partly-warm profile.
+enter long when in_envelope and all_gates
+
+# The exits the Pine source staged (`entry_price`, `atr_entry`, `peak_close`) but
+# never wrote. `atr14` is sampled once, on the signal bar, matching the original's
+# `atr_entry := atr_14[1]`.
+stop_loss = 1.5 * atr14
+trailing_stop = 2.5 * atr14
