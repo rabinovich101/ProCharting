@@ -624,6 +624,73 @@ console.log('Structural checks');
   });
 }
 
+// ---------- EMA + MA / EMA Cross ----------
+
+const computeById = (definitionId: string, settings: Record<string, unknown> = {}) => {
+  const definition = getIndicatorDefinition(definitionId);
+  return computeIndicatorSeries(
+    {
+      id: `${definitionId}-test`,
+      definitionId,
+      visible: true,
+      settings: { ...definition.defaults, ...settings },
+    },
+    candles
+  );
+};
+
+{
+  const computed = computeById('ema-ma');
+  assert(computed.lines.length === 2, 'ema-ma plots two lines');
+  assert(computed.lines[0].label === 'EMA 9', `ema-ma line 1 labelled EMA 9, got ${computed.lines[0].label}`);
+  assert(computed.lines[1].label === 'MA 21', `ema-ma line 2 labelled MA 21, got ${computed.lines[1].label}`);
+  assertSeriesEqual(computed.lines[0].values, refEMA(closes, 9), 'ema-ma EMA line');
+  assertSeriesEqual(computed.lines[1].values, refSMA(closes, 21), 'ema-ma MA line');
+  assert(computed.lines[0].color !== computed.lines[1].color, 'ema-ma lines use distinct colors');
+  assert(!computed.markers || computed.markers.length === 0, 'ema-ma emits no cross markers');
+}
+
+{
+  const computed = computeById('ema-cross');
+  assert(computed.lines.length === 2, 'ema-cross plots two lines');
+  assert(computed.lines[0].label === 'EMA 9', `ema-cross line 1 labelled EMA 9, got ${computed.lines[0].label}`);
+  assert(computed.lines[1].label === 'EMA 21', `ema-cross line 2 labelled EMA 21, got ${computed.lines[1].label}`);
+
+  const shortEma = refEMA(closes, 9);
+  const longEma = refEMA(closes, 21);
+  assertSeriesEqual(computed.lines[0].values, shortEma, 'ema-cross short EMA');
+  assertSeriesEqual(computed.lines[1].values, longEma, 'ema-cross long EMA');
+
+  // Independent crossover reference: a marker at every bar where short-minus-long
+  // changes sign (or leaves equality).
+  const expectedCrosses: number[] = [];
+  for (let i = 1; i < closes.length; i += 1) {
+    const ps = shortEma[i - 1];
+    const pl = longEma[i - 1];
+    const cs = shortEma[i];
+    const cl = longEma[i];
+    if (ps === null || pl === null || cs === null || cl === null) continue;
+    if ((ps - pl) * (cs - cl) < 0 || (ps === pl && cs !== cl)) expectedCrosses.push(i);
+  }
+  const actualCrosses = (computed.markers ?? []).map((marker) => marker.index);
+  assert(expectedCrosses.length > 0, 'ema-cross reference found at least one crossover');
+  assert(
+    actualCrosses.length === expectedCrosses.length && actualCrosses.every((v, i) => v === expectedCrosses[i]),
+    `ema-cross markers match reference (${actualCrosses.length} vs ${expectedCrosses.length})`
+  );
+
+  // The EMA twin must not silently reuse the SMA path.
+  const smaCross = computeById('ma-cross');
+  assert(
+    smaCross.lines[0].label === 'MA 9' && smaCross.lines[1].label === 'MA 21',
+    'ma-cross still labels its lines MA'
+  );
+  assert(
+    !close(computed.lines[0].values.at(-1), smaCross.lines[0].values.at(-1)),
+    'ema-cross differs from ma-cross'
+  );
+}
+
 // ---------- full registry smoke test ----------
 
 console.log('Registry smoke test (every definition computes cleanly)');

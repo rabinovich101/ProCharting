@@ -31,7 +31,9 @@ export type IndicatorFormula =
   | 'lsma'
   | 'mcginley'
   | 'median'
+  | 'ema-ma'
   | 'ma-cross'
+  | 'ema-cross'
   | 'ma-ribbon'
   | 'bb'
   | 'bb-percent'
@@ -1408,9 +1410,22 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     case 'median':
       return { lines: [{ label: shortName, color, values: medianValues(values, period) }] };
 
-    case 'ma-cross': {
-      const shortMa = simpleMovingAverageValues(values, period);
-      const longMa = simpleMovingAverageValues(values, period2);
+    case 'ema-ma':
+      return {
+        lines: [
+          { label: `EMA ${period}`, color, values: exponentialMovingAverageValues(values, period) },
+          { label: `MA ${period2}`, color: secondaryColor, values: simpleMovingAverageValues(values, period2) },
+        ],
+      };
+
+    case 'ma-cross':
+    case 'ema-cross': {
+      // Same two-average crossover shape; only the averaging function differs.
+      const crossAverage =
+        definition.formula === 'ema-cross' ? exponentialMovingAverageValues : simpleMovingAverageValues;
+      const crossLabel = definition.formula === 'ema-cross' ? 'EMA' : 'MA';
+      const shortMa = crossAverage(values, period);
+      const longMa = crossAverage(values, period2);
       const markers: IndicatorMarker[] = [];
 
       for (let index = 1; index < candles.length; index += 1) {
@@ -1432,8 +1447,8 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
 
       return {
         lines: [
-          { label: `MA ${period}`, color, values: shortMa },
-          { label: `MA ${period2}`, color: secondaryColor, values: longMa },
+          { label: `${crossLabel} ${period}`, color, values: shortMa },
+          { label: `${crossLabel} ${period2}`, color: secondaryColor, values: longMa },
         ],
         markers,
       };
@@ -3282,6 +3297,26 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     defaults: { period: 9, period2: 21, source: 'close', color: '#2962ff', secondaryColor: '#ff6d00', tertiaryColor: '#ff9800' },
   },
   {
+    id: 'ema-cross',
+    name: 'EMA Cross',
+    shortName: 'EMA Cross',
+    description: 'Two exponential moving averages with cross markers',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'ema-cross',
+    defaults: { period: 9, period2: 21, source: 'close', color: '#2962ff', secondaryColor: '#ff6d00', tertiaryColor: '#ff9800' },
+  },
+  {
+    id: 'ema-ma',
+    name: 'EMA + MA',
+    shortName: 'EMA+MA',
+    description: 'Exponential and simple moving averages together',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'ema-ma',
+    defaults: { period: 9, period2: 21, source: 'close', color: '#2962ff', secondaryColor: '#ff6d00' },
+  },
+  {
     id: 'macd',
     name: 'MACD',
     shortName: 'MACD',
@@ -3923,7 +3958,9 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${period} ${trim(sanitizeFloat(settings.offset, defaults.offset ?? 0.85, -100, 100))} ${trim(
         sanitizeFloat(settings.sigma, defaults.sigma ?? 6, 0.1, 100)
       )}`;
+    case 'ema-ma':
     case 'ma-cross':
+    case 'ema-cross':
     case 'pivots-hl':
       return `${period} ${period2}`;
     case 'ma-ribbon':
@@ -4058,6 +4095,8 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   coppock: { period: 'WMA length', slowPeriod: 'Long ROC length', fastPeriod: 'Short ROC length' },
   crsi: { period: 'RSI length', period2: 'Up/down length', period3: 'ROC length' },
   'ma-cross': { period: 'Short length', period2: 'Long length' },
+  'ema-cross': { period: 'Short length', period2: 'Long length' },
+  'ema-ma': { period: 'EMA length', period2: 'MA length' },
   'ma-ribbon': { period: 'Length 1', period2: 'Length 2', period3: 'Length 3', period4: 'Length 4' },
   alligator: { period: 'Jaw length', period2: 'Teeth length', period3: 'Lips length' },
   'pivots-hl': { period: 'Pivot high bars', period2: 'Pivot low bars' },
@@ -4117,6 +4156,8 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   fisher: { color: 'Fisher color', secondaryColor: 'Trigger color' },
   'smi-ergodic': { color: 'SMI color', secondaryColor: 'Signal color' },
   'ma-cross': { color: 'Short MA', secondaryColor: 'Long MA', tertiaryColor: 'Crosses' },
+  'ema-cross': { color: 'Short EMA', secondaryColor: 'Long EMA', tertiaryColor: 'Crosses' },
+  'ema-ma': { color: 'EMA', secondaryColor: 'MA' },
   'ma-ribbon': {
     color: 'MA 1 color',
     secondaryColor: 'MA 2 color',
