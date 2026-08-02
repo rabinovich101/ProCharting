@@ -1,0 +1,85 @@
+# Price-line vs watchlist mismatch + countdown removal
+
+## Problem 1 — price on the right price line does not match the watchlist
+
+**Measured (Playwright, BTCUSDT 4H):** sampling the price-axis label and the
+watchlist/details price at the same instant every 500 ms, **5 of 24 samples
+disagreed (~21% of the time)** — e.g. axis `63,106.99` while the watchlist showed
+`63,106.00`.
+
+**Root cause — two different data paths running at different rates:**
+
+| | source | refresh |
+|---|---|---|
+| Price line / axis label | live Binance kline WebSocket → `chartPanes[i].candles.at(-1).close` (`app/page.tsx:19166-19176`) | every trade |
+| Watchlist row + details price | REST `/api/binance/ticker24` poll (`app/page.tsx:9734`, `10787`) | 5 s poll (`WIDGETBAR_QUOTE_POLL_MS`) behind a 4 s server cache (`CACHE_MS`) → up to ~9 s stale |
+
+The REST value itself is correct (verified: our route and `api.binance.com` both
+returned `63106.99`); it is simply **older** than the streamed candle close. So
+the same symbol shows two different numbers in the same viewport.
+
+**Fix:** the chart already streams the live price for every charted symbol — reuse
+it. Build a `symbol → live last` map from the panes and use it for the watchlist
+rows/details of any symbol currently on a chart, recomputing the 24h
+change/percent from the 24h open so the change column stays consistent.
+
+## Problem 2 — "the watch" on the price line
+
+The `2:27:36` under the last-price label is TradingView's **"Countdown to bar
+close"** timer (`formatCountdown`, rendered as the label subtext at
+`app/page.tsx:19272-19284`). We shipped it defaulting **on**; TradingView ships it
+**off**. Turning the default off both removes the clutter the user did not
+recognise and improves TV parity — the toggle stays in Price scale settings.
+
+## Checklist
+
+- [x] Reproduce and measure the mismatch with Playwright
+- [x] Confirm the REST value is correct and the gap is staleness, not a bad number
+- [x] Add `liveLastBySymbol` (symbol → streamed last close) derived from `chartPanes`
+- [x] Add `resolveWatchlistQuote()` that overlays the live last + recomputed 24h change
+- [x] Use it at the 3 consumption sites: details panel, watchlist rows, advanced view
+- [x] Default `showCountdown` to `false`
+- [x] Verify with Playwright: 0 mismatches over a sampling window, no countdown drawn
+- [x] Update ARCHITECTURE.md
+- [x] Review section
+
+## Review
+
+### Changes
+
+**`app/page.tsx`**
+
+1. `DEFAULT_PRICE_SCALE_APPEARANCE.showCountdown: true → false` (1 line). The
+   countdown timer no longer renders under the last-price label; the "Countdown to
+   bar close" checkbox in Price scale settings still turns it on.
+
+2. New `liveLastBySymbol` memo — maps every charted symbol to the last close of
+   its newest streamed candle (the exact value the price line draws).
+
+3. New `resolveWatchlistQuote(symbol)` helper — returns the polled quote with
+   `last` replaced by the streamed price when that symbol is charted, and
+   `change`/`changePercent` recomputed against the 24h open (`polledLast -
+   polledChange`) so the change column stays consistent with the live price.
+   Falls back to the untouched polled quote for symbols that are not charted.
+
+4. Three call sites now go through the helper instead of reading
+   `watchlistQuotes` directly: details panel, watchlist rows, advanced view.
+
+### Verification
+
+Playwright, BTCUSDT 4H, 40 samples at 500 ms:
+
+- before: 5/24 mismatches (~21%)
+- after: **0/40 mismatches**, and the axis label agreed with the details price and
+  the watchlist BTC row on every sample
+- price-label height is back to the no-countdown `30 px`; no `H:MM:SS` subtext
+  drawn on the price line
+- switching symbol (BTC → ETH) keeps them in lockstep
+
+### Notes
+
+- No new UI elements or styles were introduced (a value fix plus turning an
+  existing feature's default off), so the `design/` gallery flow was not
+  triggered.
+- Non-charted watchlist rows keep the 5 s poll — they have no price line beside
+  them to contradict, and streaming all 40 would add a socket for no visible gain.

@@ -105,6 +105,8 @@ The Labels and Lines flyouts expose only non-indicator values the current chart 
 
 Price-overlay indicators never create price-scale badges. Their latest values remain in the chart legend, while their strokes, fills, visibility, settings, and automatic-range contribution remain unchanged. This invariant is enforced once in the main price-axis renderer for every built-in and custom indicator, rather than through per-indicator or per-line exceptions.
 
+`Countdown to bar close` defaults **off**, matching TradingView. The timer is drawn as a subtext line under the last-price badge, growing it from 30px to 38px; leaving it on by default put an unexplained `H:MM:SS` on the price line. Saved layout snapshots do not persist `priceScaleAppearance`, so `createPriceScaleAppearance` falls back to this default for existing users too — no migration is needed.
+
 The legacy saved `ChartSettingsState.showCurrentPriceLine` value remains the all-pane master gate for the current-price label and line. Pane-level last-price label/line switches refine that gate and are synchronized into the existing Settings dialog's `Scales and lines` tab. When the master is off, the dependent label, line, and countdown controls stay checked according to their saved pane intent but become disabled with an accessible explanation. `More settings…` deliberately opens this presentation-only tab for signed-out users even though the top account-level Settings entry remains gated; the route changes only chart appearance and does not expose account data or account tools. This preserves older user intent instead of reviving a globally disabled current-price display during migration.
 
 Price-scale menus are portaled to the chart root and positioned against the trigger and viewport instead of remaining inside an overflow-clipped pane. The main menu and flyouts choose an available side, scroll within the visible area below the command bar, and expose a compact Back action when the flyout cannot sit beside its parent. Tabbing away closes the floating layer, while Arrow/Home/End navigation operates only on visible rows.
@@ -159,6 +161,17 @@ Missing provider fields remain absent and render as an em dash rather than an
 estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart
 interaction.
+
+Watchlist rows and the details block poll `/api/binance/ticker24` every 5s behind
+a 4s server cache, so their quote can trail the chart by ~9s — while the price
+line draws the kline socket's `latestCandle.close` on every trade. That let one
+symbol show two different prices in a single viewport. `resolveWatchlistQuote()`
+closes the gap: `liveLastBySymbol` maps each charted pane's symbol to the exact
+close the price line uses, and any watchlist quote for a charted symbol is served
+with that `last`, with `change`/`changePercent` recomputed against the 24h open
+(`polledLast - polledChange`) so the change column stays consistent. Symbols that
+are not on a chart keep the untouched polled quote — nothing on screen contradicts
+them, so they do not justify extra sockets.
 
 The right widget's shared market block continues to show live price/change,
 session status, and day/24h range. Its second block is selected from the typed
