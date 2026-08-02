@@ -185,3 +185,35 @@ Route checks: `binance-futures` -> SKHYNIXUSDT 1101.77, `bybit-spot` -> BTCUSDT 
 - [x] Add the unified crypto quote endpoint
 - [x] Poll the real watchlist grouped by venue
 - [x] Live-stream fallback for charted symbols
+
+## Follow-up 4 — a chart is only as live as its stream host
+
+Testing SKHYNIXUSDT (Binance USD-M futures) the price line sat frozen. Isolating the
+stream from this environment, 15s each:
+
+| host | messages |
+|---|---|
+| `stream.binance.com` (spot) BTCUSDT | 6 |
+| `fstream.binance.com` (futures) BTCUSDT | **0** |
+
+BTC futures pushes constantly, so 0 means this network cannot receive futures stream
+data — the socket completes its TLS handshake and then delivers nothing. That also means
+the frozen price line I measured on *both* localhost and production was my own network,
+not proof of a production bug, and I could not verify futures chart streaming from here.
+
+It does expose a real fragility: the app's `feedStatus` flips to `live` when SUBSCRIBE is
+sent, not when data arrives, so a silently dead stream looks healthy while the chart
+stops. The venue quote poll does not share that failure mode.
+
+**Fix:** when a pane's newest candle has not moved across two consecutive quote polls
+(~10s), treat the stream as idle and let the polled price drive the candle. A live
+stream always wins — its ticks keep changing the close, so the fallback never engages.
+
+Verified with the futures stream still dead: SKHYNIXUSDT price line went from frozen to
+**6 distinct prices in 35s** (1,119.29 -> 1,118.99), 0 mismatches against the watchlist.
+BTC spot (live stream) showed **0 bounce-backs** — no stale-poll flicker.
+
+- [x] Isolate stream delivery per host
+- [x] Establish the frozen line was environmental, not a prod regression
+- [x] Add the idle-stream fallback
+- [x] Confirm no jitter where the stream is healthy
