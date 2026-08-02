@@ -43,6 +43,30 @@ recognise and improves TV parity — the toggle stays in Price scale settings.
 - [x] Update ARCHITECTURE.md
 - [x] Review section
 
+## Follow-up — countdown still showing after the default change
+
+**I got the first diagnosis wrong.** I checked one fresh test-browser profile, saw its
+stored layout had no `priceScaleAppearance`, and concluded saved layouts never persist
+it. They do: `createSavedPaneSnapshot` writes the whole object, so **every layout saved
+while the countdown defaulted on carries `showCountdown: true`** and keeps drawing the
+timer no matter what the default becomes.
+
+Reproduced by seeding a layout with `showCountdown: true` → badge measured 38px
+(countdown showing) even with the new default.
+
+**Fix:** `stripLegacySavedCountdownPreference()` deletes that key from stored layouts
+once, guarded by `procharting.migrations.countdownDefaultOff`. Runs a single time, so a
+deliberate re-enable saved afterwards persists normally. Layouts are localStorage-only
+(no server copy), so this is complete coverage.
+
+Verified on the dev server from the seeded legacy state: badge 30px (countdown gone),
+key stripped from storage, flag `done`, toggle still re-enables it (38px), price moving
+and matching the watchlist (0 mismatches).
+
+- [x] Reproduce the persisted-layout regression
+- [x] Add the one-time migration
+- [x] Verify from the legacy state on the dev server
+
 ## Review
 
 ### Changes

@@ -1028,6 +1028,9 @@ const isYahooFinanceVenue = (venue: Venue) => venue === 'stocks' || venue === 'i
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
+// Marks the one-time cleanup of `showCountdown` baked into layouts saved while the
+// bar-close timer still defaulted on. See stripLegacySavedCountdownPreference().
+const COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
 const USER_TRACKING_DEVICE_STORAGE_KEY = 'procharting.userTrackingDevice';
 const MAX_SAVED_CHART_LAYOUTS = 12;
@@ -4978,6 +4981,24 @@ const createSavedPaneSnapshot = (pane: ChartPaneState): SavedChartPaneSnapshot =
   manualPriceRange: pane.manualPriceRange ? { ...pane.manualPriceRange } : null,
   viewRange: { ...pane.viewRange },
 });
+// `createSavedPaneSnapshot` persists the whole `priceScaleAppearance`, so every layout
+// saved while "Countdown to bar close" still defaulted on carries `showCountdown: true`
+// and keeps drawing the timer no matter what the default becomes. Drop that key once so
+// those panes fall back to the current default; a deliberate re-enable after this
+// migration is a real boolean again and persists normally.
+const stripLegacySavedCountdownPreference = (layouts: SavedChartLayout[]): boolean => {
+  let changed = false;
+  for (const layout of layouts) {
+    for (const pane of layout.panes ?? []) {
+      const appearance = pane?.priceScaleAppearance as Partial<PriceScaleAppearance> | undefined;
+      if (appearance && 'showCountdown' in appearance) {
+        delete appearance.showCountdown;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+};
 const createChartPaneStateFromSnapshot = (
   snapshot: SavedChartPaneSnapshot | undefined,
   refreshNonce = Date.now()
@@ -11879,6 +11900,13 @@ export default function Home() {
       if (!Array.isArray(parsedLayouts)) {
         seedDefaultSavedChartLayout();
         return;
+      }
+
+      if (window.localStorage.getItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY) !== 'done') {
+        if (stripLegacySavedCountdownPreference(parsedLayouts)) {
+          window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(parsedLayouts));
+        }
+        window.localStorage.setItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY, 'done');
       }
 
       const validLayouts = parsedLayouts
