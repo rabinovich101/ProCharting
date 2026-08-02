@@ -100,7 +100,7 @@ The strategy additionally needs arithmetic, bar offsets (`high[10]`), `atr`, `hi
 ### Phase E — wrap up
 - [x] `ARCHITECTURE.md` updated with the expression grammar and protective-exit semantics
 - [x] Review section below
-- [ ] Commit, push, clean up artifacts
+- [x] Commit, push, clean up artifacts (merged to `main` as PR #92, `34ce579`)
 
 ## Review
 
