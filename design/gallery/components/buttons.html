@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Buttons — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Buttons</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>button-toolbar — chrome workhorse (38px)</h2>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-btn-toolbar" type="button">Indicators</button><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><button class="pc-btn-toolbar is-hover" type="button">Indicators</button><span class="spec-tag">hover · surface-2</span></div>
+      <div class="spec-item"><button class="pc-btn-toolbar is-active" type="button">Indicators</button><span class="spec-tag">active · accent-soft + 40% hairline</span></div>
+      <div class="spec-item"><button class="pc-btn-toolbar is-disabled" type="button">Indicators</button><span class="spec-tag">disabled · 45% opacity</span></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>button-primary / button-ghost — dialog pair</h2>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-btn-primary" type="button">Apply</button><span class="spec-tag">primary rest</span></div>
+      <div class="spec-item"><button class="pc-btn-primary is-hover" type="button">Apply</button><span class="spec-tag">primary hover</span></div>
+      <div class="spec-item"><button class="pc-btn-ghost" type="button">Cancel</button><span class="spec-tag">ghost rest</span></div>
+      <div class="spec-item"><button class="pc-btn-ghost is-hover" type="button">Cancel</button><span class="spec-tag">ghost hover</span></div>
+      <div class="spec-item"><button class="pc-btn-primary is-disabled" type="button">Apply</button><span class="spec-tag">disabled</span></div>
+    </div>
+    <p class="spec-note">One primary per surface. Ghost is always its companion, never alone as main action.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>button-buy / button-sell</h2>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-btn-buy" type="button">Buy 64,772.10</button><span class="spec-tag">positive fill</span></div>
+      <div class="spec-item"><button class="pc-btn-sell" type="button">Sell 64,771.95</button><span class="spec-tag">negative fill</span></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>icon-button — 20px micro ghosts (legend/panel headers)</h2>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-icon-btn" type="button">👁</button><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><button class="pc-icon-btn is-hover" type="button">⚙</button><span class="spec-tag">hover</span></div>
+      <div class="spec-item"><button class="pc-icon-btn" type="button">⋯</button><span class="spec-tag">more</span></div>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

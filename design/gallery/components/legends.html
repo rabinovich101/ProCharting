@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Legends — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .pane {
+    background:
+      repeating-linear-gradient(0deg, transparent 0 39px, color-mix(in srgb, var(--text-muted) 8%, transparent) 39px 40px),
+      repeating-linear-gradient(90deg, transparent 0 39px, color-mix(in srgb, var(--text-muted) 8%, transparent) 39px 40px),
+      var(--surface-0);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+    padding: 12px;
+  }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Legends</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>legend rows — pinned top-left of each pane (58px from left in-app)</h2>
+    <div class="pane">
+      <div class="pc-legend">
+        <span class="sym">BTCUSDT</span><span class="src">· 15m · BINANCE</span>
+        <span class="val">O <span class="up">64,213.5</span></span>
+        <span class="val">H <span class="up">64,890.0</span></span>
+        <span class="val">L <span class="up">63,975.2</span></span>
+        <span class="val">C <span class="up">64,772.1</span></span>
+        <span class="val up">+558.6 (+0.87%)</span>
+      </div>
+      <div class="pc-legend">
+        <span class="sym">RSI</span><span class="src">14 close</span>
+        <span class="val" style="color: var(--accent-pink);">57.31</span>
+        <button class="pc-icon-btn" type="button" aria-label="Toggle visibility">👁</button>
+        <button class="pc-icon-btn" type="button" aria-label="Settings">⚙</button>
+        <button class="pc-icon-btn" type="button" aria-label="More">⋯</button>
+      </div>
+      <div class="pc-legend" style="opacity: 0.6;">
+        <span class="sym" style="text-decoration: line-through;">EMA 200</span><span class="src">hidden</span>
+        <button class="pc-icon-btn" type="button" aria-label="Show">🚫</button>
+      </div>
+    </div>
+    <p class="spec-note">Row: 72%-opaque surface-1, radius-sm, 3px 6px padding, label-dense 11/620.
+      Values in price-mono colored by direction. Icon micro-buttons appear on hover; hidden series dims to 60% with struck title.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>down-bar variant</h2>
+    <div class="pane">
+      <div class="pc-legend">
+        <span class="sym">ETHUSDT</span><span class="src">· 1h · BINANCE</span>
+        <span class="val">O <span class="down">3,412.8</span></span>
+        <span class="val">H <span class="down">3,420.0</span></span>
+        <span class="val">L <span class="down">3,377.4</span></span>
+        <span class="val">C <span class="down">3,390.6</span></span>
+        <span class="val down">−22.2 (−0.65%)</span>
+      </div>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Layout, Shape &amp; Elevation — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .space-row { align-items: center; display: flex; gap: 12px; margin-bottom: 6px; }
+  .space-row .bar { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 2px; height: 14px; }
+  .space-row .lbl { color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; width: 96px; }
+  .shape { align-items: center; background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text-muted); display: flex; font-size: 10px; font-family: var(--font-mono); height: 64px; justify-content: center; width: 96px; }
+  .elev { border-radius: var(--radius-md); color: var(--text-strong); display: grid; font-size: 11px; font-weight: 620; gap: 4px; padding: 14px; width: 200px; }
+  .elev small { color: var(--text-muted); font-weight: 400; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Foundations</span><h1>Layout, Shape &amp; Elevation</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>Spacing — base-2 micro grid</h2>
+    <div class="spec-stage">
+      <div class="space-row"><span class="lbl">--space-1 · 2px</span><span class="bar" style="width:2px"></span></div>
+      <div class="space-row"><span class="lbl">--space-2 · 4px</span><span class="bar" style="width:4px"></span></div>
+      <div class="space-row"><span class="lbl">--space-3 · 6px</span><span class="bar" style="width:6px"></span></div>
+      <div class="space-row"><span class="lbl">--space-4 · 8px</span><span class="bar" style="width:8px"></span></div>
+      <div class="space-row"><span class="lbl">--space-5 · 10px</span><span class="bar" style="width:10px"></span></div>
+      <div class="space-row"><span class="lbl">--space-6 · 12px</span><span class="bar" style="width:12px"></span></div>
+      <div class="space-row"><span class="lbl">--space-7 · 16px</span><span class="bar" style="width:16px"></span></div>
+      <div class="space-row"><span class="lbl">--space-8 · 20px</span><span class="bar" style="width:20px"></span></div>
+      <div class="space-row"><span class="lbl">--space-9 · 24px</span><span class="bar" style="width:24px"></span></div>
+      <p class="spec-note">Bars: 38px min-height, 5px 8px padding. Menus: 5px pad / 2px row gap. Dialog bodies: 16–20px.</p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Radius scale</h2>
+    <div class="spec-row">
+      <div class="spec-item"><div class="shape" style="border-radius: var(--radius-xs)">xs · 4px</div><span class="spec-tag">checks, swatches</span></div>
+      <div class="spec-item"><div class="shape" style="border-radius: var(--radius-sm)">sm · 6px</div><span class="spec-tag">rows, buy/sell</span></div>
+      <div class="spec-item"><div class="shape" style="border-radius: var(--radius-md)">md · 8px</div><span class="spec-tag">buttons, menus, modals</span></div>
+      <div class="spec-item"><div class="shape" style="border-radius: var(--radius-pill); width: 120px; height: 34px;">pill · 999</div><span class="spec-tag">chips, toggles</span></div>
+      <div class="spec-item"><div class="shape" style="border-radius: var(--radius-circle); width: 64px;">50%</div><span class="spec-tag">dots, avatars</span></div>
+    </div>
+    <p class="spec-note">Docked chrome is square — radius belongs to floating chrome and controls only.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Elevation</h2>
+    <div class="spec-row" style="padding: 10px 0 26px;">
+      <div class="elev" style="background: var(--surface-1); border: 1px solid var(--border-subtle);">Level 0–1 <small>docked chrome: hairlines + surface ladder, no shadow</small></div>
+      <div class="elev" style="background: color-mix(in srgb, var(--surface-1) 97%, #000); border: 1px solid var(--border-strong); box-shadow: var(--shadow-menu);">Level 2 <small>menus &amp; dropdowns — shadow-menu + lime powered edge</small></div>
+      <div class="elev" style="background: color-mix(in srgb, var(--surface-1) 97%, #000); border: 1px solid var(--border-strong); box-shadow: var(--shadow-modal);">Level 3 <small>modals — shadow-modal, deepest float</small></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Bar anatomy — 38px, divider-separated clusters</h2>
+    <div class="pc-bar" style="gap: 2px;">
+      <button class="pc-btn-toolbar" type="button">BTCUSDT</button>
+      <span class="pc-divider"></span>
+      <button class="pc-btn-toolbar" type="button">15m</button>
+      <button class="pc-btn-toolbar is-active" type="button">1h</button>
+      <button class="pc-btn-toolbar" type="button">4h</button>
+      <span class="pc-divider"></span>
+      <button class="pc-btn-toolbar" type="button">Indicators</button>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

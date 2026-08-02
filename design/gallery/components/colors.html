@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Colors — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+  .sw { background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+  .sw .fill { border-bottom: 1px solid var(--border-subtle); height: 56px; }
+  .sw .meta { display: grid; gap: 2px; padding: 8px 10px; }
+  .sw .name { font-size: 11px; font-weight: 620; }
+  .sw .val { color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Foundations</span><h1>Colors</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>Surfaces — depth ladder</h2>
+    <div class="grid" id="g-surfaces"></div>
+    <p class="spec-note">Docked chrome encodes depth by stepping the ladder, never by shadows.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Hairlines &amp; Ink</h2>
+    <div class="grid" id="g-ink"></div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Accent &amp; Semantic</h2>
+    <div class="grid" id="g-accent"></div>
+    <p class="spec-note">Lime is the only action color; pink the only counter color. Focus ring is the only blue.</p>
+  </section>
+
+<script>
+  const groups = {
+    "g-surfaces": ["--surface-0", "--surface-1", "--surface-2", "--surface-3", "--surface-light"],
+    "g-ink": ["--border-subtle", "--border-strong", "--text-strong", "--text-muted"],
+    "g-accent": ["--accent", "--accent-contrast", "--accent-soft", "--accent-pink", "--focus-ring", "--positive", "--negative", "--warn"],
+  };
+  function swatch(token, value) {
+    const card = document.createElement("div");
+    card.className = "sw";
+    const fill = document.createElement("div");
+    fill.className = "fill";
+    fill.style.background = "var(" + token + ")";
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = token;
+    const val = document.createElement("span");
+    val.className = "val";
+    val.textContent = value;
+    meta.append(name, val);
+    card.append(fill, meta);
+    return card;
+  }
+  function render() {
+    const cs = getComputedStyle(document.documentElement);
+    for (const [gid, tokens] of Object.entries(groups)) {
+      const el = document.getElementById(gid);
+      el.replaceChildren(...tokens.map(t => swatch(t, cs.getPropertyValue(t).trim())));
+    }
+  }
+  render();
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+<script src="../preview.js"></script>
+</body>
+</html>

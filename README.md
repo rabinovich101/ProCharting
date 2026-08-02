@@ -130,6 +130,7 @@ Recommended embedding notes:
 Dockerfile                 # Docker build for the chart app
 docker-compose.yml         # Local Docker run configuration
 TEST/binance-chart-test/   # Standalone Next.js chart app
+design/                    # Design system: DESIGN.md tokens/specs, WORKFLOW.md flow, gallery/ previews
 packages/core/             # createChart API and renderer orchestration
 packages/mcp/              # Standalone MCP server (stdio) for LLM scan/backtest tools
 packages/prices/           # Optional normalized price-data client

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Typography — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .type-row { align-items: baseline; border-bottom: 1px solid var(--border-subtle); display: flex; gap: 18px; padding: 12px 0; }
+  .type-row:last-child { border-bottom: 0; }
+  .type-meta { color: var(--text-muted); flex: 0 0 210px; font-family: var(--font-mono); font-size: 10px; }
+  .type-meta b { color: var(--text-strong); display: block; font-family: var(--font-ui); font-size: 11px; font-weight: 620; }
+  .t-display { font-size: clamp(38px, 6vw, 72px); font-weight: 860; letter-spacing: -0.2px; line-height: 1.05; }
+  .t-heading { font-size: 20px; font-weight: 800; }
+  .t-title { font-size: 16px; font-weight: 720; }
+  .t-input { font-size: 14px; font-weight: 500; }
+  .t-body { font-size: 13px; font-weight: 400; line-height: 1.45; }
+  .t-body-strong { font-size: 13px; font-weight: 650; }
+  .t-control { font-size: 12px; font-weight: 700; }
+  .t-mono { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
+  .t-dense { font-size: 11px; font-weight: 620; }
+  .t-micro { font-size: 10px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Foundations</span><h1>Typography</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>Hierarchy — Rubik (UI) · Geist Mono (numbers)</h2>
+    <div class="spec-stage">
+      <div class="type-row"><div class="type-meta"><b>display</b>clamp(38–72px) · 860 · −0.2px</div><div class="t-display">Chart everything.</div></div>
+      <div class="type-row"><div class="type-meta"><b>heading</b>20px · 800</div><div class="t-heading">Indicators, metrics &amp; strategies</div></div>
+      <div class="type-row"><div class="type-meta"><b>title</b>16px · 720</div><div class="t-title">Symbol Search</div></div>
+      <div class="type-row"><div class="type-meta"><b>input</b>14px · 500</div><div class="t-input">Search markets, e.g. BTCUSDT</div></div>
+      <div class="type-row"><div class="type-meta"><b>body</b>13px · 400 · 1.45</div><div class="t-body">Moving averages smooth price data to reveal the underlying trend direction.</div></div>
+      <div class="type-row"><div class="type-meta"><b>body-strong</b>13px · 650</div><div class="t-body-strong">Relative Strength Index</div></div>
+      <div class="type-row"><div class="type-meta"><b>control</b>12px · 700</div><div class="t-control">Indicators&nbsp;&nbsp;·&nbsp;&nbsp;Alert&nbsp;&nbsp;·&nbsp;&nbsp;Replay</div></div>
+      <div class="type-row"><div class="type-meta"><b>price-mono</b>12px · 500 · mono</div><div class="t-mono">O 64,213.50&nbsp;&nbsp;H 64,890.00&nbsp;&nbsp;L 63,975.25&nbsp;&nbsp;C 64,772.10&nbsp;&nbsp;+0.87%</div></div>
+      <div class="type-row"><div class="type-meta"><b>label-dense</b>11px · 620</div><div class="t-dense">Vol 21.4K · BINANCE · 15m</div></div>
+      <div class="type-row"><div class="type-meta"><b>micro-cap</b>10px · 600 · caps 0.4px</div><div class="t-micro">Technicals · Live · Beta</div></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Principles</h2>
+    <div class="spec-stage t-body">
+      <p style="margin:0 0 8px">· <b>12px/700</b> is the voice of the chrome — toolbar, menus, tabs.</p>
+      <p style="margin:0 0 8px">· <b>Numbers are mono</b> — anything that ticks renders in Geist Mono so columns don't jitter.</p>
+      <p style="margin:0">· <b>Caps are rare</b> — only 10px micro-caps run uppercase. Buttons are sentence case.</p>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>
