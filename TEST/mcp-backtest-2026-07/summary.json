@@ -1,0 +1,69 @@
+{
+  "generatedAt": "2026-08-02T07:24:39.835Z",
+  "window": {
+    "evaluationStart": "2026-07-01",
+    "endDate": "2026-08-02",
+    "dataStart": "2026-05-01",
+    "dataStartNote": "Loaded before the evaluation window so ema(8)/rsi(5) are warm on the first evaluated bar.",
+    "timeframe": "1d",
+    "market": "yahoo"
+  },
+  "universe": {
+    "filter": "US stocks, marketCap >= $30B",
+    "symbols": 350
+  },
+  "strategies": [
+    {
+      "key": "BUY_LONG",
+      "label": "Momentum Breakout Long",
+      "direction": "long",
+      "source": "# ProScript v1 — Momentum Breakout Long\nstrategy \"Momentum Breakout Long\"\ninitial_capital = 10000\ncommission = 0.10%\nslippage = 0.05%\nposition_size = 100%\n\nfast = ema(close, 3)\nslow = ema(close, 8)\nmomentum = rsi(close, 5)\n\nenter long when crossover(fast, slow) and momentum > 50\nexit long when crossunder(fast, slow) or momentum < 40\n"
+    },
+    {
+      "key": "SELL_SHORT",
+      "label": "Momentum Breakdown Short",
+      "direction": "short",
+      "source": "# ProScript v1 — Momentum Breakdown Short\nstrategy \"Momentum Breakdown Short\"\ninitial_capital = 10000\ncommission = 0.10%\nslippage = 0.05%\nposition_size = 100%\n\nfast = ema(close, 3)\nslow = ema(close, 8)\nmomentum = rsi(close, 5)\n\nenter short when crossunder(fast, slow) and momentum < 50\nexit short when crossover(fast, slow) or momentum > 60\n"
+    }
+  ],
+  "results": [
+    {
+      "strategy": "BUY_LONG",
+      "symbols": 350,
+      "symbols_with_trades": 343,
+      "total_trades": 698,
+      "profitable_symbols": 128,
+      "mean_net_profit_pct": -1.742,
+      "median_net_profit_pct": -1.9039,
+      "best": {
+        "symbol": "PYPL",
+        "net_profit_pct": 32.3252
+      },
+      "worst": {
+        "symbol": "CBRS",
+        "net_profit_pct": -35.343
+      },
+      "aggregate_net_profit_usd": -68854.95
+    },
+    {
+      "strategy": "SELL_SHORT",
+      "symbols": 350,
+      "symbols_with_trades": 338,
+      "total_trades": 645,
+      "profitable_symbols": 69,
+      "mean_net_profit_pct": -2.52,
+      "median_net_profit_pct": -3.6877,
+      "best": {
+        "symbol": "BE",
+        "net_profit_pct": 39.9665
+      },
+      "worst": {
+        "symbol": "CBRS",
+        "net_profit_pct": -30.9602
+      },
+      "aggregate_net_profit_usd": -92841.99
+    }
+  ],
+  "failures": [],
+  "elapsedSeconds": 18.8
+}

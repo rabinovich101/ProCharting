@@ -35,6 +35,28 @@ conversion is exact and needs no session padding.
 
 Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `TEST/binance-chart-test` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `TEST/binance-chart-test/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. The ProScript sandbox boundary is unchanged — the server only calls the existing compile/run functions.
 
+### Batch sweeps over the stdio transport
+
+`scripts/mcp-backtest-sweep.mjs` is a dependency-free JSON-RPC client that
+spawns `packages/mcp/dist/index.js`, pages `scan_market` for a universe, and
+runs `backtest_proscript` per symbol per strategy with a bounded worker pool and
+exponential-backoff retries, writing CSV plus a summary. It exists because a
+universe-wide sweep is impractical through a chat transcript: every backtest
+response embeds an equity curve, so hundreds of calls would exhaust an LLM
+context long before the data was assembled. `scripts/verify-backtest-sweep.mjs`
+re-runs a sample and recomputes the figures with independent arithmetic to
+check the emitted CSVs.
+
+Two properties of the engine shape any such sweep. Indicator warm-up is
+consumed *inside* the tested window (`ema(n)` first resolves at bar `n-1`,
+`rsi(n)` at bar `n`), so a short window must load extra leading history or the
+strategy stays blind through the opening bars. To then report only the window
+of interest, scope the run with the returned per-bar `equityCurve` rather than
+the top-level metrics — `downsampleEquity` only thins above
+`MAX_EQUITY_POINTS` (500), so shorter runs return one exact point per bar, and
+baselining on the close *before* the window attributes a position carried in
+from warm-up to the correct period.
+
 ## Custom ProScript Indicators
 
 The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `TEST/binance-chart-test/components/indicators/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.
