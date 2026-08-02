@@ -22,6 +22,7 @@ import {
   MCP_MARKETS,
   MCP_MAX_BARS,
   MCP_TIMEFRAMES,
+  type McpCandleRange,
   type McpMarket,
   type McpTimeframe,
 } from './candles';
@@ -148,6 +149,45 @@ const downsampleEquity = <T>(points: readonly T[]): T[] => {
   return sampled;
 };
 
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Accepts `YYYY-MM-DD` or a full ISO timestamp, returning epoch ms.
+ * A bare end date resolves to the end of that day, so `endDate: "2008-12-31"`
+ * includes that session instead of stopping at its midnight open.
+ */
+const parseDateInput = (
+  value: unknown,
+  label: string,
+  edge: 'start' | 'end',
+): number | undefined => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') {
+    throw new Error(`${label} must be a string date (YYYY-MM-DD or ISO timestamp).`);
+  }
+  const trimmed = value.trim();
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`${label} is not a valid date: "${value}".`);
+  }
+  if (edge === 'end' && DATE_ONLY_PATTERN.test(trimmed)) {
+    return parsed + 24 * 60 * 60 * 1000 - 1;
+  }
+  return parsed;
+};
+
+const resolveRequestedRange = (args: Record<string, unknown>): McpCandleRange => {
+  const startTime = parseDateInput(args.startDate, 'startDate', 'start');
+  const rawEnd = parseDateInput(args.endDate, 'endDate', 'end');
+  // A future end date would just yield the latest candle anyway; clamping keeps
+  // the echoed range honest.
+  const endTime = rawEnd === undefined ? undefined : Math.min(rawEnd, Date.now());
+  if (startTime !== undefined && endTime !== undefined && startTime >= endTime) {
+    throw new Error('startDate must be earlier than endDate.');
+  }
+  return { startTime, endTime };
+};
+
 const handleBacktestProscript = async (args: Record<string, unknown>) => {
   const market = args.market as McpMarket;
   if (!(MCP_MARKETS as readonly string[]).includes(market)) {
@@ -165,11 +205,13 @@ const handleBacktestProscript = async (args: Record<string, unknown>) => {
       ? args.source
       : DEFAULT_PROSCRIPT_SOURCE;
 
+  const requestedRange = resolveRequestedRange(args);
   const candles = await fetchMcpCandles(
     market,
     args.symbol,
     timeframe,
     Number(args.bars) || 500,
+    requestedRange,
   );
   const completed = selectCompletedStrategyCandles(candles, timeframe);
   const result = runProScript(source, completed);
@@ -183,6 +225,22 @@ const handleBacktestProscript = async (args: Record<string, unknown>) => {
       start: new Date(result.candles[0]?.time ?? 0).toISOString(),
       end: new Date(result.candles.at(-1)?.time ?? 0).toISOString(),
     },
+    // Present only when the caller pinned a window, so a provider clamp or a
+    // short history is visible against what was asked for.
+    ...(requestedRange.startTime !== undefined || requestedRange.endTime !== undefined
+      ? {
+          requestedRange: {
+            start:
+              requestedRange.startTime === undefined
+                ? null
+                : new Date(requestedRange.startTime).toISOString(),
+            end:
+              requestedRange.endTime === undefined
+                ? null
+                : new Date(requestedRange.endTime).toISOString(),
+          },
+        }
+      : {}),
     strategy: result.program.title,
     metrics: result.metrics,
     series: Object.keys(result.series),
@@ -276,7 +334,17 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         timeframe: { type: 'string', enum: [...MCP_TIMEFRAMES], description: 'Candle interval.' },
         bars: {
           type: 'number',
-          description: `Candles to load, 50-${MCP_MAX_BARS}. Defaults to 500. The last still-open candle is dropped before testing.`,
+          description: `Maximum candles to test, 50-${MCP_MAX_BARS}. Defaults to 500. Takes the most recent candles in the window. The last still-open candle is dropped before testing.`,
+        },
+        startDate: {
+          type: 'string',
+          description:
+            'Optional window start, YYYY-MM-DD or ISO timestamp. Omit to go `bars` back from endDate.',
+        },
+        endDate: {
+          type: 'string',
+          description:
+            'Optional window end, YYYY-MM-DD or ISO timestamp (a bare date includes that whole day). Omit for the latest candle. Yahoo intraday is limited by the provider to 60 days back for 5m/15m/30m and 730 days for 1h/4h; the returned `range` shows what was actually covered.',
         },
         source: { type: 'string', description: 'ProScript v1 strategy source. Defaults to the EMA crossover example.' },
       },

@@ -16,7 +16,41 @@ export type McpTimeframe = (typeof MCP_TIMEFRAMES)[number];
 
 export const MCP_MAX_BARS = 1500;
 
+/** Optional absolute window. Omitted bounds fall back to "`bars` back from now". */
+export interface McpCandleRange {
+  startTime?: number;
+  endTime?: number;
+}
+
 const FETCH_TIMEOUT_MS = 12_000;
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Calendar milliseconds to budget per bar when turning a `bars` count into a
+// date window. Equity sessions are 6.5h of a 24h day, 5 days of 7, so calendar
+// time runs ~5.2x ahead of bar time intraday; x6 absorbs that plus holidays.
+// Daily uses 365/252 trading days rounded up, weekly is near 1:1.
+const CALENDAR_MS_PER_BAR: Record<McpTimeframe, number> = {
+  '5m': 5 * MINUTE_MS * 6,
+  '15m': 15 * MINUTE_MS * 6,
+  '30m': 30 * MINUTE_MS * 6,
+  '1h': 60 * MINUTE_MS * 6,
+  '4h': 4 * 60 * MINUTE_MS * 6,
+  '1d': 1.6 * DAY_MS,
+  '1w': 7 * 1.1 * DAY_MS,
+};
+
+// How far back Yahoo actually serves each interval. 1h and 4h both read the
+// `60m` feed, which reaches ~2 years; the sub-hour feeds stop at 60 days.
+// Daily and weekly go back decades, so they stay uncapped.
+const YAHOO_MAX_LOOKBACK_MS: Partial<Record<McpTimeframe, number>> = {
+  '5m': 60 * DAY_MS,
+  '15m': 60 * DAY_MS,
+  '30m': 60 * DAY_MS,
+  '1h': 730 * DAY_MS,
+  '4h': 730 * DAY_MS,
+};
 
 const BINANCE_BASE: Record<'binance_spot' | 'binance_futures', string> = {
   binance_spot: 'https://api.binance.com/api/v3/klines',
@@ -37,6 +71,35 @@ const BYBIT_INTERVAL: Record<McpTimeframe, string> = {
   '4h': '240',
   '1d': 'D',
   '1w': 'W',
+};
+
+// Exact bar duration. Crypto venues trade 24/7, so bar count converts to
+// calendar time with no session/holiday correction.
+const TIMEFRAME_MS: Record<McpTimeframe, number> = {
+  '5m': 5 * MINUTE_MS,
+  '15m': 15 * MINUTE_MS,
+  '30m': 30 * MINUTE_MS,
+  '1h': 60 * MINUTE_MS,
+  '4h': 4 * 60 * MINUTE_MS,
+  '1d': DAY_MS,
+  '1w': 7 * DAY_MS,
+};
+
+// Binance and Bybit both return the *oldest* `limit` candles once a start
+// bound is set, whereas Yahoo returns the newest. Narrowing the window from
+// the left to hold at most `bars` candles makes every market return the tail
+// of the requested window, so `bars` means the same thing everywhere.
+const resolveCryptoRange = (
+  timeframe: McpTimeframe,
+  bars: number,
+  range: McpCandleRange,
+): McpCandleRange => {
+  if (range.startTime === undefined) return range;
+  const endTime = range.endTime ?? Date.now();
+  return {
+    endTime: range.endTime,
+    startTime: Math.max(range.startTime, endTime - bars * TIMEFRAME_MS[timeframe]),
+  };
 };
 
 const toFiniteNumber = (value: unknown): number | undefined => {
@@ -64,6 +127,7 @@ const fetchBinanceCandles = async (
   symbol: string,
   timeframe: McpTimeframe,
   bars: number,
+  range: McpCandleRange,
 ): Promise<StrategyCandle[]> => {
   if (!/^[A-Z0-9]{6,16}$/.test(symbol)) {
     throw new Error(`Invalid Binance symbol "${symbol}".`);
@@ -72,6 +136,9 @@ const fetchBinanceCandles = async (
   url.searchParams.set('symbol', symbol);
   url.searchParams.set('interval', timeframe);
   url.searchParams.set('limit', String(bars));
+  const bounds = resolveCryptoRange(timeframe, bars, range);
+  if (bounds.startTime !== undefined) url.searchParams.set('startTime', String(bounds.startTime));
+  if (bounds.endTime !== undefined) url.searchParams.set('endTime', String(bounds.endTime));
 
   const payload = await fetchJson(url);
   if (!Array.isArray(payload)) {
@@ -96,6 +163,7 @@ const fetchBybitCandles = async (
   symbol: string,
   timeframe: McpTimeframe,
   bars: number,
+  range: McpCandleRange,
 ): Promise<StrategyCandle[]> => {
   if (!/^[A-Z0-9]{3,24}$/.test(symbol)) {
     throw new Error(`Invalid Bybit symbol "${symbol}".`);
@@ -105,6 +173,9 @@ const fetchBybitCandles = async (
   url.searchParams.set('symbol', symbol);
   url.searchParams.set('interval', BYBIT_INTERVAL[timeframe]);
   url.searchParams.set('limit', String(Math.min(bars, 1000)));
+  const bounds = resolveCryptoRange(timeframe, Math.min(bars, 1000), range);
+  if (bounds.startTime !== undefined) url.searchParams.set('start', String(bounds.startTime));
+  if (bounds.endTime !== undefined) url.searchParams.set('end', String(bounds.endTime));
 
   const payload = (await fetchJson(url)) as {
     retCode?: number;
@@ -132,8 +203,21 @@ const fetchYahooCandles = async (
   symbol: string,
   timeframe: McpTimeframe,
   bars: number,
+  range: McpCandleRange,
 ): Promise<StrategyCandle[]> => {
-  const { candles } = await fetchYahooChartData(symbol, timeframe);
+  const endTime = range.endTime ?? Date.now();
+  // Budget enough calendar time to actually contain `bars` candles.
+  const requestedStart =
+    range.startTime ?? endTime - Math.ceil(bars * CALENDAR_MS_PER_BAR[timeframe]);
+  // Clamp to what Yahoo serves for this interval, whether the start came from
+  // the caller or from the bar budget — an over-long intraday range 404s.
+  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[timeframe];
+  const startTime =
+    maxLookbackMs === undefined
+      ? requestedStart
+      : Math.max(requestedStart, endTime - maxLookbackMs);
+
+  const { candles } = await fetchYahooChartData(symbol, timeframe, endTime, startTime);
   return limitCandles(candles, bars).map((candle) => ({
     time: toEpochMs(candle.time),
     open: candle.open,
@@ -149,14 +233,15 @@ export const fetchMcpCandles = async (
   rawSymbol: string,
   timeframe: McpTimeframe,
   rawBars: number,
+  range: McpCandleRange = {},
 ): Promise<StrategyCandle[]> => {
   const symbol = rawSymbol.trim().toUpperCase();
   const bars = Math.max(50, Math.min(MCP_MAX_BARS, Math.floor(rawBars) || 500));
   const candles =
     market === 'yahoo'
-      ? await fetchYahooCandles(symbol, timeframe, bars)
+      ? await fetchYahooCandles(symbol, timeframe, bars, range)
       : market === 'binance_spot' || market === 'binance_futures'
-        ? await fetchBinanceCandles(market, symbol, timeframe, bars)
-        : await fetchBybitCandles(market, symbol, timeframe, bars);
+        ? await fetchBinanceCandles(market, symbol, timeframe, bars, range)
+        : await fetchBybitCandles(market, symbol, timeframe, bars, range);
   return candles.sort((left, right) => left.time - right.time);
 };
