@@ -244,6 +244,11 @@ const handleBacktestProscript = async (args: Record<string, unknown>) => {
     strategy: result.program.title,
     metrics: result.metrics,
     series: Object.keys(result.series),
+    // Last value of every series. Cheap next to the equity curve, and it is the
+    // only way a caller can see why a gate never opened.
+    seriesLast: Object.fromEntries(
+      Object.entries(result.series).map(([name, values]) => [name, values.at(-1) ?? null]),
+    ),
     trades: result.trades.slice(-MAX_TRADES_RETURNED),
     truncatedTrades: Math.max(0, result.trades.length - MAX_TRADES_RETURNED),
     equityCurve: downsampleEquity(result.equityCurve),
@@ -265,6 +270,8 @@ const handleValidateProscript = (args: Record<string, unknown>) => {
       positionSizePercent: program.positionSizePercent,
       series: program.series.map((series) => series.name),
       rules: program.rules.length,
+      stopLoss: program.stopLoss,
+      trailingStop: program.trailingStop,
     };
   } catch (error) {
     if (error instanceof ProScriptError) {
@@ -318,7 +325,13 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     name: 'backtest_proscript',
     description:
       'Backtest a ProScript v1 strategy on historical candles from Binance, Bybit, or Yahoo Finance. ' +
-      'ProScript v1 strategies declare series (sma/ema/rsi) and enter/exit rules, for example:\n' +
+      'A strategy declares named series and enter/exit rules. Series accept full expressions: ' +
+      'arithmetic (+ - * /), bar offsets (close[1]), comparisons, and/or/not, a conditional ' +
+      '(test ? a : b), the na literal, and the functions sma/ema/rsi/rma/highest/lowest (source, ' +
+      'length), atr(length) and percentile(source, length, rank). Comparisons yield 1/0 so gates ' +
+      'can be named and reused. Optional protective exits: stop_loss and trailing_stop, written ' +
+      'as "2 * atr14" or "3%" — the named series is frozen at the signal bar, and these fill ' +
+      'inside the bar rather than at the next open. Example:\n' +
       DEFAULT_PROSCRIPT_SOURCE +
       '\nReturns performance metrics, capped trade list (newest 200), and a downsampled equity curve. ' +
       'Use validate_proscript first to iterate on script errors without fetching market data.',

@@ -2472,43 +2472,12 @@ button.watchlist-advanced-row:hover {
   flex: 1;
   height: 38px;
   outline: 0;
-  padding: 0 12px 0 34px;
+  padding: 0 12px;
   width: 100%;
 }
 
 .indicator-search input:focus {
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border-strong));
-}
-
-.search-glyph {
-  color: var(--text-muted);
-  height: 16px;
-  left: 27px;
-  position: absolute;
-  width: 16px;
-  z-index: 1;
-}
-
-.search-glyph::before {
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  content: "";
-  height: 9px;
-  left: 0;
-  position: absolute;
-  top: 0;
-  width: 9px;
-}
-
-.search-glyph::after {
-  background: currentColor;
-  content: "";
-  height: 6px;
-  left: 10px;
-  position: absolute;
-  top: 10px;
-  transform: rotate(-45deg);
-  width: 2px;
 }
 
 .indicator-picker-body {
@@ -5998,10 +5967,6 @@ button.watchlist-advanced-row:hover {
   .indicator-search {
     margin: 0 10px;
     min-height: 50px;
-  }
-
-  .search-glyph {
-    left: 17px;
   }
 
   .indicator-picker-body {
