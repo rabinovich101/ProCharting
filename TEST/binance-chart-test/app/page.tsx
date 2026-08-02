@@ -1092,7 +1092,10 @@ const DEFAULT_PRICE_SCALE_APPEARANCE: PriceScaleAppearance = {
   showLastPriceLabel: true,
   showPreviousCloseLabel: false,
   showHighLowLabels: false,
-  showCountdown: true,
+  // Off by default, like TradingView — the bar-close timer under the last-price
+  // label reads as unexplained clutter until you go looking for it. The
+  // "Countdown to bar close" checkbox in Price scale settings still enables it.
+  showCountdown: false,
   avoidLabelOverlap: true,
   showLastPriceLine: true,
   showPreviousCloseLine: false,
@@ -10722,6 +10725,37 @@ export default function Home() {
   const activeSymbol = activePane.symbol;
   const activeTimeframe = activePane.timeframe;
   const activeFeedStatus = activePane.feedStatus;
+
+  // The price line draws `latestCandle.close` straight off the kline socket, while
+  // watchlist quotes come from a 5s REST poll behind a 4s server cache — so the
+  // same symbol could show two different prices in one viewport. Map every charted
+  // symbol to the exact close the price line uses and overlay it onto its quote.
+  const liveLastBySymbol = useMemo(() => {
+    const live: Record<string, number> = {};
+    for (const pane of chartPanes) {
+      const close = pane.candles[pane.candles.length - 1]?.close;
+      if (Number.isFinite(close)) live[pane.symbol] = close;
+    }
+    return live;
+  }, [chartPanes]);
+
+  // Polled quote + the streamed last price. `change`/`changePercent` are recomputed
+  // against the 24h open (polled last minus polled change) so the change column
+  // stays consistent with the price shown next to it.
+  const resolveWatchlistQuote = (symbol: string): WatchlistQuote | null => {
+    const quote = watchlistQuotes[symbol] ?? null;
+    if (!quote) return null;
+    const liveLast = liveLastBySymbol[symbol];
+    if (!Number.isFinite(liveLast) || liveLast === quote.last) return quote;
+    const open24h = quote.last - quote.change;
+    return {
+      ...quote,
+      last: liveLast,
+      change: open24h > 0 ? liveLast - open24h : quote.change,
+      changePercent: open24h > 0 ? ((liveLast - open24h) / open24h) * 100 : quote.changePercent,
+    };
+  };
+
   const paneIndicatorsByPane = useMemo(
     () =>
       Array.from({ length: paneCount }, (_unused, paneIndex) =>
@@ -23913,7 +23947,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   };
   // ===== TradingView right widget bar =====
   const renderWatchlistPage = () => {
-    const selectedQuote = watchlistQuotes[activeSymbol] ?? null;
+    const selectedQuote = resolveWatchlistQuote(activeSymbol);
     const selectedAssetDetails = assetDetailsBySymbol[activeSymbol] ?? null;
     const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
     const selectedAssetType = getSymbolAssetType(activeSymbol);
@@ -24184,7 +24218,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     section.symbols.map((symbol) => {
                       const option = resolveWatchlistOption(symbol);
                       if (!option) return null;
-                      const quote = watchlistQuotes[symbol] ?? null;
+                      const quote = resolveWatchlistQuote(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
                       if (!watchlistDisplaySettings.tableView) {
@@ -25873,7 +25907,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     for (const symbol of section.symbols) {
                       const option = resolveOption(symbol);
                       if (!option) continue;
-                      rows.push({ section: section.name, symbol, option, quote: watchlistQuotes[symbol] ?? null });
+                      rows.push({ section: section.name, symbol, option, quote: resolveWatchlistQuote(symbol) });
                     }
                   }
 
