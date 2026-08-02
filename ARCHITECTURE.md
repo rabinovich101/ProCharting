@@ -162,6 +162,18 @@ estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart
 interaction.
 
+Price precision is per instrument, not per magnitude. `getPriceDecimals(symbol, value)`
+derives a symbol's decimals from the values its feed delivers — exchanges send prices
+already aligned to the instrument's tick size — and remembers the maximum seen per
+symbol so a tick that lands round cannot flicker the display narrower. This replaced a
+magnitude bucket (`>= 1` meant 2 decimals) that rendered XRP's `1.0802` as `1.08`,
+LINK's `8.276` as `8.28` and DOGE's `0.07011` as `0.0701`: those rows changed only when
+a move crossed a whole cent, so live prices looked frozen. Deriving from the data rather
+than a tick-size endpoint keeps one rule across all seven venues. The same value feeds
+the price axis, the last-price badge, the crosshair, drawing labels, the OHLC legend,
+the buy/sell buttons and every watchlist cell, so no two surfaces can disagree — and the
+axis width is measured with it, so wider labels are not clipped.
+
 Watchlist rows and the details block poll `/api/binance/ticker24` every 5s behind
 a 4s server cache, so their quote can trail the chart by ~9s — while the price
 line draws the kline socket's `latestCandle.close` on every trade. That let one
