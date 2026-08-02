@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Panels — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Panels — right widget bar</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>panel — docked frame (square corners, hairline seams)</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-panel">
+          <div class="pc-panel-header">
+            <h3>Watchlist</h3>
+            <span style="display: inline-flex; gap: 2px;">
+              <button class="pc-icon-btn" type="button" aria-label="Add">＋</button>
+              <button class="pc-icon-btn" type="button" aria-label="Settings">⚙</button>
+              <button class="pc-icon-btn" type="button" aria-label="More">⋯</button>
+            </span>
+          </div>
+          <div style="border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); display: flex; font-size: 10px; font-weight: 600; justify-content: space-between; letter-spacing: 0.4px; padding: 6px 12px; text-transform: uppercase;">
+            <span>Symbol</span><span>Last · Chg%</span>
+          </div>
+          <div class="pc-panel-row is-selected"><span style="font-weight: 650;">BTCUSDT</span><span class="num up">64,772.1 · +0.87%</span></div>
+          <div class="pc-panel-row is-hover"><span style="font-weight: 650;">ETHUSDT</span><span class="num down">3,390.6 · −0.65%</span></div>
+          <div class="pc-panel-row"><span style="font-weight: 650;">SOLUSDT</span><span class="num up">188.42 · +2.31%</span></div>
+          <div class="pc-panel-row"><span style="font-weight: 650;">AAPL</span><span class="num down">228.16 · −0.12%</span></div>
+        </div>
+        <span class="spec-tag">selected row: accent-soft + 2px accent left edge · hover: surface-2</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-panel">
+          <div class="pc-panel-header"><h3>Alerts</h3><button class="pc-icon-btn" type="button" aria-label="More">⋯</button></div>
+          <div class="pc-panel-empty">No alerts yet.<br /><br /><button class="pc-btn-primary" type="button">Create alert</button></div>
+        </div>
+        <span class="spec-tag">empty state: muted 12px copy + one primary</span>
+      </div>
+    </div>
+    <p class="spec-note">Docked chrome never rounds and never shadows — 1px border-subtle seams only. Header 16/720 with 20px icon ghosts.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

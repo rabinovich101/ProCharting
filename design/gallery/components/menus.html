@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Menus — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Menus</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>menu — dropdown shell (shadow-menu, 5px pad, 2px row gap)</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-menu">
+          <button class="pc-menu-item is-active" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Candles</span><span class="pc-menu-hint">⌥1</span></button>
+          <button class="pc-menu-item is-hover" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Bars</span><span class="pc-menu-hint">⌥2</span></button>
+          <button class="pc-menu-item" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Hollow candles</span><span class="pc-menu-hint">⌥3</span></button>
+          <button class="pc-menu-item" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Line</span><span class="pc-menu-hint">⌥4</span></button>
+          <hr class="pc-menu-sep" />
+          <button class="pc-menu-item" type="button"><span class="pc-menu-label">Chart settings…</span></button>
+          <button class="pc-menu-item is-danger" type="button"><span class="pc-menu-label">Remove all drawings</span></button>
+        </div>
+        <span class="spec-tag">states top→bottom: active(check) · hover · rest ·rest · separator · plain · danger</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-menu" style="min-width: 240px;">
+          <div style="color: var(--text-muted); font-size: 10px; font-weight: 600; letter-spacing: 0.4px; padding: 6px 8px 2px; text-transform: uppercase;">Intervals</div>
+          <button class="pc-menu-item" type="button"><span class="pc-menu-label">1 minute</span><span class="pc-menu-hint">1</span></button>
+          <button class="pc-menu-item is-active" type="button"><span class="pc-menu-label">15 minutes</span><span class="pc-menu-hint">15</span></button>
+          <button class="pc-menu-item" type="button"><span class="pc-menu-label">1 hour</span><span class="pc-menu-hint">60</span></button>
+        </div>
+        <span class="spec-tag">with micro-cap section eyebrow; active row may omit check when exclusive</span>
+      </div>
+    </div>
+    <p class="spec-note">Anchors 6px below trigger. Max-height min(360px, 100vh−112px), thin scrollbar. Shortcut hints right-aligned in price-mono.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

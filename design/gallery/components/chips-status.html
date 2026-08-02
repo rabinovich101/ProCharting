@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chips &amp; Status — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Chips &amp; Status</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>chip — pill tags (timeframes, categories, filters)</h2>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-chip" type="button">Oscillators</button><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><button class="pc-chip is-hover" type="button">Oscillators</button><span class="spec-tag">hover</span></div>
+      <div class="spec-item"><button class="pc-chip is-selected" type="button">Trend</button><span class="spec-tag">selected</span></div>
+      <div class="spec-item"><button class="pc-chip is-disabled" type="button">Premium</button><span class="spec-tag">disabled</span></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>status-dot — 8px + 16% halo of own color</h2>
+    <div class="spec-row">
+      <div class="spec-item"><span style="align-items:center; display:inline-flex; gap:8px; font-size:11px; font-weight:620;"><span class="pc-dot live"></span> Live</span><span class="spec-tag">--positive</span></div>
+      <div class="spec-item"><span style="align-items:center; display:inline-flex; gap:8px; font-size:11px; font-weight:620;"><span class="pc-dot warn"></span> Connecting</span><span class="spec-tag">--warn</span></div>
+      <div class="spec-item"><span style="align-items:center; display:inline-flex; gap:8px; font-size:11px; font-weight:620;"><span class="pc-dot off"></span> Offline</span><span class="spec-tag">--negative</span></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>badge — 10px micro-caps</h2>
+    <div class="spec-row">
+      <span class="pc-badge">Beta</span>
+      <span class="pc-badge" style="background: var(--accent-soft); color: var(--text-strong);">Live</span>
+      <span class="pc-badge" style="background: color-mix(in srgb, var(--negative) 18%, transparent); color: var(--negative);">Delisted</span>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>direction — mono deltas</h2>
+    <div class="spec-row" style="font-family: var(--font-mono); font-size: 12px;">
+      <span style="color: var(--positive);">▲ +1.24%</span>
+      <span style="color: var(--negative);">▼ −0.86%</span>
+      <span style="color: var(--text-muted);">0.00%</span>
+    </div>
+    <p class="spec-note">Lime up / pink down in dark theme; green/crimson in light. Never any other hue for direction.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

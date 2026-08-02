@@ -1,0 +1,555 @@
+---
+version: 1.0
+name: ProCharting-Design-System
+description: >
+  ProCharting is a data-dense trading terminal with TradingView-derived ergonomics
+  drawn on a violet-midnight canvas. Electric lime is the single action/positive
+  accent, hot pink the single counter/negative accent. Rubik (variable weights)
+  carries every UI role at 10–14px; Geist Mono carries prices and code. Chrome is
+  flat: depth comes from a four-step surface ladder and 1px hairlines, with real
+  shadows reserved for floating layers (menus, modals). Density is the point —
+  38px control rows, 2–8px gaps, zero decorative padding.
+
+colors:
+  surface-0: "#150f23"
+  surface-1: "#1f1633"
+  surface-2: "#271d3e"
+  surface-3: "#362d59"
+  surface-light: "#ffffff"
+  border-subtle: "rgba(207, 207, 219, 0.16)"
+  border-strong: "rgba(121, 98, 140, 0.48)"
+  text-strong: "#fffaff"
+  text-muted: "#bdb8c0"
+  accent: "#c2ef4e"
+  accent-contrast: "#150f23"
+  accent-soft: "rgba(194, 239, 78, 0.14)"
+  accent-pink: "#fa7faa"
+  focus-ring: "#9dc1f5"
+  positive: "#c2ef4e"
+  negative: "#fa7faa"
+  warn: "#fae07a"
+
+colors-light:
+  surface-0: "#f8f5fb"
+  surface-1: "#ffffff"
+  surface-2: "#f0eef6"
+  surface-3: "#e8e1f0"
+  border-subtle: "rgba(31, 22, 51, 0.13)"
+  border-strong: "rgba(66, 32, 130, 0.26)"
+  text-strong: "#1f1633"
+  text-muted: "#746783"
+  accent: "#422082"
+  accent-contrast: "#ffffff"
+  accent-soft: "rgba(66, 32, 130, 0.10)"
+  accent-pink: "#c84274"
+  focus-ring: "#6a5fc1"
+  positive: "#16846d"
+  negative: "#c84274"
+  warn: "#b98a12"
+
+typography:
+  micro-cap:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 10px
+    fontWeight: 600
+    lineHeight: 1.3
+    letterSpacing: 0.4px
+    transform: uppercase
+  label-dense:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 11px
+    fontWeight: 620
+    lineHeight: 1.3
+    letterSpacing: 0
+  control:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 12px
+    fontWeight: 700
+    lineHeight: 1.2
+    letterSpacing: 0
+  body:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.45
+    letterSpacing: 0
+  body-strong:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 13px
+    fontWeight: 650
+    lineHeight: 1.45
+    letterSpacing: 0
+  input:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.3
+    letterSpacing: 0
+  title:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 16px
+    fontWeight: 720
+    lineHeight: 1.25
+    letterSpacing: 0
+  heading:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: 20px
+    fontWeight: 800
+    lineHeight: 1.2
+    letterSpacing: 0
+  display:
+    fontFamily: "Rubik, Geist, system-ui, sans-serif"
+    fontSize: clamp(38px, 6vw, 72px)
+    fontWeight: 860
+    lineHeight: 1.05
+    letterSpacing: -0.2px
+  price-mono:
+    fontFamily: "Geist Mono, ui-monospace, Menlo, monospace"
+    fontSize: 12px
+    fontWeight: 500
+    lineHeight: 1.2
+    letterSpacing: 0
+
+rounded:
+  xs: 4px
+  sm: 6px
+  md: 8px
+  pill: 999px
+  circle: 50%
+
+spacing:
+  s1: 2px
+  s2: 4px
+  s3: 6px
+  s4: 8px
+  s5: 10px
+  s6: 12px
+  s7: 16px
+  s8: 20px
+  s9: 24px
+
+components:
+  button-toolbar:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
+    textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
+    typography: "{typography.control}"
+    rounded: "{rounded.md}"
+    border: "1px solid transparent"
+    minHeight: 38px
+    padding: 0 8px
+  button-toolbar-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  button-toolbar-active:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+  button-primary:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.accent-contrast}"
+    typography: "{typography.control}"
+    rounded: "{rounded.md}"
+    minHeight: 32px
+    padding: 0 14px
+  button-ghost:
+    backgroundColor: "transparent"
+    textColor: "{colors.text-muted}"
+    border: "1px solid {colors.border-strong}"
+    typography: "{typography.control}"
+    rounded: "{rounded.md}"
+    minHeight: 32px
+    padding: 0 12px
+  button-buy:
+    backgroundColor: "{colors.positive}"
+    textColor: "{colors.accent-contrast}"
+    typography: "{typography.control}"
+    rounded: "{rounded.sm}"
+  button-sell:
+    backgroundColor: "{colors.negative}"
+    textColor: "{colors.surface-0}"
+    typography: "{typography.control}"
+    rounded: "{rounded.sm}"
+  menu:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-menu}"
+    padding: 5px
+    gap: 2px
+    minWidth: 198px
+  menu-item:
+    backgroundColor: "transparent"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.body}"
+    rounded: "{rounded.md}"
+    minHeight: 38px
+    padding: 6px 8px
+  menu-item-hover:
+    backgroundColor: "{colors.surface-2}"
+  menu-item-active:
+    backgroundColor: "{colors.accent-soft}"
+    check: "{colors.accent} box with {colors.accent-contrast} tick"
+  modal:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-modal}"
+  text-input:
+    backgroundColor: "{colors.surface-0}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid {colors.border-strong}"
+    typography: "{typography.input}"
+    rounded: "{rounded.md}"
+    minHeight: 32px
+    padding: 0 9px
+  text-input-focused:
+    border: "1px solid {colors.accent}"
+    shadow: "0 0 0 3px {colors.accent-soft}"
+  status-dot:
+    size: 8px
+    rounded: "{rounded.circle}"
+    halo: "0 0 0 3px color-mix(in srgb, currentColor 16%, transparent)"
+  chip:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense}"
+    rounded: "{rounded.pill}"
+    padding: 2px 8px
+  chip-selected:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+  legend-row:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 72%, transparent)"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.label-dense}"
+    rounded: "{rounded.sm}"
+    padding: 3px 6px
+  panel:
+    backgroundColor: "{colors.surface-1}"
+    border: "1px solid {colors.border-subtle}"
+    headerTypography: "{typography.title}"
+    rowTypography: "{typography.body}"
+  divider:
+    backgroundColor: "{colors.border-subtle}"
+    size: "1px (24px tall inside 38px bars)"
+---
+
+# ProCharting Design System
+
+> Source of truth for every visual decision in ProCharting. The app
+> (`TEST/binance-chart-test`) may only ship what exists here first —
+> see `design/WORKFLOW.md` for the flow and `design/gallery/index.html`
+> for the drawn components.
+
+## Overview
+
+ProCharting is a **trading terminal**, not a marketing site: nearly every surface
+is an instrument. The design language is a violet-midnight canvas carrying dense,
+flat chrome, with a single electric-lime accent doing all "action/positive" work
+and hot pink doing all "counter/negative" work. Ergonomics are TradingView-derived
+(38px control bars, hairline-separated panes, hover-revealed affordances), but the
+palette and voice are ProCharting's own.
+
+**Key Characteristics:**
+
+- **Four-step surface ladder, no shadows in the plane.** `{colors.surface-0}` →
+  `{colors.surface-3}` encodes depth for everything docked in the layout. Real
+  shadows exist only on floating layers (menus `{shadow-menu}`, modals
+  `{shadow-modal}`).
+- **One accent, used sparingly.** Lime `{colors.accent}` marks the selected tool,
+  the active menu row, the focused input, the primary button, the live feed. It is
+  never body-text color, never a background wash beyond `{colors.accent-soft}`.
+- **Pink is the counterweight**, not a second brand color: down-candles, sell,
+  offline, destructive hovers.
+- **Direction is color-coded everywhere**: lime up / pink down in dark theme;
+  the light theme swaps to accessible green `#16846d` / crimson `#c84274` and
+  a deep-violet accent `#422082` because lime fails contrast on white.
+- **Density over air.** Core chrome text is 11–12px Rubik at heavy weights
+  (620–720). Gaps are 2–8px. A 1px `{components.divider}` — not padding — is what
+  separates command clusters.
+- **Hover reveals, active commits.** Resting chrome is quiet (muted ink,
+  near-transparent fills); hover lifts to `{colors.surface-2}`; the committed
+  state is always `{colors.accent-soft}` + stronger ink, often with a 40% accent
+  hairline.
+
+## Colors
+
+### Surfaces (dark, default)
+
+- **Surface 0** (`{colors.surface-0}` — `#150f23`): App canvas, chart backdrop,
+  input wells, code wells. The deepest layer; everything else sits on it.
+- **Surface 1** (`{colors.surface-1}` — `#1f1633`): Chrome — top bar, side rails,
+  widget-bar panels, menu/modal base (mixed 97% with black when floating).
+- **Surface 2** (`{colors.surface-2}` — `#271d3e`): The universal hover fill.
+- **Surface 3** (`{colors.surface-3}` — `#362d59`): Active/pressed fill, drag
+  handles, strongest structural hairline color.
+- **Surface Light** (`{colors.surface-light}` — `#ffffff`): Rare paper surface
+  (print/export previews). Never mixed into terminal chrome.
+
+### Hairlines
+
+- **Border Subtle** (`{colors.border-subtle}`): Panel seams, bar borders, row
+  dividers. The default line; it separates, it doesn't outline.
+- **Border Strong** (`{colors.border-strong}`): Edges of floating chrome (menus,
+  modals, inputs) and anything that must read as a discrete object.
+
+### Ink
+
+- **Text Strong** (`{colors.text-strong}` — `#fffaff`): Primary ink. Warm white,
+  never pure `#fff`.
+- **Text Muted** (`{colors.text-muted}` — `#bdb8c0`): Secondary ink, resting
+  labels, captions. Chrome labels often sit between the two via
+  `color-mix(… 84% …)` — resting controls are deliberately not full-strength.
+
+### Accent & Semantic
+
+- **Accent Lime** (`{colors.accent}` — `#c2ef4e`): THE action color. Selected
+  tool, active row, focused border, primary button fill, live dot, up-candles.
+- **Accent Contrast** (`{colors.accent-contrast}` — `#150f23`): Ink on lime fills.
+- **Accent Soft** (`{colors.accent-soft}`): 14% lime wash — selection fill and the
+  3px focus/selection glow `{glow-accent}`.
+- **Accent Pink** (`{colors.accent-pink}` — `#fa7faa`): Down/sell/offline/danger.
+- **Focus Ring** (`{colors.focus-ring}` — `#9dc1f5`): Keyboard focus only. The
+  only blue in the system — reserved so `:focus-visible` is unmistakable.
+- **Warn** (`{colors.warn}` — `#fae07a`): Connecting/stale feed states only.
+
+### Light theme
+
+Same token names, different values (see `colors-light` frontmatter). Rules that
+change with polarity: accent becomes deep violet `#422082` (lime fails on white);
+positive/negative become `#16846d`/`#c84274`; everything else is a straight
+surface/ink inversion. Components never reference raw hex, so they inherit the
+swap for free.
+
+## Typography
+
+### Font Family
+
+- **UI tier — Rubik** (variable). Every label, button, menu, panel, dialog.
+  Fallback: Geist, system-ui. Loaded with full variable weight axis; the system
+  intentionally uses off-grid weights (620, 650, 720, 860) for optical tuning at
+  small sizes.
+- **Mono tier — Geist Mono.** Prices, OHLC readouts, code (ProScript editor),
+  keyboard shortcuts in menus.
+
+### Hierarchy
+
+| Token | Size | Weight | Tracking | Use |
+|---|---|---|---|---|
+| `{typography.display}` | clamp(38–72px) | 860 | −0.2px | Marketing/empty-state hero only |
+| `{typography.heading}` | 20px | 800 | 0 | Dialog headlines, page sections |
+| `{typography.title}` | 16px | 720 | 0 | Panel/dialog titles, symbol name |
+| `{typography.input}` | 14px | 500 | 0 | Text inputs, search fields |
+| `{typography.body}` | 13px | 400 | 0 | Dialog body, list rows, descriptions |
+| `{typography.body-strong}` | 13px | 650 | 0 | Row titles, emphasized cells |
+| `{typography.control}` | 12px | 700 | 0 | Toolbar buttons, menu labels, tabs |
+| `{typography.price-mono}` | 12px | 500 | 0 | Prices, OHLC, deltas (mono) |
+| `{typography.label-dense}` | 11px | 620 | 0 | Legends, scale labels, table cells |
+| `{typography.micro-cap}` | 10px | 600 | 0.4px caps | Eyebrows, badges, status caps |
+
+### Principles
+
+- **12px/700 is the voice of the chrome.** Toolbar triggers, menu items and tabs
+  all speak `{typography.control}`; do not lighten it below 620 or it dissolves
+  against the midnight canvas.
+- **Numbers are mono.** Any value that updates live (price, %, OHLC, PnL) renders
+  in `{typography.price-mono}` so columns don't jitter.
+- **Caps are rare.** Only `{typography.micro-cap}` runs uppercase (0.4px
+  tracking): section eyebrows, tiny status badges. Buttons are sentence case —
+  this is a terminal, not a console brand.
+
+## Layout
+
+### Spacing
+
+Base-2 micro grid: `{spacing.s1}` 2 · `{spacing.s2}` 4 · `{spacing.s3}` 6 ·
+`{spacing.s4}` 8 · `{spacing.s5}` 10 · `{spacing.s6}` 12 · `{spacing.s7}` 16 ·
+`{spacing.s8}` 20 · `{spacing.s9}` 24.
+
+- **Bars**: 38px min-height, `5px 8px` padding, 0-gap clusters split by
+  `{components.divider}` (1px × 24px, 3px side margins).
+- **Menus**: 5px outer padding, 2px row gap, 38px rows padded `6px 8px`.
+- **Dialogs**: 16–20px body padding; headers `12px 16px` with a
+  `{colors.border-subtle}` bottom hairline.
+- **Panels (widget bar)**: 8–12px padding, 1px seams, no outer margins.
+
+### Grid & Chrome anatomy
+
+Fixed chrome frames an elastic center: top command bar (38px) · left drawing rail
+(~52px) · right widget bar (panel 320–360px + 44px icon rail) · bottom
+scale/status strip. The chart pane absorbs all remaining space. Floating layers
+anchor to their trigger with 6px offset (`top: calc(100% + 6px)`).
+
+### Whitespace Philosophy
+
+Whitespace is data room. Chrome earns its pixels: if a control can be 8px
+narrower, it should be. Air belongs inside dialogs and empty states, never inside
+bars. When something feels cramped, remove an element before adding padding.
+
+## Elevation & Depth
+
+| Level | Treatment | Use |
+|---|---|---|
+| 0 | Flat, hairline seams | All docked chrome: bars, rails, panels |
+| 1 | Surface ladder step (0→1→2→3) | Hover/active inside docked chrome |
+| 2 | `{shadow-menu}` + `{colors.border-strong}` | Dropdowns, context menus, tooltips |
+| 3 | `{shadow-modal}` + `{colors.border-strong}` | Dialogs, command palettes |
+
+Both floating shadows carry a faint 1px lime ring (8–9% accent) — the brand's
+"powered edge". No other glow effects exist; specifically, nothing in the chart
+plane ever casts a shadow.
+
+## Shapes
+
+| Token | Value | Use |
+|---|---|---|
+| `{rounded.xs}` | 4px | Check squares, color swatches, micro chips |
+| `{rounded.sm}` | 6px | Inputs in dense rows, list rows, buy/sell buttons |
+| `{rounded.md}` | 8px | Buttons, menus, modals, panels — the default |
+| `{rounded.pill}` | 999px | Timeframe chips, tag pills, toggles |
+| `{rounded.circle}` | 50% | Status dots, avatar, icon-only round buttons |
+
+7px/5px radii found in legacy CSS are drift — normalize to this scale when
+touching those components.
+
+## Components
+
+> States live as sibling entries in frontmatter (`-hover`, `-active`,
+> `-focused`). Every component below is drawn in `design/gallery/` — that
+> rendering is the acceptance reference.
+
+### Buttons
+
+**`button-toolbar`** — the workhorse of all chrome bars.
+- Resting: 18% `{colors.surface-1}` fill (near-transparent), transparent 1px
+  border, ink mixed 84% muted→strong, `{typography.control}`, `{rounded.md}`,
+  38px min-height, `0 8px` padding, 7px icon-gap.
+- `-hover`: fill `{colors.surface-2}`, ink `{colors.text-strong}`.
+- `-active` (tool engaged / menu open): fill `{colors.accent-soft}`, 40% accent
+  hairline, strong ink.
+- Transitions: background/color/border/shadow/transform at `{--motion-ui}` 160ms.
+
+**`button-primary`** — one per surface: dialog confirm, order submit.
+- Lime fill, `{colors.accent-contrast}` ink, `{rounded.md}`, 32px, `0 14px`.
+- Hover: 92% lime mix (slightly deeper); pressed: translateY(0.5px), no shadow.
+
+**`button-ghost`** — secondary dialog action. Transparent fill,
+`{colors.border-strong}` hairline, muted ink; hover lifts ink + border to accent.
+
+**`button-buy` / `button-sell`** — paired order buttons; positive/negative fills,
+dark ink on both (light theme: white ink), `{rounded.sm}`, equal widths.
+
+**`button-disabled`** — any variant at 45% opacity, pointer-events none. No
+grey remap; opacity keeps polarity intact.
+
+### Menus (`menu`, `menu-item`)
+
+Floating dropdowns and context menus.
+- Shell: 97% black-mixed `{colors.surface-1}`, `{colors.border-strong}` hairline,
+  `{rounded.md}`, `{shadow-menu}`, 5px padding, 2px row grid, min-width 198px,
+  max-height `min(360px, 100vh−112px)` with thin scrollbar.
+- Rows: 38px, `{rounded.md}`, ink strong; hover/focus `{colors.surface-2}`;
+  active row `{colors.accent-soft}` with lime check square (`{rounded.xs}`,
+  accent fill, contrast tick).
+- Right-aligned shortcut hints in `{typography.price-mono}` muted.
+- Section separators: 1px `{colors.border-subtle}` with 4px block margins.
+
+### Modal (`modal`)
+
+Dialog shell for pickers, settings, auth.
+- Same skin as menu but `{shadow-modal}`; header `{typography.title}` with close
+  icon-button; body 16–20px padding; footer right-aligned
+  `button-ghost` + `button-primary` pair.
+- Backdrop: `rgba(0,0,0,0.5)`; dialog centers, `min(520px, calc(100vw−32px))`.
+
+### Inputs (`text-input`, search rows)
+
+- Well: `{colors.surface-0}` fill, `{colors.border-strong}` hairline,
+  `{rounded.md}`, 32px min-height, `0 9px` padding, `{typography.input}`.
+- `-focused`: border `{colors.accent}` + `{glow-accent}` 3px wash. Keyboard
+  `:focus-visible` on non-text controls uses `{colors.focus-ring}` instead.
+- Search rows (symbol search, indicator picker): input stretches full row inside
+  a `{colors.border-subtle}`-bottomed header band.
+- Selects/steppers share the input skin; chevron/± affordances in muted ink.
+
+### Chips & Status
+
+**`chip`** — pill tags (timeframes, categories): `{colors.surface-2}` fill,
+`{typography.label-dense}` muted; `-selected` flips to `{colors.accent-soft}` +
+strong ink + 40% accent hairline.
+
+**`status-dot`** — 8px circle + 3px 16% halo of its own color. Live =
+`{colors.positive}`, connecting = `{colors.warn}`, offline = `{colors.negative}`.
+
+### Legends (`legend-row`)
+
+Floating readouts pinned top-left of panes (58px from left in-app).
+- Row: 72%-opaque `{colors.surface-1}` blur-less pill-ish bar, `{rounded.sm}`,
+  `3px 6px` padding, `{typography.label-dense}`.
+- OHLC values in `{typography.price-mono}` colored by direction
+  (`{colors.positive}`/`{colors.negative}`).
+- Hover reveals icon micro-buttons (eye, settings, ⋯) as 20px `{rounded.xs}`
+  ghosts.
+
+### Panels (`panel`) — right widget bar
+
+- Frame: `{colors.surface-1}`, 1px `{colors.border-subtle}` seams (no radius —
+  docked chrome is square; only floating chrome rounds).
+- Header: `{typography.title}` + icon-button cluster, `10px 12px`, bottom
+  hairline.
+- Rows: 32–36px, `{typography.body}`, hover `{colors.surface-2}`, selected
+  `{colors.accent-soft}` left-edge 2px accent bar.
+
+## Do's and Don'ts
+
+### Do
+- Consume tokens only: `var(--surface-2)`, `var(--accent-soft)` … Every color in
+  app CSS must resolve to a token in this file.
+- Keep the state grammar universal: rest = quiet, hover = `{colors.surface-2}`,
+  committed = `{colors.accent-soft}` (+ accent hairline), keyboard focus =
+  `{colors.focus-ring}`.
+- Use `{typography.price-mono}` for every live number.
+- Use the surface ladder for docked depth and shadows only for floating layers.
+- Draw a component in `design/gallery/` and get it approved before writing app
+  code (see WORKFLOW.md).
+
+### Don't
+- Don't introduce new hex values, new accents (no teal/orange/blue fills), or a
+  third semantic color — lime and pink carry the whole system.
+- Don't use lime for body text or large fills; `{colors.accent-soft}` is the
+  ceiling for washes.
+- Don't round docked chrome or shadow in-plane elements.
+- Don't go below 11px for anything interactive; 10px is caps-badges only.
+- Don't invent radii (7px, 5px are legacy drift) or spacing off the 2/4/6/8 grid.
+- Don't dim disabled controls by remapping to grey — use opacity.
+
+## Responsive Behavior
+
+### Breakpoints
+
+| Name | Width | Key changes |
+|---|---|---|
+| Desktop | ≥ 1152px | Full chrome: left rail, right widget bar, all clusters |
+| Compact | 768–1151px | Widget bar collapses to icon rail; toolbar clusters truncate with overflow menus |
+| Mobile | ≤ 767px | Rails become sheets; bars keep 38px height but drop labels to icons; dialogs go full-width (`calc(100vw−16px)`) |
+
+### Touch & density
+- Interactive rows never shrink below 38px on touch; icon-only buttons stay
+  ≥ 32×32 with expanded hit areas.
+- Density is preserved on mobile — the system drops *elements* (labels,
+  secondary clusters) rather than adding padding or growing type.
+- Menus become bottom sheets under 480px, keeping the same tokens.
+
+## Iteration Guide
+
+1. One component per iteration. Reference tokens and component names literally
+   (`{colors.accent-soft}`, `button-toolbar-active`) — never paraphrase.
+2. New element? Start at `design/proposals/_TEMPLATE.md`, then draw it in
+   `design/gallery/components/` using only `../tokens.css` variables.
+3. States are separate frontmatter entries (`-hover`, `-active`, `-focused`,
+   `-disabled`) — don't bury them in prose.
+4. Promotion to this file is the approval gate; app code lands after, consuming
+   the same variable names.
+5. If implementation reveals a better value, change it HERE first, then in the
+   app — the two must never drift.

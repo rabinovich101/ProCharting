@@ -1405,3 +1405,34 @@ Current performance vs TradingView lightweight-charts:
 `TEST/binance-chart-test/app/page.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
 ## Recent Time Price Opportunity Note
 standalone chart app now includes `time-price-opportunity` chart style in `TEST/binance-chart-test/app/page.tsx`. Rendering remains app-local on main price canvas: `TEST/binance-chart-test/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+
+## Design System Layer (design/)
+
+UI work is **design-first**: every visual element is drawn and approved in the repo-root
+`design/` layer before it is implemented in the app. The layer has four parts:
+
+- `design/DESIGN.md` — source of truth. YAML frontmatter holds machine-readable tokens
+  (colors dark+light, typography roles, radius, spacing, component specs with `-hover`/
+  `-active`/`-focused` state entries); the body documents color roles, type hierarchy,
+  elevation levels (flat docked chrome; `--shadow-menu`/`--shadow-modal` only on floating
+  layers), the universal state grammar, do's/don'ts, and responsive rules.
+- `design/tokens.css` — canonical CSS custom properties, **same variable names the app
+  defines on `.chart-terminal` in `TEST/binance-chart-test/app/globals.css`**
+  (`--surface-0…3`, `--text-strong/-muted`, `--accent`, `--accent-soft`, `--positive`,
+  `--negative`, `--focus-ring`, …) plus scale tokens (`--radius-*`, `--space-*`,
+  `--shadow-*`). Dark is default, `[data-theme="light"]` overrides. The two files must
+  hold identical values; changes land in design/ first, then the app.
+- `design/gallery/` — the drawing board. `index.html` (open directly in a browser, no
+  build step) embeds one spec page per foundation/component from
+  `gallery/components/*.html`. Pages are token-pure (`var(--token)` only), render every
+  state statically via `.is-hover`/`.is-active`/`.is-focus`/`.is-disabled` forced classes,
+  and share `.pc-*` recipes in `gallery/preview.css` — those recipes are the acceptance
+  reference the app CSS must match. `preview.js` handles the dark/light toggle
+  (postMessage into iframes because `file://` frames are opaque origins).
+- `design/proposals/` — in-flight specs copied from `_TEMPLATE.md`; deleted once promoted
+  into DESIGN.md.
+
+The process (Propose → Draw → Review → Promote → Implement → Verify → Sync) with the
+per-stage rules, the AI-session rules, and the definition of done lives in
+`design/WORKFLOW.md`. Verification is Playwright screenshot parity (app ↔ gallery ↔
+reference, both themes) plus a no-hardcoded-colors grep gate on changed CSS.

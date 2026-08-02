@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inputs — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Inputs</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>text-input — surface-0 well, border-strong hairline</h2>
+    <div class="spec-row">
+      <div class="spec-item"><input class="pc-input" placeholder="Search markets…" /><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><input class="pc-input is-focus" value="BTCUSDT" /><span class="spec-tag">focus · accent border + 3px accent-soft glow</span></div>
+      <div class="spec-item"><input class="pc-input is-disabled" value="Read only" disabled /><span class="spec-tag">disabled</span></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>select / stepper — share the input skin</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <select class="pc-select"><option>Close</option><option>Open</option><option>HL2</option><option>OHLC4</option></select>
+        <span class="spec-tag">select</span>
+      </div>
+      <div class="spec-item">
+        <span class="pc-stepper"><button type="button">−</button><output>14</output><button type="button">+</button></span>
+        <span class="spec-tag">stepper (indicator length)</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-swatch" type="button" style="background: var(--accent);" aria-label="Line color"></button>
+        <span class="spec-tag">color swatch 20px, radius-xs</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>search band — picker headers</h2>
+    <div style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; max-width: 420px;">
+      <div class="pc-search-band"><input class="pc-input is-focus" placeholder="Search indicators" style="min-width: 0;" /></div>
+      <div class="pc-panel-row"><span>Result row…</span></div>
+    </div>
+    <p class="spec-note">Band: surface-1@97% black-mix fill, hairline bottom seam; input stretches full row.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>checkbox row — shared with menu check grammar</h2>
+    <div class="spec-row">
+      <label class="pc-check-row"><span class="pc-menu-check"></span> Show volume</label>
+      <label class="pc-check-row"><span class="pc-menu-check" style="background: var(--accent); border-color: var(--accent); position: relative;"><i style="border-bottom:2px solid var(--accent-contrast); border-right:2px solid var(--accent-contrast); height:6px; left:4px; position:absolute; top:2px; transform:rotate(45deg); width:3px;"></i></span> Show last price line</label>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

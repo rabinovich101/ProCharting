@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ProCharting Design System — Gallery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../tokens.css" />
+<link rel="stylesheet" href="preview.css" />
+<style>
+  .hub { margin: 0 auto; max-width: 1240px; padding: 28px 24px 64px; }
+  .hub-head { align-items: flex-end; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; margin-bottom: 8px; }
+  .hub-head h1 { font-size: 26px; font-weight: 860; letter-spacing: -0.2px; margin: 0; }
+  .hub-head p { color: var(--text-muted); font-size: 13px; margin: 6px 0 0; max-width: 640px; }
+  .hub-links { color: var(--text-muted); font-size: 12px; margin: 14px 0 26px; }
+  .hub-links code { background: var(--surface-2); border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: 11px; padding: 2px 6px; }
+  .cards { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+  .card { background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+  .card header { align-items: center; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; padding: 10px 12px; }
+  .card header h2 { font-size: 13px; font-weight: 720; margin: 0; }
+  .card header a { color: var(--text-muted); font-size: 11px; font-weight: 620; text-decoration: none; }
+  .card header a:hover { color: var(--text-strong); }
+  .card iframe { background: var(--surface-0); border: 0; display: block; height: 340px; pointer-events: none; width: 100%; }
+  .card a.cover { display: block; }
+</style>
+</head>
+<body>
+<div class="hub">
+  <div class="hub-head">
+    <div>
+      <h1>ProCharting Design System</h1>
+      <p>Every element is drawn and approved here before it is implemented in the app.
+         Specs live in <strong>DESIGN.md</strong>; the process lives in <strong>WORKFLOW.md</strong>.</p>
+    </div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </div>
+  <div class="hub-links">
+    Flow: <code>proposals/&lt;slug&gt;.md</code> → draw in <code>gallery/components/</code> → approve into <code>DESIGN.md</code> → implement in <code>TEST/binance-chart-test</code> → verify parity.
+  </div>
+
+  <div class="cards">
+    <div class="card"><header><h2>Foundations · Colors</h2><a href="components/colors.html">open ↗</a></header><a class="cover" href="components/colors.html"><iframe src="components/colors.html" title="Colors"></iframe></a></div>
+    <div class="card"><header><h2>Foundations · Typography</h2><a href="components/typography.html">open ↗</a></header><a class="cover" href="components/typography.html"><iframe src="components/typography.html" title="Typography"></iframe></a></div>
+    <div class="card"><header><h2>Foundations · Layout, Shape &amp; Elevation</h2><a href="components/layout.html">open ↗</a></header><a class="cover" href="components/layout.html"><iframe src="components/layout.html" title="Layout"></iframe></a></div>
+    <div class="card"><header><h2>Buttons</h2><a href="components/buttons.html">open ↗</a></header><a class="cover" href="components/buttons.html"><iframe src="components/buttons.html" title="Buttons"></iframe></a></div>
+    <div class="card"><header><h2>Menus</h2><a href="components/menus.html">open ↗</a></header><a class="cover" href="components/menus.html"><iframe src="components/menus.html" title="Menus"></iframe></a></div>
+    <div class="card"><header><h2>Dialogs</h2><a href="components/dialogs.html">open ↗</a></header><a class="cover" href="components/dialogs.html"><iframe src="components/dialogs.html" title="Dialogs"></iframe></a></div>
+    <div class="card"><header><h2>Inputs</h2><a href="components/inputs.html">open ↗</a></header><a class="cover" href="components/inputs.html"><iframe src="components/inputs.html" title="Inputs"></iframe></a></div>
+    <div class="card"><header><h2>Chips &amp; Status</h2><a href="components/chips-status.html">open ↗</a></header><a class="cover" href="components/chips-status.html"><iframe src="components/chips-status.html" title="Chips and status"></iframe></a></div>
+    <div class="card"><header><h2>Legends</h2><a href="components/legends.html">open ↗</a></header><a class="cover" href="components/legends.html"><iframe src="components/legends.html" title="Legends"></iframe></a></div>
+    <div class="card"><header><h2>Panels</h2><a href="components/panels.html">open ↗</a></header><a class="cover" href="components/panels.html"><iframe src="components/panels.html" title="Panels"></iframe></a></div>
+  </div>
+</div>
+<script src="preview.js"></script>
+</body>
+</html>

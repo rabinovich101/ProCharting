@@ -1,0 +1,110 @@
+/* ============================================================================
+ * ProCharting Design Tokens — canonical source: design/DESIGN.md
+ * ----------------------------------------------------------------------------
+ * These are the SAME custom-property names the app consumes
+ * (TEST/binance-chart-test/app/globals.css → .chart-terminal).
+ * Gallery previews and app code share this vocabulary; never fork it.
+ *
+ * Governance: a color/size may only be used in the app if it exists here AND
+ * in DESIGN.md. Add tokens there first (see design/WORKFLOW.md).
+ * ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  /* Surfaces — violet-midnight ladder, deepest → most lifted */
+  --surface-0: #150f23; /* app canvas, code wells, input wells        */
+  --surface-1: #1f1633; /* chrome bars, menu + modal base             */
+  --surface-2: #271d3e; /* hover fill                                 */
+  --surface-3: #362d59; /* active fill, drag handles, strong hairline */
+  --surface-light: #ffffff; /* rare paper surface (exports, previews) */
+
+  /* Hairlines */
+  --border-subtle: rgba(207, 207, 219, 0.16); /* panel seams, dividers  */
+  --border-strong: rgba(121, 98, 140, 0.48);  /* floating chrome edges  */
+
+  /* Ink */
+  --text-strong: #fffaff;
+  --text-muted: #bdb8c0;
+
+  /* Accent — electric lime is THE brand action color */
+  --accent: #c2ef4e;
+  --accent-contrast: #150f23;             /* ink on accent fills        */
+  --accent-soft: rgba(194, 239, 78, 0.14); /* selection wash, glow ring */
+  --accent-pink: #fa7faa;                 /* counter-accent             */
+
+  /* Semantic */
+  --focus-ring: #9dc1f5; /* keyboard focus only — the only blue in the system */
+  --positive: #c2ef4e;   /* up-candle, live feed, buy                  */
+  --negative: #fa7faa;   /* down-candle, offline, sell                 */
+  --warn: #fae07a;       /* stale / connecting feed dot                */
+
+  /* Typography */
+  --font-ui: "Rubik", var(--font-geist-sans, "Geist"), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono, "Geist Mono"), ui-monospace, "Menlo", monospace;
+
+  /* Radius scale (observed: 4 / 6 / 8 / pill / circle) */
+  --radius-xs: 4px;   /* checks, swatches, micro chips        */
+  --radius-sm: 6px;   /* inputs, list rows, small buttons     */
+  --radius-md: 8px;   /* buttons, menus, modals, panels       */
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  /* Spacing scale (base-2 micro grid used by dense chrome) */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 16px;
+  --space-8: 20px;
+  --space-9: 24px;
+
+  /* Elevation */
+  --shadow-menu:
+    0 18px 52px rgba(0, 0, 0, 0.42),
+    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+  --shadow-modal:
+    0 26px 80px rgba(0, 0, 0, 0.54),
+    0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent);
+  --glow-accent: 0 0 0 3px var(--accent-soft);
+
+  /* Motion */
+  --motion-fast: 120ms ease;
+  --motion-ui: 160ms ease;
+
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --surface-0: #f8f5fb;
+  --surface-1: #ffffff;
+  --surface-2: #f0eef6;
+  --surface-3: #e8e1f0;
+  --surface-light: #ffffff;
+
+  --border-subtle: rgba(31, 22, 51, 0.13);
+  --border-strong: rgba(66, 32, 130, 0.26);
+
+  --text-strong: #1f1633;
+  --text-muted: #746783;
+
+  --accent: #422082;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(66, 32, 130, 0.1);
+  --accent-pink: #c84274;
+
+  --focus-ring: #6a5fc1;
+  --positive: #16846d;
+  --negative: #c84274;
+  --warn: #b98a12;
+
+  --shadow-menu:
+    0 18px 52px rgba(31, 22, 51, 0.18),
+    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+  --shadow-modal:
+    0 26px 80px rgba(31, 22, 51, 0.24),
+    0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent);
+
+  color-scheme: light;
+}
