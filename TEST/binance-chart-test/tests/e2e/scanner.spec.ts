@@ -287,6 +287,43 @@ test('loads a legacy local saved screen without a table view', async ({ page }) 
   );
 });
 
+test('preserves multiple moving-average periods from a legacy saved screen', async ({ page }) => {
+  await installMocks(page);
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          {
+            id: 'legacy-moving-averages',
+            name: 'Legacy moving averages',
+            filters,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        fieldFilters: [
+          { field: 'sma20', operator: 'gt', value: '100' },
+          { field: 'sma50', operator: 'lt', value: '250' },
+        ],
+      },
+    },
+  );
+
+  await page.goto('/scanner');
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Legacy moving averages' });
+  await expect(page.getByRole('button', { name: 'SMA 20 1D greater than 100' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'SMA 50 1D less than 250' })).toBeVisible();
+});
+
 test('opens from the existing rail icon and scans multiple asset types', async ({ page }) => {
   await installMocks(page);
   await page.goto('/');
@@ -453,6 +490,74 @@ test('accepts compact suffixes in numeric filters', async ({ page }) => {
   await expect(page.getByText('Mkt cap greater than or equal 4T')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('discovers canonical indicator names and restores indicator parameters', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  const canonicalNames = [
+    'Simple Moving Average (SMA)',
+    'Exponential Moving Average (EMA)',
+    'Relative Strength Index (RSI)',
+    'Moving Average Convergence Divergence (MACD)',
+    'Average True Range (ATR)',
+    'Average True Range Percent (ATR %)',
+  ];
+  for (const name of canonicalNames) {
+    await expect(catalog.getByRole('button', { name, exact: true })).toHaveCount(1);
+  }
+  await expect(
+    catalog.getByRole('button', {
+      name: /^(?:Simple Moving Average|Exponential Moving Average|Relative Strength Index|RSI) \(\d+\)$/i,
+    }),
+  ).toHaveCount(0);
+
+  const search = catalog.getByRole('searchbox', { name: 'Search available filters' });
+  await search.fill('Average True Range');
+  await expect(
+    catalog.getByRole('button', { name: 'Average True Range (ATR)', exact: true }),
+  ).toBeVisible();
+  await expect(
+    catalog.getByRole('button', { name: 'Average True Range Percent (ATR %)', exact: true }),
+  ).toBeVisible();
+
+  await search.fill('');
+  await catalog.getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  const length = editor.getByRole('combobox', { name: 'Length' });
+  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
+  await expect(length).toHaveValue('20');
+  await expect(timeframe).toHaveValue('1D');
+  await length.selectOption('50');
+  await timeframe.selectOption('60');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gt');
+  await editor.getByRole('textbox', { name: 'Value' }).fill('190');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'sma');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'sma', operator: 'gt', value: '190', length: '50', timeframe: '60' },
+  ]);
+
+  await page.getByRole('button', { name: /SMA 50.*greater than 190/i }).click();
+  const restoredEditor = page.getByRole('dialog', {
+    name: 'Simple Moving Average (SMA) filter',
+  });
+  await expect(restoredEditor.getByRole('combobox', { name: 'Length' })).toHaveValue('50');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gt');
+  await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('190');
 });
 
 test('keeps scanner controls and results usable on mobile', async ({ page }) => {

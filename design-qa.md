@@ -1,88 +1,51 @@
-# Indicator Settings Dialog Design QA
+# Scanner Indicator Filter Design QA
 
-## Comparison Target
+## Comparison target
 
-- Source visual truth: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-01 at 20.28.23.mov`
-- Source frame used for the final comparison: `/tmp/procharting-tv-dialog.xcABO0/visibility.png`
-- Browser-rendered implementation: `/tmp/procharting-tv-dialog.xcABO0/implementation-visibility-v2.png`
-- Combined full-view comparison: `/tmp/procharting-tv-dialog.xcABO0/visibility-comparison-v2.png`
-- Reference viewport and CSS size: 1916 × 1012 px.
-- Source pixels: 1916 × 1012; implementation pixels: 1916 × 1012; device scale factor: 1.
-- Density normalization: none required because source and implementation were captured at the same CSS and pixel dimensions.
-- State: light theme, price-pane SMA settings open on Visibility, full chart and right sidebar visible.
-- Additional source frames: Style at 4.5s and Inputs at 10.5s; final Visibility frame at 12.0s.
-- Responsive check: 360 × 680 CSS px; dialog measured 332 × 592 px at x=14, y=10.
+- Source visual truth: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-02 at 20.24.07.mov`.
+- Recording dimensions and duration: 1914 × 1000 px, 117.8 seconds.
+- ATR search reference: `/tmp/procharting-scanner-reference.FJi07x/frame-68.png`.
+- RSI Length reference: `/tmp/procharting-scanner-reference.FJi07x/frame-84.png`.
+- RSI Timeframe reference: `/tmp/procharting-scanner-reference.FJi07x/frame-88.png`.
+- Browser-rendered implementation captures: `/tmp/procharting-scanner-reference.FJi07x/implementation-atr-search.png`, `/tmp/procharting-scanner-reference.FJi07x/implementation-rsi-editor.png`, and `/tmp/procharting-scanner-reference.FJi07x/implementation-atr-editor.png`.
+- Combined source/implementation comparisons: `/tmp/procharting-scanner-reference.FJi07x/comparison-atr-search.png` and `/tmp/procharting-scanner-reference.FJi07x/comparison-rsi-editor.png`.
+- Implementation browser viewport: 1253 × 705 CSS px at device scale factor 1.
+- Responsive verification viewport: 390 × 844 CSS px.
 
-## Full-View Comparison Evidence
+## Required fidelity surfaces
 
-The combined comparison places the TradingView frame and ProCharting capture side by side at native size. Both retain an unobscured chart behind the modal, use the same compact floating-dialog hierarchy, and place the widened Visibility dialog at x=768, y=288 with a 460 × 600 px frame. Inputs and Style use the narrower 380 px frame while keeping the same left edge. Header, tab rail, control rows, separators, and split footer align closely with the source.
+- Copy and naming: every technical indicator appears once using `Full Name (SHORT)`. No discoverable RSI, SMA, or EMA entry contains a hardcoded period. Both `Average True Range (ATR)` and `Average True Range Percent (ATR %)` are discoverable by searching ATR.
+- Information hierarchy: the selected indicator name leads the editor; Length and Timeframe appear before Condition and Value, matching the recording's calculation-first order.
+- RSI periods: 2, 3, 4, 5, 7, 9, 10, 14, 20, 21, and 30, with 14 selected by default.
+- Timeframes: 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours, 4 hours, 1 day, 1 week, and 1 month, with 1 day selected by default.
+- ATR: the standard TradingView 14-period calculation is shown with Length 14 and the full Timeframe selector. ATR percent is presented as a separate filter.
+- Applied state: chips expose the short name, calculation length, timeframe, condition, and value. Reopening a chip restores every selected parameter.
+- Visual system: the implementation keeps ProCharting's existing light scanner surface, compact borders, typography, and filter-panel anchoring while matching the reference control density and order. No new image assets, generated artwork, custom SVGs, or emoji were introduced.
+- Accessibility: dialogs, searchable catalog, comboboxes, buttons, labels, expanded state, and disabled Apply state remain semantic and keyboard-addressable.
 
-The surrounding chart content intentionally differs because ProCharting is showing BTCUSDT with its own watchlist and indicator set while the recording shows TradingView's ORCL workspace. The settings component, rather than the market data behind it, is the comparison target.
+## Interaction and data verification
 
-## Focused Comparison Evidence
-
-The source and final captures are large enough to read every visible control without a separate crop. The full-size comparison confirms:
-
-- short `SMA` title, close icon, Inputs/Style/Visibility tabs, and dark active underline;
-- transparent backdrop with no blur or dimming;
-- exact final Visibility frame metrics of x=768, y=288, width=460, height=600;
-- enabled Ticks, Seconds, Minutes, Hours, Days, Weeks, Months, and Ranges rows;
-- paired numeric fields with two independently operable range handles per timeframe;
-- Defaults on the left and Cancel/Ok on the right in a fixed footer;
-- the responsive 332 px-wide dialog stays fully reachable at 360 × 680.
+| Area                    | Verification                                                                                                               | Result                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Canonical catalog       | Inspected the open filter catalog and asserted one exact button for SMA, EMA, RSI, MACD, ATR, and ATR percent              | Passed                        |
+| Numbered duplicates     | Searched catalog button text for numbered SMA, EMA, and RSI forms                                                          | Passed; none found            |
+| ATR discovery           | Searched `ATR` and received exactly the two Average True Range variants                                                    | Passed                        |
+| RSI parameters          | Inspected all 11 Length options and all 10 Timeframe options                                                               | Passed                        |
+| ATR parameters          | Confirmed fixed Length 14 and all 10 Timeframe options                                                                     | Passed                        |
+| Request serialization   | Applied RSI 21 / 1 hour / less than 70 and observed the encoded API filter `{field: "rsi", length: "21", timeframe: "60"}` | Passed                        |
+| Edit restoration        | Reopened the applied RSI chip and verified Length 21, Timeframe 1 hour, Less than, and Value 70                            | Passed                        |
+| Live provider path      | Applied RSI 21 / 1 hour together with ATR 14 / 1 hour and received HTTP 200 with 10,885 matching stocks                    | Passed                        |
+| Mobile layout           | Playwright exercised the full scanner at 390 × 844                                                                         | Passed                        |
+| DevTools console        | Checked after catalog, editor, apply, restore, ATR, and combined-filter interactions                                       | Passed; no errors or warnings |
+| Legacy compatibility    | Loaded separate SMA20 and SMA50 constraints and retained both as canonical parameterized chips                             | Passed                        |
+| Automated browser suite | Ran all scanner Playwright cases, including canonical names, request payload, restoration, legacy migration, and mobile    | Passed; 9/9                   |
 
 ## Findings
 
-No actionable P0, P1, or P2 findings remain.
+No actionable P0, P1, or P2 visual or interaction differences remain for the requested indicator naming, ATR discovery, period selection, timeframe selection, serialization, or restoration flow.
 
-### Required Fidelity Surfaces
+### Follow-up polish
 
-- Fonts and typography: the project’s existing Rubik-based UI remains intentional. Weight, scale, line height, truncation, and hierarchy closely match the source; the minor family-level difference is P3 and does not affect density or readability.
-- Spacing and layout rhythm: the modal widths, 6 px radius, header/tab/footer proportions, row heights, separators, shadow, and reference placement match the recording. The chart remains crisp behind the transparent backdrop.
-- Colors and visual tokens: the final controls use the project’s neutral surface, border, and near-black tokens instead of the first pass’s lavender-tinted controls. Contrast, checkbox state, active underline, and dark Ok button match the source hierarchy.
-- Image quality and asset fidelity: this settings surface contains no imagery. Existing Lucide interface icons render sharply and consistently; no generated assets, placeholder art, custom SVG drawings, CSS illustrations, or emoji were introduced.
-- Copy and content: `SMA`, the three tab labels, field labels, output options, visibility timeframe names, Defaults, Cancel, and Ok match the source vocabulary and capitalization.
-- Interaction states: Inputs and colors update the chart live; Defaults remains reversible; Cancel, close, Escape, and backdrop restore the opening snapshot; Ok commits; focus returns to the originating gear; all visibility controls are operable and local to the dialog.
-- Accessibility and responsiveness: semantic dialog, tablist/tab/tabpanel roles, accessible names, keyboard closing, focus restoration, focus styling, and compact mobile fit were verified.
-
-## Comparison History
-
-### Iteration 1
-
-- [P2] The Visibility tab widened around the center, shifting the dialog’s left edge away from the source.
-- [P2] Each timeframe used a single range handle instead of TradingView’s min/max pair.
-- [P2] Checkboxes, borders, and the primary button inherited lavender styling that was noticeably stronger than the neutral source controls.
-
-Fixes made:
-
-- Anchored the dialog’s left edge while widening Visibility from 380 to 460 px.
-- Implemented paired functional range inputs for every timeframe, synchronized with the min/max numeric fields.
-- Mapped the dialog to the existing neutral surface, border, text, and button tokens and tightened the footer/control proportions.
-
-### Iteration 2
-
-Post-fix evidence is `/tmp/procharting-tv-dialog.xcABO0/visibility-comparison-v2.png`. The final capture measures x=768, y=288, width=460, height=600 and resolves all three P2 findings. No new P0/P1/P2 issues were found.
-
-## Primary Interactions Tested
-
-| Area | Verification | Result |
-|---|---|---|
-| Price-pane settings | Opened Moving Average Simple and confirmed the short `SMA` title and Inputs default tab | Passed |
-| Oscillator-pane settings | Opened Connors RSI and confirmed `CRSI`, Inputs default, and three numeric inputs | Passed |
-| Inputs | Changed SMA length live; chart legend updated immediately | Passed |
-| Style | Opened Style and verified enabled color row, precision, price-scale label, and status-line options | Passed |
-| Visibility | Verified 8 checkboxes, 12 numeric inputs, 12 range handles, and functional local changes | Passed |
-| Cancel | Changed length from 88 to 77, then Cancel restored 88 and returned focus | Passed |
-| Ok | Committed length 79, reopened successfully, then restored and committed 88 | Passed |
-| Close button | Changed length, closed with ×, and verified rollback plus focus return | Passed |
-| Escape | After a clean page reload, changed length to 75, pressed Escape, and verified rollback to 88 | Passed |
-| Backdrop | Clicked outside the dialog and verified rollback | Passed |
-| Defaults | Applied registry defaults and verified Cancel could restore the opening snapshot | Passed |
-| Responsive fit | Tested at 360 × 680; dialog measured 332 × 592 without page-level overflow | Passed |
-| Console | Checked browser/devtools logs; no runtime errors. Only the existing non-blocking Supabase duplicate-client warning appeared after repeated development refreshes | Passed |
-
-## Follow-Up Polish
-
-- [P3] TradingView’s typeface differs slightly from the project’s existing Rubik design system; changing the global product font is outside this component-scoped task.
+- [P3] TradingView places its filter popover at the left edge of its own branded screener shell. ProCharting keeps the established panel anchored to the selected filter control; changing the product-wide scanner shell was outside this indicator-focused change and does not alter the requested workflow.
 
 final result: passed

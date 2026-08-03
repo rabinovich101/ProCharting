@@ -96,14 +96,191 @@ export const SCANNER_FILTER_FIELDS = [
   'ema20',
   'ema50',
   'ema200',
+  'sma',
+  'ema',
   'rsi',
   'macd',
   'macdSignal',
+  'atr',
+  'atrPercent',
   'analystRating',
   'earningsNextDate',
   'earningsDate',
 ] as const;
 export type ScannerFilterField = (typeof SCANNER_FILTER_FIELDS)[number];
+
+export const SCANNER_INDICATOR_FIELDS = [
+  'sma',
+  'ema',
+  'rsi',
+  'macd',
+  'macdSignal',
+  'atr',
+  'atrPercent',
+] as const;
+export type ScannerIndicatorField = (typeof SCANNER_INDICATOR_FIELDS)[number];
+
+export const SCANNER_LEGACY_INDICATOR_FIELDS = [
+  'sma20',
+  'sma50',
+  'sma200',
+  'ema20',
+  'ema50',
+  'ema200',
+] as const;
+export type ScannerLegacyIndicatorField = (typeof SCANNER_LEGACY_INDICATOR_FIELDS)[number];
+
+export const isScannerIndicatorField = (
+  value: ScannerFilterField,
+): value is ScannerIndicatorField =>
+  SCANNER_INDICATOR_FIELDS.includes(value as ScannerIndicatorField);
+
+export const SCANNER_INDICATOR_TIMEFRAMES = [
+  '1',
+  '5',
+  '15',
+  '30',
+  '60',
+  '120',
+  '240',
+  '1D',
+  '1W',
+  '1M',
+] as const;
+export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
+export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
+
+const MOVING_AVERAGE_LENGTHS = [
+  '2',
+  '3',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+  '12',
+  '13',
+  '14',
+  '15',
+  '20',
+  '21',
+  '25',
+  '26',
+  '30',
+  '34',
+  '40',
+  '50',
+  '100',
+  '200',
+] as const;
+
+export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly string[]> = {
+  sma: MOVING_AVERAGE_LENGTHS,
+  ema: MOVING_AVERAGE_LENGTHS,
+  rsi: ['2', '3', '4', '5', '7', '9', '10', '14', '20', '21', '30'],
+  macd: [],
+  macdSignal: [],
+  atr: ['14'],
+  atrPercent: ['14'],
+};
+
+export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, string> = {
+  sma: '20',
+  ema: '20',
+  rsi: '14',
+  macd: '',
+  macdSignal: '',
+  atr: '14',
+  atrPercent: '14',
+};
+
+const indicatorTimeframeSuffix = (timeframe?: string) =>
+  !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
+
+export const scannerIndicatorColumn = (
+  field: ScannerIndicatorField,
+  length?: string,
+  timeframe?: string,
+): string => {
+  const suffix = indicatorTimeframeSuffix(timeframe);
+  if (field === 'sma') return `SMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH.sma}${suffix}`;
+  if (field === 'ema') return `EMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH.ema}${suffix}`;
+  if (field === 'rsi') {
+    const resolvedLength = length || SCANNER_INDICATOR_DEFAULT_LENGTH.rsi;
+    return `${resolvedLength === '14' ? 'RSI' : `RSI${resolvedLength}`}${suffix}`;
+  }
+  if (field === 'atr' || field === 'atrPercent') return `ATR${suffix}`;
+  if (field === 'macd') return `MACD.macd${suffix}`;
+  return `MACD.signal${suffix}`;
+};
+
+const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
+  SMA20: 'sma20',
+  SMA50: 'sma50',
+  SMA200: 'sma200',
+  EMA20: 'ema20',
+  EMA50: 'ema50',
+  EMA200: 'ema200',
+  RSI: 'rsi',
+  'MACD.macd': 'macd',
+  'MACD.signal': 'macdSignal',
+  ATR: 'atr',
+};
+
+export const resolveScannerIndicatorValue = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  if (!isScannerIndicatorField(filter.field)) return undefined;
+  const column = scannerIndicatorColumn(filter.field, filter.length, filter.timeframe);
+  const fromTechnicals = row.technicals?.[column];
+  const baseProp = BASE_INDICATOR_COLUMN_PROPS[column];
+  const baseValue = baseProp ? row[baseProp] : undefined;
+  const value =
+    typeof fromTechnicals === 'number' && Number.isFinite(fromTechnicals)
+      ? fromTechnicals
+      : typeof baseValue === 'number' && Number.isFinite(baseValue)
+        ? baseValue
+        : undefined;
+  if (value === undefined) return undefined;
+  if (filter.field === 'atrPercent') {
+    return row.price > 0 ? (value / row.price) * 100 : undefined;
+  }
+  return value;
+};
+
+export const collectScannerIndicatorColumns = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): string[] => {
+  const columns = new Set<string>();
+  const collectedFilters = new Set<string>();
+  for (const filter of fieldFilters) {
+    if (
+      !isScannerIndicatorField(filter.field) ||
+      !isScannerFieldFilterActive(filter) ||
+      collectedFilters.has(scannerFilterIdentity(filter))
+    )
+      continue;
+    collectedFilters.add(scannerFilterIdentity(filter));
+    const column = scannerIndicatorColumn(filter.field, filter.length, filter.timeframe);
+    if (!(column in BASE_INDICATOR_COLUMN_PROPS)) columns.add(column);
+    if (columns.size === SCANNER_INDICATOR_FIELDS.length) break;
+  }
+  return Array.from(columns);
+};
+
+export const hasActiveScannerIndicatorFilters = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+) =>
+  fieldFilters.some(
+    (filter) =>
+      (isScannerIndicatorField(filter.field) ||
+        SCANNER_LEGACY_INDICATOR_FIELDS.includes(
+          filter.field as ScannerLegacyIndicatorField,
+        )) &&
+      isScannerFieldFilterActive(filter),
+  );
 
 export const SCANNER_FILTER_OPERATORS = [
   'gt',
@@ -181,9 +358,13 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'ema20',
   'ema50',
   'ema200',
+  'sma',
+  'ema',
   'rsi',
   'macd',
   'macdSignal',
+  'atr',
+  'atrPercent',
   'analystRating',
 ];
 export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
@@ -209,6 +390,10 @@ export interface ScannerFieldFilter {
   operator: ScannerFilterOperator;
   value: string;
   valueTo?: string;
+  /** Indicator period, only for parameterized indicator fields (sma, ema, rsi, atr/atrPercent). */
+  length?: string;
+  /** Indicator timeframe, only for parameterized indicator fields. Defaults to 1D. */
+  timeframe?: string;
 }
 
 export interface ScannerRow {
@@ -287,6 +472,9 @@ export interface ScannerRow {
   rsi?: number;
   macd?: number;
   macdSignal?: number;
+  atr?: number;
+  /** Extra indicator values keyed by TradingView scan column (e.g. "SMA50|60"). */
+  technicals?: Record<string, number>;
   analystRating?: number;
   earningsNextDate?: number;
   earningsDate?: number;
@@ -367,7 +555,22 @@ export const parseScannerNumber = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilter => {
+export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
+  if (SCANNER_DATE_FILTER_FIELDS.includes(filter.field)) {
+    return Number.isFinite(Date.parse(filter.value));
+  }
+  if (SCANNER_NUMERIC_FILTER_FIELDS.includes(filter.field)) {
+    return parseScannerNumber(filter.value) !== null;
+  }
+  return filter.value.trim().length > 0;
+}
+
+export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
+  if (!isScannerIndicatorField(filter.field)) return filter.field;
+  return `${filter.field}:${scannerIndicatorColumn(filter.field, filter.length, filter.timeframe)}`;
+}
+
+export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilter => {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<ScannerFieldFilter>;
   const hasValidShape =
@@ -376,16 +579,57 @@ const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilter => {
     typeof candidate.value === 'string' &&
     (candidate.valueTo === undefined || typeof candidate.valueTo === 'string');
   if (!hasValidShape) return false;
-  return NUMERIC_FILTER_FIELDS.has(candidate.field as ScannerFilterField)
+  const field = candidate.field as ScannerFilterField;
+  if (isScannerIndicatorField(field)) {
+    const lengths = SCANNER_INDICATOR_LENGTHS[field];
+    if (candidate.length !== undefined && !lengths.includes(candidate.length)) return false;
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
+  } else if (candidate.length !== undefined || candidate.timeframe !== undefined) {
+    return false;
+  }
+  return NUMERIC_FILTER_FIELDS.has(field)
     ? NUMERIC_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator)
     : TEXT_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator);
+};
+
+export const normalizeScannerFieldFilters = (
+  values: readonly unknown[],
+  limit = 100,
+): ScannerFieldFilter[] => {
+  const filters: ScannerFieldFilter[] = [];
+  const activeIndicatorFilters = new Set<string>();
+  let dynamicIndicatorCount = 0;
+  for (const candidate of values) {
+    if (!isScannerFieldFilter(candidate)) continue;
+    if (isScannerIndicatorField(candidate.field) && isScannerFieldFilterActive(candidate)) {
+      const identity = scannerFilterIdentity(candidate);
+      if (activeIndicatorFilters.has(identity)) continue;
+      const column = scannerIndicatorColumn(
+        candidate.field,
+        candidate.length,
+        candidate.timeframe,
+      );
+      if (!(column in BASE_INDICATOR_COLUMN_PROPS)) {
+        if (dynamicIndicatorCount >= SCANNER_INDICATOR_FIELDS.length) continue;
+        dynamicIndicatorCount += 1;
+      }
+      activeIndicatorFilters.add(identity);
+    }
+    filters.push(candidate);
+    if (filters.length === limit) break;
+  }
+  return filters;
 };
 
 const parseFieldFilters = (value: string | null): ScannerFieldFilter[] => {
   if (!value) return [];
   try {
     const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter(isScannerFieldFilter).slice(0, 100) : [];
+    return Array.isArray(parsed) ? normalizeScannerFieldFilters(parsed) : [];
   } catch {
     return [];
   }
@@ -448,7 +692,10 @@ export const applyScannerQuery = (
     if (minVolume !== null && row.quoteVolume < minVolume) return false;
     if (maxVolume !== null && row.quoteVolume > maxVolume) return false;
     for (const filter of fieldFilters) {
-      const rowValue = row[filter.field];
+      if (!isScannerFieldFilterActive(filter)) continue;
+      const rowValue = isScannerIndicatorField(filter.field)
+        ? resolveScannerIndicatorValue(row, filter)
+        : row[filter.field];
       if (rowValue === undefined || rowValue === null) return false;
       if (typeof rowValue === 'number') {
         const dateField = SCANNER_DATE_FILTER_FIELDS.includes(filter.field);

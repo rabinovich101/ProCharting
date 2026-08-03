@@ -69,6 +69,7 @@ export const TRADINGVIEW_STOCK_COLUMNS = [
   'RSI',
   'MACD.macd',
   'MACD.signal',
+  'ATR',
   'premarket_change',
   'postmarket_change',
   'premarket_volume',
@@ -210,6 +211,7 @@ export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] =>
       rsi: optionalNumberValue(field('RSI')),
       macd: optionalNumberValue(field('MACD.macd')),
       macdSignal: optionalNumberValue(field('MACD.signal')),
+      atr: optionalNumberValue(field('ATR')),
       analystRating: optionalNumberValue(field('recommendation_mark')),
       earningsNextDate: epochMillisecondsValue(field('earnings_release_next_date')),
       earningsDate: epochMillisecondsValue(field('earnings_release_date')),
@@ -220,4 +222,28 @@ export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] =>
   }
 
   return Array.from(rows.values());
+};
+
+/** Normalizes a slim scan payload of `['name', ...columns]` into symbol → column → value. */
+export const normalizeTradingViewTechnicals = (
+  payload: unknown,
+  columns: readonly string[],
+): Record<string, Record<string, number>> => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('TradingView returned an unexpected technicals payload.');
+  }
+  const bySymbol: Record<string, Record<string, number>> = {};
+  for (const value of payload.data) {
+    if (!isRecord(value) || !Array.isArray(value.d)) continue;
+    const fields = value.d;
+    const symbol = textValue(fields[0]).trim().toUpperCase();
+    if (!symbol) continue;
+    const values: Record<string, number> = {};
+    columns.forEach((column, index) => {
+      const parsed = optionalNumberValue(fields[index + 1]);
+      if (parsed !== undefined) values[column] = parsed;
+    });
+    if (Object.keys(values).length > 0) bySymbol[symbol] = values;
+  }
+  return bySymbol;
 };

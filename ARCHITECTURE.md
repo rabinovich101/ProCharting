@@ -254,11 +254,37 @@ spot/linear/inverse. TradingView stock rows are normalized into the same
 provider-independent contract and cached for 60 seconds; dot-class display
 tickers use Yahoo's hyphen form only in their internal `STOCK:` chart id. If the
 whole-market scan and its stale cache are unavailable, the curated Yahoo stock
-loader remains a last-resort fallback. A failed provider or asset group is
-reported as a warning while successful groups remain usable. Five-second crypto
+loader remains a last-resort fallback for scans that do not require technical
+indicators. A failed provider or asset group is reported as a warning while
+successful groups remain usable. Five-second crypto
 and 15-second Yahoo caches use the existing resilient Redis L2 helper with a
 process-local stale fallback; the query-specific response remains private and
 uncached.
+
+Stock technical filters use canonical fields instead of encoding a period in
+the field name: `sma`, `ema`, `rsi`, `macd`, `macdSignal`, `atr`, and
+`atrPercent`. `ScannerFieldFilter` carries optional validated `length` and
+`timeframe` parameters. Daily values already present in the base TradingView
+stock payload are read directly; an active non-base calculation is mapped to its
+TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim
+secondary scan containing only `name` plus the required columns. The response is
+normalized into a symbol-keyed `technicals` map and merged with the base stock
+rows before filtering. ATR uses TradingView's standard 14-period column, and
+ATR percent is derived as `ATR / price × 100`.
+
+Exact duplicate calculations are collapsed, inactive filters do not request
+data, and each query/provider request is capped to seven distinct non-base
+indicator columns. Built-in daily columns do not count toward that cap, which
+keeps complete legacy presets with different moving-average periods valid
+without allowing arbitrary custom-column expansion. Dynamic column
+combinations use an eight-entry process-local LRU with identical in-flight
+requests deduplicated; they intentionally bypass Redis so arbitrary parameter
+combinations cannot create an unbounded shared cache. If required technical data
+cannot be fetched or merged, the stock loader does not substitute Yahoo rows
+that lack those values: the API returns its normal provider warning or 502
+boundary instead of a misleading successful empty scan. The same explicit
+unavailable behavior applies when stock-only technical filters are combined with
+indices or crypto groups, including legacy fixed-period moving-average filters.
 
 The light scanner UI owns a searchable TradingView-style filter catalog and
 operator/value editor. Common market, currency, price, change, high/low, volume,
@@ -287,7 +313,7 @@ separate parsing paths.
 The scanner's presentation layer mirrors TradingView's high-density stock-screener
 hierarchy without copying its brand shell. A curated starter rail keeps frequently
 used filters visible before selection and routes every chip into the same validated
-73-field editor; an applied starter becomes a dark editable/removable chip. The
+shared editor; an applied starter becomes a dark editable/removable chip. The
 table has client-owned data views for Custom, Overview, Performance, Technicals,
 Extended hours, Valuation, Dividends, Profitability, and Income statement. These
 views select columns from the already-normalized `ScannerRow` returned for the
@@ -301,6 +327,16 @@ fallback beneath each provider image and hide only an image that fails, so stock
 indices, crypto, futures, expressions, and unknown symbols always retain an icon.
 The table's first identity column stays sticky and filters/table views scroll
 independently on narrow screens.
+
+The technical catalog exposes one TradingView-style `Full Name (SHORT)` entry
+per indicator, including both Average True Range variants. SMA, EMA, RSI, ATR,
+and ATR percent editors expose their supported Length list; every technical
+editor exposes 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours,
+4 hours, 1 day, 1 week, and 1 month. Applied chips display the short name plus
+the selected length and timeframe. Saved presets retain those parameters, and
+legacy `sma20`/`sma50`/`sma200` and `ema20`/`ema50`/`ema200` preset fields migrate
+to canonical fields without changing their period. The MCP `scan_market` path
+uses the same validation, dynamic-column collection, and provider requirements.
 
 Crypto normalization includes only USD-equivalent quote markets (`USD`, `USDT`,
 `USDC`, `FDUSD`, `TUSD`, and `DAI`) so traded-value filters and ordering remain

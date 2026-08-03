@@ -3,14 +3,24 @@ import 'server-only';
 import { getAssetIconUrl } from '@/lib/assetIcons';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import { redisJsonCache } from '@/lib/redis-cache';
-import { isUsdEquivalentQuote, type ScannerAssetGroup, type ScannerRow } from '@/lib/scanner';
-import { normalizeTradingViewStockRows, TRADINGVIEW_STOCK_COLUMNS } from '@/lib/scannerTradingView';
+import {
+  isUsdEquivalentQuote,
+  SCANNER_INDICATOR_FIELDS,
+  type ScannerAssetGroup,
+  type ScannerRow,
+} from '@/lib/scanner';
+import {
+  normalizeTradingViewStockRows,
+  normalizeTradingViewTechnicals,
+  TRADINGVIEW_STOCK_COLUMNS,
+} from '@/lib/scannerTradingView';
 import { fetchYahooChartData, getPreviousClose } from '@/app/api/stocks/_lib';
 
 const CRYPTO_CACHE_MS = 5_000;
 const YAHOO_CACHE_MS = 15_000;
 const YAHOO_LOOKBACK_MS = 10 * 24 * 60 * 60 * 1000;
 const TRADINGVIEW_STOCK_CACHE_MS = 60_000;
+const TRADINGVIEW_TECHNICAL_CACHE_MAX_ENTRIES = 8;
 const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/america/scan';
 
 interface CachedRows {
@@ -355,19 +365,124 @@ const loadYahooGroup = (assetGroup: 'stocks' | 'indices') =>
   });
 
 const loadTradingViewStocks = () =>
-  withCachedRows('tradingview-stocks', TRADINGVIEW_STOCK_CACHE_MS, async () => {
+  withCachedRows('tradingview-stocks:v2', TRADINGVIEW_STOCK_CACHE_MS, async () => {
     const rows = normalizeTradingViewStockRows(await fetchTradingViewStocks());
     if (rows.length === 0) throw new Error('TradingView returned no stock scanner rows.');
     return rows;
   });
 
-export const loadScannerAssetGroup = async (group: ScannerAssetGroup): Promise<ScannerRow[]> => {
+type TechnicalsBySymbol = Record<string, Record<string, number>>;
+type TechnicalsCacheEntry = { expiresAt: number; values: TechnicalsBySymbol };
+const technicalsMemoryCache = new Map<string, TechnicalsCacheEntry>();
+const technicalsInFlight = new Map<string, Promise<TechnicalsBySymbol>>();
+
+const readTechnicalsMemoryCache = (key: string, now: number) => {
+  for (const [cachedKey, entry] of technicalsMemoryCache) {
+    if (entry.expiresAt <= now) technicalsMemoryCache.delete(cachedKey);
+  }
+  const cached = technicalsMemoryCache.get(key);
+  if (!cached) return null;
+  technicalsMemoryCache.delete(key);
+  technicalsMemoryCache.set(key, cached);
+  return cached.values;
+};
+
+const writeTechnicalsMemoryCache = (key: string, entry: TechnicalsCacheEntry) => {
+  technicalsMemoryCache.delete(key);
+  technicalsMemoryCache.set(key, entry);
+  while (technicalsMemoryCache.size > TRADINGVIEW_TECHNICAL_CACHE_MAX_ENTRIES) {
+    const oldestKey = technicalsMemoryCache.keys().next().value;
+    if (!oldestKey) break;
+    technicalsMemoryCache.delete(oldestKey);
+  }
+};
+
+const fetchTradingViewTechnicals = async (columns: readonly string[]): Promise<unknown> => {
+  const response = await fetch(TRADINGVIEW_STOCK_SCAN_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+      options: { lang: 'en' },
+      markets: ['america'],
+      symbols: { query: { types: [] }, tickers: [] },
+      columns: ['name', ...columns],
+      sort: { sortBy: 'Value.Traded', sortOrder: 'desc' },
+      range: [0, 20_000],
+    }),
+    cache: 'no-store',
+  });
+  const data: unknown = await response.json();
+  if (!response.ok) throw new Error(`TradingView scanner returned HTTP ${response.status}.`);
+  return data;
+};
+
+const loadTradingViewTechnicals = async (
+  columns: readonly string[],
+): Promise<TechnicalsBySymbol> => {
+  const sorted = Array.from(new Set(columns)).slice(0, SCANNER_INDICATOR_FIELDS.length).sort();
+  const key = `tradingview-technicals:${sorted.join(',')}`;
+  const now = Date.now();
+  const cached = readTechnicalsMemoryCache(key, now);
+  if (cached) return cached;
+  const inFlight = technicalsInFlight.get(key);
+  if (inFlight) return inFlight;
+  if (technicalsInFlight.size >= TRADINGVIEW_TECHNICAL_CACHE_MAX_ENTRIES) {
+    throw new Error('TradingView technical scanner is busy.');
+  }
+
+  const request = (async () => {
+    const values = normalizeTradingViewTechnicals(await fetchTradingViewTechnicals(sorted), sorted);
+    if (Object.keys(values).length === 0) {
+      throw new Error('TradingView returned no technical indicator rows.');
+    }
+    writeTechnicalsMemoryCache(key, {
+      expiresAt: Date.now() + TRADINGVIEW_STOCK_CACHE_MS,
+      values,
+    });
+    return values;
+  })();
+  technicalsInFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (technicalsInFlight.get(key) === request) technicalsInFlight.delete(key);
+  }
+};
+
+const withStockTechnicals = async (
+  rows: ScannerRow[],
+  indicatorColumns: readonly string[],
+): Promise<ScannerRow[]> => {
+  if (indicatorColumns.length === 0) return rows;
+  const technicals = await loadTradingViewTechnicals(indicatorColumns);
+  let mergedRows = 0;
+  const rowsWithTechnicals = rows.map((row) => {
+    const values = technicals[row.symbol];
+    if (!values) return row;
+    mergedRows += 1;
+    return { ...row, technicals: values };
+  });
+  if (mergedRows === 0)
+    throw new Error('TradingView technical indicators did not match stock rows.');
+  return rowsWithTechnicals;
+};
+
+export const loadScannerAssetGroup = async (
+  group: ScannerAssetGroup,
+  indicatorColumns: readonly string[] = [],
+  requiresIndicatorData = indicatorColumns.length > 0,
+): Promise<ScannerRow[]> => {
   if (group === 'stocks') {
     try {
-      return await loadTradingViewStocks();
-    } catch {
+      return await withStockTechnicals(await loadTradingViewStocks(), indicatorColumns);
+    } catch (error) {
+      if (requiresIndicatorData) throw error;
       return loadYahooGroup('stocks');
     }
+  }
+  if (requiresIndicatorData) {
+    throw new Error('Technical indicator filters are currently available for stocks only.');
   }
   if (group === 'indices') return loadYahooGroup(group);
   const configs = group === 'spot'

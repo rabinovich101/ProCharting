@@ -456,6 +456,40 @@
   gap: 14px;
   padding: 14px;
 }
+.indicatorParameters {
+  border-bottom: 1px solid var(--line-soft);
+  display: flex;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+.parameterField {
+  display: grid;
+  flex: 1 1 0;
+  gap: 3px;
+  min-width: 0;
+}
+.parameterField span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.parameterField select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  height: 34px;
+  padding: 0 8px;
+  width: 100%;
+}
+.parameterField select:focus-visible {
+  border-color: var(--blue);
+  outline: 2px solid rgba(41, 98, 255, 0.16);
+  outline-offset: 1px;
+}
 .quickFilters {
   border-bottom: 1px solid var(--line-soft);
   display: grid;

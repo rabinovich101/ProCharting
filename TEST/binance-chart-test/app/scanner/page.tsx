@@ -24,16 +24,24 @@ import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ASSET_GROUPS,
   SCANNER_DATE_FILTER_FIELDS,
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  SCANNER_INDICATOR_DEFAULT_LENGTH,
+  SCANNER_INDICATOR_LENGTHS,
+  SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_NUMERIC_FILTER_FIELDS,
   isScannerFilterState,
+  isScannerIndicatorField,
   isScannerTableView,
   parseScannerPresetDefinition,
+  scannerFilterIdentity,
   serializeScannerPresetDefinition,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerFilterField,
   type ScannerFilterOperator,
   type ScannerFilterState,
+  type ScannerIndicatorField,
+  type ScannerIndicatorTimeframe,
   type ScannerPreset,
   type ScannerResponse,
   type ScannerRow,
@@ -119,15 +127,19 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   performance6m: 'Performance (6M)',
   performance1y: 'Performance (1Y)',
   performanceYtd: 'Performance (YTD)',
-  sma20: 'Simple moving average (20)',
-  sma50: 'Simple moving average (50)',
-  sma200: 'Simple moving average (200)',
-  ema20: 'Exponential moving average (20)',
-  ema50: 'Exponential moving average (50)',
-  ema200: 'Exponential moving average (200)',
-  rsi: 'RSI (14)',
-  macd: 'MACD level',
-  macdSignal: 'MACD signal',
+  sma20: 'Simple Moving Average (SMA)',
+  sma50: 'Simple Moving Average (SMA)',
+  sma200: 'Simple Moving Average (SMA)',
+  ema20: 'Exponential Moving Average (EMA)',
+  ema50: 'Exponential Moving Average (EMA)',
+  ema200: 'Exponential Moving Average (EMA)',
+  sma: 'Simple Moving Average (SMA)',
+  ema: 'Exponential Moving Average (EMA)',
+  rsi: 'Relative Strength Index (RSI)',
+  macd: 'Moving Average Convergence Divergence (MACD)',
+  macdSignal: 'Moving Average Convergence Divergence Signal (MACD Signal)',
+  atr: 'Average True Range (ATR)',
+  atrPercent: 'Average True Range Percent (ATR %)',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -180,7 +192,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   },
   {
     title: 'Technicals · Stocks',
-    fields: ['rsi', 'macd', 'macdSignal', 'sma20', 'sma50', 'sma200', 'ema20', 'ema50', 'ema200'],
+    fields: ['atr', 'atrPercent', 'ema', 'macd', 'macdSignal', 'rsi', 'sma'],
   },
   {
     title: 'Company size · Stocks',
@@ -245,7 +257,8 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'earningsDate',
   'earningsNextDate',
   'relativeVolume10d',
-  'ema20',
+  'ema',
+  'atrPercent',
 ];
 
 const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
@@ -264,7 +277,9 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   earningsDate: 'Recent earnings date',
   earningsNextDate: 'Upcoming earnings date',
   relativeVolume10d: 'Rel vol',
-  ema20: 'EMA',
+  ema: 'EMA',
+  atr: 'ATR',
+  atrPercent: 'ATR %',
 };
 
 const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
@@ -459,7 +474,13 @@ const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
 const filterInputType = (field: ScannerFilterField) => (DATE_FILTERS.has(field) ? 'date' : 'text');
 
 const filterInputPlaceholder = (field: ScannerFilterField) =>
-  DATE_FILTERS.has(field) ? undefined : NUMERIC_FILTERS.has(field) ? '0, 1M, 1B…' : 'Enter value';
+  DATE_FILTERS.has(field)
+    ? undefined
+    : isScannerIndicatorField(field)
+      ? 'Enter value'
+      : NUMERIC_FILTERS.has(field)
+        ? '0, 1M, 1B…'
+        : 'Enter value';
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   gt: 'Greater than',
@@ -473,8 +494,70 @@ const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   contains: 'Contains',
 };
 
+const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
+  sma: 'SMA',
+  ema: 'EMA',
+  rsi: 'RSI',
+  macd: 'MACD',
+  macdSignal: 'MACD Signal',
+  atr: 'ATR',
+  atrPercent: 'ATR %',
+};
+
+const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
+  '1': '1 minute',
+  '5': '5 minutes',
+  '15': '15 minutes',
+  '30': '30 minutes',
+  '60': '1 hour',
+  '120': '2 hours',
+  '240': '4 hours',
+  '1D': '1 day',
+  '1W': '1 week',
+  '1M': '1 month',
+};
+
+const INDICATOR_TIMEFRAME_SUMMARIES: Record<ScannerIndicatorTimeframe, string> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '120': '2h',
+  '240': '4h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+};
+
+const LEGACY_INDICATOR_FILTERS: Partial<
+  Record<ScannerFilterField, { field: ScannerFilterField; length: string }>
+> = {
+  sma20: { field: 'sma', length: '20' },
+  sma50: { field: 'sma', length: '50' },
+  sma200: { field: 'sma', length: '200' },
+  ema20: { field: 'ema', length: '20' },
+  ema50: { field: 'ema', length: '50' },
+  ema200: { field: 'ema', length: '200' },
+};
+
 const migrateScannerFilters = (filters: ScannerFilterState): ScannerFilterState => {
-  if ((filters.fieldFilters ?? []).length > 0) return filters;
+  if ((filters.fieldFilters ?? []).length > 0) {
+    const migratedFilters = (filters.fieldFilters ?? []).map((filter) => {
+      const legacy = LEGACY_INDICATOR_FILTERS[filter.field];
+      return legacy ? { ...filter, field: legacy.field, length: legacy.length } : filter;
+    });
+    const identities = new Set<string>();
+    return {
+      ...filters,
+      fieldFilters: migratedFilters.filter((filter) => {
+        const identity = scannerFilterIdentity(filter);
+        if (identities.has(identity)) return false;
+        identities.add(identity);
+        return true;
+      }),
+    };
+  }
   const fieldFilters: ScannerFieldFilter[] = [];
   const addRange = (field: ScannerFilterField, minimum: string, maximum: string) => {
     if (minimum && maximum)
@@ -641,9 +724,14 @@ export default function ScannerPage() {
   const [filterSearch, setFilterSearch] = useState('');
   const [tableView, setTableView] = useState<ScannerTableView>('custom');
   const [editingField, setEditingField] = useState<ScannerFilterField | null>(null);
+  const [editingFilterIdentity, setEditingFilterIdentity] = useState<string | null>(null);
   const [editingOperator, setEditingOperator] = useState<ScannerFilterOperator>('gte');
   const [editingValue, setEditingValue] = useState('');
   const [editingValueTo, setEditingValueTo] = useState('');
+  const [editingLength, setEditingLength] = useState('');
+  const [editingTimeframe, setEditingTimeframe] = useState<ScannerIndicatorTimeframe>(
+    SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  );
 
   const markPresetDirty = useCallback(() => {
     if (!activePresetId) return;
@@ -903,6 +991,7 @@ export default function ScannerPage() {
     markPresetDirty();
     setFilterMenuOpen(false);
     setEditingField(null);
+    setEditingFilterIdentity(null);
   };
 
   const changeTableView = (view: ScannerTableView) => {
@@ -917,12 +1006,25 @@ export default function ScannerPage() {
 
   const activeFieldFilters = filters.fieldFilters ?? [];
 
-  const openFilterEditor = (field: ScannerFilterField) => {
-    const existing = activeFieldFilters.find((filter) => filter.field === field);
+  const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
+    const existing = filterIdentity
+      ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
+      : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
+    setEditingFilterIdentity(existing ? scannerFilterIdentity(existing) : null);
     setEditingOperator(existing?.operator ?? (COMPARABLE_FILTERS.has(field) ? 'gte' : 'is'));
     setEditingValue(existing?.value ?? '');
     setEditingValueTo(existing?.valueTo ?? '');
+    if (isScannerIndicatorField(field)) {
+      setEditingLength(existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field]);
+      setEditingTimeframe(
+        (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
+          SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
+    } else {
+      setEditingLength('');
+      setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
+    }
   };
 
   const applyFieldFilter = () => {
@@ -931,23 +1033,45 @@ export default function ScannerPage() {
       field: editingField,
       operator: editingOperator,
       value: editingValue.trim(),
+      ...(isScannerIndicatorField(editingField)
+        ? {
+            ...(editingLength ? { length: editingLength } : {}),
+            timeframe: editingTimeframe,
+          }
+        : {}),
       ...(editingOperator === 'between' && editingValueTo.trim()
         ? { valueTo: editingValueTo.trim() }
         : {}),
     };
+    const nextIdentity = scannerFilterIdentity(nextFilter);
+    const remainingFilters = activeFieldFilters.filter((filter) => {
+      const identity = scannerFilterIdentity(filter);
+      if (editingFilterIdentity) return identity !== editingFilterIdentity;
+      return filter.field !== editingField;
+    });
     updateFilters({
       fieldFilters: [
-        ...activeFieldFilters.filter((filter) => filter.field !== editingField),
+        ...remainingFilters.filter((filter) => scannerFilterIdentity(filter) !== nextIdentity),
         nextFilter,
       ],
     });
     setFilterMenuOpen(false);
     setEditingField(null);
+    setEditingFilterIdentity(null);
   };
 
-  const removeFieldFilter = (field: ScannerFilterField) => {
-    updateFilters({ fieldFilters: activeFieldFilters.filter((filter) => filter.field !== field) });
-    if (editingField === field) setEditingField(null);
+  const removeFieldFilter = (field: ScannerFilterField, filterIdentity?: string) => {
+    updateFilters({
+      fieldFilters: activeFieldFilters.filter((filter) =>
+        filterIdentity
+          ? scannerFilterIdentity(filter) !== filterIdentity
+          : filter.field !== field,
+      ),
+    });
+    if (editingField === field && (!filterIdentity || editingFilterIdentity === filterIdentity)) {
+      setEditingField(null);
+      setEditingFilterIdentity(null);
+    }
   };
 
   const applyQuickPriceFilter = (operator: ScannerFilterOperator, value: string, valueTo = '') => {
@@ -961,8 +1085,29 @@ export default function ScannerPage() {
       filter.operator === 'between'
         ? `${filter.value}–${filter.valueTo ?? ''}`
         : `${OPERATOR_LABELS[filter.operator].toLocaleLowerCase()} ${filter.value}`;
+    if (isScannerIndicatorField(filter.field)) {
+      const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
+      const timeframe =
+        (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
+        SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+      return [
+        INDICATOR_SHORT_LABELS[filter.field],
+        length,
+        INDICATOR_TIMEFRAME_SUMMARIES[timeframe],
+        suffix,
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
     return `${FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field]} ${suffix}`;
   };
+
+  const railFilterIdentities = new Set(
+    FILTER_RAIL_FIELDS.flatMap((field) => {
+      const filter = activeFieldFilters.find((value) => value.field === field);
+      return filter ? [scannerFilterIdentity(filter)] : [];
+    }),
+  );
 
   const activePresetName = presets.find((preset) => preset.id === activePresetId)?.name;
   const tableColumns = TABLE_COLUMNS[tableView];
@@ -1094,7 +1239,7 @@ export default function ScannerPage() {
                       type="button"
                       onClick={() => {
                         setFilterMenuOpen(true);
-                        openFilterEditor(field);
+                        openFilterEditor(field, scannerFilterIdentity(filter));
                       }}
                     >
                       {filterSummary(filter)}
@@ -1102,7 +1247,7 @@ export default function ScannerPage() {
                     <button
                       type="button"
                       aria-label={`Remove ${FILTER_LABELS[field]} filter`}
-                      onClick={() => removeFieldFilter(field)}
+                      onClick={() => removeFieldFilter(field, scannerFilterIdentity(filter))}
                     >
                       <X size={13} />
                     </button>
@@ -1125,14 +1270,14 @@ export default function ScannerPage() {
               );
             })}
             {activeFieldFilters
-              .filter((filter) => !FILTER_RAIL_FIELDS.includes(filter.field))
+              .filter((filter) => !railFilterIdentities.has(scannerFilterIdentity(filter)))
               .map((filter) => (
-                <div className={styles.activeFilter} key={filter.field}>
+                <div className={styles.activeFilter} key={scannerFilterIdentity(filter)}>
                   <button
                     type="button"
                     onClick={() => {
                       setFilterMenuOpen(true);
-                      openFilterEditor(filter.field);
+                      openFilterEditor(filter.field, scannerFilterIdentity(filter));
                     }}
                   >
                     {filterSummary(filter)}
@@ -1140,7 +1285,9 @@ export default function ScannerPage() {
                   <button
                     type="button"
                     aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
-                    onClick={() => removeFieldFilter(filter.field)}
+                    onClick={() =>
+                      removeFieldFilter(filter.field, scannerFilterIdentity(filter))
+                    }
                   >
                     <X size={13} />
                   </button>
@@ -1154,6 +1301,7 @@ export default function ScannerPage() {
                 onClick={() => {
                   setFilterMenuOpen((open) => !open);
                   setEditingField(null);
+                  setEditingFilterIdentity(null);
                   setFilterSearch('');
                 }}
               >
@@ -1171,7 +1319,10 @@ export default function ScannerPage() {
                       <button
                         type="button"
                         aria-label="Back to filter list"
-                        onClick={() => setEditingField(null)}
+                        onClick={() => {
+                          setEditingField(null);
+                          setEditingFilterIdentity(null);
+                        }}
                       >
                         <ArrowLeft size={16} />
                       </button>
@@ -1180,7 +1331,10 @@ export default function ScannerPage() {
                     <button
                       type="button"
                       aria-label="Close filters"
-                      onClick={() => setFilterMenuOpen(false)}
+                      onClick={() => {
+                        setFilterMenuOpen(false);
+                        setEditingFilterIdentity(null);
+                      }}
                     >
                       <X size={16} />
                     </button>
@@ -1230,6 +1384,45 @@ export default function ScannerPage() {
                     </div>
                   ) : (
                     <div className={styles.filterEditor}>
+                      {isScannerIndicatorField(editingField) && (
+                        <div
+                          className={styles.indicatorParameters}
+                          aria-label="Indicator parameters"
+                        >
+                          {SCANNER_INDICATOR_LENGTHS[editingField].length > 0 && (
+                            <label className={styles.parameterField}>
+                              <span>Length</span>
+                              <select
+                                aria-label="Length"
+                                value={editingLength}
+                                onChange={(event) => setEditingLength(event.target.value)}
+                              >
+                                {SCANNER_INDICATOR_LENGTHS[editingField].map((length) => (
+                                  <option key={length} value={length}>
+                                    {length}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          <label className={styles.parameterField}>
+                            <span>Timeframe</span>
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                              }
+                            >
+                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
                       {editingField === 'price' && (
                         <div className={styles.quickFilters}>
                           <span>Popular</span>
@@ -1291,18 +1484,19 @@ export default function ScannerPage() {
                           </label>
                         )}
                       </div>
-                      {NUMERIC_FILTERS.has(editingField) && (
-                        <p className={styles.numericHint}>
-                          Use K, M, B, or T for thousands, millions, billions, or trillions.
-                        </p>
-                      )}
+                      {NUMERIC_FILTERS.has(editingField) &&
+                        !isScannerIndicatorField(editingField) && (
+                          <p className={styles.numericHint}>
+                            Use K, M, B, or T for thousands, millions, billions, or trillions.
+                          </p>
+                        )}
                       <div className={styles.editorActions}>
-                        {activeFieldFilters.some((filter) => filter.field === editingField) && (
+                        {editingFilterIdentity && (
                           <button
                             className={styles.removeFilterButton}
                             type="button"
                             onClick={() => {
-                              removeFieldFilter(editingField);
+                              removeFieldFilter(editingField, editingFilterIdentity);
                               setFilterMenuOpen(false);
                             }}
                           >

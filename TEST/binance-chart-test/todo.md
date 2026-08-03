@@ -1,219 +1,72 @@
-# Price-line vs watchlist mismatch + countdown removal
+# Scanner indicator names, parameters, and ATR
 
-## Problem 1 — price on the right price line does not match the watchlist
+Reference: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-02 at 20.24.07.mov` (TradingView Stock Screener, 1914 × 1000, 117.8 seconds).
 
-**Measured (Playwright, BTCUSDT 4H):** sampling the price-axis label and the
-watchlist/details price at the same instant every 500 ms, **5 of 24 samples
-disagreed (~21% of the time)** — e.g. axis `63,106.99` while the watchlist showed
-`63,106.00`.
+## Reported problems
 
-**Root cause — two different data paths running at different rates:**
+1. Technical filters expose hardcoded periods in their names (`RSI (14)`, three numbered SMA entries, and three numbered EMA entries).
+2. Indicator editors do not let the user choose the calculation length and timeframe shown in the TradingView recording.
+3. Average True Range is missing from Add filter.
 
-| | source | refresh |
-|---|---|---|
-| Price line / axis label | live Binance kline WebSocket → `chartPanes[i].candles.at(-1).close` (`app/page.tsx:19166-19176`) | every trade |
-| Watchlist row + details price | REST `/api/binance/ticker24` poll (`app/page.tsx:9734`, `10787`) | 5 s poll (`WIDGETBAR_QUOTE_POLL_MS`) behind a 4 s server cache (`CACHE_MS`) → up to ~9 s stale |
+## Root cause
 
-The REST value itself is correct (verified: our route and `api.binance.com` both
-returned `63106.99`); it is simply **older** than the streamed candle close. So
-the same symbol shows two different numbers in the same viewport.
+- The UI catalog models each moving-average period as a separate field, so display names and data columns are coupled to fixed numbers.
+- `ScannerFieldFilter` previously carried only a field, operator, and value, so selected indicator parameters could not survive API requests or saved presets.
+- Stock rows contain only a small fixed set of daily TradingView technical columns. A custom length or timeframe therefore needs its corresponding TradingView scan column fetched on demand.
+- ATR was absent from the shared filter-field list, TradingView base columns, row normalization, and the Technicals catalog.
 
-**Fix:** the chart already streams the live price for every charted symbol — reuse
-it. Build a `symbol → live last` map from the panes and use it for the watchlist
-rows/details of any symbol currently on a chart, recomputing the 24h
-change/percent from the 24h open so the change column stays consistent.
+## Visual and interaction target
 
-## Problem 2 — "the watch" on the price line
+- Add filter shows one entry per indicator using `Full Name (SHORT)` with no hardcoded period: `Simple Moving Average (SMA)`, `Exponential Moving Average (EMA)`, `Relative Strength Index (RSI)`, `Moving Average Convergence Divergence (MACD)`, and `Average True Range (ATR)`.
+- Opening an indicator shows compact parameter controls above Condition, matching the recording's information order.
+- Length defaults are SMA/EMA 20, RSI 14, and ATR 14. Indicators without a single length input (MACD/MACD Signal) show timeframe only.
+- Timeframes match the recording: 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours, 4 hours, 1 day, 1 week, and 1 month.
+- Applied filter chips include the short indicator name, selected length when applicable, and selected timeframe so the active calculation is always visible.
+- Existing numeric Condition and Value controls remain the manual-setup portion of the editor; this task does not add TradingView's separate preset-condition library or indicator-to-indicator comparisons.
 
-The `2:27:36` under the last-price label is TradingView's **"Countdown to bar
-close"** timer (`formatCountdown`, rendered as the label subtext at
-`app/page.tsx:19272-19284`). We shipped it defaulting **on**; TradingView ships it
-**off**. Turning the default off both removes the clutter the user did not
-recognise and improves TV parity — the toggle stays in Price scale settings.
+## Implementation plan and checklist
 
-## Checklist
+### 1. Shared scanner model and query engine
 
-- [x] Reproduce and measure the mismatch with Playwright
-- [x] Confirm the REST value is correct and the gap is staleness, not a bad number
-- [x] Add `liveLastBySymbol` (symbol → streamed last close) derived from `chartPanes`
-- [x] Add `resolveWatchlistQuote()` that overlays the live last + recomputed 24h change
-- [x] Use it at the 3 consumption sites: details panel, watchlist rows, advanced view
-- [x] Default `showCountdown` to `false`
-- [x] Verify with Playwright: 0 mismatches over a sampling window, no countdown drawn
-- [x] Update ARCHITECTURE.md
-- [x] Review section
+- [x] Inspect the current scanner field model, API flow, provider cache, preset format, and tests.
+- [x] Verify TradingView accepts parameterized SMA/EMA/RSI columns and timeframe suffixes.
+- [x] Replace UI-facing fixed moving-average fields with canonical `sma` and `ema` fields while keeping legacy fields valid for old URLs, MCP callers, and presets.
+- [x] Add typed indicator length/timeframe metadata, defaults, validation, TradingView column mapping, and row-value resolution.
+- [x] Collect only non-base indicator columns required by active filters.
+- [x] Add unit coverage for valid/invalid parameters, column mapping/collection, and parameterized filtering.
 
-## Follow-up — countdown still showing after the default change
+### 2. TradingView provider data
 
-**I got the first diagnosis wrong.** I checked one fresh test-browser profile, saw its
-stored layout had no `priceScaleAppearance`, and concluded saved layouts never persist
-it. They do: `createSavedPaneSnapshot` writes the whole object, so **every layout saved
-while the countdown defaulted on carries `showCountdown: true`** and keeps drawing the
-timer no matter what the default becomes.
+- [x] Add ATR to the daily stock scan and normalized `ScannerRow`.
+- [x] Fetch requested custom technical columns in one slim secondary scan, cache by the sorted column set, and merge values into stock rows.
+- [x] Bound and deduplicate dynamic technical requests, and surface a provider warning/error when required technical data is unavailable instead of returning a false empty scan.
+- [x] Add normalization tests for ATR and slim technical payloads.
 
-Reproduced by seeding a layout with `showCountdown: true` → badge measured 38px
-(countdown showing) even with the new default.
+### 3. Scanner filter UI
 
-**Fix:** `stripLegacySavedCountdownPreference()` deletes that key from stored layouts
-once, guarded by `procharting.migrations.countdownDefaultOff`. Runs a single time, so a
-deliberate re-enable saved afterwards persists normally. Layouts are localStorage-only
-(no server copy), so this is complete coverage.
+- [x] Use one catalog entry per indicator and the required `Full Name (SHORT)` labels; remove every numbered indicator label from discoverable UI.
+- [x] Add ATR to Technicals and to the quick filter rail.
+- [x] Add Length and Timeframe editor state and accessible selectors, initialized from the active filter or indicator defaults.
+- [x] Persist the selected parameters when Apply is pressed and restore them when the filter is edited or a preset is loaded.
+- [x] Show selected parameters in active filter summaries.
+- [x] Migrate legacy SMA/EMA preset fields to canonical fields without changing their saved period.
+- [x] Keep the editor usable at desktop and mobile widths using the existing scanner design system.
 
-Verified on the dev server from the seeded legacy state: badge 30px (countdown gone),
-key stripped from storage, flag `done`, toggle still re-enables it (38px), price moving
-and matching the watchlist (0 mismatches).
+### 4. Verification and documentation
 
-- [x] Reproduce the persisted-layout regression
-- [x] Add the one-time migration
-- [x] Verify from the legacy state on the dev server
-
-## Follow-up 2 — watchlist prices look static (measured on production)
-
-Measured on `procharts.thefiscalwire.com`, 30s window, distinct values per row:
-
-```
-BTC 3   ETH 7   SOL 4   BNB 3   ADA 3
-XRP 1   DOGE 1  AVAX 1  LINK 1        <- frozen
-```
-
-The poll was fine. The **formatting** was destroying the movement:
-
-| symbol | real feed value | app showed | digits lost |
-|---|---|---|---|
-| XRP | 1.0802 | `1.08` | 2 |
-| LINK | 8.276 | `8.28` | 1 |
-| AVAX | 6.578 | `6.58` | 1 |
-| DOGE | 0.07011 | `0.0701` | 1 |
-
-`formatWbPrice` bucketed decimals by magnitude (`>= 1 -> 2`), so XRP ticking
-1.0802 -> 1.0817 rendered as `1.08` the whole way and only appeared to change once a
-move crossed a whole cent — exactly "static, changes only after refresh". The chart's
-`formatPrice` was worse: hardcoded 2 decimals, so charting XRP showed `O1.08 H1.08
-L1.08 C1.08` and would have re-broken the price-line/watchlist match.
-
-**Fix:** one shared rule, `getPriceDecimals(symbol, value)` — derives precision from the
-values the feed sends (already tick-aligned) and remembers the per-symbol maximum so it
-cannot flicker narrower. Used by the price axis, last-price badge, crosshair, drawing
-labels, OHLC legend, buy/sell buttons and every watchlist cell; the axis width is
-measured with it too. Derived from data rather than a tick-size endpoint so one rule
-covers all seven venues.
-
-Verified on the dev server, 30s: XRP `1.0809 -> 1.0811`, DOGE `0.07013 -> 0.07014`,
-AVAX `6.571 -> 6.572`, LINK `8.271 -> 8.270` — all previously frozen. Charting XRP:
-axis, row, details and legend all read `1.0810`, 0 mismatches over 30 samples, legend
-`O1.0795 H1.0818 L1.0773 C1.0810`. BTC/ETH/SOL/BNB still 2 decimals.
-
-- [x] Measure the frozen rows on production
-- [x] Identify formatting (not the poll) as the cause
-- [x] Add the shared per-instrument precision
-- [x] Wire chart + watchlist surfaces to it
-- [x] Verify movement and cross-surface agreement on a low-priced symbol
+- [x] Run scanner unit tests, TypeScript checking, and the focused Playwright scanner suite.
+- [x] Verify with Playwright + DevTools: exact names, no numbered duplicates, ATR discovery, all length/timeframe selectors, request serialization, edit/restore behavior, mobile layout, and no console/network errors.
+- [x] Capture the matching TradingView reference state and implementation state, complete `design-qa.md`, and resolve all P0/P1/P2 differences in the requested interaction.
+- [x] Update `ARCHITECTURE.md` with the parameterized indicator query path and compatibility behavior.
+- [x] Fill in the review below, remove temporary media/test artifacts, commit, push, and leave the worktree clean.
 
 ## Review
 
-### Changes
-
-**`app/page.tsx`**
-
-1. `DEFAULT_PRICE_SCALE_APPEARANCE.showCountdown: true → false` (1 line). The
-   countdown timer no longer renders under the last-price label; the "Countdown to
-   bar close" checkbox in Price scale settings still turns it on.
-
-2. New `liveLastBySymbol` memo — maps every charted symbol to the last close of
-   its newest streamed candle (the exact value the price line draws).
-
-3. New `resolveWatchlistQuote(symbol)` helper — returns the polled quote with
-   `last` replaced by the streamed price when that symbol is charted, and
-   `change`/`changePercent` recomputed against the 24h open (`polledLast -
-   polledChange`) so the change column stays consistent with the live price.
-   Falls back to the untouched polled quote for symbols that are not charted.
-
-4. Three call sites now go through the helper instead of reading
-   `watchlistQuotes` directly: details panel, watchlist rows, advanced view.
-
-### Verification
-
-Playwright, BTCUSDT 4H, 40 samples at 500 ms:
-
-- before: 5/24 mismatches (~21%)
-- after: **0/40 mismatches**, and the axis label agreed with the details price and
-  the watchlist BTC row on every sample
-- price-label height is back to the no-countdown `30 px`; no `H:MM:SS` subtext
-  drawn on the price line
-- switching symbol (BTC → ETH) keeps them in lockstep
-
-### Notes
-
-- No new UI elements or styles were introduced (a value fix plus turning an
-  existing feature's default off), so the `design/` gallery flow was not
-  triggered.
-- Non-charted watchlist rows keep the 5 s poll — they have no price line beside
-  them to contradict, and streaming all 40 would add a socket for no visible gain.
-
-## Follow-up 3 — "live in any asset", not just the venues I happened to test
-
-SKHYNIXUSDT is a Binance **USD-M futures** symbol. Auditing the quote paths showed only
-two of nine venues had a quote source at all:
-
-| venue | quote source before |
-|---|---|
-| binance-spot | `/api/binance/ticker24` — but only a **hardcoded** symbol list |
-| stocks / indices | `/api/stocks/snapshots` |
-| binance-futures, binance-coinm, bybit-spot, bybit-futures, bybit-inverse | **none** |
-
-So any user-added spot symbol, and every symbol on the five uncovered venues, had
-nothing to refresh it and sat frozen at whatever first populated it. The existing
-`/tickers` routes could not help — they are exchangeInfo symbol catalogs, not prices.
-
-**Fix (general, not per-symbol):**
-1. New `/api/crypto/quotes?venue=&symbols=` covering all six crypto venues in one
-   normalized shape. Binance spot takes a symbol list; futures/COIN-M/Bybit only serve
-   one symbol or the whole book, so those fetch the book once and filter behind the same
-   4s cache. Bybit's fractional `price24hPcnt` / `prevPrice24h` are normalized to the
-   Binance `priceChange` / `priceChangePercent` shape.
-2. The browser now groups the **active watchlist's** symbols (plus the charted one) by
-   venue and polls each group independently — one venue failing cannot blank the rest.
-3. `resolveWatchlistQuote` falls back to the streamed price for a charted symbol with no
-   quote yet, so a chart is never paired with an em dash.
-
-Verified with a watchlist holding a Binance-futures, a Bybit and two spot symbols:
-SKHYNIXUSDT went from frozen to **6 distinct values in 25s** (1,101.94 -> 1,101.95);
-charting it gave axis = row = details = `1,101.97`, 0 mismatches over 30 samples.
-Route checks: `binance-futures` -> SKHYNIXUSDT 1101.77, `bybit-spot` -> BTCUSDT 63135.8.
-
-- [x] Audit quote coverage across all nine venues
-- [x] Add the unified crypto quote endpoint
-- [x] Poll the real watchlist grouped by venue
-- [x] Live-stream fallback for charted symbols
-
-## Follow-up 4 — a chart is only as live as its stream host
-
-Testing SKHYNIXUSDT (Binance USD-M futures) the price line sat frozen. Isolating the
-stream from this environment, 15s each:
-
-| host | messages |
-|---|---|
-| `stream.binance.com` (spot) BTCUSDT | 6 |
-| `fstream.binance.com` (futures) BTCUSDT | **0** |
-
-BTC futures pushes constantly, so 0 means this network cannot receive futures stream
-data — the socket completes its TLS handshake and then delivers nothing. That also means
-the frozen price line I measured on *both* localhost and production was my own network,
-not proof of a production bug, and I could not verify futures chart streaming from here.
-
-It does expose a real fragility: the app's `feedStatus` flips to `live` when SUBSCRIBE is
-sent, not when data arrives, so a silently dead stream looks healthy while the chart
-stops. The venue quote poll does not share that failure mode.
-
-**Fix:** when a pane's newest candle has not moved across two consecutive quote polls
-(~10s), treat the stream as idle and let the polled price drive the candle. A live
-stream always wins — its ticks keep changing the close, so the fallback never engages.
-
-Verified with the futures stream still dead: SKHYNIXUSDT price line went from frozen to
-**6 distinct prices in 35s** (1,119.29 -> 1,118.99), 0 mismatches against the watchlist.
-BTC spot (live stream) showed **0 bounce-backs** — no stale-poll flicker.
-
-- [x] Isolate stream delivery per host
-- [x] Establish the frozen line was environmental, not a prod regression
-- [x] Add the idle-stream fallback
-- [x] Confirm no jitter where the stream is healthy
+- Replaced numbered, discoverable SMA/EMA/RSI fields with singular canonical indicators labeled `Full Name (SHORT)` while retaining legacy field parsing and preset migration.
+- Added TradingView-matched Length and Timeframe selectors, persisted the parameters through API requests and presets, restored them in the editor, and exposed them in active chip summaries.
+- Added Average True Range and Average True Range Percent to the Technicals catalog and quick-filter surface. ATR uses TradingView's supported 14-period column; ATR percent is derived from ATR and price.
+- Added on-demand TradingView technical-column fetching for custom periods/timeframes, normalized and merged by symbol. Requests are capped, cached in a bounded eight-entry LRU, and deduplicated while in flight.
+- Required technical-data failures now surface through the scanner provider warning/502 boundary instead of silently returning zero results. Stock-only technical filters no longer fall through to indicator-less Yahoo, index, or crypto rows.
+- Preserved separate moving-average periods from old saved screens as distinct canonical filter instances; HTTP and MCP normalization retain distinct calculations, collapse exact duplicates, and cap custom technical columns at seven without dropping built-in daily indicators.
+- Verified all 580 supported indicator/timeframe column mappings against TradingView, then passed the scanner unit suite, full unit suite, TypeScript, production build, 9 focused Playwright scanner tests, live RSI + ATR provider requests, mobile layout, and in-app DevTools console inspection.
+- Updated `ARCHITECTURE.md` and `design-qa.md`. No `.env` file was modified.

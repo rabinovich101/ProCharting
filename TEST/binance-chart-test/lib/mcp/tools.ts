@@ -1,8 +1,13 @@
 import {
   applyScannerQuery,
+  collectScannerIndicatorColumns,
+  hasActiveScannerIndicatorFilters,
+  isScannerFieldFilter,
+  normalizeScannerFieldFilters,
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
+  SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_SORT_KEYS,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
@@ -76,7 +81,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
       ? Array.from(new Set(requestedGroups))
       : ['spot', 'futures'];
 
-  const fieldFilters: ScannerFieldFilter[] = Array.isArray(args.filters)
+  const fieldFilterCandidates: ScannerFieldFilter[] = Array.isArray(args.filters)
     ? args.filters.flatMap((filter): ScannerFieldFilter[] => {
         if (!filter || typeof filter !== 'object') return [];
         const candidate = filter as Partial<ScannerFieldFilter>;
@@ -87,14 +92,18 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
         ) {
           return [];
         }
-        return [{
+        const normalized = {
           field: candidate.field as ScannerFieldFilter['field'],
           operator: candidate.operator as ScannerFieldFilter['operator'],
           value: candidate.value.slice(0, 80),
           ...(typeof candidate.valueTo === 'string' ? { valueTo: candidate.valueTo.slice(0, 80) } : {}),
-        }];
+          ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
+          ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
+        };
+        return isScannerFieldFilter(normalized) ? [normalized] : [];
       }).slice(0, 20)
     : [];
+  const fieldFilters = normalizeScannerFieldFilters(fieldFilterCandidates, 20);
 
   const query: ScannerQuery = {
     assetGroups,
@@ -114,7 +123,13 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     limit: Math.max(1, Math.min(100, Math.floor(Number(args.limit)) || 25)),
   };
 
-  const results = await Promise.allSettled(assetGroups.map(loadScannerAssetGroup));
+  const indicatorColumns = collectScannerIndicatorColumns(fieldFilters);
+  const requiresIndicatorData = hasActiveScannerIndicatorFilters(fieldFilters);
+  const results = await Promise.allSettled(
+    assetGroups.map((group) =>
+      loadScannerAssetGroup(group, indicatorColumns, requiresIndicatorData),
+    ),
+  );
   const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
   const warnings = results.flatMap((result, index) =>
     result.status === 'rejected'
@@ -290,6 +305,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Numeric filter values accept plain numbers or K/M/B/T suffixes (for example "100M"). ' +
       'Numeric operators: gt, gte, lt, lte, eq, between (between requires valueTo). ' +
       'Text operators for market/currency/sector/industry/country: is, isNot, contains. ' +
+      'Technical indicator filters support length/timeframe parameters and stock assets. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
     inputSchema: {
       type: 'object',
@@ -308,10 +324,20 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               operator: { type: 'string', enum: [...SCANNER_FILTER_OPERATORS] },
               value: { type: 'string' },
               valueTo: { type: 'string', description: 'Second bound, only for "between".' },
+              length: {
+                type: 'string',
+                description: 'Optional supported calculation length for SMA, EMA, RSI, or ATR.',
+              },
+              timeframe: {
+                type: 'string',
+                enum: [...SCANNER_INDICATOR_TIMEFRAMES],
+                description: 'Optional indicator timeframe. Defaults to 1D.',
+              },
             },
             required: ['field', 'operator', 'value'],
           },
-          description: 'Field filters, for example {field: "rsi", operator: "lt", value: "30"}.',
+          description:
+            'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"}.',
         },
         search: { type: 'string', description: 'Free-text match on symbol, name, market, currency.' },
         sort: { type: 'string', enum: [...SCANNER_SORT_KEYS], description: 'Defaults to quoteVolume.' },

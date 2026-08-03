@@ -1,21 +1,28 @@
 import assert from 'node:assert/strict';
 
 import {
+  SCANNER_INDICATOR_TIMEFRAMES,
   applyScannerQuery,
+  collectScannerIndicatorColumns,
+  hasActiveScannerIndicatorFilters,
+  isScannerFieldFilterActive,
   isUsdEquivalentQuote,
+  normalizeScannerFieldFilters,
   parseScannerNumber,
   parseScannerSearchParams,
+  scannerIndicatorColumn,
   type ScannerRow,
-} from '../lib/scanner';
+} from '../lib/scanner.ts';
 import {
+  normalizeTradingViewTechnicals,
   normalizeTradingViewStockRows,
   TRADINGVIEW_STOCK_COLUMNS,
-} from '../lib/scannerTradingView';
+} from '../lib/scannerTradingView.ts';
 import {
   getAssetIconFallback,
   getAssetIconUrl,
   getTradingViewAssetIconUrl,
-} from '../lib/assetIcons';
+} from '../lib/assetIcons.ts';
 
 const tradingViewFields = (
   values: Partial<Record<(typeof TRADINGVIEW_STOCK_COLUMNS)[number], unknown>>,
@@ -47,6 +54,103 @@ assert.equal(getTradingViewAssetIconUrl(''), undefined);
 assert.equal(getAssetIconFallback('BTC'), 'BT');
 assert.equal(getAssetIconFallback('^GSPC'), 'GS');
 assert.equal(getAssetIconFallback('', ''), '?');
+assert.deepEqual(SCANNER_INDICATOR_TIMEFRAMES, [
+  '1',
+  '5',
+  '15',
+  '30',
+  '60',
+  '120',
+  '240',
+  '1D',
+  '1W',
+  '1M',
+]);
+assert.equal(scannerIndicatorColumn('sma', '34', '60'), 'SMA34|60');
+assert.equal(scannerIndicatorColumn('ema', '13', '1W'), 'EMA13|1W');
+assert.equal(scannerIndicatorColumn('rsi', '21', '1M'), 'RSI21|1M');
+assert.equal(scannerIndicatorColumn('rsi', '14', '1D'), 'RSI');
+assert.equal(scannerIndicatorColumn('macd', undefined, '5'), 'MACD.macd|5');
+assert.equal(scannerIndicatorColumn('atrPercent', '14', '120'), 'ATR|120');
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    { field: 'sma', operator: 'gt', value: '100', length: '34', timeframe: '60' },
+    { field: 'sma', operator: 'lt', value: '200', length: '50', timeframe: '1W' },
+    { field: 'sma', operator: 'lt', value: '150', length: '34', timeframe: '60' },
+    { field: 'ema', operator: 'gt', value: '100', length: '13', timeframe: '1W' },
+    { field: 'rsi', operator: 'gte', value: '50', length: '21', timeframe: '1M' },
+    { field: 'atr', operator: 'lt', value: '10', length: '14', timeframe: '120' },
+    { field: 'atrPercent', operator: 'lt', value: '5', length: '14', timeframe: '120' },
+    { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
+    { field: 'sma', operator: 'gt', value: '100', length: '20', timeframe: '1D' },
+    { field: 'price', operator: 'gt', value: '100' },
+  ]),
+  ['SMA34|60', 'SMA50|1W', 'EMA13|1W', 'RSI21|1M', 'ATR|120', 'MACD.macd|5'],
+);
+assert.equal(
+  hasActiveScannerIndicatorFilters([
+    { field: 'rsi', operator: 'lt', value: '', length: '21', timeframe: '60' },
+  ]),
+  false,
+);
+assert.equal(
+  hasActiveScannerIndicatorFilters([
+    { field: 'rsi', operator: 'lt', value: '30', length: '14', timeframe: '1D' },
+  ]),
+  true,
+);
+assert.equal(
+  hasActiveScannerIndicatorFilters([{ field: 'sma20', operator: 'gt', value: '100' }]),
+  true,
+);
+assert.equal(
+  isScannerFieldFilterActive({ field: 'rsi', operator: 'lt', value: 'not-a-number' }),
+  false,
+);
+assert.deepEqual(
+  normalizeScannerFieldFilters(
+    [
+      { field: 'sma', operator: 'gt', value: '100', length: '20', timeframe: '60' },
+      { field: 'sma', operator: 'lt', value: '200', length: '50', timeframe: '60' },
+      { field: 'sma', operator: 'gte', value: '120', length: '20', timeframe: '60' },
+    ],
+    20,
+  ),
+  [
+    { field: 'sma', operator: 'gt', value: '100', length: '20', timeframe: '60' },
+    { field: 'sma', operator: 'lt', value: '200', length: '50', timeframe: '60' },
+  ],
+);
+assert.equal(
+  normalizeScannerFieldFilters([
+    { field: 'sma', operator: 'gt', value: '1', length: '20', timeframe: '1D' },
+    { field: 'sma', operator: 'gt', value: '1', length: '50', timeframe: '1D' },
+    { field: 'sma', operator: 'gt', value: '1', length: '200', timeframe: '1D' },
+    { field: 'ema', operator: 'gt', value: '1', length: '20', timeframe: '1D' },
+    { field: 'ema', operator: 'gt', value: '1', length: '50', timeframe: '1D' },
+    { field: 'ema', operator: 'gt', value: '1', length: '200', timeframe: '1D' },
+    { field: 'rsi', operator: 'gt', value: '1', length: '14', timeframe: '1D' },
+    { field: 'macd', operator: 'gt', value: '0', timeframe: '1D' },
+    { field: 'macdSignal', operator: 'gt', value: '0', timeframe: '1D' },
+  ]).length,
+  9,
+);
+
+const technicals = normalizeTradingViewTechnicals(
+  {
+    data: [
+      { s: 'NASDAQ:NVDA', d: [' nvda ', 201.5, '42.25', null, 'not-a-number'] },
+      { s: 'NASDAQ:AAPL', d: ['AAPL', null, 55, 4.2] },
+      { s: 'NASDAQ:EMPTY', d: ['', 10, 20, 30] },
+      { s: 'NASDAQ:MALFORMED', d: 'not-an-array' },
+    ],
+  },
+  ['SMA34|60', 'RSI21|1W', 'ATR|60', 'EMA13|1M'],
+);
+assert.deepEqual(technicals, {
+  NVDA: { 'SMA34|60': 201.5, 'RSI21|1W': 42.25 },
+  AAPL: { 'RSI21|1W': 55, 'ATR|60': 4.2 },
+});
 
 const tradingViewRows = normalizeTradingViewStockRows({
   totalCount: 3,
@@ -72,6 +176,7 @@ const tradingViewRows = normalizeTradingViewStockRows({
         logoid: 'nvidia',
         price_earnings_ttm: 45.6,
         RSI: 61.2,
+        ATR: 6.5,
         earnings_release_next_date: 1_786_752_000,
       }),
     },
@@ -119,6 +224,7 @@ assert.equal(tradingViewRows[0]?.quoteVolume, 26_343_358_675.2);
 assert.equal(tradingViewRows[0]?.sector, 'Electronic Technology');
 assert.equal(tradingViewRows[0]?.peRatio, 45.6);
 assert.equal(tradingViewRows[0]?.rsi, 61.2);
+assert.equal(tradingViewRows[0]?.atr, 6.5);
 assert.equal(tradingViewRows[0]?.earningsNextDate, 1_786_752_000_000);
 assert.equal(tradingViewRows[0]?.iconUrl, 'https://s3-symbol-logo.tradingview.com/nvidia--big.svg');
 assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
@@ -200,6 +306,29 @@ const combined = parseScannerSearchParams(
 );
 assert.deepEqual(combined.assetGroups, ['stocks', 'spot']);
 
+const indicatorParameterFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'sma', operator: 'gt', value: '100', length: '34', timeframe: '60' },
+      { field: 'rsi', operator: 'lt', value: '70', length: '21', timeframe: '1M' },
+      { field: 'atrPercent', operator: 'lte', value: '5', length: '14', timeframe: '1W' },
+      { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
+      { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
+      { field: 'rsi', operator: 'lt', value: '70', length: '6', timeframe: '1D' },
+      { field: 'ema', operator: 'gt', value: '100', length: '20', timeframe: '4H' },
+      { field: 'macd', operator: 'gt', value: '0', length: '12', timeframe: '1D' },
+      { field: 'price', operator: 'gt', value: '100', timeframe: '60' },
+    ]),
+  }),
+);
+assert.deepEqual(indicatorParameterFilters.fieldFilters, [
+  { field: 'sma', operator: 'gt', value: '100', length: '34', timeframe: '60' },
+  { field: 'rsi', operator: 'lt', value: '70', length: '21', timeframe: '1M' },
+  { field: 'atrPercent', operator: 'lte', value: '5', length: '14', timeframe: '1W' },
+  { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
+  { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
+]);
+
 const filtered = applyScannerQuery(rows, combined);
 assert.equal(filtered.total, 1);
 assert.equal(filtered.rows[0]?.symbol, 'NVDA');
@@ -218,6 +347,42 @@ assert.deepEqual(
   dynamicallyFiltered.rows.map((row) => row.symbol),
   ['NVDA', 'AAPL'],
 );
+
+const indicatorRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: { 'SMA34|60': 205, 'ATR|60': 10.5 },
+  },
+  {
+    ...rows[2]!,
+    technicals: { 'SMA34|60': 170, 'ATR|60': 3.6 },
+  },
+];
+const parameterizedIndicatorFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'sma', operator: 'gt', value: '200', length: '34', timeframe: '60' },
+      {
+        field: 'atrPercent',
+        operator: 'gte',
+        value: '4.5',
+        length: '14',
+        timeframe: '60',
+      },
+    ]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(indicatorRows, parameterizedIndicatorFilters).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+
+const inactiveIndicatorFilter = applyScannerQuery(rows, {
+  ...defaults,
+  assetGroups: ['stocks', 'spot'],
+  fieldFilters: [{ field: 'rsi', operator: 'lt', value: '', length: '21', timeframe: '60' }],
+});
+assert.equal(inactiveIndicatorFilter.total, 3);
 
 const shorthandMarketCapFilters = parseScannerSearchParams(
   new URLSearchParams({
