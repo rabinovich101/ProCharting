@@ -81,7 +81,8 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   country: 'Country',
   averageVolume10d: 'Average volume (10D)',
   averageVolume30d: 'Average volume (30D)',
-  relativeVolume10d: 'Relative volume (10D)',
+  relativeVolume: 'Relative volume',
+  relativeVolume10d: 'Relative volume',
   volatility: 'Volatility (1D)',
   gapPercent: 'Gap %',
   changeFromOpenPercent: 'Change from open %',
@@ -163,7 +164,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'quoteVolume',
       'averageVolume10d',
       'averageVolume30d',
-      'relativeVolume10d',
+      'relativeVolume',
       'volatility',
       'gapPercent',
       'changeFromOpenPercent',
@@ -256,7 +257,7 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'beta1y',
   'earningsDate',
   'earningsNextDate',
-  'relativeVolume10d',
+  'relativeVolume',
   'ema',
   'atrPercent',
 ];
@@ -276,6 +277,7 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   beta1y: 'Beta',
   earningsDate: 'Recent earnings date',
   earningsNextDate: 'Upcoming earnings date',
+  relativeVolume: 'Rel vol',
   relativeVolume10d: 'Rel vol',
   ema: 'EMA',
   atr: 'ATR',
@@ -502,6 +504,7 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   macdSignal: 'MACD Signal',
   atr: 'ATR',
   atrPercent: 'ATR %',
+  relativeVolume: 'Rel vol',
 };
 
 const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
@@ -531,7 +534,7 @@ const INDICATOR_TIMEFRAME_SUMMARIES: Record<ScannerIndicatorTimeframe, string> =
 };
 
 const LEGACY_INDICATOR_FILTERS: Partial<
-  Record<ScannerFilterField, { field: ScannerFilterField; length: string }>
+  Record<ScannerFilterField, { field: ScannerFilterField; length?: string }>
 > = {
   sma20: { field: 'sma', length: '20' },
   sma50: { field: 'sma', length: '50' },
@@ -539,13 +542,14 @@ const LEGACY_INDICATOR_FILTERS: Partial<
   ema20: { field: 'ema', length: '20' },
   ema50: { field: 'ema', length: '50' },
   ema200: { field: 'ema', length: '200' },
+  relativeVolume10d: { field: 'relativeVolume' },
 };
 
 const migrateScannerFilters = (filters: ScannerFilterState): ScannerFilterState => {
   if ((filters.fieldFilters ?? []).length > 0) {
     const migratedFilters = (filters.fieldFilters ?? []).map((filter) => {
       const legacy = LEGACY_INDICATOR_FILTERS[filter.field];
-      return legacy ? { ...filter, field: legacy.field, length: legacy.length } : filter;
+      return legacy ? { ...filter, ...legacy } : filter;
     });
     const identities = new Set<string>();
     return {

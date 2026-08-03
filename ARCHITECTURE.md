@@ -263,17 +263,23 @@ uncached.
 
 Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `ema`, `rsi`, `macd`, `macdSignal`, `atr`, and
-`atrPercent`. `ScannerFieldFilter` carries optional validated `length` and
-`timeframe` parameters. Daily values already present in the base TradingView
+`atrPercent`, plus timeframe-aware `relativeVolume`. `ScannerFieldFilter`
+carries optional validated `length` and `timeframe` parameters. Daily values
+already present in the base TradingView
 stock payload are read directly; an active non-base calculation is mapped to its
 TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim
 secondary scan containing only `name` plus the required columns. The response is
 normalized into a symbol-keyed `technicals` map and merged with the base stock
 rows before filtering. ATR uses TradingView's standard 14-period column, and
-ATR percent is derived as `ATR / price × 100`.
+ATR percent is derived as `ATR / price × 100`. Relative Volume keeps
+TradingView's fixed 10-session calculation, exposes timeframe only, reads daily
+`relative_volume_10d_calc` from the base row, and requests suffixed columns such
+as `relative_volume_10d_calc|60` for other intervals. Legacy
+`relativeVolume10d` filters remain valid at the API/MCP boundary and migrate to
+canonical daily Relative Volume when a saved UI preset is loaded.
 
 Exact duplicate calculations are collapsed, inactive filters do not request
-data, and each query/provider request is capped to seven distinct non-base
+data, and each query/provider request is capped to eight distinct non-base
 indicator columns. Built-in daily columns do not count toward that cap, which
 keeps complete legacy presets with different moving-average periods valid
 without allowing arbitrary custom-column expansion. Dynamic column

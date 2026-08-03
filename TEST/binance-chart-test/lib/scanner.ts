@@ -44,6 +44,7 @@ export const SCANNER_FILTER_FIELDS = [
   'country',
   'averageVolume10d',
   'averageVolume30d',
+  'relativeVolume',
   'relativeVolume10d',
   'volatility',
   'gapPercent',
@@ -117,6 +118,7 @@ export const SCANNER_INDICATOR_FIELDS = [
   'macdSignal',
   'atr',
   'atrPercent',
+  'relativeVolume',
 ] as const;
 export type ScannerIndicatorField = (typeof SCANNER_INDICATOR_FIELDS)[number];
 
@@ -127,6 +129,7 @@ export const SCANNER_LEGACY_INDICATOR_FIELDS = [
   'ema20',
   'ema50',
   'ema200',
+  'relativeVolume10d',
 ] as const;
 export type ScannerLegacyIndicatorField = (typeof SCANNER_LEGACY_INDICATOR_FIELDS)[number];
 
@@ -183,6 +186,7 @@ export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly s
   macdSignal: [],
   atr: ['14'],
   atrPercent: ['14'],
+  relativeVolume: [],
 };
 
 export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, string> = {
@@ -193,6 +197,7 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   macdSignal: '',
   atr: '14',
   atrPercent: '14',
+  relativeVolume: '',
 };
 
 const indicatorTimeframeSuffix = (timeframe?: string) =>
@@ -211,6 +216,7 @@ export const scannerIndicatorColumn = (
     return `${resolvedLength === '14' ? 'RSI' : `RSI${resolvedLength}`}${suffix}`;
   }
   if (field === 'atr' || field === 'atrPercent') return `ATR${suffix}`;
+  if (field === 'relativeVolume') return `relative_volume_10d_calc${suffix}`;
   if (field === 'macd') return `MACD.macd${suffix}`;
   return `MACD.signal${suffix}`;
 };
@@ -226,6 +232,7 @@ const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
   'MACD.macd': 'macd',
   'MACD.signal': 'macdSignal',
   ATR: 'atr',
+  relative_volume_10d_calc: 'relativeVolume10d',
 };
 
 export const resolveScannerIndicatorValue = (
@@ -306,6 +313,7 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'open',
   'averageVolume10d',
   'averageVolume30d',
+  'relativeVolume',
   'relativeVolume10d',
   'volatility',
   'gapPercent',
@@ -390,9 +398,9 @@ export interface ScannerFieldFilter {
   operator: ScannerFilterOperator;
   value: string;
   valueTo?: string;
-  /** Indicator period, only for parameterized indicator fields (sma, ema, rsi, atr/atrPercent). */
+  /** Indicator period, only for parameterized fields that expose a length. */
   length?: string;
-  /** Indicator timeframe, only for parameterized indicator fields. Defaults to 1D. */
+  /** Indicator timeframe, including Relative Volume. Defaults to 1D. */
   timeframe?: string;
 }
 
@@ -473,7 +481,7 @@ export interface ScannerRow {
   macd?: number;
   macdSignal?: number;
   atr?: number;
-  /** Extra indicator values keyed by TradingView scan column (e.g. "SMA50|60"). */
+  /** Extra technical values keyed by TradingView scan column (e.g. "SMA50|60"). */
   technicals?: Record<string, number>;
   analystRating?: number;
   earningsNextDate?: number;

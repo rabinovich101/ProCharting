@@ -70,3 +70,66 @@ Reference: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-02 at 20.24.0
 - Preserved separate moving-average periods from old saved screens as distinct canonical filter instances; HTTP and MCP normalization retain distinct calculations, collapse exact duplicates, and cap custom technical columns at seven without dropping built-in daily indicators.
 - Verified all 580 supported indicator/timeframe column mappings against TradingView, then passed the scanner unit suite, full unit suite, TypeScript, production build, 9 focused Playwright scanner tests, live RSI + ATR provider requests, mobile layout, and in-app DevTools console inspection.
 - Updated `ARCHITECTURE.md` and `design-qa.md`. No `.env` file was modified.
+
+---
+
+# Follow-up: Relative Volume timeframe filter
+
+Reference states: TradingView recording at 25–31 seconds and the production scanner inspected on 2026-08-03.
+
+## Reported problem
+
+- Relative Volume still opens the legacy `Relative volume (10D)` editor and has no interval control.
+
+## Root cause
+
+- Relative Volume remains modeled as the fixed `relativeVolume10d` market-data field, outside the shared parameterized scanner-field path.
+- Its editor therefore cannot persist a timeframe, its filter identity cannot distinguish timeframes, and the provider cannot request TradingView columns such as `relative_volume_10d_calc|60`.
+- The old field name is also used directly by the discoverable catalog, while the recording labels the filter `Relative volume` and exposes an interval selector.
+
+## Visual and interaction target
+
+- Keep the compact rail label `Rel vol`.
+- Use `Relative volume` in Add filter and the editor, with no `10D` suffix.
+- Show the same ten intervals as the recording: 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours, 4 hours, 1 day, 1 week, and 1 month.
+- Do not show a Length control; TradingView Relative Volume uses its fixed 10-session calculation with a selectable chart interval.
+- Keep the existing scanner Condition and Value controls below the interval selector.
+- Show the selected interval in an applied chip and restore it when editing or loading a preset.
+
+## Implementation plan and checklist
+
+### 1. Shared scanner model and compatibility
+
+- [x] Inspect the recording, production editor, scanner model, query engine, provider fetch path, preset migration, and current tests.
+- [x] Verify TradingView returns distinct values for `relative_volume_10d_calc` and suffixed interval columns.
+- [x] Add a canonical `relativeVolume` parameterized field with timeframe-only metadata and TradingView column mapping.
+- [x] Keep `relativeVolume10d` valid for existing HTTP/MCP callers and migrate saved UI presets to canonical daily Relative Volume.
+- [x] Resolve daily values from the existing normalized row property and custom intervals from on-demand technical columns.
+
+### 2. Scanner UI
+
+- [x] Replace the discoverable legacy field with `Relative volume` while preserving `Rel vol` on the quick rail and table.
+- [x] Reuse the shared timeframe selector without rendering a Length selector.
+- [x] Include the selected interval in active summaries and restore it when reopening the editor.
+
+### 3. Regression coverage and documentation
+
+- [x] Add unit coverage for column mapping, collection, validation, filtering, deduplication, and legacy compatibility.
+- [x] Add Playwright coverage for the exact label, absence of `10D`, all interval options, request serialization, applied summary, edit/restore behavior, and mobile layout.
+- [x] Update `ARCHITECTURE.md` and the root `design-qa.md` with the Relative Volume path and verified comparison.
+
+### 4. Verification and delivery
+
+- [x] Run scanner and full unit tests, TypeScript, and the production build.
+- [x] Test the complete Relative Volume flow in the in-app browser with Playwright and DevTools at desktop and mobile widths.
+- [x] Remove temporary recording frames and browser/test artifacts.
+- [x] Review the final diff, commit, push, and confirm the worktree is clean.
+
+## Follow-up review
+
+- Replaced the discoverable legacy `Relative volume (10D)` field with canonical `Relative volume`, while retaining `relativeVolume10d` for existing API/MCP callers and migrating saved UI presets to the canonical daily calculation.
+- Added the shared ten-option timeframe selector without a Length control. Applied summaries include the selected interval, and reopening an applied filter restores timeframe, condition, and value.
+- Mapped daily Relative Volume to the existing normalized base-row value and non-daily intervals to on-demand TradingView columns such as `relative_volume_10d_calc|60`.
+- Added unit coverage for mapping, normalization, custom-column collection, query filtering, deduplication, and legacy compatibility, plus Playwright coverage for naming, interval options, request serialization, restoration, and mobile containment.
+- Verified the scanner unit suite, full unit suite, TypeScript, production build, 10 focused Playwright tests, live TradingView daily/hourly/weekly values, the complete in-app browser flow, and a clean DevTools console.
+- Updated `ARCHITECTURE.md` and `design-qa.md`. No `.env` file was modified.

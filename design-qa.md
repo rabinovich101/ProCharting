@@ -48,4 +48,36 @@ No actionable P0, P1, or P2 visual or interaction differences remain for the req
 
 - [P3] TradingView places its filter popover at the left edge of its own branded screener shell. ProCharting keeps the established panel anchored to the selected filter control; changing the product-wide scanner shell was outside this indicator-focused change and does not alter the requested workflow.
 
+## Relative Volume follow-up — 2026-08-03
+
+### Evidence and normalization
+
+- Source visual truth: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-02 at 20.24.07.mov`, specifically the Relative Volume editor and interval menu at 25–31 seconds.
+- Source captures: `/tmp/prochart-relvol.F9akXM/m25.png` (default editor) and `/tmp/prochart-relvol.F9akXM/m29.png` (all interval choices), each 1914 × 1000 px.
+- Browser-rendered implementation captures: `/tmp/prochart-relvol.F9akXM/implementation-default.jpg` (matching default state, 1265 × 712 px) and `/tmp/prochart-relvol.F9akXM/implementation-desktop.jpg` (applied/restored 1-hour state, 1253 × 705 px).
+- Full-view comparison input: `/tmp/prochart-relvol.F9akXM/comparison-default.jpg`, with the source normalized to 705 px high beside the implementation.
+- Focused filter-region comparison input: `/tmp/prochart-relvol.F9akXM/comparison-focused.jpg`, with both source and implementation panels cropped from their real captures and normalized to a common comparison canvas.
+- Implementation browser viewport: 1280 × 720 CSS px. Browser device scale factor was 2; the in-app browser returned a CSS-density screenshot. Source and implementation browser shells differ, so the focused panel comparison was used for readable control-level judgment rather than claiming pixel-identical page chrome.
+- Responsive verification viewport: 390 × 844 CSS px in the scanner Playwright test.
+- Matching state: Relative Volume editor open, 1 day selected, no value entered, Apply disabled. The interaction pass also applied `1 hour / greater than or equal / 1.5`, then reopened the chip and confirmed all three values were restored.
+
+### Required fidelity surfaces
+
+- Fonts and typography: the editor continues to use ProCharting's established scanner type scale and weights. `Relative volume`, `Timeframe`, the selected interval, Condition, and Value remain readable with no clipping or unexpected wrapping.
+- Spacing and layout rhythm: Timeframe appears immediately below the filter title and above Condition and Value, matching the recording's calculation-first hierarchy. The panel remains aligned to the selected rail filter and stays within the 390 px mobile viewport.
+- Colors and visual tokens: existing light-surface, border, focus, disabled, and primary-action tokens are preserved. No unrelated scanner styling changed.
+- Image quality and asset fidelity: this control contains no source imagery. No generated assets, placeholder art, custom SVGs, CSS art, or replacement icons were introduced.
+- Copy and content: the discoverable/editor name is exactly `Relative volume`, with no `10D`. The compact rail/table label remains `Rel vol`. The interval list matches the recording: 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours, 4 hours, 1 day, 1 week, and 1 month.
+- Behavior and accessibility: there is no Length control. Timeframe, Condition, Value, Apply, Remove, and close/back actions are semantic controls. Apply remains disabled until a value is entered; the applied chip exposes the chosen timeframe, and reopening restores it.
+
+### Comparison history
+
+1. Earlier production finding — P1: the live editor was still labeled `Relative volume (10D)` and exposed no timeframe selector, so users could not reproduce the TradingView Relative Volume flow.
+2. Fix: introduced canonical timeframe-aware `relativeVolume`, retained legacy `relativeVolume10d` compatibility, migrated saved presets to daily Relative Volume, and routed non-daily intervals to TradingView columns such as `relative_volume_10d_calc|60`.
+3. Post-fix evidence: the combined default-state and focused comparisons show the corrected name, 1-day default, and calculation-first control order. Browser interaction verified all ten interval options, applied/restored the 1-hour state, and returned no console warnings or errors. Automated mobile coverage verified the editor width does not exceed 390 px.
+
+### Findings
+
+No actionable P0, P1, or P2 mismatch remains for Relative Volume naming, interval selection, control order, applied state, saved-state restoration, desktop layout, or mobile containment.
+
 final result: passed

@@ -72,6 +72,10 @@ assert.equal(scannerIndicatorColumn('rsi', '21', '1M'), 'RSI21|1M');
 assert.equal(scannerIndicatorColumn('rsi', '14', '1D'), 'RSI');
 assert.equal(scannerIndicatorColumn('macd', undefined, '5'), 'MACD.macd|5');
 assert.equal(scannerIndicatorColumn('atrPercent', '14', '120'), 'ATR|120');
+assert.equal(
+  scannerIndicatorColumn('relativeVolume', undefined, '60'),
+  'relative_volume_10d_calc|60',
+);
 assert.deepEqual(
   collectScannerIndicatorColumns([
     { field: 'sma', operator: 'gt', value: '100', length: '34', timeframe: '60' },
@@ -86,6 +90,14 @@ assert.deepEqual(
     { field: 'price', operator: 'gt', value: '100' },
   ]),
   ['SMA34|60', 'SMA50|1W', 'EMA13|1W', 'RSI21|1M', 'ATR|120', 'MACD.macd|5'],
+);
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    { field: 'relativeVolume', operator: 'gte', value: '1', timeframe: '1D' },
+    { field: 'relativeVolume', operator: 'gte', value: '2', timeframe: '60' },
+    { field: 'relativeVolume', operator: 'lt', value: '4', timeframe: '60' },
+  ]),
+  ['relative_volume_10d_calc|60'],
 );
 assert.equal(
   hasActiveScannerIndicatorFilters([
@@ -104,6 +116,18 @@ assert.equal(
   true,
 );
 assert.equal(
+  hasActiveScannerIndicatorFilters([
+    { field: 'relativeVolume', operator: 'gte', value: '1.5', timeframe: '60' },
+  ]),
+  true,
+);
+assert.equal(
+  hasActiveScannerIndicatorFilters([
+    { field: 'relativeVolume10d', operator: 'gte', value: '1.5' },
+  ]),
+  true,
+);
+assert.equal(
   isScannerFieldFilterActive({ field: 'rsi', operator: 'lt', value: 'not-a-number' }),
   false,
 );
@@ -119,6 +143,19 @@ assert.deepEqual(
   [
     { field: 'sma', operator: 'gt', value: '100', length: '20', timeframe: '60' },
     { field: 'sma', operator: 'lt', value: '200', length: '50', timeframe: '60' },
+  ],
+);
+assert.deepEqual(
+  normalizeScannerFieldFilters([
+    { field: 'relativeVolume', operator: 'gte', value: '1.5', timeframe: '60' },
+    { field: 'relativeVolume', operator: 'lt', value: '3', timeframe: '60' },
+    { field: 'relativeVolume', operator: 'gte', value: '1', length: '10', timeframe: '1D' },
+    { field: 'relativeVolume', operator: 'gte', value: '1', timeframe: '4H' },
+    { field: 'relativeVolume10d', operator: 'gte', value: '1.25' },
+  ]),
+  [
+    { field: 'relativeVolume', operator: 'gte', value: '1.5', timeframe: '60' },
+    { field: 'relativeVolume10d', operator: 'gte', value: '1.25' },
   ],
 );
 assert.equal(
@@ -177,6 +214,7 @@ const tradingViewRows = normalizeTradingViewStockRows({
         price_earnings_ttm: 45.6,
         RSI: 61.2,
         ATR: 6.5,
+        relative_volume_10d_calc: 1.7,
         earnings_release_next_date: 1_786_752_000,
       }),
     },
@@ -225,6 +263,7 @@ assert.equal(tradingViewRows[0]?.sector, 'Electronic Technology');
 assert.equal(tradingViewRows[0]?.peRatio, 45.6);
 assert.equal(tradingViewRows[0]?.rsi, 61.2);
 assert.equal(tradingViewRows[0]?.atr, 6.5);
+assert.equal(tradingViewRows[0]?.relativeVolume10d, 1.7);
 assert.equal(tradingViewRows[0]?.earningsNextDate, 1_786_752_000_000);
 assert.equal(tradingViewRows[0]?.iconUrl, 'https://s3-symbol-logo.tradingview.com/nvidia--big.svg');
 assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
@@ -250,6 +289,7 @@ const rows: ScannerRow[] = [
     sector: 'Technology Services',
     peRatio: 31.5,
     rsi: 48,
+    relativeVolume10d: 1.8,
     earningsNextDate: Date.parse('2026-08-01'),
   },
   {
@@ -287,6 +327,7 @@ const rows: ScannerRow[] = [
     sector: 'Electronic Technology',
     peRatio: 45.6,
     rsi: 61.2,
+    relativeVolume10d: 0.8,
     earningsNextDate: Date.parse('2026-08-20'),
   },
 ];
@@ -351,11 +392,19 @@ assert.deepEqual(
 const indicatorRows: ScannerRow[] = [
   {
     ...rows[0]!,
-    technicals: { 'SMA34|60': 205, 'ATR|60': 10.5 },
+    technicals: {
+      'SMA34|60': 205,
+      'ATR|60': 10.5,
+      'relative_volume_10d_calc|60': 2.4,
+    },
   },
   {
     ...rows[2]!,
-    technicals: { 'SMA34|60': 170, 'ATR|60': 3.6 },
+    technicals: {
+      'SMA34|60': 170,
+      'ATR|60': 3.6,
+      'relative_volume_10d_calc|60': 0.7,
+    },
   },
 ];
 const parameterizedIndicatorFilters = parseScannerSearchParams(
@@ -374,6 +423,31 @@ const parameterizedIndicatorFilters = parseScannerSearchParams(
 );
 assert.deepEqual(
   applyScannerQuery(indicatorRows, parameterizedIndicatorFilters).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+const relativeVolumeFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'relativeVolume', operator: 'gte', value: '2', timeframe: '60' },
+    ]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(indicatorRows, relativeVolumeFilters).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(indicatorRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'relativeVolume', operator: 'gte', value: '1', timeframe: '1D' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(indicatorRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'relativeVolume10d', operator: 'gte', value: '1' }],
+  }).rows.map((row) => row.symbol),
   ['AAPL'],
 );
 

@@ -287,7 +287,7 @@ test('loads a legacy local saved screen without a table view', async ({ page }) 
   );
 });
 
-test('preserves multiple moving-average periods from a legacy saved screen', async ({ page }) => {
+test('preserves legacy moving averages and migrates Relative Volume', async ({ page }) => {
   await installMocks(page);
   await page.addInitScript(
     ({ filters }) => {
@@ -311,6 +311,7 @@ test('preserves multiple moving-average periods from a legacy saved screen', asy
         fieldFilters: [
           { field: 'sma20', operator: 'gt', value: '100' },
           { field: 'sma50', operator: 'lt', value: '250' },
+          { field: 'relativeVolume10d', operator: 'gte', value: '1.25' },
         ],
       },
     },
@@ -322,6 +323,9 @@ test('preserves multiple moving-average periods from a legacy saved screen', asy
     .selectOption({ label: 'Legacy moving averages' });
   await expect(page.getByRole('button', { name: 'SMA 20 1D greater than 100' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'SMA 50 1D less than 250' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Rel vol 1D greater than or equal 1.25' }),
+  ).toBeVisible();
 });
 
 test('opens from the existing rail icon and scans multiple asset types', async ({ page }) => {
@@ -505,6 +509,7 @@ test('discovers canonical indicator names and restores indicator parameters', as
     'Moving Average Convergence Divergence (MACD)',
     'Average True Range (ATR)',
     'Average True Range Percent (ATR %)',
+    'Relative volume',
   ];
   for (const name of canonicalNames) {
     await expect(catalog.getByRole('button', { name, exact: true })).toHaveCount(1);
@@ -514,6 +519,7 @@ test('discovers canonical indicator names and restores indicator parameters', as
       name: /^(?:Simple Moving Average|Exponential Moving Average|Relative Strength Index|RSI) \(\d+\)$/i,
     }),
   ).toHaveCount(0);
+  await expect(catalog.getByRole('button', { name: 'Relative volume (10D)' })).toHaveCount(0);
 
   const search = catalog.getByRole('searchbox', { name: 'Search available filters' });
   await search.fill('Average True Range');
@@ -560,6 +566,55 @@ test('discovers canonical indicator names and restores indicator parameters', as
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('190');
 });
 
+test('uses the TradingView-style Relative Volume timeframe flow', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Rel vol', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Relative volume filter' });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByText('Relative volume (10D)')).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Length' })).toHaveCount(0);
+
+  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
+  await expect(timeframe).toHaveValue('1D');
+  await expect(timeframe.locator('option')).toHaveText([
+    '1 minute',
+    '5 minutes',
+    '15 minutes',
+    '30 minutes',
+    '1 hour',
+    '2 hours',
+    '4 hours',
+    '1 day',
+    '1 week',
+    '1 month',
+  ]);
+  await timeframe.selectOption('60');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
+  await editor.getByRole('textbox', { name: 'Value' }).fill('1.5');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'relativeVolume');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'relativeVolume', operator: 'gte', value: '1.5', timeframe: '60' },
+  ]);
+
+  await page.getByRole('button', { name: /Rel vol 1h.*greater than or equal 1.5/i }).click();
+  const restoredEditor = page.getByRole('dialog', { name: 'Relative volume filter' });
+  await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');
+  await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('1.5');
+});
+
 test('keeps scanner controls and results usable on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installMocks(page);
@@ -586,6 +641,13 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
   expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: true });
   await page.getByRole('button', { name: 'Add filter' }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close filters' }).click();
+  await page.getByRole('button', { name: 'Rel vol', exact: true }).click();
+  const relativeVolumeEditor = page.getByRole('dialog', { name: 'Relative volume filter' });
+  await expect(relativeVolumeEditor.getByRole('combobox', { name: 'Timeframe' })).toBeVisible();
+  await expect(relativeVolumeEditor.getByRole('combobox', { name: 'Length' })).toHaveCount(0);
+  const editorBox = await relativeVolumeEditor.boundingBox();
+  expect(editorBox?.width).toBeLessThanOrEqual(390);
 });
 
 test('uses the light theme and supports filter discovery, editing, and removal', async ({
