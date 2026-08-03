@@ -27,6 +27,12 @@ const rows = [
     sector: 'Technology Services',
     peRatio: 31.5,
     rsi: 48,
+    technicals: {
+      'EMA12|60': 181,
+      'EMA26|60': 180,
+      'EMA12[1]|60': 179,
+      'EMA26[1]|60': 180,
+    },
     earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
     iconUrl:
@@ -51,6 +57,12 @@ const rows = [
     sector: 'Electronic Technology',
     peRatio: 45.6,
     rsi: 61.2,
+    technicals: {
+      'EMA12|60': 179,
+      'EMA26|60': 180,
+      'EMA12[1]|60': 181,
+      'EMA26[1]|60': 180,
+    },
     earningsNextDate: Date.parse('2026-08-20'),
     color: '#76b900',
     iconUrl: '/missing-asset-logo.svg',
@@ -127,10 +139,13 @@ const fulfillApi = async (route: Route) => {
     const query = (url.searchParams.get('query') ?? '').toUpperCase();
     const minChange = Number(url.searchParams.get('minChange') || '-Infinity');
     const fieldFilters = JSON.parse(url.searchParams.get('filters') ?? '[]') as Array<{
-      field: keyof (typeof rows)[number];
+      field: string;
       operator: string;
       value: string;
       valueTo?: string;
+      length?: string;
+      length2?: string;
+      timeframe?: string;
     }>;
     const sort = url.searchParams.get('sort') ?? 'quoteVolume';
     const direction = url.searchParams.get('direction') === 'asc' ? 1 : -1;
@@ -142,7 +157,34 @@ const fulfillApi = async (route: Route) => {
       .filter((row) => row.changePercent >= minChange)
       .filter((row) =>
         fieldFilters.every((filter) => {
-          const rowValue = row[filter.field];
+          if (filter.field === 'emaCross') {
+            const timeframeSuffix =
+              !filter.timeframe || filter.timeframe === '1D' ? '' : `|${filter.timeframe}`;
+            const fastLength = filter.length ?? '9';
+            const slowLength = filter.length2 ?? '21';
+            const technicals = 'technicals' in row ? row.technicals : undefined;
+            if (!technicals) return false;
+            const currentFast =
+              technicals[`EMA${fastLength}${timeframeSuffix}` as keyof typeof technicals];
+            const currentSlow =
+              technicals[`EMA${slowLength}${timeframeSuffix}` as keyof typeof technicals];
+            const previousFast =
+              technicals[`EMA${fastLength}[1]${timeframeSuffix}` as keyof typeof technicals];
+            const previousSlow =
+              technicals[`EMA${slowLength}[1]${timeframeSuffix}` as keyof typeof technicals];
+            if (
+              currentFast === undefined ||
+              currentSlow === undefined ||
+              previousFast === undefined ||
+              previousSlow === undefined
+            )
+              return false;
+            if (filter.value === 'up') {
+              return previousFast <= previousSlow && currentFast > currentSlow;
+            }
+            return previousFast >= previousSlow && currentFast < currentSlow;
+          }
+          const rowValue = row[filter.field as keyof typeof row];
           if (rowValue === undefined || rowValue === null) return false;
           if (typeof rowValue === 'number') {
             const value = parseScannerNumber(filter.value);
@@ -505,6 +547,7 @@ test('discovers canonical indicator names and restores indicator parameters', as
   const canonicalNames = [
     'Simple Moving Average (SMA)',
     'Exponential Moving Average (EMA)',
+    'EMA Cross',
     'Relative Strength Index (RSI)',
     'Moving Average Convergence Divergence (MACD)',
     'Average True Range (ATR)',
@@ -564,6 +607,82 @@ test('discovers canonical indicator names and restores indicator parameters', as
   await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
   await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gt');
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('190');
+});
+
+test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  await catalog.getByRole('button', { name: 'EMA Cross', exact: true }).click();
+
+  const editor = page.getByRole('dialog', { name: 'EMA Cross filter' });
+  const fastLength = editor.getByRole('combobox', { name: 'Fast length' });
+  const slowLength = editor.getByRole('combobox', { name: 'Slow length' });
+  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
+  const direction = editor.getByRole('combobox', { name: 'Direction' });
+  await expect(fastLength).toHaveValue('9');
+  await expect(slowLength).toHaveValue('21');
+  await expect(timeframe).toHaveValue('1D');
+  await expect(direction).toHaveValue('up');
+  await expect(direction.locator('option')).toHaveText(['Crossed up', 'Crossed down']);
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveCount(0);
+  await expect(editor.getByRole('textbox', { name: 'Value' })).toHaveCount(0);
+
+  await fastLength.selectOption('12');
+  await slowLength.selectOption('26');
+  await timeframe.selectOption('60');
+  await direction.selectOption('down');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'emaCross');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'down',
+      length: '12',
+      length2: '26',
+      timeframe: '60',
+    },
+  ]);
+
+  const appliedChip = page.getByRole('button', {
+    name: 'EMA Cross 12/26 1h crossed down',
+  });
+  await expect(appliedChip).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  await appliedChip.click();
+  const restoredEditor = page.getByRole('dialog', { name: 'EMA Cross filter' });
+  await expect(restoredEditor.getByRole('combobox', { name: 'Fast length' })).toHaveValue('12');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Slow length' })).toHaveValue('26');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Direction' })).toHaveValue('down');
+  await restoredEditor.getByRole('combobox', { name: 'Direction' }).selectOption('up');
+  await restoredEditor.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: 'EMA Cross 12/26 1h crossed up' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'EMA Cross 12/26 1h crossed up' }).click();
+  const mobileEditor = page.getByRole('dialog', { name: 'EMA Cross filter' });
+  const editorBox = await mobileEditor.boundingBox();
+  expect(editorBox?.width).toBeLessThanOrEqual(390);
+  await expect(mobileEditor.getByRole('combobox', { name: 'Fast length' })).toBeVisible();
+  await expect(mobileEditor.getByRole('combobox', { name: 'Slow length' })).toBeVisible();
+  await expect(mobileEditor.getByRole('combobox', { name: 'Direction' })).toBeVisible();
 });
 
 test('uses the TradingView-style Relative Volume timeframe flow', async ({ page }) => {

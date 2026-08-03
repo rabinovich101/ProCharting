@@ -262,9 +262,10 @@ process-local stale fallback; the query-specific response remains private and
 uncached.
 
 Stock technical filters use canonical fields instead of encoding a period in
-the field name: `sma`, `ema`, `rsi`, `macd`, `macdSignal`, `atr`, and
-`atrPercent`, plus timeframe-aware `relativeVolume`. `ScannerFieldFilter`
-carries optional validated `length` and `timeframe` parameters. Daily values
+the field name: `sma`, `ema`, `emaCross`, `rsi`, `macd`, `macdSignal`, `atr`,
+and `atrPercent`, plus timeframe-aware `relativeVolume`. `ScannerFieldFilter`
+carries optional validated `length` and `timeframe` parameters; EMA Cross also
+uses `length2` for its slow EMA. Daily values
 already present in the base TradingView
 stock payload are read directly; an active non-base calculation is mapped to its
 TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim
@@ -278,8 +279,17 @@ as `relative_volume_10d_calc|60` for other intervals. Legacy
 `relativeVolume10d` filters remain valid at the API/MCP boundary and migrate to
 canonical daily Relative Volume when a saved UI preset is loaded.
 
+EMA Cross is a latest-bar signal rather than a persistent above/below state.
+Each active calculation requests fast and slow EMA values for both the current
+and previous bar (for example `EMA9`, `EMA21`, `EMA9[1]`, and `EMA21[1]`, with
+the same optional timeframe suffix). The shared query engine reports Crossed up
+only when the fast-minus-slow difference moves from zero-or-negative to positive,
+and Crossed down only for the inverse transition. This matches the chart's
+built-in `ema-cross` marker semantics, including a cross that departs from exact
+equality, while excluding an EMA pair that merely remains above or below.
+
 Exact duplicate calculations are collapsed, inactive filters do not request
-data, and each query/provider request is capped to eight distinct non-base
+data, and each query/provider request is capped to nine distinct non-base
 indicator columns. Built-in daily columns do not count toward that cap, which
 keeps complete legacy presets with different moving-average periods valid
 without allowing arbitrary custom-column expansion. Dynamic column
@@ -339,7 +349,10 @@ per indicator, including both Average True Range variants. SMA, EMA, RSI, ATR,
 and ATR percent editors expose their supported Length list; every technical
 editor exposes 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours,
 4 hours, 1 day, 1 week, and 1 month. Applied chips display the short name plus
-the selected length and timeframe. Saved presets retain those parameters, and
+the selected length and timeframe. EMA Cross exposes Fast length, Slow length,
+Timeframe, and Crossed up/down Direction controls, defaulting to the chart's
+9 / 21 periods, and its chip includes both periods and direction. Saved presets
+retain those parameters, and
 legacy `sma20`/`sma50`/`sma200` and `ema20`/`ema50`/`ema200` preset fields migrate
 to canonical fields without changing their period. The MCP `scan_market` path
 uses the same validation, dynamic-column collection, and provider requirements.

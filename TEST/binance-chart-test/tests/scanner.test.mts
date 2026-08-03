@@ -68,6 +68,8 @@ assert.deepEqual(SCANNER_INDICATOR_TIMEFRAMES, [
 ]);
 assert.equal(scannerIndicatorColumn('sma', '34', '60'), 'SMA34|60');
 assert.equal(scannerIndicatorColumn('ema', '13', '1W'), 'EMA13|1W');
+assert.equal(scannerIndicatorColumn('ema', '9', '1D', 1), 'EMA9[1]');
+assert.equal(scannerIndicatorColumn('ema', '9', '60', 1), 'EMA9[1]|60');
 assert.equal(scannerIndicatorColumn('rsi', '21', '1M'), 'RSI21|1M');
 assert.equal(scannerIndicatorColumn('rsi', '14', '1D'), 'RSI');
 assert.equal(scannerIndicatorColumn('macd', undefined, '5'), 'MACD.macd|5');
@@ -99,6 +101,32 @@ assert.deepEqual(
   ]),
   ['relative_volume_10d_calc|60'],
 );
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'up',
+      length: '9',
+      length2: '21',
+      timeframe: '1D',
+    },
+  ]),
+  ['EMA9', 'EMA21', 'EMA9[1]', 'EMA21[1]'],
+);
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'down',
+      length: '12',
+      length2: '26',
+      timeframe: '60',
+    },
+  ]),
+  ['EMA12|60', 'EMA26|60', 'EMA12[1]|60', 'EMA26[1]|60'],
+);
 assert.equal(
   hasActiveScannerIndicatorFilters([
     { field: 'rsi', operator: 'lt', value: '', length: '21', timeframe: '60' },
@@ -122,14 +150,61 @@ assert.equal(
   true,
 );
 assert.equal(
-  hasActiveScannerIndicatorFilters([
-    { field: 'relativeVolume10d', operator: 'gte', value: '1.5' },
-  ]),
+  hasActiveScannerIndicatorFilters([{ field: 'relativeVolume10d', operator: 'gte', value: '1.5' }]),
   true,
 );
 assert.equal(
   isScannerFieldFilterActive({ field: 'rsi', operator: 'lt', value: 'not-a-number' }),
   false,
+);
+assert.equal(isScannerFieldFilterActive({ field: 'emaCross', operator: 'is', value: 'up' }), true);
+assert.equal(isScannerFieldFilterActive({ field: 'emaCross', operator: 'is', value: '' }), false);
+assert.deepEqual(
+  normalizeScannerFieldFilters([
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'up',
+      length: '9',
+      length2: '21',
+      timeframe: '60',
+    },
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'down',
+      length: '9',
+      length2: '21',
+      timeframe: '60',
+    },
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'sideways',
+      length: '12',
+      length2: '26',
+      timeframe: '1D',
+    },
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'up',
+      length: '21',
+      length2: '21',
+      timeframe: '1D',
+    },
+    { field: 'ema', operator: 'gt', value: '100', length: '20', length2: '50' },
+  ]),
+  [
+    {
+      field: 'emaCross',
+      operator: 'is',
+      value: 'up',
+      length: '9',
+      length2: '21',
+      timeframe: '60',
+    },
+  ],
 );
 assert.deepEqual(
   normalizeScannerFieldFilters(
@@ -370,6 +445,31 @@ assert.deepEqual(indicatorParameterFilters.fieldFilters, [
   { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
 ]);
 
+const emaCrossFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      {
+        field: 'emaCross',
+        operator: 'is',
+        value: 'down',
+        length: '12',
+        length2: '26',
+        timeframe: '60',
+      },
+    ]),
+  }),
+);
+assert.deepEqual(emaCrossFilters.fieldFilters, [
+  {
+    field: 'emaCross',
+    operator: 'is',
+    value: 'down',
+    length: '12',
+    length2: '26',
+    timeframe: '60',
+  },
+]);
+
 const filtered = applyScannerQuery(rows, combined);
 assert.equal(filtered.total, 1);
 assert.equal(filtered.rows[0]?.symbol, 'NVDA');
@@ -435,6 +535,91 @@ const relativeVolumeFilters = parseScannerSearchParams(
 assert.deepEqual(
   applyScannerQuery(indicatorRows, relativeVolumeFilters).rows.map((row) => row.symbol),
   ['AAPL'],
+);
+
+const emaCrossRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: {
+      EMA9: 101,
+      EMA21: 100,
+      'EMA9[1]': 99,
+      'EMA21[1]': 100,
+    },
+  },
+  {
+    ...rows[2]!,
+    technicals: {
+      EMA9: 99,
+      EMA21: 100,
+      'EMA9[1]': 101,
+      'EMA21[1]': 100,
+    },
+  },
+];
+assert.deepEqual(
+  applyScannerQuery(emaCrossRows, {
+    ...defaults,
+    fieldFilters: [
+      {
+        field: 'emaCross',
+        operator: 'is',
+        value: 'up',
+        length: '9',
+        length2: '21',
+        timeframe: '1D',
+      },
+    ],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(emaCrossRows, {
+    ...defaults,
+    fieldFilters: [
+      {
+        field: 'emaCross',
+        operator: 'is',
+        value: 'down',
+        length: '9',
+        length2: '21',
+        timeframe: '1D',
+      },
+    ],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+const equalityCrossRow: ScannerRow = {
+  ...rows[0]!,
+  technicals: {
+    EMA9: 101,
+    EMA21: 100,
+    'EMA9[1]': 100,
+    'EMA21[1]': 100,
+  },
+};
+assert.equal(
+  applyScannerQuery([equalityCrossRow], {
+    ...defaults,
+    fieldFilters: [{ field: 'emaCross', operator: 'is', value: 'up' }],
+  }).total,
+  1,
+);
+const ongoingTrendRow: ScannerRow = {
+  ...rows[0]!,
+  technicals: {
+    EMA9: 103,
+    EMA21: 101,
+    'EMA9[1]': 102,
+    'EMA21[1]': 100,
+  },
+};
+assert.equal(
+  applyScannerQuery([ongoingTrendRow], {
+    ...defaults,
+    fieldFilters: [{ field: 'emaCross', operator: 'is', value: 'up' }],
+  }).total,
+  0,
 );
 assert.deepEqual(
   applyScannerQuery(indicatorRows, {

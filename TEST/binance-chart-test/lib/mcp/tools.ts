@@ -98,6 +98,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
           value: candidate.value.slice(0, 80),
           ...(typeof candidate.valueTo === 'string' ? { valueTo: candidate.valueTo.slice(0, 80) } : {}),
           ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
+          ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
           ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
         };
         return isScannerFieldFilter(normalized) ? [normalized] : [];
@@ -326,7 +327,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               valueTo: { type: 'string', description: 'Second bound, only for "between".' },
               length: {
                 type: 'string',
-                description: 'Optional supported calculation length for SMA, EMA, RSI, or ATR.',
+                description: 'Optional supported calculation length, or fast length for EMA Cross.',
+              },
+              length2: {
+                type: 'string',
+                description: 'Optional slow EMA length for EMA Cross.',
               },
               timeframe: {
                 type: 'string',
@@ -337,7 +342,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             required: ['field', 'operator', 'value'],
           },
           description:
-            'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"}.',
+            'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"} or {field: "emaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}.',
         },
         search: { type: 'string', description: 'Free-text match on symbol, name, market, currency.' },
         sort: { type: 'string', enum: [...SCANNER_SORT_KEYS], description: 'Defaults to quoteVolume.' },

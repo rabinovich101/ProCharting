@@ -5,7 +5,7 @@ import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import { redisJsonCache } from '@/lib/redis-cache';
 import {
   isUsdEquivalentQuote,
-  SCANNER_INDICATOR_FIELDS,
+  SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS,
   type ScannerAssetGroup,
   type ScannerRow,
 } from '@/lib/scanner';
@@ -420,7 +420,7 @@ const fetchTradingViewTechnicals = async (columns: readonly string[]): Promise<u
 const loadTradingViewTechnicals = async (
   columns: readonly string[],
 ): Promise<TechnicalsBySymbol> => {
-  const sorted = Array.from(new Set(columns)).slice(0, SCANNER_INDICATOR_FIELDS.length).sort();
+  const sorted = Array.from(new Set(columns)).slice(0, SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS).sort();
   const key = `tradingview-technicals:${sorted.join(',')}`;
   const now = Date.now();
   const cached = readTechnicalsMemoryCache(key, now);
