@@ -98,6 +98,7 @@ export const SCANNER_FILTER_FIELDS = [
   'ema50',
   'ema200',
   'sma',
+  'smaCross',
   'ema',
   'emaCross',
   'rsi',
@@ -113,6 +114,7 @@ export type ScannerFilterField = (typeof SCANNER_FILTER_FIELDS)[number];
 
 export const SCANNER_INDICATOR_FIELDS = [
   'sma',
+  'smaCross',
   'ema',
   'emaCross',
   'rsi',
@@ -124,8 +126,12 @@ export const SCANNER_INDICATOR_FIELDS = [
 ] as const;
 export type ScannerIndicatorField = (typeof SCANNER_INDICATOR_FIELDS)[number];
 
-export const SCANNER_EMA_CROSS_DIRECTIONS = ['up', 'down'] as const;
-export type ScannerEmaCrossDirection = (typeof SCANNER_EMA_CROSS_DIRECTIONS)[number];
+export const SCANNER_CROSS_DIRECTIONS = ['up', 'down'] as const;
+export type ScannerCrossDirection = (typeof SCANNER_CROSS_DIRECTIONS)[number];
+export type ScannerCrossField = 'smaCross' | 'emaCross';
+
+export const isScannerCrossField = (value: ScannerFilterField): value is ScannerCrossField =>
+  value === 'smaCross' || value === 'emaCross';
 
 export const SCANNER_LEGACY_INDICATOR_FIELDS = [
   'sma20',
@@ -185,6 +191,7 @@ const MOVING_AVERAGE_LENGTHS = [
 
 export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly string[]> = {
   sma: MOVING_AVERAGE_LENGTHS,
+  smaCross: MOVING_AVERAGE_LENGTHS,
   ema: MOVING_AVERAGE_LENGTHS,
   emaCross: MOVING_AVERAGE_LENGTHS,
   rsi: ['2', '3', '4', '5', '7', '9', '10', '14', '20', '21', '30'],
@@ -197,6 +204,7 @@ export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly s
 
 export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, string> = {
   sma: '20',
+  smaCross: '9',
   ema: '20',
   emaCross: '9',
   rsi: '14',
@@ -206,7 +214,7 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   atrPercent: '14',
   relativeVolume: '',
 };
-export const SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH = '21';
+export const SCANNER_CROSS_DEFAULT_SLOW_LENGTH = '21';
 export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = SCANNER_INDICATOR_FIELDS.length;
 
 const indicatorTimeframeSuffix = (timeframe?: string) =>
@@ -220,7 +228,8 @@ export const scannerIndicatorColumn = (
 ): string => {
   const suffix = indicatorTimeframeSuffix(timeframe);
   const history = offset > 0 ? `[${offset}]` : '';
-  if (field === 'sma') return `SMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH.sma}${history}${suffix}`;
+  if (field === 'sma' || field === 'smaCross')
+    return `SMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH[field]}${history}${suffix}`;
   if (field === 'ema' || field === 'emaCross')
     return `EMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH[field]}${history}${suffix}`;
   if (field === 'rsi') {
@@ -249,16 +258,17 @@ const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
 
 const scannerIndicatorColumns = (filter: ScannerFieldFilter): string[] => {
   if (!isScannerIndicatorField(filter.field)) return [];
-  if (filter.field !== 'emaCross') {
+  if (!isScannerCrossField(filter.field)) {
     return [scannerIndicatorColumn(filter.field, filter.length, filter.timeframe)];
   }
-  const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH.emaCross;
-  const slowLength = filter.length2 || SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH;
+  const averageField = filter.field === 'smaCross' ? 'sma' : 'ema';
+  const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
+  const slowLength = filter.length2 || SCANNER_CROSS_DEFAULT_SLOW_LENGTH;
   return [
-    scannerIndicatorColumn('ema', fastLength, filter.timeframe),
-    scannerIndicatorColumn('ema', slowLength, filter.timeframe),
-    scannerIndicatorColumn('ema', fastLength, filter.timeframe, 1),
-    scannerIndicatorColumn('ema', slowLength, filter.timeframe, 1),
+    scannerIndicatorColumn(averageField, fastLength, filter.timeframe),
+    scannerIndicatorColumn(averageField, slowLength, filter.timeframe),
+    scannerIndicatorColumn(averageField, fastLength, filter.timeframe, 1),
+    scannerIndicatorColumn(averageField, slowLength, filter.timeframe, 1),
   ];
 };
 
@@ -283,7 +293,7 @@ export const resolveScannerIndicatorValue = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
 ): number | undefined => {
-  if (!isScannerIndicatorField(filter.field) || filter.field === 'emaCross') return undefined;
+  if (!isScannerIndicatorField(filter.field) || isScannerCrossField(filter.field)) return undefined;
   const column = scannerIndicatorColumn(filter.field, filter.length, filter.timeframe);
   const value = resolveScannerIndicatorColumnValue(row, column);
   if (value === undefined) return undefined;
@@ -293,11 +303,11 @@ export const resolveScannerIndicatorValue = (
   return value;
 };
 
-export const resolveScannerEmaCrossDirection = (
+export const resolveScannerCrossDirection = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
-): ScannerEmaCrossDirection | undefined => {
-  if (filter.field !== 'emaCross') return undefined;
+): ScannerCrossDirection | undefined => {
+  if (!isScannerCrossField(filter.field)) return undefined;
   const [currentFastColumn, currentSlowColumn, previousFastColumn, previousSlowColumn] =
     scannerIndicatorColumns(filter);
   const currentFast = resolveScannerIndicatorColumnValue(row, currentFastColumn!);
@@ -464,7 +474,7 @@ export interface ScannerFieldFilter {
   valueTo?: string;
   /** Indicator period, only for parameterized fields that expose a length. */
   length?: string;
-  /** Second indicator period, used by EMA Cross for its slow EMA. */
+  /** Second indicator period, used by moving-average cross filters. */
   length2?: string;
   /** Indicator timeframe, including Relative Volume. Defaults to 1D. */
   timeframe?: string;
@@ -630,8 +640,8 @@ export const parseScannerNumber = (value: string): number | null => {
 };
 
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
-  if (filter.field === 'emaCross') {
-    return SCANNER_EMA_CROSS_DIRECTIONS.includes(filter.value as ScannerEmaCrossDirection);
+  if (isScannerCrossField(filter.field)) {
+    return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
   if (SCANNER_DATE_FILTER_FIELDS.includes(filter.field)) {
     return Number.isFinite(Date.parse(filter.value));
@@ -644,10 +654,10 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
 
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
   if (!isScannerIndicatorField(filter.field)) return filter.field;
-  if (filter.field === 'emaCross') {
-    const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH.emaCross;
-    const slowLength = filter.length2 || SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH;
-    return `emaCross:${fastLength}:${slowLength}:${filter.timeframe || SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
+  if (isScannerCrossField(filter.field)) {
+    const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
+    const slowLength = filter.length2 || SCANNER_CROSS_DEFAULT_SLOW_LENGTH;
+    return `${filter.field}:${fastLength}:${slowLength}:${filter.timeframe || SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
   }
   return `${filter.field}:${scannerIndicatorColumn(filter.field, filter.length, filter.timeframe)}`;
 }
@@ -666,10 +676,10 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
   if (isScannerIndicatorField(field)) {
     const lengths = SCANNER_INDICATOR_LENGTHS[field];
     if (candidate.length !== undefined && !lengths.includes(candidate.length)) return false;
-    if (field === 'emaCross') {
+    if (isScannerCrossField(field)) {
       if (candidate.length2 !== undefined && !lengths.includes(candidate.length2)) return false;
-      const fastLength = candidate.length || SCANNER_INDICATOR_DEFAULT_LENGTH.emaCross;
-      const slowLength = candidate.length2 || SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH;
+      const fastLength = candidate.length || SCANNER_INDICATOR_DEFAULT_LENGTH[field];
+      const slowLength = candidate.length2 || SCANNER_CROSS_DEFAULT_SLOW_LENGTH;
       if (fastLength === slowLength) return false;
     } else if (candidate.length2 !== undefined) {
       return false;
@@ -686,10 +696,10 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
   ) {
     return false;
   }
-  if (field === 'emaCross') {
+  if (isScannerCrossField(field)) {
     return (
       candidate.operator === 'is' &&
-      SCANNER_EMA_CROSS_DIRECTIONS.includes(candidate.value as ScannerEmaCrossDirection) &&
+      SCANNER_CROSS_DIRECTIONS.includes(candidate.value as ScannerCrossDirection) &&
       candidate.valueTo === undefined
     );
   }
@@ -792,8 +802,8 @@ export const applyScannerQuery = (
     if (maxVolume !== null && row.quoteVolume > maxVolume) return false;
     for (const filter of fieldFilters) {
       if (!isScannerFieldFilterActive(filter)) continue;
-      if (filter.field === 'emaCross') {
-        if (resolveScannerEmaCrossDirection(row, filter) !== filter.value) return false;
+      if (isScannerCrossField(filter.field)) {
+        if (resolveScannerCrossDirection(row, filter) !== filter.value) return false;
         continue;
       }
       const rowValue = isScannerIndicatorField(filter.field)

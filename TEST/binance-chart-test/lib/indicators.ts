@@ -1423,7 +1423,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
       // Same two-average crossover shape; only the averaging function differs.
       const crossAverage =
         definition.formula === 'ema-cross' ? exponentialMovingAverageValues : simpleMovingAverageValues;
-      const crossLabel = definition.formula === 'ema-cross' ? 'EMA' : 'MA';
+      const crossLabel = definition.formula === 'ema-cross' ? 'EMA' : 'SMA';
       const shortMa = crossAverage(values, period);
       const longMa = crossAverage(values, period2);
       const markers: IndicatorMarker[] = [];
@@ -3288,9 +3288,9 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
   },
   {
     id: 'ma-cross',
-    name: 'MA Cross',
-    shortName: 'MA Cross',
-    description: 'Two moving averages with cross markers',
+    name: 'SMA Cross',
+    shortName: 'SMA Cross',
+    description: 'Two simple moving averages with cross markers',
     category: 'Trend',
     pane: 'price',
     formula: 'ma-cross',
@@ -4155,7 +4155,7 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   klinger: { color: 'KVO color', secondaryColor: 'Signal color' },
   fisher: { color: 'Fisher color', secondaryColor: 'Trigger color' },
   'smi-ergodic': { color: 'SMI color', secondaryColor: 'Signal color' },
-  'ma-cross': { color: 'Short MA', secondaryColor: 'Long MA', tertiaryColor: 'Crosses' },
+  'ma-cross': { color: 'Short SMA', secondaryColor: 'Long SMA', tertiaryColor: 'Crosses' },
   'ema-cross': { color: 'Short EMA', secondaryColor: 'Long EMA', tertiaryColor: 'Crosses' },
   'ema-ma': { color: 'EMA', secondaryColor: 'MA' },
   'ma-ribbon': {

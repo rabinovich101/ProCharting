@@ -23,13 +23,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ASSET_GROUPS,
+  SCANNER_CROSS_DEFAULT_SLOW_LENGTH,
   SCANNER_DATE_FILTER_FIELDS,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
-  SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_NUMERIC_FILTER_FIELDS,
+  isScannerCrossField,
   isScannerFilterState,
   isScannerIndicatorField,
   isScannerTableView,
@@ -136,6 +137,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   ema50: 'Exponential Moving Average (EMA)',
   ema200: 'Exponential Moving Average (EMA)',
   sma: 'Simple Moving Average (SMA)',
+  smaCross: 'SMA Cross',
   ema: 'Exponential Moving Average (EMA)',
   emaCross: 'EMA Cross',
   rsi: 'Relative Strength Index (RSI)',
@@ -195,7 +197,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   },
   {
     title: 'Technicals · Stocks',
-    fields: ['atr', 'atrPercent', 'ema', 'emaCross', 'macd', 'macdSignal', 'rsi', 'sma'],
+    fields: ['atr', 'atrPercent', 'ema', 'emaCross', 'macd', 'macdSignal', 'rsi', 'sma', 'smaCross'],
   },
   {
     title: 'Company size · Stocks',
@@ -262,6 +264,7 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'relativeVolume',
   'ema',
   'emaCross',
+  'smaCross',
   'atrPercent',
 ];
 
@@ -284,6 +287,7 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   relativeVolume10d: 'Rel vol',
   ema: 'EMA',
   emaCross: 'EMA Cross',
+  smaCross: 'SMA Cross',
   atr: 'ATR',
   atrPercent: 'ATR %',
 };
@@ -502,6 +506,7 @@ const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
 
 const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   sma: 'SMA',
+  smaCross: 'SMA Cross',
   ema: 'EMA',
   emaCross: 'EMA Cross',
   rsi: 'RSI',
@@ -512,7 +517,7 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   relativeVolume: 'Rel vol',
 };
 
-const EMA_CROSS_DIRECTION_LABELS = {
+const CROSS_DIRECTION_LABELS = {
   up: 'Crossed up',
   down: 'Crossed down',
 } as const;
@@ -1029,14 +1034,14 @@ export default function ScannerPage() {
     setEditingFilterIdentity(existing ? scannerFilterIdentity(existing) : null);
     setEditingOperator(
       existing?.operator ??
-        (field === 'emaCross' ? 'is' : COMPARABLE_FILTERS.has(field) ? 'gte' : 'is'),
+        (isScannerCrossField(field) ? 'is' : COMPARABLE_FILTERS.has(field) ? 'gte' : 'is'),
     );
-    setEditingValue(existing?.value ?? (field === 'emaCross' ? 'up' : ''));
+    setEditingValue(existing?.value ?? (isScannerCrossField(field) ? 'up' : ''));
     setEditingValueTo(existing?.valueTo ?? '');
     if (isScannerIndicatorField(field)) {
       setEditingLength(existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field]);
       setEditingLength2(
-        field === 'emaCross' ? (existing?.length2 ?? SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH) : '',
+        isScannerCrossField(field) ? (existing?.length2 ?? SCANNER_CROSS_DEFAULT_SLOW_LENGTH) : '',
       );
       setEditingTimeframe(
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
@@ -1051,7 +1056,7 @@ export default function ScannerPage() {
 
   const applyFieldFilter = () => {
     if (!editingField || !editingValue.trim()) return;
-    if (editingField === 'emaCross' && editingLength === editingLength2) return;
+    if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
     const nextFilter: ScannerFieldFilter = {
       field: editingField,
       operator: editingOperator,
@@ -1059,7 +1064,7 @@ export default function ScannerPage() {
       ...(isScannerIndicatorField(editingField)
         ? {
             ...(editingLength ? { length: editingLength } : {}),
-            ...(editingField === 'emaCross' && editingLength2 ? { length2: editingLength2 } : {}),
+            ...(isScannerCrossField(editingField) && editingLength2 ? { length2: editingLength2 } : {}),
             timeframe: editingTimeframe,
           }
         : {}),
@@ -1105,16 +1110,16 @@ export default function ScannerPage() {
   };
 
   const filterSummary = (filter: ScannerFieldFilter) => {
-    if (filter.field === 'emaCross') {
-      const fastLength = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH.emaCross;
-      const slowLength = filter.length2 ?? SCANNER_EMA_CROSS_DEFAULT_SLOW_LENGTH;
+    if (isScannerCrossField(filter.field)) {
+      const fastLength = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
+      const slowLength = filter.length2 ?? SCANNER_CROSS_DEFAULT_SLOW_LENGTH;
       const timeframe =
         (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
         SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
       const direction =
-        EMA_CROSS_DIRECTION_LABELS[filter.value as keyof typeof EMA_CROSS_DIRECTION_LABELS] ??
+        CROSS_DIRECTION_LABELS[filter.value as keyof typeof CROSS_DIRECTION_LABELS] ??
         filter.value;
-      return `EMA Cross ${fastLength}/${slowLength} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} ${direction.toLocaleLowerCase()}`;
+      return `${INDICATOR_SHORT_LABELS[filter.field]} ${fastLength}/${slowLength} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} ${direction.toLocaleLowerCase()}`;
     }
     const suffix =
       filter.operator === 'between'
@@ -1424,7 +1429,7 @@ export default function ScannerPage() {
                           className={styles.indicatorParameters}
                           aria-label="Indicator parameters"
                         >
-                          {editingField === 'emaCross' ? (
+                          {isScannerCrossField(editingField) ? (
                             <>
                               <label className={styles.parameterField}>
                                 <span>Fast length</span>
@@ -1433,7 +1438,7 @@ export default function ScannerPage() {
                                   value={editingLength}
                                   onChange={(event) => setEditingLength(event.target.value)}
                                 >
-                                  {SCANNER_INDICATOR_LENGTHS.emaCross.map((length) => (
+                                  {SCANNER_INDICATOR_LENGTHS[editingField].map((length) => (
                                     <option key={length} value={length}>
                                       {length}
                                     </option>
@@ -1447,7 +1452,7 @@ export default function ScannerPage() {
                                   value={editingLength2}
                                   onChange={(event) => setEditingLength2(event.target.value)}
                                 >
-                                  {SCANNER_INDICATOR_LENGTHS.emaCross.map((length) => (
+                                  {SCANNER_INDICATOR_LENGTHS[editingField].map((length) => (
                                     <option key={length} value={length}>
                                       {length}
                                     </option>
@@ -1509,7 +1514,7 @@ export default function ScannerPage() {
                           </button>
                         </div>
                       )}
-                      {editingField === 'emaCross' ? (
+                      {isScannerCrossField(editingField) ? (
                         <label className={styles.editorField}>
                           <span>Direction</span>
                           <select
@@ -1518,7 +1523,7 @@ export default function ScannerPage() {
                             onChange={(event) => setEditingValue(event.target.value)}
                             autoFocus
                           >
-                            {Object.entries(EMA_CROSS_DIRECTION_LABELS).map(([value, label]) => (
+                            {Object.entries(CROSS_DIRECTION_LABELS).map(([value, label]) => (
                               <option key={value} value={value}>
                                 {label}
                               </option>
@@ -1570,7 +1575,7 @@ export default function ScannerPage() {
                           </div>
                         </>
                       )}
-                      {editingField === 'emaCross' && editingLength === editingLength2 && (
+                      {isScannerCrossField(editingField) && editingLength === editingLength2 && (
                         <p className={styles.numericHint}>
                           Fast and slow lengths must be different.
                         </p>
@@ -1599,7 +1604,7 @@ export default function ScannerPage() {
                           type="button"
                           disabled={
                             !editingValue.trim() ||
-                            (editingField === 'emaCross' && editingLength === editingLength2) ||
+                            (isScannerCrossField(editingField) && editingLength === editingLength2) ||
                             (editingOperator === 'between' && !editingValueTo.trim())
                           }
                           onClick={applyFieldFilter}

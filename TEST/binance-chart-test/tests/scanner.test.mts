@@ -67,6 +67,7 @@ assert.deepEqual(SCANNER_INDICATOR_TIMEFRAMES, [
   '1M',
 ]);
 assert.equal(scannerIndicatorColumn('sma', '34', '60'), 'SMA34|60');
+assert.equal(scannerIndicatorColumn('smaCross', '9', '60', 1), 'SMA9[1]|60');
 assert.equal(scannerIndicatorColumn('ema', '13', '1W'), 'EMA13|1W');
 assert.equal(scannerIndicatorColumn('ema', '9', '1D', 1), 'EMA9[1]');
 assert.equal(scannerIndicatorColumn('ema', '9', '60', 1), 'EMA9[1]|60');
@@ -100,6 +101,19 @@ assert.deepEqual(
     { field: 'relativeVolume', operator: 'lt', value: '4', timeframe: '60' },
   ]),
   ['relative_volume_10d_calc|60'],
+);
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    {
+      field: 'smaCross',
+      operator: 'is',
+      value: 'up',
+      length: '9',
+      length2: '21',
+      timeframe: '1D',
+    },
+  ]),
+  ['SMA9', 'SMA21', 'SMA9[1]', 'SMA21[1]'],
 );
 assert.deepEqual(
   collectScannerIndicatorColumns([
@@ -159,6 +173,46 @@ assert.equal(
 );
 assert.equal(isScannerFieldFilterActive({ field: 'emaCross', operator: 'is', value: 'up' }), true);
 assert.equal(isScannerFieldFilterActive({ field: 'emaCross', operator: 'is', value: '' }), false);
+assert.equal(isScannerFieldFilterActive({ field: 'smaCross', operator: 'is', value: 'down' }), true);
+assert.equal(isScannerFieldFilterActive({ field: 'smaCross', operator: 'is', value: 'above' }), false);
+assert.deepEqual(
+  normalizeScannerFieldFilters([
+    {
+      field: 'smaCross',
+      operator: 'is',
+      value: 'up',
+      length: '9',
+      length2: '21',
+      timeframe: '60',
+    },
+    {
+      field: 'smaCross',
+      operator: 'is',
+      value: 'down',
+      length: '9',
+      length2: '21',
+      timeframe: '60',
+    },
+    {
+      field: 'smaCross',
+      operator: 'is',
+      value: 'up',
+      length: '21',
+      length2: '21',
+      timeframe: '1D',
+    },
+  ]),
+  [
+    {
+      field: 'smaCross',
+      operator: 'is',
+      value: 'up',
+      length: '9',
+      length2: '21',
+      timeframe: '60',
+    },
+  ],
+);
 assert.deepEqual(
   normalizeScannerFieldFilters([
     {
@@ -470,6 +524,31 @@ assert.deepEqual(emaCrossFilters.fieldFilters, [
   },
 ]);
 
+const smaCrossFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      {
+        field: 'smaCross',
+        operator: 'is',
+        value: 'up',
+        length: '12',
+        length2: '26',
+        timeframe: '1W',
+      },
+    ]),
+  }),
+);
+assert.deepEqual(smaCrossFilters.fieldFilters, [
+  {
+    field: 'smaCross',
+    operator: 'is',
+    value: 'up',
+    length: '12',
+    length2: '26',
+    timeframe: '1W',
+  },
+]);
+
 const filtered = applyScannerQuery(rows, combined);
 assert.equal(filtered.total, 1);
 assert.equal(filtered.rows[0]?.symbol, 'NVDA');
@@ -586,6 +665,40 @@ assert.deepEqual(
         timeframe: '1D',
       },
     ],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+const smaCrossRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: {
+      SMA9: 101,
+      SMA21: 100,
+      'SMA9[1]': 99,
+      'SMA21[1]': 100,
+    },
+  },
+  {
+    ...rows[2]!,
+    technicals: {
+      SMA9: 99,
+      SMA21: 100,
+      'SMA9[1]': 101,
+      'SMA21[1]': 100,
+    },
+  },
+];
+assert.deepEqual(
+  applyScannerQuery(smaCrossRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'smaCross', operator: 'is', value: 'up' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(smaCrossRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'smaCross', operator: 'is', value: 'down' }],
   }).rows.map((row) => row.symbol),
   ['NVDA'],
 );

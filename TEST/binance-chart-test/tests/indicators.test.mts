@@ -624,7 +624,7 @@ console.log('Structural checks');
   });
 }
 
-// ---------- EMA + MA / EMA Cross ----------
+// ---------- EMA + MA / SMA Cross / EMA Cross ----------
 
 const computeById = (definitionId: string, settings: Record<string, unknown> = {}) => {
   const definition = getIndicatorDefinition(definitionId);
@@ -682,9 +682,11 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
   // The EMA twin must not silently reuse the SMA path.
   const smaCross = computeById('ma-cross');
   assert(
-    smaCross.lines[0].label === 'MA 9' && smaCross.lines[1].label === 'MA 21',
-    'ma-cross still labels its lines MA'
+    smaCross.lines[0].label === 'SMA 9' && smaCross.lines[1].label === 'SMA 21',
+    'ma-cross exposes its simple averages as SMA'
   );
+  assertSeriesEqual(smaCross.lines[0].values, refSMA(closes, 9), 'ma-cross short SMA');
+  assertSeriesEqual(smaCross.lines[1].values, refSMA(closes, 21), 'ma-cross long SMA');
   assert(
     !close(computed.lines[0].values.at(-1), smaCross.lines[0].values.at(-1)),
     'ema-cross differs from ma-cross'

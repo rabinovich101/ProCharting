@@ -1,81 +1,70 @@
-# Task: Add EMA Cross up/down filters to the scanner
+# Task: Add SMA Cross to the chart and scanner
 
-Bring the chart's built-in **EMA Cross** signal into the stock scanner with the same
-crossover semantics: the short EMA crosses from at/below the long EMA to above it for
-**Crossed up**, or from at/above to below it for **Crossed down**.
+Expose the chart's existing simple-moving-average crossover calculation as **SMA Cross**
+and give it the same first-class scanner workflow as EMA Cross. Both signals must detect
+only a crossover on the latest bar, including a move away from exact equality.
 
 ## Investigation and design
 
-- The chart's `ema-cross` indicator defaults to 9 / 21 and emits a marker when the two EMA
-  differences change sign, including a move away from exact equality.
-- Scanner technicals already support length/timeframe parameters, on-demand TradingView
-  columns, preset persistence, API/MCP validation, and stock-only provider enforcement.
-- TradingView's scanner was verified live to return current and previous values for both
-  daily (`EMA9`, `EMA9[1]`) and intraday (`EMA9|60`, `EMA9[1]|60`) EMA columns.
-- Model EMA Cross as a canonical technical field with `length` (fast), `length2` (slow),
-  `timeframe`, `operator: "is"`, and `value: "up" | "down"`. This preserves the existing
-  filter operator contract while giving the UI a dedicated Direction selector.
-- Fetch all four values atomically for each active EMA Cross filter and evaluate the signal
-  locally. Never substitute “fast is above/below slow,” because that would match an ongoing
-  trend instead of a crossover on the latest bar.
+- The chart already computes two simple moving averages and crossover markers under the
+  stable `ma-cross` indicator id. Keep that id so saved chart layouts continue to load, but
+  change its user-facing name, line labels, descriptions, and settings labels to SMA Cross.
+- EMA Cross scanner filters already provide the required end-to-end pattern: two lengths,
+  timeframe, up/down direction, current/prior TradingView columns, local signal evaluation,
+  preset/API/MCP validation, and desktop/mobile editor behavior.
+- Add `smaCross` as a canonical scanner field. Map it to `SMA{length}` and
+  `SMA{length}[1]` columns, while keeping `emaCross` mapped to EMA columns.
+- Share the crossover validation and evaluation path between SMA Cross and EMA Cross so
+  their equality behavior cannot drift. Retain the 9 / 21 chart defaults and reject equal
+  fast/slow periods.
+- Increase the existing dynamic-column cap only through its current field-count rule; adding
+  one canonical field changes the cap from nine to ten without weakening request validation.
 
 ## Checklist
 
-- [x] 1. Trace the chart EMA Cross math and the scanner UI/API/provider/preset/MCP flow.
-- [x] 2. Verify TradingView current/prior EMA column syntax for daily and intraday data.
-- [x] 3. Extend the shared scanner model with EMA Cross parameters, validation, identity,
-      dynamic-column collection, and exact up/down evaluation.
-- [x] 4. Extend the provider dynamic-column budget and MCP filter schema for the second EMA
-      length without weakening existing request bounds.
-- [x] 5. Add EMA Cross to the Technicals catalog and quick rail with Fast length, Slow length,
-      Timeframe, and Direction controls plus a clear applied-filter summary.
-- [x] 6. Add focused unit coverage for column names, normalization, validation, deduplication,
-      and crossover direction/equality behavior.
-- [x] 7. Add focused Playwright coverage for discovery, defaults, request serialization,
-      applied summary, edit/restore behavior, both directions, and mobile containment.
-- [x] 8. Update `ARCHITECTURE.md` with the two-series, prior-bar signal path.
-- [x] 9. Run scanner tests, full unit tests, TypeScript, lint/build checks, Playwright, and
-      DevTools console/network inspection against the real app.
-- [x] 10. Remove temporary browser artifacts, review the diff, complete the review below,
-      commit, push, and confirm a clean worktree.
+- [x] 1. Trace the existing chart MA/EMA Cross calculations and scanner UI/API/provider/MCP flow.
+- [x] 2. Rename the chart's visible MA Cross terminology to SMA Cross without changing its stable id.
+- [x] 3. Add shared SMA/EMA crossover modeling, column collection, validation, identity, and evaluation.
+- [x] 4. Add SMA Cross to the scanner catalog, quick rail, editor, summaries, presets, and MCP schema.
+- [x] 5. Add focused chart, scanner unit, and Playwright coverage for SMA calculation and UI behavior.
+- [x] 6. Update `ARCHITECTURE.md` with the shared moving-average crossover path.
+- [x] 7. Run focused tests, the full unit suite, TypeScript/lint/build checks, and Playwright/devtools verification.
+- [x] 8. Remove browser artifacts, review the scoped diff, complete the review below, commit, push, and confirm a clean worktree.
 
 ## Review
 
 ### Changes made
 
-- Added canonical `emaCross` scanner filters with the chart's 9 / 21 defaults, configurable
-  fast/slow lengths and timeframe, and `up` / `down` direction values.
-- Added exact latest-bar signal evaluation from fast/slow EMA values on the current and prior
-  bar. Ongoing above/below relationships do not match; departures from exact equality match
-  the chart indicator's marker behavior.
-- Extended dynamic TradingView column collection to request all four values atomically, kept
-  whole-filter admission within a bounded nine-column budget, and retained existing base-column
-  reuse, cache bounding, in-flight deduplication, and stock-only failure behavior.
-- Added `length2` validation and serialization at the browser API, saved-preset, and MCP
-  `scan_market` boundaries. Exact duplicate calculations remain collapsed by filter identity.
-- Added EMA Cross to the scanner quick rail and Technicals catalog. Its editor presents Fast
-  length, Slow length, Timeframe, and Crossed up/down Direction controls; equal periods are
-  rejected in validation and disabled in the UI. Applied chips show both lengths, timeframe,
-  and direction.
-- Updated `ARCHITECTURE.md` with the current/prior-bar signal path and column budget.
+- Renamed the chart's visible `ma-cross` definition to SMA Cross while retaining its stable
+  id for saved-layout compatibility. Its plotted series and color settings now use explicit
+  Short SMA / Long SMA terminology, backed by the existing simple-moving-average math.
+- Added canonical `smaCross` scanner filters with the same 9 / 21 defaults, configurable
+  fast/slow lengths and timeframe, Crossed up/down values, persistence, and equal-period
+  rejection as EMA Cross.
+- Generalized the scanner's moving-average crossover path so SMA Cross and EMA Cross share
+  validation, identity/deduplication, current/prior-bar column collection, and exact direction
+  evaluation. SMA Cross requests `SMA` columns; EMA Cross continues to request `EMA` columns.
+- Added SMA Cross to the scanner quick rail and Technicals catalog, including the two-length
+  editor, timeframe and direction controls, applied-filter summaries, API serialization, and
+  MCP schema documentation.
+- Added focused indicator, scanner unit, and browser coverage and updated `ARCHITECTURE.md`
+  with the shared crossover architecture and ten-column dynamic request cap.
 
 ### Verification
 
-- Live TradingView probe confirmed `EMA9`, `EMA21`, `EMA9[1]`, and `EMA21[1]`, plus intraday
-  history syntax such as `EMA9[1]|60`.
-- Scanner unit suite passed with new coverage for mapping, validation, deduplication, request
-  normalization, up/down crosses, equality, and rejection of an ongoing trend.
-- Full app unit suite passed.
-- App TypeScript check passed with no errors.
-- ESLint passed for every changed production and Playwright TypeScript file. The standalone
-  `.mts` scanner test is intentionally outside the ESLint tsconfig and is executed directly by
-  the passing scanner test script.
-- Next.js production build passed.
-- Standalone MCP bundle build passed.
-- Full scanner Playwright suite passed, including the new desktop/mobile EMA Cross flow.
-- Real local scanner API returned 201 EMA 9/21 daily cross-up matches and 271 cross-down
-  matches with no provider warnings; the two directions returned different leading symbols.
-- In-app Playwright/DevTools verification confirmed the real editor defaults and controls,
-  applied both live directions, found no horizontal page overflow, and recorded no console or
-  runtime warnings/errors.
-- Generated Playwright artifacts were removed. No `.env` file was modified.
+- Scanner unit tests passed, including SMA current/prior column mapping, validation,
+  deduplication, query parsing, and up/down filtering.
+- Indicator reference and registry suite passed all 94,463 checks, including explicit SMA
+  line calculations and labels for the stable `ma-cross` definition.
+- Full app unit suite, TypeScript, changed-file ESLint, Next.js production build, and the
+  standalone MCP bundle build all passed.
+- Full scanner Playwright suite passed: 12 tests, including the new SMA Cross discovery,
+  defaults, serialization, filtering, and parameter restoration flow plus the unchanged EMA
+  Cross desktop/mobile coverage.
+- Live chart verification found SMA Cross in the built-in picker, added it successfully, and
+  confirmed the active indicator count and SMA Cross legend.
+- Live scanner/devtools verification serialized `smaCross` 12 / 26 on 1h, received HTTP 200,
+  and returned 196 current cross-down matches with the expected four TradingView SMA columns.
+- Browser inspection found only the existing environment failures for Google Tag Manager DNS
+  and the optional community-indicators endpoint; no SMA Cross scanner or runtime failures.
+- Browser artifacts were removed, and `.env` was not modified.
