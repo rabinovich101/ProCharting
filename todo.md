@@ -100,5 +100,35 @@ options, text lines, drawing anchors) and were left alone.
 
 ### Deliberately not done
 
-No scanner filter and no cross markers (`EMA Cross` already covers crossovers). Triple EMA
-(TEMA) is untouched: it remains a single line, which is correct and matches TradingView.
+No scanner filter and no cross markers (`EMA Cross` already covers crossovers).
+
+---
+
+## Follow-up: fold "3 EMAs" into "Triple EMA"
+
+Per the user's decision, there is no separate `3 EMAs` entry — **Triple EMA itself now
+draws the three lines**, and the old single-line TEMA calculation is deleted.
+
+- The `tema` definition keeps its stable id but becomes the three-line indicator: name
+  "Triple EMA", shortName "Triple EMA" (not "TEMA", which specifically denotes the
+  de-lagged single line), description "Three exponential moving averages (fast, medium,
+  slow)", defaults 9 / 21 / 50 on close with the blue/orange/red palette.
+- `case 'tema'` in `computeIndicatorSeries` now returns three plain EMAs; the
+  `3 * (ema1 - ema2) + ema3` math is gone. The `'ema-triple'` formula, definition, and
+  union member are removed, and its label overrides moved onto `tema`.
+- `'ema-triple'` is kept in `LEGACY_INDICATOR_IDS` → `'tema'` so any layout saved from the
+  previous commit still loads. Verified live: a chart holding the old `ema-triple`
+  instance came back as `Triple EMA 9 21 50` with three values after reload.
+- Tests updated to assert `tema` plots three lines matching the naive EMA reference at
+  9/21/50 and at custom 12/26/200, plus that the legacy id resolves to `tema`.
+
+**Verified:** 95,875 indicator checks pass (88 technical definitions, down one now that the
+entries are merged); full unit suite, `tsc --noEmit`, ESLint, and `pnpm build` all clean.
+In the app the picker lists a single **Triple EMA** with the three-EMA description, its
+settings dialog is titled "Triple EMA" with Fast/Medium/Slow length + Source, and the
+console is error-free.
+
+**Trade-off to be aware of:** the app no longer offers the classic single-line TEMA
+(`3×EMA1 − 3×EMA2 + EMA3`) that TradingView ships under this name. That was the explicit
+request. `Double EMA` (DEMA) is still the single-line de-lagged variant if that behaviour
+is ever wanted back.
