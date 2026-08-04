@@ -7,6 +7,7 @@ import {
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
+  SCANNER_FILTER_TARGETS,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_SORT_KEYS,
   type ScannerAssetGroup,
@@ -100,6 +101,11 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
           ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
           ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
           ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
+          ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
+          ...(typeof candidate.targetLength === 'string'
+            ? { targetLength: candidate.targetLength }
+            : {}),
+          ...(typeof candidate.targetLine === 'string' ? { targetLine: candidate.targetLine } : {}),
         };
         return isScannerFieldFilter(normalized) ? [normalized] : [];
       }).slice(0, 20)
@@ -306,6 +312,9 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Numeric filter values accept plain numbers or K/M/B/T suffixes (for example "100M"). ' +
       'Numeric operators: gt, gte, lt, lte, eq, between (between requires valueTo). ' +
       'Text operators for market/currency/sector/industry/country: is, isNot, contains. ' +
+      'Moving averages (sma, ema, hma, vwma, vwap) additionally accept outside, crosses, ' +
+      'crossesUp, crossesDown, abovePercent and belowPercent, and can be compared against a ' +
+      'target series instead of a number. ' +
       'Technical indicator filters support length/timeframe parameters and stock assets. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
     inputSchema: {
@@ -324,7 +333,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               field: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
               operator: { type: 'string', enum: [...SCANNER_FILTER_OPERATORS] },
               value: { type: 'string' },
-              valueTo: { type: 'string', description: 'Second bound, only for "between".' },
+              valueTo: {
+                type: 'string',
+                description:
+                  'Second bound, for "between"/"outside" and for the upper end of a percentage band.',
+              },
               length: {
                 type: 'string',
                 description: 'Optional supported calculation length, or fast length for SMA/EMA Cross.',
@@ -338,11 +351,28 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 enum: [...SCANNER_INDICATOR_TIMEFRAMES],
                 description: 'Optional indicator timeframe. Defaults to 1D.',
               },
+              target: {
+                type: 'string',
+                enum: [...SCANNER_FILTER_TARGETS],
+                description:
+                  'Series a moving average is compared against. Defaults to "value" (the typed number).',
+              },
+              targetLength: {
+                type: 'string',
+                description: 'Length of the target, when the target is sma, ema or hma.',
+              },
+              targetLine: {
+                type: 'string',
+                description:
+                  'Line of a multi-line target: upper/basis/lower, upper/middle/lower, or conversion/base/lead1/lead2.',
+              },
             },
             required: ['field', 'operator', 'value'],
           },
           description:
-            'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"} or {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}.',
+            'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"}, ' +
+            '{field: "sma", operator: "crossesUp", value: "", length: "50", target: "sma", targetLength: "200", timeframe: "1D"} ' +
+            'for a golden cross, or {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}.',
         },
         search: { type: 'string', description: 'Free-text match on symbol, name, market, currency.' },
         sort: { type: 'string', enum: [...SCANNER_SORT_KEYS], description: 'Defaults to quoteVolume.' },

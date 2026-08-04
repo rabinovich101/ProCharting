@@ -777,6 +777,150 @@ assert.deepEqual(
   ['AAPL'],
 );
 
+// --- Moving averages compared against another series (TradingView's SMA filter model) ---
+
+assert.deepEqual([...SCANNER_INDICATOR_LENGTHS.hma], ['9', '20', '200']);
+assert.deepEqual([...SCANNER_INDICATOR_LENGTHS.vwma], []);
+assert.deepEqual([...SCANNER_INDICATOR_LENGTHS.vwap], []);
+assert.equal(scannerIndicatorColumn('hma', '20', '60'), 'HullMA20|60');
+assert.equal(scannerIndicatorColumn('vwma', undefined, '1W'), 'VWMA|1W');
+assert.equal(scannerIndicatorColumn('vwap', undefined, '1D'), 'VWAP');
+
+const goldenCross = {
+  field: 'sma',
+  operator: 'crossesUp',
+  value: '',
+  length: '50',
+  target: 'sma',
+  targetLength: '200',
+  timeframe: '1D',
+} as const;
+assert.equal(isScannerFieldFilter(goldenCross), true);
+assert.equal(isScannerFieldFilterActive(goldenCross), true);
+// A cross needs both sides on both bars; a plain number target cannot express one.
+assert.equal(
+  isScannerFieldFilter({ field: 'sma', operator: 'crossesUp', value: '100', length: '50' }),
+  false,
+);
+// Only moving averages carry a target, and only on a length their provider serves.
+assert.equal(
+  isScannerFieldFilter({ field: 'rsi', operator: 'gt', value: '50', target: 'price' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ ...goldenCross, targetLength: '33' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'sma', operator: 'between', value: '1', valueTo: '2', target: 'price' }),
+  false,
+);
+// SMA50 and SMA200 already ride along in the base stock scan, so only the previous-bar
+// columns have to be requested on top.
+assert.deepEqual(collectScannerIndicatorColumns([goldenCross]).sort(), [
+  'SMA200[1]',
+  'SMA50[1]',
+]);
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    { ...goldenCross, length: '34', targetLength: '89' },
+  ]).sort(),
+  ['SMA34', 'SMA34[1]', 'SMA89', 'SMA89[1]'],
+);
+// Price targets on the default timeframe read straight off the row, so only the previous
+// bar needs a column of its own.
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    { field: 'sma', operator: 'crossesDown', value: '', length: '20', target: 'price' },
+  ]).sort(),
+  ['SMA20[1]', 'close[1]'],
+);
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    { field: 'ema', operator: 'gt', value: '', length: '20', target: 'bollingerBands', targetLine: 'upper', timeframe: '60' },
+  ]).sort(),
+  ['BB.upper|60', 'EMA20|60'],
+);
+
+const crossRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: { SMA50: 101, SMA200: 100, 'SMA50[1]': 99, 'SMA200[1]': 100 },
+  },
+  {
+    ...rows[2]!,
+    technicals: { SMA50: 99, SMA200: 100, 'SMA50[1]': 101, 'SMA200[1]': 100 },
+  },
+];
+assert.deepEqual(
+  applyScannerQuery(crossRows, { ...defaults, fieldFilters: [goldenCross] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(crossRows, {
+    ...defaults,
+    fieldFilters: [{ ...goldenCross, operator: 'crossesDown' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// "Crosses" is direction-agnostic, so both rows qualify.
+assert.equal(
+  applyScannerQuery(crossRows, {
+    ...defaults,
+    fieldFilters: [{ ...goldenCross, operator: 'crosses' }],
+  }).total,
+  2,
+);
+// Above/below against another average, no crossing required.
+assert.deepEqual(
+  applyScannerQuery(crossRows, {
+    ...defaults,
+    fieldFilters: [{ ...goldenCross, operator: 'gt' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+
+// AAPL closes at 210 with SMA 20 at 189 — 10% below price; NVDA closes at 180 with its
+// SMA 20 at 178.2, only 1% below.
+const percentRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { SMA20: 189 } },
+  { ...rows[2]!, technicals: { SMA20: 178.2 } },
+];
+const belowPriceBand = {
+  field: 'sma',
+  operator: 'belowPercent',
+  value: '5',
+  length: '20',
+  target: 'price',
+  timeframe: '1D',
+} as const;
+assert.deepEqual(
+  applyScannerQuery(percentRows, { ...defaults, fieldFilters: [belowPriceBand] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(percentRows, {
+    ...defaults,
+    fieldFilters: [{ ...belowPriceBand, value: '0', valueTo: '3' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// A percentage band still needs its lower bound to be a number.
+assert.equal(isScannerFieldFilterActive({ ...belowPriceBand, value: '' }), false);
+
+// Outside is the complement of between, on plain values.
+assert.deepEqual(
+  applyScannerQuery(percentRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'sma', operator: 'outside', value: '180', valueTo: '500', length: '20' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+
 const inactiveIndicatorFilter = applyScannerQuery(rows, {
   ...defaults,
   assetGroups: ['stocks', 'spot'],

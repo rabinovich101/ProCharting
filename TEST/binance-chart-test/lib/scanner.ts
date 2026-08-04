@@ -101,6 +101,9 @@ export const SCANNER_FILTER_FIELDS = [
   'smaCross',
   'ema',
   'emaCross',
+  'hma',
+  'vwma',
+  'vwap',
   'rsi',
   'macd',
   'macdSignal',
@@ -117,6 +120,9 @@ export const SCANNER_INDICATOR_FIELDS = [
   'smaCross',
   'ema',
   'emaCross',
+  'hma',
+  'vwma',
+  'vwap',
   'rsi',
   'macd',
   'macdSignal',
@@ -125,6 +131,18 @@ export const SCANNER_INDICATOR_FIELDS = [
   'relativeVolume',
 ] as const;
 export type ScannerIndicatorField = (typeof SCANNER_INDICATOR_FIELDS)[number];
+
+/**
+ * Averages that expose TradingView's full condition set: they can be compared against a
+ * price, another average or a band instead of only a typed number.
+ */
+export const SCANNER_MOVING_AVERAGE_FIELDS = ['sma', 'ema', 'hma', 'vwma', 'vwap'] as const;
+export type ScannerMovingAverageField = (typeof SCANNER_MOVING_AVERAGE_FIELDS)[number];
+
+export const isScannerMovingAverageField = (
+  value: ScannerFilterField,
+): value is ScannerMovingAverageField =>
+  SCANNER_MOVING_AVERAGE_FIELDS.includes(value as ScannerMovingAverageField);
 
 export const SCANNER_CROSS_DIRECTIONS = ['up', 'down'] as const;
 export type ScannerCrossDirection = (typeof SCANNER_CROSS_DIRECTIONS)[number];
@@ -204,11 +222,17 @@ const MOVING_AVERAGE_LENGTHS = [
   '300',
 ] as const;
 
+/** Hull moving averages are only served at these three lengths; every other one is null. */
+const HULL_MOVING_AVERAGE_LENGTHS = ['9', '20', '200'] as const;
+
 export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly string[]> = {
   sma: MOVING_AVERAGE_LENGTHS,
   smaCross: MOVING_AVERAGE_LENGTHS,
   ema: MOVING_AVERAGE_LENGTHS,
   emaCross: MOVING_AVERAGE_LENGTHS,
+  hma: HULL_MOVING_AVERAGE_LENGTHS,
+  vwma: [],
+  vwap: [],
   rsi: ['2', '3', '4', '5', '7', '9', '10', '14', '20', '21', '30'],
   macd: [],
   macdSignal: [],
@@ -222,6 +246,9 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   smaCross: '9',
   ema: '20',
   emaCross: '9',
+  hma: '9',
+  vwma: '',
+  vwap: '',
   rsi: '14',
   macd: '',
   macdSignal: '',
@@ -230,7 +257,12 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   relativeVolume: '',
 };
 export const SCANNER_CROSS_DEFAULT_SLOW_LENGTH = '21';
-export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = SCANNER_INDICATOR_FIELDS.length;
+/**
+ * Budget for the extra columns one scan may request. A cross against another average costs
+ * four (both sides, current and previous bar), so this is a flat allowance rather than one
+ * slot per indicator field.
+ */
+export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16;
 
 const indicatorTimeframeSuffix = (timeframe?: string) =>
   !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
@@ -247,6 +279,9 @@ export const scannerIndicatorColumn = (
     return `SMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH[field]}${history}${suffix}`;
   if (field === 'ema' || field === 'emaCross')
     return `EMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH[field]}${history}${suffix}`;
+  if (field === 'hma') return `HullMA${length || SCANNER_INDICATOR_DEFAULT_LENGTH.hma}${history}${suffix}`;
+  if (field === 'vwma') return `VWMA${history}${suffix}`;
+  if (field === 'vwap') return `VWAP${history}${suffix}`;
   if (field === 'rsi') {
     const resolvedLength = length || SCANNER_INDICATOR_DEFAULT_LENGTH.rsi;
     return `${resolvedLength === '14' ? 'RSI' : `RSI${resolvedLength}`}${history}${suffix}`;
@@ -255,6 +290,117 @@ export const scannerIndicatorColumn = (
   if (field === 'relativeVolume') return `relative_volume_10d_calc${history}${suffix}`;
   if (field === 'macd') return `MACD.macd${history}${suffix}`;
   return `MACD.signal${history}${suffix}`;
+};
+
+/**
+ * What a moving-average filter compares against: a typed number, one of the bar's prices,
+ * or another indicator. Mirrors TradingView's `TARGET` list.
+ */
+export const SCANNER_FILTER_TARGETS = [
+  'value',
+  'open',
+  'high',
+  'low',
+  'price',
+  'bollingerBands',
+  'donchianChannels',
+  'ema',
+  'hma',
+  'ichimokuCloud',
+  'keltnerChannels',
+  'psar',
+  'sma',
+  'vwap',
+  'vwma',
+] as const;
+export type ScannerFilterTarget = (typeof SCANNER_FILTER_TARGETS)[number];
+
+/** Targets that carry their own period, on the same grids the matching filter fields use. */
+export const SCANNER_TARGET_LENGTHS: Partial<Record<ScannerFilterTarget, readonly string[]>> = {
+  sma: MOVING_AVERAGE_LENGTHS,
+  ema: MOVING_AVERAGE_LENGTHS,
+  hma: HULL_MOVING_AVERAGE_LENGTHS,
+};
+
+/** Targets that plot several lines; the filter picks which one to compare against. */
+export const SCANNER_TARGET_LINES: Partial<Record<ScannerFilterTarget, readonly string[]>> = {
+  bollingerBands: ['upper', 'basis', 'lower'],
+  donchianChannels: ['upper', 'middle', 'lower'],
+  keltnerChannels: ['upper', 'basis', 'lower'],
+  ichimokuCloud: ['conversion', 'base', 'lead1', 'lead2'],
+};
+
+const TARGET_LINE_COLUMNS: Partial<Record<ScannerFilterTarget, Record<string, string>>> = {
+  bollingerBands: { upper: 'BB.upper', basis: 'BB.basis', lower: 'BB.lower' },
+  donchianChannels: {
+    upper: 'DonchCh20.Upper',
+    middle: 'DonchCh20.Middle',
+    lower: 'DonchCh20.Lower',
+  },
+  keltnerChannels: { upper: 'KltChnl.upper', basis: 'KltChnl.basis', lower: 'KltChnl.lower' },
+  ichimokuCloud: {
+    conversion: 'Ichimoku.CLine',
+    base: 'Ichimoku.BLine',
+    lead1: 'Ichimoku.Lead1',
+    lead2: 'Ichimoku.Lead2',
+  },
+};
+
+const TARGET_BASE_COLUMNS: Partial<Record<ScannerFilterTarget, string>> = {
+  price: 'close',
+  open: 'open',
+  high: 'high',
+  low: 'low',
+  psar: 'P.SAR',
+};
+
+/** Price targets already present on every row, so the default timeframe needs no column. */
+const TARGET_ROW_PROPS: Partial<Record<ScannerFilterTarget, keyof ScannerRow>> = {
+  price: 'price',
+  open: 'open',
+  high: 'high',
+  low: 'low',
+};
+
+const TARGET_INDICATOR_FIELDS: Partial<Record<ScannerFilterTarget, ScannerIndicatorField>> = {
+  sma: 'sma',
+  ema: 'ema',
+  hma: 'hma',
+  vwma: 'vwma',
+  vwap: 'vwap',
+};
+
+export const scannerTargetDefaultLine = (target: ScannerFilterTarget): string | undefined =>
+  SCANNER_TARGET_LINES[target]?.[0];
+
+export const scannerTargetDefaultLength = (target: ScannerFilterTarget): string | undefined => {
+  const lengths = SCANNER_TARGET_LENGTHS[target];
+  if (!lengths || lengths.length === 0) return undefined;
+  return lengths.includes('200') ? '200' : lengths[0];
+};
+
+/** The TradingView column serving a filter's comparison target, if it needs one. */
+export const scannerFilterTargetColumn = (
+  filter: ScannerFieldFilter,
+  offset = 0,
+): string | undefined => {
+  const target = filter.target ?? 'value';
+  if (target === 'value') return undefined;
+  const indicatorField = TARGET_INDICATOR_FIELDS[target];
+  if (indicatorField) {
+    return scannerIndicatorColumn(
+      indicatorField,
+      filter.targetLength || scannerTargetDefaultLength(target),
+      filter.timeframe,
+      offset,
+    );
+  }
+  const lines = TARGET_LINE_COLUMNS[target];
+  const base = lines
+    ? (lines[filter.targetLine ?? ''] ?? lines[scannerTargetDefaultLine(target) ?? ''])
+    : TARGET_BASE_COLUMNS[target];
+  if (!base) return undefined;
+  return `${base}${offset > 0 ? `[${offset}]` : ''}${indicatorTimeframeSuffix(filter.timeframe)}`;
 };
 
 const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
@@ -274,7 +420,25 @@ const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
 const scannerIndicatorColumns = (filter: ScannerFieldFilter): string[] => {
   if (!isScannerIndicatorField(filter.field)) return [];
   if (!isScannerCrossField(filter.field)) {
-    return [scannerIndicatorColumn(filter.field, filter.length, filter.timeframe)];
+    const columns = [scannerIndicatorColumn(filter.field, filter.length, filter.timeframe)];
+    const target = filter.target ?? 'value';
+    if (target === 'value') return columns;
+    const usesRowValue =
+      TARGET_ROW_PROPS[target] !== undefined && !indicatorTimeframeSuffix(filter.timeframe);
+    const targetColumn = scannerFilterTargetColumn(filter);
+    if (!usesRowValue && targetColumn) columns.push(targetColumn);
+    if (isScannerCrossOperator(filter.operator)) {
+      const previousSource = scannerIndicatorColumn(
+        filter.field,
+        filter.length,
+        filter.timeframe,
+        1,
+      );
+      const previousTarget = scannerFilterTargetColumn(filter, 1);
+      columns.push(previousSource);
+      if (previousTarget) columns.push(previousTarget);
+    }
+    return columns;
   }
   const averageField = filter.field === 'smaCross' ? 'sma' : 'ema';
   const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
@@ -316,6 +480,34 @@ export const resolveScannerIndicatorValue = (
     return row.price > 0 ? (value / row.price) * 100 : undefined;
   }
   return value;
+};
+
+/** The previous bar's value of the filter's own indicator, used by the cross conditions. */
+const resolveScannerPreviousIndicatorValue = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  if (!isScannerIndicatorField(filter.field) || isScannerCrossField(filter.field)) return undefined;
+  const column = scannerIndicatorColumn(filter.field, filter.length, filter.timeframe, 1);
+  const value = resolveScannerIndicatorColumnValue(row, column);
+  if (value === undefined) return undefined;
+  return filter.field === 'atrPercent' ? (row.price > 0 ? (value / row.price) * 100 : undefined) : value;
+};
+
+export const resolveScannerTargetValue = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+  offset = 0,
+): number | undefined => {
+  const target = filter.target ?? 'value';
+  if (target === 'value') return undefined;
+  const rowProp = TARGET_ROW_PROPS[target];
+  if (rowProp && offset === 0 && !indicatorTimeframeSuffix(filter.timeframe)) {
+    const value = row[rowProp];
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+  const column = scannerFilterTargetColumn(filter, offset);
+  return column ? resolveScannerIndicatorColumnValue(row, column) : undefined;
 };
 
 export const resolveScannerCrossDirection = (
@@ -385,11 +577,67 @@ export const SCANNER_FILTER_OPERATORS = [
   'lte',
   'eq',
   'between',
+  'outside',
+  'crosses',
+  'crossesUp',
+  'crossesDown',
+  'abovePercent',
+  'belowPercent',
   'is',
   'isNot',
   'contains',
 ] as const;
 export type ScannerFilterOperator = (typeof SCANNER_FILTER_OPERATORS)[number];
+
+/** Conditions only the moving-average filters offer, in TradingView's own order. */
+export const SCANNER_MOVING_AVERAGE_OPERATORS: readonly ScannerFilterOperator[] = [
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'crosses',
+  'crossesUp',
+  'crossesDown',
+  'between',
+  'outside',
+  'eq',
+  'abovePercent',
+  'belowPercent',
+];
+
+export const isScannerCrossOperator = (operator: ScannerFilterOperator) =>
+  operator === 'crosses' || operator === 'crossesUp' || operator === 'crossesDown';
+
+export const isScannerPercentOperator = (operator: ScannerFilterOperator) =>
+  operator === 'abovePercent' || operator === 'belowPercent';
+
+/** Operators that need a second bound typed in (`valueTo`). */
+export const isScannerRangeOperator = (operator: ScannerFilterOperator) =>
+  operator === 'between' || operator === 'outside';
+
+/**
+ * The deviation bands TradingView offers for `Above %` / `Below %`. An empty `to` means the
+ * band is open-ended ("10% or more").
+ */
+export const SCANNER_PERCENT_RANGES: ReadonlyArray<{ from: string; to: string }> = [
+  { from: '0', to: '3' },
+  { from: '0', to: '5' },
+  { from: '0', to: '10' },
+  { from: '0', to: '20' },
+  { from: '0', to: '30' },
+  { from: '3', to: '' },
+  { from: '5', to: '' },
+  { from: '10', to: '' },
+  { from: '15', to: '' },
+  { from: '20', to: '' },
+  { from: '30', to: '' },
+  { from: '40', to: '' },
+  { from: '50', to: '' },
+  { from: '60', to: '' },
+  { from: '70', to: '' },
+  { from: '80', to: '' },
+  { from: '90', to: '' },
+];
 
 export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'price',
@@ -457,6 +705,9 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'ema200',
   'sma',
   'ema',
+  'hma',
+  'vwma',
+  'vwap',
   'rsi',
   'macd',
   'macdSignal',
@@ -493,6 +744,12 @@ export interface ScannerFieldFilter {
   length2?: string;
   /** Indicator timeframe, including Relative Volume. Defaults to 1D. */
   timeframe?: string;
+  /** What a moving average is compared against. Defaults to the typed `value`. */
+  target?: ScannerFilterTarget;
+  /** Period of the target, when the target is a parameterized average. */
+  targetLength?: string;
+  /** Which line of a multi-line target (band, cloud) to compare against. */
+  targetLine?: string;
 }
 
 export interface ScannerRow {
@@ -658,6 +915,11 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
+  if ((filter.target ?? 'value') !== 'value') {
+    // Compared against another series: only the percentage bands still need a number.
+    if (!isScannerPercentOperator(filter.operator)) return true;
+    return parseScannerNumber(filter.value) !== null;
+  }
   if (SCANNER_DATE_FILTER_FIELDS.includes(filter.field)) {
     return Number.isFinite(Date.parse(filter.value));
   }
@@ -674,7 +936,12 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     const slowLength = filter.length2 || SCANNER_CROSS_DEFAULT_SLOW_LENGTH;
     return `${filter.field}:${fastLength}:${slowLength}:${filter.timeframe || SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
   }
-  return `${filter.field}:${scannerIndicatorColumn(filter.field, filter.length, filter.timeframe)}`;
+  const target = scannerFilterTargetColumn(filter);
+  return [
+    filter.field,
+    scannerIndicatorColumn(filter.field, filter.length, filter.timeframe),
+    ...(target ? [target] : []),
+  ].join(':');
 }
 
 export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilter => {
@@ -718,9 +985,39 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       candidate.valueTo === undefined
     );
   }
+  if (!isScannerTargetedFilter(candidate)) return false;
   return NUMERIC_FILTER_FIELDS.has(field)
-    ? NUMERIC_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator)
+    ? NUMERIC_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator) ||
+        (isScannerMovingAverageField(field) &&
+          SCANNER_MOVING_AVERAGE_OPERATORS.includes(candidate.operator as ScannerFilterOperator))
     : TEXT_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator);
+};
+
+/**
+ * Validates the target half of a filter: only moving averages may carry one, parameterized
+ * targets must stay on their served grid, and the percentage bands need a real series to
+ * measure against.
+ */
+const isScannerTargetedFilter = (candidate: Partial<ScannerFieldFilter>): boolean => {
+  const field = candidate.field as ScannerFilterField;
+  const target = candidate.target;
+  const movingAverage = isScannerMovingAverageField(field);
+  if (target !== undefined) {
+    if (!movingAverage || !SCANNER_FILTER_TARGETS.includes(target)) return false;
+    const lengths = SCANNER_TARGET_LENGTHS[target];
+    if (candidate.targetLength !== undefined && !lengths?.includes(candidate.targetLength))
+      return false;
+    const lines = SCANNER_TARGET_LINES[target];
+    if (candidate.targetLine !== undefined && !lines?.includes(candidate.targetLine)) return false;
+  } else if (candidate.targetLength !== undefined || candidate.targetLine !== undefined) {
+    return false;
+  }
+  const operator = candidate.operator as ScannerFilterOperator;
+  const comparesSeries = target !== undefined && target !== 'value';
+  if (isScannerPercentOperator(operator) && !comparesSeries) return false;
+  if (isScannerCrossOperator(operator) && !comparesSeries) return false;
+  if (isScannerRangeOperator(operator) && comparesSeries) return false;
+  return true;
 };
 
 export const normalizeScannerFieldFilters = (
@@ -787,6 +1084,88 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
   };
 };
 
+/** Evaluates a moving average against another series (price, band or another average). */
+const matchesScannerTargetFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const source = resolveScannerIndicatorValue(row, filter);
+  const target = resolveScannerTargetValue(row, filter);
+  if (source === undefined || target === undefined) return false;
+
+  if (isScannerCrossOperator(filter.operator)) {
+    const previousSource = resolveScannerPreviousIndicatorValue(row, filter);
+    const previousTarget = resolveScannerTargetValue(row, filter, 1);
+    if (previousSource === undefined || previousTarget === undefined) return false;
+    const previousDifference = previousSource - previousTarget;
+    const currentDifference = source - target;
+    const crossedUp = previousDifference <= 0 && currentDifference > 0;
+    const crossedDown = previousDifference >= 0 && currentDifference < 0;
+    if (filter.operator === 'crossesUp') return crossedUp;
+    if (filter.operator === 'crossesDown') return crossedDown;
+    return crossedUp || crossedDown;
+  }
+
+  if (isScannerPercentOperator(filter.operator)) {
+    if (target === 0) return false;
+    const distance = filter.operator === 'abovePercent' ? source - target : target - source;
+    const deviation = (distance / Math.abs(target)) * 100;
+    const from = parseScannerNumber(filter.value);
+    if (from === null) return false;
+    const to = parseScannerNumber(filter.valueTo ?? '');
+    return deviation >= from && (to === null || deviation <= to);
+  }
+
+  if (filter.operator === 'gt') return source > target;
+  if (filter.operator === 'gte') return source >= target;
+  if (filter.operator === 'lt') return source < target;
+  if (filter.operator === 'lte') return source <= target;
+  if (filter.operator === 'eq') return source === target;
+  return false;
+};
+
+/** One row's verdict for one filter. Shared by the scan API, the MCP tool and the tests. */
+export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  if (!isScannerFieldFilterActive(filter)) return true;
+  if (isScannerCrossField(filter.field)) {
+    return resolveScannerCrossDirection(row, filter) === filter.value;
+  }
+  if ((filter.target ?? 'value') !== 'value') return matchesScannerTargetFilter(row, filter);
+
+  const rowValue = isScannerIndicatorField(filter.field)
+    ? resolveScannerIndicatorValue(row, filter)
+    : row[filter.field];
+  if (rowValue === undefined || rowValue === null) return false;
+  if (typeof rowValue !== 'number') {
+    const normalizedRow = rowValue.toLocaleLowerCase();
+    const normalizedValue = filter.value.trim().toLocaleLowerCase();
+    if (!normalizedValue) return true;
+    if (filter.operator === 'is') return normalizedRow === normalizedValue;
+    if (filter.operator === 'isNot') return normalizedRow !== normalizedValue;
+    if (filter.operator === 'contains') return normalizedRow.includes(normalizedValue);
+    return true;
+  }
+
+  const dateField = SCANNER_DATE_FILTER_FIELDS.includes(filter.field);
+  const parseValue = (value: string) => {
+    if (!dateField) return parseScannerNumber(value);
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const value = parseValue(filter.value);
+  const valueTo = parseValue(filter.valueTo ?? '');
+  if (value === null) return true;
+  if (filter.operator === 'gt') return rowValue > value;
+  if (filter.operator === 'gte') return rowValue >= value;
+  if (filter.operator === 'lt') return rowValue < value;
+  if (filter.operator === 'lte') return rowValue <= value;
+  if (filter.operator === 'eq') return rowValue === value;
+  if (isScannerRangeOperator(filter.operator)) {
+    if (valueTo === null) return filter.operator === 'outside';
+    const inside =
+      rowValue >= Math.min(value, valueTo) && rowValue <= Math.max(value, valueTo);
+    return filter.operator === 'between' ? inside : !inside;
+  }
+  return true;
+};
+
 export const applyScannerQuery = (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
@@ -816,46 +1195,7 @@ export const applyScannerQuery = (
     if (minVolume !== null && row.quoteVolume < minVolume) return false;
     if (maxVolume !== null && row.quoteVolume > maxVolume) return false;
     for (const filter of fieldFilters) {
-      if (!isScannerFieldFilterActive(filter)) continue;
-      if (isScannerCrossField(filter.field)) {
-        if (resolveScannerCrossDirection(row, filter) !== filter.value) return false;
-        continue;
-      }
-      const rowValue = isScannerIndicatorField(filter.field)
-        ? resolveScannerIndicatorValue(row, filter)
-        : row[filter.field];
-      if (rowValue === undefined || rowValue === null) return false;
-      if (typeof rowValue === 'number') {
-        const dateField = SCANNER_DATE_FILTER_FIELDS.includes(filter.field);
-        const parseValue = (value: string) => {
-          if (!dateField) return parseScannerNumber(value);
-          const parsed = Date.parse(value);
-          return Number.isFinite(parsed) ? parsed : null;
-        };
-        const value = parseValue(filter.value);
-        const valueTo = parseValue(filter.valueTo ?? '');
-        if (value === null) continue;
-        if (filter.operator === 'gt' && !(rowValue > value)) return false;
-        if (filter.operator === 'gte' && !(rowValue >= value)) return false;
-        if (filter.operator === 'lt' && !(rowValue < value)) return false;
-        if (filter.operator === 'lte' && !(rowValue <= value)) return false;
-        if (filter.operator === 'eq' && rowValue !== value) return false;
-        if (
-          filter.operator === 'between' &&
-          (valueTo === null ||
-            rowValue < Math.min(value, valueTo) ||
-            rowValue > Math.max(value, valueTo))
-        )
-          return false;
-      } else {
-        const normalizedRow = rowValue.toLocaleLowerCase();
-        const normalizedValue = filter.value.trim().toLocaleLowerCase();
-        if (!normalizedValue) continue;
-        if (filter.operator === 'is' && normalizedRow !== normalizedValue) return false;
-        if (filter.operator === 'isNot' && normalizedRow === normalizedValue) return false;
-        if (filter.operator === 'contains' && !normalizedRow.includes(normalizedValue))
-          return false;
-      }
+      if (!matchesScannerFieldFilter(row, filter)) return false;
     }
     return true;
   });
