@@ -693,6 +693,38 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
   );
 }
 
+{
+  const computed = computeById('ema-triple');
+  assert(computed.lines.length === 3, 'ema-triple plots three lines');
+  assert(computed.lines[0].label === 'EMA 9', `ema-triple line 1 labelled EMA 9, got ${computed.lines[0].label}`);
+  assert(computed.lines[1].label === 'EMA 21', `ema-triple line 2 labelled EMA 21, got ${computed.lines[1].label}`);
+  assert(computed.lines[2].label === 'EMA 50', `ema-triple line 3 labelled EMA 50, got ${computed.lines[2].label}`);
+
+  assertSeriesEqual(computed.lines[0].values, refEMA(closes, 9), 'ema-triple fast EMA');
+  assertSeriesEqual(computed.lines[1].values, refEMA(closes, 21), 'ema-triple medium EMA');
+  assertSeriesEqual(computed.lines[2].values, refEMA(closes, 50), 'ema-triple slow EMA');
+
+  const colors = computed.lines.map((line) => line.color);
+  assert(new Set(colors).size === 3, 'ema-triple lines use three distinct colors');
+  assert(!computed.markers || computed.markers.length === 0, 'ema-triple emits no cross markers');
+
+  // Custom lengths must flow through to both the math and the labels.
+  const custom = computeById('ema-triple', { period: 12, period2: 26, period3: 200 });
+  assert(
+    custom.lines.map((line) => line.label).join(',') === 'EMA 12,EMA 26,EMA 200',
+    `ema-triple honours custom lengths, got ${custom.lines.map((line) => line.label).join(',')}`
+  );
+  assertSeriesEqual(custom.lines[2].values, refEMA(closes, 200), 'ema-triple custom slow EMA');
+
+  // It is three plain EMAs, not the single de-lagged TEMA line.
+  const tema = computeById('tema');
+  assert(tema.lines.length === 1, 'tema stays a single line');
+  assert(
+    !close(computed.lines[0].values.at(-1), tema.lines[0].values.at(-1)),
+    'ema-triple fast line differs from the TEMA line'
+  );
+}
+
 // ---------- full registry smoke test ----------
 
 console.log('Registry smoke test (every definition computes cleanly)');
