@@ -174,6 +174,17 @@ the price axis, the last-price badge, the crosshair, drawing labels, the OHLC le
 the buy/sell buttons and every watchlist cell, so no two surfaces can disagree — and the
 axis width is measured with it, so wider labels are not clipped.
 
+Two feed traits would otherwise defeat that derivation, so both are handled where the
+decimals are counted. Yahoo serialises its candles as float32, so NVDA's `190.01` arrives
+as `190.00999450683594`; every value is therefore re-read at float32's ~7 significant
+digits before its digits are counted, which drops that tail (and float64 artefacts such as
+`1857.2299999999999`) instead of mistaking it for precision. And equities are the one
+venue whose precision is not learned: they trade on a regulated tick — $0.01 at or above
+$1, $0.0001 below it — yet odd-lot and price-improved prints arrive finer than it (Alpaca
+sends NVDA closes like `211.105`), so `stocks`/`indices` symbols cap the learned value the
+way TradingView's per-symbol pricescale does. Crypto venues stay uncapped: they send
+prices as exact decimal strings, and the learned maximum is what keeps XRP at `1.0802`.
+
 Quotes are venue-routed. `/api/crypto/quotes?venue=&symbols=` is the single quote
 endpoint for all six crypto venues: Binance spot takes an explicit symbol list, Binance
 futures/COIN-M and all three Bybit categories only serve one symbol or the whole book,
