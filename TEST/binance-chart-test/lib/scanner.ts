@@ -164,6 +164,12 @@ export const SCANNER_INDICATOR_TIMEFRAMES = [
 export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
 export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
 
+/**
+ * Every moving-average length TradingView serves, in order. The provider returns `null`
+ * for any other length (33, 175, >300), and exposes no parameterized column syntax, so
+ * this grid is the full set the scanner can offer. It is identical for SMA and EMA and on
+ * every indicator timeframe.
+ */
 const MOVING_AVERAGE_LENGTHS = [
   '2',
   '3',
@@ -185,8 +191,17 @@ const MOVING_AVERAGE_LENGTHS = [
   '34',
   '40',
   '50',
+  '55',
+  '60',
+  '75',
+  '89',
   '100',
+  '120',
+  '144',
+  '150',
   '200',
+  '250',
+  '300',
 ] as const;
 
 export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly string[]> = {
