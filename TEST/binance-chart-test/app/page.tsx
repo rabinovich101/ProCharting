@@ -3014,6 +3014,23 @@ const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
 ];
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+// Math.min/max via spread blows the call stack once the array grows past the engine's
+// argument limit (~65k), which a dense timeframe reaches from visible bars alone. Every
+// min/max over a per-bar array must go through these instead.
+const minOf = (values: number[], fallback = Number.POSITIVE_INFINITY) => {
+  let result = fallback;
+  for (let index = 0; index < values.length; index += 1) {
+    if (values[index] < result) result = values[index];
+  }
+  return result;
+};
+const maxOf = (values: number[], fallback = Number.NEGATIVE_INFINITY) => {
+  let result = fallback;
+  for (let index = 0; index < values.length; index += 1) {
+    if (values[index] > result) result = values[index];
+  }
+  return result;
+};
 const PRICE_PANE_STACK_ID = 'price';
 const DEFAULT_INDICATOR_PANE_PERCENT = 22;
 const MIN_PRICE_PANE_PERCENT = 36;
@@ -11322,8 +11339,8 @@ export default function Home() {
       return;
     }
 
-    const rawMin = computed.min ?? Math.min(...visibleValues);
-    const rawMax = computed.max ?? Math.max(...visibleValues);
+    const rawMin = computed.min ?? minOf(visibleValues);
+    const rawMax = computed.max ?? maxOf(visibleValues);
     const range = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.1);
     const minValue = rawMin - range * 0.08;
     const maxValue = rawMax + range * 0.08;
@@ -18465,8 +18482,8 @@ export default function Home() {
       .filter((price): price is number => Number.isFinite(price));
     const fallbackScalePrice = priceToScaleValue(latestCandle!.close, priceScaleMode, priceScaleBase);
     const rangePrices = scalePrices.length > 0 ? scalePrices : [fallbackScalePrice];
-    const minPrice = Math.min(...rangePrices);
-    const maxPrice = Math.max(...rangePrices);
+    const minPrice = minOf(rangePrices);
+    const maxPrice = maxOf(rangePrices);
     const rawPriceRange =
       maxPrice - minPrice ||
       (priceScaleMode === 'logarithmic'
@@ -18731,7 +18748,7 @@ export default function Home() {
     };
 
 const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
-const maxVolume = Math.max(...items.map(({ candle }) => candle.volume), 1);
+const maxVolume = maxOf(items.map(({ candle }) => candle.volume), 1);
 items.forEach(({ candle, index }) => {
         const x = xForIndex(index);
         const highY = priceToY(candle.high);
@@ -19165,7 +19182,7 @@ items.forEach(({ candle, index }) => {
     const drawBaseline = () => {
       if (closePoints.length === 0) return;
       const visiblePrices = visibleIndexedCandles.map(({ candle }) => candle.close);
-      const baselinePrice = (Math.max(...visiblePrices) + Math.min(...visiblePrices)) / 2;
+      const baselinePrice = (maxOf(visiblePrices) + minOf(visiblePrices)) / 2;
       const baselineY = priceToY(baselinePrice);
       const topY = chartArea.top;
       const bottomY = chartArea.top + chartArea.height;
@@ -19386,8 +19403,8 @@ case 'line-break':
     const previousSessionClose = getPreviousSessionClose(candles, timeframe);
     const previousSessionCloseY =
       previousSessionClose === null ? null : priceToY(previousSessionClose);
-    const visibleHigh = Math.max(...visibleIndexedCandles.map(({ candle }) => candle.high));
-    const visibleLow = Math.min(...visibleIndexedCandles.map(({ candle }) => candle.low));
+    const visibleHigh = maxOf(visibleIndexedCandles.map(({ candle }) => candle.high));
+    const visibleLow = minOf(visibleIndexedCandles.map(({ candle }) => candle.low));
     const visibleHighY = Number.isFinite(visibleHigh) ? priceToY(visibleHigh) : null;
     const visibleLowY = Number.isFinite(visibleLow) ? priceToY(visibleLow) : null;
     const drawPriceReferenceLine = (
@@ -19608,7 +19625,7 @@ case 'line-break':
     });
 
     if (paneShowVolume && volumeArea.height > 0) {
-      const maxVolume = Math.max(...visibleIndexedCandles.map(({ candle }) => candle.volume), 1);
+      const maxVolume = maxOf(visibleIndexedCandles.map(({ candle }) => candle.volume), 1);
       const volumeDefinition = paneVisibleVolumeIndicator
         ? getIndicatorDefinition(paneVisibleVolumeIndicator.definitionId)
         : getIndicatorDefinition('volume');
@@ -19680,8 +19697,8 @@ case 'line-break':
         return;
       }
 
-      const rawMin = computed.min ?? Math.min(...visibleValues);
-      const rawMax = computed.max ?? Math.max(...visibleValues);
+      const rawMin = computed.min ?? minOf(visibleValues);
+      const rawMax = computed.max ?? maxOf(visibleValues);
       const range = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.1);
       const minValue = rawMin - range * 0.08;
       const maxValue = rawMax + range * 0.08;

@@ -34,6 +34,7 @@ export type IndicatorFormula =
   | 'ema-ma'
   | 'ma-cross'
   | 'ema-cross'
+  | 'ema-triple'
   | 'ma-ribbon'
   | 'bb'
   | 'bb-percent'
@@ -1453,6 +1454,15 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
         markers,
       };
     }
+
+    case 'ema-triple':
+      return {
+        lines: [
+          { label: `EMA ${period}`, color, values: exponentialMovingAverageValues(values, period) },
+          { label: `EMA ${period2}`, color: secondaryColor, values: exponentialMovingAverageValues(values, period2) },
+          { label: `EMA ${period3}`, color: tertiaryColor, values: exponentialMovingAverageValues(values, period3) },
+        ],
+      };
 
     case 'ma-ribbon':
       return {
@@ -3307,6 +3317,26 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     defaults: { period: 9, period2: 21, source: 'close', color: '#2962ff', secondaryColor: '#ff6d00', tertiaryColor: '#ff9800' },
   },
   {
+    // Three plain EMAs on one indicator. Distinct from "Triple EMA" (TEMA), which folds
+    // three rounds of smoothing into a single de-lagged line.
+    id: 'ema-triple',
+    name: '3 EMAs',
+    shortName: '3 EMA',
+    description: 'Three exponential moving averages (triple EMA lines: fast, medium, slow)',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'ema-triple',
+    defaults: {
+      period: 9,
+      period2: 21,
+      period3: 50,
+      source: 'close',
+      color: '#2962ff',
+      secondaryColor: '#ff6d00',
+      tertiaryColor: '#f23645',
+    },
+  },
+  {
     id: 'ema-ma',
     name: 'EMA + MA',
     shortName: 'EMA+MA',
@@ -3994,6 +4024,7 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'fractals':
       return `${period}`;
     case 'alligator':
+    case 'ema-triple':
       return `${period} ${period2} ${period3}`;
     case 'linreg-channel':
       return `${period}`;
@@ -4096,6 +4127,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   crsi: { period: 'RSI length', period2: 'Up/down length', period3: 'ROC length' },
   'ma-cross': { period: 'Short length', period2: 'Long length' },
   'ema-cross': { period: 'Short length', period2: 'Long length' },
+  'ema-triple': { period: 'Fast length', period2: 'Medium length', period3: 'Slow length' },
   'ema-ma': { period: 'EMA length', period2: 'MA length' },
   'ma-ribbon': { period: 'Length 1', period2: 'Length 2', period3: 'Length 3', period4: 'Length 4' },
   alligator: { period: 'Jaw length', period2: 'Teeth length', period3: 'Lips length' },
@@ -4157,6 +4189,7 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   'smi-ergodic': { color: 'SMI color', secondaryColor: 'Signal color' },
   'ma-cross': { color: 'Short SMA', secondaryColor: 'Long SMA', tertiaryColor: 'Crosses' },
   'ema-cross': { color: 'Short EMA', secondaryColor: 'Long EMA', tertiaryColor: 'Crosses' },
+  'ema-triple': { color: 'Fast EMA', secondaryColor: 'Medium EMA', tertiaryColor: 'Slow EMA' },
   'ema-ma': { color: 'EMA', secondaryColor: 'MA' },
   'ma-ribbon': {
     color: 'MA 1 color',

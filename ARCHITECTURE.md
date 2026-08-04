@@ -1270,6 +1270,13 @@ The chart app supports:
   two-finger pinches update `candlesPerView` around the pinch midpoint so
   candles get visually larger or smaller without handing the gesture to page
   scroll or browser zoom.
+- Autoscale min/max never uses spread arguments: the arrays `drawChart` reduces
+  for price, volume, and oscillator autoscale grow with the visible bar count
+  (two entries per candle plus one per visible indicator line per candle), so
+  `Math.min(...arr)` overflows the call stack on dense timeframes. The
+  `minOf`/`maxOf` loop helpers in `app/page.tsx` are mandatory for any min/max
+  over a per-bar array; the remaining spread calls are all over bounded arrays
+  (layout options, text lines, drawing anchors).
 - Pane-aware crosshair geometry: `drawChart` records the main price pane,
   volume band, oscillator panes, and bottom time scale in each pane's
   interaction bounds. Pointer hit testing treats visible lower panes as chart
