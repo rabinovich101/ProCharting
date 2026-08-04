@@ -544,6 +544,60 @@
 .valueFields .editorField {
   flex: 1;
 }
+.targetFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* Indicator names are long, so the target takes a full row and its parameters sit below. */
+.targetFields > .editorField:first-child {
+  flex: 1 1 100%;
+}
+.targetFields .editorField {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.filterEditor .catalogSearch {
+  margin-bottom: 0;
+}
+.conditionList {
+  display: grid;
+  margin: -6px -6px 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.conditionRow {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  gap: 1px;
+  padding: 7px 8px;
+  text-align: left;
+  width: 100%;
+}
+.conditionRow:hover {
+  background: var(--surface-soft);
+}
+.conditionRow strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+.conditionRow span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.manualLink {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  display: flex;
+  gap: 7px;
+}
 .numericHint {
   color: var(--muted);
   font-size: 11px;

@@ -2,9 +2,11 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 import {
   DEFAULT_SCANNER_FILTERS,
-  parseScannerNumber,
+  matchesScannerFieldFilter,
   parseScannerPresetDefinition,
   serializeScannerPresetDefinition,
+  type ScannerFieldFilter,
+  type ScannerRow,
 } from '../../lib/scanner';
 
 const rows = [
@@ -164,60 +166,10 @@ const fulfillApi = async (route: Route) => {
       )
       .filter((row) => row.changePercent >= minChange)
       .filter((row) =>
-        fieldFilters.every((filter) => {
-          if (filter.field === 'smaCross' || filter.field === 'emaCross') {
-            const timeframeSuffix =
-              !filter.timeframe || filter.timeframe === '1D' ? '' : `|${filter.timeframe}`;
-            const fastLength = filter.length ?? '9';
-            const slowLength = filter.length2 ?? '21';
-            const columnPrefix = filter.field === 'smaCross' ? 'SMA' : 'EMA';
-            const technicals = 'technicals' in row ? row.technicals : undefined;
-            if (!technicals) return false;
-            const currentFast =
-              technicals[`${columnPrefix}${fastLength}${timeframeSuffix}` as keyof typeof technicals];
-            const currentSlow =
-              technicals[`${columnPrefix}${slowLength}${timeframeSuffix}` as keyof typeof technicals];
-            const previousFast =
-              technicals[`${columnPrefix}${fastLength}[1]${timeframeSuffix}` as keyof typeof technicals];
-            const previousSlow =
-              technicals[`${columnPrefix}${slowLength}[1]${timeframeSuffix}` as keyof typeof technicals];
-            if (
-              currentFast === undefined ||
-              currentSlow === undefined ||
-              previousFast === undefined ||
-              previousSlow === undefined
-            )
-              return false;
-            if (filter.value === 'up') {
-              return previousFast <= previousSlow && currentFast > currentSlow;
-            }
-            return previousFast >= previousSlow && currentFast < currentSlow;
-          }
-          const rowValue = row[filter.field as keyof typeof row];
-          if (rowValue === undefined || rowValue === null) return false;
-          if (typeof rowValue === 'number') {
-            const value = parseScannerNumber(filter.value);
-            const valueTo = parseScannerNumber(filter.valueTo ?? '');
-            if (value === null) return true;
-            if (filter.operator === 'gt') return rowValue > value;
-            if (filter.operator === 'gte') return rowValue >= value;
-            if (filter.operator === 'lt') return rowValue < value;
-            if (filter.operator === 'lte') return rowValue <= value;
-            if (filter.operator === 'eq') return rowValue === value;
-            if (filter.operator === 'between')
-              return (
-                valueTo !== null &&
-                rowValue >= Math.min(value, valueTo) &&
-                rowValue <= Math.max(value, valueTo)
-              );
-            return true;
-          }
-          const normalizedRow = String(rowValue).toLowerCase();
-          const normalizedValue = filter.value.toLowerCase();
-          if (filter.operator === 'is') return normalizedRow === normalizedValue;
-          if (filter.operator === 'isNot') return normalizedRow !== normalizedValue;
-          return normalizedRow.includes(normalizedValue);
-        }),
+        // Delegate to the real engine so the mock cannot drift from production semantics.
+        fieldFilters.every((filter) =>
+          matchesScannerFieldFilter(row as unknown as ScannerRow, filter as ScannerFieldFilter),
+        ),
       )
       .sort((left, right) => {
         const leftValue = sort === 'symbol' ? left.symbol : Number(left[sort as keyof typeof left]);
@@ -372,8 +324,9 @@ test('preserves legacy moving averages and migrates Relative Volume', async ({ p
   await page
     .getByRole('combobox', { name: 'Saved scanner presets' })
     .selectOption({ label: 'Legacy moving averages' });
-  await expect(page.getByRole('button', { name: 'SMA 20 1D greater than 100' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'SMA 50 1D less than 250' })).toBeVisible();
+  // Moving averages word their conditions the way TradingView does: above / below.
+  await expect(page.getByRole('button', { name: 'SMA 20 1D above 100' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'SMA 50 1D below 250' })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Rel vol 1D greater than or equal 1.25' }),
   ).toBeVisible();
@@ -592,6 +545,8 @@ test('discovers canonical indicator names and restores indicator parameters', as
   await expect(timeframe).toHaveValue('1D');
   await length.selectOption('50');
   await timeframe.selectOption('60');
+  // A moving average opens on its preset conditions; typed values live under Manual setup.
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gt');
   await editor.getByRole('textbox', { name: 'Value' }).fill('190');
 
@@ -609,14 +564,133 @@ test('discovers canonical indicator names and restores indicator parameters', as
     { field: 'sma', operator: 'gt', value: '190', length: '50', timeframe: '60' },
   ]);
 
-  await page.getByRole('button', { name: /SMA 50.*greater than 190/i }).click();
+  // Conditions read the way TradingView words them inside a moving-average filter.
+  await page.getByRole('button', { name: /SMA 50.*above 190/i }).click();
   const restoredEditor = page.getByRole('dialog', {
     name: 'Simple Moving Average (SMA) filter',
   });
+  // A typed value came from Manual setup, so editing reopens there rather than on presets.
   await expect(restoredEditor.getByRole('combobox', { name: 'Length' })).toHaveValue('50');
   await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
   await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gt');
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('190');
+});
+
+test('applies a TradingView preset condition from the moving-average filter', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true })
+    .click();
+
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await editor.getByRole('combobox', { name: 'Length' }).selectOption('50');
+  await editor.getByRole('combobox', { name: 'Timeframe' }).selectOption('60');
+
+  // The reference list: bias/deviation presets against Price, then crosses against the two
+  // nearest standard lengths — with 50 selected those are 200 and 100.
+  const presets = editor.getByLabel('Preset conditions');
+  await expect(presets.getByRole('button', { name: /^Below Price Bullish bias$/ })).toBeVisible();
+  await expect(
+    presets.getByRole('button', { name: /^Above Price by 10% or more Large bearish deviation$/ }),
+  ).toBeVisible();
+  await expect(presets.getByRole('button', { name: /^Crosses down SMA, 200 Death cross$/ })).toBeVisible();
+  await expect(presets.getByRole('button', { name: /^Below SMA, 100 Bearish alignment$/ })).toBeVisible();
+
+  await editor.getByRole('searchbox', { name: 'Search conditions' }).fill('golden');
+  const goldenCross = presets.getByRole('button', { name: /^Crosses up SMA, 200 Golden cross$/ });
+  await expect(presets.getByRole('button')).toHaveCount(1);
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'sma');
+  });
+  await goldenCross.click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'sma',
+      operator: 'crossesUp',
+      value: '',
+      length: '50',
+      timeframe: '60',
+      target: 'sma',
+      targetLength: '200',
+    },
+  ]);
+
+  const chip = page.getByRole('button', { name: 'SMA 50 1h crosses up SMA 200' });
+  await expect(chip).toBeVisible();
+
+  // Reopening a preset-built filter lands back on the preset list, not on Manual setup.
+  await chip.click();
+  const restored = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await expect(restored.getByRole('button', { name: 'Manual setup' })).toBeVisible();
+  await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveCount(0);
+});
+
+test('compares a moving average against another series in manual setup', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Exponential Moving Average (EMA)', exact: true })
+    .click();
+
+  const editor = page.getByRole('dialog', { name: 'Exponential Moving Average (EMA) filter' });
+  await editor.getByRole('combobox', { name: 'Length' }).selectOption('12');
+  await editor.getByRole('combobox', { name: 'Timeframe' }).selectOption('60');
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+
+  // Picking a cross switches the target off "Value" — a cross needs a series on both sides.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('crossesUp');
+  await expect(editor.getByRole('combobox', { name: 'Target' })).toHaveValue('price');
+  await expect(editor.getByRole('textbox', { name: 'Value' })).toHaveCount(0);
+  await editor.getByRole('combobox', { name: 'Target' }).selectOption('ema');
+  await editor.getByRole('combobox', { name: 'Target length' }).selectOption('26');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'ema');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'ema',
+      operator: 'crossesUp',
+      value: '',
+      length: '12',
+      timeframe: '60',
+      target: 'ema',
+      targetLength: '26',
+    },
+  ]);
+
+  // The mock rows carry EMA12/EMA26 on 1h: Apple crossed up, NVIDIA crossed down.
+  await expect(page.getByRole('button', { name: 'EMA 12 1h crosses up EMA 26' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // The back arrow returns to the presets before leaving the filter.
+  await page.getByRole('button', { name: 'EMA 12 1h crosses up EMA 26' }).click();
+  const restored = page.getByRole('dialog', { name: 'Exponential Moving Average (EMA) filter' });
+  await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('crossesUp');
+  await restored.getByRole('button', { name: 'Back to preset conditions' }).click();
+  await expect(restored.getByRole('button', { name: 'Manual setup' })).toBeVisible();
 });
 
 test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {

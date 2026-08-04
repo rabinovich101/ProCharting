@@ -262,10 +262,11 @@ process-local stale fallback; the query-specific response remains private and
 uncached.
 
 Stock technical filters use canonical fields instead of encoding a period in
-the field name: `sma`, `smaCross`, `ema`, `emaCross`, `rsi`, `macd`,
-`macdSignal`, `atr`, and `atrPercent`, plus timeframe-aware `relativeVolume`.
-`ScannerFieldFilter` carries optional validated `length` and `timeframe`
-parameters; SMA Cross and EMA Cross also use `length2` for the slow average.
+the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
+`rsi`, `macd`, `macdSignal`, `atr`, and `atrPercent`, plus timeframe-aware
+`relativeVolume`. `ScannerFieldFilter` carries optional validated `length` and
+`timeframe` parameters; SMA Cross and EMA Cross also use `length2` for the slow
+average.
 
 Selectable lengths are bounded by what TradingView serves, not by preference.
 `MOVING_AVERAGE_LENGTHS` in `lib/scanner.ts` mirrors the provider's full moving-average
@@ -278,8 +279,10 @@ columns either. That single constant feeds the `<select>` options, `isScannerFie
 validation, and the `scan_market` MCP tool, so it is the one place to change if the
 provider grid ever moves. Supporting arbitrary integers would require computing moving
 averages locally from bar history (Alpaca for stocks) rather than reading provider
-columns. RSI is likewise pinned to `2 3 4 5 7 9 10 14 20 21 30` (14 is sent as the bare
-`RSI` column), and ATR is 14-only. Daily values
+columns. The other averages have narrower grids for the same reason: Hull is served only
+at `9 20 200` (`HullMA9`), while VWMA and VWAP have no length variants at all and are sent
+as the bare `VWMA` and `VWAP` columns. RSI is likewise pinned to `2 3 4 5 7 9 10 14 20 21
+30` (14 is sent as the bare `RSI` column), and ATR is 14-only. Daily values
 already present in the base TradingView
 stock payload are read directly; an active non-base calculation is mapped to its
 TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim
@@ -305,9 +308,39 @@ departs from exact equality, while excluding a pair that merely remains above
 or below. The stable chart id remains `ma-cross` for saved-layout compatibility,
 while its user-facing name and line labels identify the calculation as SMA Cross.
 
+The five moving averages — `sma`, `ema`, `hma`, `vwma`, `vwap` — additionally compare
+against a **target series** rather than only a typed number, mirroring TradingView's own
+moving-average filter. `ScannerFieldFilter.target` selects the other side (`value`, the
+bar's `open`/`high`/`low`/`price`, or one of `bollingerBands`, `donchianChannels`, `ema`,
+`hma`, `ichimokuCloud`, `keltnerChannels`, `psar`, `sma`, `vwap`, `vwma`), with
+`targetLength` for the parameterized averages and `targetLine` choosing which line of a
+multi-line target (`BB.upper/basis/lower`, `DonchCh20.Upper/Middle/Lower`,
+`KltChnl.upper/basis/lower`, `Ichimoku.CLine/BLine/Lead1/Lead2`). Alongside
+`gt/gte/lt/lte/eq/between` the averages accept `outside`, `crosses`, `crossesUp`,
+`crossesDown`, `abovePercent` and `belowPercent`. Crosses request the `[1]` history offset
+for both sides and fire only on the bar the difference changes sign, the same rule the
+`smaCross`/`emaCross` fields use. The percentage conditions measure deviation against the
+target (`(source − target) / |target| × 100`) over the seventeen bands TradingView offers,
+where an empty upper bound means "or more"; because a percentage deviation from a fixed
+number is just `between`, they require a non-`value` target. Price targets on the default
+timeframe read straight off the already-normalized row, so only other timeframes and the
+previous bar cost an extra column. `matchesScannerFieldFilter` in `lib/scanner.ts` is the
+single evaluator, shared by `applyScannerQuery`, the `scan_market` MCP handler and the e2e
+route mock, so no surface can drift from another.
+
+The scanner UI opens a moving-average filter on TradingView's preset list — a searchable
+set of sixteen named conditions (`Below Price` / *Bullish bias* through `Below SMA, 100` /
+*Bearish alignment*), where the two comparison averages are the nearest standard lengths
+that are not the one being configured. `Manual setup` switches to the raw
+condition/percentage/target/value controls, and editing an existing filter reopens on
+whichever of the two views produced it. Averages without a length grid (VWMA, VWAP) list
+only the ten price-relative presets.
+
 Exact duplicate calculations are collapsed, inactive filters do not request
-data, and each query/provider request is capped to ten distinct non-base
-indicator columns. Built-in daily columns do not count toward that cap, which
+data, and each query/provider request is capped to sixteen distinct non-base
+indicator columns — a flat allowance rather than one slot per field, because a
+cross against another average costs four (both sides, current and previous bar).
+Built-in daily columns do not count toward that cap, which
 keeps complete legacy presets with different moving-average periods valid
 without allowing arbitrary custom-column expansion. Dynamic column
 combinations use an eight-entry process-local LRU with identical in-flight

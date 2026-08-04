@@ -14,6 +14,7 @@ import {
   RotateCw,
   Save,
   Search,
+  SlidersHorizontal,
   Table2,
   Trash2,
   X,
@@ -29,21 +30,34 @@ import {
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_NUMERIC_FILTER_FIELDS,
+  SCANNER_PERCENT_RANGES,
+  SCANNER_FILTER_TARGETS,
+  SCANNER_TARGET_LENGTHS,
+  SCANNER_TARGET_LINES,
   isScannerCrossField,
+  isScannerCrossOperator,
   isScannerFilterState,
   isScannerIndicatorField,
+  isScannerMovingAverageField,
+  isScannerPercentOperator,
+  isScannerRangeOperator,
   isScannerTableView,
   parseScannerPresetDefinition,
   scannerFilterIdentity,
+  scannerTargetDefaultLength,
+  scannerTargetDefaultLine,
   serializeScannerPresetDefinition,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerFilterField,
   type ScannerFilterOperator,
   type ScannerFilterState,
+  type ScannerFilterTarget,
   type ScannerIndicatorField,
   type ScannerIndicatorTimeframe,
+  type ScannerMovingAverageField,
   type ScannerPreset,
   type ScannerResponse,
   type ScannerRow,
@@ -140,6 +154,9 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   smaCross: 'SMA Cross',
   ema: 'Exponential Moving Average (EMA)',
   emaCross: 'EMA Cross',
+  hma: 'Hull Moving Average (HMA)',
+  vwma: 'Volume-Weighted Moving Average (VWMA)',
+  vwap: 'Volume-Weighted Average Price (VWAP)',
   rsi: 'Relative Strength Index (RSI)',
   macd: 'Moving Average Convergence Divergence (MACD)',
   macdSignal: 'Moving Average Convergence Divergence Signal (MACD Signal)',
@@ -197,7 +214,20 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   },
   {
     title: 'Technicals · Stocks',
-    fields: ['atr', 'atrPercent', 'ema', 'emaCross', 'macd', 'macdSignal', 'rsi', 'sma', 'smaCross'],
+    fields: [
+      'atr',
+      'atrPercent',
+      'ema',
+      'emaCross',
+      'hma',
+      'macd',
+      'macdSignal',
+      'rsi',
+      'sma',
+      'smaCross',
+      'vwap',
+      'vwma',
+    ],
   },
   {
     title: 'Company size · Stocks',
@@ -499,16 +529,94 @@ const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   lte: 'Less than or equal',
   eq: 'Equal to',
   between: 'Between',
+  outside: 'Outside',
+  crosses: 'Crosses',
+  crossesUp: 'Crosses up',
+  crossesDown: 'Crosses down',
+  abovePercent: 'Above %',
+  belowPercent: 'Below %',
   is: 'Is',
   isNot: 'Is not',
   contains: 'Contains',
 };
+
+/** The condition wording TradingView uses inside a moving-average filter. */
+const MOVING_AVERAGE_OPERATOR_LABELS: Partial<Record<ScannerFilterOperator, string>> = {
+  gt: 'Above',
+  gte: 'Above or equal',
+  lt: 'Below',
+  lte: 'Below or equal',
+  eq: 'Equal',
+};
+
+const operatorLabel = (operator: ScannerFilterOperator, movingAverage: boolean) =>
+  (movingAverage ? MOVING_AVERAGE_OPERATOR_LABELS[operator] : undefined) ??
+  OPERATOR_LABELS[operator];
+
+const TARGET_LABELS: Record<ScannerFilterTarget, string> = {
+  value: 'Value',
+  open: 'Open',
+  high: 'High',
+  low: 'Low',
+  price: 'Price',
+  bollingerBands: 'Bollinger Bands',
+  donchianChannels: 'Donchian channels',
+  ema: 'Exponential moving average',
+  hma: 'Hull moving average',
+  ichimokuCloud: 'Ichimoku cloud',
+  keltnerChannels: 'Keltner channels',
+  psar: 'Parabolic SAR',
+  sma: 'Simple moving average',
+  vwap: 'Volume-weighted average price',
+  vwma: 'Volume-weighted moving average',
+};
+
+/** Compact target wording for the filter chips, matching the summary style. */
+const TARGET_SHORT_LABELS: Record<ScannerFilterTarget, string> = {
+  value: '',
+  open: 'open',
+  high: 'high',
+  low: 'low',
+  price: 'price',
+  bollingerBands: 'BB',
+  donchianChannels: 'Donchian',
+  ema: 'EMA',
+  hma: 'HMA',
+  ichimokuCloud: 'Ichimoku',
+  keltnerChannels: 'Keltner',
+  psar: 'PSAR',
+  sma: 'SMA',
+  vwap: 'VWAP',
+  vwma: 'VWMA',
+};
+
+const TARGET_LINE_LABELS: Record<string, string> = {
+  upper: 'Upper',
+  basis: 'Basis',
+  middle: 'Middle',
+  lower: 'Lower',
+  conversion: 'Conversion line',
+  base: 'Base line',
+  lead1: 'Leading span A',
+  lead2: 'Leading span B',
+};
+
+/** Targets shown first, before the indicator group, exactly as in the reference. */
+const PRICE_TARGETS: ScannerFilterTarget[] = ['value', 'open', 'high', 'low', 'price'];
+
+const percentRangeKey = (from: string, to: string) => `${from}:${to}`;
+
+const percentRangeLabel = (from: string, to: string) =>
+  to ? `${from}% to ${to}%` : `${from}% or more`;
 
 const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   sma: 'SMA',
   smaCross: 'SMA Cross',
   ema: 'EMA',
   emaCross: 'EMA Cross',
+  hma: 'HMA',
+  vwma: 'VWMA',
+  vwap: 'VWAP',
   rsi: 'RSI',
   macd: 'MACD',
   macdSignal: 'MACD Signal',
@@ -516,6 +624,172 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   atrPercent: 'ATR %',
   relativeVolume: 'Rel vol',
 };
+
+interface MovingAveragePreset {
+  id: string;
+  title: string;
+  description: string;
+  filter: Pick<ScannerFieldFilter, 'operator' | 'value' | 'valueTo' | 'target' | 'targetLength'>;
+}
+
+/**
+ * The comparison averages a preset list offers: TradingView shows the two nearest standard
+ * long lengths that are not the one being configured (with length 50 that is 200 and 100).
+ */
+const PRESET_COMPARISON_LENGTHS = ['200', '100', '50', '20'];
+
+const movingAveragePresets = (
+  field: ScannerMovingAverageField,
+  length: string,
+): MovingAveragePreset[] => {
+  const label = INDICATOR_SHORT_LABELS[field];
+  const presets: MovingAveragePreset[] = [
+    {
+      id: 'below-price',
+      title: 'Below Price',
+      description: 'Bullish bias',
+      filter: { operator: 'lt', value: '', target: 'price' },
+    },
+    {
+      id: 'below-price-0-10',
+      title: 'Below Price by 0% to 10%',
+      description: 'Bullish deviation',
+      filter: { operator: 'belowPercent', value: '0', valueTo: '10', target: 'price' },
+    },
+    {
+      id: 'below-price-10',
+      title: 'Below Price by 10% or more',
+      description: 'Large bullish deviation',
+      filter: { operator: 'belowPercent', value: '10', target: 'price' },
+    },
+    {
+      id: 'below-price-20',
+      title: 'Below Price by 20% or more',
+      description: 'Extreme bullish deviation',
+      filter: { operator: 'belowPercent', value: '20', target: 'price' },
+    },
+    {
+      id: 'above-price',
+      title: 'Above Price',
+      description: 'Bearish bias',
+      filter: { operator: 'gt', value: '', target: 'price' },
+    },
+    {
+      id: 'above-price-0-10',
+      title: 'Above Price by 0% to 10%',
+      description: 'Bearish deviation',
+      filter: { operator: 'abovePercent', value: '0', valueTo: '10', target: 'price' },
+    },
+    {
+      id: 'above-price-10',
+      title: 'Above Price by 10% or more',
+      description: 'Large bearish deviation',
+      filter: { operator: 'abovePercent', value: '10', target: 'price' },
+    },
+    {
+      id: 'above-price-20',
+      title: 'Above Price by 20% or more',
+      description: 'Extreme bearish deviation',
+      filter: { operator: 'abovePercent', value: '20', target: 'price' },
+    },
+    {
+      id: 'crosses-up-price',
+      title: 'Crosses up Price',
+      description: 'Bearish crossover',
+      filter: { operator: 'crossesUp', value: '', target: 'price' },
+    },
+    {
+      id: 'crosses-down-price',
+      title: 'Crosses down Price',
+      description: 'Bullish crossover',
+      filter: { operator: 'crossesDown', value: '', target: 'price' },
+    },
+  ];
+
+  const comparisons = SCANNER_TARGET_LENGTHS[field]
+    ? PRESET_COMPARISON_LENGTHS.filter(
+        (candidate) =>
+          candidate !== length && SCANNER_TARGET_LENGTHS[field]?.includes(candidate),
+      ).slice(0, 2)
+    : [];
+  const [slow, medium] = comparisons;
+  if (slow) {
+    presets.push(
+      {
+        id: `crosses-up-${slow}`,
+        title: `Crosses up ${label}, ${slow}`,
+        description: 'Golden cross',
+        filter: { operator: 'crossesUp', value: '', target: field, targetLength: slow },
+      },
+      {
+        id: `crosses-down-${slow}`,
+        title: `Crosses down ${label}, ${slow}`,
+        description: 'Death cross',
+        filter: { operator: 'crossesDown', value: '', target: field, targetLength: slow },
+      },
+    );
+  }
+  if (medium) {
+    presets.push(
+      {
+        id: `crosses-up-${medium}`,
+        title: `Crosses up ${label}, ${medium}`,
+        description: 'Intermediate bullish crossover',
+        filter: { operator: 'crossesUp', value: '', target: field, targetLength: medium },
+      },
+      {
+        id: `crosses-down-${medium}`,
+        title: `Crosses down ${label}, ${medium}`,
+        description: 'Intermediate bearish crossover',
+        filter: { operator: 'crossesDown', value: '', target: field, targetLength: medium },
+      },
+      {
+        id: `above-${medium}`,
+        title: `Above ${label}, ${medium}`,
+        description: 'Bullish alignment',
+        filter: { operator: 'gt', value: '', target: field, targetLength: medium },
+      },
+      {
+        id: `below-${medium}`,
+        title: `Below ${label}, ${medium}`,
+        description: 'Bearish alignment',
+        filter: { operator: 'lt', value: '', target: field, targetLength: medium },
+      },
+    );
+  }
+  return presets;
+};
+
+/** "SMA 200", "BB upper", "price" — the compared series, as it reads on a filter chip. */
+const targetSummary = (filter: ScannerFieldFilter): string => {
+  const target = filter.target ?? 'value';
+  const length = SCANNER_TARGET_LENGTHS[target]
+    ? (filter.targetLength ?? scannerTargetDefaultLength(target) ?? '')
+    : '';
+  const line = SCANNER_TARGET_LINES[target]
+    ? (TARGET_LINE_LABELS[filter.targetLine ?? scannerTargetDefaultLine(target) ?? ''] ?? '')
+    : '';
+  return [TARGET_SHORT_LABELS[target], length, line.toLocaleLowerCase()]
+    .filter(Boolean)
+    .join(' ');
+};
+
+const percentSummary = (filter: ScannerFieldFilter) =>
+  filter.valueTo ? `${filter.value}%–${filter.valueTo}%` : `${filter.value}% or more`;
+
+/** Finds the preset an existing filter came from, so editing reopens the same view. */
+const matchingPresetId = (
+  filter: ScannerFieldFilter,
+  presets: readonly MovingAveragePreset[],
+): string | null =>
+  presets.find(
+    (preset) =>
+      preset.filter.operator === filter.operator &&
+      preset.filter.target === filter.target &&
+      (preset.filter.targetLength ?? '') === (filter.targetLength ?? '') &&
+      (preset.filter.value ?? '') === (filter.value ?? '') &&
+      (preset.filter.valueTo ?? '') === (filter.valueTo ?? ''),
+  )?.id ?? null;
 
 const CROSS_DIRECTION_LABELS = {
   up: 'Crossed up',
@@ -752,6 +1026,11 @@ export default function ScannerPage() {
   const [editingTimeframe, setEditingTimeframe] = useState<ScannerIndicatorTimeframe>(
     SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   );
+  const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
+  const [editingTargetLength, setEditingTargetLength] = useState('');
+  const [editingTargetLine, setEditingTargetLine] = useState('');
+  const [editingManual, setEditingManual] = useState(false);
+  const [presetSearch, setPresetSearch] = useState('');
 
   const markPresetDirty = useCallback(() => {
     if (!activePresetId) return;
@@ -1038,8 +1317,12 @@ export default function ScannerPage() {
     );
     setEditingValue(existing?.value ?? (isScannerCrossField(field) ? 'up' : ''));
     setEditingValueTo(existing?.valueTo ?? '');
+    setPresetSearch('');
+    const length = isScannerIndicatorField(field)
+      ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
+      : '';
     if (isScannerIndicatorField(field)) {
-      setEditingLength(existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field]);
+      setEditingLength(length);
       setEditingLength2(
         isScannerCrossField(field) ? (existing?.length2 ?? SCANNER_CROSS_DEFAULT_SLOW_LENGTH) : '',
       );
@@ -1052,15 +1335,35 @@ export default function ScannerPage() {
       setEditingLength2('');
       setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     }
+    const target = existing?.target ?? 'value';
+    setEditingTarget(isScannerMovingAverageField(field) ? target : 'value');
+    setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
+    setEditingTargetLine(existing?.targetLine ?? scannerTargetDefaultLine(target) ?? '');
+    // A moving average opens on its preset list; an existing filter that no preset produced
+    // reopens straight into the manual setup that built it.
+    setEditingManual(
+      isScannerMovingAverageField(field)
+        ? Boolean(existing) && !matchingPresetId(existing!, movingAveragePresets(field, length))
+        : true,
+    );
   };
 
-  const applyFieldFilter = () => {
-    if (!editingField || !editingValue.trim()) return;
+  const applyFieldFilter = (overrides?: Partial<ScannerFieldFilter>) => {
+    if (!editingField) return;
+    const operator = overrides?.operator ?? editingOperator;
+    const target = overrides?.target ?? editingTarget;
+    const movingAverage = isScannerMovingAverageField(editingField);
+    const comparesSeries = movingAverage && target !== 'value';
+    const value = (overrides?.value ?? editingValue).trim();
+    const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
+    const needsValue = !comparesSeries || isScannerPercentOperator(operator);
+    if (needsValue && !value) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
+    const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
       field: editingField,
-      operator: editingOperator,
-      value: editingValue.trim(),
+      operator,
+      value: needsValue ? value : '',
       ...(isScannerIndicatorField(editingField)
         ? {
             ...(editingLength ? { length: editingLength } : {}),
@@ -1068,9 +1371,23 @@ export default function ScannerPage() {
             timeframe: editingTimeframe,
           }
         : {}),
-      ...(editingOperator === 'between' && editingValueTo.trim()
-        ? { valueTo: editingValueTo.trim() }
+      ...(comparesSeries
+        ? {
+            target,
+            ...(SCANNER_TARGET_LENGTHS[target]
+              ? {
+                  targetLength:
+                    overrides?.targetLength ||
+                    editingTargetLength ||
+                    scannerTargetDefaultLength(target),
+                }
+              : {}),
+            ...(SCANNER_TARGET_LINES[target]
+              ? { targetLine: editingTargetLine || scannerTargetDefaultLine(target) }
+              : {}),
+          }
         : {}),
+      ...(keepsSecondBound && valueTo ? { valueTo } : {}),
     };
     const nextIdentity = scannerFilterIdentity(nextFilter);
     const remainingFilters = activeFieldFilters.filter((filter) => {
@@ -1087,6 +1404,34 @@ export default function ScannerPage() {
     setFilterMenuOpen(false);
     setEditingField(null);
     setEditingFilterIdentity(null);
+  };
+
+  /** Switching condition keeps the filter valid: crosses and % need a series to compare to. */
+  const changeEditingOperator = (operator: ScannerFilterOperator) => {
+    setEditingOperator(operator);
+    const needsSeries = isScannerCrossOperator(operator) || isScannerPercentOperator(operator);
+    if (needsSeries && editingTarget === 'value') changeEditingTarget('price');
+    if (isScannerRangeOperator(operator) && editingTarget !== 'value') changeEditingTarget('value');
+    if (isScannerPercentOperator(operator)) {
+      const [range] = SCANNER_PERCENT_RANGES;
+      setEditingValue(range?.from ?? '0');
+      setEditingValueTo(range?.to ?? '');
+    }
+  };
+
+  const changeEditingTarget = (target: ScannerFilterTarget) => {
+    setEditingTarget(target);
+    setEditingTargetLength(scannerTargetDefaultLength(target) ?? '');
+    setEditingTargetLine(scannerTargetDefaultLine(target) ?? '');
+  };
+
+  const applyMovingAveragePreset = (preset: MovingAveragePreset) => {
+    setEditingOperator(preset.filter.operator);
+    setEditingTarget(preset.filter.target ?? 'value');
+    setEditingTargetLength(preset.filter.targetLength ?? '');
+    setEditingValue(preset.filter.value ?? '');
+    setEditingValueTo(preset.filter.valueTo ?? '');
+    applyFieldFilter(preset.filter);
   };
 
   const removeFieldFilter = (field: ScannerFilterField, filterIdentity?: string) => {
@@ -1121,10 +1466,15 @@ export default function ScannerPage() {
         filter.value;
       return `${INDICATOR_SHORT_LABELS[filter.field]} ${fastLength}/${slowLength} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} ${direction.toLocaleLowerCase()}`;
     }
+    const target = filter.target ?? 'value';
     const suffix =
-      filter.operator === 'between'
-        ? `${filter.value}–${filter.valueTo ?? ''}`
-        : `${OPERATOR_LABELS[filter.operator].toLocaleLowerCase()} ${filter.value}`;
+      target !== 'value'
+        ? isScannerPercentOperator(filter.operator)
+          ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
+          : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
+        : isScannerRangeOperator(filter.operator)
+          ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
+          : `${operatorLabel(filter.operator, isScannerMovingAverageField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
     if (isScannerIndicatorField(filter.field)) {
       const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
       const timeframe =
@@ -1151,6 +1501,18 @@ export default function ScannerPage() {
 
   const activePresetName = presets.find((preset) => preset.id === activePresetId)?.name;
   const tableColumns = TABLE_COLUMNS[tableView];
+
+  const movingAverageField: ScannerMovingAverageField | null =
+    editingField && isScannerMovingAverageField(editingField) ? editingField : null;
+  const editingPresets = movingAverageField
+    ? movingAveragePresets(movingAverageField, editingLength).filter((preset) =>
+        `${preset.title} ${preset.description}`
+          .toLocaleLowerCase()
+          .includes(presetSearch.toLocaleLowerCase()),
+      )
+    : [];
+  const editingComparesSeries = movingAverageField !== null && editingTarget !== 'value';
+  const editingNeedsValue = !editingComparesSeries || isScannerPercentOperator(editingOperator);
 
   return (
     <main className={styles.shell}>
@@ -1358,8 +1720,16 @@ export default function ScannerPage() {
                     {editingField && (
                       <button
                         type="button"
-                        aria-label="Back to filter list"
+                        aria-label={
+                          movingAverageField && editingManual
+                            ? 'Back to preset conditions'
+                            : 'Back to filter list'
+                        }
                         onClick={() => {
+                          if (movingAverageField && editingManual) {
+                            setEditingManual(false);
+                            return;
+                          }
                           setEditingField(null);
                           setEditingFilterIdentity(null);
                         }}
@@ -1494,6 +1864,57 @@ export default function ScannerPage() {
                           </label>
                         </div>
                       )}
+                      {movingAverageField && !editingManual ? (
+                        <>
+                          <label className={styles.catalogSearch}>
+                            <Search size={15} />
+                            <input
+                              type="search"
+                              aria-label="Search conditions"
+                              placeholder="Search"
+                              value={presetSearch}
+                              onChange={(event) => setPresetSearch(event.target.value)}
+                              autoFocus
+                            />
+                          </label>
+                          <div className={styles.conditionList} aria-label="Preset conditions">
+                            {editingPresets.map((preset) => (
+                              <button
+                                className={styles.conditionRow}
+                                type="button"
+                                key={preset.id}
+                                onClick={() => applyMovingAveragePreset(preset)}
+                              >
+                                <strong>{preset.title}</strong>
+                                <span>{preset.description}</span>
+                              </button>
+                            ))}
+                          </div>
+                          <div className={styles.editorActions}>
+                            {editingFilterIdentity && (
+                              <button
+                                className={styles.removeFilterButton}
+                                type="button"
+                                onClick={() => {
+                                  removeFieldFilter(editingField, editingFilterIdentity);
+                                  setFilterMenuOpen(false);
+                                }}
+                              >
+                                Remove
+                              </button>
+                            )}
+                            <button
+                              className={styles.manualLink}
+                              type="button"
+                              onClick={() => setEditingManual(true)}
+                            >
+                              <SlidersHorizontal size={14} />
+                              Manual setup
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
                       {editingField === 'price' && (
                         <div className={styles.quickFilters}>
                           <span>Popular</span>
@@ -1537,42 +1958,142 @@ export default function ScannerPage() {
                             <select
                               value={editingOperator}
                               onChange={(event) =>
-                                setEditingOperator(event.target.value as ScannerFilterOperator)
+                                changeEditingOperator(event.target.value as ScannerFilterOperator)
                               }
                             >
-                              {(COMPARABLE_FILTERS.has(editingField)
-                                ? ['gt', 'gte', 'lt', 'lte', 'eq', 'between']
-                                : ['is', 'isNot', 'contains']
+                              {(movingAverageField
+                                ? SCANNER_MOVING_AVERAGE_OPERATORS
+                                : COMPARABLE_FILTERS.has(editingField)
+                                  ? (['gt', 'gte', 'lt', 'lte', 'eq', 'between'] as const)
+                                  : (['is', 'isNot', 'contains'] as const)
                               ).map((operator) => (
                                 <option key={operator} value={operator}>
-                                  {OPERATOR_LABELS[operator as ScannerFilterOperator]}
+                                  {operatorLabel(
+                                    operator as ScannerFilterOperator,
+                                    movingAverageField !== null,
+                                  )}
                                 </option>
                               ))}
                             </select>
                           </label>
-                          <div className={styles.valueFields}>
+                          {isScannerPercentOperator(editingOperator) && (
                             <label className={styles.editorField}>
-                              <span>{editingOperator === 'between' ? 'From' : 'Value'}</span>
-                              <input
-                                type={filterInputType(editingField)}
-                                value={editingValue}
-                                onChange={(event) => setEditingValue(event.target.value)}
-                                placeholder={filterInputPlaceholder(editingField)}
-                                autoFocus
-                              />
+                              <span>Percentage</span>
+                              <select
+                                aria-label="Percentage"
+                                value={percentRangeKey(editingValue, editingValueTo)}
+                                onChange={(event) => {
+                                  const [from = '', to = ''] = event.target.value.split(':');
+                                  setEditingValue(from);
+                                  setEditingValueTo(to);
+                                }}
+                              >
+                                {SCANNER_PERCENT_RANGES.map((range) => (
+                                  <option
+                                    key={percentRangeKey(range.from, range.to)}
+                                    value={percentRangeKey(range.from, range.to)}
+                                  >
+                                    {percentRangeLabel(range.from, range.to)}
+                                  </option>
+                                ))}
+                              </select>
                             </label>
-                            {editingOperator === 'between' && (
+                          )}
+                          {movingAverageField && (
+                            <div className={styles.targetFields}>
                               <label className={styles.editorField}>
-                                <span>To</span>
+                                <span>Target</span>
+                                <select
+                                  aria-label="Target"
+                                  value={editingTarget}
+                                  onChange={(event) =>
+                                    changeEditingTarget(event.target.value as ScannerFilterTarget)
+                                  }
+                                >
+                                  <optgroup label="Target">
+                                    {PRICE_TARGETS.filter(
+                                      (target) =>
+                                        target !== 'value' ||
+                                        (!isScannerPercentOperator(editingOperator) &&
+                                          !isScannerCrossOperator(editingOperator)),
+                                    ).map((target) => (
+                                      <option key={target} value={target}>
+                                        {TARGET_LABELS[target]}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                  <optgroup label="Indicators">
+                                    {SCANNER_FILTER_TARGETS.filter(
+                                      (target) => !PRICE_TARGETS.includes(target),
+                                    ).map((target) => (
+                                      <option key={target} value={target}>
+                                        {TARGET_LABELS[target]}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                </select>
+                              </label>
+                              {SCANNER_TARGET_LENGTHS[editingTarget] && (
+                                <label className={styles.editorField}>
+                                  <span>Target length</span>
+                                  <select
+                                    aria-label="Target length"
+                                    value={editingTargetLength}
+                                    onChange={(event) => setEditingTargetLength(event.target.value)}
+                                  >
+                                    {SCANNER_TARGET_LENGTHS[editingTarget]?.map((length) => (
+                                      <option key={length} value={length}>
+                                        {length}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                              {SCANNER_TARGET_LINES[editingTarget] && (
+                                <label className={styles.editorField}>
+                                  <span>Target line</span>
+                                  <select
+                                    aria-label="Target line"
+                                    value={editingTargetLine}
+                                    onChange={(event) => setEditingTargetLine(event.target.value)}
+                                  >
+                                    {SCANNER_TARGET_LINES[editingTarget]?.map((line) => (
+                                      <option key={line} value={line}>
+                                        {TARGET_LINE_LABELS[line] ?? line}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                            </div>
+                          )}
+                          {editingNeedsValue && !isScannerPercentOperator(editingOperator) && (
+                            <div className={styles.valueFields}>
+                              <label className={styles.editorField}>
+                                <span>
+                                  {isScannerRangeOperator(editingOperator) ? 'From' : 'Value'}
+                                </span>
                                 <input
                                   type={filterInputType(editingField)}
-                                  value={editingValueTo}
-                                  onChange={(event) => setEditingValueTo(event.target.value)}
+                                  value={editingValue}
+                                  onChange={(event) => setEditingValue(event.target.value)}
                                   placeholder={filterInputPlaceholder(editingField)}
+                                  autoFocus
                                 />
                               </label>
-                            )}
-                          </div>
+                              {isScannerRangeOperator(editingOperator) && (
+                                <label className={styles.editorField}>
+                                  <span>To</span>
+                                  <input
+                                    type={filterInputType(editingField)}
+                                    value={editingValueTo}
+                                    onChange={(event) => setEditingValueTo(event.target.value)}
+                                    placeholder={filterInputPlaceholder(editingField)}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
                         </>
                       )}
                       {isScannerCrossField(editingField) && editingLength === editingLength2 && (
@@ -1603,15 +2124,17 @@ export default function ScannerPage() {
                           className={styles.applyFilterButton}
                           type="button"
                           disabled={
-                            !editingValue.trim() ||
+                            (editingNeedsValue && !editingValue.trim()) ||
                             (isScannerCrossField(editingField) && editingLength === editingLength2) ||
-                            (editingOperator === 'between' && !editingValueTo.trim())
+                            (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
                           }
-                          onClick={applyFieldFilter}
+                          onClick={() => applyFieldFilter()}
                         >
                           Apply
                         </button>
                       </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
