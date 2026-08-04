@@ -265,7 +265,21 @@ Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `smaCross`, `ema`, `emaCross`, `rsi`, `macd`,
 `macdSignal`, `atr`, and `atrPercent`, plus timeframe-aware `relativeVolume`.
 `ScannerFieldFilter` carries optional validated `length` and `timeframe`
-parameters; SMA Cross and EMA Cross also use `length2` for the slow average. Daily values
+parameters; SMA Cross and EMA Cross also use `length2` for the slow average.
+
+Selectable lengths are bounded by what TradingView serves, not by preference.
+`MOVING_AVERAGE_LENGTHS` in `lib/scanner.ts` mirrors the provider's full moving-average
+grid — `2 3 5 6 7 8 9 10 12 13 14 15 20 21 25 26 30 34 40 50 55 60 75 89 100 120 144 150
+200 250 300` — which is identical for SMA and EMA and on every indicator timeframe. Any
+other length (33, 175, above 300) comes back `null`, there is no parameterized column
+syntax (`SMA(33)`, `SMA#33`, and `{name, params}` column objects are all rejected), and
+history offsets stop at `[2]`, so an unsupported length cannot be derived from the served
+columns either. That single constant feeds the `<select>` options, `isScannerFieldFilter`
+validation, and the `scan_market` MCP tool, so it is the one place to change if the
+provider grid ever moves. Supporting arbitrary integers would require computing moving
+averages locally from bar history (Alpaca for stocks) rather than reading provider
+columns. RSI is likewise pinned to `2 3 4 5 7 9 10 14 20 21 30` (14 is sent as the bare
+`RSI` column), and ATR is 14-only. Daily values
 already present in the base TradingView
 stock payload are read directly; an active non-base calculation is mapped to its
 TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim

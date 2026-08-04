@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 
 import {
+  SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
   applyScannerQuery,
   collectScannerIndicatorColumns,
   hasActiveScannerIndicatorFilters,
+  isScannerFieldFilter,
   isScannerFieldFilterActive,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
@@ -66,6 +68,32 @@ assert.deepEqual(SCANNER_INDICATOR_TIMEFRAMES, [
   '1W',
   '1M',
 ]);
+// Pinned to the lengths TradingView actually serves: it returns null for anything else
+// (33, 175, >300) and offers no parameterized column syntax, so this grid is the full set
+// the scanner can offer. It is the same for SMA and EMA and on every indicator timeframe.
+const TRADINGVIEW_MOVING_AVERAGE_LENGTHS = [
+  '2', '3', '5', '6', '7', '8', '9', '10', '12', '13', '14', '15', '20', '21', '25', '26',
+  '30', '34', '40', '50', '55', '60', '75', '89', '100', '120', '144', '150', '200', '250',
+  '300',
+];
+for (const field of ['sma', 'ema', 'smaCross', 'emaCross'] as const) {
+  assert.deepEqual(
+    [...SCANNER_INDICATOR_LENGTHS[field]],
+    TRADINGVIEW_MOVING_AVERAGE_LENGTHS,
+    `${field} must offer every TradingView-supported moving-average length`,
+  );
+}
+assert.equal(scannerIndicatorColumn('sma', '150', '1D'), 'SMA150');
+assert.equal(scannerIndicatorColumn('ema', '150', '60'), 'EMA150|60');
+assert.equal(
+  isScannerFieldFilter({ field: 'sma', operator: 'gt', value: '100', length: '150' }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'ema', operator: 'gt', value: '100', length: '33' }),
+  false,
+);
+
 assert.equal(scannerIndicatorColumn('sma', '34', '60'), 'SMA34|60');
 assert.equal(scannerIndicatorColumn('smaCross', '9', '60', 1), 'SMA9[1]|60');
 assert.equal(scannerIndicatorColumn('ema', '13', '1W'), 'EMA13|1W');
