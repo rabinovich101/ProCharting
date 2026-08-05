@@ -912,6 +912,72 @@ assert.deepEqual(
 // A percentage band still needs its lower bound to be a number.
 assert.equal(isScannerFieldFilterActive({ ...belowPriceBand, value: '' }), false);
 
+// `Between %` is the signed version of those bands: positive is above the target, negative
+// below, so one range covers either side or straddles it. Same two rows: AAPL's SMA 20 sits
+// 10% below its price, NVDA's 1% below.
+const signedBand = {
+  field: 'sma',
+  operator: 'betweenPercent',
+  value: '-12',
+  valueTo: '-8',
+  length: '20',
+  target: 'price',
+  timeframe: '1D',
+} as const;
+assert.equal(isScannerFieldFilter(signedBand), true);
+assert.equal(isScannerFieldFilterActive(signedBand), true);
+// Like every percentage condition it needs a series to measure against, never a raw number.
+assert.equal(
+  isScannerFieldFilter({ field: 'sma', operator: 'betweenPercent', value: '-3', valueTo: '3' }),
+  false,
+);
+// Both bounds are required; a half-typed band stays inactive instead of matching nothing.
+assert.equal(isScannerFieldFilterActive({ ...signedBand, valueTo: '' }), false);
+assert.equal(
+  applyScannerQuery(percentRows, { ...defaults, fieldFilters: [{ ...signedBand, valueTo: '' }] })
+    .total,
+  2,
+);
+assert.deepEqual(
+  applyScannerQuery(percentRows, { ...defaults, fieldFilters: [signedBand] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+// Straddling the target picks up only the average hugging it.
+assert.deepEqual(
+  applyScannerQuery(percentRows, {
+    ...defaults,
+    fieldFilters: [{ ...signedBand, value: '-3', valueTo: '3' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// A wide band takes both, and the bounds are order-insensitive.
+assert.equal(
+  applyScannerQuery(percentRows, {
+    ...defaults,
+    fieldFilters: [{ ...signedBand, value: '-12', valueTo: '3' }],
+  }).total,
+  2,
+);
+assert.equal(
+  applyScannerQuery(percentRows, {
+    ...defaults,
+    fieldFilters: [{ ...signedBand, value: '3', valueTo: '-12' }],
+  }).total,
+  2,
+);
+// Positive-only bands read as "above the target", which neither average is here.
+assert.equal(
+  applyScannerQuery(percentRows, {
+    ...defaults,
+    fieldFilters: [{ ...signedBand, value: '2', valueTo: '7' }],
+  }).total,
+  0,
+);
+// It costs the same columns as any other percentage band — no previous bar needed.
+assert.deepEqual(collectScannerIndicatorColumns([signedBand]), []);
+
 // Outside is the complement of between, on plain values.
 assert.deepEqual(
   applyScannerQuery(percentRows, {

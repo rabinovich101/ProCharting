@@ -328,12 +328,20 @@ bar's `open`/`high`/`low`/`price`, or one of `bollingerBands`, `donchianChannels
 multi-line target (`BB.upper/basis/lower`, `DonchCh20.Upper/Middle/Lower`,
 `KltChnl.upper/basis/lower`, `Ichimoku.CLine/BLine/Lead1/Lead2`). Alongside
 `gt/gte/lt/lte/eq/between` the averages accept `outside`, `crosses`, `crossesUp`,
-`crossesDown`, `abovePercent` and `belowPercent`. Crosses request the `[1]` history offset
-for both sides and fire only on the bar the difference changes sign, the same rule the
-`smaCross`/`emaCross` fields use. The percentage conditions measure deviation against the
-target (`(source − target) / |target| × 100`) over the seventeen bands TradingView offers,
-where an empty upper bound means "or more"; because a percentage deviation from a fixed
-number is just `between`, they require a non-`value` target. Price targets on the default
+`crossesDown`, `abovePercent`, `belowPercent` and `betweenPercent`. Crosses request the
+`[1]` history offset for both sides and fire only on the bar the difference changes sign,
+the same rule the `smaCross`/`emaCross` fields use. The percentage conditions measure
+deviation against the target (`(source − target) / |target| × 100`); because a percentage
+deviation from a fixed number is just `between`, all three require a non-`value` target.
+`abovePercent`/`belowPercent` measure a one-sided distance over the seventeen bands
+TradingView offers, where an empty upper bound means "or more". `betweenPercent` is
+ProCharting's own addition and the only one with no TradingView equivalent: it keeps the
+deviation **signed** — positive above the target, negative below — and matches inside
+`[min(from,to), max(from,to)]`, so a single typed range expresses "2% to 7% above" (`2→7`),
+"2% to 7% below" (`−7→−2`) or "within ±3%" (`−3→3`). It is the only percentage condition
+whose bounds are both required (`isScannerPercentRangeOperator`); a half-typed band is
+inactive rather than matching nothing, and its two bounds are typed rather than chosen off
+the preset list, which is what makes the range dynamic. Price targets on the default
 timeframe read straight off the already-normalized row, so only other timeframes and the
 previous bar cost an extra column. `matchesScannerFieldFilter` in `lib/scanner.ts` is the
 single evaluator, shared by `applyScannerQuery`, the `scan_market` MCP handler and the e2e
@@ -344,7 +352,10 @@ set of sixteen named conditions (`Below Price` / *Bullish bias* through `Below S
 *Bearish alignment*), where the two comparison averages are the nearest standard lengths
 that are not the one being configured. `Manual setup` switches to the raw
 condition/percentage/target/value controls, and editing an existing filter reopens on
-whichever of the two views produced it. Averages without a length grid (VWMA, VWAP) list
+whichever of the two views produced it. Inside Manual setup the percentage control is a
+preset `<select>` for `Above %`/`Below %` but a typed `From %` / `To %` pair for
+`Between %`, reusing the same `.valueFields` recipe the numeric `between` already draws,
+under a hint spelling out the sign convention. Averages without a length grid (VWMA, VWAP) list
 only the ten price-relative presets.
 
 Exact duplicate calculations are collapsed, inactive filters do not request
