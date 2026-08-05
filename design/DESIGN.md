@@ -333,6 +333,14 @@ components:
     priceColor: "{colors.text-strong}"
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 4px
+  session-quote-details:
+    label: none
+    priceTypography: "{typography.body-lg}"
+    priceColor: "{colors.positive} / {colors.negative}"
+    changeTypography: "{typography.body-strong}"
+    changeColor: "{colors.positive} / {colors.negative}"
+    gap: 6px
+    marginTop: 6px
   panel:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
@@ -677,8 +685,15 @@ Friday.
   The change is measured **against the last regular-session close** — TradingView's
   base, and the number a trader reads the extended session against. Absent during
   regular hours, when closed, and for instruments with no extended data (indices,
-  crypto). The right-bar details block repeats it under the regular quote, the way
-  TradingView's symbol header stacks the two.
+  crypto).
+- **Details block** (right widget bar) stacks the extended quote under the regular
+  one, the way TradingView's symbol header does, and carries **no session label** —
+  the status line directly below already names the session, and two labels in three
+  lines is noise. Colour marks the row instead: price *and* change both take the
+  direction tint (`{colors.positive}`/`{colors.negative}`) while the regular quote
+  above keeps its neutral price. The extended price steps down one size
+  (`{typography.body-lg}` against the regular `{typography.heading-md}`) so today's
+  close stays the headline and the extended print reads as the update.
 - **Watchlist rows** take the glyph only; the price column keeps the regular quote.
   The glyph sits in the row's leading 12px marker track — the row is a grid, so a
   glyph anywhere else costs the ticker its width — and appears only when the session

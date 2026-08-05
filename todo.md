@@ -105,6 +105,17 @@ pushed AAPL's 23:59 UTC print (volume 0) as the latest candle. `isExtendedHoursC
 now matches on time-of-day, which covers every day in the 24-hour poll window. After the
 fix the relay emits the true 19:59 UTC regular close (volume 949,562). Covered by tests.
 
+### Follow-up (same session)
+
+The details block showed the session name twice — a `PRE-MARKET` label beside the
+extended price and the status line right under it. The label is gone; the extended
+price now takes the direction tint alongside its change (`--positive`/`--negative`),
+so colour marks the moving quote instead of a repeated word. The regular quote above
+keeps its neutral price. Drawn into the gallery as a third card
+(`details block — extended quote stacked under the regular one`) and specced in
+`DESIGN.md` as `session-quote-details`, since the details variant had only existed in
+prose before.
+
 ### Notes / known drift
 
 - Extended-hours **candles** are still not plotted; the series stays regular-hours only.
