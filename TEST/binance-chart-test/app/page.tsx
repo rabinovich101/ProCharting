@@ -21912,9 +21912,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               </span>
             )}
             {chartSettings.showIndicatorLegend &&
-              indicatorValues.map((item) => (
+              // Keyed by position, not label: an indicator may legitimately repeat a label
+              // across its plots (two S/R levels can rate the same score).
+              indicatorValues.map((item, valueIndex) => (
                 <span
-                  key={`${paneIndex}-${indicator.id}-${item.label}`}
+                  key={`${paneIndex}-${indicator.id}-${valueIndex}`}
                   className="indicator-legend-value"
                   style={{ color: item.color }}
                 >

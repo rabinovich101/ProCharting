@@ -57,6 +57,46 @@ the top-level metrics — `downsampleEquity` only thins above
 baselining on the close *before* the window attributes a position carried in
 from warm-up to the correct period.
 
+## Volume-Scored Support and Resistance
+
+`calculateVolumeSupportResistance` in `TEST/binance-chart-test/lib/indicators.ts` backs the
+`sr-volume` catalog entry (formula `vwsr`). It reuses the existing
+`calculatePivotPointsHighLow` swing detector rather than reimplementing pivots, then
+agglomerates the price-sorted swings into bands while each next pivot sits within the merge
+distance of the running centre. That centre is volume-weighted, so a level settles where the
+trading happened; feeds reporting no volume fall back to a plain mean. Swing highs and lows
+cluster **together** on purpose — a broken resistance that later holds as support is one
+level — and each band is classified as support or resistance against the last close, so a
+level flips side as price crosses it rather than being duplicated.
+
+Each band is rated `1 + 9 × (0.50·volume + 0.20·touches + 0.15·recency + 0.15·rejection)`,
+rounded into 1-10. The volume term is the volume that actually traded inside the band,
+prorated by how much of each bar's range overlaps it, so one wide-range bar cannot donate its
+full volume to every level it spans; it is a mini volume profile at the level rather than the
+pivot bars' own volume. The remaining weight is what stops a single fat bar outranking a
+level retested five times: separated touch count (pivots closer together than the pivot
+lookback count once, so a consolidation is not five visits), exponential recency decay on the
+last touch, and the furthest move away from the level in ATR units.
+
+**Only the last `History bars` (default 300) can form a level.** Running over everything
+loaded is actively wrong, not merely slower: on a chart holding decades of history the
+heaviest bands sit at prices the symbol left behind long ago — split-adjusted share volume
+down there is enormous and price dwelt in a very narrow absolute range — so every
+strongest-rated level lands hundreds of times below the current price and none of them are
+tradeable. A 40-year AAPL daily chart rates its top six levels at ~$0.37 against a $309 last
+price without the bound. The window also keeps volume comparable between the levels being
+ranked against one another. ATR is still measured over the full history so the window's
+opening bars have a warmed-up unit, and the returned indices are mapped back to
+full-history positions because that is what the renderer draws against.
+
+Rendering goes through the existing line and marker contracts, adding no renderer code. Each
+level is one `IndicatorLineSeries` holding `null` before its first touch and the level price
+from that bar onward, so a level is never drawn before the swing that created it; line width
+steps 1 → 2 → 3 at scores 5 and 8 so strength reads without the number. A `label` marker at
+the last touch carries `R 9` / `S 6`. Because two levels can legitimately rate the same
+score, the chart legend keys its value spans by position rather than by line label — the
+previous label key collided and produced duplicate-key warnings.
+
 ## Custom ProScript Indicators
 
 The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `TEST/binance-chart-test/components/indicators/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.

@@ -25,6 +25,7 @@ import {
   calculateZigZagSeries,
   calculatePivotPointsStandard,
   calculatePivotPointsHighLow,
+  calculateVolumeSupportResistance,
   hullMovingAverageValues,
   arnaudLegouxMovingAverageValues,
   linearRegressionValues,
@@ -725,6 +726,241 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
 
   // The de-lagged single-line TEMA formula is gone; each line is a plain EMA, which the
   // refEMA comparisons above assert exactly.
+}
+
+// ---------- volume-scored support & resistance ----------
+
+console.log('Volume-scored support & resistance');
+
+{
+  // A clean triangle wave: every cycle prints one strict swing high at 110 and one strict
+  // swing low at 100, so the pivot set is known exactly and only volume separates the two
+  // levels. Peaks and troughs are given different volume to isolate the volume term.
+  const makeSwingCandles = (cycles: number, peakVolume: number, troughVolume: number): Candle[] => {
+    const leg = 10;
+    const prices: number[] = [];
+    for (let cycle = 0; cycle < cycles; cycle += 1) {
+      for (let step = 0; step < leg; step += 1) prices.push(100 + step);
+      for (let step = 0; step < leg; step += 1) prices.push(110 - step);
+    }
+
+    const start = Date.UTC(2024, 0, 1);
+    return prices.map((price, index) => ({
+      time: start + index * 3_600_000,
+      open: price,
+      high: price + 0.05,
+      low: price - 0.05,
+      close: price,
+      // Only the exact turning prices carry the distinguishing volume.
+      volume: price === 110 ? peakVolume : price === 100 ? troughVolume : 20,
+    }));
+  };
+
+  const options = { pivotBars: 5, mergePercent: 0.5, maxLevels: 6, minScore: 1, lookbackBars: 5000 };
+  const heavyTop = calculateVolumeSupportResistance(makeSwingCandles(8, 5000, 500), options);
+  const heavyBottom = calculateVolumeSupportResistance(makeSwingCandles(8, 500, 5000), options);
+
+  assert(heavyTop.length === 2, `triangle wave yields exactly two levels, got ${heavyTop.length}`);
+
+  const topOf = (levels: typeof heavyTop) => levels.find((level) => level.price > 105);
+  const bottomOf = (levels: typeof heavyTop) => levels.find((level) => level.price < 105);
+
+  const topHeavyHigh = topOf(heavyTop);
+  const topHeavyLow = bottomOf(heavyTop);
+  const bottomHeavyHigh = topOf(heavyBottom);
+  const bottomHeavyLow = bottomOf(heavyBottom);
+
+  assert(!!topHeavyHigh && !!topHeavyLow, 'triangle wave finds both a high and a low level');
+  assert(!!bottomHeavyHigh && !!bottomHeavyLow, 'volume-swapped wave finds both levels');
+
+  if (topHeavyHigh && topHeavyLow && bottomHeavyHigh && bottomHeavyLow) {
+    // The level centres land on the swing extremes, not somewhere between them. A swing
+    // high is taken from the bar's high and a swing low from its low, so the levels sit on
+    // the wicks (110.05 / 99.95) rather than on the closes.
+    assert(close(topHeavyHigh.price, 110.05, 1e-9), `high level centred at 110.05, got ${topHeavyHigh.price}`);
+    assert(close(topHeavyLow.price, 99.95, 1e-9), `low level centred at 99.95, got ${topHeavyLow.price}`);
+
+    // The ask: more historical volume at a level means a stronger rating. Swapping which
+    // level carries the volume must swap which one rates higher, so it is volume driving
+    // the score and not the level's position or its recency.
+    assert(
+      topHeavyHigh.score > topHeavyLow.score,
+      `heavier high rates above lighter low (${topHeavyHigh.score} vs ${topHeavyLow.score})`
+    );
+    assert(
+      bottomHeavyLow.score > bottomHeavyHigh.score,
+      `heavier low rates above lighter high (${bottomHeavyLow.score} vs ${bottomHeavyHigh.score})`
+    );
+    assert(
+      topHeavyHigh.volume > topHeavyLow.volume * 5,
+      'band volume tracks the volume actually traded in the band'
+    );
+
+    // Every cycle retests both levels. The wave opens on a trough, and a pivot needs
+    // pivotBars of history to its left before it can be confirmed, so that first low is
+    // never a candidate and the low level counts one retest fewer than the high.
+    assert(topHeavyHigh.touches === 8, `high level counts 8 retests, got ${topHeavyHigh.touches}`);
+    assert(topHeavyLow.touches === 7, `low level counts 7 retests, got ${topHeavyLow.touches}`);
+
+    // Classified against the last close, which is 101 on this wave.
+    assert(topHeavyHigh.kind === 'resistance', 'level above price is resistance');
+    assert(topHeavyLow.kind === 'support', 'level below price is support');
+  }
+
+  // Scores stay inside the advertised 1-10 integer range on noisy data.
+  const noisy = calculateVolumeSupportResistance(candles, {
+    pivotBars: 10,
+    mergePercent: 0.5,
+    maxLevels: 20,
+    minScore: 1,
+    lookbackBars: 5000,
+  });
+  assert(noisy.length > 1, `random walk produces several levels, got ${noisy.length}`);
+  noisy.forEach((level) => {
+    checks += 1;
+    if (!Number.isInteger(level.score) || level.score < 1 || level.score > 10) {
+      fail(`score out of 1-10 range: ${level.score}`);
+    }
+  });
+
+  // Returned levels are price-ordered top-down, and no two sit inside the merge distance
+  // of each other — otherwise they would be the same level drawn twice.
+  for (let index = 1; index < noisy.length; index += 1) {
+    const above = noisy[index - 1].price;
+    const below = noisy[index].price;
+    checks += 1;
+    if (!(above > below)) fail(`levels not sorted by price descending at ${index}`);
+    checks += 1;
+    if ((above - below) / below <= 0.005) fail(`levels ${above} and ${below} closer than the merge distance`);
+  }
+
+  // maxLevels and minScore are both honoured.
+  const capped = calculateVolumeSupportResistance(candles, {
+    pivotBars: 10,
+    mergePercent: 0.5,
+    maxLevels: 3,
+    minScore: 1,
+    lookbackBars: 5000,
+  });
+  assert(capped.length === 3, `maxLevels caps the result, got ${capped.length}`);
+  assert(
+    capped.every((level) => noisy.some((other) => close(other.price, level.price, 1e-9))),
+    'the capped set is a subset of the uncapped one'
+  );
+
+  const strong = calculateVolumeSupportResistance(candles, {
+    pivotBars: 10,
+    mergePercent: 0.5,
+    maxLevels: 20,
+    minScore: 6,
+    lookbackBars: 5000,
+  });
+  assert(
+    strong.every((level) => level.score >= 6),
+    'minScore filters out weak levels'
+  );
+  assert(strong.length < noisy.length, 'minScore 6 keeps fewer levels than minScore 1');
+
+  // Too little history to confirm a single pivot must return nothing rather than throw.
+  assert(
+    calculateVolumeSupportResistance(candles.slice(0, 8), options).length === 0,
+    'short history yields no levels'
+  );
+
+  // The history window bounds which bars can form a level. Without it, a chart holding
+  // decades of history rates the oldest, furthest-away prices highest and shows nothing
+  // tradeable, which is what a 40-year AAPL daily chart does in practice.
+  const windowed = calculateVolumeSupportResistance(candles, {
+    pivotBars: 10,
+    mergePercent: 0.5,
+    maxLevels: 20,
+    minScore: 1,
+    lookbackBars: 120,
+  });
+  assert(windowed.length > 0, 'a 120-bar window still finds levels');
+  windowed.forEach((level) => {
+    checks += 1;
+    if (level.firstIndex < candles.length - 120) {
+      fail(`level formed at ${level.firstIndex}, outside the 120-bar window`);
+    }
+  });
+
+  // Indices stay anchored to the full history, not to the window, or the renderer would
+  // draw every level from the wrong bar.
+  windowed.forEach((level) => {
+    checks += 1;
+    if (level.lastIndex >= candles.length || level.lastIndex < level.firstIndex) {
+      fail(`level indices out of range: ${level.firstIndex}..${level.lastIndex}`);
+    }
+  });
+
+  // A window shorter than the pivot confirmation needs yields nothing rather than throwing,
+  // and the lower bound stops a typed 1 from wiping the indicator out silently.
+  assert(
+    calculateVolumeSupportResistance(candles, { ...options, lookbackBars: 1 }).length ===
+      calculateVolumeSupportResistance(candles, { ...options, lookbackBars: 20 }).length,
+    'lookback below the floor clamps to the floor'
+  );
+}
+
+{
+  // The rendering adapter must pass the catalogue defaults straight through to the maths.
+  const defaults = getIndicatorDefinition('sr-volume').defaults;
+  const computed = computeById('sr-volume');
+  const levels = calculateVolumeSupportResistance(candles, {
+    pivotBars: defaults.period!,
+    mergePercent: defaults.percent!,
+    maxLevels: defaults.period2!,
+    minScore: defaults.period3!,
+    lookbackBars: defaults.period4!,
+  });
+
+  assert(computed.lines.length === levels.length, 'one line per level');
+  assert(computed.markers?.length === levels.length, 'one score badge per level');
+
+  computed.lines.forEach((line, index) => {
+    const level = levels[index];
+    const marker = computed.markers?.[index];
+
+    assert(line.label === `${level.kind === 'resistance' ? 'R' : 'S'}${level.score}`, `line ${index} labelled with its score`);
+    assert(marker?.text === `${line.label.slice(0, 1)} ${level.score}`, `badge ${index} text matches its line`);
+    assert(marker?.index === level.lastIndex, `badge ${index} sits on the last retest`);
+    assert(
+      marker?.position === (level.kind === 'resistance' ? 'above' : 'below'),
+      `badge ${index} sits clear of the level`
+    );
+
+    // A level is never drawn before the swing that formed it, and runs flat to the last bar.
+    for (let bar = 0; bar < candles.length; bar += 1) {
+      checks += 1;
+      const value = line.values[bar];
+      if (bar < level.firstIndex) {
+        if (value !== null) fail(`line ${index} drawn at ${bar}, before its first touch ${level.firstIndex}`);
+      } else if (value === null || !close(value, level.price, 1e-9)) {
+        fail(`line ${index} not flat at its level price on bar ${bar}`);
+      }
+    }
+
+    // Stronger levels are drawn heavier so the rating reads without the badge.
+    assert(
+      line.lineWidth === (level.score >= 8 ? 3 : level.score >= 5 ? 2 : 1),
+      `line ${index} width tracks its score`
+    );
+  });
+
+  // Resistance and support take the two configured colours.
+  const resistanceColor = getIndicatorDefinition('sr-volume').defaults.color;
+  const supportColor = getIndicatorDefinition('sr-volume').defaults.secondaryColor;
+  computed.lines.forEach((line, index) => {
+    assert(
+      line.color === (levels[index].kind === 'resistance' ? resistanceColor : supportColor),
+      `line ${index} coloured by side`
+    );
+  });
+
+  // Settings flow through to the maths.
+  const tight = computeById('sr-volume', { period2: 2 });
+  assert(tight.lines.length === 2, `max levels honoured through settings, got ${tight.lines.length}`);
 }
 
 // ---------- full registry smoke test ----------
