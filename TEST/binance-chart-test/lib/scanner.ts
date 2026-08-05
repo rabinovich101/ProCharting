@@ -583,17 +583,13 @@ export const SCANNER_FILTER_OPERATORS = [
   'crossesDown',
   'abovePercent',
   'belowPercent',
-  'betweenPercent',
   'is',
   'isNot',
   'contains',
 ] as const;
 export type ScannerFilterOperator = (typeof SCANNER_FILTER_OPERATORS)[number];
 
-/**
- * Conditions only the moving-average filters offer, in TradingView's own order — with
- * `Between %` appended, which TradingView has no equivalent for.
- */
+/** Conditions only the moving-average filters offer, in TradingView's own order. */
 export const SCANNER_MOVING_AVERAGE_OPERATORS: readonly ScannerFilterOperator[] = [
   'gt',
   'gte',
@@ -607,52 +603,17 @@ export const SCANNER_MOVING_AVERAGE_OPERATORS: readonly ScannerFilterOperator[] 
   'eq',
   'abovePercent',
   'belowPercent',
-  'betweenPercent',
 ];
 
 export const isScannerCrossOperator = (operator: ScannerFilterOperator) =>
   operator === 'crosses' || operator === 'crossesUp' || operator === 'crossesDown';
 
 export const isScannerPercentOperator = (operator: ScannerFilterOperator) =>
-  operator === 'abovePercent' ||
-  operator === 'belowPercent' ||
-  operator === 'betweenPercent';
-
-/**
- * The one percentage condition that needs *both* bounds typed in. `Above %` / `Below %`
- * measure a one-sided distance and leave `to` optional; `Between %` is a signed band, so
- * it is only meaningful once it has a floor and a ceiling.
- */
-export const isScannerPercentRangeOperator = (operator: ScannerFilterOperator) =>
-  operator === 'betweenPercent';
+  operator === 'abovePercent' || operator === 'belowPercent';
 
 /** Operators that need a second bound typed in (`valueTo`). */
 export const isScannerRangeOperator = (operator: ScannerFilterOperator) =>
   operator === 'between' || operator === 'outside';
-
-/**
- * The deviation bands TradingView offers for `Above %` / `Below %`. An empty `to` means the
- * band is open-ended ("10% or more").
- */
-export const SCANNER_PERCENT_RANGES: ReadonlyArray<{ from: string; to: string }> = [
-  { from: '0', to: '3' },
-  { from: '0', to: '5' },
-  { from: '0', to: '10' },
-  { from: '0', to: '20' },
-  { from: '0', to: '30' },
-  { from: '3', to: '' },
-  { from: '5', to: '' },
-  { from: '10', to: '' },
-  { from: '15', to: '' },
-  { from: '20', to: '' },
-  { from: '30', to: '' },
-  { from: '40', to: '' },
-  { from: '50', to: '' },
-  { from: '60', to: '' },
-  { from: '70', to: '' },
-  { from: '80', to: '' },
-  { from: '90', to: '' },
-];
 
 export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'price',
@@ -933,12 +894,7 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if ((filter.target ?? 'value') !== 'value') {
     // Compared against another series: only the percentage bands still need a number.
     if (!isScannerPercentOperator(filter.operator)) return true;
-    if (parseScannerNumber(filter.value) === null) return false;
-    // A half-typed `Between %` band is a no-op rather than a filter that matches nothing.
-    return (
-      !isScannerPercentRangeOperator(filter.operator) ||
-      parseScannerNumber(filter.valueTo ?? '') !== null
-    );
+    return parseScannerNumber(filter.value) !== null;
   }
   if (SCANNER_DATE_FILTER_FIELDS.includes(filter.field)) {
     return Number.isFinite(Date.parse(filter.value));
@@ -1125,18 +1081,12 @@ const matchesScannerTargetFilter = (row: ScannerRow, filter: ScannerFieldFilter)
 
   if (isScannerPercentOperator(filter.operator)) {
     if (target === 0) return false;
+    const distance = filter.operator === 'abovePercent' ? source - target : target - source;
+    const deviation = (distance / Math.abs(target)) * 100;
     const from = parseScannerNumber(filter.value);
     if (from === null) return false;
     const to = parseScannerNumber(filter.valueTo ?? '');
-    if (isScannerPercentRangeOperator(filter.operator)) {
-      // Signed band: positive is above the target, negative below, so one range covers
-      // "2% to 7% above" (2→7), "2% to 7% below" (-7→-2) and "within ±3%" (-3→3).
-      if (to === null) return false;
-      const deviation = ((source - target) / Math.abs(target)) * 100;
-      return deviation >= Math.min(from, to) && deviation <= Math.max(from, to);
-    }
-    const distance = filter.operator === 'abovePercent' ? source - target : target - source;
-    const deviation = (distance / Math.abs(target)) * 100;
+    // An empty upper bound leaves the band open-ended ("10% or more").
     return deviation >= from && (to === null || deviation <= to);
   }
 
