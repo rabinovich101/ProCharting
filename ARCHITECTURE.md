@@ -1139,8 +1139,9 @@ The chart app supports:
   OHLC area crisp and readable over the dark grid. The canvas plot/grid begins
   at the top of the chart stage behind this overlay instead of reserving a blank
   legend strip, matching TradingView's floating-legend layout. The overlay
-  mirrors TradingView's status line exactly: plain 13px system-font text (no
-  pill/background), a market-status dot, a 16px symbol/timeframe title, and
+  mirrors TradingView's status line exactly: plain `{typography.body-dense}`
+  text (no pill/background), a market-status dot, a `{typography.body-strong}`
+  symbol/timeframe title, and
   muted O/H/L/C letters with values colored by bar direction from the active
   candle palette. Optional inline items (bar change, compact `Vol`, last-day
   change vs the previous UTC day's close) and TradingView-style SELL/BUY outline
@@ -1599,3 +1600,32 @@ The process (Propose → Draw → Review → Promote → Implement → Verify �
 per-stage rules, the AI-session rules, and the definition of done lives in
 `design/WORKFLOW.md`. Verification is Playwright screenshot parity (app ↔ gallery ↔
 reference, both themes) plus a no-hardcoded-colors grep gate on changed CSS.
+
+### Typography subsystem (Sentry scale)
+
+Type is a **token system**, not literals. 24 roles × 4 properties are declared as
+`--type-<role>-{size,weight,leading,tracking}` in `design/tokens.css` and mirrored in
+`TEST/binance-chart-test/app/globals.css`. The scale is the Sentry design analysis
+(`getdesign.md/sentry`); `design/DESIGN.md § Typography` holds the hierarchy tables and
+the three documented deviations (an added 11/12/13px dense tier, `body-lg` leading 1.6
+instead of 2.0, a clamped `display-hero`).
+
+Two invariants the whole app depends on:
+
+- **Weights are only 400/500/600/700**; **sizes are only whole px**. The pre-Sentry code
+  had 17 weights and fractional sizes (10.4/11.5/12.2/12.5px) that rasterised soft.
+- **Type tokens live on `:root`, not `.chart-terminal`** — unlike the color tokens.
+  Typography does not change with theme, and portaled menus/modals render outside the
+  terminal subtree, so `:root` is the only scope that reaches them.
+
+Font loading has a scoping constraint worth knowing: `next/font/google` exposes each
+family as a CSS variable on whichever element carries its generated class. Because
+`globals.css` composes `--font-ui`/`--font-mono` at `:root`, those classes are applied to
+`<html>` in `app/layout.tsx` — on `<body>` they would be out of scope and every
+`var(--font-ui)` would resolve to nothing. Canvas-painted text (price/time axis labels,
+text drawings) cannot read CSS variables, so `getUiFontStack()` in `page.tsx` reads the
+resolved `--font-ui` string off `:root` once and memoises it, keeping canvas and DOM on
+the same face.
+
+Grep gate for this subsystem, alongside the color one:
+`grep -nE "font-(size|weight): [0-9]" <changed css>` must return nothing.

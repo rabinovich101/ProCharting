@@ -4,24 +4,52 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Typography — ProCharting DS</title>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="../../tokens.css" />
 <link rel="stylesheet" href="../preview.css" />
 <style>
   .type-row { align-items: baseline; border-bottom: 1px solid var(--border-subtle); display: flex; gap: 18px; padding: 12px 0; }
   .type-row:last-child { border-bottom: 0; }
-  .type-meta { color: var(--text-muted); flex: 0 0 210px; font-family: var(--font-mono); font-size: 10px; }
-  .type-meta b { color: var(--text-strong); display: block; font-family: var(--font-ui); font-size: 11px; font-weight: 620; }
-  .t-display { font-size: clamp(38px, 6vw, 72px); font-weight: 860; letter-spacing: -0.2px; line-height: 1.05; }
-  .t-heading { font-size: 20px; font-weight: 800; }
-  .t-title { font-size: 16px; font-weight: 720; }
-  .t-input { font-size: 14px; font-weight: 500; }
-  .t-body { font-size: 13px; font-weight: 400; line-height: 1.45; }
-  .t-body-strong { font-size: 13px; font-weight: 650; }
-  .t-control { font-size: 12px; font-weight: 700; }
-  .t-mono { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
-  .t-dense { font-size: 11px; font-weight: 620; }
-  .t-micro { font-size: 10px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
+  .type-meta { color: var(--text-muted); flex: 0 0 232px; font-family: var(--font-mono); font-size: var(--type-micro-cap-size); }
+  .type-meta b {
+    color: var(--text-strong);
+    display: block;
+    font-family: var(--font-ui);
+    font-size: var(--type-label-dense-size);
+    font-weight: var(--type-label-dense-weight);
+  }
+  .type-sample { min-width: 0; }
+
+  /* Every sample below is token-only — no literal size/weight/leading anywhere. */
+  .t-display-hero      { font: var(--type-display-hero-weight) var(--type-display-hero-size)/var(--type-display-hero-leading) var(--font-display); letter-spacing: var(--type-display-hero-tracking); }
+  .t-display-large     { font: var(--type-display-large-weight) var(--type-display-large-size)/var(--type-display-large-leading) var(--font-display); letter-spacing: var(--type-display-large-tracking); }
+  .t-heading-xl        { font: var(--type-heading-xl-weight) var(--type-heading-xl-size)/var(--type-heading-xl-leading) var(--font-ui); letter-spacing: var(--type-heading-xl-tracking); }
+  .t-heading-lg        { font: var(--type-heading-lg-weight) var(--type-heading-lg-size)/var(--type-heading-lg-leading) var(--font-ui); letter-spacing: var(--type-heading-lg-tracking); }
+  .t-heading-md        { font: var(--type-heading-md-weight) var(--type-heading-md-size)/var(--type-heading-md-leading) var(--font-ui); letter-spacing: var(--type-heading-md-tracking); }
+  .t-heading-sm        { font: var(--type-heading-sm-weight) var(--type-heading-sm-size)/var(--type-heading-sm-leading) var(--font-ui); letter-spacing: var(--type-heading-sm-tracking); }
+  .t-body-lg           { font: var(--type-body-lg-weight) var(--type-body-lg-size)/var(--type-body-lg-leading) var(--font-ui); letter-spacing: var(--type-body-lg-tracking); }
+  .t-body-strong       { font: var(--type-body-strong-weight) var(--type-body-strong-size)/var(--type-body-strong-leading) var(--font-ui); letter-spacing: var(--type-body-strong-tracking); }
+  .t-body-md           { font: var(--type-body-md-weight) var(--type-body-md-size)/var(--type-body-md-leading) var(--font-ui); letter-spacing: var(--type-body-md-tracking); }
+  .t-eyebrow           { font: var(--type-eyebrow-weight) var(--type-eyebrow-size)/var(--type-eyebrow-leading) var(--font-ui); letter-spacing: var(--type-eyebrow-tracking); }
+  .t-button-cap        { font: var(--type-button-cap-weight) var(--type-button-cap-size)/var(--type-button-cap-leading) var(--font-ui); letter-spacing: var(--type-button-cap-tracking); }
+  .t-button-cap-light  { font: var(--type-button-cap-light-weight) var(--type-button-cap-light-size)/var(--type-button-cap-light-leading) var(--font-ui); letter-spacing: var(--type-button-cap-light-tracking); }
+  .t-caption           { font: var(--type-caption-weight) var(--type-caption-size)/var(--type-caption-leading) var(--font-ui); letter-spacing: var(--type-caption-tracking); }
+  .t-code              { font: var(--type-code-weight) var(--type-code-size)/var(--type-code-leading) var(--font-mono); letter-spacing: var(--type-code-tracking); }
+  .t-micro-cap         { font: var(--type-micro-cap-weight) var(--type-micro-cap-size)/var(--type-micro-cap-leading) var(--font-ui); letter-spacing: var(--type-micro-cap-tracking); text-transform: uppercase; }
+
+  .t-input             { font: var(--type-input-weight) var(--type-input-size)/var(--type-input-leading) var(--font-ui); letter-spacing: var(--type-input-tracking); }
+  .t-body-dense        { font: var(--type-body-dense-weight) var(--type-body-dense-size)/var(--type-body-dense-leading) var(--font-ui); letter-spacing: var(--type-body-dense-tracking); }
+  .t-body-dense-strong { font: var(--type-body-dense-strong-weight) var(--type-body-dense-strong-size)/var(--type-body-dense-strong-leading) var(--font-ui); letter-spacing: var(--type-body-dense-strong-tracking); }
+  .t-control           { font: var(--type-control-weight) var(--type-control-size)/var(--type-control-leading) var(--font-ui); letter-spacing: var(--type-control-tracking); }
+  .t-control-light     { font: var(--type-control-light-weight) var(--type-control-light-size)/var(--type-control-light-leading) var(--font-ui); letter-spacing: var(--type-control-light-tracking); }
+  .t-price-mono        { font: var(--type-price-mono-weight) var(--type-price-mono-size)/var(--type-price-mono-leading) var(--font-mono); letter-spacing: var(--type-price-mono-tracking); }
+  .t-label-dense       { font: var(--type-label-dense-weight) var(--type-label-dense-size)/var(--type-label-dense-leading) var(--font-ui); letter-spacing: var(--type-label-dense-tracking); }
+  .t-mono-dense        { font: var(--type-mono-dense-weight) var(--type-mono-dense-size)/var(--type-mono-dense-leading) var(--font-mono); letter-spacing: var(--type-mono-dense-tracking); }
+
+  .weight-strip { display: flex; flex-wrap: wrap; gap: 26px; }
+  .weight-strip div { text-align: center; }
+  .weight-strip span { display: block; font-family: var(--font-ui); font-size: 28px; line-height: 1.2; }
+  .weight-strip small { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--type-micro-cap-size); }
 </style>
 </head>
 <body class="spec-page">
@@ -31,27 +59,63 @@
   </header>
 
   <section class="spec-section">
-    <h2>Hierarchy — Rubik (UI) · Geist Mono (numbers)</h2>
+    <h2>Weight ladder — 400 / 500 / 600 / 700, nothing else</h2>
+    <p class="spec-note">Sentry's whole hierarchy rides four weights. Off-grid values (620, 650, 720, 860) are a defect, not optical tuning.</p>
     <div class="spec-stage">
-      <div class="type-row"><div class="type-meta"><b>display</b>clamp(38–72px) · 860 · −0.2px</div><div class="t-display">Chart everything.</div></div>
-      <div class="type-row"><div class="type-meta"><b>heading</b>20px · 800</div><div class="t-heading">Indicators, metrics &amp; strategies</div></div>
-      <div class="type-row"><div class="type-meta"><b>title</b>16px · 720</div><div class="t-title">Symbol Search</div></div>
-      <div class="type-row"><div class="type-meta"><b>input</b>14px · 500</div><div class="t-input">Search markets, e.g. BTCUSDT</div></div>
-      <div class="type-row"><div class="type-meta"><b>body</b>13px · 400 · 1.45</div><div class="t-body">Moving averages smooth price data to reveal the underlying trend direction.</div></div>
-      <div class="type-row"><div class="type-meta"><b>body-strong</b>13px · 650</div><div class="t-body-strong">Relative Strength Index</div></div>
-      <div class="type-row"><div class="type-meta"><b>control</b>12px · 700</div><div class="t-control">Indicators&nbsp;&nbsp;·&nbsp;&nbsp;Alert&nbsp;&nbsp;·&nbsp;&nbsp;Replay</div></div>
-      <div class="type-row"><div class="type-meta"><b>price-mono</b>12px · 500 · mono</div><div class="t-mono">O 64,213.50&nbsp;&nbsp;H 64,890.00&nbsp;&nbsp;L 63,975.25&nbsp;&nbsp;C 64,772.10&nbsp;&nbsp;+0.87%</div></div>
-      <div class="type-row"><div class="type-meta"><b>label-dense</b>11px · 620</div><div class="t-dense">Vol 21.4K · BINANCE · 15m</div></div>
-      <div class="type-row"><div class="type-meta"><b>micro-cap</b>10px · 600 · caps 0.4px</div><div class="t-micro">Technicals · Live · Beta</div></div>
+      <div class="weight-strip">
+        <div><span style="font-weight:400">Regular</span><small>400</small></div>
+        <div><span style="font-weight:500">Medium</span><small>500</small></div>
+        <div><span style="font-weight:600">Semibold</span><small>600</small></div>
+        <div><span style="font-weight:700">Bold</span><small>700</small></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Sentry tier — verbatim</h2>
+    <p class="spec-note">Marketing surfaces, dialogs, onboarding. Rubik (UI + display) · Monaco (code).</p>
+    <div class="spec-stage">
+      <div class="type-row"><div class="type-meta"><b>display-hero</b>clamp(44–88px) · 700 · 1.2</div><div class="type-sample t-display-hero">Chart everything.</div></div>
+      <div class="type-row"><div class="type-meta"><b>display-large</b>60px · 500 · 1.1</div><div class="type-sample t-display-large">Every market, one desk</div></div>
+      <div class="type-row"><div class="type-meta"><b>heading-xl</b>30px · 500 · 1.2</div><div class="type-sample t-heading-xl">Indicators &amp; strategies</div></div>
+      <div class="type-row"><div class="type-meta"><b>heading-lg</b>27px · 500 · 1.25</div><div class="type-sample t-heading-lg">Backtest your edge</div></div>
+      <div class="type-row"><div class="type-meta"><b>heading-md</b>24px · 500 · 1.25</div><div class="type-sample t-heading-md">Scanner presets</div></div>
+      <div class="type-row"><div class="type-meta"><b>heading-sm</b>20px · 600 · 1.25</div><div class="type-sample t-heading-sm">Symbol Search</div></div>
+      <div class="type-row"><div class="type-meta"><b>body-lg</b>16px · 400 · 1.6</div><div class="type-sample t-body-lg">Moving averages smooth price data to reveal the underlying trend direction, filtering the noise that makes intraday structure hard to read.</div></div>
+      <div class="type-row"><div class="type-meta"><b>body-strong</b>16px · 600 · 1.5</div><div class="type-sample t-body-strong">BTCUSDT · Binance Perpetual</div></div>
+      <div class="type-row"><div class="type-meta"><b>body-md</b>16px · 500 · 1.5</div><div class="type-sample t-body-md">Relative Strength Index (14)</div></div>
+      <div class="type-row"><div class="type-meta"><b>eyebrow</b>15px · 500 · 1.4</div><div class="type-sample t-eyebrow">Built for people who read the tape</div></div>
+      <div class="type-row"><div class="type-meta"><b>button-cap</b>14px · 700 · 1.14 · 0.2px</div><div class="type-sample t-button-cap">Open the terminal</div></div>
+      <div class="type-row"><div class="type-meta"><b>button-cap-light</b>14px · 500 · 1.29 · 0.2px</div><div class="type-sample t-button-cap-light">See a live chart</div></div>
+      <div class="type-row"><div class="type-meta"><b>caption</b>14px · 400 · 1.43</div><div class="type-sample t-caption">Length must be between 1 and 5000 bars.</div></div>
+      <div class="type-row"><div class="type-meta"><b>code</b>16px · 400 · 1.5 · mono</div><div class="type-sample t-code">plot(ema(close, 21), color=lime)</div></div>
+      <div class="type-row"><div class="type-meta"><b>micro-cap</b>10px · 600 · 1.8 · caps 0.25px</div><div class="type-sample t-micro-cap">Technicals · Live · Beta</div></div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Dense terminal tier — ProCharting extension</h2>
+    <p class="spec-note">Sentry jumps 14px → 10px. Toolbars, legends and scale labels live in that gap; these are built from Sentry's weight, tracking and leading sets.</p>
+    <div class="spec-stage">
+      <div class="type-row"><div class="type-meta"><b>input</b>14px · 500 · 1.29</div><div class="type-sample t-input">Search markets, e.g. BTCUSDT</div></div>
+      <div class="type-row"><div class="type-meta"><b>body-dense</b>13px · 400 · 1.43</div><div class="type-sample t-body-dense">Moving averages smooth price data to reveal the underlying trend direction.</div></div>
+      <div class="type-row"><div class="type-meta"><b>body-dense-strong</b>13px · 600 · 1.43</div><div class="type-sample t-body-dense-strong">Relative Strength Index</div></div>
+      <div class="type-row"><div class="type-meta"><b>control</b>12px · 700 · 1.17 · 0.2px</div><div class="type-sample t-control">Indicators&nbsp;&nbsp;·&nbsp;&nbsp;Alert&nbsp;&nbsp;·&nbsp;&nbsp;Replay</div></div>
+      <div class="type-row"><div class="type-meta"><b>control-light</b>12px · 500 · 1.33 · 0.2px</div><div class="type-sample t-control-light">Last updated 2 minutes ago</div></div>
+      <div class="type-row"><div class="type-meta"><b>price-mono</b>12px · 500 · 1.2 · mono</div><div class="type-sample t-price-mono">O 64,213.50&nbsp;&nbsp;H 64,890.00&nbsp;&nbsp;L 63,975.25&nbsp;&nbsp;C 64,772.10&nbsp;&nbsp;+0.87%</div></div>
+      <div class="type-row"><div class="type-meta"><b>label-dense</b>11px · 500 · 1.36</div><div class="type-sample t-label-dense">Vol 21.4K · BINANCE · 15m</div></div>
+      <div class="type-row"><div class="type-meta"><b>mono-dense</b>11px · 500 · 1.2 · mono</div><div class="type-sample t-mono-dense">64,772.10&nbsp;&nbsp;−0.42%&nbsp;&nbsp;21.4K</div></div>
     </div>
   </section>
 
   <section class="spec-section">
     <h2>Principles</h2>
-    <div class="spec-stage t-body">
-      <p style="margin:0 0 8px">· <b>12px/700</b> is the voice of the chrome — toolbar, menus, tabs.</p>
-      <p style="margin:0 0 8px">· <b>Numbers are mono</b> — anything that ticks renders in Geist Mono so columns don't jitter.</p>
-      <p style="margin:0">· <b>Caps are rare</b> — only 10px micro-caps run uppercase. Buttons are sentence case.</p>
+    <div class="spec-stage t-body-dense">
+      <p style="margin:0 0 8px">· <b>12px/700 is the voice of the chrome</b> — toolbar, menus, tabs. Its 0.2px tracking is what keeps Rubik legible at that size on a dark ground.</p>
+      <p style="margin:0 0 8px">· <b>Numbers are mono</b> — anything that ticks renders in Monaco so columns don't jitter.</p>
+      <p style="margin:0 0 8px">· <b>Caps are rare</b> — only 10px micro-caps run uppercase. Buttons are sentence case.</p>
+      <p style="margin:0 0 8px">· <b>Whole pixels only</b> — 10.4px / 12.5px land stems on half-pixels and render soft.</p>
+      <p style="margin:0">· <b>Leading is a token</b> — a bare <code>line-height</code> in app CSS is a defect.</p>
     </div>
   </section>
 

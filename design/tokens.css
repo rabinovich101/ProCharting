@@ -38,9 +38,149 @@
   --negative: #fa7faa;   /* down-candle, offline, sell                 */
   --warn: #fae07a;       /* stale / connecting feed dot                */
 
-  /* Typography */
-  --font-ui: "Rubik", var(--font-geist-sans, "Geist"), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono, "Geist Mono"), ui-monospace, "Menlo", monospace;
+  /* ==========================================================================
+   * Typography — Sentry scale (getdesign.md/sentry)
+   * --------------------------------------------------------------------------
+   * Families, weights, leadings and tracking follow the Sentry design analysis.
+   * Weights are ONLY ever 400 / 500 / 600 / 700 — no off-grid values.
+   * Sizes are ONLY ever whole px — fractional sizes rasterise soft.
+   *
+   * Roles 10px and 14px-and-up are Sentry verbatim. The 11/12/13px "dense" tier
+   * is a ProCharting extension for terminal chrome (Sentry jumps 14 → 10 with
+   * nothing between), derived using Sentry's own weight/tracking/leading sets.
+   * ======================================================================== */
+
+  /* Families. Sentry pairs a display sans + Rubik for UI + Monaco for code.
+   * "Sentry Display" is proprietary, so the display tier also rides Rubik.
+   * Geist Mono trails Sentry's Apple-only mono stack as the cross-platform net. */
+  --font-ui: "Rubik", var(--font-rubik, "Rubik"), -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-display: var(--font-ui);
+  --font-mono: Monaco, Menlo, "Ubuntu Mono", var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
+
+  /* -- Display tier (Sentry verbatim; hero clamps up to Sentry's 88px) ------ */
+  --type-display-hero-size: clamp(44px, 7.5vw, 88px);
+  --type-display-hero-weight: 700;
+  --type-display-hero-leading: 1.2;
+  --type-display-hero-tracking: 0;
+
+  --type-display-large-size: 60px;
+  --type-display-large-weight: 500;
+  --type-display-large-leading: 1.1;
+  --type-display-large-tracking: 0;
+
+  /* -- Heading tier (Sentry verbatim) -------------------------------------- */
+  --type-heading-xl-size: 30px;
+  --type-heading-xl-weight: 500;
+  --type-heading-xl-leading: 1.2;
+  --type-heading-xl-tracking: 0;
+
+  --type-heading-lg-size: 27px;
+  --type-heading-lg-weight: 500;
+  --type-heading-lg-leading: 1.25;
+  --type-heading-lg-tracking: 0;
+
+  --type-heading-md-size: 24px;
+  --type-heading-md-weight: 500;
+  --type-heading-md-leading: 1.25;
+  --type-heading-md-tracking: 0;
+
+  --type-heading-sm-size: 20px;
+  --type-heading-sm-weight: 600;
+  --type-heading-sm-leading: 1.25;
+  --type-heading-sm-tracking: 0;
+
+  /* -- Body tier (Sentry verbatim; body-lg leading tightened, see DESIGN.md) */
+  --type-body-lg-size: 16px;
+  --type-body-lg-weight: 400;
+  --type-body-lg-leading: 1.6;
+  --type-body-lg-tracking: 0;
+
+  --type-body-strong-size: 16px;
+  --type-body-strong-weight: 600;
+  --type-body-strong-leading: 1.5;
+  --type-body-strong-tracking: 0;
+
+  --type-body-md-size: 16px;
+  --type-body-md-weight: 500;
+  --type-body-md-leading: 1.5;
+  --type-body-md-tracking: 0;
+
+  --type-eyebrow-size: 15px;
+  --type-eyebrow-weight: 500;
+  --type-eyebrow-leading: 1.4;
+  --type-eyebrow-tracking: 0;
+
+  --type-button-cap-size: 14px;
+  --type-button-cap-weight: 700;
+  --type-button-cap-leading: 1.14;
+  --type-button-cap-tracking: 0.2px;
+
+  --type-button-cap-light-size: 14px;
+  --type-button-cap-light-weight: 500;
+  --type-button-cap-light-leading: 1.29;
+  --type-button-cap-light-tracking: 0.2px;
+
+  --type-caption-size: 14px;
+  --type-caption-weight: 400;
+  --type-caption-leading: 1.43;
+  --type-caption-tracking: 0;
+
+  --type-micro-cap-size: 10px;
+  --type-micro-cap-weight: 600;
+  --type-micro-cap-leading: 1.8;
+  --type-micro-cap-tracking: 0.25px;
+
+  /* -- Code tier (Sentry verbatim) ----------------------------------------- */
+  --type-code-size: 16px;
+  --type-code-weight: 400;
+  --type-code-leading: 1.5;
+  --type-code-tracking: 0;
+
+  --type-code-strong-size: 16px;
+  --type-code-strong-weight: 700;
+  --type-code-strong-leading: 1.5;
+  --type-code-strong-tracking: 0;
+
+  /* -- Dense terminal tier (ProCharting extension, Sentry grammar) ---------- */
+  --type-input-size: 14px;      /* text fields — button-cap-light, no tracking */
+  --type-input-weight: 500;
+  --type-input-leading: 1.29;
+  --type-input-tracking: 0;
+
+  --type-body-dense-size: 13px; /* dense sibling of caption                    */
+  --type-body-dense-weight: 400;
+  --type-body-dense-leading: 1.43;
+  --type-body-dense-tracking: 0;
+
+  --type-body-dense-strong-size: 13px;
+  --type-body-dense-strong-weight: 600;
+  --type-body-dense-strong-leading: 1.43;
+  --type-body-dense-strong-tracking: 0;
+
+  --type-control-size: 12px;    /* THE voice of the chrome — dense button-cap  */
+  --type-control-weight: 700;
+  --type-control-leading: 1.17;
+  --type-control-tracking: 0.2px;
+
+  --type-control-light-size: 12px;
+  --type-control-light-weight: 500;
+  --type-control-light-leading: 1.33;
+  --type-control-light-tracking: 0.2px;
+
+  --type-label-dense-size: 11px; /* legends, scale labels, table cells         */
+  --type-label-dense-weight: 500;
+  --type-label-dense-leading: 1.36;
+  --type-label-dense-tracking: 0;
+
+  --type-price-mono-size: 12px;  /* anything that ticks                        */
+  --type-price-mono-weight: 500;
+  --type-price-mono-leading: 1.2;
+  --type-price-mono-tracking: 0;
+
+  --type-mono-dense-size: 11px;
+  --type-mono-dense-weight: 500;
+  --type-mono-dense-leading: 1.2;
+  --type-mono-dense-tracking: 0;
 
   /* Radius scale (observed: 4 / 6 / 8 / pill / circle) */
   --radius-xs: 4px;   /* checks, swatches, micro chips        */

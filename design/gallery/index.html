@@ -11,15 +11,15 @@
 <style>
   .hub { margin: 0 auto; max-width: 1240px; padding: 28px 24px 64px; }
   .hub-head { align-items: flex-end; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; margin-bottom: 8px; }
-  .hub-head h1 { font-size: 26px; font-weight: 860; letter-spacing: -0.2px; margin: 0; }
-  .hub-head p { color: var(--text-muted); font-size: 13px; margin: 6px 0 0; max-width: 640px; }
-  .hub-links { color: var(--text-muted); font-size: 12px; margin: 14px 0 26px; }
-  .hub-links code { background: var(--surface-2); border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: 11px; padding: 2px 6px; }
+  .hub-head h1 { font-size: var(--type-heading-lg-size); font-weight: var(--type-heading-lg-weight); letter-spacing: var(--type-heading-lg-tracking); margin: 0; }
+  .hub-head p { color: var(--text-muted); font-size: var(--type-body-dense-size); margin: 6px 0 0; max-width: 640px; }
+  .hub-links { color: var(--text-muted); font-size: var(--type-control-size); margin: 14px 0 26px; }
+  .hub-links code { background: var(--surface-2); border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: var(--type-label-dense-size); padding: 2px 6px; }
   .cards { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
   .card { background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
   .card header { align-items: center; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; padding: 10px 12px; }
-  .card header h2 { font-size: 13px; font-weight: 720; margin: 0; }
-  .card header a { color: var(--text-muted); font-size: 11px; font-weight: 620; text-decoration: none; }
+  .card header h2 { font-size: var(--type-body-dense-size); font-weight: var(--type-body-strong-weight); margin: 0; }
+  .card header a { color: var(--text-muted); font-size: var(--type-label-dense-size); font-weight: var(--type-label-dense-weight); text-decoration: none; }
   .card header a:hover { color: var(--text-strong); }
   .card iframe { background: var(--surface-0); border: 0; display: block; height: 340px; pointer-events: none; width: 100%; }
   .card a.cover { display: block; }
