@@ -32,7 +32,6 @@ import {
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_NUMERIC_FILTER_FIELDS,
-  SCANNER_PERCENT_RANGES,
   SCANNER_FILTER_TARGETS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
@@ -42,7 +41,6 @@ import {
   isScannerIndicatorField,
   isScannerMovingAverageField,
   isScannerPercentOperator,
-  isScannerPercentRangeOperator,
   isScannerRangeOperator,
   isScannerTableView,
   parseScannerPresetDefinition,
@@ -536,7 +534,6 @@ const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   crossesDown: 'Crosses down',
   abovePercent: 'Above %',
   belowPercent: 'Below %',
-  betweenPercent: 'Between %',
   is: 'Is',
   isNot: 'Is not',
   contains: 'Contains',
@@ -605,11 +602,6 @@ const TARGET_LINE_LABELS: Record<string, string> = {
 
 /** Targets shown first, before the indicator group, exactly as in the reference. */
 const PRICE_TARGETS: ScannerFilterTarget[] = ['value', 'open', 'high', 'low', 'price'];
-
-const percentRangeKey = (from: string, to: string) => `${from}:${to}`;
-
-const percentRangeLabel = (from: string, to: string) =>
-  to ? `${from}% to ${to}%` : `${from}% or more`;
 
 const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   sma: 'SMA',
@@ -778,10 +770,6 @@ const targetSummary = (filter: ScannerFieldFilter): string => {
 
 const percentSummary = (filter: ScannerFieldFilter) =>
   filter.valueTo ? `${filter.value}%–${filter.valueTo}%` : `${filter.value}% or more`;
-
-/** "between -3% and 3% of price" — the signed band, as it reads on a filter chip. */
-const percentBandSummary = (filter: ScannerFieldFilter) =>
-  `between ${filter.value}% and ${filter.valueTo ?? ''}% of ${targetSummary(filter)}`;
 
 /** Finds the preset an existing filter came from, so editing reopens the same view. */
 const matchingPresetId = (
@@ -1364,7 +1352,6 @@ export default function ScannerPage() {
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
     const needsValue = !comparesSeries || isScannerPercentOperator(operator);
     if (needsValue && !value) return;
-    if (isScannerPercentRangeOperator(operator) && !valueTo) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
@@ -1419,14 +1406,11 @@ export default function ScannerPage() {
     const needsSeries = isScannerCrossOperator(operator) || isScannerPercentOperator(operator);
     if (needsSeries && editingTarget === 'value') changeEditingTarget('price');
     if (isScannerRangeOperator(operator) && editingTarget !== 'value') changeEditingTarget('value');
-    if (isScannerPercentRangeOperator(operator)) {
-      // A band centred on the target, so both signs are visible before it is edited.
-      setEditingValue('-5');
-      setEditingValueTo('5');
-    } else if (isScannerPercentOperator(operator)) {
-      const [range] = SCANNER_PERCENT_RANGES;
-      setEditingValue(range?.from ?? '0');
-      setEditingValueTo(range?.to ?? '');
+    // The percentage bounds are typed, so a value carried over from another condition
+    // (a price, a raw indicator level) would read as a nonsense percentage.
+    if (isScannerPercentOperator(operator)) {
+      setEditingValue('');
+      setEditingValueTo('');
     }
   };
 
@@ -1480,11 +1464,9 @@ export default function ScannerPage() {
     const target = filter.target ?? 'value';
     const suffix =
       target !== 'value'
-        ? isScannerPercentRangeOperator(filter.operator)
-          ? percentBandSummary(filter)
-          : isScannerPercentOperator(filter.operator)
-            ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
-            : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
+        ? isScannerPercentOperator(filter.operator)
+          ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
+          : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
         : isScannerRangeOperator(filter.operator)
           ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
           : `${operatorLabel(filter.operator, isScannerMovingAverageField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
@@ -1989,7 +1971,7 @@ export default function ScannerPage() {
                               ))}
                             </select>
                           </label>
-                          {isScannerPercentRangeOperator(editingOperator) ? (
+                          {isScannerPercentOperator(editingOperator) && (
                             <>
                               <div className={styles.valueFields}>
                                 <label className={styles.editorField}>
@@ -2000,7 +1982,7 @@ export default function ScannerPage() {
                                     inputMode="decimal"
                                     value={editingValue}
                                     onChange={(event) => setEditingValue(event.target.value)}
-                                    placeholder="-5"
+                                    placeholder="0"
                                     autoFocus
                                   />
                                 </label>
@@ -2012,39 +1994,16 @@ export default function ScannerPage() {
                                     inputMode="decimal"
                                     value={editingValueTo}
                                     onChange={(event) => setEditingValueTo(event.target.value)}
-                                    placeholder="5"
+                                    placeholder="Any"
                                   />
                                 </label>
                               </div>
                               <p className={styles.numericHint}>
-                                Distance from the target: positive is above it, negative below.
-                                −3 to 3 keeps the average within 3% either side.
+                                How far {movingAverageField ? INDICATOR_SHORT_LABELS[movingAverageField] : 'the average'}{' '}
+                                sits {editingOperator === 'abovePercent' ? 'above' : 'below'} the
+                                target. Leave To empty to keep the band open-ended.
                               </p>
                             </>
-                          ) : (
-                            isScannerPercentOperator(editingOperator) && (
-                              <label className={styles.editorField}>
-                                <span>Percentage</span>
-                                <select
-                                  aria-label="Percentage"
-                                  value={percentRangeKey(editingValue, editingValueTo)}
-                                  onChange={(event) => {
-                                    const [from = '', to = ''] = event.target.value.split(':');
-                                    setEditingValue(from);
-                                    setEditingValueTo(to);
-                                  }}
-                                >
-                                  {SCANNER_PERCENT_RANGES.map((range) => (
-                                    <option
-                                      key={percentRangeKey(range.from, range.to)}
-                                      value={percentRangeKey(range.from, range.to)}
-                                    >
-                                      {percentRangeLabel(range.from, range.to)}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            )
                           )}
                           {movingAverageField && (
                             <div className={styles.targetFields}>
@@ -2173,9 +2132,7 @@ export default function ScannerPage() {
                           disabled={
                             (editingNeedsValue && !editingValue.trim()) ||
                             (isScannerCrossField(editingField) && editingLength === editingLength2) ||
-                            ((isScannerRangeOperator(editingOperator) ||
-                              isScannerPercentRangeOperator(editingOperator)) &&
-                              !editingValueTo.trim())
+                            (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
                           }
                           onClick={() => applyFieldFilter()}
                         >

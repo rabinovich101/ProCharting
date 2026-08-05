@@ -1,110 +1,84 @@
-# "Between %" condition for the SMA / EMA scanner filters
+# Typed percentage bounds for the SMA / EMA scanner filters
 
 ## The ask
 
-> add `between %` to my SMA and EMA — it should act like `above %` and `below %` in the
-> scanner's manual setup. The goal is a **range between percentages**, dynamic: choose
-> exactly from *N*% to *M*%.
+> Remove `Between %` from SMA and EMA. I only want to be able to type the percentage
+> manually in `Above %` and `Below %`.
 
-## What already exists (verified in `TEST/binance-chart-test/lib/scanner.ts`)
+(Supersedes the previous pass, which added a `Between %` operator. The real need was never
+a new condition — it was that the existing percentage bands were not typeable.)
 
-- `abovePercent` / `belowPercent` are already moving-average operators
-  (`SCANNER_MOVING_AVERAGE_OPERATORS`, line 593) and the matcher **already** evaluates a
-  two-sided band: `deviation >= from && (to === null || deviation <= to)` (line 1106).
-- So the engine can already do ranges. The limit is the **UI**: the "Percentage" control
-  is a `<select>` locked to the 17 canned pairs in `SCANNER_PERCENT_RANGES`
-  (`app/scanner/page.tsx:1991`) — `0–3`, `0–5`, `0–10`, `0–20`, `0–30`, then
-  `3+ … 90+`. Nothing lets you type `2%` to `7%`.
-- Percent operators are only valid against a **target series** (price, another average, a
-  band) — `isScannerTargetedFilter`, line 1017. A percentage of nothing is meaningless.
+## What was wrong
 
-## Decisions (taken as the domain call, not asked)
+`Above %` / `Below %` already evaluate a `from`–`to` band in
+`matchesScannerTargetFilter`, but the Manual-setup control was a `<select>` locked to the
+seventeen canned pairs in `SCANNER_PERCENT_RANGES` — `0–3`, `0–5`, `0–10`, `0–20`, `0–30`,
+then `3+ … 90+`. Nothing let you ask for `8.5%` to `12.25%`.
 
-1. **`betweenPercent` is a signed band.** `deviation = (source − target) / |target| × 100`;
-   positive = the average is **above** the target, negative = **below**. Match when the
-   deviation lands inside `[min(from,to), max(from,to)]`. This one operator then covers
-   every case with exact typed numbers:
-   - `2 → 7` = 2–7 % above the target
-   - `−7 → −2` = 2–7 % below
-   - `−3 → 3` = hugging the target within ±3 %
-   It is a strict superset of the `Above %` / `Below %` bands, which is exactly "act as
-   above % and below %".
-2. **Free-typed bounds, not a preset list.** That is the "dynamic" half of the ask. Reuses
-   the existing `.valueFields` + `.editorField` From/To recipe already drawn for `between`
-   — no new visual element, no new token, so the design flow has nothing new to draw.
-3. **Bounds are order-insensitive** (`min`/`max`), matching the numeric `between` operator.
-4. **Both bounds required** before the filter counts as active — an incomplete range is a
-   no-op rather than silently matching nothing.
-5. Keeps the existing target requirement: `Value` is excluded from the target list, exactly
-   like `Above %` / `Below %`.
+## Plan
 
-## Not built (flagged to the user instead)
-
-- "At least X % away from price on **either** side" is the *complement* of a band. The
-  scanner ANDs its filters, so it cannot be stacked out of two filters — it would need a
-  separate `Outside %` operator. Out of scope for this ask; offered as a follow-up.
+1. Revert `betweenPercent` completely — operator, matcher branch, validation helper, label,
+   summary wording, editor branch, tests.
+2. Replace the percentage `<select>` with a typed `From %` / `To %` pair, reusing the
+   existing `.valueFields` + `.editorField` recipe the numeric `between` already draws
+   (no new visual element, no new token — nothing for the design flow to draw).
+3. `From %` is required, `To %` optional — an empty ceiling keeps the engine's existing
+   "or more" semantics, so no capability is lost when the preset list goes.
+4. Delete `SCANNER_PERCENT_RANGES` and the `percentRangeKey` / `percentRangeLabel` helpers,
+   now dead.
+5. Switching the condition to a percentage clears both boxes — a value carried over from
+   `gt` (a price, an indicator level) would read as a nonsense percentage.
+6. Keep the preset conditions list untouched: `Below Price by 0% to 10%` and friends are
+   one-click shortcuts that write the same `value`/`valueTo`, so the common bands stay fast.
 
 ## Checklist
 
-- [x] `lib/scanner.ts` — add `betweenPercent` to `SCANNER_FILTER_OPERATORS`
-- [x] `lib/scanner.ts` — add it to `SCANNER_MOVING_AVERAGE_OPERATORS`
-- [x] `lib/scanner.ts` — `isScannerPercentOperator` covers it; add
-      `isScannerPercentRangeOperator` for the "needs two typed bounds" branches
-- [x] `lib/scanner.ts` — `isScannerFieldFilterActive` requires both bounds for it
-- [x] `lib/scanner.ts` — `matchesScannerTargetFilter` signed-band branch
-- [x] `app/scanner/page.tsx` — `Between %` operator label
-- [x] `app/scanner/page.tsx` — From % / To % inputs instead of the preset `<select>`
-- [x] `app/scanner/page.tsx` — sign-convention hint under the inputs
-- [x] `app/scanner/page.tsx` — sensible defaults when switching to the condition
-- [x] `app/scanner/page.tsx` — chip summary wording + Apply-button guard
-- [x] `tests/scanner.test.mts` — validation, activeness, matching (above / below / straddling)
-- [x] `pnpm test:scanner` green
-- [x] Playwright: drive the real editor, confirm the rows returned match the band
+- [x] `lib/scanner.ts` — drop `betweenPercent` from `SCANNER_FILTER_OPERATORS`
+- [x] `lib/scanner.ts` — drop it from `SCANNER_MOVING_AVERAGE_OPERATORS`
+- [x] `lib/scanner.ts` — revert `isScannerPercentOperator`, delete
+      `isScannerPercentRangeOperator`
+- [x] `lib/scanner.ts` — revert `isScannerFieldFilterActive` and the matcher branch
+- [x] `lib/scanner.ts` — delete the now-dead `SCANNER_PERCENT_RANGES`
+- [x] `app/scanner/page.tsx` — drop the label, summary and editor branch
+- [x] `app/scanner/page.tsx` — typed `From %` / `To %` replacing the preset `<select>`
+- [x] `app/scanner/page.tsx` — delete `percentRangeKey` / `percentRangeLabel`
+- [x] `app/scanner/page.tsx` — clear both boxes when switching to a percentage condition
+- [x] `tests/scanner.test.mts` — fractional bounds, an unlisted band, open-ended, wrong side
+- [x] `tests/e2e/scanner.spec.ts` — type `8.5` → `12.25`, then clear the ceiling
+- [x] `pnpm test` green
+- [x] `npx playwright test tests/e2e/scanner.spec.ts` green
 - [x] `ARCHITECTURE.md` sync
 
 ## Review
 
 ### What changed
 
-**`TEST/binance-chart-test/lib/scanner.ts`**
+**`TEST/binance-chart-test/lib/scanner.ts`** — back to two percentage conditions. The
+`betweenPercent` operator, its signed-band matcher branch, `isScannerPercentRangeOperator`
+and the both-bounds-required rule are all gone, and `SCANNER_PERCENT_RANGES` went with them
+since nothing reads it any more. `matchesScannerTargetFilter` is byte-for-byte its original
+one-sided form, plus a comment naming the open-ended case.
 
-- `betweenPercent` joins `SCANNER_FILTER_OPERATORS` and `SCANNER_MOVING_AVERAGE_OPERATORS`,
-  so it validates and renders wherever `Above %` / `Below %` already do.
-- `isScannerPercentOperator` now covers all three percent conditions — that one predicate is
-  what already gates "needs a target series", "keeps a second bound" and "needs a typed
-  value" — and a new `isScannerPercentRangeOperator` marks the one needing *two* bounds.
-- `isScannerFieldFilterActive` requires both bounds to parse for `betweenPercent`.
-- `matchesScannerTargetFilter` gained a signed-band branch: deviation measured once,
-  positive above / negative below, compared against `min`/`max` of the two bounds.
+**`TEST/binance-chart-test/app/scanner/page.tsx`** — Manual setup renders `From %` and
+`To %` text inputs (`inputMode="decimal"`, placeholders `0` and `Any`) in the same
+`.valueFields` row the numeric `between` uses, under a `.numericHint` that names the
+average and the direction — *"How far EMA sits above the target. Leave To empty to keep the
+band open-ended."* Apply stays disabled until `From %` is filled; `To %` never blocks it.
+Switching the condition to a percentage clears both boxes.
 
-**`TEST/binance-chart-test/app/scanner/page.tsx`**
-
-- `Between %` label; the "Percentage" preset `<select>` stays for `Above %` / `Below %`,
-  while `Between %` renders **From % / To %** text inputs in the existing `.valueFields`
-  recipe, under a `.numericHint` spelling out the sign convention.
-- Switching to `Between %` seeds `-5 → 5`; the Apply button stays disabled (and
-  `applyFieldFilter` refuses) until both bounds are typed; the chip reads
-  `SMA 20 1D between 2% and 7% of price`.
-
-**Tests** — `tests/scanner.test.mts` gained shape validation (with and without a target),
-activeness with a missing bound, and matching for a band above, below, straddling the
-target and with reversed bounds. `tests/e2e/scanner.spec.ts` gained
-*"screens a moving average by a typed percentage band"*, which drives the real editor.
+**Tests** — `tests/scanner.test.mts` covers fractional bounds (`0.5`–`1.5`), a band no
+preset ever offered (`8`–`12`), an empty ceiling, and the opposite side returning nothing.
+`tests/e2e/scanner.spec.ts` replaced the `Between %` test with *"types the percentage bounds
+of a Below % moving-average filter"*.
 
 ### Verification
 
 - `pnpm test` — all six suites pass.
-- `npx playwright test tests/e2e/scanner.spec.ts` — 15/15 pass, including the new one:
-  mock rows AAPL (SMA20 189 vs price 210 = -10%) and NVDA (178.2 vs 180 = -1%);
-  `-12 → -8` returns AAPL only, `-3 → 3` returns NVDA only, the request carries
-  `{operator: 'betweenPercent', value: '-12', valueTo: '-8', target: 'price'}`, and a
-  half-typed band disables Apply.
-- Screenshots of the editor confirmed the new fields match the existing `between` From/To
-  chrome; screenshots deleted afterwards.
-- No CSS touched, so no new hardcoded colors — the grep gate is vacuously clean.
-
-### Left out deliberately
-
-"At least X% away from price on **either** side" is the complement of a band. Filters are
-ANDed, so it cannot be stacked from two filters; it would need a separate `Outside %`
-operator. Flagged to the user rather than built.
+- `npx playwright test tests/e2e/scanner.spec.ts` — 15/15 pass. The new one types
+  `8.5` → `12.25` on SMA 20 vs price, asserts the request carries
+  `{operator: 'belowPercent', value: '8.5', valueTo: '12.25'}` and the chip reads
+  `SMA 20 1D below price by 8.5%–12.25%` (AAPL at −10% matches, NVDA at −1% does not), then
+  clears the ceiling to `0.5% or more` and both rows return.
+- Screenshots confirmed the empty state (placeholders, Apply disabled), a typed band, an
+  open-ended band and the untouched preset list; deleted afterwards.
+- No CSS touched, so the no-new-hardcoded-colors gate is vacuously clean.

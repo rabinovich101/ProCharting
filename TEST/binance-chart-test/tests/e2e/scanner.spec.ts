@@ -697,7 +697,7 @@ test('compares a moving average against another series in manual setup', async (
   await expect(restored.getByRole('button', { name: 'Manual setup' })).toBeVisible();
 });
 
-test('screens a moving average by a typed percentage band', async ({ page }) => {
+test('types the percentage bounds of a Below % moving-average filter', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
 
@@ -709,22 +709,19 @@ test('screens a moving average by a typed percentage band', async ({ page }) => 
 
   const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
   await editor.getByRole('button', { name: 'Manual setup' }).click();
-  // Unlike Above % / Below %, the band takes typed bounds instead of a canned list, and
-  // like them it needs a series to measure against.
-  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('betweenPercent');
+  // The band is typed, not chosen off a list, and still needs a series to measure against.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('belowPercent');
   await expect(editor.getByRole('combobox', { name: 'Target' })).toHaveValue('price');
   await expect(editor.getByRole('combobox', { name: 'Percentage' })).toHaveCount(0);
   const from = editor.getByRole('textbox', { name: 'From percent' });
   const to = editor.getByRole('textbox', { name: 'To percent' });
-  await expect(from).toHaveValue('-5');
-  await expect(to).toHaveValue('5');
-
-  // A half-typed band cannot be applied.
-  await to.fill('');
+  await expect(from).toHaveValue('');
+  await expect(to).toHaveValue('');
   await expect(editor.getByRole('button', { name: 'Apply' })).toBeDisabled();
 
-  await from.fill('-12');
-  await to.fill('-8');
+  // A band no preset ever offered, with a fractional bound.
+  await from.fill('8.5');
+  await to.fill('12.25');
 
   const appliedRequest = page.waitForRequest((request) => {
     const requestUrl = new URL(request.url());
@@ -739,34 +736,36 @@ test('screens a moving average by a typed percentage band', async ({ page }) => 
   expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
     {
       field: 'sma',
-      operator: 'betweenPercent',
-      value: '-12',
+      operator: 'belowPercent',
+      value: '8.5',
       length: '20',
       timeframe: '1D',
       target: 'price',
-      valueTo: '-8',
+      valueTo: '12.25',
     },
   ]);
 
   // Apple's SMA 20 sits 10% under price, NVIDIA's only 1%.
-  const chip = page.getByRole('button', { name: 'SMA 20 1D between -12% and -8% of price' });
+  const chip = page.getByRole('button', { name: 'SMA 20 1D below price by 8.5%–12.25%' });
   await expect(chip).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 
-  // Straddling zero flips the result to the average hugging price.
+  // Reopening keeps the typed bounds; clearing the upper one leaves it open-ended.
   await chip.click();
   const restored = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
-  await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('betweenPercent');
-  await expect(restored.getByRole('textbox', { name: 'From percent' })).toHaveValue('-12');
-  await expect(restored.getByRole('textbox', { name: 'To percent' })).toHaveValue('-8');
-  await restored.getByRole('textbox', { name: 'From percent' }).fill('-3');
-  await restored.getByRole('textbox', { name: 'To percent' }).fill('3');
+  await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('belowPercent');
+  await expect(restored.getByRole('textbox', { name: 'From percent' })).toHaveValue('8.5');
+  await expect(restored.getByRole('textbox', { name: 'To percent' })).toHaveValue('12.25');
+  await restored.getByRole('textbox', { name: 'From percent' }).fill('0.5');
+  await restored.getByRole('textbox', { name: 'To percent' }).fill('');
   await restored.getByRole('button', { name: 'Apply' }).click();
 
-  await expect(page.getByRole('button', { name: 'SMA 20 1D between -3% and 3% of price' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'SMA 20 1D below price by 0.5% or more' }),
+  ).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
-  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
 test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {
