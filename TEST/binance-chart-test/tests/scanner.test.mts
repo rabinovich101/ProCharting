@@ -3,16 +3,22 @@ import assert from 'node:assert/strict';
 import {
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MAX_SLOPE_LOOKBACK,
   applyScannerQuery,
   collectScannerIndicatorColumns,
+  collectScannerSlopeRequests,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
+  isScannerSlopeFilterActive,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
   parseScannerNumber,
   parseScannerSearchParams,
+  scannerFilterIdentity,
   scannerIndicatorColumn,
+  scannerSlopeColumn,
+  stripScannerSlopes,
   type ScannerRow,
 } from '../lib/scanner.ts';
 import {
@@ -945,6 +951,192 @@ assert.equal(
 );
 // A typed band costs no extra columns beyond the average itself.
 assert.deepEqual(collectScannerIndicatorColumns([belowPriceBand]), []);
+
+// --- Slope: the average against its own past -------------------------------------------
+// TradingView serves an average at the current bar and at [1]/[2] only, so both ends of a
+// slope are rebuilt from daily closes and carried under synthetic `@bars` keys. Apple's
+// SMA 150 is 3 points higher than ten bars ago (+1.5%); NVIDIA's is 4 lower (-2%).
+const slopeRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { SMA20: 189, 'SMA150@0': 203, 'SMA150@10': 200 } },
+  { ...rows[2]!, technicals: { SMA20: 178.2, 'SMA150@0': 196, 'SMA150@10': 200 } },
+];
+const risingSma150 = {
+  field: 'sma',
+  operator: 'gte',
+  value: '',
+  length: '150',
+  timeframe: '1D',
+  slopeOperator: 'gt',
+  slopeLookback: '10',
+} as const;
+assert.equal(scannerSlopeColumn('sma', '150', 10), 'SMA150@10');
+assert.equal(scannerSlopeColumn('ema', undefined, 0), 'EMA20@0');
+assert.equal(isScannerSlopeFilterActive(risingSma150), true);
+// A slope needs no other condition to carry the chip.
+assert.deepEqual(
+  applyScannerQuery(slopeRows, { ...defaults, fieldFilters: [risingSma150] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(slopeRows, {
+    ...defaults,
+    fieldFilters: [{ ...risingSma150, slopeOperator: 'lt' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// The percentage conditions measure the move against the older value: +1.5% and -2%.
+assert.deepEqual(
+  applyScannerQuery(slopeRows, {
+    ...defaults,
+    fieldFilters: [
+      { ...risingSma150, slopeOperator: 'abovePercent', slopeValue: '1', slopeValueTo: '2' },
+    ],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.equal(
+  applyScannerQuery(slopeRows, {
+    ...defaults,
+    fieldFilters: [
+      { ...risingSma150, slopeOperator: 'abovePercent', slopeValue: '2', slopeValueTo: '5' },
+    ],
+  }).total,
+  0,
+);
+// An empty upper bound leaves the band open-ended, as everywhere else in the scanner.
+assert.deepEqual(
+  applyScannerQuery(slopeRows, {
+    ...defaults,
+    fieldFilters: [{ ...risingSma150, slopeOperator: 'belowPercent', slopeValue: '1.5' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// A row whose history never arrived cannot pass a slope condition.
+assert.equal(
+  applyScannerQuery([{ ...rows[0]!, technicals: { 'SMA150@0': 203 } }], {
+    ...defaults,
+    fieldFilters: [risingSma150],
+  }).total,
+  0,
+);
+
+// The user's own scan: SMA 150 sitting 5-10% under price and higher than ten bars ago.
+// Apple qualifies on both halves; NVIDIA's SMA 150 is falling, so the band alone is not
+// enough. Both conditions live on one chip.
+const slopedBand = {
+  ...belowPriceBand,
+  length: '150',
+  value: '5',
+  valueTo: '10',
+  slopeOperator: 'gt',
+  slopeLookback: '10',
+} as const;
+const bandRows: ScannerRow[] = [
+  { ...slopeRows[0]!, technicals: { ...slopeRows[0]!.technicals, SMA150: 196 } },
+  { ...slopeRows[1]!, technicals: { ...slopeRows[1]!.technicals, SMA150: 168 } },
+];
+assert.deepEqual(
+  applyScannerQuery(bandRows, { ...defaults, fieldFilters: [slopedBand] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+// Without the slope both rows clear the 5-10% band, so the slope is what narrows it.
+assert.equal(
+  applyScannerQuery(bandRows, { ...defaults, fieldFilters: stripScannerSlopes([slopedBand]) })
+    .total,
+  2,
+);
+assert.deepEqual(stripScannerSlopes([slopedBand])[0], {
+  field: 'sma',
+  operator: 'belowPercent',
+  value: '5',
+  valueTo: '10',
+  length: '150',
+  target: 'price',
+  timeframe: '1D',
+});
+
+// One request per length and lookback, however many chips ask for it.
+assert.deepEqual(collectScannerSlopeRequests([slopedBand, risingSma150]), [
+  { field: 'sma', length: '150', lookback: 10 },
+]);
+assert.deepEqual(
+  collectScannerSlopeRequests([
+    slopedBand,
+    { ...risingSma150, field: 'ema', slopeLookback: '20' },
+  ]),
+  [
+    { field: 'sma', length: '150', lookback: 10 },
+    { field: 'ema', length: '150', lookback: 20 },
+  ],
+);
+// A slope costs no TradingView column: its two ends are ours. The band still needs the
+// average itself, and a chip that is nothing but a slope needs nothing at all.
+assert.deepEqual(collectScannerIndicatorColumns([slopedBand]), ['SMA150']);
+assert.deepEqual(
+  collectScannerIndicatorColumns([slopedBand]),
+  collectScannerIndicatorColumns(stripScannerSlopes([slopedBand])),
+);
+assert.deepEqual(collectScannerIndicatorColumns([risingSma150]), []);
+// Two chips can screen the same average, one of them on its slope, without colliding.
+assert.notEqual(scannerFilterIdentity(slopedBand), scannerFilterIdentity(stripScannerSlopes([slopedBand])[0]!));
+assert.equal(normalizeScannerFieldFilters([slopedBand, risingSma150]).length, 2);
+
+// Validation: the slope belongs to the two locally rebuilt averages, on the daily
+// timeframe, with a whole-bar lookback inside the cap.
+assert.equal(isScannerFieldFilter(risingSma150), true);
+assert.equal(isScannerFieldFilter({ ...risingSma150, field: 'hma', length: '9' }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, field: 'rsi', length: '14' }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, timeframe: '60' }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeOperator: 'crossesUp' }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeLookback: '0' }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeLookback: '2.5' }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeLookback: '' }), false);
+assert.equal(
+  isScannerFieldFilter({ ...risingSma150, slopeLookback: String(SCANNER_MAX_SLOPE_LOOKBACK) }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({
+    ...risingSma150,
+    slopeLookback: String(SCANNER_MAX_SLOPE_LOOKBACK + 1),
+  }),
+  false,
+);
+// A lookback with no condition, or a condition with no lookback, is not half a filter.
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeOperator: undefined }), false);
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeLookback: undefined }), false);
+// Only the percentage conditions carry bounds, and they need the lower one.
+assert.equal(isScannerFieldFilter({ ...risingSma150, slopeValue: '5' }), false);
+assert.equal(
+  isScannerFieldFilter({ ...risingSma150, slopeOperator: 'abovePercent', slopeValue: '' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ ...risingSma150, slopeOperator: 'abovePercent', slopeValue: '2.5' }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({
+    ...risingSma150,
+    slopeOperator: 'belowPercent',
+    slopeValue: '2',
+    slopeValueTo: 'lots',
+  }),
+  false,
+);
+// A slope filter is an indicator filter, so it still asks for the stock-only data path.
+assert.equal(hasActiveScannerIndicatorFilters([risingSma150]), true);
+// It also survives the URL round trip the browser uses.
+assert.deepEqual(
+  parseScannerSearchParams(
+    new URLSearchParams({ filters: JSON.stringify([slopedBand]) }),
+  ).fieldFilters,
+  [slopedBand],
+);
 
 // Outside is the complement of between, on plain values.
 assert.deepEqual(

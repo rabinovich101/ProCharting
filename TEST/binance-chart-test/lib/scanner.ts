@@ -563,11 +563,10 @@ export const hasActiveScannerIndicatorFilters = (
 ) =>
   fieldFilters.some(
     (filter) =>
-      (isScannerIndicatorField(filter.field) ||
-        SCANNER_LEGACY_INDICATOR_FIELDS.includes(
-          filter.field as ScannerLegacyIndicatorField,
-        )) &&
-      isScannerFieldFilterActive(filter),
+      ((isScannerIndicatorField(filter.field) ||
+        SCANNER_LEGACY_INDICATOR_FIELDS.includes(filter.field as ScannerLegacyIndicatorField)) &&
+        isScannerFieldFilterActive(filter)) ||
+      isScannerSlopeFilterActive(filter),
   );
 
 export const SCANNER_FILTER_OPERATORS = [
@@ -614,6 +613,47 @@ export const isScannerPercentOperator = (operator: ScannerFilterOperator) =>
 /** Operators that need a second bound typed in (`valueTo`). */
 export const isScannerRangeOperator = (operator: ScannerFilterOperator) =>
   operator === 'between' || operator === 'outside';
+
+/**
+ * Averages the scanner can compare against their own past: TradingView's columns stop at
+ * `[2]`, so both ends of a slope are rebuilt locally from daily closes, and only these two
+ * averages are defined by closes alone.
+ */
+export const SCANNER_SLOPE_FIELDS = ['sma', 'ema'] as const;
+export type ScannerSlopeField = (typeof SCANNER_SLOPE_FIELDS)[number];
+
+export const isScannerSlopeField = (value: ScannerFilterField): value is ScannerSlopeField =>
+  SCANNER_SLOPE_FIELDS.includes(value as ScannerSlopeField);
+
+/** Conditions the slope row offers, reusing the vocabulary the chip already speaks. */
+export const SCANNER_SLOPE_OPERATORS: readonly ScannerFilterOperator[] = [
+  'gt',
+  'lt',
+  'abovePercent',
+  'belowPercent',
+];
+
+/** Keeps the daily-close history one slope scan needs bounded. */
+export const SCANNER_MAX_SLOPE_LOOKBACK = 400;
+
+/** The lookback is typed, so it is whole bars inside the cap or nothing. */
+export const parseScannerSlopeLookback = (value: string | undefined): number | null => {
+  const normalized = (value ?? '').trim();
+  if (!/^\d{1,3}$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return parsed >= 1 && parsed <= SCANNER_MAX_SLOPE_LOOKBACK ? parsed : null;
+};
+
+/**
+ * Synthetic `row.technicals` key for a locally rebuilt average, `lookback` bars back. The
+ * `@` never appears in a TradingView column, so these cannot collide with a fetched one.
+ */
+export const scannerSlopeColumn = (
+  field: ScannerSlopeField,
+  length?: string,
+  lookback = 0,
+): string =>
+  `${field === 'sma' ? 'SMA' : 'EMA'}${length || SCANNER_INDICATOR_DEFAULT_LENGTH[field]}@${lookback}`;
 
 export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'price',
@@ -726,6 +766,20 @@ export interface ScannerFieldFilter {
   targetLength?: string;
   /** Which line of a multi-line target (band, cloud) to compare against. */
   targetLine?: string;
+  /** Extra condition on the average's own past. Set together with `slopeLookback`. */
+  slopeOperator?: ScannerFilterOperator;
+  /** How many bars back the slope reads, as whole daily bars. */
+  slopeLookback?: string;
+  /** Lower percentage bound of the move, for the slope's percentage conditions. */
+  slopeValue?: string;
+  /** Optional upper percentage bound of the move. */
+  slopeValueTo?: string;
+}
+
+export interface ScannerSlopeRequest {
+  field: ScannerSlopeField;
+  length: string;
+  lookback: number;
 }
 
 export interface ScannerRow {
@@ -905,6 +959,76 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   return filter.value.trim().length > 0;
 }
 
+/**
+ * Whether the filter carries a usable slope condition. The lookback is what switches the
+ * row on, and daily closes are the only history behind it, so it stays on the daily
+ * timeframe.
+ */
+export function isScannerSlopeFilterActive(filter: ScannerFieldFilter): boolean {
+  if (!isScannerSlopeField(filter.field)) return false;
+  if (
+    (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME) !==
+    SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+  )
+    return false;
+  if (parseScannerSlopeLookback(filter.slopeLookback) === null) return false;
+  const operator = filter.slopeOperator;
+  if (!operator || !SCANNER_SLOPE_OPERATORS.includes(operator)) return false;
+  if (!isScannerPercentOperator(operator)) return true;
+  return parseScannerNumber(filter.slopeValue ?? '') !== null;
+}
+
+/** The averages a query has to rebuild locally, one entry per length and lookback. */
+export const collectScannerSlopeRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerSlopeRequest[] => {
+  const requests = new Map<string, ScannerSlopeRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerSlopeFilterActive(filter)) continue;
+    const field = filter.field as ScannerSlopeField;
+    const length = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH[field];
+    const lookback = parseScannerSlopeLookback(filter.slopeLookback)!;
+    requests.set(`${field}:${length}:${lookback}`, { field, length, lookback });
+  }
+  return Array.from(requests.values());
+};
+
+/** The same filters without their slope halves, for the pass that picks the candidates. */
+export const stripScannerSlopes = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerFieldFilter[] =>
+  fieldFilters.map((filter) => {
+    const stripped: ScannerFieldFilter = { ...filter };
+    delete stripped.slopeOperator;
+    delete stripped.slopeLookback;
+    delete stripped.slopeValue;
+    delete stripped.slopeValueTo;
+    return stripped;
+  });
+
+/** Evaluates the average against its own value `slopeLookback` bars back. */
+const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const field = filter.field as ScannerSlopeField;
+  const lookback = parseScannerSlopeLookback(filter.slopeLookback);
+  if (lookback === null) return false;
+  const current = row.technicals?.[scannerSlopeColumn(field, filter.length, 0)];
+  const past = row.technicals?.[scannerSlopeColumn(field, filter.length, lookback)];
+  if (typeof current !== 'number' || !Number.isFinite(current)) return false;
+  if (typeof past !== 'number' || !Number.isFinite(past)) return false;
+
+  const operator = filter.slopeOperator;
+  if (operator === 'gt') return current > past;
+  if (operator === 'lt') return current < past;
+  if (past === 0) return false;
+  const distance = operator === 'abovePercent' ? current - past : past - current;
+  const move = (distance / Math.abs(past)) * 100;
+  const from = parseScannerNumber(filter.slopeValue ?? '');
+  if (from === null) return false;
+  const to = parseScannerNumber(filter.slopeValueTo ?? '');
+  // An empty upper bound leaves the band open-ended ("rose 10% or more").
+  return move >= from && (to === null || move <= to);
+};
+
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
   if (!isScannerIndicatorField(filter.field)) return filter.field;
   if (isScannerCrossField(filter.field)) {
@@ -917,6 +1041,9 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     filter.field,
     scannerIndicatorColumn(filter.field, filter.length, filter.timeframe),
     ...(target ? [target] : []),
+    // Two chips may screen the same column, one of them on its slope. Keeping the slope in
+    // the identity stops the deduplication from swallowing the second condition.
+    ...(isScannerSlopeFilterActive(filter) ? [`@${filter.slopeLookback}`] : []),
   ].join(':');
 }
 
@@ -928,8 +1055,12 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     SCANNER_FILTER_OPERATORS.includes(candidate.operator as ScannerFilterOperator) &&
     typeof candidate.value === 'string' &&
     (candidate.valueTo === undefined || typeof candidate.valueTo === 'string') &&
-    (candidate.length2 === undefined || typeof candidate.length2 === 'string');
+    (candidate.length2 === undefined || typeof candidate.length2 === 'string') &&
+    (candidate.slopeLookback === undefined || typeof candidate.slopeLookback === 'string') &&
+    (candidate.slopeValue === undefined || typeof candidate.slopeValue === 'string') &&
+    (candidate.slopeValueTo === undefined || typeof candidate.slopeValueTo === 'string');
   if (!hasValidShape) return false;
+  if (!isScannerSlopedFilter(candidate)) return false;
   const field = candidate.field as ScannerFilterField;
   if (isScannerIndicatorField(field)) {
     const lengths = SCANNER_INDICATOR_LENGTHS[field];
@@ -967,6 +1098,35 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
         (isScannerMovingAverageField(field) &&
           SCANNER_MOVING_AVERAGE_OPERATORS.includes(candidate.operator as ScannerFilterOperator))
     : TEXT_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator);
+};
+
+/**
+ * Validates the slope half of a filter: it belongs to the two locally rebuilt averages on
+ * the daily timeframe, needs a whole-bar lookback, and only its percentage conditions carry
+ * bounds.
+ */
+const isScannerSlopedFilter = (candidate: Partial<ScannerFieldFilter>): boolean => {
+  const operator = candidate.slopeOperator;
+  if (
+    operator === undefined &&
+    candidate.slopeLookback === undefined &&
+    candidate.slopeValue === undefined &&
+    candidate.slopeValueTo === undefined
+  )
+    return true;
+  if (!isScannerSlopeField(candidate.field as ScannerFilterField)) return false;
+  if (
+    (candidate.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME) !==
+    SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+  )
+    return false;
+  if (operator === undefined || !SCANNER_SLOPE_OPERATORS.includes(operator)) return false;
+  if (parseScannerSlopeLookback(candidate.slopeLookback) === null) return false;
+  if (!isScannerPercentOperator(operator)) {
+    return candidate.slopeValue === undefined && candidate.slopeValueTo === undefined;
+  }
+  if (parseScannerNumber(candidate.slopeValue ?? '') === null) return false;
+  return candidate.slopeValueTo === undefined || parseScannerNumber(candidate.slopeValueTo) !== null;
 };
 
 /**
@@ -1100,6 +1260,8 @@ const matchesScannerTargetFilter = (row: ScannerRow, filter: ScannerFieldFilter)
 
 /** One row's verdict for one filter. Shared by the scan API, the MCP tool and the tests. */
 export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  // The slope stacks on top of the chip's own condition, and can also stand on its own.
+  if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
   if (!isScannerFieldFilterActive(filter)) return true;
   if (isScannerCrossField(filter.field)) {
     return resolveScannerCrossDirection(row, filter) === filter.value;
@@ -1143,10 +1305,11 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   return true;
 };
 
-export const applyScannerQuery = (
+/** Every row a query keeps, before sorting and paging. */
+export const filterScannerRows = (
   rows: readonly ScannerRow[],
-  query: ScannerQuery,
-): { rows: ScannerRow[]; total: number } => {
+  query: ScannerFilterState,
+): ScannerRow[] => {
   const search = query.query.toLocaleUpperCase();
   const minPrice = parseScannerNumber(query.minPrice);
   const maxPrice = parseScannerNumber(query.maxPrice);
@@ -1156,7 +1319,7 @@ export const applyScannerQuery = (
   const maxVolume = parseScannerNumber(query.maxVolume);
   const fieldFilters = query.fieldFilters ?? [];
 
-  const filtered = rows.filter((row) => {
+  return rows.filter((row) => {
     if (!query.assetGroups.includes(row.assetGroup)) return false;
     if (
       search &&
@@ -1176,6 +1339,13 @@ export const applyScannerQuery = (
     }
     return true;
   });
+};
+
+export const applyScannerQuery = (
+  rows: readonly ScannerRow[],
+  query: ScannerQuery,
+): { rows: ScannerRow[]; total: number } => {
+  const filtered = filterScannerRows(rows, query);
 
   const direction = query.direction === 'asc' ? 1 : -1;
   filtered.sort((left, right) => {

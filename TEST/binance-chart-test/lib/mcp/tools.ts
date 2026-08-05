@@ -9,12 +9,15 @@ import {
   SCANNER_FILTER_OPERATORS,
   SCANNER_FILTER_TARGETS,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MAX_SLOPE_LOOKBACK,
+  SCANNER_SLOPE_OPERATORS,
   SCANNER_SORT_KEYS,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
+import { resolveScannerSlopes } from '@/lib/scannerBars';
 import { loadScannerAssetGroup } from '@/lib/scannerProviders';
 import {
   compileProScript,
@@ -106,6 +109,18 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
             ? { targetLength: candidate.targetLength }
             : {}),
           ...(typeof candidate.targetLine === 'string' ? { targetLine: candidate.targetLine } : {}),
+          ...(typeof candidate.slopeOperator === 'string'
+            ? { slopeOperator: candidate.slopeOperator }
+            : {}),
+          ...(typeof candidate.slopeLookback === 'string'
+            ? { slopeLookback: candidate.slopeLookback }
+            : {}),
+          ...(typeof candidate.slopeValue === 'string'
+            ? { slopeValue: candidate.slopeValue.slice(0, 80) }
+            : {}),
+          ...(typeof candidate.slopeValueTo === 'string'
+            ? { slopeValueTo: candidate.slopeValueTo.slice(0, 80) }
+            : {}),
         };
         return isScannerFieldFilter(normalized) ? [normalized] : [];
       }).slice(0, 20)
@@ -147,14 +162,15 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     throw new Error('Scanner data is temporarily unavailable for the requested asset groups.');
   }
 
-  const { rows: matched, total } = applyScannerQuery(rows, query);
+  const slopes = await resolveScannerSlopes(rows, query);
+  const { rows: matched, total } = applyScannerQuery(slopes.rows, query);
   const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
   return {
     total,
     offset: query.offset,
     limit: query.limit,
     updatedAt: Date.now(),
-    warnings,
+    warnings: [...warnings, ...slopes.warnings],
     rows: matched.map((row) => trimScannerRow(row, extraFields)),
   };
 };
@@ -366,13 +382,34 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 description:
                   'Line of a multi-line target: upper/basis/lower, upper/middle/lower, or conversion/base/lead1/lead2.',
               },
+              slopeOperator: {
+                type: 'string',
+                enum: [...SCANNER_SLOPE_OPERATORS],
+                description:
+                  'Extra condition on the average\'s own past, for sma/ema on the 1D timeframe: ' +
+                  'gt/lt for higher/lower than it was, abovePercent/belowPercent for a rise/fall band.',
+              },
+              slopeLookback: {
+                type: 'string',
+                description: `How many daily bars back the slope reads, 1-${SCANNER_MAX_SLOPE_LOOKBACK}. Required by slopeOperator.`,
+              },
+              slopeValue: {
+                type: 'string',
+                description: 'Lower percentage bound of the move, for slope abovePercent/belowPercent.',
+              },
+              slopeValueTo: {
+                type: 'string',
+                description: 'Optional upper percentage bound of the move. Empty leaves the band open-ended.',
+              },
             },
             required: ['field', 'operator', 'value'],
           },
           description:
             'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"}, ' +
             '{field: "sma", operator: "crossesUp", value: "", length: "50", target: "sma", targetLength: "200", timeframe: "1D"} ' +
-            'for a golden cross, or {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}.',
+            'for a golden cross, {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}, ' +
+            'or {field: "sma", operator: "belowPercent", value: "5", valueTo: "10", length: "150", target: "price", ' +
+            'slopeOperator: "gt", slopeLookback: "10"} for an SMA 150 that sits 5-10% under price and is higher than it was 10 bars ago.',
         },
         search: { type: 'string', description: 'Free-text match on symbol, name, market, currency.' },
         sort: { type: 'string', enum: [...SCANNER_SORT_KEYS], description: 'Defaults to quoteVolume.' },

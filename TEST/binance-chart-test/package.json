@@ -11,6 +11,7 @@
     "lint": "next lint",
     "test": "pnpm run test:strategy && pnpm run test:strategy-expressions && pnpm run test:shared-indicators && pnpm run test:symbol-expressions && pnpm run test:scanner && pnpm run test:stock-provider",
     "test:scanner": "node --experimental-strip-types tests/scanner.test.mts",
+    "test:scanner-slope": "npx -y tsx tests/scanner-slope.test.mts",
     "test:stock-provider": "node --experimental-strip-types tests/stock-provider.test.mts",
     "test:strategy-expressions": "node --experimental-strip-types tests/strategy-expressions.test.mts",
     "test:shared-indicators": "node --experimental-strip-types tests/shared-indicators.test.mts",

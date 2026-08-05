@@ -30,20 +30,27 @@ import {
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_NUMERIC_FILTER_FIELDS,
+  SCANNER_SLOPE_OPERATORS,
   SCANNER_FILTER_TARGETS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerCrossField,
   isScannerCrossOperator,
+  isScannerFieldFilterActive,
   isScannerFilterState,
   isScannerIndicatorField,
   isScannerMovingAverageField,
   isScannerPercentOperator,
   isScannerRangeOperator,
+  isScannerSlopeField,
+  isScannerSlopeFilterActive,
   isScannerTableView,
+  parseScannerNumber,
   parseScannerPresetDefinition,
+  parseScannerSlopeLookback,
   scannerFilterIdentity,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
@@ -60,6 +67,7 @@ import {
   type ScannerPreset,
   type ScannerResponse,
   type ScannerRow,
+  type ScannerSlopeField,
   type ScannerSortKey,
   type ScannerTableView,
 } from '@/lib/scanner';
@@ -552,6 +560,21 @@ const operatorLabel = (operator: ScannerFilterOperator, movingAverage: boolean) 
   (movingAverage ? MOVING_AVERAGE_OPERATOR_LABELS[operator] : undefined) ??
   OPERATOR_LABELS[operator];
 
+/** The slope row's own wording: the average measured against its own past. */
+const SLOPE_OPERATOR_LABELS: Partial<Record<ScannerFilterOperator, string>> = {
+  gt: 'Higher than it was',
+  lt: 'Lower than it was',
+  abovePercent: 'Rose by %',
+  belowPercent: 'Fell by %',
+};
+
+const SLOPE_SUMMARY_LABELS: Partial<Record<ScannerFilterOperator, string>> = {
+  gt: 'higher than',
+  lt: 'lower than',
+  abovePercent: 'up',
+  belowPercent: 'down',
+};
+
 const TARGET_LABELS: Record<ScannerFilterTarget, string> = {
   value: 'Value',
   open: 'Open',
@@ -770,6 +793,20 @@ const targetSummary = (filter: ScannerFieldFilter): string => {
 
 const percentSummary = (filter: ScannerFieldFilter) =>
   filter.valueTo ? `${filter.value}%–${filter.valueTo}%` : `${filter.value}% or more`;
+
+/** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
+const slopeSummary = (filter: ScannerFieldFilter): string => {
+  if (!isScannerSlopeFilterActive(filter)) return '';
+  const operator = filter.slopeOperator!;
+  const bars = `${filter.slopeLookback} bars`;
+  if (!isScannerPercentOperator(operator)) {
+    return `and ${SLOPE_SUMMARY_LABELS[operator]} ${bars} ago`;
+  }
+  const band = filter.slopeValueTo
+    ? `${filter.slopeValue}%–${filter.slopeValueTo}%`
+    : `${filter.slopeValue}% or more`;
+  return `and ${SLOPE_SUMMARY_LABELS[operator]} ${band} over ${bars}`;
+};
 
 /** Finds the preset an existing filter came from, so editing reopens the same view. */
 const matchingPresetId = (
@@ -1025,6 +1062,11 @@ export default function ScannerPage() {
   const [editingTargetLine, setEditingTargetLine] = useState('');
   const [editingManual, setEditingManual] = useState(false);
   const [presetSearch, setPresetSearch] = useState('');
+  /** Empty means the chip carries no slope condition. */
+  const [editingSlopeOperator, setEditingSlopeOperator] = useState('');
+  const [editingSlopeLookback, setEditingSlopeLookback] = useState('');
+  const [editingSlopeValue, setEditingSlopeValue] = useState('');
+  const [editingSlopeValueTo, setEditingSlopeValueTo] = useState('');
 
   const markPresetDirty = useCallback(() => {
     if (!activePresetId) return;
@@ -1329,6 +1371,10 @@ export default function ScannerPage() {
       setEditingLength2('');
       setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     }
+    setEditingSlopeOperator(isScannerSlopeField(field) ? (existing?.slopeOperator ?? '') : '');
+    setEditingSlopeLookback(existing?.slopeLookback ?? '');
+    setEditingSlopeValue(existing?.slopeValue ?? '');
+    setEditingSlopeValueTo(existing?.slopeValueTo ?? '');
     const target = existing?.target ?? 'value';
     setEditingTarget(isScannerMovingAverageField(field) ? target : 'value');
     setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
@@ -1342,6 +1388,48 @@ export default function ScannerPage() {
     );
   };
 
+  /**
+   * The slope half of the filter being edited, or null when the editor carries none. Daily
+   * closes are the history behind it, so it only rides on a 1D moving average.
+   */
+  const editingSlope = (
+    field: ScannerFilterField,
+  ): Pick<
+    ScannerFieldFilter,
+    'slopeOperator' | 'slopeLookback' | 'slopeValue' | 'slopeValueTo'
+  > | null => {
+    const lookback = editingSlopeLookback.trim();
+    const operator = editingSlopeOperator as ScannerFilterOperator;
+    if (
+      !isScannerSlopeField(field) ||
+      editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME ||
+      !editingSlopeOperator ||
+      parseScannerSlopeLookback(lookback) === null
+    )
+      return null;
+    if (!isScannerPercentOperator(operator)) {
+      return { slopeOperator: operator, slopeLookback: lookback };
+    }
+    const slopeValue = editingSlopeValue.trim();
+    if (parseScannerNumber(slopeValue) === null) return null;
+    const slopeValueTo = editingSlopeValueTo.trim();
+    if (slopeValueTo && parseScannerNumber(slopeValueTo) === null) return null;
+    return {
+      slopeOperator: operator,
+      slopeLookback: lookback,
+      slopeValue,
+      ...(slopeValueTo ? { slopeValueTo } : {}),
+    };
+  };
+
+  /** Switching the slope condition keeps it valid: only the bands carry percentage bounds. */
+  const changeEditingSlopeOperator = (operator: string) => {
+    setEditingSlopeOperator(operator);
+    setEditingSlopeValue('');
+    setEditingSlopeValueTo('');
+    if (operator && !editingSlopeLookback.trim()) setEditingSlopeLookback('10');
+  };
+
   const applyFieldFilter = (overrides?: Partial<ScannerFieldFilter>) => {
     if (!editingField) return;
     const operator = overrides?.operator ?? editingOperator;
@@ -1351,7 +1439,9 @@ export default function ScannerPage() {
     const value = (overrides?.value ?? editingValue).trim();
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
     const needsValue = !comparesSeries || isScannerPercentOperator(operator);
-    if (needsValue && !value) return;
+    const slope = editingSlope(editingField);
+    // A slope can carry the chip on its own, so the main condition may stay empty.
+    if (needsValue && !value && !slope) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
@@ -1382,6 +1472,7 @@ export default function ScannerPage() {
           }
         : {}),
       ...(keepsSecondBound && valueTo ? { valueTo } : {}),
+      ...(slope ?? {}),
     };
     const nextIdentity = scannerFilterIdentity(nextFilter);
     const remainingFilters = activeFieldFilters.filter((filter) => {
@@ -1412,6 +1503,12 @@ export default function ScannerPage() {
       setEditingValue('');
       setEditingValueTo('');
     }
+  };
+
+  /** The slope reads daily bars, so leaving the daily timeframe drops it. */
+  const changeEditingTimeframe = (timeframe: ScannerIndicatorTimeframe) => {
+    setEditingTimeframe(timeframe);
+    if (timeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME) changeEditingSlopeOperator('');
   };
 
   const changeEditingTarget = (target: ScannerFilterTarget) => {
@@ -1462,8 +1559,10 @@ export default function ScannerPage() {
       return `${INDICATOR_SHORT_LABELS[filter.field]} ${fastLength}/${slowLength} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} ${direction.toLocaleLowerCase()}`;
     }
     const target = filter.target ?? 'value';
-    const suffix =
-      target !== 'value'
+    // A slope can stand alone, and then there is no main condition to word.
+    const suffix = !isScannerFieldFilterActive(filter)
+      ? ''
+      : target !== 'value'
         ? isScannerPercentOperator(filter.operator)
           ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
           : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
@@ -1480,6 +1579,7 @@ export default function ScannerPage() {
         length,
         INDICATOR_TIMEFRAME_SUMMARIES[timeframe],
         suffix,
+        slopeSummary(filter),
       ]
         .filter(Boolean)
         .join(' ');
@@ -1508,6 +1608,15 @@ export default function ScannerPage() {
     : [];
   const editingComparesSeries = movingAverageField !== null && editingTarget !== 'value';
   const editingNeedsValue = !editingComparesSeries || isScannerPercentOperator(editingOperator);
+  const slopeField: ScannerSlopeField | null =
+    editingField &&
+    isScannerSlopeField(editingField) &&
+    editingTimeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+      ? editingField
+      : null;
+  const editingSlopeFilter = editingField ? editingSlope(editingField) : null;
+  /** A condition is chosen but its lookback or band is not typed in yet. */
+  const editingSlopeIncomplete = Boolean(editingSlopeOperator) && editingSlopeFilter === null;
 
   return (
     <main className={styles.shell}>
@@ -1847,7 +1956,9 @@ export default function ScannerPage() {
                               aria-label="Timeframe"
                               value={editingTimeframe}
                               onChange={(event) =>
-                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                                changeEditingTimeframe(
+                                  event.target.value as ScannerIndicatorTimeframe,
+                                )
                               }
                             >
                               {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
@@ -2102,6 +2213,86 @@ export default function ScannerPage() {
                           )}
                         </>
                       )}
+                      {slopeField && (
+                        <>
+                          <div className={styles.valueFields}>
+                            <label className={styles.editorField}>
+                              <span>And its own slope</span>
+                              <select
+                                aria-label="Slope"
+                                value={editingSlopeOperator}
+                                onChange={(event) =>
+                                  changeEditingSlopeOperator(event.target.value)
+                                }
+                              >
+                                <option value="">No slope condition</option>
+                                {SCANNER_SLOPE_OPERATORS.map((operator) => (
+                                  <option key={operator} value={operator}>
+                                    {SLOPE_OPERATOR_LABELS[operator]}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {editingSlopeOperator && (
+                              <label className={styles.editorField}>
+                                <span>Bars ago</span>
+                                <input
+                                  aria-label="Bars ago"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={editingSlopeLookback}
+                                  onChange={(event) =>
+                                    setEditingSlopeLookback(event.target.value)
+                                  }
+                                  placeholder="10"
+                                />
+                              </label>
+                            )}
+                          </div>
+                          {editingSlopeOperator &&
+                            isScannerPercentOperator(
+                              editingSlopeOperator as ScannerFilterOperator,
+                            ) && (
+                              <div className={styles.valueFields}>
+                                <label className={styles.editorField}>
+                                  <span>Move from %</span>
+                                  <input
+                                    aria-label="Slope move from"
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={editingSlopeValue}
+                                    onChange={(event) =>
+                                      setEditingSlopeValue(event.target.value)
+                                    }
+                                    placeholder="0"
+                                  />
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>Move to %</span>
+                                  <input
+                                    aria-label="Slope move to"
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={editingSlopeValueTo}
+                                    onChange={(event) =>
+                                      setEditingSlopeValueTo(event.target.value)
+                                    }
+                                    placeholder="Any"
+                                  />
+                                </label>
+                              </div>
+                            )}
+                          {editingSlopeOperator && (
+                            <p className={styles.numericHint}>
+                              {INDICATOR_SHORT_LABELS[slopeField]}{' '}
+                              {editingLength || SCANNER_INDICATOR_DEFAULT_LENGTH[slopeField]} today
+                              against itself {editingSlopeLookback.trim() || '10'} daily bars ago,
+                              rebuilt from daily closes. Up to{' '}
+                              {SCANNER_MAX_SLOPE_LOOKBACK} bars.
+                            </p>
+                          )}
+                        </>
+                      )}
                       {isScannerCrossField(editingField) && editingLength === editingLength2 && (
                         <p className={styles.numericHint}>
                           Fast and slow lengths must be different.
@@ -2130,7 +2321,10 @@ export default function ScannerPage() {
                           className={styles.applyFilterButton}
                           type="button"
                           disabled={
-                            (editingNeedsValue && !editingValue.trim()) ||
+                            (editingNeedsValue &&
+                              !editingValue.trim() &&
+                              editingSlopeFilter === null) ||
+                            editingSlopeIncomplete ||
                             (isScannerCrossField(editingField) && editingLength === editingLength2) ||
                             (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
                           }

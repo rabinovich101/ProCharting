@@ -354,6 +354,42 @@ its own one-click percentage conditions (`Below Price by 0% to 10%`, `… by 20%
 so the common bands stay one tap away while any other band is typed. Averages without a length grid (VWMA, VWAP) list
 only the ten price-relative presets.
 
+### Slope: an average against its own past
+
+An SMA or EMA filter can carry a **second condition on the same chip**: the average now
+against its own value `slopeLookback` bars back (`slopeOperator` `gt`/`lt` for higher/lower
+than it was, `abovePercent`/`belowPercent` with `slopeValue`/`slopeValueTo` for a typed
+band of the move). The lookback is any whole number of daily bars up to
+`SCANNER_MAX_SLOPE_LOOKBACK` (400). It stacks on the chip's own condition — "SMA 150 sits
+5–10% under price **and** is higher than it was 10 bars ago" is one filter — and can also
+stand alone, in which case the main condition stays empty.
+
+TradingView's scanner serves an average at the current bar and at `[1]`/`[2]` only:
+`SMA20[3]` and beyond come back `null`, on daily and on every other timeframe, so there is
+no column for "the same average N bars back". The exact window identity
+(`SMA_L(t−k) = ((L+k)·SMA_{L+k}(t) − k·SMA_k(t)) / L`) reproduces TradingView's own values
+but needs both `k` and `L+k` on its served length grid — SMA 150 with a 10-bar lookback
+would need `SMA160`, which is not served — and has no EMA equivalent. So both ends of a
+slope are rebuilt locally, in `lib/scannerSlope.ts`, from Alpaca daily closes
+(`timeframe=1Day`, `adjustment=split`, SIP with an IEX fallback) using the very
+`simpleMovingAverageValues` / `exponentialMovingAverageValues` the chart draws with. On
+the same universe those land within a cent of TradingView's `SMA150` column; where a
+corporate action makes them disagree, the comparison is still sound because **both ends
+come from the same series** and are never mixed with a fetched column. The values ride in
+`row.technicals` under synthetic `SMA150@0` / `SMA150@10` keys, which cannot collide with a
+TradingView column, and cost no column budget.
+
+`lib/scannerBars.ts` is the bar store: a process-local LRU of daily closes per symbol
+(one hour, 8k symbols, negative results cached so symbols without history are not re-asked),
+filled through Alpaca's multi-symbol bars endpoint in chunks sized to one 10k-bar page. An
+SMA needs `length + lookback` closes, an EMA three lengths more because it has no finite
+window, capped at 1300. `resolveScannerSlopes` runs after the rest of the query has already
+chosen its rows: it re-filters with the slopes stripped, ranks the survivors by traded
+value, waits for at most `SCANNER_MAX_SLOPE_SYMBOLS` (600) uncached symbols, and warms the
+remainder in the background so the next scan covers more, reporting the shortfall as a
+scanner warning rather than silently narrowing the result. A slope filter counts as an
+indicator filter, so it keeps the stocks-only guard.
+
 Exact duplicate calculations are collapsed, inactive filters do not request
 data, and each query/provider request is capped to sixteen distinct non-base
 indicator columns — a flat allowance rather than one slot per field, because a
