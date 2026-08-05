@@ -60,42 +60,71 @@ from warm-up to the correct period.
 ## Volume-Scored Support and Resistance
 
 `calculateVolumeSupportResistance` in `TEST/binance-chart-test/lib/indicators.ts` backs the
-`sr-volume` catalog entry (formula `vwsr`). It reuses the existing
-`calculatePivotPointsHighLow` swing detector rather than reimplementing pivots, then
-agglomerates the price-sorted swings into bands while each next pivot sits within the merge
-distance of the running centre. That centre is volume-weighted, so a level settles where the
-trading happened; feeds reporting no volume fall back to a plain mean. Swing highs and lows
+`sr-volume` catalog entry (formula `vwsr`). Candidates come from two sources that cover each
+other's blind spots, and using only the first is a design error worth not repeating:
+
+- **Confirmed swing pivots**, via the existing `calculatePivotPointsHighLow`. These catch
+  spike highs and lows that little volume ever traded at.
+- **High-volume nodes of the window's volume profile.** Pivots are structurally *not* where
+  volume sits: a pivot is the extreme of a swing, while volume piles up in the middle of the
+  consolidations between swings. Measured on MU daily, not one of the six heaviest volume
+  nodes had a pivot within 1% of it, and the whole 471 -> 1255 run printed no 10-bar pivot at
+  all, so a pivot-only candidate set could not propose a level anywhere near the price no
+  matter how it was scored.
+
+The profile uses geometric bins so one bin means the same percentage move at $10 and $1,000.
+Bins are `SR_PROFILE_BIN_MULTIPLE` merge-distances wide on purpose: at one merge-distance a
+bin is the same order as the tick step, so whether it catches one price or two is decided by
+where its edge falls — a 100% ripple of alignment noise that reads as a node. The profile is
+then smoothed, and a node must be a peak over a neighbourhood *and* above the average bin.
+Testing only against immediate neighbours with `>=` is not enough: on a flat profile every
+bin passes, and because neighbouring bins sit one merge-distance apart they chain-merge into
+a single bogus level at the midpoint of the range.
+
+Candidates are clustered into price bands by a greedy walk up the sorted prices, with a
+volume-weighted centre so a level settles where the business was. Swing highs and lows
 cluster **together** on purpose — a broken resistance that later holds as support is one
-level — and each band is classified as support or resistance against the last close, so a
-level flips side as price crosses it rather than being duplicated.
+level — and each band is classified against the last close, so a level flips side as price
+crosses it rather than being duplicated.
 
-Each band is rated `1 + 9 × (0.50·volume + 0.20·touches + 0.15·recency + 0.15·rejection)`,
-rounded into 1-10. The volume term is the volume that actually traded inside the band,
-prorated by how much of each bar's range overlaps it, so one wide-range bar cannot donate its
-full volume to every level it spans; it is a mini volume profile at the level rather than the
-pivot bars' own volume. The remaining weight is what stops a single fat bar outranking a
-level retested five times: separated touch count (pivots closer together than the pivot
-lookback count once, so a consolidation is not five visits), exponential recency decay on the
-last touch, and the furthest move away from the level in ATR units.
+Each band is rated `1 + 9 x (0.50*turnover + 0.20*touches + 0.15*recency + 0.15*rejection)`,
+rounded into 1-10:
 
-**Only the last `History bars` (default 300) can form a level.** Running over everything
-loaded is actively wrong, not merely slower: on a chart holding decades of history the
-heaviest bands sit at prices the symbol left behind long ago — split-adjusted share volume
-down there is enormous and price dwelt in a very narrow absolute range — so every
-strongest-rated level lands hundreds of times below the current price and none of them are
-tradeable. A 40-year AAPL daily chart rates its top six levels at ~$0.37 against a $309 last
-price without the bound. The window also keeps volume comparable between the levels being
-ranked against one another. ATR is still measured over the full history so the window's
-opening bars have a warmed-up unit, and the returned indices are mapped back to
-full-history positions because that is what the renderer draws against.
+- **Turnover, not share volume.** Traded value inside the band, prorated by how much of each
+  bar's range overlaps it so a wide-range bar cannot donate its full volume to every level it
+  spans. Share count is not comparable across a symbol that has moved 10x: MU's $121 node
+  shows 1149M shares against 108M at $918, but in traded value that is $139B against $99B.
+- **Touches are bar visits to the band, not pivots landing in it.** A level price respected
+  without printing a swing still counts. Under the pivot-only rule every level on real data
+  came back with exactly one touch, which made this term dead weight. Visits closer together
+  than the pivot lookback count once, so chop is not five touches.
+- **Recency** decays exponentially on the last visit, half-life a quarter of the window.
+- **Rejection** is how far price left the level within `pivotBars`, in ATR, direction taken
+  from which side the touch bar closed.
+
+**Only the last `History bars` are considered.** Running over everything loaded is actively
+wrong: on a chart holding decades the heaviest bands sit at prices the symbol left behind
+long ago, so every strongest-rated level is untradeable — a 40-year AAPL daily chart rated
+its top six at ~$0.37 against a $309 last price. The window also keeps turnover comparable
+between the levels being ranked. ATR still comes from the full history so the window's
+opening bars have a warmed-up unit, and returned indices are mapped back to full-history
+positions because that is what the renderer draws against.
+
+Selection is not a plain top-N. Levels within `SR_DISPLAY_SEPARATION` merge-distances of one
+already taken are skipped, so `Max levels` means that many *distinct* zones rather than a
+ladder of near-identical lines inside one consolidation. Selection then alternates between
+resistance and support, because ranking purely by score buries the nearest support under a
+stack of resistance whenever price has just run up into a heavily traded zone; whichever side
+runs out yields its slots to the other.
 
 Rendering goes through the existing line and marker contracts, adding no renderer code. Each
-level is one `IndicatorLineSeries` holding `null` before its first touch and the level price
-from that bar onward, so a level is never drawn before the swing that created it; line width
-steps 1 → 2 → 3 at scores 5 and 8 so strength reads without the number. A `label` marker at
-the last touch carries `R 9` / `S 6`. Because two levels can legitimately rate the same
-score, the chart legend keys its value spans by position rather than by line label — the
-previous label key collided and produced duplicate-key warnings.
+level is one `IndicatorLineSeries` holding `null` before its first visit and the level price
+from that bar onward, so a level is never drawn before price traded there; line width steps
+1 -> 2 -> 3 at scores 5 and 8 so strength reads without the number. A `label` marker at the
+last visit carries `R 9` / `S 6`. Because two levels can legitimately rate the same score,
+the chart legend keys its value spans by position rather than by line label — the previous
+label key collided and produced duplicate-key warnings.
+
 
 ## Custom ProScript Indicators
 

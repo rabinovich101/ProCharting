@@ -119,6 +119,69 @@ Bounding candidate levels to the last `History bars` (default 300) fixes it and 
 comparable across the levels being ranked. This is standard for S/R implementations and is
 now covered by a test.
 
+## Round 2 — the MU chart had no support at 800
+
+The user looked at MU (last 917) and saw no level anywhere near 800, and assumed the
+indicator had a hole. It did, and a bigger one than "misses some levels". Diagnosed against
+600 real MU daily bars rather than from the screenshot.
+
+### What the data showed
+
+Every confirmed pivot in the 300-bar window:
+
+    L103  H129  H130  L193  L222  H261  L311  L358  L364  H456  H471  H1255
+
+The highest pivot below the 917 close is **471**. MU ran 471 -> 1255 without printing a
+single 10-bar pivot, so there was no candidate within 400 points of the price. The 800 level
+was not scoring low — it did not exist.
+
+Three defects, each verified rather than assumed:
+
+1. **Candidates were pivots only.** Fixed by adding volume-profile high-volume nodes.
+2. **Pivots are structurally never where the volume is.** Zero of the top six volume nodes
+   had a pivot within 1%. A pivot is a swing *extreme*; volume accumulates in the *middle*
+   of the consolidations between swings. So volume-weighted scoring over a pivot-only
+   candidate set could never surface the levels the indicator claims to rank.
+3. **Share volume is not comparable across a 10x move.** MU's $121 node holds 1149M shares
+   against 108M at $918 — but $139B against $99B in traded value. Switched to turnover.
+
+A fourth fell out of it: with touches counted only at pivots, **every** level on real data
+came back with `touches=1`, so the 20% touch weight was dead. Touches are now any bar
+entering the band.
+
+### On the Pine script the user asked about
+
+It would not have fixed this. Its candidates are also exclusively `ta.pivothigh` /
+`ta.pivotlow`, so it has the identical blind spot and would show nothing at 800 on MU either.
+Its touch-counting on band entry is the good idea and is now adopted. Its `maxVolEver` never
+decays while `volAt` is measured over a rolling window, so Absolute-mode scores drift down
+permanently; and its Relative mode forces a uniform 1-10 spread, which makes 10 mean "best of
+what is currently shown" rather than "strong". Neither was copied.
+
+### Two problems the fix created, and their fixes
+
+- **A ladder of near-identical levels.** Volume-profile plateaus put a local maximum in
+  nearly every bin, so one consolidation ate all six slots (1090/1076/1062/1048/1035/1021,
+  all scoring 7) and pushed 800 off the chart again. Fixed with separation-based selection
+  plus alternating support/resistance.
+- **Aliasing invented levels.** At one merge-distance a bin is the same order as the tick
+  step, so bins caught one price or two depending on where their edge fell — a 100% ripple
+  read as volume nodes. Caught by a deliberately featureless test fixture. Fixed by widening
+  the bins to several merge-distances and smoothing before peak detection.
+
+### Result on MU (917.98 close)
+
+    R 4  1255.00     the high
+    R 9   942.10     immediate overhead
+    S 7   804.23  <- the level that was missing
+    S 4   728.50
+    S 6   455.50 / S 7 418.72 / S 6 363.90 / S 5 357.67
+
+`Max levels` default raised 6 -> 8. Four new regression tests lock the defects: a
+consolidation with provably zero pivots must still produce a level, selected levels must be
+distinct zones, a featureless profile must invent nothing, and the touch count must exceed 1
+where price kept returning.
+
 ### Deliberately not done
 
 Zones (a band per level rather than a line) would need two lines plus a fill each, putting
