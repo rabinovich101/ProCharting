@@ -42,6 +42,7 @@ import {
   isScannerIndicatorField,
   isScannerMovingAverageField,
   isScannerPercentOperator,
+  isScannerPercentRangeOperator,
   isScannerRangeOperator,
   isScannerTableView,
   parseScannerPresetDefinition,
@@ -535,6 +536,7 @@ const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   crossesDown: 'Crosses down',
   abovePercent: 'Above %',
   belowPercent: 'Below %',
+  betweenPercent: 'Between %',
   is: 'Is',
   isNot: 'Is not',
   contains: 'Contains',
@@ -776,6 +778,10 @@ const targetSummary = (filter: ScannerFieldFilter): string => {
 
 const percentSummary = (filter: ScannerFieldFilter) =>
   filter.valueTo ? `${filter.value}%–${filter.valueTo}%` : `${filter.value}% or more`;
+
+/** "between -3% and 3% of price" — the signed band, as it reads on a filter chip. */
+const percentBandSummary = (filter: ScannerFieldFilter) =>
+  `between ${filter.value}% and ${filter.valueTo ?? ''}% of ${targetSummary(filter)}`;
 
 /** Finds the preset an existing filter came from, so editing reopens the same view. */
 const matchingPresetId = (
@@ -1358,6 +1364,7 @@ export default function ScannerPage() {
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
     const needsValue = !comparesSeries || isScannerPercentOperator(operator);
     if (needsValue && !value) return;
+    if (isScannerPercentRangeOperator(operator) && !valueTo) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
@@ -1412,7 +1419,11 @@ export default function ScannerPage() {
     const needsSeries = isScannerCrossOperator(operator) || isScannerPercentOperator(operator);
     if (needsSeries && editingTarget === 'value') changeEditingTarget('price');
     if (isScannerRangeOperator(operator) && editingTarget !== 'value') changeEditingTarget('value');
-    if (isScannerPercentOperator(operator)) {
+    if (isScannerPercentRangeOperator(operator)) {
+      // A band centred on the target, so both signs are visible before it is edited.
+      setEditingValue('-5');
+      setEditingValueTo('5');
+    } else if (isScannerPercentOperator(operator)) {
       const [range] = SCANNER_PERCENT_RANGES;
       setEditingValue(range?.from ?? '0');
       setEditingValueTo(range?.to ?? '');
@@ -1469,9 +1480,11 @@ export default function ScannerPage() {
     const target = filter.target ?? 'value';
     const suffix =
       target !== 'value'
-        ? isScannerPercentOperator(filter.operator)
-          ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
-          : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
+        ? isScannerPercentRangeOperator(filter.operator)
+          ? percentBandSummary(filter)
+          : isScannerPercentOperator(filter.operator)
+            ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
+            : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
         : isScannerRangeOperator(filter.operator)
           ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
           : `${operatorLabel(filter.operator, isScannerMovingAverageField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
@@ -1976,28 +1989,62 @@ export default function ScannerPage() {
                               ))}
                             </select>
                           </label>
-                          {isScannerPercentOperator(editingOperator) && (
-                            <label className={styles.editorField}>
-                              <span>Percentage</span>
-                              <select
-                                aria-label="Percentage"
-                                value={percentRangeKey(editingValue, editingValueTo)}
-                                onChange={(event) => {
-                                  const [from = '', to = ''] = event.target.value.split(':');
-                                  setEditingValue(from);
-                                  setEditingValueTo(to);
-                                }}
-                              >
-                                {SCANNER_PERCENT_RANGES.map((range) => (
-                                  <option
-                                    key={percentRangeKey(range.from, range.to)}
-                                    value={percentRangeKey(range.from, range.to)}
-                                  >
-                                    {percentRangeLabel(range.from, range.to)}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
+                          {isScannerPercentRangeOperator(editingOperator) ? (
+                            <>
+                              <div className={styles.valueFields}>
+                                <label className={styles.editorField}>
+                                  <span>From %</span>
+                                  <input
+                                    aria-label="From percent"
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={editingValue}
+                                    onChange={(event) => setEditingValue(event.target.value)}
+                                    placeholder="-5"
+                                    autoFocus
+                                  />
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>To %</span>
+                                  <input
+                                    aria-label="To percent"
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={editingValueTo}
+                                    onChange={(event) => setEditingValueTo(event.target.value)}
+                                    placeholder="5"
+                                  />
+                                </label>
+                              </div>
+                              <p className={styles.numericHint}>
+                                Distance from the target: positive is above it, negative below.
+                                −3 to 3 keeps the average within 3% either side.
+                              </p>
+                            </>
+                          ) : (
+                            isScannerPercentOperator(editingOperator) && (
+                              <label className={styles.editorField}>
+                                <span>Percentage</span>
+                                <select
+                                  aria-label="Percentage"
+                                  value={percentRangeKey(editingValue, editingValueTo)}
+                                  onChange={(event) => {
+                                    const [from = '', to = ''] = event.target.value.split(':');
+                                    setEditingValue(from);
+                                    setEditingValueTo(to);
+                                  }}
+                                >
+                                  {SCANNER_PERCENT_RANGES.map((range) => (
+                                    <option
+                                      key={percentRangeKey(range.from, range.to)}
+                                      value={percentRangeKey(range.from, range.to)}
+                                    >
+                                      {percentRangeLabel(range.from, range.to)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )
                           )}
                           {movingAverageField && (
                             <div className={styles.targetFields}>
@@ -2126,7 +2173,9 @@ export default function ScannerPage() {
                           disabled={
                             (editingNeedsValue && !editingValue.trim()) ||
                             (isScannerCrossField(editingField) && editingLength === editingLength2) ||
-                            (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
+                            ((isScannerRangeOperator(editingOperator) ||
+                              isScannerPercentRangeOperator(editingOperator)) &&
+                              !editingValueTo.trim())
                           }
                           onClick={() => applyFieldFilter()}
                         >

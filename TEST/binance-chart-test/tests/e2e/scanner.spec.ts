@@ -30,6 +30,8 @@ const rows = [
     peRatio: 31.5,
     rsi: 48,
     technicals: {
+      // 10% below the 210 close — the far end of the percentage bands.
+      SMA20: 189,
       'SMA12|60': 181,
       'SMA26|60': 180,
       'SMA12[1]|60': 179,
@@ -64,6 +66,8 @@ const rows = [
     peRatio: 45.6,
     rsi: 61.2,
     technicals: {
+      // Only 1% below the 180 close — hugging price.
+      SMA20: 178.2,
       'SMA12|60': 179,
       'SMA26|60': 180,
       'SMA12[1]|60': 181,
@@ -691,6 +695,78 @@ test('compares a moving average against another series in manual setup', async (
   await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('crossesUp');
   await restored.getByRole('button', { name: 'Back to preset conditions' }).click();
   await expect(restored.getByRole('button', { name: 'Manual setup' })).toBeVisible();
+});
+
+test('screens a moving average by a typed percentage band', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true })
+    .click();
+
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  // Unlike Above % / Below %, the band takes typed bounds instead of a canned list, and
+  // like them it needs a series to measure against.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('betweenPercent');
+  await expect(editor.getByRole('combobox', { name: 'Target' })).toHaveValue('price');
+  await expect(editor.getByRole('combobox', { name: 'Percentage' })).toHaveCount(0);
+  const from = editor.getByRole('textbox', { name: 'From percent' });
+  const to = editor.getByRole('textbox', { name: 'To percent' });
+  await expect(from).toHaveValue('-5');
+  await expect(to).toHaveValue('5');
+
+  // A half-typed band cannot be applied.
+  await to.fill('');
+  await expect(editor.getByRole('button', { name: 'Apply' })).toBeDisabled();
+
+  await from.fill('-12');
+  await to.fill('-8');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'sma');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'sma',
+      operator: 'betweenPercent',
+      value: '-12',
+      length: '20',
+      timeframe: '1D',
+      target: 'price',
+      valueTo: '-8',
+    },
+  ]);
+
+  // Apple's SMA 20 sits 10% under price, NVIDIA's only 1%.
+  const chip = page.getByRole('button', { name: 'SMA 20 1D between -12% and -8% of price' });
+  await expect(chip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // Straddling zero flips the result to the average hugging price.
+  await chip.click();
+  const restored = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('betweenPercent');
+  await expect(restored.getByRole('textbox', { name: 'From percent' })).toHaveValue('-12');
+  await expect(restored.getByRole('textbox', { name: 'To percent' })).toHaveValue('-8');
+  await restored.getByRole('textbox', { name: 'From percent' }).fill('-3');
+  await restored.getByRole('textbox', { name: 'To percent' }).fill('3');
+  await restored.getByRole('button', { name: 'Apply' }).click();
+
+  await expect(page.getByRole('button', { name: 'SMA 20 1D between -3% and 3% of price' })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
 test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {
