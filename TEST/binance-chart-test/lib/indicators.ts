@@ -48,6 +48,7 @@ export type IndicatorFormula =
   | 'chande-kroll'
   | 'pivots-std'
   | 'pivots-hl'
+  | 'vwsr'
   | 'zigzag'
   | 'fractals'
   | 'alligator'
@@ -1086,6 +1087,178 @@ export const calculatePivotPointsHighLow = (candles: Candle[], leftBars: number,
   return { highs, lows };
 };
 
+export interface VolumeSupportResistanceLevel {
+  price: number;
+  score: number;
+  kind: 'support' | 'resistance';
+  touches: number;
+  volume: number;
+  firstIndex: number;
+  lastIndex: number;
+}
+
+export interface VolumeSupportResistanceOptions {
+  pivotBars: number;
+  mergePercent: number;
+  maxLevels: number;
+  minScore: number;
+  lookbackBars: number;
+}
+
+const SR_MAX_LEVELS = 20;
+const SR_TOUCH_CAP = 5;
+const SR_REJECTION_CAP = 4;
+const SR_ATR_PERIOD = 14;
+const SR_MIN_LOOKBACK = 20;
+const SR_MAX_LOOKBACK = 5000;
+
+// Volume-weighted support and resistance.
+//
+// Swing pivots are clustered into price bands and each band is rated 1-10. Volume carries
+// half the weight, as asked; the other half separates a level retested five times from a
+// single fat bar. Highs and lows cluster together on purpose, so a broken resistance that
+// later holds as support stays one level — the band is classified against the last close.
+//
+// Only the last `lookbackBars` are considered. Running over everything loaded is actively
+// wrong: on a chart holding decades of history the heaviest bands sit at prices the symbol
+// left behind long ago (split-adjusted share volume down there is enormous and price dwelt
+// in a very narrow absolute range), so the strongest-rated levels would all be untradeable.
+// A bounded window also keeps volume comparable between the levels being ranked against
+// each other.
+export const calculateVolumeSupportResistance = (
+  candles: Candle[],
+  { pivotBars, mergePercent, maxLevels, minScore, lookbackBars }: VolumeSupportResistanceOptions
+): VolumeSupportResistanceLevel[] => {
+  const lookback = clampValue(Math.round(lookbackBars), SR_MIN_LOOKBACK, SR_MAX_LOOKBACK);
+  const offset = Math.max(0, candles.length - lookback);
+  const window = offset > 0 ? candles.slice(offset) : candles;
+  const barCount = window.length;
+  if (barCount < pivotBars * 2 + 2) return [];
+
+  const { highs, lows } = calculatePivotPointsHighLow(window, pivotBars, pivotBars);
+  type Pivot = { index: number; price: number; isHigh: boolean };
+  const pivots: Pivot[] = [
+    ...highs.map((pivot) => ({ ...pivot, isHigh: true })),
+    ...lows.map((pivot) => ({ ...pivot, isHigh: false })),
+  ].sort((a, b) => a.price - b.price);
+  if (pivots.length === 0) return [];
+
+  const tolerance = mergePercent / 100;
+  // ATR comes from the full history so the window's opening bars have a warmed-up unit.
+  const atr = averageTrueRangeValues(candles, SR_ATR_PERIOD);
+  const lastClose = window[barCount - 1].close;
+
+  // Agglomerate the price-sorted pivots while the next one sits within the merge distance of
+  // the running centre. The centre is volume-weighted so a level settles where the trading
+  // happened, falling back to a plain mean on feeds that report no volume.
+  type Cluster = { pivots: Pivot[]; weight: number; weighted: number; priceSum: number };
+  const centerOf = (cluster: Cluster) =>
+    cluster.weight > 0 ? cluster.weighted / cluster.weight : cluster.priceSum / cluster.pivots.length;
+
+  const clusters: Cluster[] = [];
+  pivots.forEach((pivot) => {
+    const weight = Math.max(window[pivot.index].volume, 0);
+    const current = clusters[clusters.length - 1];
+    const center = current ? centerOf(current) : 0;
+
+    if (current && center > 0 && (pivot.price - center) / center <= tolerance) {
+      current.pivots.push(pivot);
+      current.weight += weight;
+      current.weighted += pivot.price * weight;
+      current.priceSum += pivot.price;
+      return;
+    }
+
+    clusters.push({ pivots: [pivot], weight, weighted: pivot.price * weight, priceSum: pivot.price });
+  });
+
+  const halfLife = Math.max(20, barCount / 4);
+
+  const measured = clusters.map((cluster) => {
+    const center = centerOf(cluster);
+    const bandTop = center * (1 + tolerance);
+    const bandBottom = center * (1 - tolerance);
+
+    // Volume that actually traded inside the band, prorated by how much of each bar's range
+    // falls in it, so one wide-range bar cannot donate its full volume to every level it spans.
+    let volume = 0;
+    for (let index = 0; index < barCount; index += 1) {
+      const candle = window[index];
+      const range = candle.high - candle.low;
+      if (range <= 0) {
+        if (candle.high >= bandBottom && candle.high <= bandTop) volume += Math.max(candle.volume, 0);
+        continue;
+      }
+      const overlap = Math.min(candle.high, bandTop) - Math.max(candle.low, bandBottom);
+      if (overlap <= 0) continue;
+      volume += Math.max(candle.volume, 0) * Math.min(overlap / range, 1);
+    }
+
+    // Retests, and how hard price rejected from each of them. Pivots closer together than the
+    // pivot lookback are one visit, so a consolidation at the level is not counted five times.
+    const ordered = [...cluster.pivots].sort((a, b) => a.index - b.index);
+    let touches = 0;
+    let previousTouch = -Infinity;
+    let rejection = 0;
+
+    ordered.forEach((pivot) => {
+      if (pivot.index - previousTouch >= pivotBars) {
+        touches += 1;
+        previousTouch = pivot.index;
+      }
+
+      const unit = atr[offset + pivot.index];
+      if (unit === null || !(unit > 0)) return;
+
+      const limit = Math.min(barCount - 1, pivot.index + pivotBars);
+      let extreme = pivot.isHigh ? window[pivot.index].low : window[pivot.index].high;
+      for (let step = pivot.index + 1; step <= limit; step += 1) {
+        extreme = pivot.isHigh
+          ? Math.min(extreme, window[step].low)
+          : Math.max(extreme, window[step].high);
+      }
+      const distance = pivot.isHigh ? pivot.price - extreme : extreme - pivot.price;
+      rejection = Math.max(rejection, distance / unit);
+    });
+
+    return {
+      price: center,
+      volume,
+      touches,
+      rejection,
+      // Back to full-history indices, which is what the renderer draws against.
+      firstIndex: offset + ordered[0].index,
+      lastIndex: offset + ordered[ordered.length - 1].index,
+    };
+  });
+
+  const maxVolume = measured.reduce((peak, level) => Math.max(peak, level.volume), 0);
+  const floorScore = clampValue(Math.round(minScore), 1, 10);
+
+  return measured
+    .map((level): VolumeSupportResistanceLevel => {
+      const volumeScore = maxVolume > 0 ? level.volume / maxVolume : 0;
+      const touchScore = Math.min(level.touches, SR_TOUCH_CAP) / SR_TOUCH_CAP;
+      const recencyScore = Math.pow(0.5, (candles.length - 1 - level.lastIndex) / halfLife);
+      const rejectionScore = Math.min(level.rejection, SR_REJECTION_CAP) / SR_REJECTION_CAP;
+      const rating = 0.5 * volumeScore + 0.2 * touchScore + 0.15 * recencyScore + 0.15 * rejectionScore;
+
+      return {
+        price: level.price,
+        score: clampValue(Math.round(1 + 9 * rating), 1, 10),
+        kind: level.price > lastClose ? 'resistance' : 'support',
+        touches: level.touches,
+        volume: level.volume,
+        firstIndex: level.firstIndex,
+        lastIndex: level.lastIndex,
+      };
+    })
+    .filter((level) => level.score >= floorScore)
+    .sort((a, b) => b.score - a.score || b.volume - a.volume)
+    .slice(0, clampValue(Math.round(maxLevels), 1, SR_MAX_LEVELS))
+    .sort((a, b) => b.price - a.price);
+};
+
 export const calculateZigZagSeries = (candles: Candle[], deviationPercent: number, depth: number) => {
   const values = emptySeries(candles.length);
   if (candles.length < 2) return values;
@@ -1687,6 +1860,47 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
         })),
       ];
       return { lines: [], markers };
+    }
+
+    case 'vwsr': {
+      const levels = calculateVolumeSupportResistance(candles, {
+        pivotBars: period,
+        mergePercent: percent,
+        maxLevels: period2,
+        minScore: period3,
+        lookbackBars: period4,
+      });
+      if (levels.length === 0) return { lines: [], noData: true };
+
+      const lines: IndicatorLineSeries[] = [];
+      const markers: IndicatorMarker[] = [];
+
+      levels.forEach((level) => {
+        const levelColor = level.kind === 'resistance' ? color : secondaryColor;
+        const initial = level.kind === 'resistance' ? 'R' : 'S';
+        // A level is never drawn before the swing that formed it.
+        const values: Series = emptySeries(candles.length);
+        for (let index = level.firstIndex; index < candles.length; index += 1) {
+          values[index] = level.price;
+        }
+
+        lines.push({
+          label: `${initial}${level.score}`,
+          color: levelColor,
+          values,
+          lineWidth: level.score >= 8 ? 3 : level.score >= 5 ? 2 : 1,
+        });
+        markers.push({
+          index: level.lastIndex,
+          price: level.price,
+          shape: 'label',
+          color: levelColor,
+          text: `${initial} ${level.score}`,
+          position: level.kind === 'resistance' ? 'above' : 'below',
+        });
+      });
+
+      return { lines, markers };
     }
 
     case 'zigzag':
@@ -3599,6 +3813,24 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     defaults: { period: 7, source: 'close', color: '#673ab7' },
   },
   {
+    id: 'sr-volume',
+    name: 'Support & Resistance (Volume)',
+    shortName: 'S/R Vol',
+    description: 'Volume-scored support and resistance levels rated 1-10',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'vwsr',
+    defaults: {
+      period: 10,
+      period2: 6,
+      period3: 1,
+      period4: 300,
+      percent: 0.5,
+      color: '#f23645',
+      secondaryColor: '#089981',
+    },
+  },
+  {
     id: 'stochastic',
     name: 'Stochastic',
     shortName: 'Stoch',
@@ -3997,6 +4229,8 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${period} ${trim(multiplier)} ${period2}`;
     case 'zigzag':
       return `${trim(percent)}% ${period}`;
+    case 'vwsr':
+      return `${period4} ${period} ${trim(percent)}%`;
     case 'fractals':
       return `${period}`;
     case 'alligator':
@@ -4108,6 +4342,13 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   'ma-ribbon': { period: 'Length 1', period2: 'Length 2', period3: 'Length 3', period4: 'Length 4' },
   alligator: { period: 'Jaw length', period2: 'Teeth length', period3: 'Lips length' },
   'pivots-hl': { period: 'Pivot high bars', period2: 'Pivot low bars' },
+  vwsr: {
+    period: 'Pivot lookback bars',
+    period2: 'Max levels',
+    period3: 'Min score',
+    period4: 'History bars',
+    percent: 'Merge distance %',
+  },
   zigzag: { percent: 'Deviation %', period: 'Depth' },
   'linreg-channel': { period: 'Length', multiplier: 'Deviation' },
   env: { percent: 'Percent' },
@@ -4175,6 +4416,7 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   },
   'pivots-std': { color: 'P color', secondaryColor: 'R color', tertiaryColor: 'S color' },
   'pivots-hl': { color: 'High color', secondaryColor: 'Low color' },
+  vwsr: { color: 'Resistance color', secondaryColor: 'Support color' },
   fractals: { color: 'Up fractal', secondaryColor: 'Down fractal' },
   'woodies-cci': { secondaryColor: 'Turbo color' },
 };
