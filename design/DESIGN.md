@@ -213,6 +213,11 @@ spacing:
   s8: 20px
   s9: 24px
 
+motion:
+  fast: 120ms ease
+  ui: 160ms ease
+  flash: 520ms ease-out
+
 components:
   button-toolbar:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
@@ -341,6 +346,17 @@ components:
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 6px
     marginTop: 6px
+  price-flash:
+    padding: 2px 4px
+    margin: -2px -4px
+    rounded: "{rounded.xs}"
+    animation: "{motion.flash}"
+  price-flash-up:
+    backgroundFrom: "color-mix(in srgb, {colors.positive} 22%, transparent)"
+    backgroundTo: transparent
+  price-flash-down:
+    backgroundFrom: "color-mix(in srgb, {colors.negative} 22%, transparent)"
+    backgroundTo: transparent
   panel:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
@@ -698,6 +714,34 @@ Friday.
   The glyph sits in the row's leading 12px marker track — the row is a grid, so a
   glyph anywhere else costs the ticker its width — and appears only when the session
   is **not** regular: an open market is the assumption, not news.
+
+### Price flash (`price-flash`)
+
+Every polled price flashes its direction when it changes: a background tint of
+`{colors.positive}`/`{colors.negative}` at 22% fading to transparent over
+`{motion.flash}` (520ms ease-out). The number keeps its own ink — the flash is
+background only, so it never fights the up/down colour beside it. The tint sits in a
+`2px 4px` box with a matching negative margin and `{rounded.xs}`, so it has a shape to
+fill and nothing moves.
+
+TradingView does this by swapping the cell to a solid success/danger fill with white
+ink. **Ours is deliberately lighter**: on a dense violet list several solid blocks at
+once read as alerts, while a soft tint registers peripherally — you notice the market
+is moving without being pulled off whatever you were reading.
+
+Applies to **quote surfaces only**: watchlist row prices (table and compact) and the
+right-bar details quotes including the extended-hours one. Explicitly *not* the chart
+legend or the price-scale label, which retick many times a second on crypto — there a
+flash is a strobe, not a signal.
+
+Two rules keep it a pulse rather than a strobe:
+- **First paint never flashes.** A value that just mounted has not changed.
+- **Flashes never overlap.** The charted symbol's row reads its price off the live
+  socket rather than the poll, so on crypto it can move several times a second; a
+  change arriving while a flash is still running is absorbed — the number updates,
+  the animation is not restarted. Cap: one flash per `{motion.flash}`.
+
+`prefers-reduced-motion: reduce` drops the animation; the number still updates.
 
 ### Panels (`panel`) — right widget bar
 

@@ -116,6 +116,30 @@ keeps its neutral price. Drawn into the gallery as a third card
 `DESIGN.md` as `session-quote-details`, since the details variant had only existed in
 prose before.
 
+### Follow-up 2 — price tick flash
+
+Live numbers changed silently, so nothing told the reader the feed was alive. Every
+polled quote now flashes its direction on change: a 22% tint of `--positive`/
+`--negative` fading out over a new `--motion-flash` (520ms ease-out) token. Lighter
+than TradingView's solid success/danger block on purpose — on a dense violet list
+several solid cells at once read as alerts, a soft tint registers peripherally.
+
+Applied to watchlist rows (table + compact) and the details quotes including the
+extended-hours one; the chart legend and price-scale label are excluded (they retick
+many times a second on crypto — a strobe, not a signal). First paint never flashes,
+and flashes never overlap: the charted symbol's row is fed by the live socket, so a
+change arriving mid-flash is absorbed. Measured in the running app: 23 flashes in 25s
+across 9 elements, smallest gap on a single element 1998ms — well over the 520ms
+ceiling. `prefers-reduced-motion: reduce` removes the animation (verified:
+`animation-name: none`).
+
+**Build gotcha worth remembering:** the first cut animated `background` between two
+`color-mix()` keyframes and rendered *nothing* in the app while working fine in the
+gallery. Lightning CSS drops a `from` frame whose value is `color-mix()`, leaving
+`@keyframes { to { background: none } }`. The fix — colour in a normal rule on a
+`::before` layer, only `opacity` animated — is now what both the app and the gallery
+use, and is documented in ARCHITECTURE.md so the next animation does not rediscover it.
+
 ### Notes / known drift
 
 - Extended-hours **candles** are still not plotted; the series stays regular-hours only.

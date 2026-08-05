@@ -127,6 +127,11 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  /* Motion. Canonical source: design/tokens.css. Theme-independent, so :root —
+     the same reason the type tokens live here rather than on .chart-terminal. */
+  --motion-fast: 120ms ease;
+  --motion-ui: 160ms ease;
+  --motion-flash: 520ms ease-out;
   --font-sans: var(--font-rubik, "Rubik");
   --font-mono: Monaco, Menlo, "Ubuntu Mono", var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
 }
@@ -2924,6 +2929,56 @@ button.watchlist-advanced-row:hover {
 .wb-row-compact-ticker .market-session-glyph {
   margin-left: 4px;
   vertical-align: -2px;
+}
+
+/* Price tick flash — design/DESIGN.md "Price flash". The tint is a layer behind the
+   digits, so the number keeps its own ink and never fights the up/down colour beside
+   it. The colour sits in a normal rule and only opacity animates: `color-mix()` inside
+   @keyframes does not survive the CSS build (the `from` frame is dropped), and
+   animating opacity is the compositor-friendly path anyway. */
+.price-flash {
+  border-radius: 4px;
+  display: inline-block;
+  isolation: isolate;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  position: relative;
+}
+
+.price-flash::before {
+  border-radius: inherit;
+  content: '';
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+
+.price-flash.is-up::before {
+  animation: price-flash-fade var(--motion-flash);
+  background: color-mix(in srgb, var(--positive) 22%, transparent);
+}
+
+.price-flash.is-down::before {
+  animation: price-flash-fade var(--motion-flash);
+  background: color-mix(in srgb, var(--negative) 22%, transparent);
+}
+
+@keyframes price-flash-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .price-flash.is-up::before,
+  .price-flash.is-down::before {
+    animation: none;
+  }
 }
 
 .instrument-legend-session-quote {

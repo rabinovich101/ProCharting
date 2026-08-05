@@ -7938,6 +7938,42 @@ const MARKET_SESSION_LABEL: Record<MarketSession, string> = {
   closed: 'Market closed',
 };
 
+// Mirrors --motion-flash in globals.css: no flash starts while one is still running.
+const PRICE_FLASH_MS = 520;
+
+// Flashes its own direction whenever `value` changes — see design/DESIGN.md
+// "Price flash". Own component rather than a hook so it can be used inside the
+// watchlist row map, and so a re-render that does not move the price is free.
+// First paint never flashes: a value that just mounted has not changed.
+function PriceFlash({ value, children }: { value: number | null; children: ReactNode }) {
+  const previousValue = useRef(value);
+  const flashingUntil = useRef(0);
+  const [direction, setDirection] = useState<'up' | 'down' | null>(null);
+
+  useEffect(() => {
+    const previous = previousValue.current;
+    previousValue.current = value;
+    if (value === null || previous === null || value === previous) return;
+
+    // The charted symbol's row reads its price off the live socket, not the poll, so
+    // on crypto it can move several times a second. Let a running flash finish rather
+    // than restarting it — a pulse, not a strobe. The number itself always updates.
+    const now = Date.now();
+    if (now < flashingUntil.current) return;
+    flashingUntil.current = now + PRICE_FLASH_MS;
+
+    // Restart the animation even when the direction repeats: React keeps the same
+    // node, and a class that is already there would not replay.
+    setDirection(null);
+    const frame = window.requestAnimationFrame(() => setDirection(value > previous ? 'up' : 'down'));
+    return () => window.cancelAnimationFrame(frame);
+  }, [value]);
+
+  return (
+    <span className={`price-flash${direction ? ` is-${direction}` : ''}`}>{children}</span>
+  );
+}
+
 // 12px session glyph: a dot for open/closed (the status-dot recipe), a sunrise for
 // pre-market and a moon for post-market — see design/DESIGN.md "Market session".
 function MarketSessionGlyph({ session }: { session: MarketSession }) {
@@ -24586,7 +24622,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                               </span>
                             </span>
                             <span className="wb-row-compact-pricestack">
-                              <span className="wb-row-compact-last">{quote ? formatWbPrice(quote.last, symbol) : '—'}</span>
+                              <span className="wb-row-compact-last">
+                                <PriceFlash value={quote?.last ?? null}>
+                                  {quote ? formatWbPrice(quote.last, symbol) : '—'}
+                                </PriceFlash>
+                              </span>
                               <span className={`wb-row-compact-chgline ${toneClass}`}>
                                 {quote
                                   ? `${formatWbChange(quote.change, quote.last, false, symbol)} ${formatWbPercent(quote.changePercent)}`
@@ -24618,7 +24658,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             </span>
                           </span>
                           {watchlistColumns.last && (
-                            <span className="wb-col-num wb-col-last">{quote ? formatWbPrice(quote.last, symbol) : '—'}</span>
+                            <span className="wb-col-num wb-col-last">
+                              <PriceFlash value={quote?.last ?? null}>
+                                {quote ? formatWbPrice(quote.last, symbol) : '—'}
+                              </PriceFlash>
+                            </span>
                           )}
                           {watchlistColumns.change && (
                             <span className={`wb-col-num wb-col-chg ${toneClass}`}>
@@ -24685,7 +24729,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
             <div className="wb-details-sector">{getSymbolMarketDescription(activeSymbol)}</div>
             <div className="wb-details-price-row">
-              <span className="wb-details-price">{selectedQuote ? formatWbPrice(selectedQuote.last, activeSymbol) : '—'}</span>
+              <span className="wb-details-price">
+                <PriceFlash value={selectedQuote?.last ?? null}>
+                  {selectedQuote ? formatWbPrice(selectedQuote.last, activeSymbol) : '—'}
+                </PriceFlash>
+              </span>
               {(selectedSymbolOption.quote || selectedAssetDetails?.currency) && (
                 <span className="wb-details-currency">
                   {selectedSymbolOption.quote || selectedAssetDetails?.currency}
@@ -24708,7 +24756,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       (selectedSessionQuote.extendedChange ?? 0) >= 0 ? 'wb-up' : 'wb-down'
                     }`}
                   >
-                    {formatWbPrice(selectedSessionQuote.extendedPrice, activeSymbol)}
+                    <PriceFlash value={selectedSessionQuote.extendedPrice ?? null}>
+                      {formatWbPrice(selectedSessionQuote.extendedPrice, activeSymbol)}
+                    </PriceFlash>
                   </span>
                   <span
                     className={`wb-details-session-change ${

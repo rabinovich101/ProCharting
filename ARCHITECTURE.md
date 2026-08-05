@@ -494,6 +494,30 @@ drawn in `design/gallery/components/market-session.html`. Plotting extended-hour
 candles (TradingView's ETH session toggle) is deliberately not part of this: the
 readout is live, the history is not.
 
+## Price Tick Flash
+
+Polled quotes flash their direction when the number changes: `PriceFlash` in
+`app/page.tsx` wraps the value, remembers the previous one in a ref, and sets an
+`is-up`/`is-down` class on change. A component rather than a hook, so it works inside
+the watchlist row map and a re-render that does not move the price costs nothing.
+Applied to watchlist row prices (table and compact) and the right-bar details quotes
+including the extended-hours one; **not** to the chart legend or price-scale label,
+which retick many times a second on crypto.
+
+Two guards keep it a pulse: the first paint never flashes (a mounted value has not
+changed), and a change arriving while a flash is still running is absorbed rather than
+restarting it — the charted symbol's row is fed by the live socket, not the 5s poll, so
+without that ceiling it would strobe. `PRICE_FLASH_MS` mirrors `--motion-flash` (520ms).
+
+The visual is a tint layer behind the digits (`.price-flash::before`) whose **opacity**
+animates; the colour lives in a normal rule. That split is required, not stylistic:
+`color-mix()` inside `@keyframes` does not survive the CSS build — Lightning CSS drops
+the `from` frame and the flash silently renders as nothing. Animating opacity is also
+the compositor-friendly path. `prefers-reduced-motion: reduce` removes the animation.
+Spec: `design/DESIGN.md` → "Price flash", drawn in
+`design/gallery/components/price-flash.html`; `--motion-flash` joins `--motion-fast`
+and `--motion-ui` on `:root` (motion is theme-independent, like the type tokens).
+
 ## Yahoo Finance Index Catalog
 
 Yahoo Finance index symbols use the app-local `INDEX:` prefix and share the same

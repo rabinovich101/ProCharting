@@ -212,6 +212,7 @@
   /* Motion */
   --motion-fast: 120ms ease;
   --motion-ui: 160ms ease;
+  --motion-flash: 520ms ease-out; /* price tick flash — long enough to be caught */
 
   color-scheme: dark;
 }
