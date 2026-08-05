@@ -72,6 +72,33 @@ other's blind spots, and using only the first is a design error worth not repeat
   all, so a pivot-only candidate set could not propose a level anywhere near the price no
   matter how it was scored.
 
+Fibonacci **confirms** these levels; it never proposes them. Retracements (0.236 / 0.382 /
+0.5 / 0.618 / 0.786) and extensions (1.272 / 1.618) are taken from every significant swing,
+each leg's authority scaling with its size, and a level's `fibConfluence` is the stacked
+weight of the ratios landing within `SR_FIB_TOLERANCE_MULTIPLE` merge-distances of it. That
+reach is deliberately looser than the turnover band: on MU the 0.382 of the dominant swing
+sits 1.4% from the 942 level, which a 0.5% band would discard as a miss. Confluence enters
+the score as a multiplier, `evidence x (1 + fibWeight x confluence)`, so it lifts a level
+other evidence already backs and does almost nothing for a ratio in dead space. Confirmed
+levels carry a trailing `·` on the legend label and the badge.
+
+Letting ratios open levels of their own was implemented, measured, and reverted. It filled
+real gaps — MU's 0.236 retracement at 1057 sits in a zone neither pivots nor volume nodes
+reach — but in any range-bound market the mid-range ratios collect *more* turnover than
+either genuine turn, because price crosses the middle of a range twice per cycle and touches
+its edges once. On an even oscillation between 100 and 119.5 the mid-range ratios measured
+2774 against 2364 at the actual high, so no turnover threshold can separate a ratio price
+paused at from one it merely passes through, and a whole class of false levels would appear
+on every ranging chart. The `Fibonacci changes scores, never the set of levels` test keeps
+that decision from being quietly undone.
+
+Swings for the ratios are chained from the confirmed pivots this indicator already has,
+**not** from `calculateZigZagSeries`. That helper deadlocks: once it records a pivot, its
+extreme index only advances when a fresh extreme prints, so a reversal within `depth` bars
+followed by a trend away leaves its separation check permanently unsatisfiable. On MU's
+300-bar window it emits four pivots, stops at bar 59, and never sees the run to 1255 — the
+shipped ZigZag indicator has the same defect on any trending chart.
+
 The profile uses geometric bins so one bin means the same percentage move at $10 and $1,000.
 Bins are `SR_PROFILE_BIN_MULTIPLE` merge-distances wide on purpose: at one merge-distance a
 bin is the same order as the tick step, so whether it catches one price or two is decided by
