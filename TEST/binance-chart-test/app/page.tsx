@@ -7915,6 +7915,53 @@ interface WatchlistQuote {
   low: number;
   volume: number;
   quoteVolume: number;
+  session?: MarketSession;
+}
+
+// Which session a Yahoo-backed instrument is trading in (see app/api/stocks/_lib).
+// Continuously-traded venues never leave 'regular'.
+type MarketSession = 'pre' | 'regular' | 'post' | 'closed';
+
+// Live extended-hours readout for one ticker, pushed by the Yahoo relay.
+interface StockSessionQuote {
+  session: MarketSession;
+  extendedPrice?: number;
+  extendedChange?: number;
+  extendedChangePercent?: number;
+  extendedTime?: number;
+}
+
+const MARKET_SESSION_LABEL: Record<MarketSession, string> = {
+  pre: 'Pre-market',
+  regular: 'Market open',
+  post: 'Post-market',
+  closed: 'Market closed',
+};
+
+// 12px session glyph: a dot for open/closed (the status-dot recipe), a sunrise for
+// pre-market and a moon for post-market — see design/DESIGN.md "Market session".
+function MarketSessionGlyph({ session }: { session: MarketSession }) {
+  return (
+    <span
+      className={`market-session-glyph is-${session}`}
+      title={MARKET_SESSION_LABEL[session]}
+      role="img"
+      aria-label={MARKET_SESSION_LABEL[session]}
+    >
+      {session === 'pre' && (
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinecap="round" aria-hidden="true">
+          <path d="M1.2 9.6h9.6" />
+          <path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" />
+          <path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
+        </svg>
+      )}
+      {session === 'post' && (
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinejoin="round" aria-hidden="true">
+          <path d="M9.6 7.3A4.1 4.1 0 0 1 4.5 2.2 4.1 4.1 0 1 0 9.6 7.3Z" />
+        </svg>
+      )}
+    </span>
+  );
 }
 
 // Multiple named watchlists, each grouped into collapsible sections (TV's
@@ -9809,6 +9856,9 @@ export default function Home() {
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [strategyLabOpen, setStrategyLabOpen] = useState(false);
   const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
+  // Session + extended-hours quote per Yahoo ticker (no exchange prefix), pushed by
+  // the stock relay every poll so the legend can show the pre/post-market price.
+  const [stockSessions, setStockSessions] = useState<Record<string, StockSessionQuote>>({});
   const [assetDetailsBySymbol, setAssetDetailsBySymbol] = useState<Record<string, AssetDetails>>({});
   // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
   const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
@@ -9916,6 +9966,7 @@ export default function Home() {
               low: ticker.lowPrice,
               volume: ticker.volume,
               quoteVolume: ticker.quoteVolume,
+              session: ticker.session,
             };
           }
           return next;
@@ -11050,6 +11101,7 @@ export default function Home() {
             low: entry.lowPrice,
             volume: entry.volume,
             quoteVolume: entry.quoteVolume,
+            session: entry.session,
           },
         }));
       } catch {
@@ -13886,6 +13938,11 @@ export default function Home() {
         low?: number;
         close?: number;
         volume?: number;
+        session?: MarketSession;
+        extendedPrice?: number;
+        extendedChange?: number;
+        extendedChangePercent?: number;
+        extendedTime?: number;
       };
 
       try {
@@ -13905,6 +13962,29 @@ export default function Home() {
         setChartPanes((current) =>
           current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'offline' } : pane))
         );
+        return;
+      }
+
+      if (payload.type === 'session' && payload.symbol !== undefined && payload.session !== undefined) {
+        const ticker = payload.symbol;
+        const sessionQuote: StockSessionQuote = {
+          session: payload.session,
+          extendedPrice: payload.extendedPrice,
+          extendedChange: payload.extendedChange,
+          extendedChangePercent: payload.extendedChangePercent,
+          extendedTime: payload.extendedTime,
+        };
+        setStockSessions((current) => {
+          const previous = current[ticker];
+          if (
+            previous &&
+            previous.session === sessionQuote.session &&
+            previous.extendedPrice === sessionQuote.extendedPrice
+          ) {
+            return current;
+          }
+          return { ...current, [ticker]: sessionQuote };
+        });
         return;
       }
 
@@ -20819,6 +20899,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
 
     const timeframeLabel = formatTimeframeLabel(pane.timeframe);
     const symbolLabel = formatSymbol(pane.symbol, symbolSearchOptions);
+    // Only Yahoo instruments keep sessions; every other venue trades continuously,
+    // so they stay on the "market open" glyph the legend has always shown.
+    const sessionQuote = isYahooFinanceVenue(getSymbolVenue(pane.symbol))
+      ? stockSessions[stripExchangePrefix(pane.symbol)]
+      : undefined;
+    const session: MarketSession = sessionQuote?.session ?? 'regular';
+    const showExtendedQuote =
+      (session === 'pre' || session === 'post') && sessionQuote?.extendedPrice !== undefined;
     const directionColor = legendTone === 'positive' ? palette.green : palette.red;
     const dayChangeColor = legendDayChange >= 0 ? palette.green : palette.red;
     const latestCandle = pane.candles[pane.candles.length - 1] ?? legendCandle;
@@ -20840,7 +20928,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           <div className="instrument-legend-line">
             {showSymbolTitle && (
               <span className="instrument-legend-title">
-                <span className="instrument-legend-status-dot" aria-hidden="true" />
+                <MarketSessionGlyph session={session} />
                 <strong>{symbolLabel}</strong>
                 <span className="instrument-legend-title-meta">· {timeframeLabel}</span>
               </span>
@@ -20883,6 +20971,24 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 {legendDayChange >= 0 ? '+' : ''}
                 {formatPrice(legendDayChange, legendPriceDecimals)} ({legendDayChangePercent >= 0 ? '+' : ''}
                 {legendDayChangePercent.toFixed(2)}%)
+              </span>
+            )}
+            {showExtendedQuote && sessionQuote && (
+              // Pre/post-market print with its change measured against the last
+              // regular close — the base TradingView quotes extended hours against.
+              <span className="instrument-legend-session-quote">
+                <span className="instrument-legend-session-label">{MARKET_SESSION_LABEL[session]}</span>
+                <em>{formatPrice(sessionQuote.extendedPrice!, legendPriceDecimals)}</em>
+                <em
+                  style={{
+                    color: (sessionQuote.extendedChange ?? 0) >= 0 ? palette.green : palette.red,
+                  }}
+                >
+                  {(sessionQuote.extendedChange ?? 0) >= 0 ? '+' : ''}
+                  {formatPrice(sessionQuote.extendedChange ?? 0, legendPriceDecimals)} (
+                  {(sessionQuote.extendedChangePercent ?? 0) >= 0 ? '+' : ''}
+                  {(sessionQuote.extendedChangePercent ?? 0).toFixed(2)}%)
+                </em>
               </span>
             )}
           </div>
@@ -24174,6 +24280,13 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   // ===== TradingView right widget bar =====
   const renderWatchlistPage = () => {
     const selectedQuote = resolveWatchlistQuote(activeSymbol);
+    // The relay quote is fresher than the snapshot poll, so it wins when both exist.
+    const selectedSessionQuote = isYahooFinanceVenue(getSymbolVenue(activeSymbol))
+      ? stockSessions[stripExchangePrefix(activeSymbol)]
+      : undefined;
+    const selectedSession: MarketSession | undefined =
+      selectedSessionQuote?.session ??
+      (isYahooFinanceVenue(getSymbolVenue(activeSymbol)) ? selectedQuote?.session : undefined);
     const selectedAssetDetails = assetDetailsBySymbol[activeSymbol] ?? null;
     const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
     const selectedAssetType = getSymbolAssetType(activeSymbol);
@@ -24447,6 +24560,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       const quote = resolveWatchlistQuote(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
+                      // Rows only carry the glyph when the exchange is *not* in its
+                      // regular session — it explains a price that is standing still.
+                      const rowSession = quote?.session;
+                      const showRowSession = rowSession !== undefined && rowSession !== 'regular';
                       if (!watchlistDisplaySettings.tableView) {
                         return (
                           <button
@@ -24461,7 +24578,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                                 <SymbolLogo option={option} className="wb-row-logo" />
                               )}
                               <span className="wb-row-compact-textstack">
-                                <span className="wb-row-compact-ticker">{option.base}</span>
+                                <span className="wb-row-compact-ticker">
+                                  {option.base}
+                                  {showRowSession && <MarketSessionGlyph session={rowSession} />}
+                                </span>
                                 <span className="wb-row-compact-name">{option.name}</span>
                               </span>
                             </span>
@@ -24485,7 +24605,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                           style={{ gridTemplateColumns: watchlistGridTemplate }}
                           onClick={() => selectSymbolSearchOption(symbol)}
                         >
-                          <span className="wb-col-flag" aria-hidden="true" />
+                          {/* The row is a grid whose first track is this 12px marker
+                              cell — exactly one glyph wide, so the session badge costs
+                              the symbol name no room. */}
+                          <span className="wb-col-flag">
+                            {showRowSession && <MarketSessionGlyph session={rowSession} />}
+                          </span>
                           <span className="wb-col-symbol wb-row-symbol">
                             {watchlistDisplaySettings.showLogo && <SymbolLogo option={option} className="wb-row-logo" />}
                             <span className="wb-row-name">
@@ -24571,9 +24696,41 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 {selectedQuote ? formatWbPercent(selectedQuote.changePercent, true) : ''}
               </span>
             </div>
+            {selectedSessionQuote?.extendedPrice !== undefined &&
+              (selectedSession === 'pre' || selectedSession === 'post') && (
+                // TradingView's symbol header prints the extended session as a second
+                // quote block under the regular one; same shape here.
+                <div className="wb-details-session-row">
+                  <span className="wb-details-session-label">{MARKET_SESSION_LABEL[selectedSession]}</span>
+                  <span className="wb-details-session-price">
+                    {formatWbPrice(selectedSessionQuote.extendedPrice, activeSymbol)}
+                  </span>
+                  <span
+                    className={`wb-details-session-change ${
+                      (selectedSessionQuote.extendedChange ?? 0) >= 0 ? 'wb-up' : 'wb-down'
+                    }`}
+                  >
+                    {formatWbChange(
+                      selectedSessionQuote.extendedChange ?? 0,
+                      selectedSessionQuote.extendedPrice,
+                      true,
+                      activeSymbol,
+                    )}{' '}
+                    {formatWbPercent(selectedSessionQuote.extendedChangePercent ?? 0, true)}
+                  </span>
+                </div>
+              )}
             <div className="wb-details-status">
-              <span className="wb-details-status-dot" aria-hidden="true" />
-              {isSelectedIndex ? 'Market index' : getAssetStatusLabel(selectedAssetType)}
+              {selectedSession ? (
+                <MarketSessionGlyph session={selectedSession} />
+              ) : (
+                <span className="wb-details-status-dot" aria-hidden="true" />
+              )}
+              {selectedSession
+                ? MARKET_SESSION_LABEL[selectedSession]
+                : isSelectedIndex
+                  ? 'Market index'
+                  : getAssetStatusLabel(selectedAssetType)}
             </div>
             <div className="wb-details-stats-title">Market data</div>
             <div className="wb-details-stat-row">

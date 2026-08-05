@@ -438,6 +438,65 @@ html, body {
 .pc-legend .up { color: var(--positive); }
 .pc-legend .down { color: var(--negative); }
 
+/* ---------- market session ---------- */
+
+.pc-session {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 12px;
+  justify-content: center;
+  width: 12px;
+}
+.pc-session svg { display: block; height: 12px; width: 12px; }
+.pc-session.open,
+.pc-session.closed { position: relative; }
+.pc-session.open::before,
+.pc-session.closed::before {
+  border-radius: var(--radius-circle);
+  content: '';
+  height: 8px;
+  width: 8px;
+}
+.pc-session.open::before {
+  background: var(--positive);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--positive) 16%, transparent);
+}
+.pc-session.closed::before { background: var(--text-muted); }
+.pc-session.pre,
+.pc-session.post { color: var(--warn); }
+
+/* Watchlist row: 12px marker track, symbol, then the numbers. */
+.pc-panel-row.pc-session-row {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 12px minmax(36px, 1fr) auto;
+  justify-items: start;
+}
+.pc-panel-row.pc-session-row .num { justify-self: end; }
+
+.pc-session-quote {
+  align-items: baseline;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+.pc-session-quote .label {
+  color: var(--warn);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-session-quote .price {
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-weight: var(--type-input-weight);
+}
+.pc-session-quote .chg { font-family: var(--font-mono); font-weight: var(--type-input-weight); }
+.pc-session-quote .chg.up { color: var(--positive); }
+.pc-session-quote .chg.down { color: var(--negative); }
+
 /* ---------- panel ---------- */
 
 .pc-panel {

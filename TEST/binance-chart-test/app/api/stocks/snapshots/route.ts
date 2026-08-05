@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
 import {
   fetchYahooChartData,
+  getMarketSession,
   getPreviousClose,
   isValidStockSymbol,
   normalizeStockSymbol,
+  type MarketSession,
 } from '../_lib';
 
 export const runtime = 'nodejs';
@@ -23,6 +25,10 @@ interface Ticker24Entry {
   lowPrice: number;
   volume: number;
   quoteVolume: number;
+  // Which session the exchange is in, so watchlist rows can say why a price is not
+  // moving. The extended-hours *price* is not carried here: it needs an intraday
+  // request per symbol, and the chart legend already gets it off the SSE relay.
+  session: MarketSession;
 }
 
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
@@ -49,6 +55,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     lowPrice,
     volume,
     quoteVolume: lastPrice * volume,
+    session: getMarketSession(chartData.meta.tradingWindows, now),
   };
 };
 

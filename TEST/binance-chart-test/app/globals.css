@@ -181,6 +181,9 @@ summary {
   --focus-ring: #9dc1f5;
   --positive: #c2ef4e;
   --negative: #fa7faa;
+  /* Approved token (design/tokens.css) the app had never declared; the market
+     session glyph and its extended-hours quote are its first consumers. */
+  --warn: #fae07a;
   background:
     linear-gradient(180deg, #150f23 0%, #1f1633 48%, #150f23 100%);
   color: var(--text-strong);
@@ -207,6 +210,7 @@ summary {
   --focus-ring: #6a5fc1;
   --positive: #16846d;
   --negative: #c84274;
+  --warn: #b98a12;
 }
 
 .chart-topbar {
@@ -2877,12 +2881,69 @@ button.watchlist-advanced-row:hover {
   color: var(--text-muted);
 }
 
-.instrument-legend-status-dot {
-  background: var(--positive);
-  border-radius: 50%;
+/* Market session glyph — design/DESIGN.md "Market session" (session-glyph).
+   Open/closed reuse the status-dot recipe; pre/post are stroke glyphs in --warn. */
+.market-session-glyph {
+  align-items: center;
+  display: inline-flex;
   flex: 0 0 auto;
+  height: 12px;
+  justify-content: center;
+  width: 12px;
+}
+
+.market-session-glyph svg {
+  display: block;
+  height: 12px;
+  width: 12px;
+}
+
+.market-session-glyph.is-regular::before,
+.market-session-glyph.is-closed::before {
+  border-radius: 50%;
+  content: '';
   height: 8px;
   width: 8px;
+}
+
+.market-session-glyph.is-regular::before {
+  background: var(--positive);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--positive) 16%, transparent);
+}
+
+.market-session-glyph.is-closed::before {
+  background: var(--text-muted);
+}
+
+.market-session-glyph.is-pre,
+.market-session-glyph.is-post {
+  color: var(--warn);
+}
+
+/* Compact watchlist rows have no marker column, so the glyph trails the ticker. */
+.wb-row-compact-ticker .market-session-glyph {
+  margin-left: 4px;
+  vertical-align: -2px;
+}
+
+.instrument-legend-session-quote {
+  align-items: baseline;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.instrument-legend-session-quote em {
+  color: var(--text-strong);
+  font-style: normal;
+}
+
+.instrument-legend-session-label {
+  color: var(--warn);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
 }
 
 .instrument-legend-field,
@@ -7993,6 +8054,33 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-details-change {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+/* Extended-hours quote under the regular one — design/DESIGN.md "Market session". */
+.wb-details-session-row {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.wb-details-session-label {
+  color: var(--warn);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+
+.wb-details-session-price {
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-control-weight);
+}
+
+.wb-details-session-change {
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-dense-strong-weight);
 }

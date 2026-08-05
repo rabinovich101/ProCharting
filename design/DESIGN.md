@@ -310,6 +310,29 @@ components:
     typography: "{typography.label-dense}"
     rounded: "{rounded.sm}"
     padding: 3px 6px
+  session-glyph:
+    size: 12px
+    dotSize: 8px
+    strokeWidth: 1.2px
+  session-glyph-open:
+    textColor: "{colors.positive}"
+    halo: "0 0 0 3px color-mix(in srgb, {colors.positive} 16%, transparent)"
+  session-glyph-pre:
+    textColor: "{colors.warn}"
+    glyph: sunrise
+  session-glyph-post:
+    textColor: "{colors.warn}"
+    glyph: moon
+  session-glyph-closed:
+    textColor: "{colors.text-muted}"
+    halo: none
+  session-quote:
+    labelTypography: "{typography.micro-cap}"
+    labelColor: "{colors.warn}"
+    priceTypography: "{typography.price-mono}"
+    priceColor: "{colors.text-strong}"
+    changeColor: "{colors.positive} / {colors.negative}"
+    gap: 4px
   panel:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
@@ -630,6 +653,36 @@ Floating readouts pinned top-left of panes (58px from left in-app).
   (`{colors.positive}`/`{colors.negative}`).
 - Hover reveals icon micro-buttons (eye, settings, ⋯) as 20px `{rounded.xs}`
   ghosts.
+
+### Market session (`session-glyph`, `session-quote`)
+
+The first thing in every legend row, and the first thing in a watchlist row, is a
+12px glyph saying which session the instrument is trading in. It replaces the old
+always-green live dot, which claimed "live" for a market that had been shut since
+Friday.
+
+- **`session-glyph`** — 12×12 box on the legend's cap height. `open` and `closed`
+  reuse `status-dot`: an 8px circle in `{colors.positive}` (with the 3px 16% halo)
+  and in `{colors.text-muted}` (without it). `pre` and `post` are 1.2px stroke
+  glyphs in `{colors.warn}` — a sunrise and a moon. **Shape carries the pre/post
+  distinction, not hue**: TradingView spends orange and blue here, this palette
+  has two accents and spends neither. Continuously-traded venues (crypto) are
+  always `open`. Tooltip is a native `title`: *Pre-market · Market open ·
+  Post-market · Market closed*. It is a readout, so it has no hover/active/focus
+  state.
+- **`session-quote`** — appended to the legend line only while the instrument is
+  in `pre` or `post`: `{typography.micro-cap}` label in `{colors.warn}`, price in
+  `{typography.price-mono}`/`{colors.text-strong}`, then the change in price-mono
+  tinted by direction, `4px` gaps, no fill of its own (the legend bar is the fill).
+  The change is measured **against the last regular-session close** — TradingView's
+  base, and the number a trader reads the extended session against. Absent during
+  regular hours, when closed, and for instruments with no extended data (indices,
+  crypto). The right-bar details block repeats it under the regular quote, the way
+  TradingView's symbol header stacks the two.
+- **Watchlist rows** take the glyph only; the price column keeps the regular quote.
+  The glyph sits in the row's leading 12px marker track — the row is a grid, so a
+  glyph anywhere else costs the ticker its width — and appears only when the session
+  is **not** regular: an open market is the assumption, not news.
 
 ### Panels (`panel`) — right widget bar
 

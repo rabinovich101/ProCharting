@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Market session — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .pane {
+    background:
+      repeating-linear-gradient(0deg, transparent 0 39px, color-mix(in srgb, var(--text-muted) 8%, transparent) 39px 40px),
+      repeating-linear-gradient(90deg, transparent 0 39px, color-mix(in srgb, var(--text-muted) 8%, transparent) 39px 40px),
+      var(--surface-0);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+    padding: 12px;
+  }
+  .glyph-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .glyph-cell {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    display: flex;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .glyph-cell b { font-size: var(--type-label-dense-size); font-weight: var(--type-label-dense-weight); }
+  .glyph-cell span.tone { color: var(--text-muted); font-size: var(--type-label-dense-size); margin-left: auto; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Market session</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>session glyph — 12px box, replaces the legend's hardcoded live dot</h2>
+    <div class="glyph-grid">
+      <div class="glyph-cell">
+        <span class="pc-session open" title="Market open"></span>
+        <b>Market open</b><span class="tone">--positive</span>
+      </div>
+      <div class="glyph-cell">
+        <span class="pc-session pre" title="Pre-market">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M1.2 9.6h9.6" />
+            <path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" />
+            <path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
+          </svg>
+        </span>
+        <b>Pre-market</b><span class="tone">--warn</span>
+      </div>
+      <div class="glyph-cell">
+        <span class="pc-session post" title="Post-market">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9.6 7.3A4.1 4.1 0 0 1 4.5 2.2 4.1 4.1 0 1 0 9.6 7.3Z" />
+          </svg>
+        </span>
+        <b>Post-market</b><span class="tone">--warn</span>
+      </div>
+      <div class="glyph-cell">
+        <span class="pc-session closed" title="Market closed"></span>
+        <b>Market closed</b><span class="tone">--text-muted</span>
+      </div>
+    </div>
+    <p class="spec-note">12×12 box aligned to the legend cap height. Open and closed reuse the
+      <code>status-dot</code> recipe (8px circle; open keeps the 3px 16% halo, closed drops it).
+      Pre and post are 1.2px stroke glyphs in <code>--warn</code> — the shape, not the hue, separates
+      them, because the palette allows two accents only. Tooltip is a native <code>title</code>;
+      the glyph is a readout, not a control, so it has no hover/active/focus states.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>extended-hours quote — appended to the legend line while pre/post</h2>
+    <div class="pane">
+      <div class="pc-legend">
+        <span class="pc-session pre" title="Pre-market">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M1.2 9.6h9.6" /><path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" /><path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
+          </svg>
+        </span>
+        <span class="sym">AAPL</span><span class="src">· 1D · NASDAQ</span>
+        <span class="val">O <span class="up">303.42</span></span>
+        <span class="val">H <span class="up">310.42</span></span>
+        <span class="val">L <span class="up">301.32</span></span>
+        <span class="val">C <span class="up">309.38</span></span>
+        <span class="val up">+5.96 (+1.96%)</span>
+        <span class="pc-session-quote">
+          <span class="label">Pre-market</span>
+          <span class="price">312.15</span>
+          <span class="chg up">+2.77 (+0.90%)</span>
+        </span>
+      </div>
+      <div class="pc-legend">
+        <span class="pc-session post" title="Post-market">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9.6 7.3A4.1 4.1 0 0 1 4.5 2.2 4.1 4.1 0 1 0 9.6 7.3Z" />
+          </svg>
+        </span>
+        <span class="sym">TSLA</span><span class="src">· 1D · NASDAQ</span>
+        <span class="val">C <span class="down">402.11</span></span>
+        <span class="val down">−4.02 (−0.99%)</span>
+        <span class="pc-session-quote">
+          <span class="label">Post-market</span>
+          <span class="price">399.80</span>
+          <span class="chg down">−2.31 (−0.57%)</span>
+        </span>
+      </div>
+      <div class="pc-legend">
+        <span class="pc-session closed" title="Market closed"></span>
+        <span class="sym">MSFT</span><span class="src">· 1D · NASDAQ</span>
+        <span class="val">C <span class="up">521.04</span></span>
+        <span class="val up">+1.20 (+0.23%)</span>
+      </div>
+      <div class="pc-legend">
+        <span class="pc-session open" title="Market open"></span>
+        <span class="sym">BTCUSDT</span><span class="src">· 15m · BINANCE</span>
+        <span class="val">C <span class="up">64,772.1</span></span>
+        <span class="val up">+558.6 (+0.87%)</span>
+      </div>
+    </div>
+    <p class="spec-note">Label is micro-cap caps in <code>--warn</code>; price is price-mono in
+      <code>--text-strong</code>; change is price-mono tinted by direction and measured against the
+      last <em>regular</em> close — the base TradingView uses (312.15 − 309.38 = +2.77 / +0.90%).
+      The group has no fill of its own: the legend bar already provides one. It is absent entirely
+      during regular hours, when the market is closed, and for instruments without extended data
+      (indices, crypto).</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>watchlist row — glyph in the 12px marker column, non-regular sessions only</h2>
+    <div class="pc-panel" style="width: 300px;">
+      <div class="pc-panel-header"><h3>Watchlist</h3></div>
+      <div class="pc-panel-row pc-session-row">
+        <span class="pc-session pre" title="Pre-market">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M1.2 9.6h9.6" /><path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" /><path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
+          </svg>
+        </span>
+        <span>AAPL</span>
+        <span class="num up">309.38</span>
+      </div>
+      <div class="pc-panel-row pc-session-row">
+        <span class="pc-session closed" title="Market closed"></span>
+        <span>7203</span>
+        <span class="num down">2,845.0</span>
+      </div>
+      <div class="pc-panel-row pc-session-row">
+        <span class="pc-session"></span>
+        <span>VOD</span>
+        <span class="num up">78.42</span>
+      </div>
+    </div>
+    <p class="spec-note">Rows carry the glyph only — the extended price does not fit the row grid, so
+      the row keeps showing the regular quote and the glyph explains why it is not moving. It sits in
+      the row's leading 12px marker track (exactly one glyph wide) so the ticker never loses width,
+      and it appears only when the session is <em>not</em> regular: an open market is the assumption,
+      not news, and a badge on every row would just add noise to a dense list.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>
