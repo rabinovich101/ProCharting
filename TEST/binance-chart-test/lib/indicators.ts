@@ -1093,6 +1093,8 @@ export interface VolumeSupportResistanceLevel {
   kind: 'support' | 'resistance';
   touches: number;
   turnover: number;
+  /** 0-1 agreement with Fibonacci levels of the window's significant swings. */
+  fibConfluence: number;
   firstIndex: number;
   lastIndex: number;
 }
@@ -1103,6 +1105,7 @@ export interface VolumeSupportResistanceOptions {
   maxLevels: number;
   minScore: number;
   lookbackBars: number;
+  fibWeight: number;
 }
 
 const SR_MAX_LEVELS = 20;
@@ -1121,6 +1124,31 @@ const SR_NODE_NEIGHBOURHOOD = 2;
 // quarter. Node prices lose no useful accuracy: the cluster centre is recomputed as a
 // volume-weighted mean and turnover is re-measured around it.
 const SR_PROFILE_BIN_MULTIPLE = 4;
+// Ratios traders actually watch, and how much authority each carries. The three middle
+// retracements are the ones price respects most often; the shallow and deep pair and the
+// extensions matter, but less.
+const SR_FIB_RETRACEMENTS = [
+  { ratio: 0.236, weight: 0.6 },
+  { ratio: 0.382, weight: 1 },
+  { ratio: 0.5, weight: 1 },
+  { ratio: 0.618, weight: 1 },
+  { ratio: 0.786, weight: 0.6 },
+];
+const SR_FIB_EXTENSIONS = [
+  { ratio: 1.272, weight: 0.8 },
+  { ratio: 1.618, weight: 0.8 },
+];
+// Agreement worth this much stacked weight counts as fully confirmed.
+const SR_FIB_SATURATION = 1.6;
+// Confluence above this reads as confirmed, and the level's badge says so.
+const SR_FIB_CONFIRMED = 0.3;
+// Legs smaller than this share of the widest one are noise inside a bigger move.
+const SR_MIN_SWING_SHARE = 0.2;
+const SR_MAX_FIB_LEVELS = 80;
+// Fibonacci agrees with a level when it lands this many merge-distances from it. Matching on
+// the merge band alone is far too strict — on MU the 0.382 retracement of the dominant swing
+// sits 1.4% from the 942 level, which is real confluence a 0.5% band would throw away.
+const SR_FIB_TOLERANCE_MULTIPLE = 3;
 // Two levels closer than this multiple of the merge distance are one zone as far as the eye
 // is concerned. A broad consolidation puts a local maximum in nearly every profile bin, so
 // without suppression a single zone can eat every slot as a ladder of near-identical lines
@@ -1201,9 +1229,96 @@ const volumeProfileNodes = (candles: Candle[], tolerance: number) => {
   return nodes.sort((a, b) => b.weight - a.weight).slice(0, SR_MAX_VOLUME_NODES);
 };
 
-// Volume-weighted support and resistance.
+// Retracement and extension levels of every significant swing in the window.
 //
-// Candidate levels come from two sources that cover each other's blind spots: confirmed swing
+// These earn their place twice over. As candidates they cover ground neither other source
+// can reach: a fast impulse leaves no pivot and no volume node anywhere in the middle of its
+// range, yet price routinely turns at its retracements. MU's 471 -> 1255 run is exactly that
+// shape, and its 0.236 retracement lands at 1070 — inside the 1000-1150 gap that pivots and
+// volume nodes both left empty. As confirmation they lift levels that independent evidence
+// already supports, which is the whole point of confluence: a price that is at once heavily
+// traded and a golden-ratio retracement of the dominant swing is a far better level than
+// either signal alone.
+//
+// Swings are chained from the confirmed pivots this indicator already has, deliberately not
+// from calculateZigZagSeries: that helper deadlocks on exactly the charts this matters for.
+// Once it records a pivot its extreme index only advances when a fresh extreme prints, so a
+// reversal inside `depth` bars followed by a trend away leaves the separation check
+// permanently unsatisfiable. On MU's window it stops after four pivots at bar 59 of 300 and
+// never sees the run to 1255 at all.
+const fibonacciLevels = (
+  window: Candle[],
+  highs: Array<{ index: number; price: number }>,
+  lows: Array<{ index: number; price: number }>
+): Array<{ price: number; weight: number }> => {
+  const marks = [
+    ...highs.map((pivot) => ({ ...pivot, isHigh: true })),
+    ...lows.map((pivot) => ({ ...pivot, isHigh: false })),
+  ].sort((a, b) => a.index - b.index);
+  if (marks.length === 0) return [];
+
+  // Collapse runs of the same kind down to the most extreme of the run, so the chain
+  // alternates high, low, high and every consecutive pair is a genuine impulse leg.
+  const chain: typeof marks = [];
+  marks.forEach((mark) => {
+    const previous = chain[chain.length - 1];
+    if (previous && previous.isHigh === mark.isHigh) {
+      if (mark.isHigh ? mark.price > previous.price : mark.price < previous.price) {
+        chain[chain.length - 1] = mark;
+      }
+      return;
+    }
+    chain.push(mark);
+  });
+
+  // The leg in progress has no confirmed pivot to close it yet, but its retracements are the
+  // ones price is trading against right now — so close it with the running extreme since the
+  // last pivot, which is what drawing the tool by hand would do.
+  const tail = chain[chain.length - 1];
+  let running = tail.isHigh ? Infinity : -Infinity;
+  let runningIndex = -1;
+  for (let index = tail.index + 1; index < window.length; index += 1) {
+    const candidate = tail.isHigh ? window[index].low : window[index].high;
+    if (tail.isHigh ? candidate < running : candidate > running) {
+      running = candidate;
+      runningIndex = index;
+    }
+  }
+  if (runningIndex >= 0) chain.push({ index: runningIndex, price: running, isHigh: !tail.isHigh });
+  if (chain.length < 2) return [];
+
+  let widest = 0;
+  for (let index = 1; index < chain.length; index += 1) {
+    widest = Math.max(widest, Math.abs(chain[index].price - chain[index - 1].price));
+  }
+  if (!(widest > 0)) return [];
+
+  const levels: Array<{ price: number; weight: number }> = [];
+  for (let index = 1; index < chain.length; index += 1) {
+    const from = chain[index - 1].price;
+    const to = chain[index].price;
+    const move = to - from;
+    // A leg's authority scales with its size, so the dominant swing's ratios outrank those of
+    // the small legs sitting inside it, and the smallest legs are dropped as noise.
+    const scale = Math.abs(move) / widest;
+    if (scale < SR_MIN_SWING_SHARE) continue;
+    SR_FIB_RETRACEMENTS.forEach(({ ratio, weight }) =>
+      levels.push({ price: to - move * ratio, weight: weight * scale })
+    );
+    SR_FIB_EXTENSIONS.forEach(({ ratio, weight }) =>
+      levels.push({ price: from + move * ratio, weight: weight * scale })
+    );
+  }
+
+  return levels
+    .filter((level) => level.price > 0 && Number.isFinite(level.price))
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, SR_MAX_FIB_LEVELS);
+};
+
+// Volume-weighted support and resistance, confirmed against Fibonacci.
+//
+// Candidate levels come from three sources that cover each other's blind spots: confirmed swing
 // pivots (which catch spike highs and lows that little volume ever traded at) and high-volume
 // nodes of the volume profile (which catch consolidations price never pivoted out of). MU ran
 // 471 -> 1255 without printing a single 10-bar pivot, so on pivots alone there was no
@@ -1221,7 +1336,7 @@ const volumeProfileNodes = (candles: Candle[], tolerance: number) => {
 // window also keeps turnover comparable between the levels being ranked against each other.
 export const calculateVolumeSupportResistance = (
   candles: Candle[],
-  { pivotBars, mergePercent, maxLevels, minScore, lookbackBars }: VolumeSupportResistanceOptions
+  { pivotBars, mergePercent, maxLevels, minScore, lookbackBars, fibWeight }: VolumeSupportResistanceOptions
 ): VolumeSupportResistanceLevel[] => {
   const lookback = clampValue(Math.round(lookbackBars), SR_MIN_LOOKBACK, SR_MAX_LOOKBACK);
   const offset = Math.max(0, candles.length - lookback);
@@ -1230,11 +1345,24 @@ export const calculateVolumeSupportResistance = (
   if (barCount < pivotBars * 2 + 2) return [];
 
   const tolerance = mergePercent / 100;
+  const fibShare = clampValue(fibWeight, 0, 1);
   const { highs, lows } = calculatePivotPointsHighLow(window, pivotBars, pivotBars);
 
-  // Both candidate kinds are weighted in traded value, so the cluster centre settles where the
-  // business was. A node aggregating fifty bars outweighs a single pivot bar, which is the
+  // ATR comes from the full history so the window's opening bars have a warmed-up unit.
+  const atr = averageTrueRangeValues(candles, SR_ATR_PERIOD);
+  const fibs = fibShare > 0 ? fibonacciLevels(window, highs, lows) : [];
+
+  // Pivots and volume nodes are weighted in traded value, so the cluster centre settles where
+  // the business was. A node aggregating fifty bars outweighs a single pivot bar, which is the
   // intent: the level belongs at the volume, not on the wick that happened to reach furthest.
+  //
+  // Fibonacci is deliberately NOT a candidate source. Letting ratios open levels of their own
+  // was tried and reverted: in any range-bound market the mid-range retracements collect more
+  // turnover than either genuine turn, because price crosses the middle of a range twice per
+  // cycle and only reaches its edges once. On an even oscillation between 100 and 119.5 the
+  // ratios in between measured 2774 against 2364 at the actual high, so no turnover test can
+  // separate a ratio price paused at from one it merely passes through. Ratios confirm what
+  // volume and pivots already found; they do not get to invent structure of their own.
   const candidates = [
     ...highs.map((pivot) => ({ price: pivot.price, weight: barTurnover(window[pivot.index], pivot.price) })),
     ...lows.map((pivot) => ({ price: pivot.price, weight: barTurnover(window[pivot.index], pivot.price) })),
@@ -1242,8 +1370,6 @@ export const calculateVolumeSupportResistance = (
   ].sort((a, b) => a.price - b.price);
   if (candidates.length === 0) return [];
 
-  // ATR comes from the full history so the window's opening bars have a warmed-up unit.
-  const atr = averageTrueRangeValues(candles, SR_ATR_PERIOD);
   const lastClose = window[barCount - 1].close;
 
   // Agglomerate the price-sorted candidates while the next one sits within the merge distance
@@ -1279,6 +1405,16 @@ export const calculateVolumeSupportResistance = (
     const center = centerOf(cluster);
     const bandTop = center * (1 + tolerance);
     const bandBottom = center * (1 - tolerance);
+
+    // Independent agreement from Fibonacci, over a looser band than the one used to measure
+    // turnover. Ratios of different legs landing together stack, so a price that retraces one
+    // swing and extends another counts twice.
+    const fibReach = center * tolerance * SR_FIB_TOLERANCE_MULTIPLE;
+    let fibAgreement = 0;
+    fibs.forEach((level) => {
+      if (Math.abs(level.price - center) <= fibReach) fibAgreement += level.weight;
+    });
+    const fibConfluence = Math.min(fibAgreement / SR_FIB_SATURATION, 1);
 
     let turnover = 0;
     let touches = 0;
@@ -1327,7 +1463,15 @@ export const calculateVolumeSupportResistance = (
       rejection = Math.max(rejection, away / unit);
     }
 
-    return { price: center, turnover, touches, rejection, firstVisit, lastVisit };
+    return {
+      price: center,
+      turnover,
+      touches,
+      rejection,
+      fibConfluence,
+      firstVisit,
+      lastVisit,
+    };
   });
 
   const maxTurnover = measured.reduce((peak, level) => Math.max(peak, level.turnover), 0);
@@ -1342,8 +1486,13 @@ export const calculateVolumeSupportResistance = (
       const lastIndex = offset + level.lastVisit;
       const recencyScore = Math.pow(0.5, (candles.length - 1 - lastIndex) / halfLife);
       const rejectionScore = Math.min(level.rejection, SR_REJECTION_CAP) / SR_REJECTION_CAP;
-      const rating =
+      const evidence =
         0.5 * turnoverScore + 0.2 * touchScore + 0.15 * recencyScore + 0.15 * rejectionScore;
+      // Fibonacci confirms rather than creates. Applying it as a multiplier means a level the
+      // other evidence already backs gets a real lift, while a ratio sitting in dead space
+      // gains almost nothing — which is what "confirmation" has to mean if the score is to
+      // stay honest about volume being the thing being measured.
+      const rating = Math.min(evidence * (1 + fibShare * level.fibConfluence), 1);
 
       return {
         price: level.price,
@@ -1351,6 +1500,7 @@ export const calculateVolumeSupportResistance = (
         kind: level.price > lastClose ? 'resistance' : 'support',
         touches: level.touches,
         turnover: level.turnover,
+        fibConfluence: level.fibConfluence,
         firstIndex: offset + level.firstVisit,
         lastIndex,
       };
@@ -2006,6 +2156,8 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
         maxLevels: period2,
         minScore: period3,
         lookbackBars: period4,
+        // Dialled as a percentage in the settings; 0 turns Fibonacci confirmation off.
+        fibWeight: sanitizeFloat(settings.multiplier, defaults.multiplier ?? 30, 0, 100) / 100,
       });
       if (levels.length === 0) return { lines: [], noData: true };
 
@@ -2015,6 +2167,8 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
       levels.forEach((level) => {
         const levelColor = level.kind === 'resistance' ? color : secondaryColor;
         const initial = level.kind === 'resistance' ? 'R' : 'S';
+        // A trailing dot marks a level Fibonacci independently agrees with.
+        const confirmed = level.fibConfluence >= SR_FIB_CONFIRMED ? '·' : '';
         // A level is never drawn before the swing that formed it.
         const values: Series = emptySeries(candles.length);
         for (let index = level.firstIndex; index < candles.length; index += 1) {
@@ -2022,7 +2176,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
         }
 
         lines.push({
-          label: `${initial}${level.score}`,
+          label: `${initial}${level.score}${confirmed}`,
           color: levelColor,
           values,
           lineWidth: level.score >= 8 ? 3 : level.score >= 5 ? 2 : 1,
@@ -2032,7 +2186,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
           price: level.price,
           shape: 'label',
           color: levelColor,
-          text: `${initial} ${level.score}`,
+          text: `${initial} ${level.score}${confirmed}`,
           position: level.kind === 'resistance' ? 'above' : 'below',
         });
       });
@@ -3953,7 +4107,7 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     id: 'sr-volume',
     name: 'Support & Resistance (Volume)',
     shortName: 'S/R Vol',
-    description: 'Volume-scored support and resistance levels rated 1-10',
+    description: 'Volume-scored support and resistance rated 1-10, confirmed by Fibonacci',
     category: 'Trend',
     pane: 'price',
     formula: 'vwsr',
@@ -3963,6 +4117,7 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
       period3: 1,
       period4: 300,
       percent: 0.5,
+      multiplier: 30,
       color: '#f23645',
       secondaryColor: '#089981',
     },
@@ -4485,6 +4640,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
     period3: 'Min score',
     period4: 'History bars',
     percent: 'Merge distance %',
+    multiplier: 'Fib confirmation %',
   },
   zigzag: { percent: 'Deviation %', period: 'Depth' },
   'linreg-channel': { period: 'Length', multiplier: 'Deviation' },

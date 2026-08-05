@@ -182,6 +182,48 @@ consolidation with provably zero pivots must still produce a level, selected lev
 distinct zones, a featureless profile must invent nothing, and the touch count must exceed 1
 where price kept returning.
 
+## Round 3 — Fibonacci confirmation
+
+> can you combine the Fibonacci to confirm the support and resistance levels
+
+Retracements (0.236 / 0.382 / 0.5 / 0.618 / 0.786) and extensions (1.272 / 1.618) of every
+significant swing, each leg weighted by its size. A level's confluence is the stacked weight
+of the ratios near it, applied to the score as a multiplier so it lifts what other evidence
+already backs. Confirmed levels carry a trailing `·`. Dialled by a new `Fib confirmation %`
+input (default 30, 0 disables).
+
+### Ratios confirm; they do not create — measured, not assumed
+
+Letting Fibonacci propose candidates of its own was implemented and reverted. It genuinely
+filled gaps: MU's 0.236 retracement at 1057 and 1032 sit in a zone neither pivots nor volume
+nodes reach, and both came back with real turnover and three touches each. But on an even
+oscillation between 100 and 119.5 the mid-range ratios measured **2774 turnover against 2364
+at the actual high** — price crosses the middle of a range twice per cycle and reaches its
+edges once, so the middle always wins on turnover. No threshold can separate a ratio price
+paused at from one it merely passes through, and range-bound markets are common enough that
+this would invent levels constantly. Two gates were tried (above-average turnover, then a
+1.35x margin) before concluding the discriminator does not exist. A test now asserts
+Fibonacci changes scores and never the set of levels.
+
+### A second pre-existing bug found
+
+`calculateZigZagSeries` deadlocks. Once it records a pivot, its extreme index only advances
+when a fresh extreme prints, so a reversal within `depth` bars followed by a trend away
+leaves `extremeIndex - lastPivot.index >= depth` permanently unsatisfiable. Instrumented on
+MU's window: **279 of ~280 reversals blocked**, four pivots emitted, walk stops at bar 59 of
+300, never sees the run to 1255. The shipped ZigZag indicator draws a few lines at the start
+of any trending chart and nothing after. Not fixed here — it is a separate indicator and
+changing its output is its own change. Swings for Fibonacci are chained from the pivots this
+indicator already computes instead.
+
+### Known limitation, unchanged
+
+Volume nodes are strict peaks, so a monotonic *shoulder* never becomes a level: MU's
+1000-1150 distribution zone still has no line, because the profile declines steadily from 942
+to 1255 with no peak between. Fibonacci-as-confirmation cannot fill it, and
+Fibonacci-as-candidate was the fix that had to be reverted. Prominence-based node detection
+would address it properly.
+
 ### Deliberately not done
 
 Zones (a band per level rather than a line) would need two lines plus a fill each, putting

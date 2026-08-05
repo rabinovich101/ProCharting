@@ -756,7 +756,7 @@ console.log('Volume-scored support & resistance');
     }));
   };
 
-  const options = { pivotBars: 5, mergePercent: 0.5, maxLevels: 6, minScore: 1, lookbackBars: 5000 };
+  const options = { pivotBars: 5, mergePercent: 0.5, maxLevels: 6, minScore: 1, lookbackBars: 5000, fibWeight: 0.3 };
   const heavyTop = calculateVolumeSupportResistance(makeSwingCandles(8, 5000, 500), options);
   const heavyBottom = calculateVolumeSupportResistance(makeSwingCandles(8, 500, 5000), options);
 
@@ -821,6 +821,7 @@ console.log('Volume-scored support & resistance');
     maxLevels: 20,
     minScore: 1,
     lookbackBars: 5000,
+    fibWeight: 0.3,
   });
   assert(noisy.length > 1, `random walk produces several levels, got ${noisy.length}`);
   noisy.forEach((level) => {
@@ -848,6 +849,7 @@ console.log('Volume-scored support & resistance');
     maxLevels: 3,
     minScore: 1,
     lookbackBars: 5000,
+    fibWeight: 0.3,
   });
   assert(capped.length === 3, `maxLevels caps the result, got ${capped.length}`);
   assert(
@@ -861,6 +863,7 @@ console.log('Volume-scored support & resistance');
     maxLevels: 20,
     minScore: 6,
     lookbackBars: 5000,
+    fibWeight: 0.3,
   });
   assert(
     strong.every((level) => level.score >= 6),
@@ -883,6 +886,7 @@ console.log('Volume-scored support & resistance');
     maxLevels: 20,
     minScore: 1,
     lookbackBars: 120,
+    fibWeight: 0.3,
   });
   assert(windowed.length > 0, 'a 120-bar window still finds levels');
   windowed.forEach((level) => {
@@ -945,6 +949,7 @@ console.log('Volume-scored support & resistance');
       maxLevels: 8,
       minScore: 1,
       lookbackBars: 500,
+      fibWeight: 0.3,
     });
     const atConsolidation = found.filter((level) => Math.abs(level.price - 100.6) <= 2);
     assert(
@@ -965,6 +970,7 @@ console.log('Volume-scored support & resistance');
       maxLevels: 8,
       minScore: 1,
       lookbackBars: 400,
+      fibWeight: 0.3,
     });
     for (let index = 1; index < spread.length; index += 1) {
       checks += 1;
@@ -973,6 +979,66 @@ console.log('Volume-scored support & resistance');
         fail(`levels ${spread[index - 1].price} and ${spread[index].price} are the same zone drawn twice`);
       }
     }
+  }
+
+  // --- Fibonacci confirms; it never creates ----------------------------------------------
+  {
+    const start = Date.UTC(2024, 0, 1);
+    const bars: Candle[] = [];
+    const push = (price: number, volume: number) =>
+      bars.push({
+        time: start + bars.length * 3_600_000,
+        open: price,
+        high: price + 0.5,
+        low: price - 0.5,
+        close: price,
+        volume,
+      });
+
+    // A rounded base with one clean swing low at 100, a monotonic impulse to ~197.5, then a
+    // pullback that stalls and trades heavily right on that impulse's 0.382 retracement
+    // (197.95 - 0.382 x 98.45 = 160.3). The base has to have a unique minimum: a flat
+    // oscillation repeats values, and a pivot needs to be strictly beyond its neighbours.
+    for (let bar = 0; bar < 60; bar += 1) push(100 + Math.abs(bar - 30) * 0.05, 4000);
+    for (let bar = 0; bar < 60; bar += 1) push(101.45 + (bar + 1) * 1.6, 400);
+    for (let bar = 0; bar < 60; bar += 1) push(160.6 + (bar % 4) * 0.4, 3000);
+
+    const shared = { pivotBars: 8, mergePercent: 0.5, maxLevels: 8, minScore: 1, lookbackBars: 400 };
+    const withFib = calculateVolumeSupportResistance(bars, { ...shared, fibWeight: 0.3 });
+    const withoutFib = calculateVolumeSupportResistance(bars, { ...shared, fibWeight: 0 });
+
+    const near = (levels: typeof withFib, price: number) =>
+      levels.find((level) => Math.abs(level.price - price) / price <= 0.015);
+
+    const confirmed = near(withFib, 160.6);
+    assert(
+      !!confirmed,
+      `the retracement shelf produces a level (${withFib.map((l) => l.price.toFixed(1)).join(', ')})`
+    );
+    assert(
+      !!confirmed && confirmed.fibConfluence > 0,
+      `a level on a retracement of the dominant swing registers confluence (got ${confirmed?.fibConfluence})`
+    );
+
+    // Confirmation lifts a level the other evidence already backs, and never demotes one.
+    const plain = near(withoutFib, 160.6);
+    assert(
+      !!plain && !!confirmed && confirmed.score >= plain.score,
+      `Fibonacci agreement does not lower a score (${plain?.score} -> ${confirmed?.score})`
+    );
+
+    // Confirmation must not change WHICH levels exist — only how they rate. Ratios earning
+    // levels of their own was tried and reverted; this is the assertion that keeps it out.
+    const pricesOf = (levels: typeof withFib) => levels.map((l) => l.price.toFixed(4)).sort().join(',');
+    assert(
+      pricesOf(withFib) === pricesOf(withoutFib),
+      'Fibonacci changes scores, never the set of levels'
+    );
+
+    assert(
+      withoutFib.every((level) => level.fibConfluence === 0),
+      'fibWeight 0 disables confluence entirely'
+    );
   }
 
   // --- a featureless volume profile must not invent a level ------------------------------
@@ -992,6 +1058,7 @@ console.log('Volume-scored support & resistance');
       maxLevels: 8,
       minScore: 1,
       lookbackBars: 400,
+      fibWeight: 0.3,
     });
     levels.forEach((level) => {
       checks += 1;
@@ -1012,6 +1079,7 @@ console.log('Volume-scored support & resistance');
     maxLevels: defaults.period2!,
     minScore: defaults.period3!,
     lookbackBars: defaults.period4!,
+    fibWeight: defaults.multiplier! / 100,
   });
 
   assert(computed.lines.length === levels.length, 'one line per level');
@@ -1021,8 +1089,11 @@ console.log('Volume-scored support & resistance');
     const level = levels[index];
     const marker = computed.markers?.[index];
 
-    assert(line.label === `${level.kind === 'resistance' ? 'R' : 'S'}${level.score}`, `line ${index} labelled with its score`);
-    assert(marker?.text === `${line.label.slice(0, 1)} ${level.score}`, `badge ${index} text matches its line`);
+    // Fibonacci-confirmed levels carry a trailing dot on both the legend label and the badge.
+    const initial = level.kind === 'resistance' ? 'R' : 'S';
+    const confirmed = level.fibConfluence >= 0.3 ? '·' : '';
+    assert(line.label === `${initial}${level.score}${confirmed}`, `line ${index} labelled with its score`);
+    assert(marker?.text === `${initial} ${level.score}${confirmed}`, `badge ${index} text matches its line`);
     assert(marker?.index === level.lastIndex, `badge ${index} sits on the last retest`);
     assert(
       marker?.position === (level.kind === 'resistance' ? 'above' : 'below'),
