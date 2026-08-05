@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Price flash — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .num-row { align-items: center; display: flex; gap: 10px; }
+  .num-row .label { color: var(--text-muted); font-size: var(--type-label-dense-size); width: 110px; }
+  .num {
+    font-family: var(--font-mono);
+    font-size: var(--type-control-size);
+    font-weight: var(--type-input-weight);
+  }
+  .num.up { color: var(--positive); }
+  .num.down { color: var(--negative); }
+  .live-panel { display: grid; gap: 10px; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Price flash</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>the flash, frozen at its first frame</h2>
+    <div class="live-panel">
+      <div class="num-row">
+        <span class="label">tick up</span>
+        <span class="num up"><span class="pc-flash is-peak-up">64,772.10</span></span>
+        <span class="spec-tag">22% --positive → transparent</span>
+      </div>
+      <div class="num-row">
+        <span class="label">tick down</span>
+        <span class="num down"><span class="pc-flash is-peak-down">64,713.40</span></span>
+        <span class="spec-tag">22% --negative → transparent</span>
+      </div>
+      <div class="num-row">
+        <span class="label">at rest</span>
+        <span class="num up"><span class="pc-flash">64,772.10</span></span>
+        <span class="spec-tag">no box, no layout shift</span>
+      </div>
+    </div>
+    <p class="spec-note">The tint is a background only — the number keeps whatever colour it already
+      had, so a flash never fights the up/down ink next to it. The box is <code>2px 4px</code> padding
+      with a matching negative margin and <code>radius-xs</code>, so it has a shape to fill without
+      moving anything. One pass of <code>--motion-flash</code> (520ms ease-out), then gone.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>live — a watchlist ticking every ~1.2s</h2>
+    <div class="pc-panel" style="width: 300px;">
+      <div class="pc-panel-header"><h3>Watchlist</h3></div>
+      <div class="pc-panel-row pc-session-row" data-tick="64772.10">
+        <span class="pc-session"></span><span>BTC</span>
+        <span class="num up"><span class="pc-flash js-price">64,772.10</span></span>
+      </div>
+      <div class="pc-panel-row pc-session-row" data-tick="3390.60">
+        <span class="pc-session"></span><span>ETH</span>
+        <span class="num down"><span class="pc-flash js-price">3,390.60</span></span>
+      </div>
+      <div class="pc-panel-row pc-session-row" data-tick="309.38">
+        <span class="pc-session pre" title="Pre-market">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M1.2 9.6h9.6" /><path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" /><path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
+          </svg>
+        </span><span>AAPL</span>
+        <span class="num up"><span class="pc-flash js-price">309.38</span></span>
+      </div>
+    </div>
+    <p class="spec-note">Rows flash on their own poll, never in lockstep — that staggering is what
+      reads as "live". Only quote surfaces get this: watchlist prices and the details quotes
+      (including the extended-hours one). The chart legend and the price-scale label are excluded —
+      they retick many times a second on crypto, where a flash is a strobe, not a signal. For the
+      same reason flashes never overlap: the charted symbol's row is fed by the live socket, so a
+      change arriving mid-flash is absorbed — the number updates, the animation is not restarted,
+      and the ceiling stays one flash per <code>--motion-flash</code>.
+      <code>prefers-reduced-motion: reduce</code> removes the animation entirely; the value still
+      updates.</p>
+  </section>
+
+<script src="../preview.js"></script>
+<script>
+  // Demo only — the app drives the same classes from a value change, not a timer.
+  document.querySelectorAll('[data-tick]').forEach((row, index) => {
+    const node = row.querySelector('.js-price');
+    let value = Number(row.dataset.tick);
+    const decimals = value > 1000 ? 2 : 2;
+    setInterval(() => {
+      const step = (Math.random() - 0.48) * (value * 0.0008);
+      const next = value + step;
+      const direction = next >= value ? 'is-up' : 'is-down';
+      value = next;
+      node.textContent = value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+      node.classList.remove('is-up', 'is-down');
+      void node.offsetWidth;
+      node.classList.add(direction);
+    }, 1200 + index * 370);
+  });
+</script>
+</body>
+</html>

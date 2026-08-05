@@ -475,6 +475,51 @@ html, body {
 }
 .pc-panel-row.pc-session-row .num { justify-self: end; }
 
+/* ---------- price tick flash ---------- */
+
+/* The tint is a layer behind the digits and only its opacity animates — the colour
+   must stay in a normal rule, because `color-mix()` inside @keyframes is dropped by
+   the app's CSS build. Gallery and app therefore share the same construction. */
+.pc-flash {
+  border-radius: var(--radius-xs);
+  display: inline-block;
+  isolation: isolate;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  position: relative;
+}
+.pc-flash::before {
+  border-radius: inherit;
+  content: '';
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+.pc-flash.is-up::before {
+  animation: pc-flash-fade var(--motion-flash);
+  background: color-mix(in srgb, var(--positive) 22%, transparent);
+}
+.pc-flash.is-down::before {
+  animation: pc-flash-fade var(--motion-flash);
+  background: color-mix(in srgb, var(--negative) 22%, transparent);
+}
+
+@keyframes pc-flash-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Frozen at the first frame so the spec page shows what a flash looks like. */
+.pc-flash.is-peak-up::before { background: color-mix(in srgb, var(--positive) 22%, transparent); opacity: 1; }
+.pc-flash.is-peak-down::before { background: color-mix(in srgb, var(--negative) 22%, transparent); opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-flash.is-up::before,
+  .pc-flash.is-down::before { animation: none; }
+}
+
 /* Details block: regular quote, extended quote, session status line. */
 .pc-details { padding: 12px; }
 .pc-details .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
