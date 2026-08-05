@@ -32,6 +32,10 @@ const rows = [
     technicals: {
       // 10% below the 210 close — the far end of the percentage bands.
       SMA20: 189,
+      // SMA 150 sits 6.67% under the close and is 2.08% higher than ten bars ago.
+      SMA150: 196,
+      'SMA150@0': 196,
+      'SMA150@10': 192,
       'SMA12|60': 181,
       'SMA26|60': 180,
       'SMA12[1]|60': 179,
@@ -68,6 +72,11 @@ const rows = [
     technicals: {
       // Only 1% below the 180 close — hugging price.
       SMA20: 178.2,
+      // The same 6.67% under the close as Apple, but a SMA 150 that is 2.33% lower than
+      // ten bars ago: the band alone cannot tell the two apart, the slope can.
+      SMA150: 168,
+      'SMA150@0': 168,
+      'SMA150@10': 172,
       'SMA12|60': 179,
       'SMA26|60': 180,
       'SMA12[1]|60': 181,
@@ -160,6 +169,8 @@ const fulfillApi = async (route: Route) => {
       length?: string;
       length2?: string;
       timeframe?: string;
+      slopeOperator?: string;
+      slopeLookback?: string;
     }>;
     const sort = url.searchParams.get('sort') ?? 'quoteVolume';
     const direction = url.searchParams.get('direction') === 'asc' ? 1 : -1;
@@ -766,6 +777,104 @@ test('types the percentage bounds of a Below % moving-average filter', async ({ 
   ).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+});
+
+test('screens an SMA that sits under price and is rising over a typed lookback', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true })
+    .click();
+
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  await editor.getByRole('combobox', { name: 'Length' }).selectOption('150');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('belowPercent');
+  await editor.getByRole('textbox', { name: 'From percent' }).fill('5');
+  await editor.getByRole('textbox', { name: 'To percent' }).fill('10');
+
+  // Both stocks sit 6.67% under price, so the band alone keeps them both.
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+
+  // The slope is the second condition on the same chip: higher than it was ten bars ago.
+  await page.getByRole('button', { name: 'SMA 150 1D below price by 5%–10%' }).click();
+  const slopeEditor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  const slopeCondition = slopeEditor.getByRole('combobox', { name: 'Slope' });
+  await expect(slopeCondition).toHaveValue('');
+  await slopeCondition.selectOption('gt');
+  // Choosing a condition offers a lookback rather than demanding one blind.
+  const barsAgo = slopeEditor.getByRole('textbox', { name: 'Bars ago' });
+  await expect(barsAgo).toHaveValue('10');
+  await expect(slopeEditor.getByRole('textbox', { name: 'Slope move from' })).toHaveCount(0);
+
+  const slopeRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      slopeLookback?: string;
+    }>;
+    return filters.some((filter) => filter.slopeLookback !== undefined);
+  });
+  await slopeEditor.getByRole('button', { name: 'Apply' }).click();
+  expect(
+    JSON.parse(new URL((await slopeRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'sma',
+      operator: 'belowPercent',
+      value: '5',
+      length: '150',
+      timeframe: '1D',
+      target: 'price',
+      valueTo: '10',
+      slopeOperator: 'gt',
+      slopeLookback: '10',
+    },
+  ]);
+
+  // NVIDIA clears the same band but its SMA 150 is falling, so the slope drops it.
+  const slopedChip = page.getByRole('button', {
+    name: 'SMA 150 1D below price by 5%–10% and higher than 10 bars ago',
+  });
+  await expect(slopedChip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // The lookback is typed, so any number works: over 20 bars neither average is resolved.
+  await slopedChip.click();
+  const reopened = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await expect(reopened.getByRole('combobox', { name: 'Slope' })).toHaveValue('gt');
+  await expect(reopened.getByRole('textbox', { name: 'Bars ago' })).toHaveValue('10');
+  await reopened.getByRole('textbox', { name: 'Bars ago' }).fill('20');
+  await reopened.getByRole('button', { name: 'Apply' }).click();
+  await expect(
+    page.getByRole('button', { name: 'SMA 150 1D below price by 5%–10% and higher than 20 bars ago' }),
+  ).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  // A percentage slope measures the move itself: Apple rose 2.08%, NVIDIA fell 2.33%.
+  await page
+    .getByRole('button', { name: 'SMA 150 1D below price by 5%–10% and higher than 20 bars ago' })
+    .click();
+  const banded = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await banded.getByRole('textbox', { name: 'Bars ago' }).fill('10');
+  await banded.getByRole('combobox', { name: 'Slope' }).selectOption('belowPercent');
+  await banded.getByRole('textbox', { name: 'Slope move from' }).fill('2');
+  await banded.getByRole('button', { name: 'Apply' }).click();
+  await expect(
+    page.getByRole('button', {
+      name: 'SMA 150 1D below price by 5%–10% and down 2% or more over 10 bars',
+    }),
+  ).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
 test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {

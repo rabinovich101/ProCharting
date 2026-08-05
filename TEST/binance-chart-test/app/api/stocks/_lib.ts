@@ -273,7 +273,7 @@ const toFiniteNumber = (value: unknown): number | undefined => {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 };
 
-const getAlpacaHeaders = (): Record<string, string> | null => {
+export const getAlpacaHeaders = (): Record<string, string> | null => {
   const keyId = process.env.ALPACA_API_KEY ?? process.env.ALPACA_API_KEY_ID;
   const secretKey = process.env.ALPACA_SECRET_KEY ?? process.env.ALPACA_API_SECRET_KEY;
   if (!keyId || !secretKey) return null;
