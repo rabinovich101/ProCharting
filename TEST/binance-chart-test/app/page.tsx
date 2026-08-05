@@ -24699,10 +24699,15 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             {selectedSessionQuote?.extendedPrice !== undefined &&
               (selectedSession === 'pre' || selectedSession === 'post') && (
                 // TradingView's symbol header prints the extended session as a second
-                // quote block under the regular one; same shape here.
+                // quote block under the regular one; same shape here. No session label
+                // on this row — the status line right below it already names the
+                // session, and next to it the price reads as the extended one.
                 <div className="wb-details-session-row">
-                  <span className="wb-details-session-label">{MARKET_SESSION_LABEL[selectedSession]}</span>
-                  <span className="wb-details-session-price">
+                  <span
+                    className={`wb-details-session-price ${
+                      (selectedSessionQuote.extendedChange ?? 0) >= 0 ? 'wb-up' : 'wb-down'
+                    }`}
+                  >
                     {formatWbPrice(selectedSessionQuote.extendedPrice, activeSymbol)}
                   </span>
                   <span

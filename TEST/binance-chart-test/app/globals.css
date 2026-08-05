@@ -8067,14 +8067,6 @@ button.watchlist-advanced-row:hover {
   margin-top: 6px;
 }
 
-.wb-details-session-label {
-  color: var(--warn);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
-  text-transform: uppercase;
-}
-
 .wb-details-session-price {
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-control-weight);
@@ -8083,6 +8075,18 @@ button.watchlist-advanced-row:hover {
 .wb-details-session-change {
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-dense-strong-weight);
+}
+
+/* Price and change both take the direction tint — with the session label gone, the
+   colour is what marks this row as the moving extended-hours quote. */
+.wb-details-session-price.wb-up,
+.wb-details-session-change.wb-up {
+  color: var(--wb-up);
+}
+
+.wb-details-session-price.wb-down,
+.wb-details-session-change.wb-down {
+  color: var(--wb-down);
 }
 
 .wb-details-status {

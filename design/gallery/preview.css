@@ -475,6 +475,38 @@ html, body {
 }
 .pc-panel-row.pc-session-row .num { justify-self: end; }
 
+/* Details block: regular quote, extended quote, session status line. */
+.pc-details { padding: 12px; }
+.pc-details .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
+.pc-details .meta { color: var(--text-muted); font-size: var(--type-body-dense-size); margin-top: 2px; }
+.pc-details .quote { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pc-details .quote .price {
+  font-size: var(--type-heading-md-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: var(--type-heading-md-tracking);
+}
+.pc-details .quote.session { margin-top: 6px; }
+.pc-details .quote.session .price {
+  font-size: var(--type-body-lg-size);
+  letter-spacing: 0;
+}
+.pc-details .ccy {
+  color: var(--text-muted);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+.pc-details .chg { font-size: var(--type-body-strong-size); font-weight: var(--type-body-dense-strong-weight); }
+.pc-details .up { color: var(--positive); }
+.pc-details .down { color: var(--negative); }
+.pc-details .status {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--type-input-size);
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .pc-session-quote {
   align-items: baseline;
   display: inline-flex;
