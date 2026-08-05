@@ -775,10 +775,17 @@ console.log('Volume-scored support & resistance');
 
   if (topHeavyHigh && topHeavyLow && bottomHeavyHigh && bottomHeavyLow) {
     // The level centres land on the swing extremes, not somewhere between them. A swing
-    // high is taken from the bar's high and a swing low from its low, so the levels sit on
-    // the wicks (110.05 / 99.95) rather than on the closes.
-    assert(close(topHeavyHigh.price, 110.05, 1e-9), `high level centred at 110.05, got ${topHeavyHigh.price}`);
-    assert(close(topHeavyLow.price, 99.95, 1e-9), `low level centred at 99.95, got ${topHeavyLow.price}`);
+    // high is taken from the bar's high and a swing low from its low, so a level sits at the
+    // wick (110.05 / 99.95), pulled slightly toward the volume-profile node that shares the
+    // cluster. It must land inside the merge band of the swing, not somewhere between the two.
+    assert(
+      Math.abs(topHeavyHigh.price - 110.05) / 110.05 <= 0.005,
+      `high level centred within the merge band of 110.05, got ${topHeavyHigh.price}`
+    );
+    assert(
+      Math.abs(topHeavyLow.price - 99.95) / 99.95 <= 0.005,
+      `low level centred within the merge band of 99.95, got ${topHeavyLow.price}`
+    );
 
     // The ask: more historical volume at a level means a stronger rating. Swapping which
     // level carries the volume must swap which one rates higher, so it is volume driving
@@ -792,15 +799,15 @@ console.log('Volume-scored support & resistance');
       `heavier low rates above lighter high (${bottomHeavyLow.score} vs ${bottomHeavyHigh.score})`
     );
     assert(
-      topHeavyHigh.volume > topHeavyLow.volume * 5,
-      'band volume tracks the volume actually traded in the band'
+      topHeavyHigh.turnover > topHeavyLow.turnover * 5,
+      'band turnover tracks the volume actually traded in the band'
     );
 
-    // Every cycle retests both levels. The wave opens on a trough, and a pivot needs
-    // pivotBars of history to its left before it can be confirmed, so that first low is
-    // never a candidate and the low level counts one retest fewer than the high.
+    // Every cycle retests both levels, and all eight are counted on each. Touches are bar
+    // visits to the band rather than pivots landing in it, so the wave's opening trough
+    // counts even though it is too early to confirm as a pivot.
     assert(topHeavyHigh.touches === 8, `high level counts 8 retests, got ${topHeavyHigh.touches}`);
-    assert(topHeavyLow.touches === 7, `low level counts 7 retests, got ${topHeavyLow.touches}`);
+    assert(topHeavyLow.touches === 8, `low level counts 8 retests, got ${topHeavyLow.touches}`);
 
     // Classified against the last close, which is 101 on this wave.
     assert(topHeavyHigh.kind === 'resistance', 'level above price is resistance');
@@ -901,6 +908,98 @@ console.log('Volume-scored support & resistance');
       calculateVolumeSupportResistance(candles, { ...options, lookbackBars: 20 }).length,
     'lookback below the floor clamps to the floor'
   );
+
+  // --- a consolidation that never prints a pivot must still produce a level -------------
+  // This is the defect the MU chart exposed: price ran away from a heavily traded zone
+  // without ever printing a swing pivot inside it, so a pivot-only candidate set had
+  // nothing to propose anywhere near the price and the level a trader could plainly see
+  // could not be drawn at any score.
+  {
+    const start = Date.UTC(2024, 0, 1);
+    const bars: Candle[] = [];
+    const push = (price: number, volume: number) =>
+      bars.push({
+        time: start + bars.length * 3_600_000,
+        open: price,
+        high: price + 0.4,
+        low: price - 0.4,
+        close: price,
+        volume,
+      });
+
+    // 120 bars of heavy two-way trade around 100, then a clean one-way ramp to 200 with
+    // light volume. The ramp is strictly monotonic, so it contains no pivot at all, and the
+    // 100 zone's only pivots are far older than the level itself.
+    for (let bar = 0; bar < 120; bar += 1) push(100 + (bar % 5) * 0.3, 5000);
+    for (let bar = 0; bar < 100; bar += 1) push(101 + bar, 200);
+
+    const { highs, lows } = calculatePivotPointsHighLow(bars.slice(120), 10, 10);
+    assert(
+      highs.length === 0 && lows.length === 0,
+      `the ramp prints no pivots, so pivots alone cannot cover it (got ${highs.length + lows.length})`
+    );
+
+    const found = calculateVolumeSupportResistance(bars, {
+      pivotBars: 10,
+      mergePercent: 0.5,
+      maxLevels: 8,
+      minScore: 1,
+      lookbackBars: 500,
+    });
+    const atConsolidation = found.filter((level) => Math.abs(level.price - 100.6) <= 2);
+    assert(
+      atConsolidation.length > 0,
+      `the heavily traded 100 zone produces a level (levels: ${found.map((l) => l.price.toFixed(1)).join(', ')})`
+    );
+    assert(
+      atConsolidation.some((level) => level.touches > 1),
+      'a level price kept returning to counts more than one touch'
+    );
+  }
+
+  // --- selected levels are distinct zones, not a ladder inside one -----------------------
+  {
+    const spread = calculateVolumeSupportResistance(candles, {
+      pivotBars: 10,
+      mergePercent: 0.5,
+      maxLevels: 8,
+      minScore: 1,
+      lookbackBars: 400,
+    });
+    for (let index = 1; index < spread.length; index += 1) {
+      checks += 1;
+      const gap = (spread[index - 1].price - spread[index].price) / spread[index].price;
+      if (gap <= 0.005 * 3) {
+        fail(`levels ${spread[index - 1].price} and ${spread[index].price} are the same zone drawn twice`);
+      }
+    }
+  }
+
+  // --- a featureless volume profile must not invent a level ------------------------------
+  // Every bin of a flat profile is trivially a local maximum. Treating those as nodes made
+  // them chain-merge, one merge-distance apart, into a single bogus level at the midpoint.
+  {
+    const start = Date.UTC(2024, 0, 1);
+    const flat: Candle[] = [];
+    for (let bar = 0; bar < 400; bar += 1) {
+      // A sawtooth with identical volume everywhere: no price is busier than any other.
+      const price = 100 + (bar % 40) * 0.5;
+      flat.push({ time: start + bar * 3_600_000, open: price, high: price + 0.05, low: price - 0.05, close: price, volume: 1000 });
+    }
+    const levels = calculateVolumeSupportResistance(flat, {
+      pivotBars: 5,
+      mergePercent: 0.5,
+      maxLevels: 8,
+      minScore: 1,
+      lookbackBars: 400,
+    });
+    levels.forEach((level) => {
+      checks += 1;
+      // The sawtooth only turns at 100 and 119.5; nothing in between is a level.
+      const nearTurn = Math.abs(level.price - 100) / 100 <= 0.01 || Math.abs(level.price - 119.5) / 119.5 <= 0.01;
+      if (!nearTurn) fail(`flat profile invented a level at ${level.price.toFixed(2)}`);
+    });
+  }
 }
 
 {

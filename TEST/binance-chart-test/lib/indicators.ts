@@ -1092,7 +1092,7 @@ export interface VolumeSupportResistanceLevel {
   score: number;
   kind: 'support' | 'resistance';
   touches: number;
-  volume: number;
+  turnover: number;
   firstIndex: number;
   lastIndex: number;
 }
@@ -1111,20 +1111,114 @@ const SR_REJECTION_CAP = 4;
 const SR_ATR_PERIOD = 14;
 const SR_MIN_LOOKBACK = 20;
 const SR_MAX_LOOKBACK = 5000;
+const SR_MAX_PROFILE_BINS = 400;
+const SR_MAX_VOLUME_NODES = 40;
+const SR_NODE_NEIGHBOURHOOD = 2;
+// Profile bins are deliberately several merge-distances wide. At one merge-distance a bin is
+// the same order as the tick step, so whether a bin catches one price or two is decided by
+// where its edge happens to fall — a 100% ripple of pure alignment noise that reads as a
+// volume node. Wider bins catch several steps each, so the same off-by-one moves them by a
+// quarter. Node prices lose no useful accuracy: the cluster centre is recomputed as a
+// volume-weighted mean and turnover is re-measured around it.
+const SR_PROFILE_BIN_MULTIPLE = 4;
+// Two levels closer than this multiple of the merge distance are one zone as far as the eye
+// is concerned. A broad consolidation puts a local maximum in nearly every profile bin, so
+// without suppression a single zone can eat every slot as a ladder of near-identical lines
+// and push the levels a trader actually wants off the chart.
+const SR_DISPLAY_SEPARATION = 3;
+
+// Traded value rather than share count. A symbol that has moved 10x trades far fewer shares
+// at the top than at the bottom, so ranking levels by share volume makes the prices it left
+// behind look an order of magnitude more important than where it is actually trading now.
+const barTurnover = (candle: Candle, price: number) => Math.max(candle.volume, 0) * price;
+
+// High-volume nodes of the window's volume profile — the prices where business was actually
+// done. These are candidate levels in their own right, because swing pivots are structurally
+// NOT where volume sits: a pivot is the extreme of a swing, while volume piles up in the
+// middle of the consolidations between swings. On real data (MU daily) not one of the six
+// heaviest volume nodes had a pivot within 1% of it, so a pivot-only candidate set can never
+// surface the levels this indicator claims to rank.
+//
+// Bins are geometric, so one bin means the same percentage move at $10 and at $1,000.
+const volumeProfileNodes = (candles: Candle[], tolerance: number) => {
+  let low = Infinity;
+  let high = -Infinity;
+  candles.forEach((candle) => {
+    if (candle.low < low) low = candle.low;
+    if (candle.high > high) high = candle.high;
+  });
+  if (!(low > 0) || !(high > low)) return [];
+
+  const span = Math.log(high / low);
+  const binCount = clampValue(
+    Math.round(span / Math.log1p(tolerance * SR_PROFILE_BIN_MULTIPLE)),
+    1,
+    SR_MAX_PROFILE_BINS
+  );
+  const binWidth = span / binCount;
+  const binOf = (price: number) => clampValue(Math.floor(Math.log(price / low) / binWidth), 0, binCount - 1);
+  const priceOf = (bin: number) => low * Math.exp(binWidth * (bin + 0.5));
+
+  const profile = new Array<number>(binCount).fill(0);
+  candles.forEach((candle) => {
+    const first = binOf(candle.low);
+    const last = binOf(candle.high);
+    const shares = Math.max(candle.volume, 0) / (last - first + 1);
+    for (let bin = first; bin <= last; bin += 1) profile[bin] += shares * priceOf(bin);
+  });
+
+  // Smooth before looking for peaks. Bin edges do not line up with a symbol's tick grid, so
+  // neighbouring bins catch different numbers of ticks and the raw profile is jagged even
+  // where price traded perfectly evenly; every one of those aliasing ripples would otherwise
+  // register as its own level.
+  const smoothed = profile.map((value, bin) => {
+    const before = bin > 0 ? profile[bin - 1] : value;
+    const after = bin < binCount - 1 ? profile[bin + 1] : value;
+    return (before + value + after) / 3;
+  });
+
+  // Peaks only, and only ones that stand above the average bin. Testing a bin against its two
+  // immediate neighbours with `>=` is not enough: on a flat profile every bin passes, they all
+  // become candidates, and because neighbouring bins sit exactly one merge-distance apart they
+  // chain-merge into a single meaningless level at the midpoint of the range. Requiring a peak
+  // over a wider neighbourhood, strictly above the average, means a featureless profile
+  // correctly yields nothing and the pivots carry the indicator on their own.
+  const average = smoothed.reduce((sum, value) => sum + value, 0) / binCount;
+  const nodes: Array<{ price: number; weight: number }> = [];
+  for (let bin = 0; bin < binCount; bin += 1) {
+    const value = smoothed[bin];
+    if (!(value > average)) continue;
+
+    let isPeak = true;
+    for (let offset = 1; offset <= SR_NODE_NEIGHBOURHOOD && isPeak; offset += 1) {
+      if (bin - offset >= 0 && smoothed[bin - offset] > value) isPeak = false;
+      if (bin + offset < binCount && smoothed[bin + offset] > value) isPeak = false;
+    }
+    // Strict on the left so a plateau of equal bins contributes one node, not one per bin.
+    if (isPeak && (bin === 0 || smoothed[bin - 1] < value)) nodes.push({ price: priceOf(bin), weight: profile[bin] });
+  }
+
+  return nodes.sort((a, b) => b.weight - a.weight).slice(0, SR_MAX_VOLUME_NODES);
+};
 
 // Volume-weighted support and resistance.
 //
-// Swing pivots are clustered into price bands and each band is rated 1-10. Volume carries
+// Candidate levels come from two sources that cover each other's blind spots: confirmed swing
+// pivots (which catch spike highs and lows that little volume ever traded at) and high-volume
+// nodes of the volume profile (which catch consolidations price never pivoted out of). MU ran
+// 471 -> 1255 without printing a single 10-bar pivot, so on pivots alone there was no
+// candidate within 400 points of the price — the level a trader sees at 800 could not be
+// drawn at any score.
+//
+// Candidates are clustered into price bands and each band is rated 1-10. Turnover carries
 // half the weight, as asked; the other half separates a level retested five times from a
 // single fat bar. Highs and lows cluster together on purpose, so a broken resistance that
 // later holds as support stays one level — the band is classified against the last close.
 //
 // Only the last `lookbackBars` are considered. Running over everything loaded is actively
 // wrong: on a chart holding decades of history the heaviest bands sit at prices the symbol
-// left behind long ago (split-adjusted share volume down there is enormous and price dwelt
-// in a very narrow absolute range), so the strongest-rated levels would all be untradeable.
-// A bounded window also keeps volume comparable between the levels being ranked against
-// each other.
+// left behind long ago, so the strongest-rated levels would all be untradeable. A bounded
+// window also keeps turnover comparable between the levels being ranked against each other.
 export const calculateVolumeSupportResistance = (
   candles: Candle[],
   { pivotBars, mergePercent, maxLevels, minScore, lookbackBars }: VolumeSupportResistanceOptions
@@ -1135,41 +1229,48 @@ export const calculateVolumeSupportResistance = (
   const barCount = window.length;
   if (barCount < pivotBars * 2 + 2) return [];
 
-  const { highs, lows } = calculatePivotPointsHighLow(window, pivotBars, pivotBars);
-  type Pivot = { index: number; price: number; isHigh: boolean };
-  const pivots: Pivot[] = [
-    ...highs.map((pivot) => ({ ...pivot, isHigh: true })),
-    ...lows.map((pivot) => ({ ...pivot, isHigh: false })),
-  ].sort((a, b) => a.price - b.price);
-  if (pivots.length === 0) return [];
-
   const tolerance = mergePercent / 100;
+  const { highs, lows } = calculatePivotPointsHighLow(window, pivotBars, pivotBars);
+
+  // Both candidate kinds are weighted in traded value, so the cluster centre settles where the
+  // business was. A node aggregating fifty bars outweighs a single pivot bar, which is the
+  // intent: the level belongs at the volume, not on the wick that happened to reach furthest.
+  const candidates = [
+    ...highs.map((pivot) => ({ price: pivot.price, weight: barTurnover(window[pivot.index], pivot.price) })),
+    ...lows.map((pivot) => ({ price: pivot.price, weight: barTurnover(window[pivot.index], pivot.price) })),
+    ...volumeProfileNodes(window, tolerance),
+  ].sort((a, b) => a.price - b.price);
+  if (candidates.length === 0) return [];
+
   // ATR comes from the full history so the window's opening bars have a warmed-up unit.
   const atr = averageTrueRangeValues(candles, SR_ATR_PERIOD);
   const lastClose = window[barCount - 1].close;
 
-  // Agglomerate the price-sorted pivots while the next one sits within the merge distance of
-  // the running centre. The centre is volume-weighted so a level settles where the trading
-  // happened, falling back to a plain mean on feeds that report no volume.
-  type Cluster = { pivots: Pivot[]; weight: number; weighted: number; priceSum: number };
+  // Agglomerate the price-sorted candidates while the next one sits within the merge distance
+  // of the running centre.
+  type Cluster = { weight: number; weighted: number; priceSum: number; count: number };
   const centerOf = (cluster: Cluster) =>
-    cluster.weight > 0 ? cluster.weighted / cluster.weight : cluster.priceSum / cluster.pivots.length;
+    cluster.weight > 0 ? cluster.weighted / cluster.weight : cluster.priceSum / cluster.count;
 
   const clusters: Cluster[] = [];
-  pivots.forEach((pivot) => {
-    const weight = Math.max(window[pivot.index].volume, 0);
+  candidates.forEach((candidate) => {
     const current = clusters[clusters.length - 1];
     const center = current ? centerOf(current) : 0;
 
-    if (current && center > 0 && (pivot.price - center) / center <= tolerance) {
-      current.pivots.push(pivot);
-      current.weight += weight;
-      current.weighted += pivot.price * weight;
-      current.priceSum += pivot.price;
+    if (current && center > 0 && (candidate.price - center) / center <= tolerance) {
+      current.weight += candidate.weight;
+      current.weighted += candidate.price * candidate.weight;
+      current.priceSum += candidate.price;
+      current.count += 1;
       return;
     }
 
-    clusters.push({ pivots: [pivot], weight, weighted: pivot.price * weight, priceSum: pivot.price });
+    clusters.push({
+      weight: candidate.weight,
+      weighted: candidate.price * candidate.weight,
+      priceSum: candidate.price,
+      count: 1,
+    });
   });
 
   const halfLife = Math.max(20, barCount / 4);
@@ -1179,84 +1280,120 @@ export const calculateVolumeSupportResistance = (
     const bandTop = center * (1 + tolerance);
     const bandBottom = center * (1 - tolerance);
 
-    // Volume that actually traded inside the band, prorated by how much of each bar's range
-    // falls in it, so one wide-range bar cannot donate its full volume to every level it spans.
-    let volume = 0;
+    let turnover = 0;
+    let touches = 0;
+    let rejection = 0;
+    let previousTouch = -Infinity;
+    let firstVisit = -1;
+    let lastVisit = -1;
+
     for (let index = 0; index < barCount; index += 1) {
       const candle = window[index];
+      if (candle.high < bandBottom || candle.low > bandTop) continue;
+
+      // Turnover that actually traded inside the band, prorated by how much of the bar's range
+      // overlaps it, so one wide-range bar cannot donate its full volume to every level it spans.
       const range = candle.high - candle.low;
-      if (range <= 0) {
-        if (candle.high >= bandBottom && candle.high <= bandTop) volume += Math.max(candle.volume, 0);
-        continue;
-      }
       const overlap = Math.min(candle.high, bandTop) - Math.max(candle.low, bandBottom);
-      if (overlap <= 0) continue;
-      volume += Math.max(candle.volume, 0) * Math.min(overlap / range, 1);
+      const share = range > 0 ? Math.min(Math.max(overlap, 0) / range, 1) : 1;
+      turnover += barTurnover(candle, center) * share;
+
+      if (firstVisit < 0) firstVisit = index;
+      lastVisit = index;
+
+      // A touch is any bar entering the band, not only a pivot landing in it: a level price
+      // respected without printing a swing still counts. Under the pivot-only rule every level
+      // on real data came back with exactly one touch, which made this term dead weight.
+      // Visits closer together than the pivot lookback are one visit, so chop is not five.
+      if (index - previousTouch < pivotBars) continue;
+      previousTouch = index;
+      touches += 1;
+
+      const unit = atr[offset + index];
+      if (unit === null || !(unit > 0)) continue;
+
+      // How decisively price left, in ATR. Direction comes from which side the bar closed.
+      const limit = Math.min(barCount - 1, index + pivotBars);
+      let away: number;
+      if (candle.close >= center) {
+        let peak = candle.high;
+        for (let step = index + 1; step <= limit; step += 1) peak = Math.max(peak, window[step].high);
+        away = peak - center;
+      } else {
+        let trough = candle.low;
+        for (let step = index + 1; step <= limit; step += 1) trough = Math.min(trough, window[step].low);
+        away = center - trough;
+      }
+      rejection = Math.max(rejection, away / unit);
     }
 
-    // Retests, and how hard price rejected from each of them. Pivots closer together than the
-    // pivot lookback are one visit, so a consolidation at the level is not counted five times.
-    const ordered = [...cluster.pivots].sort((a, b) => a.index - b.index);
-    let touches = 0;
-    let previousTouch = -Infinity;
-    let rejection = 0;
-
-    ordered.forEach((pivot) => {
-      if (pivot.index - previousTouch >= pivotBars) {
-        touches += 1;
-        previousTouch = pivot.index;
-      }
-
-      const unit = atr[offset + pivot.index];
-      if (unit === null || !(unit > 0)) return;
-
-      const limit = Math.min(barCount - 1, pivot.index + pivotBars);
-      let extreme = pivot.isHigh ? window[pivot.index].low : window[pivot.index].high;
-      for (let step = pivot.index + 1; step <= limit; step += 1) {
-        extreme = pivot.isHigh
-          ? Math.min(extreme, window[step].low)
-          : Math.max(extreme, window[step].high);
-      }
-      const distance = pivot.isHigh ? pivot.price - extreme : extreme - pivot.price;
-      rejection = Math.max(rejection, distance / unit);
-    });
-
-    return {
-      price: center,
-      volume,
-      touches,
-      rejection,
-      // Back to full-history indices, which is what the renderer draws against.
-      firstIndex: offset + ordered[0].index,
-      lastIndex: offset + ordered[ordered.length - 1].index,
-    };
+    return { price: center, turnover, touches, rejection, firstVisit, lastVisit };
   });
 
-  const maxVolume = measured.reduce((peak, level) => Math.max(peak, level.volume), 0);
+  const maxTurnover = measured.reduce((peak, level) => Math.max(peak, level.turnover), 0);
   const floorScore = clampValue(Math.round(minScore), 1, 10);
 
-  return measured
+  const ranked = measured
+    .filter((level) => level.firstVisit >= 0)
     .map((level): VolumeSupportResistanceLevel => {
-      const volumeScore = maxVolume > 0 ? level.volume / maxVolume : 0;
+      const turnoverScore = maxTurnover > 0 ? level.turnover / maxTurnover : 0;
       const touchScore = Math.min(level.touches, SR_TOUCH_CAP) / SR_TOUCH_CAP;
-      const recencyScore = Math.pow(0.5, (candles.length - 1 - level.lastIndex) / halfLife);
+      // Back to full-history indices, which is what the renderer draws against.
+      const lastIndex = offset + level.lastVisit;
+      const recencyScore = Math.pow(0.5, (candles.length - 1 - lastIndex) / halfLife);
       const rejectionScore = Math.min(level.rejection, SR_REJECTION_CAP) / SR_REJECTION_CAP;
-      const rating = 0.5 * volumeScore + 0.2 * touchScore + 0.15 * recencyScore + 0.15 * rejectionScore;
+      const rating =
+        0.5 * turnoverScore + 0.2 * touchScore + 0.15 * recencyScore + 0.15 * rejectionScore;
 
       return {
         price: level.price,
         score: clampValue(Math.round(1 + 9 * rating), 1, 10),
         kind: level.price > lastClose ? 'resistance' : 'support',
         touches: level.touches,
-        volume: level.volume,
-        firstIndex: level.firstIndex,
-        lastIndex: level.lastIndex,
+        turnover: level.turnover,
+        firstIndex: offset + level.firstVisit,
+        lastIndex,
       };
     })
     .filter((level) => level.score >= floorScore)
-    .sort((a, b) => b.score - a.score || b.volume - a.volume)
-    .slice(0, clampValue(Math.round(maxLevels), 1, SR_MAX_LEVELS))
-    .sort((a, b) => b.price - a.price);
+    .sort((a, b) => b.score - a.score || b.turnover - a.turnover);
+
+  // Take the strongest levels, skipping any that would land on top of one already taken, so
+  // `Max levels` means that many *distinct* zones rather than that many lines.
+  const limit = clampValue(Math.round(maxLevels), 1, SR_MAX_LEVELS);
+  const separation = tolerance * SR_DISPLAY_SEPARATION;
+  const selected: VolumeSupportResistanceLevel[] = [];
+  const sides = [
+    ranked.filter((level) => level.kind === 'resistance'),
+    ranked.filter((level) => level.kind === 'support'),
+  ];
+  const cursors = [0, 0];
+
+  const takeFrom = (side: number) => {
+    while (cursors[side] < sides[side].length) {
+      const level = sides[side][cursors[side]];
+      cursors[side] += 1;
+      // Only ever grows, so a level crowded now stays crowded — skip it for good.
+      const crowded = selected.some((kept) => Math.abs(kept.price - level.price) / level.price <= separation);
+      if (!crowded) {
+        selected.push(level);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Alternate sides so the chart answers both questions a trader is asking — what is overhead,
+  // and what would catch a fall. Ranking purely by score buries the nearest support under a
+  // stack of resistance whenever price has just run up into a heavily traded zone. Whichever
+  // side runs out hands its remaining slots to the other.
+  let side = 0;
+  while (selected.length < limit) {
+    if (!takeFrom(side) && !takeFrom(1 - side)) break;
+    side = 1 - side;
+  }
+
+  return selected.sort((a, b) => b.price - a.price);
 };
 
 export const calculateZigZagSeries = (candles: Candle[], deviationPercent: number, depth: number) => {
@@ -3822,7 +3959,7 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     formula: 'vwsr',
     defaults: {
       period: 10,
-      period2: 6,
+      period2: 8,
       period3: 1,
       period4: 300,
       percent: 0.5,
