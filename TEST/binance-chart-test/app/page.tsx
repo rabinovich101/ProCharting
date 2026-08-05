@@ -3112,8 +3112,24 @@ const hexToRgba = (hex: string, alpha: number) => {
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };
-const CHART_AXIS_FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
-const getCanvasFont = (fontSize: number, fontFamily = CHART_AXIS_FONT_FAMILY, fontWeight = '400') =>
+// Axis labels are painted on canvas, so they can't use var(--font-ui) directly.
+// next/font self-hosts Rubik under a generated family name, so the literal
+// "Rubik" would not match either — read the resolved stack back off :root once.
+const CHART_AXIS_FONT_FALLBACK =
+  '"Rubik", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif';
+let resolvedUiFontStack: string | null = null;
+const getUiFontStack = () => {
+  if (resolvedUiFontStack) return resolvedUiFontStack;
+  if (typeof window === 'undefined') return CHART_AXIS_FONT_FALLBACK;
+  const resolved = window
+    .getComputedStyle(document.documentElement)
+    .getPropertyValue('--font-ui')
+    .trim();
+  if (!resolved) return CHART_AXIS_FONT_FALLBACK;
+  resolvedUiFontStack = resolved;
+  return resolvedUiFontStack;
+};
+const getCanvasFont = (fontSize: number, fontFamily = getUiFontStack(), fontWeight = '400') =>
   `${fontWeight} ${fontSize}px ${fontFamily}`;
 const fitCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) => {
   if (ctx.measureText(text).width <= maxWidth) return text;
@@ -5329,7 +5345,6 @@ const formatPriceForScale = (
   decimals?: number
 ) => formatPriceScaleValue(priceToScaleValue(price, mode, basePrice), mode, basePrice, decimals);
 
-const TEXT_DRAWING_FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const EMOJI_DRAWING_FONT_STACK =
   '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
 // Resolves an icon-tool drawing's stored token to an image source. Emoji/sticker
@@ -5366,7 +5381,7 @@ const measureTextDrawingWidth = (text: string, font: string) => {
 };
 
 const buildTextDrawingFont = (drawing: ChartDrawing, sizeOverride?: number) =>
-  `${drawing.textItalic ? 'italic ' : ''}${drawing.textBold ? '700' : '400'} ${sizeOverride ?? drawing.textSize}px ${TEXT_DRAWING_FONT_STACK}`;
+  `${drawing.textItalic ? 'italic ' : ''}${drawing.textBold ? '700' : '400'} ${sizeOverride ?? drawing.textSize}px ${getUiFontStack()}`;
 
 interface TextDrawingPoint {
   x: number;
@@ -5815,7 +5830,7 @@ const getTextDrawingRenderModel = (
   if (drawing.kind === 'price-label') {
     const labelPoint = p1 ?? { x: p0.x + 34, y: p0.y - 30 };
     const priceText = formatPrice(drawing.anchors[0]?.price ?? 0);
-    const labelFont = `${drawing.textItalic ? 'italic ' : ''}700 ${drawing.textSize}px ${TEXT_DRAWING_FONT_STACK}`;
+    const labelFont = `${drawing.textItalic ? 'italic ' : ''}700 ${drawing.textSize}px ${getUiFontStack()}`;
     const textWidth = measureTextDrawingWidth(priceText, labelFont);
     const padX = 9;
     const labelHeight = drawing.textSize + 13;
@@ -5921,9 +5936,9 @@ const getTextDrawingRenderModel = (
     const subtitle = isIdea
       ? drawing.contentMeta ?? ''
       : (drawing.contentUrl ?? '').replace(/^https?:\/\//, '').slice(0, 42);
-    const titleFont = `${drawing.textItalic ? 'italic ' : ''}700 ${drawing.textSize}px ${TEXT_DRAWING_FONT_STACK}`;
+    const titleFont = `${drawing.textItalic ? 'italic ' : ''}700 ${drawing.textSize}px ${getUiFontStack()}`;
     const subtitleSize = Math.max(10, drawing.textSize - 3);
-    const subtitleFont = `400 ${subtitleSize}px ${TEXT_DRAWING_FONT_STACK}`;
+    const subtitleFont = `400 ${subtitleSize}px ${getUiFontStack()}`;
     const padX = 12;
     const padY = 9;
     const glyphWidth = 26;
@@ -5945,7 +5960,7 @@ const getTextDrawingRenderModel = (
       x: card.x + padX,
       y: card.y + padY + (subtitle ? subtitleLineHeight / 2 : 0),
       lineHeight: titleLineHeight,
-      font: `700 ${drawing.textSize + 2}px ${TEXT_DRAWING_FONT_STACK}`,
+      font: `700 ${drawing.textSize + 2}px ${getUiFontStack()}`,
       color: '#0f1419',
       align: 'left',
       placeholder: false,
@@ -11585,7 +11600,7 @@ export default function Home() {
       ctx.textAlign = 'center';
       timeTicks.forEach((tick) => {
         const emphasized = tick.emphasis !== 'none';
-        ctx.font = getCanvasFont(axisFontSize, CHART_AXIS_FONT_FAMILY, emphasized ? '600' : '400');
+        ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), emphasized ? '600' : '400');
         ctx.fillStyle = emphasized ? palette.textBright : palette.text;
         const labelWidth = ctx.measureText(tick.label).width;
         if (tick.x - labelWidth / 2 < chartArea.left || tick.x + labelWidth / 2 > chartArea.left + chartArea.width) return;
@@ -16782,7 +16797,7 @@ export default function Home() {
 
       const textAnchorRatio = drawing.textAlignment === 'left' ? 0.18 : drawing.textAlignment === 'right' ? 0.82 : 0.5;
       ctx.save();
-      ctx.font = `${drawing.textItalic ? 'italic ' : ''}${drawing.textBold ? '700' : '500'} ${drawing.textSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.font = `${drawing.textItalic ? 'italic ' : ''}${drawing.textBold ? '700' : '500'} ${drawing.textSize}px ${getUiFontStack()}`;
       const paddingX = 6;
       const paddingY = 5;
       const textWidth = Math.min(220, ctx.measureText(text).width + paddingX * 2);
@@ -19839,7 +19854,7 @@ case 'line-break':
       ctx.textAlign = 'center';
       for (const tick of timeTicks) {
         const emphasized = tick.emphasis !== 'none';
-        ctx.font = getCanvasFont(axisFontSize, CHART_AXIS_FONT_FAMILY, emphasized ? '600' : '400');
+        ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), emphasized ? '600' : '400');
         ctx.fillStyle = emphasized ? palette.textBright : palette.text;
         const labelWidth = ctx.measureText(tick.label).width;
         const labelX = clamp(

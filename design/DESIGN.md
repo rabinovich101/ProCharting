@@ -4,8 +4,9 @@ name: ProCharting-Design-System
 description: >
   ProCharting is a data-dense trading terminal with TradingView-derived ergonomics
   drawn on a violet-midnight canvas. Electric lime is the single action/positive
-  accent, hot pink the single counter/negative accent. Rubik (variable weights)
-  carries every UI role at 10–14px; Geist Mono carries prices and code. Chrome is
+  accent, hot pink the single counter/negative accent. Typography follows the
+  Sentry scale — Rubik at 400/500/600/700 carries every UI role, Monaco carries
+  prices and code. Chrome is
   flat: depth comes from a four-step surface ladder and 1px hairlines, with real
   shadows reserved for floating layers (menus, modals). Density is the point —
   38px control rows, 2–8px gaps, zero decorative padding.
@@ -48,64 +49,148 @@ colors-light:
   warn: "#b98a12"
 
 typography:
-  micro-cap:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 10px
-    fontWeight: 600
-    lineHeight: 1.3
-    letterSpacing: 0.4px
-    transform: uppercase
-  label-dense:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 11px
-    fontWeight: 620
-    lineHeight: 1.3
-    letterSpacing: 0
-  control:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 12px
+  display-hero:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: clamp(44px, 7.5vw, 88px)
     fontWeight: 700
     lineHeight: 1.2
     letterSpacing: 0
-  body:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 13px
-    fontWeight: 400
-    lineHeight: 1.45
-    letterSpacing: 0
-  body-strong:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 13px
-    fontWeight: 650
-    lineHeight: 1.45
-    letterSpacing: 0
-  input:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 14px
+  display-large:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 60px
     fontWeight: 500
-    lineHeight: 1.3
+    lineHeight: 1.1
     letterSpacing: 0
-  title:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 16px
-    fontWeight: 720
-    lineHeight: 1.25
-    letterSpacing: 0
-  heading:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: 20px
-    fontWeight: 800
+  heading-xl:
+    fontFamily: "Rubik, -apple-system, system-ui, Segoe UI, Helvetica, Arial, sans-serif"
+    fontSize: 30px
+    fontWeight: 500
     lineHeight: 1.2
     letterSpacing: 0
-  display:
-    fontFamily: "Rubik, Geist, system-ui, sans-serif"
-    fontSize: clamp(38px, 6vw, 72px)
-    fontWeight: 860
-    lineHeight: 1.05
-    letterSpacing: -0.2px
-  price-mono:
-    fontFamily: "Geist Mono, ui-monospace, Menlo, monospace"
+  heading-lg:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 27px
+    fontWeight: 500
+    lineHeight: 1.25
+    letterSpacing: 0
+  heading-md:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 24px
+    fontWeight: 500
+    lineHeight: 1.25
+    letterSpacing: 0
+  heading-sm:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 20px
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: 0
+  body-lg:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.6
+    letterSpacing: 0
+  body-strong:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 16px
+    fontWeight: 600
+    lineHeight: 1.5
+    letterSpacing: 0
+  body-md:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 16px
+    fontWeight: 500
+    lineHeight: 1.5
+    letterSpacing: 0
+  eyebrow:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 15px
+    fontWeight: 500
+    lineHeight: 1.4
+    letterSpacing: 0
+  button-cap:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 14px
+    fontWeight: 700
+    lineHeight: 1.14
+    letterSpacing: 0.2px
+  button-cap-light:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.29
+    letterSpacing: 0.2px
+  caption:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.43
+    letterSpacing: 0
+  micro-cap:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 10px
+    fontWeight: 600
+    lineHeight: 1.8
+    letterSpacing: 0.25px
+    transform: uppercase
+  code:
+    fontFamily: "Monaco, Menlo, Ubuntu Mono, Geist Mono, monospace"
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.5
+    letterSpacing: 0
+  code-strong:
+    fontFamily: "Monaco, Menlo, Ubuntu Mono, Geist Mono, monospace"
+    fontSize: 16px
+    fontWeight: 700
+    lineHeight: 1.5
+    letterSpacing: 0
+  input:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.29
+    letterSpacing: 0
+  body-dense:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.43
+    letterSpacing: 0
+  body-dense-strong:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 13px
+    fontWeight: 600
+    lineHeight: 1.43
+    letterSpacing: 0
+  control:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
     fontSize: 12px
+    fontWeight: 700
+    lineHeight: 1.17
+    letterSpacing: 0.2px
+  control-light:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 12px
+    fontWeight: 500
+    lineHeight: 1.33
+    letterSpacing: 0.2px
+  label-dense:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 11px
+    fontWeight: 500
+    lineHeight: 1.36
+    letterSpacing: 0
+  price-mono:
+    fontFamily: "Monaco, Menlo, Ubuntu Mono, Geist Mono, monospace"
+    fontSize: 12px
+    fontWeight: 500
+    lineHeight: 1.2
+    letterSpacing: 0
+  mono-dense:
+    fontFamily: "Monaco, Menlo, Ubuntu Mono, Geist Mono, monospace"
+    fontSize: 11px
     fontWeight: 500
     lineHeight: 1.2
     letterSpacing: 0
@@ -180,7 +265,7 @@ components:
   menu-item:
     backgroundColor: "transparent"
     textColor: "{colors.text-strong}"
-    typography: "{typography.body}"
+    typography: "{typography.body-dense}"
     rounded: "{rounded.md}"
     minHeight: 38px
     padding: 6px 8px
@@ -228,8 +313,8 @@ components:
   panel:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
-    headerTypography: "{typography.title}"
-    rowTypography: "{typography.body}"
+    headerTypography: "{typography.body-strong}"
+    rowTypography: "{typography.body-dense}"
   divider:
     backgroundColor: "{colors.border-subtle}"
     size: "1px (24px tall inside 38px bars)"
@@ -324,40 +409,94 @@ swap for free.
 
 ## Typography
 
+The scale is the **Sentry** design analysis (`getdesign.md/sentry`), adapted to
+terminal density. Every value below is a token in `design/tokens.css` as
+`--type-<role>-{size,weight,leading,tracking}` — never write a literal.
+
 ### Font Family
 
-- **UI tier — Rubik** (variable). Every label, button, menu, panel, dialog.
-  Fallback: Geist, system-ui. Loaded with full variable weight axis; the system
-  intentionally uses off-grid weights (620, 650, 720, 860) for optical tuning at
-  small sizes.
-- **Mono tier — Geist Mono.** Prices, OHLC readouts, code (ProScript editor),
-  keyboard shortcuts in menus.
+- **UI tier — Rubik.** Every label, button, menu, panel, dialog. Loaded through
+  `next/font/google` in `app/layout.tsx`; fallback `-apple-system, system-ui`.
+- **Display tier — Rubik.** Sentry pairs its own proprietary display sans with
+  Rubik; lacking that face, the display tier rides Rubik at 700.
+- **Mono tier — Monaco → Menlo → Ubuntu Mono → Geist Mono.** Sentry's stack,
+  with Geist Mono appended as the cross-platform net (Monaco and Menlo are
+  Apple-only; without the fallback, Windows drops to Courier and the price
+  columns lose their alignment). Prices, OHLC readouts, ProScript, shortcuts.
+
+### The two hard rules
+
+1. **Weights are 400, 500, 600 or 700. Nothing else.** The pre-Sentry system
+   used 17 weights including 620/650/720/860 and justified them as "optical
+   tuning"; they were noise. Four weights carry the whole hierarchy.
+2. **Sizes are whole pixels.** Fractional sizes (10.4px, 12.5px) land glyph
+   stems on half-pixels and render visibly soft. The ladder is
+   10 · 11 · 12 · 13 · 14 · 15 · 16 · 20 · 24 · 27 · 30 · 60 · 88.
 
 ### Hierarchy
 
-| Token | Size | Weight | Tracking | Use |
-|---|---|---|---|---|
-| `{typography.display}` | clamp(38–72px) | 860 | −0.2px | Marketing/empty-state hero only |
-| `{typography.heading}` | 20px | 800 | 0 | Dialog headlines, page sections |
-| `{typography.title}` | 16px | 720 | 0 | Panel/dialog titles, symbol name |
-| `{typography.input}` | 14px | 500 | 0 | Text inputs, search fields |
-| `{typography.body}` | 13px | 400 | 0 | Dialog body, list rows, descriptions |
-| `{typography.body-strong}` | 13px | 650 | 0 | Row titles, emphasized cells |
-| `{typography.control}` | 12px | 700 | 0 | Toolbar buttons, menu labels, tabs |
-| `{typography.price-mono}` | 12px | 500 | 0 | Prices, OHLC, deltas (mono) |
-| `{typography.label-dense}` | 11px | 620 | 0 | Legends, scale labels, table cells |
-| `{typography.micro-cap}` | 10px | 600 | 0.4px caps | Eyebrows, badges, status caps |
+Sentry verbatim — marketing surfaces, dialogs, onboarding:
+
+| Token | Size | Weight | Leading | Tracking | Use |
+|---|---|---|---|---|---|
+| `{typography.display-hero}` | clamp(44–88px) | 700 | 1.2 | 0 | Landing hero |
+| `{typography.display-large}` | 60px | 500 | 1.1 | 0 | Section hero |
+| `{typography.heading-xl}` | 30px | 500 | 1.2 | 0 | Page title |
+| `{typography.heading-lg}` | 27px | 500 | 1.25 | 0 | Major section |
+| `{typography.heading-md}` | 24px | 500 | 1.25 | 0 | Sub-section |
+| `{typography.heading-sm}` | 20px | 600 | 1.25 | 0 | Dialog headline |
+| `{typography.body-lg}` | 16px | 400 | 1.6 | 0 | Long-form copy |
+| `{typography.body-strong}` | 16px | 600 | 1.5 | 0 | Panel/dialog title, symbol name |
+| `{typography.body-md}` | 16px | 500 | 1.5 | 0 | Emphasised copy |
+| `{typography.eyebrow}` | 15px | 500 | 1.4 | 0 | Lead-in above a heading |
+| `{typography.button-cap}` | 14px | 700 | 1.14 | 0.2px | Primary CTA |
+| `{typography.button-cap-light}` | 14px | 500 | 1.29 | 0.2px | Secondary CTA |
+| `{typography.caption}` | 14px | 400 | 1.43 | 0 | Helper text, footnote |
+| `{typography.code}` | 16px | 400 | 1.5 | 0 | Code block (mono) |
+| `{typography.code-strong}` | 16px | 700 | 1.5 | 0 | Emphasised code (mono) |
+| `{typography.micro-cap}` | 10px | 600 | 1.8 | 0.25px caps | Eyebrows, badges, status caps |
+
+Dense terminal tier — the chrome. Sentry jumps 14px → 10px with nothing
+between, and toolbars, legends and scale labels live exactly in that gap. These
+are derived with Sentry's grammar: weights from its four, tracking from its
+0 / 0.2px / 0.25px set, leadings from its 1.14 / 1.29 / 1.43 ratios.
+
+| Token | Size | Weight | Leading | Tracking | Use |
+|---|---|---|---|---|---|
+| `{typography.input}` | 14px | 500 | 1.29 | 0 | Text inputs, search fields |
+| `{typography.body-dense}` | 13px | 400 | 1.43 | 0 | Dialog body, list rows, descriptions |
+| `{typography.body-dense-strong}` | 13px | 600 | 1.43 | 0 | Row titles, emphasised cells |
+| `{typography.control}` | 12px | 700 | 1.17 | 0.2px | Toolbar buttons, menu labels, tabs |
+| `{typography.control-light}` | 12px | 500 | 1.33 | 0.2px | Quiet chrome, inline meta |
+| `{typography.price-mono}` | 12px | 500 | 1.2 | 0 | Prices, OHLC, deltas (mono) |
+| `{typography.label-dense}` | 11px | 500 | 1.36 | 0 | Legends, scale labels, table cells |
+| `{typography.mono-dense}` | 11px | 500 | 1.2 | 0 | Dense numeric cells (mono) |
 
 ### Principles
 
 - **12px/700 is the voice of the chrome.** Toolbar triggers, menu items and tabs
-  all speak `{typography.control}`; do not lighten it below 620 or it dissolves
-  against the midnight canvas.
+  all speak `{typography.control}`; do not lighten it below 700 or it dissolves
+  against the midnight canvas. Its 0.2px tracking is what keeps Rubik legible at
+  that size on a dark ground.
 - **Numbers are mono.** Any value that updates live (price, %, OHLC, PnL) renders
   in `{typography.price-mono}` so columns don't jitter.
-- **Caps are rare.** Only `{typography.micro-cap}` runs uppercase (0.4px
+- **Caps are rare.** Only `{typography.micro-cap}` runs uppercase (0.25px
   tracking): section eyebrows, tiny status badges. Buttons are sentence case —
   this is a terminal, not a console brand.
+- **Leading is a token, not a guess.** Every role carries a `-leading`. A bare
+  `line-height` in app CSS is a defect; it is how the old system accumulated 21
+  different values.
+
+### Deviations from the published Sentry spec
+
+Deliberate. Do not "fix" these back:
+
+1. **The 11/12/13px dense tier is ours.** Sentry has no equivalent; a trading
+   terminal cannot render chrome at 16px.
+2. **`body-lg` leading is 1.6, not Sentry's 2.0.** 2.0 is a marketing-page
+   measure and strands list rows at terminal density.
+3. **`display-hero` clamps** `clamp(44px, 7.5vw, 88px)` instead of a fixed 88px,
+   so it reaches Sentry's size on desktop without overflowing a narrow pane.
 
 ## Layout
 
@@ -458,7 +597,7 @@ Floating dropdowns and context menus.
 ### Modal (`modal`)
 
 Dialog shell for pickers, settings, auth.
-- Same skin as menu but `{shadow-modal}`; header `{typography.title}` with close
+- Same skin as menu but `{shadow-modal}`; header `{typography.body-strong}` with close
   icon-button; body 16–20px padding; footer right-aligned
   `button-ghost` + `button-primary` pair.
 - Backdrop: `rgba(0,0,0,0.5)`; dialog centers, `min(520px, calc(100vw−32px))`.
@@ -496,9 +635,9 @@ Floating readouts pinned top-left of panes (58px from left in-app).
 
 - Frame: `{colors.surface-1}`, 1px `{colors.border-subtle}` seams (no radius —
   docked chrome is square; only floating chrome rounds).
-- Header: `{typography.title}` + icon-button cluster, `10px 12px`, bottom
+- Header: `{typography.body-strong}` + icon-button cluster, `10px 12px`, bottom
   hairline.
-- Rows: 32–36px, `{typography.body}`, hover `{colors.surface-2}`, selected
+- Rows: 32–36px, `{typography.body-dense}`, hover `{colors.surface-2}`, selected
   `{colors.accent-soft}` left-edge 2px accent bar.
 
 ## Do's and Don'ts

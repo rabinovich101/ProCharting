@@ -3,13 +3,132 @@
 :root {
   --background: #150f23;
   --foreground: #fffaff;
+
+  /* ==========================================================================
+   * Typography — Sentry scale. Canonical source: design/tokens.css
+   * --------------------------------------------------------------------------
+   * Defined on :root, not .chart-terminal, because type does not change with
+   * theme and portaled menus/modals render outside the terminal subtree.
+   *
+   * Weights are ONLY 400/500/600/700. Sizes are ONLY whole px. See
+   * design/DESIGN.md § Typography before adding anything here.
+   * ======================================================================== */
+  --font-ui: var(--font-rubik, "Rubik"), -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-display: var(--font-ui);
+  --font-mono: Monaco, Menlo, "Ubuntu Mono", var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
+
+  /* Display tier (Sentry verbatim) */
+  --type-display-hero-size: clamp(44px, 7.5vw, 88px);
+  --type-display-hero-weight: 700;
+  --type-display-hero-leading: 1.2;
+  --type-display-hero-tracking: 0;
+  --type-display-large-size: 60px;
+  --type-display-large-weight: 500;
+  --type-display-large-leading: 1.1;
+  --type-display-large-tracking: 0;
+
+  /* Heading tier (Sentry verbatim) */
+  --type-heading-xl-size: 30px;
+  --type-heading-xl-weight: 500;
+  --type-heading-xl-leading: 1.2;
+  --type-heading-xl-tracking: 0;
+  --type-heading-lg-size: 27px;
+  --type-heading-lg-weight: 500;
+  --type-heading-lg-leading: 1.25;
+  --type-heading-lg-tracking: 0;
+  --type-heading-md-size: 24px;
+  --type-heading-md-weight: 500;
+  --type-heading-md-leading: 1.25;
+  --type-heading-md-tracking: 0;
+  --type-heading-sm-size: 20px;
+  --type-heading-sm-weight: 600;
+  --type-heading-sm-leading: 1.25;
+  --type-heading-sm-tracking: 0;
+
+  /* Body tier (Sentry verbatim; body-lg leading 1.6, see DESIGN.md deviations) */
+  --type-body-lg-size: 16px;
+  --type-body-lg-weight: 400;
+  --type-body-lg-leading: 1.6;
+  --type-body-lg-tracking: 0;
+  --type-body-strong-size: 16px;
+  --type-body-strong-weight: 600;
+  --type-body-strong-leading: 1.5;
+  --type-body-strong-tracking: 0;
+  --type-body-md-size: 16px;
+  --type-body-md-weight: 500;
+  --type-body-md-leading: 1.5;
+  --type-body-md-tracking: 0;
+  --type-eyebrow-size: 15px;
+  --type-eyebrow-weight: 500;
+  --type-eyebrow-leading: 1.4;
+  --type-eyebrow-tracking: 0;
+  --type-button-cap-size: 14px;
+  --type-button-cap-weight: 700;
+  --type-button-cap-leading: 1.14;
+  --type-button-cap-tracking: 0.2px;
+  --type-button-cap-light-size: 14px;
+  --type-button-cap-light-weight: 500;
+  --type-button-cap-light-leading: 1.29;
+  --type-button-cap-light-tracking: 0.2px;
+  --type-caption-size: 14px;
+  --type-caption-weight: 400;
+  --type-caption-leading: 1.43;
+  --type-caption-tracking: 0;
+  --type-micro-cap-size: 10px;
+  --type-micro-cap-weight: 600;
+  --type-micro-cap-leading: 1.8;
+  --type-micro-cap-tracking: 0.25px;
+
+  /* Code tier (Sentry verbatim) */
+  --type-code-size: 16px;
+  --type-code-weight: 400;
+  --type-code-leading: 1.5;
+  --type-code-tracking: 0;
+  --type-code-strong-size: 16px;
+  --type-code-strong-weight: 700;
+  --type-code-strong-leading: 1.5;
+  --type-code-strong-tracking: 0;
+
+  /* Dense terminal tier (ProCharting extension, Sentry grammar) */
+  --type-input-size: 14px;
+  --type-input-weight: 500;
+  --type-input-leading: 1.29;
+  --type-input-tracking: 0;
+  --type-body-dense-size: 13px;
+  --type-body-dense-weight: 400;
+  --type-body-dense-leading: 1.43;
+  --type-body-dense-tracking: 0;
+  --type-body-dense-strong-size: 13px;
+  --type-body-dense-strong-weight: 600;
+  --type-body-dense-strong-leading: 1.43;
+  --type-body-dense-strong-tracking: 0;
+  --type-control-size: 12px;
+  --type-control-weight: 700;
+  --type-control-leading: 1.17;
+  --type-control-tracking: 0.2px;
+  --type-control-light-size: 12px;
+  --type-control-light-weight: 500;
+  --type-control-light-leading: 1.33;
+  --type-control-light-tracking: 0.2px;
+  --type-label-dense-size: 11px;
+  --type-label-dense-weight: 500;
+  --type-label-dense-leading: 1.36;
+  --type-label-dense-tracking: 0;
+  --type-price-mono-size: 12px;
+  --type-price-mono-weight: 500;
+  --type-price-mono-leading: 1.2;
+  --type-price-mono-tracking: 0;
+  --type-mono-dense-size: 11px;
+  --type-mono-dense-weight: 500;
+  --type-mono-dense-leading: 1.2;
+  --type-mono-dense-tracking: 0;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-rubik, "Rubik");
+  --font-mono: Monaco, Menlo, "Ubuntu Mono", var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
 }
 
 * {
@@ -20,10 +139,17 @@ html,
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: "Rubik", var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-weight);
+  line-height: var(--type-body-dense-leading);
   margin: 0;
   min-height: 100%;
-  text-rendering: geometricPrecision;
+  /* optimizeLegibility keeps Rubik's kerning/ligatures; geometricPrecision
+     forced fractional advances and made small chrome look smeared. */
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 button,
@@ -162,8 +288,8 @@ summary {
   border-radius: 8px;
   color: color-mix(in srgb, var(--text-muted) 84%, var(--text-strong));
   display: inline-flex;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
   gap: 7px;
   justify-content: center;
   min-height: 38px;
@@ -180,8 +306,8 @@ summary {
 
 .symbol-dropdown .toolbar-trigger {
   color: var(--text-strong);
-  font-size: 13px;
-  font-weight: 720;
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-control-weight);
   justify-content: flex-start;
   min-width: 136px;
   padding-left: 5px;
@@ -206,8 +332,8 @@ summary {
 
 .symbol-trigger-copy small {
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .symbol-data-switch {
@@ -261,9 +387,9 @@ summary {
   color: var(--accent-contrast);
   display: inline-flex;
   flex: 0 0 auto;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 800;
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   height: 22px;
   justify-content: center;
   overflow: hidden;
@@ -375,7 +501,7 @@ summary {
   border-color: color-mix(in srgb, var(--accent) 44%, var(--border-strong));
   border-radius: 8px;
   color: var(--text-strong);
-  font-weight: 650;
+  font-weight: var(--type-body-dense-strong-weight);
   margin-left: 5px;
   min-width: 61px;
 }
@@ -385,7 +511,7 @@ summary {
   border-color: var(--accent);
   border-radius: 8px;
   color: var(--accent-contrast);
-  font-weight: 720;
+  font-weight: var(--type-control-weight);
   margin-left: 6px;
   min-width: 76px;
 }
@@ -526,7 +652,7 @@ summary {
 }
 
 .header-panel strong {
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
 }
 
 .header-panel-field {
@@ -543,7 +669,7 @@ summary {
 .quick-action-list small,
 .settings-current-symbol {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
 }
 
 .header-panel-field input,
@@ -676,7 +802,7 @@ summary {
 .layout-option-count {
   color: var(--text-muted);
   flex: 0 0 18px;
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   line-height: 1;
   width: 18px;
 }
@@ -726,8 +852,9 @@ summary {
 
 .layout-sync-heading {
   display: block;
-  font-size: 11px;
-  letter-spacing: 0.4px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   line-height: 1;
   margin: 17px 0 9px;
   text-transform: uppercase;
@@ -737,7 +864,7 @@ summary {
   align-items: center;
   color: var(--text-strong);
   display: flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   justify-content: space-between;
   min-height: 32px;
 }
@@ -913,7 +1040,7 @@ summary {
 .watchlist-open-row-count {
   color: var(--text-muted);
   flex: none;
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .watchlist-open-row-delete {
@@ -948,7 +1075,7 @@ summary {
 
 .watchlist-advanced-share-label {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
 }
 
 .watchlist-advanced-body {
@@ -962,8 +1089,8 @@ summary {
 
 .watchlist-advanced-heading {
   color: var(--text-strong);
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-body-dense-strong-weight);
   margin-bottom: 12px;
 }
 
@@ -993,7 +1120,7 @@ button.watchlist-advanced-row:hover {
 
 .watchlist-advanced-header {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   height: 34px;
 }
 
@@ -1001,7 +1128,7 @@ button.watchlist-advanced-row:hover {
   background: transparent;
   border: 0;
   color: inherit;
-  font-size: 12px;
+  font-size: var(--type-control-size);
   padding: 0;
   text-align: right;
 }
@@ -1024,7 +1151,7 @@ button.watchlist-advanced-row:hover {
 
 .watchlist-advanced-name {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1058,7 +1185,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: 8px;
   color: var(--text-muted);
-  font-size: 18px;
+  font-size: var(--type-body-strong-size);
   height: 30px;
   width: 30px;
 }
@@ -1149,7 +1276,7 @@ button.watchlist-advanced-row:hover {
   color: var(--text-muted);
   display: flex;
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
   gap: 7px;
   min-height: 28px;
   padding: 0 18px;
@@ -1205,9 +1332,9 @@ button.watchlist-advanced-row:hover {
   border-radius: 50%;
   color: #ffffff;
   display: inline-flex;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 850;
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   height: 24px;
   justify-content: center;
   overflow: hidden;
@@ -1224,13 +1351,13 @@ button.watchlist-advanced-row:hover {
 
 .symbol-result-main strong {
   color: color-mix(in srgb, var(--accent) 86%, var(--text-strong));
-  font-size: 14px;
+  font-size: var(--type-input-size);
   line-height: 1.1;
 }
 
 .symbol-result-main span {
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1247,7 +1374,7 @@ button.watchlist-advanced-row:hover {
 
 .symbol-result-tags small {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
   white-space: nowrap;
 }
 
@@ -1267,8 +1394,8 @@ button.watchlist-advanced-row:hover {
   color: #150f23;
   display: inline-flex;
   flex: 0 0 auto;
-  font-size: 10px;
-  font-weight: 850;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
   height: 18px;
   justify-content: center;
   overflow: hidden;
@@ -1359,7 +1486,7 @@ button.watchlist-advanced-row:hover {
 .setting-row.static-setting small,
 .selected-broker-status {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .settings-segmented {
@@ -1456,21 +1583,21 @@ button.watchlist-advanced-row:hover {
 
 .auth-dialog-title-copy > span {
   color: var(--accent);
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   line-height: 1;
   text-transform: uppercase;
 }
 
 .auth-dialog-title-copy strong {
-  font-size: 26px;
+  font-size: var(--type-heading-md-size);
   line-height: 1.08;
 }
 
 .auth-dialog-title-copy small {
   color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
 }
 
 .auth-provider-list {
@@ -1485,7 +1612,7 @@ button.watchlist-advanced-row:hover {
   border-radius: 8px;
   color: #1f1633;
   display: grid;
-  font-weight: 720;
+  font-weight: var(--type-control-weight);
   gap: 12px;
   grid-template-columns: 34px minmax(0, 1fr);
   min-height: 44px;
@@ -1550,16 +1677,16 @@ button.watchlist-advanced-row:hover {
 }
 
 .auth-dialog-divider small {
-  font-size: 11px;
-  font-weight: 720;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   text-transform: uppercase;
 }
 
 .auth-dialog-copy,
 .auth-dialog-status {
   color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
 }
 
 .auth-dialog .header-panel-field {
@@ -1569,8 +1696,8 @@ button.watchlist-advanced-row:hover {
 .auth-dialog .header-panel-field span,
 .auth-dialog .header-panel-field label {
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   line-height: 1.1;
   text-transform: uppercase;
 }
@@ -1644,7 +1771,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .auth-password-guidance-header strong {
-  font-size: 12px;
+  font-size: var(--type-control-size);
   line-height: 1.2;
 }
 
@@ -1653,8 +1780,8 @@ button.watchlist-advanced-row:hover {
   border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
   border-radius: 8px;
   color: color-mix(in srgb, var(--accent) 82%, var(--text-strong));
-  font-size: 12px;
-  font-weight: 760;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
   min-height: 30px;
   padding: 0 10px;
   white-space: nowrap;
@@ -1674,8 +1801,8 @@ button.watchlist-advanced-row:hover {
 
 .auth-password-guidance p {
   color: var(--text-muted);
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: var(--type-control-size);
+  line-height: var(--type-body-dense-leading);
   margin: 0;
 }
 
@@ -1691,7 +1818,7 @@ button.watchlist-advanced-row:hover {
   align-items: flex-start;
   color: var(--text-muted);
   display: flex;
-  font-size: 12.2px;
+  font-size: var(--type-control-size);
   gap: 7px;
   line-height: 1.35;
 }
@@ -1760,7 +1887,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .layout-save-summary strong {
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1768,7 +1895,7 @@ button.watchlist-advanced-row:hover {
 
 .layout-save-summary small {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
   line-height: 1.25;
 }
 
@@ -1778,14 +1905,14 @@ button.watchlist-advanced-row:hover {
 }
 
 .feature-dialog-body > strong {
-  font-size: 24px;
+  font-size: var(--type-heading-md-size);
   line-height: 1.14;
 }
 
 .feature-dialog-body > span {
   color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-strong-leading);
 }
 
 .feature-dialog-actions {
@@ -1961,13 +2088,13 @@ button.watchlist-advanced-row:hover {
 }
 
 .menu-item-copy strong {
-  font-size: 12px;
-  font-weight: 650;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .menu-item-copy small {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
 }
 
 .indicator-count {
@@ -1976,9 +2103,9 @@ button.watchlist-advanced-row:hover {
   border-radius: 999px;
   color: var(--accent-contrast);
   display: inline-flex;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   height: 18px;
   justify-content: center;
   min-width: 18px;
@@ -2132,8 +2259,8 @@ button.watchlist-advanced-row:hover {
 .chart-type-glyph.time-price-opportunity::after {
   color: currentColor;
   content: "A";
-  font-size: 9px;
-  font-weight: 800;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
   left: 11px;
   line-height: 1;
   position: absolute;
@@ -2368,8 +2495,8 @@ button.watchlist-advanced-row:hover {
 
 .indicator-picker-header strong {
   color: var(--text-strong);
-  font-size: 18px;
-  font-weight: 720;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-control-weight);
 }
 
 .indicator-picker-header-actions {
@@ -2385,8 +2512,8 @@ button.watchlist-advanced-row:hover {
   border-radius: 7px;
   color: var(--accent-contrast);
   display: inline-flex;
-  font-size: 12px;
-  font-weight: 720;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
   gap: 6px;
   height: 34px;
   justify-content: center;
@@ -2506,8 +2633,8 @@ button.watchlist-advanced-row:hover {
 .indicator-category-rail > span,
 .indicator-results-label {
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 680;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
   letter-spacing: 0;
   text-transform: uppercase;
 }
@@ -2519,7 +2646,7 @@ button.watchlist-advanced-row:hover {
   border-radius: 6px;
   color: var(--text-strong);
   display: flex;
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   min-height: 36px;
   outline: 0;
   padding: 0 12px;
@@ -2558,7 +2685,7 @@ button.watchlist-advanced-row:hover {
   background: var(--surface-2);
   border-radius: 999px;
   color: var(--text-strong);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   line-height: 28px;
   padding: 0 13px;
 }
@@ -2581,8 +2708,8 @@ button.watchlist-advanced-row:hover {
 .indicator-kind {
   color: var(--text-muted);
   flex: 0 0 auto;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
 }
 
 .indicator-category-rail .category-glyph {
@@ -2679,12 +2806,12 @@ button.watchlist-advanced-row:hover {
 
 .indicator-favorites-empty strong {
   color: var(--text-strong);
-  font-size: 14px;
-  font-weight: 660;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .indicator-favorites-empty small {
-  font-size: 12.5px;
+  font-size: var(--type-control-size);
   max-width: 320px;
 }
 
@@ -2693,8 +2820,8 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: 7px;
   color: var(--accent-contrast);
-  font-size: 12px;
-  font-weight: 720;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
   min-height: 36px;
   outline: 0;
   padding: 0 13px;
@@ -2712,9 +2839,9 @@ button.watchlist-advanced-row:hover {
   color: var(--text-strong);
   display: flex;
   flex-direction: column;
-  font-family: -apple-system, "system-ui", "Trebuchet MS", Roboto, Ubuntu, sans-serif;
-  font-size: 13px;
-  font-weight: 400;
+  font-family: var(--font-ui);
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-weight);
   gap: 4px;
   left: 4px;
   line-height: 1.4;
@@ -2736,14 +2863,14 @@ button.watchlist-advanced-row:hover {
 .instrument-legend-title {
   align-items: center;
   display: inline-flex;
-  font-size: 16px;
+  font-size: var(--type-body-strong-size);
   gap: 5px;
   margin-right: 4px;
 }
 
 .instrument-legend-title strong {
   color: var(--text-strong);
-  font-weight: 400;
+  font-weight: var(--type-body-dense-weight);
 }
 
 .instrument-legend-title-meta {
@@ -2797,14 +2924,14 @@ button.watchlist-advanced-row:hover {
 }
 
 .buy-sell-button strong {
-  font-size: 13px;
-  font-weight: 400;
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-weight);
 }
 
 .buy-sell-button span {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.4px;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
 }
 
 .buy-sell-button.sell {
@@ -2829,7 +2956,7 @@ button.watchlist-advanced-row:hover {
   align-items: center;
   color: var(--text-muted);
   display: flex;
-  font-size: 10px;
+  font-size: var(--type-micro-cap-size);
   padding: 0 1px;
 }
 
@@ -2855,7 +2982,7 @@ button.watchlist-advanced-row:hover {
   cursor: pointer;
   display: grid;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   grid-template-columns: 32px minmax(0, 1fr);
   height: 32px;
   padding: 0 12px 0 0;
@@ -2920,9 +3047,9 @@ button.watchlist-advanced-row:hover {
 
 .indicator-legend-row {
   color: var(--text-strong);
-  font-family: var(--font-geist-sans), ui-sans-serif, sans-serif;
-  font-size: 12px;
-  font-weight: 620;
+  font-family: var(--font-ui);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-body-dense-strong-weight);
   position: relative;
 }
 
@@ -2967,16 +3094,16 @@ button.watchlist-advanced-row:hover {
 .indicator-legend-title {
   color: color-mix(in srgb, var(--text-strong) 88%, transparent);
   flex: 0 1 auto;
-  font-weight: 520;
+  font-weight: var(--type-input-weight);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .indicator-legend-value {
   flex: 0 0 auto;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 12px;
-  font-weight: 520;
+  font-family: var(--font-mono);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-input-weight);
 }
 
 .chart-terminal[data-theme="light"] .indicator-legend-title,
@@ -3184,8 +3311,8 @@ button.watchlist-advanced-row:hover {
 }
 
 .indicator-settings-title-row strong {
-  font-size: 20px;
-  font-weight: 620;
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-body-dense-strong-weight);
   line-height: 1.2;
 }
 
@@ -3214,8 +3341,8 @@ button.watchlist-advanced-row:hover {
   border-bottom: 3px solid transparent;
   border-radius: 0;
   color: var(--text-muted);
-  font-size: 15px;
-  font-weight: 560;
+  font-size: var(--type-eyebrow-size);
+  font-weight: var(--type-input-weight);
   height: 43px;
   padding: 0;
 }
@@ -3273,8 +3400,8 @@ button.watchlist-advanced-row:hover {
 .indicator-settings-panel > label > span,
 .indicator-settings-section > label:not(.indicator-settings-checkbox-row) > span {
   color: var(--text-strong);
-  font-size: 14px;
-  font-weight: 450;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-dense-weight);
 }
 
 .indicator-settings-panel > label > input:not([type="checkbox"]),
@@ -3285,7 +3412,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   color: var(--text-strong);
-  font-size: 14px;
+  font-size: var(--type-input-size);
   height: 35px;
   min-width: 0;
   outline: 0;
@@ -3318,7 +3445,7 @@ button.watchlist-advanced-row:hover {
   align-items: center;
   color: var(--text-strong);
   display: flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   gap: 8px;
   min-width: 0;
 }
@@ -3385,9 +3512,9 @@ button.watchlist-advanced-row:hover {
 
 .indicator-settings-section-title {
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 560;
-  letter-spacing: 0.02em;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   margin-bottom: 4px;
   text-transform: uppercase;
 }
@@ -3461,7 +3588,7 @@ button.watchlist-advanced-row:hover {
   background: var(--surface-0);
   border-color: var(--border-strong);
   border-radius: 6px;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   min-height: 35px;
   padding: 0 12px;
 }
@@ -3512,7 +3639,7 @@ button.watchlist-advanced-row:hover {
 
 .indicator-settings-note {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   grid-column: 1 / -1;
   margin: 0;
 }
@@ -3537,7 +3664,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: 8px;
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   min-height: 32px;
   outline: 0;
   padding: 0 9px;
@@ -3609,7 +3736,7 @@ button.watchlist-advanced-row:hover {
   resize: none;
   white-space: pre;
   z-index: 44;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--font-ui);
 }
 
 .content-tool-overlay {
@@ -3637,7 +3764,7 @@ button.watchlist-advanced-row:hover {
 
 .content-tool-dialog strong {
   color: var(--text-strong);
-  font-size: 14px;
+  font-size: var(--type-input-size);
 }
 
 .content-tool-field {
@@ -3648,7 +3775,7 @@ button.watchlist-advanced-row:hover {
 
 .content-tool-field span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .content-tool-field input,
@@ -3657,7 +3784,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   outline: 0;
   padding: 8px 10px;
 }
@@ -3674,13 +3801,13 @@ button.watchlist-advanced-row:hover {
 
 .content-tool-file span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   line-height: 1.4;
 }
 
 .content-tool-error {
   color: #f23645;
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .content-tool-actions {
@@ -3695,7 +3822,7 @@ button.watchlist-advanced-row:hover {
   border-radius: 6px;
   color: var(--text-strong);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   padding: 7px 14px;
 }
 
@@ -3926,7 +4053,7 @@ button.watchlist-advanced-row:hover {
 
 .cursor-menu-item-label {
   flex: 1;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   line-height: 18px;
   min-width: 0;
   overflow: hidden;
@@ -3986,7 +4113,7 @@ button.watchlist-advanced-row:hover {
   color: var(--text-strong);
   cursor: default;
   display: flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   height: 32px;
   justify-content: space-between;
   line-height: 18px;
@@ -4130,9 +4257,9 @@ button.watchlist-advanced-row:hover {
 .icon-tool-section-label {
   background: var(--surface-1);
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   margin: 0 -8px;
   padding: 8px 10px 4px;
   position: sticky;
@@ -4227,7 +4354,7 @@ button.watchlist-advanced-row:hover {
   border-radius: 6px;
   color: var(--text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-control-size);
   height: 28px;
   outline: 0;
   padding: 0 6px;
@@ -4243,8 +4370,8 @@ button.watchlist-advanced-row:hover {
 .drawing-tool-menu-section {
   color: var(--text-muted);
   display: block;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   padding: 9px 14px 5px;
   text-transform: uppercase;
@@ -4287,7 +4414,7 @@ button.watchlist-advanced-row:hover {
 .drawing-tool-menu-item kbd {
   color: var(--text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .magnet-menu {
@@ -4306,7 +4433,7 @@ button.watchlist-advanced-row:hover {
 
 .magnet-menu-description {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .drawing-tool-icon {
@@ -4514,7 +4641,7 @@ button.watchlist-advanced-row:hover {
 
 .drawing-toolbar-value {
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   line-height: 1;
   white-space: nowrap;
 }
@@ -4527,7 +4654,7 @@ button.watchlist-advanced-row:hover {
   color: var(--text-strong);
   display: flex;
   flex-direction: column;
-  font-size: 12px;
+  font-size: var(--type-control-size);
   gap: 7px;
   left: 0;
   max-height: min(72vh, 620px);
@@ -4540,7 +4667,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .drawing-toolbar-popover strong {
-  font-size: 12px;
+  font-size: var(--type-control-size);
   line-height: 1.2;
 }
 
@@ -4660,11 +4787,11 @@ button.watchlist-advanced-row:hover {
 .drawing-toolbar-section-label,
 .drawing-toolbar-status {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
 }
 
 .drawing-toolbar-section-label {
-  font-weight: 700;
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   margin-top: 2px;
   text-transform: uppercase;
@@ -4673,7 +4800,7 @@ button.watchlist-advanced-row:hover {
 .drawing-toolbar-popover small {
   color: var(--text-muted);
   display: block;
-  font-size: 10px;
+  font-size: var(--type-micro-cap-size);
   line-height: 1.25;
   margin-top: 2px;
 }
@@ -4691,7 +4818,7 @@ button.watchlist-advanced-row:hover {
   color: #1f1f1f;
   display: flex;
   flex-direction: column;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   left: 50vw;
   max-height: min(76vh, 640px);
   overflow: hidden;
@@ -4746,8 +4873,8 @@ button.watchlist-advanced-row:hover {
 
 .drawing-settings-dialog-title strong {
   color: #111111;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   line-height: 1;
 }
@@ -4768,8 +4895,8 @@ button.watchlist-advanced-row:hover {
 .drawing-settings-tabs button {
   background: transparent;
   border-radius: 0;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-control-weight);
   line-height: 1;
   padding: 13px 0 11px;
   position: relative;
@@ -4926,7 +5053,7 @@ button.watchlist-advanced-row:hover {
 
 .drawing-settings-section-label {
   color: #8a8a8a;
-  font-size: 12px;
+  font-size: var(--type-control-size);
   letter-spacing: 0;
   margin-top: 4px;
   text-transform: uppercase;
@@ -4940,16 +5067,18 @@ button.watchlist-advanced-row:hover {
 
 .drawing-settings-text-toolbar button {
   border: 1px solid #d8d8d8;
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-control-weight);
   height: 34px;
   width: 34px;
 }
 
 .drawing-settings-text-toolbar button:last-child {
+  /* The italic toggle renders a serif italic "I" as its icon, TradingView-style.
+     This is a letterform used as an icon, not body type — exempt from --font-ui. */
   font-family: Georgia, serif;
   font-style: italic;
-  font-weight: 400;
+  font-weight: var(--type-body-dense-weight);
 }
 
 .drawing-settings-text-toolbar button[data-active="true"] {
@@ -5007,7 +5136,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid transparent;
   border-radius: 6px;
   color: #8a8a8a;
-  font-size: 16px;
+  font-size: var(--type-body-strong-size);
   height: 26px;
   line-height: 1;
   width: 26px;
@@ -5101,7 +5230,7 @@ button.watchlist-advanced-row:hover {
 .drawing-settings-dialog-actions button {
   border: 1px solid #111111;
   border-radius: 6px;
-  font-size: 16px;
+  font-size: var(--type-body-strong-size);
   min-height: 34px;
   padding: 0 14px;
 }
@@ -5148,8 +5277,8 @@ button.watchlist-advanced-row:hover {
   border-radius: 0;
   color: #131722;
   display: grid;
-  font-size: 14px;
-  font-weight: 400;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-dense-weight);
   gap: 9px;
   grid-template-columns: 24px minmax(0, 1fr) auto;
   min-height: 32px;
@@ -5194,7 +5323,7 @@ button.watchlist-advanced-row:hover {
 .drawing-more-menu-row kbd {
   color: #a3a6af;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-control-size);
   white-space: nowrap;
 }
 
@@ -5246,7 +5375,7 @@ button.watchlist-advanced-row:hover {
   border-radius: 4px;
   color: #131722;
   display: flex;
-  font-size: 12px;
+  font-size: var(--type-control-size);
   gap: 5px;
   justify-content: space-between;
   min-height: 24px;
@@ -5487,7 +5616,7 @@ button.watchlist-advanced-row:hover {
   cursor: pointer;
   display: grid;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   grid-template-columns: 36px minmax(0, 1fr) auto;
   height: 32px;
   padding: 0 12px 0 0;
@@ -5539,13 +5668,13 @@ button.watchlist-advanced-row:hover {
 
 .chart-scale-settings-ratio {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   margin-left: 14px;
 }
 
 .chart-scale-settings-shortcut {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   margin-left: 14px;
 }
 
@@ -5629,7 +5758,7 @@ button.watchlist-advanced-row:hover {
   cursor: pointer;
   display: flex;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   gap: 16px;
   justify-content: space-between;
   min-height: 34px;
@@ -5771,13 +5900,13 @@ button.watchlist-advanced-row:hover {
 .state-copy,
 .state-panel span {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   text-align: center;
 }
 
 .state-panel strong {
   color: var(--text-strong);
-  font-size: 14px;
+  font-size: var(--type-input-size);
 }
 
 .state-panel button {
@@ -5871,7 +6000,7 @@ button.watchlist-advanced-row:hover {
 
   .toolbar-trigger,
   .tool-toggle {
-    font-size: 11px;
+    font-size: var(--type-label-dense-size);
     gap: 5px;
     min-height: 30px;
     min-width: 0;
@@ -5951,7 +6080,7 @@ button.watchlist-advanced-row:hover {
 
   .indicator-picker-header strong::after {
     content: "Indicators";
-    font-size: 15px;
+    font-size: var(--type-eyebrow-size);
   }
 
   .indicator-create-button {
@@ -6042,7 +6171,7 @@ button.watchlist-advanced-row:hover {
   }
 
   .symbol-result-exchange {
-    font-size: 12px;
+    font-size: var(--type-control-size);
   }
 
   .indicator-tabs {
@@ -6051,7 +6180,7 @@ button.watchlist-advanced-row:hover {
   }
 
   .indicator-tabs span {
-    font-size: 11px;
+    font-size: var(--type-label-dense-size);
     line-height: 25px;
     padding: 0 10px;
   }
@@ -6065,12 +6194,12 @@ button.watchlist-advanced-row:hover {
   }
 
   .instrument-legend-overlay {
-    font-size: 12px;
+    font-size: var(--type-control-size);
     max-width: calc(100vw - 44px);
   }
 
   .instrument-legend-title {
-    font-size: 14px;
+    font-size: var(--type-input-size);
   }
 
   .indicator-legend-overlay {
@@ -6078,7 +6207,7 @@ button.watchlist-advanced-row:hover {
   }
 
   .indicator-legend-row {
-    font-size: 10.4px;
+    font-size: var(--type-micro-cap-size);
   }
 
   .indicator-legend-main {
@@ -6088,7 +6217,7 @@ button.watchlist-advanced-row:hover {
   }
 
   .indicator-legend-value {
-    font-size: 10.4px;
+    font-size: var(--type-micro-cap-size);
   }
 
   .legend-action-button {
@@ -6147,11 +6276,11 @@ button.watchlist-advanced-row:hover {
   }
 
   .auth-dialog-title-copy strong {
-    font-size: 22px;
+    font-size: var(--type-heading-sm-size);
   }
 
   .auth-dialog-title-copy small {
-    font-size: 11.5px;
+    font-size: var(--type-label-dense-size);
     line-height: 1.3;
   }
 
@@ -6201,7 +6330,7 @@ button.watchlist-advanced-row:hover {
 
   .auth-password-guidance p,
   .auth-password-requirements li {
-    font-size: 11.5px;
+    font-size: var(--type-label-dense-size);
   }
 
   .auth-password-requirements {
@@ -6209,7 +6338,7 @@ button.watchlist-advanced-row:hover {
   }
 
   .auth-dialog-status {
-    font-size: 12px;
+    font-size: var(--type-control-size);
     padding: 7px 9px;
   }
 
@@ -6219,7 +6348,7 @@ button.watchlist-advanced-row:hover {
   }
 
   .auth-dialog-footer button {
-    font-size: 14px;
+    font-size: var(--type-input-size);
     min-height: 36px;
     padding: 0 10px;
   }
@@ -6319,9 +6448,9 @@ button.watchlist-advanced-row:hover {
   color: #111617;
   display: inline-flex;
   flex: 0 0 auto;
-  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
-  font-size: 13px;
-  font-weight: 900;
+  font-family: var(--font-mono);
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-control-weight);
   height: 42px;
   justify-content: center;
   width: 42px;
@@ -6335,14 +6464,14 @@ button.watchlist-advanced-row:hover {
 }
 
 .admin-brand strong {
-  font-size: 14px;
+  font-size: var(--type-input-size);
   line-height: 1.2;
 }
 
 .admin-brand small,
 .admin-nav-link span {
   color: var(--admin-muted);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
   line-height: 1.35;
 }
 
@@ -6373,7 +6502,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .admin-nav-link strong {
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   line-height: 1.2;
 }
 
@@ -6413,8 +6542,8 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--admin-border);
   color: var(--admin-soft);
   display: inline-flex;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
   justify-content: center;
   min-height: 36px;
   padding: 8px 11px;
@@ -6462,8 +6591,8 @@ button.watchlist-advanced-row:hover {
 .admin-eyebrow {
   color: var(--admin-green);
   display: block;
-  font-size: 11px;
-  font-weight: 860;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   line-height: 1;
   text-transform: uppercase;
@@ -6481,8 +6610,8 @@ button.watchlist-advanced-row:hover {
 }
 
 .admin-page-hero h1 {
-  font-size: clamp(36px, 5.8vw, 76px);
-  font-weight: 900;
+  font-size: var(--type-display-hero-size);
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   line-height: 0.95;
   margin-top: 11px;
@@ -6491,8 +6620,8 @@ button.watchlist-advanced-row:hover {
 
 .admin-page-hero p {
   color: var(--admin-muted);
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: var(--type-eyebrow-size);
+  line-height: var(--type-body-lg-leading);
   margin-top: 13px;
   max-width: 710px;
 }
@@ -6533,8 +6662,8 @@ button.watchlist-advanced-row:hover {
 .admin-route-card dt,
 .admin-side-panel dt {
   color: var(--admin-muted);
-  font-size: 10px;
-  font-weight: 860;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
   text-transform: uppercase;
 }
 
@@ -6547,8 +6676,8 @@ button.watchlist-advanced-row:hover {
 
 .admin-route-card dd {
   color: var(--admin-soft);
-  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--type-control-size);
   text-align: right;
 }
 
@@ -6567,7 +6696,7 @@ button.watchlist-advanced-row:hover {
 .admin-side-panel p,
 .admin-stat-card small {
   color: var(--admin-muted);
-  line-height: 1.55;
+  line-height: var(--type-body-lg-leading);
   margin: 0;
 }
 
@@ -6594,7 +6723,7 @@ button.watchlist-advanced-row:hover {
 .admin-chip-list code,
 .admin-users-table code,
 .admin-user-details pre {
-  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
 }
 
 .admin-stat-grid {
@@ -6627,13 +6756,13 @@ button.watchlist-advanced-row:hover {
 
 .admin-stat-card span {
   color: var(--admin-muted);
-  font-size: 11px;
-  font-weight: 860;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   text-transform: uppercase;
 }
 
 .admin-stat-card strong {
-  font-size: 36px;
+  font-size: var(--type-heading-xl-size);
   letter-spacing: 0;
   line-height: 0.95;
 }
@@ -6659,7 +6788,7 @@ button.watchlist-advanced-row:hover {
 .admin-state-panel h2,
 .admin-side-panel h2,
 .admin-form-heading h2 {
-  font-size: 20px;
+  font-size: var(--type-heading-sm-size);
   letter-spacing: 0;
   line-height: 1.2;
 }
@@ -6688,7 +6817,7 @@ button.watchlist-advanced-row:hover {
   color: var(--admin-yellow);
   display: grid;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   padding: 10px 18px;
 }
 
@@ -6714,8 +6843,8 @@ button.watchlist-advanced-row:hover {
 .admin-users-table th {
   background: color-mix(in srgb, var(--admin-panel-raised) 62%, transparent);
   color: var(--admin-muted);
-  font-size: 11px;
-  font-weight: 860;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   position: sticky;
   text-transform: uppercase;
@@ -6734,8 +6863,8 @@ button.watchlist-advanced-row:hover {
 
 .admin-users-table td {
   color: var(--admin-ink);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
 }
 
 .admin-users-table td > span,
@@ -6751,7 +6880,7 @@ button.watchlist-advanced-row:hover {
 
 .admin-users-table code {
   color: var(--admin-blue);
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
   line-height: 1.4;
   margin-top: 7px;
   max-width: 234px;
@@ -6760,7 +6889,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .admin-primary-text {
-  font-weight: 800;
+  font-weight: var(--type-control-weight);
   overflow-wrap: anywhere;
 }
 
@@ -6768,8 +6897,8 @@ button.watchlist-advanced-row:hover {
   border: 1px solid currentColor;
   border-radius: 999px;
   display: inline-flex;
-  font-size: 12px;
-  font-weight: 860;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
   line-height: 1;
   padding: 6px 8px;
   white-space: nowrap;
@@ -6845,7 +6974,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .admin-session-details li span {
-  font-weight: 800;
+  font-weight: var(--type-control-weight);
   overflow-wrap: anywhere;
 }
 
@@ -6868,8 +6997,8 @@ button.watchlist-advanced-row:hover {
 
 .admin-user-details dt {
   color: var(--admin-muted);
-  font-size: 11px;
-  font-weight: 860;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   text-transform: uppercase;
 }
 
@@ -6883,8 +7012,8 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--admin-border);
   border-radius: 8px;
   color: #dce9e5;
-  font-size: 11px;
-  line-height: 1.55;
+  font-size: var(--type-label-dense-size);
+  line-height: var(--type-body-lg-leading);
   max-height: 360px;
   overflow: auto;
   padding: 10px;
@@ -6936,8 +7065,8 @@ button.watchlist-advanced-row:hover {
 }
 
 .admin-login-copy h1 {
-  font-size: clamp(38px, 6vw, 72px);
-  font-weight: 900;
+  font-size: var(--type-display-hero-size);
+  font-weight: var(--type-control-weight);
   letter-spacing: 0;
   line-height: 0.94;
   max-width: 560px;
@@ -6945,8 +7074,8 @@ button.watchlist-advanced-row:hover {
 
 .admin-login-copy p {
   color: var(--admin-muted);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--type-eyebrow-size);
+  line-height: var(--type-body-lg-leading);
   max-width: 470px;
 }
 
@@ -6966,14 +7095,14 @@ button.watchlist-advanced-row:hover {
 
 .admin-login-proof dt {
   color: var(--admin-muted);
-  font-size: 10px;
-  font-weight: 860;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
   text-transform: uppercase;
 }
 
 .admin-login-proof dd {
   color: var(--admin-soft);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   margin: 4px 0 0;
 }
 
@@ -7008,8 +7137,8 @@ button.watchlist-advanced-row:hover {
 
 .admin-form-card label span {
   color: var(--admin-muted);
-  font-size: 11px;
-  font-weight: 860;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-control-weight);
   text-transform: uppercase;
 }
 
@@ -7036,7 +7165,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid color-mix(in srgb, var(--admin-green) 80%, #ffffff);
   border-radius: 8px;
   color: #111617;
-  font-weight: 860;
+  font-weight: var(--type-control-weight);
   min-height: 46px;
 }
 
@@ -7051,7 +7180,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid color-mix(in srgb, var(--admin-yellow) 32%, var(--admin-border));
   border-radius: 8px;
   color: var(--admin-yellow);
-  font-size: 13px;
+  font-size: var(--type-body-dense-size);
   line-height: 1.4;
   padding: 9px 10px;
 }
@@ -7131,7 +7260,7 @@ button.watchlist-advanced-row:hover {
 
   .admin-page-hero h1,
   .admin-login-copy h1 {
-    font-size: 38px;
+    font-size: var(--type-heading-xl-size);
   }
 
   .admin-panel-header {
@@ -7211,7 +7340,7 @@ button.watchlist-advanced-row:hover {
   --wb-primary-bg: var(--accent);
   --wb-primary-text: var(--accent-contrast);
   --wb-selected-outline: var(--text-strong);
-  --wb-font: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
+  --wb-font: var(--font-ui);
 }
 
 .chart-terminal[data-theme='light'] {
@@ -7416,8 +7545,8 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-title-text {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .wb-icon-button {
@@ -7457,7 +7586,7 @@ button.watchlist-advanced-row:hover {
   color: var(--wb-muted);
   display: grid;
   flex: none;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   grid-template-columns: 12px minmax(0, 1fr) 73px 68px 60px;
   height: 28px;
   padding-right: 8px;
@@ -7502,8 +7631,9 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-section-label {
-  font-size: 11px;
-  letter-spacing: 0.4px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   text-transform: uppercase;
 }
 
@@ -7514,9 +7644,9 @@ button.watchlist-advanced-row:hover {
   color: var(--wb-text);
   flex: 1;
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--type-label-dense-size);
   height: 22px;
-  letter-spacing: 0.4px;
+  letter-spacing: var(--type-micro-cap-tracking);
   min-width: 0;
   padding: 0 6px;
   text-transform: uppercase;
@@ -7554,7 +7684,7 @@ button.watchlist-advanced-row:hover {
   color: var(--wb-text);
   display: flex;
   flex: none;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   gap: 8px;
   height: 32px;
   line-height: 18px;
@@ -7581,7 +7711,7 @@ button.watchlist-advanced-row:hover {
 .wb-wlmenu-hotkey {
   color: var(--wb-muted);
   flex: none;
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .wb-wlmenu-switch-wrap {
@@ -7609,8 +7739,9 @@ button.watchlist-advanced-row:hover {
 .wb-wlmenu-section-label {
   color: var(--wb-muted);
   flex: none;
-  font-size: 11px;
-  letter-spacing: 0.4px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   padding: 8px 6px 4px;
   text-transform: uppercase;
 }
@@ -7630,7 +7761,7 @@ button.watchlist-advanced-row:hover {
 .wb-row {
   align-items: center;
   display: grid;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   font-variant-numeric: tabular-nums;
   grid-template-columns: 12px minmax(0, 1fr) 73px 68px 60px;
   height: 29px;
@@ -7695,8 +7826,8 @@ button.watchlist-advanced-row:hover {
 
 .wb-row-compact-ticker {
   color: var(--wb-text);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-dense-strong-weight);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7704,7 +7835,7 @@ button.watchlist-advanced-row:hover {
 
 .wb-row-compact-name {
   color: var(--wb-muted);
-  font-size: 12px;
+  font-size: var(--type-control-size);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7721,11 +7852,11 @@ button.watchlist-advanced-row:hover {
 
 .wb-row-compact-last {
   color: var(--wb-text);
-  font-size: 14px;
+  font-size: var(--type-input-size);
 }
 
 .wb-row-compact-chgline {
-  font-size: 12px;
+  font-size: var(--type-control-size);
 }
 
 .wb-row-compact-chgline.wb-up {
@@ -7776,8 +7907,8 @@ button.watchlist-advanced-row:hover {
 .wb-row-logo .symbol-logo-fallback,
 .wb-details-logo .symbol-logo-fallback {
   color: #fff;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
   line-height: 1;
 }
 
@@ -7819,8 +7950,8 @@ button.watchlist-advanced-row:hover {
 
 .wb-details-symbol-name {
   color: var(--wb-text);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .wb-details-body {
@@ -7832,12 +7963,12 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-details-name {
-  font-size: 14px;
+  font-size: var(--type-input-size);
 }
 
 .wb-details-sector {
   color: var(--wb-muted);
-  font-size: 14px;
+  font-size: var(--type-input-size);
   margin-top: 4px;
 }
 
@@ -7850,27 +7981,27 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-details-price {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
+  font-size: var(--type-heading-md-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: var(--type-heading-md-tracking);
 }
 
 .wb-details-currency {
   color: var(--wb-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .wb-details-change {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .wb-details-status {
   align-items: center;
   color: var(--wb-muted);
   display: flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   gap: 6px;
   margin-top: 8px;
 }
@@ -7883,21 +8014,21 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-details-stats-title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
   margin-top: 18px;
 }
 
 .wb-details-stat-row {
   align-items: center;
   display: flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   height: 24px;
   justify-content: space-between;
 }
 
 .wb-details-stat-row span:last-child {
-  font-weight: 600;
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 /* --- segmented control (alerts / object tree) --- */
@@ -7915,8 +8046,8 @@ button.watchlist-advanced-row:hover {
   border-radius: 5px;
   color: var(--wb-text-soft);
   flex: 1;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-input-weight);
   height: 28px;
 }
 
@@ -7953,7 +8084,7 @@ button.watchlist-advanced-row:hover {
 
 .wb-empty-text {
   color: var(--wb-text);
-  font-size: 16px;
+  font-size: var(--type-body-strong-size);
   line-height: 24px;
   margin: 0;
 }
@@ -7965,7 +8096,7 @@ button.watchlist-advanced-row:hover {
   border-radius: 6px;
   color: var(--wb-primary-text);
   display: inline-flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   height: 34px;
   margin-top: 20px;
   padding: 0 11px;
@@ -8011,7 +8142,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-tree-label {
-  font-size: 14px;
+  font-size: var(--type-input-size);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8019,7 +8150,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-tree-label-main {
-  font-weight: 600;
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .wb-tree-actions {
@@ -8054,7 +8185,7 @@ button.watchlist-advanced-row:hover {
 .wb-dw-row {
   align-items: center;
   display: flex;
-  font-size: 14px;
+  font-size: var(--type-input-size);
   font-variant-numeric: tabular-nums;
   height: 26px;
   justify-content: space-between;
@@ -8076,8 +8207,8 @@ button.watchlist-advanced-row:hover {
 }
 
 .wb-dw-section-label {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .wb-table-header .wb-col-symbol {
