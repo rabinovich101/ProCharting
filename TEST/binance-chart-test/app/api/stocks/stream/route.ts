@@ -1,4 +1,10 @@
-import { fetchYahooChartData, isValidStockSymbol, normalizeStockSymbol } from '../_lib';
+import {
+  deriveMarketSessionQuote,
+  fetchYahooChartData,
+  isExtendedHoursCandle,
+  isValidStockSymbol,
+  normalizeStockSymbol,
+} from '../_lib';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,15 +58,31 @@ export async function GET(request: Request) {
     const now = Date.now();
     const results = await Promise.allSettled(
       symbols.map(async (symbol) => {
-        const chartData = await fetchYahooChartData(symbol, '1m', now, now - DAY_MS);
-        return { symbol, candle: chartData.candles[chartData.candles.length - 1] };
+        // Pre/post prints come down with the same request the bars do; they are split
+        // apart below so the candle series stays regular-hours only while the legend
+        // still gets a live extended-hours quote.
+        const chartData = await fetchYahooChartData(symbol, '1m', now, now - DAY_MS, {
+          includePrePost: true,
+        });
+        const windows = chartData.meta.tradingWindows;
+        const regularCandles = chartData.candles.filter(
+          (candle) => !isExtendedHoursCandle(candle, windows),
+        );
+        return {
+          symbol,
+          candle: regularCandles[regularCandles.length - 1],
+          sessionQuote: deriveMarketSessionQuote(chartData, now),
+        };
       }),
     );
 
     for (const result of results) {
-      if (result.status !== 'fulfilled' || !result.value.candle) continue;
-      const { symbol, candle } = result.value;
-      if (lastSentBySymbol.get(symbol) === candle.time) continue;
+      if (result.status !== 'fulfilled') continue;
+      const { symbol, candle, sessionQuote } = result.value;
+
+      send({ type: 'session', symbol, ...sessionQuote });
+
+      if (!candle || lastSentBySymbol.get(symbol) === candle.time) continue;
 
       lastSentBySymbol.set(symbol, candle.time);
       send({

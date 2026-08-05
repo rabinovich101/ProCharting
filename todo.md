@@ -1,157 +1,120 @@
-# Task: adopt the Sentry design system — typography tier only
+# Pre/post-market price for stocks (TradingView parity, Yahoo data)
 
-Reference: `https://getdesign.md/sentry/design-md` (spec ships in the `getdesign` npm
-package as `templates/sentry.md`; the web page is a JS shell that renders it).
+## Goal
 
-Scope for this pass: **typography only** — font families, sizes, weights, line-heights,
-letter-spacing. The spacing/radius/component tiers of the Sentry spec are explicitly
-out of scope and stay untouched.
+For Yahoo-backed instruments (stocks + indices) show the **market session** and the
+**extended-hours (pre-market / post-market) price** the way TradingView does:
 
-## Why the current type looks wrong (root causes found)
+- TV's chart legend carries a `statuses-pill` right after the symbol title: an 18px
+  session glyph — sunrise for pre-market (`#EF6C00`), moon for post-market, filled
+  dot for open, muted dot for closed — with a tooltip
+  `"Pre-market · One update every 5 seconds · NASDAQ by Cboe One"`.
+  (Captured live from `tradingview.com/chart/?symbol=NASDAQ:AAPL` at 08:32 UTC,
+  pre-market. Classes: `marketStatusPre/Post/Open/Close-poFlIIKj`.)
+- TV's symbol header prints the extended quote as a second block:
+  `312.15 USD +2.77 +0.90%` labelled `Pre-market`, changed **against the last
+  regular-session close** (309.38) — not against the previous day's close.
 
-1. **Rubik is never actually loaded.** `app/layout.tsx` imports only `Geist` and
-   `Geist_Mono` from `next/font/google`. But `globals.css:23` and `--font-ui` both
-   name `"Rubik"` first. With no `@font-face` for Rubik the browser silently falls
-   through to Geist. The whole design system documents Rubik; the app has never once
-   rendered it. **This is the primary "fonts don't satisfy me" cause.**
-2. **Off-grid weights.** The app uses 450/500/520/560/600/620/650/660/680/700/720/760/
-   800/850/860/900 — 17 distinct weights. `DESIGN.md` even rationalises them as
-   "optical tuning". Sentry's system is a disciplined **400/500/600/700** ladder.
-3. **Fractional and one-off sizes.** 22 distinct sizes including 10.4px, 11.5px,
-   12.2px, 12.5px. Fractional px rasterises on half-pixels → visibly soft/blurry
-   glyphs. Sentry's ladder is whole numbers only.
-4. **No line-height or letter-spacing system at all.** 21 ad-hoc line-heights and 5
-   ad-hoc letter-spacings, none tokenised. **This is the "distance" complaint.**
-5. **No typography tokens exist.** `tokens.css` defines only `--font-ui`/`--font-mono`;
-   every size/weight/leading in 8092 lines of `globals.css` is a hardcoded literal, so
-   there is nothing to change centrally.
+Yahoo serves all of this credential-free from
+`v8/finance/chart/<sym>?interval=1m&range=1d&includePrePost=true`:
+`meta.currentTradingPeriod.{pre,regular,post}` + `meta.hasPrePostMarketData` +
+extended-hours bars in the series (`v7/finance/quote` and `quoteSummary` are 401 now).
 
-## Design decision (made per CLAUDE.md — expert judgement, no approval needed)
-
-Sentry's published scale is a **marketing-site** scale: 16px body, 88px hero, body
-line-height 2.0. ProCharting is a **data-dense trading terminal** whose chrome must sit
-at 10–13px to match TradingView. Lifting chrome to 16px would destroy the layout.
-
-So: adopt Sentry's **system** verbatim where the role matches, and extend it downward
-with Sentry's own grammar for the dense terminal tier Sentry has no equivalent for.
-
-- **Verbatim from Sentry**: every family, and every role from `micro-cap` (10px) and
-  `caption`/`button-cap` (14px) up through `heading-*`, `display-*`, `code`.
-- **Extended in Sentry's grammar**: the 11/12/13px terminal tier. Weights drawn only
-  from Sentry's 400/500/600/700 set; tracking only from Sentry's 0 / 0.2px / 0.25px
-  set; line-heights following Sentry's own dense ratios (1.14 / 1.29 / 1.43).
-- **Mono stack**: Sentry's `Monaco, Menlo, Ubuntu Mono` first, then Geist Mono as a
-  cross-platform fallback (Monaco/Menlo are Apple-only; Geist Mono keeps Windows and
-  the price columns consistent).
+**Out of scope (stated, not silently skipped):** plotting extended-hours *candles*
+on the chart (TV's "Extended trading hours" session toggle). This change adds the
+readout, not a new session mode for history.
 
 ## Checklist
 
-### Design system (stages 1–4 of `design/WORKFLOW.md`)
-- [x] Pull the real Sentry spec out of the `getdesign` package
-- [x] Audit every size / weight / leading / tracking currently in the app
-- [x] Add the typography token block to `design/tokens.css`
-- [x] Rewrite the `typography:` frontmatter in `design/DESIGN.md` to the Sentry scale
-- [x] Rewrite the `## Typography` prose section (family, hierarchy table, principles)
-- [x] Redraw `design/gallery/components/typography.html` against the new scale
-- [x] Move `design/gallery/preview.css` + all component pages onto the tokens
+### 1 · Propose (design flow stage 1)
+- [x] `design/proposals/market-session.md` — anatomy, states, tokens, TV reference
 
-### Implementation (stage 5)
-- [x] Load **Rubik** for real in `app/layout.tsx` (`next/font/google`, 400/500/600/700)
-- [x] Mirror the typography tokens onto `:root` in `app/globals.css`
-- [x] Migrate `globals.css` declarations to the tokens; kill fractional sizes and off-grid weights
-- [x] Migrate the three `*.module.css` files (scanner, indicator editor, strategy lab)
-- [x] Fix the stray non-system families (`Trebuchet MS`, bare `system-ui`, geist stacks)
-- [x] Point canvas-painted text (axis labels, text drawings) at the same stack
+### 2 · Draw (stage 2)
+- [x] `design/gallery/components/market-session.html` — all 4 sessions, both themes
+- [x] `.pc-session-*` recipe in `design/gallery/preview.css`
+- [x] Card in `design/gallery/index.html`
 
-### Verify (stage 6)
-- [x] Grep gate: no literal `font-size`/`font-weight` left in any app CSS
-- [x] Confirmed Rubik is the computed **and rendered** font at runtime (not Geist)
-- [x] Playwright: chart chrome, watchlist, scanner + the gallery spec page
-- [x] Automated clipped-text scan → 0 candidates
-- [x] `pnpm test` (5 suites) + `tsc --noEmit` + `next build` all pass
+### 3 · Review (stage 3)
+- [x] Playwright screenshots of the gallery page (dark + light) vs the TV capture
 
-### Ship (stage 7)
-- [x] Update `ARCHITECTURE.md`
-- [x] Review section
-- [x] Commit, push, clean temp screenshots
+### 4 · Promote (stage 4 = approval gate)
+- [x] `market-session` component spec into `design/DESIGN.md` (frontmatter + prose)
+- [x] Tokens: `--positive` open, `--warn` pre/post, `--text-muted` closed (no new tokens)
+
+### 5 · Implement (stage 5)
+- [x] `app/api/stocks/_lib.ts`: `includePrePost` option on `fetchYahooChartData`,
+      `MarketSession` type, `deriveMarketSessionQuote()` (session + extended price,
+      change vs last regular close)
+- [x] `app/api/stocks/stream/route.ts`: poll with pre/post on, emit `session` SSE
+      events alongside `bar` events; regular-session bars only keep feeding the chart
+- [x] `app/api/stocks/snapshots/route.ts`: session field on each ticker entry
+- [x] `app/page.tsx`: session state from the SSE relay; legend glyph + extended-hours
+      chip; details block extended quote + real status line; watchlist row glyph
+- [x] `app/globals.css`: token-pure styles for glyph + chip (`--warn` declared)
+
+### 6 · Verify (stage 6)
+- [x] `tests/stock-provider.test.mts` — session derivation (pre/regular/post/closed,
+      change base, previous-day extended prints, symbols without extended data)
+- [x] `pnpm test` green (stock-provider added to the `test` script — it was never run)
+- [x] Playwright: app legend/rows/details vs gallery spec, dark + light
+- [x] Grep gate: no new hex/rgba in changed CSS beyond the two `--warn` token values
+- [x] Live check against TradingView during an actual pre-market session
+
+### 7 · Ship (stage 7)
+- [x] `ARCHITECTURE.md` synced ("Market Session and Extended-Hours Quote")
+- [x] Deleted the proposal file, cleaned screenshots/scratch scripts
+- [ ] Commit + push
 
 ## Review
 
-### The actual root cause
-
-**Rubik was never loaded.** `app/layout.tsx` imported only `Geist` and `Geist_Mono`,
-while `globals.css` and `--font-ui` both named `"Rubik"` first. With no `@font-face` for
-it, every screen silently fell through to Geist — the app had never once rendered the
-font its own design system documents. The gallery *did* load Rubik from the Google CDN,
-so the design system and the app had been drifting invisibly the whole time; the
-WORKFLOW's parity check never caught it because both looked plausible in isolation.
-
-Verified fixed at runtime: Rubik 400/500/600/700 are loaded faces, `document.fonts.check`
-passes, and canvas text measurement confirms Rubik renders a distinct face from both
-Geist (195.1px) and Arial (187.4px) at 200.2px for the same string.
-
 ### What changed
 
-**Typography became a token system.** 24 roles × 4 properties = 96 custom properties in
-`design/tokens.css`, mirrored in `app/globals.css`. Previously *zero* type tokens
-existed; all ~200 declarations across 8k lines of CSS were literals with nothing to
-change centrally.
+**Data — `app/api/stocks/_lib.ts`.** `fetchYahooChartData` takes an `includePrePost`
+option, and the Yahoo meta parser now keeps `hasPrePostMarketData` plus
+`currentTradingPeriod` (as `tradingWindows`, epoch ms). `getMarketSession()` resolves
+`now` against those windows into `pre | regular | post | closed`; symbols Yahoo gives no
+windows for stay `regular` rather than being reported shut.
+`deriveMarketSessionQuote()` returns the session plus, in pre/post, the last extended
+print with its change **against the last regular close** — TradingView's base, checked
+live: TV quoted AAPL's pre-market as `312.15 +2.77 +0.90%` off the `309.38` close, and
+the app printed the same numbers minutes later.
 
-**The scale is Sentry's.** Sizes are now whole numbers only — the fractional ones
-(10.4 / 11.5 / 12.2 / 12.5px) that rasterised on half-pixels and softened glyphs are
-gone. Weights collapsed from **17** arbitrary values (450…900, incl. 620/650/660/680/
-720/760/860) to Sentry's four: 400/500/600/700. `DESIGN.md` had rationalised the
-off-grid weights as "optical tuning"; they were noise, and that claim is now replaced by
-the two hard rules.
+**Relay — `stream/route.ts`.** The 15-second Yahoo poll that already existed now asks
+for pre/post data, so the readout costs no extra upstream request. Each poll emits a
+`session` event per symbol next to the existing `bar` events, and bars run through
+`isExtendedHoursCandle()` so extended prints never reach the candle series.
 
-**"Distance" is now systematic.** Line-height and letter-spacing are tokenised for the
-first time, replacing 21 ad-hoc leadings and 5 ad-hoc trackings. Uppercase caps labels
-had been carrying three different weights (400/500/600) for the same role — all now
-resolve to `micro-cap`.
+**Snapshots.** Each ticker entry carries `session` (free — it comes off the same meta).
+The extended *price* deliberately does not go here: it would need an intraday request
+per watchlist symbol, and the legend already gets it live from the relay.
 
-**Canvas and DOM agree.** Axis labels and text drawings are painted on canvas and so
-can't read CSS variables; they had their own hardcoded Trebuchet/system stacks.
-`getUiFontStack()` now reads the resolved `--font-ui` off `:root` once and memoises it.
+**UI — `app/page.tsx` / `app/globals.css`.** The legend's hardcoded green dot became
+`MarketSessionGlyph` (dot / sunrise / moon / muted dot, native `title` tooltip), followed
+by a `PRE-MARKET 312.15 +2.77 (+0.90%)` chip while the symbol is in extended hours. The
+right-bar details block repeats the extended quote under the regular one — TradingView's
+symbol-header shape — and its status line now reports the real session instead of always
+saying "Market open". Watchlist rows show the glyph in their leading 12px marker column
+(table view) or after the ticker (compact view), only when the session is not regular.
+Crypto venues are untouched: no session data means `regular`, i.e. the same green dot.
 
-**One scoping trap fixed along the way.** `next/font` exposes its variable on whichever
-element carries its class. With the class on `<body>` and `--font-ui` composed at
-`:root`, `var(--font-rubik)` would have been out of scope — making the declaration
-invalid at computed-value time and killing `font-family` app-wide. The font classes moved
-to `<html>`, and every `var()` in the font stacks now carries an inline fallback.
+### One bug found and fixed mid-flight
 
-### Deliberate deviations from the published Sentry spec
+With `includePrePost` on, the first cut filtered candles against Yahoo's *current*
+windows only — so yesterday's post-market prints passed as regular bars, and the relay
+pushed AAPL's 23:59 UTC print (volume 0) as the latest candle. `isExtendedHoursCandle()`
+now matches on time-of-day, which covers every day in the 24-hour poll window. After the
+fix the relay emits the true 19:59 UTC regular close (volume 949,562). Covered by tests.
 
-Documented in `DESIGN.md § Deviations` so they don't get "fixed" back:
+### Notes / known drift
 
-1. **Dense tier added (11/12/13px).** Sentry jumps 14px → 10px with nothing between; a
-   terminal's toolbars, legends and scale labels live exactly in that gap. Derived with
-   Sentry's own grammar — weights from its four, tracking from its 0/0.2/0.25px set,
-   leadings from its 1.14/1.29/1.43 ratios.
-2. **`body-lg` leading 2.0 → 1.6.** Sentry's 2.0 is a marketing-page measure that strands
-   list rows at terminal density.
-3. **`display-hero` clamps** `clamp(44px, 7.5vw, 88px)` rather than a fixed 88px.
-4. **Mono keeps Geist Mono as a tail fallback** behind Sentry's `Monaco, Menlo,
-   Ubuntu Mono`, which are Apple/Linux-only — without it Windows drops to Courier and the
-   price columns lose their alignment.
+- Extended-hours **candles** are still not plotted; the series stays regular-hours only.
+  That is TradingView's default too (ETH is an opt-in session setting) and it keeps this
+  change to a readout. Plotting them is the natural follow-up.
+- Indices report `hasPrePostMarketData: false`: they get the open/closed glyph, no chip.
+- `--warn` existed in `design/tokens.css` and `DESIGN.md` but had never been declared in
+  the app; it is now, with the same dark/light values. First consumer is this element.
+- Pre-existing drift, not touched here: the gallery draws legend numbers in
+  `--font-mono`, the app renders them in Rubik. The new chip follows its own row in each
+  context, so it matches its siblings in both — but the legend row itself is off-spec and
+  should be reconciled in a typography pass.
 
-### Judgement call worth flagging
-
-Sentry's published scale is a **marketing-site** scale (16px body, 88px hero, body
-leading 2.0). Applying it literally to a data-dense terminal would have pushed chrome
-from 12px to 16px and destroyed the TradingView-parity layout. So the *system* was
-adopted verbatim — families, the four weights, the leading/tracking sets, the role
-naming — and extended downward for the dense tier rather than transplanted wholesale.
-
-### Two exemptions left in place, both commented in code
-
-- `.drawing-settings-text-toolbar button:last-child` keeps `Georgia, serif` — it renders
-  a serif italic "I" as the italic-toggle *icon*, TradingView-style. A letterform used as
-  an icon, not body type.
-- `font-size: 0` in one rule is a text-hiding trick, not a type declaration.
-
-### Not done (out of scope, by request)
-
-Sentry's spacing scale (2/4/8/12/16/24/32/96px) and radius scale (4/6/8/10/12/18px);
-ours still run on a base-2 micro grid and a 4/6/8/pill/circle ladder. Component recipes
-(buttons, inputs, menus) also untouched. Those are the natural next pass — the request
-was "typography first".

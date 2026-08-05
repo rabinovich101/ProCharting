@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import {
   ALPACA_HISTORY_START_MS,
+  deriveMarketSessionQuote,
   fetchAlpacaIntradayCandles,
   fetchYahooChartData,
+  getMarketSession,
+  isExtendedHoursCandle,
   isValidStockSymbol,
   parseTradingViewSearchLogoUrls,
   supportsAlpacaIntradayHistory,
   TRADINGVIEW_STOCK_SCAN_URL,
+  type StockCandle,
+  type YahooChartData,
 } from '../app/api/stocks/_lib.ts';
 
 const originalFetch = globalThis.fetch;
@@ -158,6 +163,93 @@ try {
     },
   ]);
   assert.equal(data.meta.regularMarketPrice, 103);
+
+  // ----- market session + extended-hours quote (pre/post-market readout) -----
+  // Windows mirror a US session: pre 09:00–13:30, regular 13:30–20:00, post 20:00–24:00 UTC.
+  const preStart = Date.UTC(2026, 7, 5, 9);
+  const regularStart = Date.UTC(2026, 7, 5, 13, 30);
+  const regularEnd = Date.UTC(2026, 7, 5, 20);
+  const postEnd = Date.UTC(2026, 7, 6);
+  const windows = {
+    pre: { start: preStart, end: regularStart },
+    regular: { start: regularStart, end: regularEnd },
+    post: { start: regularEnd, end: postEnd },
+  };
+  const candle = (time: number, close: number): StockCandle => ({
+    time,
+    open: close,
+    high: close,
+    low: close,
+    close,
+    volume: 1,
+  });
+  const sessionChart = (candles: StockCandle[], regularMarketPrice?: number): YahooChartData => ({
+    candles,
+    meta: { regularMarketPrice, hasPrePostMarketData: true, tradingWindows: windows },
+  });
+
+  assert.equal(getMarketSession(windows, Date.UTC(2026, 7, 5, 10)), 'pre');
+  assert.equal(getMarketSession(windows, Date.UTC(2026, 7, 5, 15)), 'regular');
+  assert.equal(getMarketSession(windows, Date.UTC(2026, 7, 5, 22)), 'post');
+  assert.equal(getMarketSession(windows, Date.UTC(2026, 7, 5, 3)), 'closed');
+  // Instruments Yahoo gives no windows for stay neutral instead of claiming "closed".
+  assert.equal(getMarketSession(undefined, Date.UTC(2026, 7, 5, 3)), 'regular');
+
+  assert.equal(isExtendedHoursCandle(candle(Date.UTC(2026, 7, 5, 10), 1), windows), true);
+  assert.equal(isExtendedHoursCandle(candle(Date.UTC(2026, 7, 5, 15), 1), windows), false);
+  assert.equal(isExtendedHoursCandle(candle(Date.UTC(2026, 7, 5, 21), 1), windows), true);
+  // Yesterday's extended prints match on time of day, so a 24h poll cannot leak them
+  // into the candle series just because Yahoo only reports today's boundaries.
+  assert.equal(isExtendedHoursCandle(candle(Date.UTC(2026, 7, 4, 21), 1), windows), true);
+  assert.equal(isExtendedHoursCandle(candle(Date.UTC(2026, 7, 4, 11), 1), windows), true);
+  assert.equal(isExtendedHoursCandle(candle(Date.UTC(2026, 7, 4, 19, 59), 1), windows), false);
+
+  // Pre-market: the change is quoted against the last regular close, not the bar open.
+  const preQuote = deriveMarketSessionQuote(
+    sessionChart(
+      [candle(Date.UTC(2026, 7, 5, 9, 30), 311), candle(Date.UTC(2026, 7, 5, 10), 312.15)],
+      309.38,
+    ),
+    Date.UTC(2026, 7, 5, 10, 1),
+  );
+  assert.equal(preQuote.session, 'pre');
+  assert.equal(preQuote.extendedPrice, 312.15);
+  assert.equal(Number(preQuote.extendedChange?.toFixed(2)), 2.77);
+  assert.equal(Number(preQuote.extendedChangePercent?.toFixed(2)), 0.9);
+  assert.equal(preQuote.extendedTime, Date.UTC(2026, 7, 5, 10));
+
+  // Post-market falls back to the last regular candle when meta carries no close.
+  const postQuote = deriveMarketSessionQuote(
+    sessionChart([candle(Date.UTC(2026, 7, 5, 19, 59), 400), candle(Date.UTC(2026, 7, 5, 21), 396)]),
+    Date.UTC(2026, 7, 5, 21, 30),
+  );
+  assert.equal(postQuote.session, 'post');
+  assert.equal(postQuote.extendedPrice, 396);
+  assert.equal(postQuote.extendedChange, -4);
+  assert.equal(Number(postQuote.extendedChangePercent?.toFixed(2)), -1);
+
+  // Inside regular hours, and for symbols with no extended prints, only the session ships.
+  assert.deepEqual(
+    deriveMarketSessionQuote(
+      sessionChart([candle(Date.UTC(2026, 7, 5, 15), 305)], 305),
+      Date.UTC(2026, 7, 5, 15, 1),
+    ),
+    { session: 'regular' },
+  );
+  assert.deepEqual(
+    deriveMarketSessionQuote(
+      sessionChart([candle(Date.UTC(2026, 7, 5, 15), 305)], 305),
+      Date.UTC(2026, 7, 5, 10),
+    ),
+    { session: 'pre' },
+  );
+
+  requestedUrls.length = 0;
+  await fetchYahooChartData('aapl', '1m', Date.UTC(2026, 0, 3), Date.UTC(2026, 0, 2), {
+    includePrePost: true,
+  });
+  assert.match(requestedUrls[0]!, /includePrePost=true/);
+
   console.log('Yahoo stock provider parsing passed');
 } finally {
   globalThis.fetch = originalFetch;

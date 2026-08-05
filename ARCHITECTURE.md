@@ -461,6 +461,39 @@ client enriches existing seed rows that lack an image while preserving any stron
 Finnhub/provider logo, so an already-curated ticker such as `AAPL` gains its logo as
 soon as search returns rather than only after selection.
 
+## Market Session and Extended-Hours Quote
+
+Yahoo-backed instruments carry a trading session. `app/api/stocks/_lib.ts` parses
+`meta.currentTradingPeriod` into `tradingWindows` (pre/regular/post, epoch ms) and
+`meta.hasPrePostMarketData`, then `getMarketSession()` resolves the current window
+into `'pre' | 'regular' | 'post' | 'closed'`. Symbols Yahoo gives no windows for
+stay `'regular'` rather than being reported shut. `deriveMarketSessionQuote()` adds
+the extended-hours print: the last candle inside the active pre/post window, with
+its change measured against the **last regular close** (`meta.regularMarketPrice`,
+falling back to the newest non-extended candle) — the same base TradingView quotes
+pre/post moves against.
+
+`fetchYahooChartData` takes an `includePrePost` option; only the SSE relay
+(`app/api/stocks/stream`) sets it. That relay already polled Yahoo's 1-minute chart
+every 15 seconds, so the session readout costs no extra upstream request: each poll
+now emits a `session` event per symbol alongside the existing `bar` events, and bars
+are filtered through `isExtendedHoursCandle()` so extended prints never enter the
+candle series — the chart stays regular-hours only, as it was. `/api/stocks/snapshots`
+carries the session field only (no extended price), because that would need an
+intraday request per watchlist symbol.
+
+In the browser, `stockSessions` (keyed by bare ticker) holds the relay's readout.
+The instrument legend renders the session glyph in place of its old always-green
+dot plus a `Pre-market 312.15 +2.77 (+0.90%)` chip, the right-bar details block
+repeats the extended quote under the regular one and reports the real session in its
+status line, and watchlist rows show the glyph in their leading 12px marker column
+for non-regular sessions. Continuously-traded venues are untouched: with no session
+entry they read as `'regular'`, which is the same green dot as before. The visual
+spec is `design/DESIGN.md` → "Market session" (`session-glyph`, `session-quote`),
+drawn in `design/gallery/components/market-session.html`. Plotting extended-hours
+candles (TradingView's ETH session toggle) is deliberately not part of this: the
+readout is live, the history is not.
+
 ## Yahoo Finance Index Catalog
 
 Yahoo Finance index symbols use the app-local `INDEX:` prefix and share the same
@@ -1583,7 +1616,7 @@ UI work is **design-first**: every visual element is drawn and approved in the r
 - `design/tokens.css` — canonical CSS custom properties, **same variable names the app
   defines on `.chart-terminal` in `TEST/binance-chart-test/app/globals.css`**
   (`--surface-0…3`, `--text-strong/-muted`, `--accent`, `--accent-soft`, `--positive`,
-  `--negative`, `--focus-ring`, …) plus scale tokens (`--radius-*`, `--space-*`,
+  `--negative`, `--warn`, `--focus-ring`, …) plus scale tokens (`--radius-*`, `--space-*`,
   `--shadow-*`). Dark is default, `[data-theme="light"]` overrides. The two files must
   hold identical values; changes land in design/ first, then the app.
 - `design/gallery/` — the drawing board. `index.html` (open directly in a browser, no

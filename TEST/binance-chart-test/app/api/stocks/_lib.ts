@@ -54,6 +54,22 @@ export interface StockCandle {
   volume: number;
 }
 
+// Which session an instrument is trading in right now. Yahoo only models the three
+// US-style windows (`currentTradingPeriod.pre/regular/post`); anything outside them
+// is "closed".
+export type MarketSession = 'pre' | 'regular' | 'post' | 'closed';
+
+export interface TradingWindow {
+  start: number;
+  end: number;
+}
+
+export interface TradingWindows {
+  pre?: TradingWindow;
+  regular?: TradingWindow;
+  post?: TradingWindow;
+}
+
 export interface YahooChartMeta {
   currency?: string;
   regularMarketPrice?: number;
@@ -66,6 +82,18 @@ export interface YahooChartMeta {
   longName?: string;
   exchangeName?: string;
   fullExchangeName?: string;
+  hasPrePostMarketData?: boolean;
+  tradingWindows?: TradingWindows;
+}
+
+export interface MarketSessionQuote {
+  session: MarketSession;
+  // Extended-hours fields are only present while the symbol is in `pre`/`post` and
+  // the exchange actually prints extended trades.
+  extendedPrice?: number;
+  extendedChange?: number;
+  extendedChangePercent?: number;
+  extendedTime?: number;
 }
 
 export interface YahooChartData {
@@ -372,7 +400,13 @@ const getLookbackMs = (interval: string) => {
 const getYahooInterval = (interval: string) =>
   DIRECT_YAHOO_INTERVALS[interval] ?? (AGGREGATED_INTERVAL_MS[interval] ? '60m' : null);
 
-const createChartUrl = (symbol: string, interval: string, start: number, end: number) => {
+const createChartUrl = (
+  symbol: string,
+  interval: string,
+  start: number,
+  end: number,
+  includePrePost = false,
+) => {
   const yahooInterval = getYahooInterval(interval);
   if (!yahooInterval) {
     throw new Error(`Unsupported stock interval: ${interval}.`);
@@ -383,7 +417,7 @@ const createChartUrl = (symbol: string, interval: string, start: number, end: nu
   url.searchParams.set('period2', String(Math.ceil(end / 1000)));
   url.searchParams.set('interval', yahooInterval);
   url.searchParams.set('events', 'div,splits');
-  url.searchParams.set('includePrePost', 'false');
+  url.searchParams.set('includePrePost', includePrePost ? 'true' : 'false');
   return url;
 };
 
@@ -415,6 +449,105 @@ async function fetchYahooJson(url: URL): Promise<unknown> {
     clearTimeout(timeout);
   }
 }
+
+// `currentTradingPeriod` carries the pre/regular/post windows of the session Yahoo
+// considers current — during the small hours that is the *upcoming* session, which is
+// exactly what "closed" should compare against.
+const parseTradingWindows = (value: unknown): TradingWindows | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+
+  const windows: TradingWindows = {};
+  for (const name of ['pre', 'regular', 'post'] as const) {
+    const rawWindow = (value as Record<string, unknown>)[name];
+    if (!rawWindow || typeof rawWindow !== 'object') continue;
+
+    const start = toFiniteNumber((rawWindow as { start?: unknown }).start);
+    const end = toFiniteNumber((rawWindow as { end?: unknown }).end);
+    if (start === undefined || end === undefined) continue;
+
+    windows[name] = { start: start * 1000, end: end * 1000 };
+  }
+
+  return windows.pre || windows.regular || windows.post ? windows : undefined;
+};
+
+const isWithinWindow = (time: number, window?: TradingWindow) =>
+  window !== undefined && time >= window.start && time < window.end;
+
+const dayOffset = (time: number) => ((time % DAY_MS) + DAY_MS) % DAY_MS;
+
+// Same window, any day. Yahoo only reports the *current* session's boundaries, but a
+// 24-hour poll can also carry yesterday's extended prints — and an exchange keeps the
+// same clock every day, so matching on time-of-day catches those too. Wraps across UTC
+// midnight (a US post session ends at 00:00 UTC).
+const isWithinDailyWindow = (time: number, window?: TradingWindow) => {
+  if (window === undefined) return false;
+  if (window.end - window.start >= DAY_MS) return true;
+
+  const start = dayOffset(window.start);
+  const end = dayOffset(window.end);
+  const offset = dayOffset(time);
+  return start <= end ? offset >= start && offset < end : offset >= start || offset < end;
+};
+
+export const getMarketSession = (
+  windows: TradingWindows | undefined,
+  now = Date.now(),
+): MarketSession => {
+  // No window data (some indices, some foreign listings): keep the neutral reading
+  // rather than claiming the market is shut.
+  if (!windows) return 'regular';
+  if (isWithinWindow(now, windows.regular)) return 'regular';
+  if (isWithinWindow(now, windows.pre)) return 'pre';
+  if (isWithinWindow(now, windows.post)) return 'post';
+  return 'closed';
+};
+
+// A candle printed inside the pre or post window. Those prints must stay out of the
+// candle series (the chart draws regular hours only) but they are what the
+// extended-hours quote is made of.
+export const isExtendedHoursCandle = (
+  candle: StockCandle,
+  windows: TradingWindows | undefined,
+) =>
+  isWithinDailyWindow(candle.time, windows?.pre) ||
+  isWithinDailyWindow(candle.time, windows?.post);
+
+/**
+ * Reduces one `includePrePost` chart payload to the session readout TradingView
+ * shows next to the symbol: which session is running, and — in pre/post — the last
+ * extended print with its change measured against the last *regular* close (TV's
+ * base: AAPL's 312.15 pre-market prints as +2.77 / +0.90% off the 309.38 close).
+ */
+export const deriveMarketSessionQuote = (
+  chartData: YahooChartData,
+  now = Date.now(),
+): MarketSessionQuote => {
+  const windows = chartData.meta.tradingWindows;
+  const session = getMarketSession(windows, now);
+  if (session !== 'pre' && session !== 'post') return { session };
+
+  const activeWindow = session === 'pre' ? windows?.pre : windows?.post;
+  let latest: StockCandle | undefined;
+  for (const candle of chartData.candles) {
+    if (isWithinWindow(candle.time, activeWindow)) latest = candle;
+  }
+
+  const regularClose =
+    chartData.meta.regularMarketPrice ??
+    [...chartData.candles].reverse().find((candle) => !isExtendedHoursCandle(candle, windows))
+      ?.close;
+  if (!latest || regularClose === undefined || regularClose === 0) return { session };
+
+  const extendedChange = latest.close - regularClose;
+  return {
+    session,
+    extendedPrice: latest.close,
+    extendedChange,
+    extendedChangePercent: (extendedChange / regularClose) * 100,
+    extendedTime: latest.time,
+  };
+};
 
 const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData => {
   if (!payload || typeof payload !== 'object') {
@@ -518,6 +651,13 @@ const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData =
       typeof (rawMeta as { fullExchangeName?: unknown }).fullExchangeName === 'string'
         ? (rawMeta as { fullExchangeName: string }).fullExchangeName
         : undefined,
+    hasPrePostMarketData:
+      typeof (rawMeta as { hasPrePostMarketData?: unknown }).hasPrePostMarketData === 'boolean'
+        ? (rawMeta as { hasPrePostMarketData: boolean }).hasPrePostMarketData
+        : undefined,
+    tradingWindows: parseTradingWindows(
+      (rawMeta as { currentTradingPeriod?: unknown }).currentTradingPeriod,
+    ),
   };
 
   candles.sort((left, right) => left.time - right.time);
@@ -561,9 +701,16 @@ export async function fetchYahooChartData(
   interval: string,
   endTime = Date.now(),
   startTime = endTime - getLookbackMs(interval),
+  options: { includePrePost?: boolean } = {},
 ): Promise<YahooChartData> {
   const normalizedSymbol = normalizeStockSymbol(symbol);
-  const url = createChartUrl(normalizedSymbol, interval, startTime, endTime);
+  const url = createChartUrl(
+    normalizedSymbol,
+    interval,
+    startTime,
+    endTime,
+    options.includePrePost,
+  );
   const chartData = parseYahooChartData(await fetchYahooJson(url), normalizedSymbol);
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
   const candles = aggregationIntervalMs
