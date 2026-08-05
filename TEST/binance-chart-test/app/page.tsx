@@ -5250,11 +5250,18 @@ const formatPriceToBarRatio = (ratio: number | null) => {
 
 const MAX_PRICE_DECIMALS = 8;
 
-// Decimals a value actually carries, with float noise trimmed first so
-// 1857.2299999999999 counts as 2 rather than 16.
+// Yahoo serialises its candles as float32, so NVDA's 190.01 arrives as
+// 190.00999450683594 — digits that are storage noise, not precision. Float32 carries
+// ~7 significant decimal digits, so re-reading the value at that width drops the tail
+// (and 1857.2299999999999 with it) before anything downstream counts it.
+const withoutFloatNoise = (value: number) => Number(value.toPrecision(7));
+
+// Decimals a value actually carries.
 const countPriceDecimals = (value: number) => {
   if (!Number.isFinite(value) || value === 0) return 0;
-  const trimmed = Math.abs(value).toFixed(MAX_PRICE_DECIMALS).replace(/0+$/, '');
+  const trimmed = Math.abs(withoutFloatNoise(value))
+    .toFixed(MAX_PRICE_DECIMALS)
+    .replace(/0+$/, '');
   const dot = trimmed.indexOf('.');
   return dot === -1 ? 0 : trimmed.length - dot - 1;
 };
@@ -5268,11 +5275,22 @@ const countPriceDecimals = (value: number) => {
 // on a tick that happens to land round.
 const priceDecimalsBySymbol = new Map<string, number>();
 
+// Equities are the exception to learning precision from the feed: they trade on a
+// regulated tick ($0.01 at or above $1, $0.0001 below it), yet odd-lot and
+// price-improved prints arrive finer than it — Alpaca sends NVDA closes like 211.105.
+// TradingView renders those at the instrument's tick via its per-symbol pricescale,
+// so the learned value is capped the same way instead of trailing a half-cent print.
+const getPriceDecimalsCap = (symbol: string, value: number) => {
+  if (!isYahooFinanceVenue(getSymbolVenue(symbol))) return MAX_PRICE_DECIMALS;
+  return Math.abs(value) >= 1 ? 2 : 4;
+};
+
 const getPriceDecimals = (symbol: string | null | undefined, value: number) => {
   const observed = countPriceDecimals(value);
   if (!symbol) return Math.max(observed, 2);
+  const cap = getPriceDecimalsCap(symbol, value);
   const remembered = priceDecimalsBySymbol.get(symbol) ?? 0;
-  const decimals = Math.min(Math.max(remembered, observed, 2), MAX_PRICE_DECIMALS);
+  const decimals = Math.min(Math.max(remembered, observed, 2), cap);
   if (decimals > remembered) priceDecimalsBySymbol.set(symbol, decimals);
   return decimals;
 };
