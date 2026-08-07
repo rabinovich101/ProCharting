@@ -74,11 +74,14 @@ historical archive over time.
   `MARKET_DATA_URL=http://127.0.0.1:8080` for the app process (persisted via
   `pm2 save`; appended to `/etc/procharts/app.env` only when writable — an
   admin-set value always wins). When lake deployment is enabled, release
-  readiness requires both its database-aware `/health` response and a nonempty
-  `/backtests/universe`, then rechecks that universe through the deployed app
-  proxy. Compose status and the last 120 service log lines are emitted on
-  failure, and the deploy fails instead of publishing a false green result
-  (`PROCHARTS_MARKET_DATA_DEPLOY=off` explicitly opts out). The Docker build
+  readiness requires both its database-aware `/health` response and the exact
+  repository `/backtests/universe` snapshot (declared total plus SHA-256-derived
+  hash/version), then repeats the same validation through the deployed app proxy.
+  Missing runtime/Docker prerequisites, a truncated or substituted catalog, and
+  service failures all fail the release; only `PROCHARTS_MARKET_DATA_DEPLOY=off`
+  explicitly bypasses both lake and proxy gates. Compose status and the last 120
+  service log lines are emitted on service failure instead of publishing a false
+  green result. The Docker build
   copies the repository `package.json` so NodeNext compiles shared ProScript as
   ESM, then imports the emitted module during the image build to verify its
   `compileProScript` export. CI has a dedicated Node 22 market-data job that runs

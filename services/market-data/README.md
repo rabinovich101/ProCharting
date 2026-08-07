@@ -243,11 +243,13 @@ every deploy (persisted across reboots via `pm2 save`; also appended to
 always wins), and rebuilds/restarts the app. Candle reads can still fall back to
 direct upstreams, but the durable advanced backtester cannot. With lake deploys
 enabled, the release therefore requires a healthy database/schema, a nonempty
-`/backtests/universe`, and the same universe through the rebuilt app proxy. A
-failure prints Compose status plus the last 120 market-data log lines and fails
-the workflow instead of reporting a healthy production release.
-Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to skip the lake entirely;
-`PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
+`/backtests/universe` whose total, SHA-256 hash, and derived version match the
+repository snapshot, and the same exact snapshot through the rebuilt app proxy.
+Missing Supabase/Docker prerequisites and truncated or substituted catalogs fail
+as well. A service failure prints Compose status plus the last 120 market-data log
+lines and fails the workflow instead of reporting a healthy production release.
+Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to bypass both lake and proxy
+gates explicitly; `PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
 
 The image build copies the repository-root `package.json` before compiling the
 shared ProScript source. That manifest is the NodeNext ESM boundary; omitting it

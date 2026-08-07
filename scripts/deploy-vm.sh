@@ -18,15 +18,18 @@ HEALTH_RETRY_DELAY_SECONDS="${PROCHARTS_HEALTH_RETRY_DELAY_SECONDS:-1}"
 market_data_deploy_possible() {
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
 
-  case "${PROCHARTS_MARKET_DATA_DEPLOY:-auto}" in
-    false|0|no|off) return 1 ;;
-  esac
-
   [[ -f "$runtime_dir/docker-compose.yml" ]] || return 1
   [[ -f "$runtime_dir/.env" ]] || return 1
   command -v docker >/dev/null 2>&1 || return 1
   docker compose version >/dev/null 2>&1 || return 1
   return 0
+}
+
+market_data_deploy_disabled() {
+  case "${PROCHARTS_MARKET_DATA_DEPLOY:-auto}" in
+    false|0|no|off) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # Wire the app to the lake. Runs after $ENV_FILE is sourced, so an admin-set
@@ -35,6 +38,7 @@ market_data_deploy_possible() {
 # it, and `pm2 save` persists it across reboots); it is also appended to
 # $ENV_FILE when that file is writable — the runner may only have read access.
 ensure_market_data_url_env() {
+  market_data_deploy_disabled && return 0
   market_data_deploy_possible || return 0
 
   if [[ -n "${MARKET_DATA_URL:-}" ]]; then
@@ -61,6 +65,31 @@ market_data_compose() {
 }
 
 validate_universe_payload() {
+  local universe_file="$ROOT_DIR/services/market-data/symbols/us-stocks.txt"
+  local expected_total
+  local expected_hash
+  local expected_version
+  expected_total="$(
+    sed -nE "s/^# US-listed symbols \(Yahoo-normalized\), ([0-9]+) total$/\1/p" "$universe_file" |
+      head -n 1
+  )"
+  if [[ ! "$expected_total" =~ ^[1-9][0-9]*$ ]]; then
+    echo "The bundled backtest universe has no valid count header." >&2
+    return 1
+  fi
+  expected_hash="$(
+    node -e '
+      const { createHash } = require("node:crypto");
+      const { readFileSync } = require("node:fs");
+      process.stdout.write(createHash("sha256").update(readFileSync(process.argv[1])).digest("hex"));
+    ' "$universe_file"
+  )"
+  if [[ ! "$expected_hash" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "The bundled backtest universe has no valid content hash." >&2
+    return 1
+  fi
+  expected_version="us-${expected_hash:0:16}"
+
   node -e '
     let payload;
     try {
@@ -69,10 +98,11 @@ validate_universe_payload() {
       process.exit(1);
     }
     const entries = Array.isArray(payload.items) ? payload.items : payload.symbols;
-    if (!Number.isInteger(payload.total) || payload.total < 1) process.exit(1);
+    if (payload.total !== Number(process.argv[1])) process.exit(1);
     if (!Array.isArray(entries) || entries.length < 1) process.exit(1);
-    if (typeof payload.version !== "string" || payload.version.length === 0) process.exit(1);
-  '
+    if (payload.hash !== process.argv[2]) process.exit(1);
+    if (payload.version !== process.argv[3]) process.exit(1);
+  ' "$expected_total" "$expected_hash" "$expected_version"
 }
 
 probe_market_data_service() {
@@ -94,9 +124,13 @@ dump_market_data_diagnostics() {
 # providers, but /backtester cannot; a configured lake is therefore a required
 # production dependency and must fail the deploy when unhealthy.
 deploy_market_data_service() {
-  if ! market_data_deploy_possible; then
-    echo "Skipping market-data lake deploy (no Supabase runtime/docker, or PROCHARTS_MARKET_DATA_DEPLOY=off)."
+  if market_data_deploy_disabled; then
+    echo "Skipping market-data lake deploy because PROCHARTS_MARKET_DATA_DEPLOY=${PROCHARTS_MARKET_DATA_DEPLOY}."
     return 0
+  fi
+  if ! market_data_deploy_possible; then
+    echo "ERROR: market-data deployment prerequisites are unavailable." >&2
+    return 1
   fi
 
   echo "Deploying market-data lake (port ${MARKET_DATA_PORT})..."
@@ -121,7 +155,7 @@ deploy_market_data_service() {
 
 probe_deployed_app() {
   curl -fsS "http://${HOST}:${PORT}/" >/dev/null || return 1
-  if [[ -n "${MARKET_DATA_URL:-}" ]]; then
+  if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
     curl -fsS "http://${HOST}:${PORT}/api/backtester/universe?q=&offset=0&limit=1" |
       validate_universe_payload
   fi
@@ -235,7 +269,7 @@ done
 
 echo "Deployment started, but health check failed at http://${HOST}:${PORT}/" >&2
 pm2 logs "$APP_NAME" --lines 80 --nostream >&2 || true
-if [[ -n "${MARKET_DATA_URL:-}" ]]; then
+if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
   dump_market_data_diagnostics
 fi
 exit 1
