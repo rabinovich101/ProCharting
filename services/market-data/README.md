@@ -116,20 +116,26 @@ reached; resumable via `market_ingestion_state`. Yahoo caps intraday history
 
 ## VM deployment
 
-The VM already runs the Supabase stack in Docker (network `supabase_default`)
-and the app under pm2. The lake deploys as a container next to them:
+Automatic: merging to `main` triggers the `Deploy VM` workflow
+(`.github/workflows/deploy-vm.yml` → `scripts/deploy-vm.sh`), which runs the
+Supabase migrations, then builds/starts the lake container next to the Supabase
+runtime (`docker compose --env-file <runtime>/.env up -d --build`), adds
+`MARKET_DATA_URL=http://127.0.0.1:8080` to `/etc/procharts/app.env` if missing
+(never overrides an admin-set value), and rebuilds/restarts the app. A lake
+failure never blocks the app deploy — the app falls back to direct upstreams.
+Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to skip the lake entirely;
+`PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
+
+Manual equivalent on the VM, in the repo checkout:
 
 ```sh
-# on the VM, in the repo checkout:
-cd services/market-data
-export POSTGRES_PASSWORD=$(grep '^POSTGRES_PASSWORD=' /home/ooo/procharts-supabase/runtime/.env | cut -d= -f2)
-docker compose up -d --build
+docker compose --env-file /home/ooo/procharts-supabase/runtime/.env \
+  -f services/market-data/docker-compose.yml up -d --build
 ```
 
-Then add `MARKET_DATA_URL=http://127.0.0.1:8080` to the app's env file
-(`/etc/procharts/app.env`) and restart the app. The port is bound to localhost
-only; the app reaches it over the loopback interface. No auth token is needed
-as long as the port stays unpublished — keep it that way.
+The port is bound to localhost only; the app reaches it over the loopback
+interface. No auth token is needed as long as the port stays unpublished —
+keep it that way.
 
 ## Tests
 

@@ -127,3 +127,42 @@ needs the tenant in the username — `local-env.sh` handles it
 **Deploy (VM)**: `docker compose -f services/market-data/docker-compose.yml up -d --build`
 next to the Supabase runtime, add `MARKET_DATA_URL=http://127.0.0.1:8080` to the
 app env, restart app. Details in `services/market-data/README.md`.
+
+---
+
+# Auto-deploy the lake on merge to main — Plan
+
+## Goal
+
+Merging the PR must deploy the market-data lake to the VM with zero manual
+steps. The existing pipeline (`deploy-vm.yml` on push to `main` → self-hosted
+runner → `scripts/deploy-vm.sh`) already applies Supabase migrations and
+rebuilds the app, so the lake hooks into it.
+
+## Checklist
+
+- [x] 1. `deploy-vm.sh`: `deploy_market_data_service` — after migrations,
+      `docker compose --env-file <runtime>/.env -f services/market-data/
+      docker-compose.yml up -d --build` + `/health` wait. Non-fatal on failure
+      (app falls back to direct upstreams); `PROCHARTS_MARKET_DATA_DEPLOY=off`
+      opts out; skips cleanly when no Supabase runtime/docker.
+- [x] 2. `deploy-vm.sh`: `ensure_market_data_url_env` — before `$ENV_FILE` is
+      sourced, append `MARKET_DATA_URL=http://127.0.0.1:8080` to
+      `/etc/procharts/app.env` if absent (never overrides an admin value), so
+      this deploy's pm2 env already carries it. One port knob
+      (`PROCHARTS_MARKET_DATA_PORT`) feeds both compose and the app.
+- [x] 3. Tests: `bash -n` + harness running the verbatim extracted functions
+      with stubbed docker/curl — 16/16 assertions (skip paths, idempotent env
+      append, compose args, unhealthy-lake warning).
+- [x] 4. Docs: `services/market-data/README.md` VM section, ARCHITECTURE.md
+      DevOps bullet, this file.
+
+## Review
+
+`deploy-vm.yml` needed no changes — the workflow already runs
+`scripts/deploy-vm.sh` on every push to `main`. Deploy order on the VM:
+migrations → lake container up + health-checked → app rebuild/restart with
+`MARKET_DATA_URL` in its environment. If the lake fails to build or never gets
+healthy, the deploy logs a warning and continues; the app then behaves exactly
+as before the lake existed. First live proof comes with the next merge to
+`main` (watch the `Deploy VM` run log for "Market-data lake healthy").

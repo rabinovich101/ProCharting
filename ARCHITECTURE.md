@@ -45,7 +45,13 @@ historical archive over time.
   `supabase_default` network, publishes `127.0.0.1:${MARKET_DATA_PORT:-8080}`,
   and builds `DATABASE_URL` from the Supabase runtime env (`postgres@
   supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
-  `MARKET_DATA_URL=http://market-data:8080` on the app. For host-local dev,
+  `MARKET_DATA_URL=http://market-data:8080` on the app. Production deploys are
+  automatic on merge to `main`: `deploy-vm.yml` → `scripts/deploy-vm.sh` runs
+  the migrations, brings the lake container up next to the Supabase runtime
+  (`--env-file <runtime>/.env`), idempotently adds
+  `MARKET_DATA_URL=http://127.0.0.1:8080` to `/etc/procharts/app.env`, and a
+  lake failure never blocks the app deploy (`PROCHARTS_MARKET_DATA_DEPLOY=off`
+  opts out). For host-local dev,
   `scripts/local-env.sh` emits a `DATABASE_URL` through the Supabase pooler —
   note Supavisor publishes host port **54320** and requires the tenant in the
   username (`postgres.procharting-local`, tenant from `POOLER_TENANT_ID`).
