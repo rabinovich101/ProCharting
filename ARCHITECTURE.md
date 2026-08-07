@@ -76,6 +76,11 @@ historical archive over time.
   `scripts/local-env.sh` emits a `DATABASE_URL` through the Supabase pooler —
   note Supavisor publishes host port **54320** and requires the tenant in the
   username (`postgres.procharting-local`, tenant from `POOLER_TENANT_ID`).
+  On the production VM, `/home/ooo/procharts-supabase/runtime` is a UUID-mounted
+  dedicated 1,590 GiB ext4 filesystem (`noatime`), so the existing Postgres bind
+  source and runner path stay unchanged while database growth is isolated from
+  the 30 GiB root filesystem. Docker's `unless-stopped` policies start against
+  that mount after normal local-filesystem initialization.
 - **Backfill CLI and US-universe runner** (`src/backfill.ts`,
   `scripts/fetch-us-symbols.mjs`, `scripts/backfill-us-market.sh`): accepts
   `--symbols` or a validated/deduplicated `--symbols-file`, walks five-calendar-

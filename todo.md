@@ -308,3 +308,44 @@ Load the full US stock universe into the lake on all 11 supported intervals
   volume, indicators, quote card, and full time axis rendered correctly. Devtools
   reported zero console warnings or errors. The browser tab, Next process, lake
   container, and temporary Compose network were removed afterward.
+
+---
+
+# Production data-volume migration — Plan
+
+## Goal
+
+Move the production Supabase runtime from the 30 GiB VM root filesystem to the
+verified-empty 1,590 GiB disk without changing its application-facing path or
+losing any stored market data. Keep independent physical and logical rollback
+assets, and do not start the full-US backfill as part of the migration.
+
+## Checklist
+
+- [x] Identify the exact blank 1,590 GiB device and verify it has no filesystem,
+      partition, mount, or existing data.
+- [x] Create physical runtime, logical Postgres, and `/etc/fstab` rollback copies.
+- [x] Partition and format the disk as ext4, mount it by UUID with `noatime`, and
+      copy the runtime offline with a zero-difference verification pass.
+- [x] Restart and validate all Supabase/lake containers, database records,
+      transactional writes, lake endpoints, filesystem writes, boot persistence,
+      and service health.
+- [x] Render a production AAPL daily chart and inspect its stock requests, browser
+      console, and page-error log.
+- [x] Record the mounted volume and retained rollback assets in project docs.
+
+## Review
+
+- `/home/ooo/procharts-supabase/runtime` is now the unchanged runtime path on the
+  dedicated ext4 filesystem. It has 1,588.42 GiB total and 1,572.42 GiB available.
+- All 12 containers restarted successfully. Postgres preserved 153,643 candles,
+  one ingestion-state row, and seven fetch-window rows; database and filesystem
+  write tests passed, and the lake health and candle endpoints returned 200.
+- Production browser QA rendered AAPL daily history back to 1984. All observed
+  `/api/stocks` history requests returned 200, with no console or page errors.
+- Retained rollback assets are
+  `/home/ooo/procharts-supabase/runtime.root-backup-20260807T122515Z`,
+  `/home/ooo/procharts-supabase-pre-storage-migration-20260807T122132Z.sql.gz`,
+  and `/etc/fstab.procharts-before-storage-20260807T122515Z`.
+- The 12,690-symbol production backfill was not launched; source selection remains
+  a separate explicit operator decision.
