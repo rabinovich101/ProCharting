@@ -27,19 +27,25 @@ market_data_deploy_possible() {
   return 0
 }
 
-# Wire the app to the lake before $ENV_FILE is sourced, so this very deploy's
-# pm2 environment already carries MARKET_DATA_URL. Idempotent: an admin-set
-# value is never overridden.
+# Wire the app to the lake. Runs after $ENV_FILE is sourced, so an admin-set
+# MARKET_DATA_URL (file or runner env) always wins and is never overridden.
+# The var is exported for this deploy's app process either way (pm2 inherits
+# it, and `pm2 save` persists it across reboots); it is also appended to
+# $ENV_FILE when that file is writable — the runner may only have read access.
 ensure_market_data_url_env() {
-  [[ -f "$ENV_FILE" ]] || return 0
   market_data_deploy_possible || return 0
 
-  if grep -q '^MARKET_DATA_URL=' "$ENV_FILE"; then
+  if [[ -n "${MARKET_DATA_URL:-}" ]]; then
     return 0
   fi
 
-  echo "MARKET_DATA_URL=http://127.0.0.1:${MARKET_DATA_PORT}" >> "$ENV_FILE"
-  echo "Added MARKET_DATA_URL=http://127.0.0.1:${MARKET_DATA_PORT} to $ENV_FILE"
+  export MARKET_DATA_URL="http://127.0.0.1:${MARKET_DATA_PORT}"
+  if [[ -f "$ENV_FILE" && -w "$ENV_FILE" ]]; then
+    echo "MARKET_DATA_URL=${MARKET_DATA_URL}" >> "$ENV_FILE"
+    echo "Added MARKET_DATA_URL=${MARKET_DATA_URL} to $ENV_FILE"
+  else
+    echo "NOTE: $ENV_FILE is not writable; MARKET_DATA_URL=${MARKET_DATA_URL} is set for this deploy's app process only. Add it to $ENV_FILE to make it permanent."
+  fi
 }
 
 # Starts (or rebuilds) the market-data lake container next to the Supabase
@@ -121,14 +127,14 @@ if [[ ! -f package-lock.json ]]; then
   exit 1
 fi
 
-ensure_market_data_url_env
-
 if [[ -f "$ENV_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
 fi
+
+ensure_market_data_url_env
 
 for local_env_file in .env.local .env.production.local; do
   if [[ -f "$local_env_file" ]]; then
