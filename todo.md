@@ -889,7 +889,7 @@ reach the durable backtest API without weakening its failure handling.
 - [x] Harden the release gate so only an explicit opt-out can skip market data
       and the served universe must match the repository total, hash, and version.
 - [x] Remove temporary artifacts/processes and complete the review below.
-- [ ] Commit and push the final hardening, run the production deployment, and
+- [x] Commit and push the final hardening, run the production deployment, and
       confirm a clean worktree.
 
 ## Review
@@ -910,6 +910,10 @@ reach the durable backtest API without weakening its failure handling.
   now serves universe `us-348ba01d570e8e70` with all 12,690 symbols. PM2 and the
   market-data container are running with zero restarts, database health is up,
   and recent service logs contain no fatal, syntax, or worker errors.
+- Hardened deployment run `31208257082` then published commit `3e7e5d8` and
+  passed the exact snapshot gates. Its final public probe returned HTTP 200 with
+  total 12,690, hash `348ba01d570e8e708655bfd394250f8bf21b3ea7af8575724fb01875243e9f3f`,
+  and version `us-348ba01d570e8e70`.
 - Verification passed: 77 market-data tests (76 passed, one expected macOS
   `flock` skip), market-data TypeScript and Docker builds, in-image ProScript and
   universe smoke checks, the deployment harness, root TypeScript, and all seven
