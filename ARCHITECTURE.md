@@ -321,6 +321,13 @@ one-character tickers and renders at most 50 matches; result pages request and
 render at most 100 rows. The browser
 stores the source and current durable run id, polls compact progress/results, and
 never receives every symbol's candles, derived series, trades, or equity curve.
+The route root explicitly uses the shared light terminal token set and native
+light color scheme by default. While mounted it also scopes the document canvas to
+the light palette so short-height scrolling and elastic overscroll cannot reveal
+the application's dark root background, then restores the prior document theme on
+unmount. This ownership is route-local: it neither reads nor writes the chart
+workspace's persisted light/dark theme preference. Route-local positive, negative,
+and warning tones remain WCAG-AA readable in the 10px result ledger.
 
 The authoritative v1 universe is the repository snapshot at
 `services/market-data/symbols/us-stocks.txt`, produced from NASDAQ Trader's

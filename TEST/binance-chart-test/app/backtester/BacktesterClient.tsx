@@ -250,6 +250,17 @@ export function BacktesterClient() {
   const [resultQuery, setResultQuery] = useState('');
   const [resultStatus, setResultStatus] = useState<ResultStatusFilter>('all');
 
+  useEffect(() => {
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute('data-backtester-theme');
+    root.setAttribute('data-backtester-theme', 'light');
+
+    return () => {
+      if (previousTheme === null) root.removeAttribute('data-backtester-theme');
+      else root.setAttribute('data-backtester-theme', previousTheme);
+    };
+  }, []);
+
   const activeRun = isActiveRun(run);
   const selectedCount = selectedSymbols.length;
   const displayedSelectedCount = run?.scope === 'selected' ? run.total : selectedCount;
@@ -585,7 +596,7 @@ export function BacktesterClient() {
       : 'Run backtest';
 
   return (
-    <main className={`chart-terminal ${styles.page}`}>
+    <main className={`chart-terminal ${styles.page}`} data-theme="light">
       <header className={styles.topbar}>
         <div className={styles.brandLockup}>
           <span aria-hidden="true" className={styles.brandMark}>
