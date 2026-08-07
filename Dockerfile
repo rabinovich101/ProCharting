@@ -12,6 +12,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY --from=deps /app/TEST/binance-chart-test/node_modules ./node_modules
 COPY TEST/binance-chart-test ./
+COPY packages/proscript /app/packages/proscript
 RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime

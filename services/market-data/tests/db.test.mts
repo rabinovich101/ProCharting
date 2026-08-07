@@ -5,11 +5,42 @@ import {
   clearSeriesUnavailable,
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
+  healthCheck,
   logFetchWindow,
   updateIngestionState,
   wasWindowFetchedRecently,
   type Db,
 } from '../src/db.ts';
+
+test('readiness verifies market-data and durable-backtest schema', async () => {
+  let queryText = '';
+  const db = {
+    query: async (text: string) => {
+      queryText = text;
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+
+  assert.equal(await healthCheck(db), true);
+  for (const relation of [
+    'strategy_backtest_runs',
+    'strategy_backtest_targets',
+    'strategy_backtest_results',
+    'market_candles',
+    'market_fetch_windows',
+    'market_ingestion_state',
+  ]) {
+    assert.match(queryText, new RegExp(`public\\.${relation}`));
+  }
+  assert.match(queryText, /run\.engine_version/);
+
+  const failingDb = {
+    query: async () => {
+      throw new Error('missing relation');
+    },
+  } as unknown as Db;
+  assert.equal(await healthCheck(failingDb), false);
+});
 
 test('fetch-window cooldowns and writes carry provider provenance', async () => {
   const calls: Array<{ text: string; values: unknown[] }> = [];

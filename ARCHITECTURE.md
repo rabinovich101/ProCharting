@@ -282,7 +282,16 @@ Active chart instances continue carrying the full source snapshot through the ex
 
 The standalone chart owns a docked Strategy Lab opened by the Pine-shaped right-rail control. The control is labeled `Strategy tester`; the product surface and language deliberately do not claim Pine Script compatibility. TradingView does not publish an embeddable Pine compiler/runtime and explicitly excludes Pine from its own Advanced Charts / Trading Platform libraries, so exact Pine import remains a separate licensing and conformance project rather than an implicit app feature.
 
-`TEST/binance-chart-test/lib/strategy.ts` is the app-local, deterministic strategy boundary. It parses the versioned, line-oriented ProScript v1 source into a typed AST and evaluates only enumerated market series, indicators, conditions, and order actions. It never evaluates JavaScript or grants script access to the DOM, network, wall clock, storage, randomness, or mutable application state. Source length, indicator count, rule count, and lookback length are bounded, and compile errors retain their source line for editor feedback.
+`packages/proscript/src/index.ts` is the shared, deterministic strategy boundary;
+`TEST/binance-chart-test/lib/strategy.ts` is a compatibility re-export for the
+chart app and MCP callers. The core parses versioned, line-oriented ProScript v1
+source into a typed AST and evaluates only enumerated market series, indicators,
+conditions, and order actions. It never evaluates JavaScript or grants script
+access to the DOM, network, wall clock, storage, randomness, or mutable
+application state. Source length, indicator count, rule count, and lookback
+length are bounded, and compile errors retain their source line for editor
+feedback. Full, precompiled, and compact execution share the same engine;
+compact execution returns scalar metrics only for durable universe jobs.
 
 ProScript exposes raw `open`, `high`, `low`, `close`, `volume`, and `bar_index` series; long/short market entries and exits; and optional protective exits. Strategy properties cover initial capital, percent-of-equity position size, percentage commission, and adverse percentage slippage. Limit, stop-limit, pyramiding, multi-symbol/timeframe requests, optimization, and live trading are intentionally outside this version because they require materially wider execution and data contracts.
 
@@ -292,11 +301,65 @@ The broker model accepts validated, strictly ascending, unique OHLCV candles. In
 
 `stop_loss` and `trailing_stop` add resting protective exits, written as `<multiple> * <series>` or `<percent>%`. Unlike rules, they trigger inside the bar rather than at the next open, and a bar that gaps through the level fills at the open instead of the unreachable stop price, which is reported as a `stop` exit. `stop_loss` measures from the fill price and `trailing_stop` from the best close since entry; when both are declared the tighter level governs, so the trail takes over once it passes the initial stop. The unit series is sampled once, at the bar *before* the fill — the signal bar — because the order is placed at the fill bar's open and that bar's own value is not yet knowable; reading it would be lookahead. Results contain the equity/drawdown series, completed trade ledger, direction-neutral performance metrics, buy-and-hold comparison, exposure, tested bar count, and the exact strategy properties needed to interpret the run.
 
-`TEST/binance-chart-test/components/strategy/StrategyLab.tsx` has two execution boundaries. Current-chart mode receives the active `ChartPaneState` symbol, timeframe, and loaded candles; it removes an unelapsed newest candle and auto-runs only when the completed-candle snapshot changes, so live ticks do not continually rerun the engine. Scrolling the chart far enough to backfill older candles expands the history available to the next Current run without altering chart or provider state.
+`TEST/binance-chart-test/components/strategy/StrategyLab.tsx` is deliberately a
+single-symbol chart boundary again. It receives the active `ChartPaneState`
+symbol, timeframe, and loaded candles; removes an unelapsed newest candle; and
+auto-runs only when the completed-candle snapshot changes, so live ticks do not
+continually rerun the engine. Scrolling far enough to backfill older candles
+expands the history available to the next run without altering chart or provider
+state. The dock identifies closed versus loaded bar scope, renders overview and
+trade-ledger results, and links to `/backtester` for advanced work without owning
+universe selection or batch state.
 
-Selected-stocks and All-24 modes delegate to `TEST/binance-chart-test/lib/strategyBatch.ts`, which applies the unchanged single-symbol engine independently to each stock. “All” is the deterministic 24-stock `STOCK_SEEDS` product catalog, not the production service's full US-symbol universe. One batch freezes the chart timeframe and a shared `asOf` timestamp, then requests at most 1,000 regular-session bars per symbol through the existing `/api/stocks` route. The batch removes incomplete candles against that common cutoff, preserves catalog order, runs no more than three requests concurrently, supports cancellation, and retains successful rows when another symbol fails. Cancellation propagates from the browser through `/api/stocks` and the market-data `/candles` handler into active Alpaca/Yahoo fetches; a caller abort neither retries nor falls back to another provider, while internal timeouts retain the existing retry/fallback contract. Every row starts with the configured initial capital; aggregate figures summarize independent simulations and are not a pooled portfolio or combined equity curve. Symbols can have different available history inside the cap, so comparison rows expose their tested bars and date range rather than claiming a common inception date.
+### Dedicated advanced backtester
 
-The dock identifies closed versus loaded bar scope and the `bar close → next open` fill model, renders overview and trade-ledger results, and adds a comparison ledger whose rows drill into those same single-symbol views. Only draft source and the user's Selected-symbol choices are stored in browser local storage. Results remain transient. This feature adds no server route, database/Supabase schema or record, account gate, saved-layout field, provider credential, deployment service, or `.env` value.
+`TEST/binance-chart-test/app/backtester/` is the selected/full-universe product
+surface. It keeps the ProScript editor and a bounded comparison workspace on a
+dedicated route, uses mobile Editor/Results tabs below 680px, and reaches the
+service only through `/api/backtester/*` proxy routes. Universe search accepts
+one-character tickers and renders at most 50 matches; result pages request and
+render at most 100 rows. The browser
+stores the source and current durable run id, polls compact progress/results, and
+never receives every symbol's candles, derived series, trades, or equity curve.
+
+The authoritative v1 universe is the repository snapshot at
+`services/market-data/symbols/us-stocks.txt`, produced from NASDAQ Trader's
+cross-exchange `nasdaqtraded.txt`. It currently contains 12,690 deterministic,
+Yahoo-normalized symbols, keeps ETFs and other compatible listed securities, and
+therefore appears in product copy as **US-listed symbols**, not a common-stock-only
+or point-in-time universe. The service hashes the validated snapshot into a stable
+version; every full run must submit that exact version so membership cannot change
+mid-run. This present-day membership necessarily carries survivorship bias.
+The market-data build copies the snapshot into
+`dist/services/market-data/symbols/`, matching the compiled module's
+`import.meta.url`-relative lookup; local production starts and the runtime image
+therefore consume the same build artifact.
+
+Migration `infra/supabase/migrations/008_strategy_backtests.sql` adds durable
+`strategy_backtest_runs`, ordered `strategy_backtest_targets`, and compact
+`strategy_backtest_results`. A market-data-service worker atomically leases queued
+or stale-running jobs, compiles the frozen strategy once, resumes by skipping
+idempotently persisted `(run_id, symbol)` rows, and updates progress/summary after
+each symbol. Cancellation stops scheduling after the active symbol and preserves
+completed rows. A partial unique index permits only one queued/running full-US job
+across service replicas. Redis is not used because production Redis persistence is
+disabled. Selected admission uses a transaction-scoped PostgreSQL advisory lock and
+defaults to eight queued/running jobs across replicas; excess requests receive 429,
+and the app proxy preserves the service's `Retry-After` guidance.
+Terminal runs default to 30-day retention and are deleted in bounded, hourly batches
+with target/result cascades.
+
+Full-universe v1 is daily-only, capped at 1,000 bars per symbol, and cache-only:
+the worker reads `market_candles` directly and records missing/insufficient cached
+history below 90% of the requested bar count as a symbol failure instead of invoking
+request-time Yahoo/Alpaca gap-fill.
+Selected runs use the same durable path with at most 500 symbols. All inputs freeze
+the universe version, strategy source/hash, timeframe, bar count, and `asOf` cutoff.
+Every success row starts with the configured independent capital; aggregates use
+successful rows only, pool profit/loss and wins/trades, report exact median symbol
+return and worst single-symbol drawdown, and are explicitly not a pooled portfolio
+or combined equity curve. Per-row bars and history bounds remain visible because
+listings and cache coverage may differ.
 
 ## Price Scale Settings
 

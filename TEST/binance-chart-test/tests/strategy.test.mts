@@ -4,8 +4,11 @@ import {
   ProScriptError,
   compileProScriptIndicator,
   compileProScript,
+  runCompiledProScript,
+  runCompiledProScriptCompact,
   runProScriptIndicator,
   runProScript,
+  runProScriptCompact,
   selectCompletedStrategyCandles,
   type StrategyCandle,
 } from '../lib/strategy.ts';
@@ -233,5 +236,58 @@ assert.throws(
     ]),
   /invalid high\/low range/,
 );
+
+const sharedCoreSource = `strategy "Shared core equivalence"
+initial_capital = 10000
+commission = 0.1%
+slippage = 0.05%
+position_size = 80%
+fast = ema(close, 2)
+slow = sma(close, 3)
+enter long when crossover(fast, slow)
+exit long when crossunder(fast, slow)`;
+const sharedCoreCandles = [
+  candle(1, 10, 10),
+  candle(2, 9, 9),
+  candle(3, 11, 11),
+  candle(4, 13, 13),
+  candle(5, 8, 8),
+  candle(6, 7, 7),
+];
+const sharedCoreProgram = compileProScript(sharedCoreSource);
+const sourceResult = runProScript(sharedCoreSource, sharedCoreCandles);
+const compiledResult = runCompiledProScript(sharedCoreProgram, sharedCoreCandles);
+const sourceCompactResult = runProScriptCompact(sharedCoreSource, sharedCoreCandles);
+const compiledCompactResult = runCompiledProScriptCompact(
+  sharedCoreProgram,
+  sharedCoreCandles,
+);
+
+assert.deepEqual(compiledResult, sourceResult);
+assert.deepEqual(sourceCompactResult.metrics, sourceResult.metrics);
+assert.deepEqual(compiledCompactResult.metrics, sourceResult.metrics);
+assert.deepEqual(Object.keys(sourceCompactResult), ['metrics']);
+assert.deepEqual(Object.keys(compiledCompactResult), ['metrics']);
+
+const compactKeys = new Set<string>();
+const collectKeys = (value: unknown) => {
+  if (!value || typeof value !== 'object') return;
+  for (const [key, nestedValue] of Object.entries(value)) {
+    compactKeys.add(key);
+    collectKeys(nestedValue);
+  }
+};
+collectKeys(compiledCompactResult);
+for (const forbiddenKey of [
+  'program',
+  'source',
+  'candles',
+  'series',
+  'trades',
+  'equity',
+  'equityCurve',
+]) {
+  assert.equal(compactKeys.has(forbiddenKey), false, `Compact result exposed ${forbiddenKey}`);
+}
 
 console.log('ProScript parser and deterministic strategy engine passed');

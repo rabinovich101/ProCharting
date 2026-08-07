@@ -21,7 +21,19 @@ export const createDb = (databaseUrl: string, max: number): Db =>
 
 export const healthCheck = async (db: Db): Promise<boolean> => {
   try {
-    await db.query('select 1');
+    // Validate the deployed schema, not only the TCP connection. A service
+    // without the latest migrations must fail readiness instead of accepting
+    // durable jobs that its worker cannot claim.
+    await db.query(
+      `select run.engine_version, target.ordinal, result.status
+         from public.strategy_backtest_runs as run
+         cross join public.strategy_backtest_targets as target
+         cross join public.strategy_backtest_results as result
+         cross join public.market_candles as candle
+         cross join public.market_fetch_windows as fetch_window
+         cross join public.market_ingestion_state as ingestion
+        limit 0`,
+    );
     return true;
   } catch {
     return false;

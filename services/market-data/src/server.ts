@@ -1,14 +1,26 @@
 import http from 'node:http';
+import {
+  BACKTEST_MAX_PAGE_SIZE,
+  BacktestCapacityError,
+  BacktestConflictError,
+  BacktestNotFoundError,
+  BacktestValidationError,
+  createBacktestApi,
+  type BacktestApi,
+  type BacktestResultStatus,
+} from './backtests.ts';
 import { clearSeriesUnavailable, healthCheck, upsertCandles, type Db } from './db.ts';
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval } from './intervals.ts';
 import { config } from './config.ts';
 import { dedupeAndSort, isVenue, toTuple, type Candle } from './types.ts';
+import { loadBacktestUniverse } from './universe.ts';
 import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const MAX_INGEST_ROWS = 50_000;
 const TIME_PARAM_PATTERN = /^\d{10,16}$/;
+const BACKTEST_QUERY_MAX_LENGTH = 64;
 
 const sendJson = (res: http.ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -53,6 +65,33 @@ const parseTimeParam = (value: string | null, name: string): number | undefined 
   if (value === null) return undefined;
   if (!TIME_PARAM_PATTERN.test(value)) throw new Error(`Invalid ${name}.`);
   return Number(value);
+};
+
+const parsePageInteger = (
+  value: string | null,
+  name: string,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number => {
+  if (value === null || value === '') return fallback;
+  if (!/^\d+$/.test(value)) throw new BacktestValidationError(`${name} must be an integer.`);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) {
+    throw new BacktestValidationError(`${name} must be from ${minimum} to ${maximum}.`);
+  }
+  return parsed;
+};
+
+const sendBacktestError = (res: http.ServerResponse, error: unknown) => {
+  if (error instanceof BacktestValidationError) return sendJson(res, 400, { error: error.message });
+  if (error instanceof BacktestNotFoundError) return sendJson(res, 404, { error: error.message });
+  if (error instanceof BacktestConflictError) return sendJson(res, 409, { error: error.message });
+  if (error instanceof BacktestCapacityError) {
+    return sendJson(res, 429, { error: error.message }, { 'retry-after': '30' });
+  }
+  console.error('[market-data] backtest request failed:', error);
+  return sendJson(res, 500, { error: 'Backtest request failed.' });
 };
 
 const parseCandleRows = (value: unknown): Candle[] => {
@@ -156,8 +195,135 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
   return sendJson(res, 200, { upserted });
 };
 
-export const createServer = (db: Db): http.Server =>
-  http.createServer(async (request, res) => {
+/*
+ * Backtest HTTP contract (proxied by the app under /api/backtester):
+ * - GET /backtests/universe -> versioned, hashed, filtered symbol page.
+ * - POST /backtests -> BacktestRunResource (202).
+ * - GET /backtests/:id -> BacktestRunResource.
+ * - GET /backtests/:id/results -> ordered compact BacktestResultsPage.
+ * - POST /backtests/:id/cancel -> BacktestRunResource (202).
+ * The worker is intentionally decoupled from request lifetime; cancelling an
+ * HTTP request never cancels a persisted run.
+ */
+const handleBacktestUniverse = (backtests: BacktestApi, url: URL, res: http.ServerResponse) => {
+  try {
+    const query = (url.searchParams.get('q') ?? '').trim();
+    if (query.length > BACKTEST_QUERY_MAX_LENGTH) {
+      throw new BacktestValidationError(`q is capped at ${BACKTEST_QUERY_MAX_LENGTH} characters.`);
+    }
+    const offset = parsePageInteger(
+      url.searchParams.get('offset'),
+      'offset',
+      0,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    const limit = parsePageInteger(
+      url.searchParams.get('limit'),
+      'limit',
+      100,
+      1,
+      BACKTEST_MAX_PAGE_SIZE,
+    );
+    const page = backtests.universe(query, offset, limit);
+    return sendJson(res, 200, page, {
+      'cache-control': 'public, max-age=300',
+      etag: `"${page.hash}"`,
+    });
+  } catch (error) {
+    return sendBacktestError(res, error);
+  }
+};
+
+const handleCreateBacktest = async (
+  backtests: BacktestApi,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+) => {
+  try {
+    const payload = JSON.parse(await readBody(request)) as unknown;
+    return sendJson(res, 202, await backtests.create(payload), {
+      'cache-control': 'private, no-store',
+    });
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return sendJson(res, 400, { error: 'Invalid JSON body.' });
+    }
+    return sendBacktestError(res, error);
+  }
+};
+
+const handleGetBacktest = async (backtests: BacktestApi, id: string, res: http.ServerResponse) => {
+  try {
+    return sendJson(res, 200, await backtests.get(id), {
+      'cache-control': 'private, no-store',
+    });
+  } catch (error) {
+    return sendBacktestError(res, error);
+  }
+};
+
+const handleBacktestResults = async (
+  backtests: BacktestApi,
+  id: string,
+  url: URL,
+  res: http.ServerResponse,
+) => {
+  try {
+    const offset = parsePageInteger(
+      url.searchParams.get('offset'),
+      'offset',
+      0,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    const limit = parsePageInteger(
+      url.searchParams.get('limit'),
+      'limit',
+      100,
+      1,
+      BACKTEST_MAX_PAGE_SIZE,
+    );
+    const query = (url.searchParams.get('query') ?? '').trim();
+    if (query.length > BACKTEST_QUERY_MAX_LENGTH) {
+      throw new BacktestValidationError(
+        `query is capped at ${BACKTEST_QUERY_MAX_LENGTH} characters.`,
+      );
+    }
+    const rawStatus = url.searchParams.get('status');
+    if (rawStatus !== null && !['success', 'error', 'queued'].includes(rawStatus)) {
+      throw new BacktestValidationError('status must be success, error, or queued.');
+    }
+    const status = rawStatus as BacktestResultStatus | null;
+    return sendJson(res, 200, await backtests.results(id, offset, limit, query, status), {
+      'cache-control': 'private, no-store',
+    });
+  } catch (error) {
+    return sendBacktestError(res, error);
+  }
+};
+
+const handleCancelBacktest = async (
+  backtests: BacktestApi,
+  id: string,
+  res: http.ServerResponse,
+) => {
+  try {
+    return sendJson(res, 202, await backtests.cancel(id), {
+      'cache-control': 'private, no-store',
+    });
+  } catch (error) {
+    return sendBacktestError(res, error);
+  }
+};
+
+export interface ServerOptions {
+  backtests?: BacktestApi;
+}
+
+export const createServer = (db: Db, options: ServerOptions = {}): http.Server => {
+  const backtests = options.backtests ?? createBacktestApi(db, loadBacktestUniverse());
+  return http.createServer(async (request, res) => {
     const startedAt = Date.now();
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
@@ -172,6 +338,24 @@ export const createServer = (db: Db): http.Server =>
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);
       }
+      if (url.pathname === '/backtests/universe' && request.method === 'GET') {
+        return handleBacktestUniverse(backtests, url, res);
+      }
+      if (url.pathname === '/backtests' && request.method === 'POST') {
+        return await handleCreateBacktest(backtests, request, res);
+      }
+      const resultsMatch = /^\/backtests\/([^/]+)\/results$/.exec(url.pathname);
+      if (resultsMatch && request.method === 'GET') {
+        return await handleBacktestResults(backtests, resultsMatch[1]!, url, res);
+      }
+      const cancelMatch = /^\/backtests\/([^/]+)\/cancel$/.exec(url.pathname);
+      if (cancelMatch && request.method === 'POST') {
+        return await handleCancelBacktest(backtests, cancelMatch[1]!, res);
+      }
+      const runMatch = /^\/backtests\/([^/]+)$/.exec(url.pathname);
+      if (runMatch && request.method === 'GET') {
+        return await handleGetBacktest(backtests, runMatch[1]!, res);
+      }
 
       return sendJson(res, 404, { error: 'Not found.' });
     } catch (error) {
@@ -185,3 +369,4 @@ export const createServer = (db: Db): http.Server =>
       });
     }
   });
+};

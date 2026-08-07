@@ -1,0 +1,1210 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { setImmediate as yieldToEventLoop, setTimeout as delay } from 'node:timers/promises';
+
+import {
+  compileProScript,
+  runCompiledProScriptCompact,
+  type CompiledProScript,
+  type StrategyCandle,
+  type StrategyMetrics,
+} from '../../../packages/proscript/src/index.ts';
+import { selectLatestCandles, type Db } from './db.ts';
+import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
+import type { BacktestUniverseCatalog, BacktestUniversePage } from './universe.ts';
+
+export const BACKTEST_MAX_BARS = 1_000;
+export const BACKTEST_MAX_SELECTED_SYMBOLS = 500;
+export const BACKTEST_MAX_SOURCE_BYTES = 100_000;
+export const BACKTEST_MAX_PAGE_SIZE = 250;
+export const BACKTEST_FULL_MIN_COVERAGE = 0.9;
+export const BACKTEST_ENGINE_VERSION = 'proscript-v1';
+export const BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS = 8;
+export const BACKTEST_DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
+export const BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
+
+const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TERMINAL_STATUSES = new Set<BacktestRunStatus>([
+  'completed',
+  'partial',
+  'cancelled',
+  'failed',
+]);
+
+export type BacktestScope = 'selected' | 'full';
+export type BacktestRunStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'partial'
+  | 'cancelled'
+  | 'failed';
+export type BacktestStoredResultStatus = 'success' | 'error';
+export type BacktestResultStatus = BacktestStoredResultStatus | 'queued';
+export type ProfitFactorState = 'finite' | 'infinite' | 'undefined';
+
+export interface SerializableStrategyMetrics extends Omit<StrategyMetrics, 'profitFactor'> {
+  profitFactor: number | null;
+  profitFactorState: ProfitFactorState;
+}
+
+export interface BacktestSummary {
+  requested: number;
+  succeeded: number;
+  failed: number;
+  profitable: number;
+  capitalWeightedReturnPercent: number;
+  medianReturnPercent: number;
+  worstDrawdownPercent: number;
+  totalTrades: number;
+  winRatePercent: number;
+  profitFactor: number | null;
+  profitFactorState: ProfitFactorState;
+}
+
+export interface BacktestRunResource {
+  id: string;
+  scope: BacktestScope;
+  status: BacktestRunStatus;
+  strategyHash: string;
+  engineVersion: string;
+  timeframe: Interval;
+  requestedBars: number;
+  asOf: number;
+  universeVersion: string;
+  progress: {
+    total: number;
+    completed: number;
+    succeeded: number;
+    failed: number;
+  };
+  summary: BacktestSummary | null;
+  cancellationRequested: boolean;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface BacktestResultResource {
+  ordinal: number;
+  symbol: string;
+  status: BacktestResultStatus;
+  barsUsed: number;
+  historyStart: number | null;
+  historyEnd: number | null;
+  metrics: SerializableStrategyMetrics | null;
+  error: string | null;
+}
+
+export interface BacktestResultsPage {
+  runId: string;
+  total: number;
+  query: string;
+  statusFilter: BacktestResultStatus | null;
+  offset: number;
+  limit: number;
+  nextOffset: number | null;
+  results: BacktestResultResource[];
+}
+
+export interface CreateBacktestInput {
+  requestId?: string;
+  scope: BacktestScope;
+  symbols?: string[];
+  universeVersion?: string;
+  strategySource: string;
+  timeframe: Interval;
+  requestedBars: number;
+  asOf: number;
+  /** Whether the caller supplied asOf instead of accepting the server cutoff. */
+  asOfProvided?: boolean;
+}
+
+interface BacktestRunRow {
+  id: string;
+  scope: BacktestScope;
+  status: BacktestRunStatus;
+  strategy_source: string;
+  strategy_hash: string;
+  engine_version: string;
+  timeframe: Interval;
+  requested_bars: number;
+  as_of: number;
+  universe_version: string;
+  target_count: number;
+  completed_count: number;
+  succeeded_count: number;
+  failed_count: number;
+  summary: BacktestSummary | string | null;
+  error: string | null;
+  cancel_requested_at: Date | string | null;
+  lease_owner: string | null;
+  lease_expires_at: Date | string | null;
+  created_at: Date | string;
+  started_at: Date | string | null;
+  completed_at: Date | string | null;
+}
+
+export interface ClaimedBacktestRun extends BacktestRunResource {
+  strategySource: string;
+}
+
+export interface PendingBacktestTarget {
+  ordinal: number;
+  symbol: string;
+}
+
+interface StoredBacktestResult {
+  status: BacktestStoredResultStatus;
+  metrics: SerializableStrategyMetrics | string | null;
+}
+
+export interface BacktestResultWrite {
+  symbol: string;
+  status: BacktestStoredResultStatus;
+  barsUsed: number;
+  historyStart: number | null;
+  historyEnd: number | null;
+  metrics: SerializableStrategyMetrics | null;
+  error: string | null;
+}
+
+export class BacktestValidationError extends Error {}
+export class BacktestNotFoundError extends Error {}
+export class BacktestConflictError extends Error {}
+export class BacktestCapacityError extends Error {}
+export class BacktestStorageError extends Error {}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const asIsoString = (value: Date | string | null): string | null => {
+  if (value === null) return null;
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+};
+
+const parseJsonObject = <Value>(value: Value | string | null): Value | null => {
+  if (value === null) return null;
+  return typeof value === 'string' ? (JSON.parse(value) as Value) : value;
+};
+
+const mapRun = (row: BacktestRunRow): BacktestRunResource => ({
+  id: row.id,
+  scope: row.scope,
+  status: row.status,
+  strategyHash: row.strategy_hash,
+  engineVersion: row.engine_version,
+  timeframe: row.timeframe,
+  requestedBars: row.requested_bars,
+  asOf: row.as_of,
+  universeVersion: row.universe_version,
+  progress: {
+    total: row.target_count,
+    completed: row.completed_count,
+    succeeded: row.succeeded_count,
+    failed: row.failed_count,
+  },
+  summary: parseJsonObject(row.summary),
+  cancellationRequested: row.cancel_requested_at !== null,
+  error: row.error,
+  createdAt: asIsoString(row.created_at)!,
+  startedAt: asIsoString(row.started_at),
+  completedAt: asIsoString(row.completed_at),
+});
+
+type BacktestRequestRow = BacktestRunRow & { targets: string[] };
+
+type BacktestQueryExecutor = Pick<Db, 'query'>;
+
+const loadBacktestRequest = async (
+  executor: BacktestQueryExecutor,
+  id: string,
+): Promise<BacktestRequestRow | null> => {
+  const existing = await executor.query(
+    `select run.*, array_agg(target.symbol order by target.ordinal) as targets
+       from public.strategy_backtest_runs as run
+       join public.strategy_backtest_targets as target on target.run_id = run.id
+      where run.id = $1
+      group by run.id`,
+    [id],
+  );
+  return (existing.rows[0] as BacktestRequestRow | undefined) ?? null;
+};
+
+const sameFrozenRequest = (
+  row: BacktestRequestRow,
+  input: CreateBacktestInput,
+  targets: readonly string[],
+  strategyHash: string,
+): boolean =>
+  row.scope === input.scope &&
+  row.strategy_hash === strategyHash &&
+  row.timeframe === input.timeframe &&
+  row.requested_bars === input.requestedBars &&
+  (input.asOfProvided === false || row.as_of === input.asOf) &&
+  row.universe_version === input.universeVersion &&
+  row.targets.length === targets.length &&
+  row.targets.every((symbol, index) => symbol === targets[index]);
+
+const matchesExistingRawRequest = (row: BacktestRequestRow, value: unknown): boolean => {
+  if (!isRecord(value)) return false;
+  if (value.scope !== row.scope) return false;
+  if (value.strategySource !== row.strategy_source) return false;
+  if (value.timeframe !== row.timeframe) return false;
+  if (Number(value.requestedBars) !== row.requested_bars) return false;
+  if (value.asOf !== undefined && Number(value.asOf) !== row.as_of) return false;
+  if (
+    row.scope === 'full'
+      ? value.universeVersion !== row.universe_version
+      : value.universeVersion !== undefined && value.universeVersion !== row.universe_version
+  ) {
+    return false;
+  }
+  if (row.scope === 'selected') {
+    try {
+      const symbols = normalizeSelectedSymbols(value.symbols);
+      return (
+        symbols.length === row.targets.length &&
+        symbols.every((symbol, index) => symbol === row.targets[index])
+      );
+    } catch {
+      return false;
+    }
+  }
+  return true;
+};
+
+const resolveExistingBacktestRetry = async (
+  db: Db,
+  value: unknown,
+): Promise<BacktestRunResource | null> => {
+  if (!isRecord(value) || value.requestId === undefined) return null;
+  const requestId = String(value.requestId).trim();
+  if (!UUID_PATTERN.test(requestId)) return null;
+  const existing = await loadBacktestRequest(db, requestId);
+  if (!existing) return null;
+  if (!matchesExistingRawRequest(existing, value)) {
+    throw new BacktestConflictError('requestId was already used for a different backtest.');
+  }
+  return mapRun(existing);
+};
+
+const assertRunId = (id: string) => {
+  if (!UUID_PATTERN.test(id)) throw new BacktestNotFoundError('Backtest run not found.');
+};
+
+const normalizeSelectedSymbols = (value: unknown): string[] => {
+  if (!Array.isArray(value)) {
+    throw new BacktestValidationError('selected scope requires a symbols array.');
+  }
+  const seen = new Set<string>();
+  const symbols: string[] = [];
+  for (const rawSymbol of value) {
+    const symbol = typeof rawSymbol === 'string' ? rawSymbol.trim().toUpperCase() : '';
+    if (!SYMBOL_PATTERN.test(symbol)) {
+      throw new BacktestValidationError(`Invalid selected symbol: ${String(rawSymbol)}.`);
+    }
+    if (!seen.has(symbol)) {
+      seen.add(symbol);
+      symbols.push(symbol);
+    }
+  }
+  if (symbols.length === 0 || symbols.length > BACKTEST_MAX_SELECTED_SYMBOLS) {
+    throw new BacktestValidationError(
+      `selected scope requires 1 to ${BACKTEST_MAX_SELECTED_SYMBOLS} unique symbols.`,
+    );
+  }
+  return symbols;
+};
+
+export const parseCreateBacktestInput = (
+  value: unknown,
+  universe: BacktestUniverseCatalog,
+  now = Date.now(),
+): { input: CreateBacktestInput; targets: string[] } => {
+  if (!isRecord(value)) throw new BacktestValidationError('Request body must be an object.');
+  const scope = value.scope;
+  if (scope !== 'selected' && scope !== 'full') {
+    throw new BacktestValidationError('scope must be "selected" or "full".');
+  }
+  const strategySource = typeof value.strategySource === 'string' ? value.strategySource : '';
+  const sourceBytes = Buffer.byteLength(strategySource, 'utf8');
+  if (strategySource.trim().length === 0 || sourceBytes > BACKTEST_MAX_SOURCE_BYTES) {
+    throw new BacktestValidationError(
+      `strategySource must be nonempty and at most ${BACKTEST_MAX_SOURCE_BYTES} bytes.`,
+    );
+  }
+  const timeframe = typeof value.timeframe === 'string' ? value.timeframe : '';
+  if (!isInterval(timeframe)) throw new BacktestValidationError('Invalid timeframe.');
+  if (scope === 'full' && timeframe !== '1d') {
+    throw new BacktestValidationError(
+      'Full-universe backtests currently support the 1d timeframe only.',
+    );
+  }
+  const requestedBars = Number(value.requestedBars);
+  if (!Number.isInteger(requestedBars) || requestedBars < 2 || requestedBars > BACKTEST_MAX_BARS) {
+    throw new BacktestValidationError(
+      `requestedBars must be an integer from 2 to ${BACKTEST_MAX_BARS}.`,
+    );
+  }
+  const asOfProvided = value.asOf !== undefined;
+  const asOf = asOfProvided ? Number(value.asOf) : now;
+  if (!Number.isSafeInteger(asOf) || asOf <= 0) {
+    throw new BacktestValidationError('asOf must be a positive epoch-millisecond integer.');
+  }
+  if (asOf > now) {
+    throw new BacktestValidationError('asOf cannot be in the future.');
+  }
+  const requestId = value.requestId === undefined ? undefined : String(value.requestId).trim();
+  if (requestId !== undefined && !UUID_PATTERN.test(requestId)) {
+    throw new BacktestValidationError('requestId must be a UUID.');
+  }
+
+  let targets: string[];
+  let universeVersion = universe.version;
+  if (scope === 'full') {
+    if (value.universeVersion !== universe.version) {
+      throw new BacktestConflictError(
+        `Universe version changed; refresh and retry with ${universe.version}.`,
+      );
+    }
+    targets = universe.symbols.map((entry) => entry.symbol);
+  } else {
+    targets = normalizeSelectedSymbols(value.symbols);
+    if (value.universeVersion !== undefined && value.universeVersion !== universe.version) {
+      throw new BacktestConflictError(
+        `Universe version changed; refresh and retry with ${universe.version}.`,
+      );
+    }
+  }
+
+  return {
+    input: {
+      requestId,
+      scope,
+      symbols: scope === 'selected' ? targets : undefined,
+      universeVersion,
+      strategySource,
+      timeframe,
+      requestedBars,
+      asOf,
+      asOfProvided,
+    },
+    targets,
+  };
+};
+
+const insertBacktestRows = async (
+  executor: BacktestQueryExecutor,
+  id: string,
+  input: CreateBacktestInput,
+  targets: readonly string[],
+  strategyHash: string,
+): Promise<BacktestRunRow> => {
+  const result = await executor.query(
+    `with inserted_run as (
+       insert into public.strategy_backtest_runs
+         (id, scope, strategy_source, strategy_hash, engine_version, timeframe,
+          requested_bars, as_of, universe_version, target_count)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       returning *
+     ), inserted_targets as (
+       insert into public.strategy_backtest_targets (run_id, ordinal, symbol)
+       select inserted_run.id, target.ordinality::int - 1, target.symbol
+         from inserted_run
+         cross join unnest($11::text[]) with ordinality as target(symbol, ordinality)
+     )
+     select * from inserted_run`,
+    [
+      id,
+      input.scope,
+      input.strategySource,
+      strategyHash,
+      BACKTEST_ENGINE_VERSION,
+      input.timeframe,
+      input.requestedBars,
+      input.asOf,
+      input.universeVersion,
+      targets.length,
+      targets,
+    ],
+  );
+  return result.rows[0] as BacktestRunRow;
+};
+
+export const createBacktestRun = async (
+  db: Db,
+  input: CreateBacktestInput,
+  targets: readonly string[],
+  maxActiveSelectedRuns = BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS,
+): Promise<BacktestRunResource> => {
+  try {
+    compileProScript(input.strategySource);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new BacktestValidationError(`Invalid strategySource: ${detail}`);
+  }
+  const id = input.requestId ?? randomUUID();
+  const strategyHash = createHash('sha256').update(input.strategySource).digest('hex');
+  try {
+    if (input.scope !== 'selected') {
+      return mapRun(await insertBacktestRows(db, id, input, targets, strategyHash));
+    }
+
+    const client = await db.connect();
+    let transactionStarted = false;
+    try {
+      await client.query('begin');
+      transactionStarted = true;
+      // Serialize count+insert across service replicas. Keeping the lock and
+      // count in separate statements gives READ COMMITTED a fresh snapshot
+      // after any wait on the advisory lock.
+      await client.query('select pg_advisory_xact_lock(74125, 1)');
+
+      if (input.requestId) {
+        const existing = await loadBacktestRequest(client, input.requestId);
+        if (existing) {
+          if (!sameFrozenRequest(existing, input, targets, strategyHash)) {
+            throw new BacktestConflictError('requestId was already used for a different backtest.');
+          }
+          await client.query('commit');
+          transactionStarted = false;
+          return mapRun(existing);
+        }
+      }
+
+      const active = await client.query(
+        `select count(*)::int as count
+           from public.strategy_backtest_runs
+          where scope = 'selected' and status in ('queued', 'running')`,
+      );
+      const activeCount = Number((active.rows[0] as { count?: number } | undefined)?.count ?? 0);
+      if (activeCount >= Math.max(1, Math.floor(maxActiveSelectedRuns))) {
+        throw new BacktestCapacityError(
+          'The selected-symbol backtest queue is full; retry after an active run finishes.',
+        );
+      }
+
+      const row = await insertBacktestRows(client, id, input, targets, strategyHash);
+      await client.query('commit');
+      transactionStarted = false;
+      return mapRun(row);
+    } catch (error) {
+      if (transactionStarted) await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    const pgError = error as { code?: string; constraint?: string };
+    // PostgreSQL can surface either the primary-key or active-full-run unique
+    // constraint when identical full-run requests race. Resolve a supplied
+    // idempotency key before classifying the admission conflict.
+    if (input.requestId && pgError.code === '23505') {
+      const row = await loadBacktestRequest(db, input.requestId);
+      if (row && sameFrozenRequest(row, input, targets, strategyHash)) return mapRun(row);
+      if (row) {
+        throw new BacktestConflictError('requestId was already used for a different backtest.');
+      }
+    }
+    if (
+      pgError.code === '23505' &&
+      pgError.constraint === 'strategy_backtest_one_active_full_idx'
+    ) {
+      throw new BacktestConflictError('Another full-universe backtest is already active.');
+    }
+    if (
+      input.requestId &&
+      pgError.code === '23505' &&
+      pgError.constraint === 'strategy_backtest_runs_pkey'
+    ) {
+      throw new BacktestConflictError('requestId was already used for a different backtest.');
+    }
+    throw error;
+  }
+};
+
+export const getBacktestRun = async (db: Db, id: string): Promise<BacktestRunResource> => {
+  assertRunId(id);
+  const result = await db.query(`select * from public.strategy_backtest_runs where id = $1`, [id]);
+  const row = result.rows[0] as BacktestRunRow | undefined;
+  if (!row) throw new BacktestNotFoundError('Backtest run not found.');
+  return mapRun(row);
+};
+
+export const getBacktestResults = async (
+  db: Db,
+  id: string,
+  offset: number,
+  limit: number,
+  query = '',
+  status: BacktestResultStatus | null = null,
+): Promise<BacktestResultsPage> => {
+  assertRunId(id);
+  await getBacktestRun(db, id);
+  const normalizedQuery = query.trim().toUpperCase();
+  const [countResult, pageResult] = await Promise.all([
+    db.query(
+      `select count(*)::int as count
+         from public.strategy_backtest_targets as target
+         left join public.strategy_backtest_results as result
+           on result.run_id = target.run_id and result.symbol = target.symbol
+        where target.run_id = $1
+          and ($2 = '' or position($2 in target.symbol) > 0)
+          and (
+            $3::text is null
+            or ($3 = 'queued' and result.symbol is null)
+            or result.status = $3
+          )`,
+      [id, normalizedQuery, status],
+    ),
+    db.query(
+      `select target.ordinal, target.symbol, result.status, result.bars_used,
+              result.history_start, result.history_end, result.metrics, result.error
+         from public.strategy_backtest_targets as target
+         left join public.strategy_backtest_results as result
+           on result.run_id = target.run_id and result.symbol = target.symbol
+        where target.run_id = $1
+          and ($2 = '' or position($2 in target.symbol) > 0)
+          and (
+            $3::text is null
+            or ($3 = 'queued' and result.symbol is null)
+            or result.status = $3
+          )
+        order by target.ordinal asc
+        offset $4 limit $5`,
+      [id, normalizedQuery, status, offset, limit],
+    ),
+  ]);
+  const total = Number((countResult.rows[0] as { count?: number } | undefined)?.count ?? 0);
+  const results = pageResult.rows.map((rawRow) => {
+    const row = rawRow as {
+      ordinal: number;
+      symbol: string;
+      status: BacktestStoredResultStatus | null;
+      bars_used: number | null;
+      history_start: number | null;
+      history_end: number | null;
+      metrics: SerializableStrategyMetrics | string | null;
+      error: string | null;
+    };
+    return {
+      ordinal: row.ordinal,
+      symbol: row.symbol,
+      status: row.status ?? 'queued',
+      barsUsed: row.bars_used ?? 0,
+      historyStart: row.history_start,
+      historyEnd: row.history_end,
+      metrics: parseJsonObject(row.metrics),
+      error: row.error,
+    } satisfies BacktestResultResource;
+  });
+  return {
+    runId: id,
+    total,
+    query: normalizedQuery,
+    statusFilter: status,
+    offset,
+    limit,
+    nextOffset: offset + results.length < total ? offset + results.length : null,
+    results,
+  };
+};
+
+export const cancelBacktestRun = async (db: Db, id: string): Promise<BacktestRunResource> => {
+  assertRunId(id);
+  const result = await db.query(
+    `update public.strategy_backtest_runs
+        set cancel_requested_at = coalesce(cancel_requested_at, now()),
+            status = case when status = 'queued' then 'cancelled' else status end,
+            completed_at = case when status = 'queued' then now() else completed_at end,
+            updated_at = now()
+      where id = $1
+        and status in ('queued', 'running')
+      returning *`,
+    [id],
+  );
+  const row = result.rows[0] as BacktestRunRow | undefined;
+  return row ? mapRun(row) : getBacktestRun(db, id);
+};
+
+export interface BacktestApi {
+  universe(query: string, offset: number, limit: number): BacktestUniversePage;
+  create(value: unknown): Promise<BacktestRunResource>;
+  get(id: string): Promise<BacktestRunResource>;
+  results(
+    id: string,
+    offset: number,
+    limit: number,
+    query?: string,
+    status?: BacktestResultStatus | null,
+  ): Promise<BacktestResultsPage>;
+  cancel(id: string): Promise<BacktestRunResource>;
+}
+
+export interface BacktestApiOptions {
+  maxActiveSelectedRuns?: number;
+}
+
+export const createBacktestApi = (
+  db: Db,
+  universe: BacktestUniverseCatalog,
+  options: BacktestApiOptions = {},
+): BacktestApi => ({
+  universe: (query, offset, limit) => universe.search(query, offset, limit),
+  create: async (value) => {
+    const existing = await resolveExistingBacktestRetry(db, value);
+    if (existing) return existing;
+    const { input, targets } = parseCreateBacktestInput(value, universe);
+    return createBacktestRun(
+      db,
+      input,
+      targets,
+      options.maxActiveSelectedRuns ?? BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS,
+    );
+  },
+  get: (id) => getBacktestRun(db, id),
+  results: (id, offset, limit, query, status) =>
+    getBacktestResults(db, id, offset, limit, query, status),
+  cancel: (id) => cancelBacktestRun(db, id),
+});
+
+export const claimBacktestRun = async (
+  db: Db,
+  workerId: string,
+  leaseMs: number,
+): Promise<ClaimedBacktestRun | null> => {
+  const result = await db.query(
+    `with candidate as (
+       select id
+         from public.strategy_backtest_runs
+        where cancel_requested_at is null
+          and (
+            status = 'queued'
+            or (
+              status = 'running'
+              and coalesce(lease_expires_at, '-infinity'::timestamptz) < now()
+            )
+          )
+        order by case when status = 'running' then 0 else 1 end, created_at, id
+        for update skip locked
+        limit 1
+     )
+     update public.strategy_backtest_runs as run
+        set status = 'running',
+            lease_owner = $1,
+            lease_expires_at = now() + $2::double precision * interval '1 millisecond',
+            started_at = coalesce(started_at, now()),
+            updated_at = now()
+       from candidate
+      where run.id = candidate.id
+      returning run.*`,
+    [workerId, leaseMs],
+  );
+  const row = result.rows[0] as BacktestRunRow | undefined;
+  return row ? { ...mapRun(row), strategySource: row.strategy_source } : null;
+};
+
+export const finalizeExpiredCancelledRuns = async (db: Db): Promise<void> => {
+  await db.query(
+    `update public.strategy_backtest_runs
+        set status = 'cancelled',
+            completed_at = coalesce(completed_at, now()),
+            lease_owner = null,
+            lease_expires_at = null,
+            updated_at = now()
+      where cancel_requested_at is not null
+        and (
+          status = 'queued'
+          or (
+            status = 'running'
+            and coalesce(lease_expires_at, '-infinity'::timestamptz) < now()
+          )
+        )`,
+  );
+};
+
+export const deleteExpiredBacktestRuns = async (
+  db: Db,
+  retentionMs: number,
+  batchSize = 100,
+): Promise<number> => {
+  const result = await db.query(
+    `with expired as (
+       select id
+         from public.strategy_backtest_runs
+        where status in ('completed', 'partial', 'cancelled', 'failed')
+          and completed_at is not null
+          and completed_at < now() - $1::bigint * interval '1 millisecond'
+        order by completed_at asc, id
+        for update skip locked
+        limit $2
+     )
+     delete from public.strategy_backtest_runs as run
+      using expired
+      where run.id = expired.id
+      returning run.id`,
+    [Math.max(1, Math.floor(retentionMs)), Math.max(1, Math.floor(batchSize))],
+  );
+  return result.rowCount ?? 0;
+};
+
+export const renewBacktestLease = async (
+  db: Db,
+  id: string,
+  workerId: string,
+  leaseMs: number,
+): Promise<{ cancellationRequested: boolean } | null> => {
+  const result = await db.query(
+    `update public.strategy_backtest_runs
+        set lease_expires_at = now() + $3::double precision * interval '1 millisecond',
+            updated_at = now()
+      where id = $1 and status = 'running' and lease_owner = $2
+      returning cancel_requested_at`,
+    [id, workerId, leaseMs],
+  );
+  const row = result.rows[0] as { cancel_requested_at: Date | string | null } | undefined;
+  return row ? { cancellationRequested: row.cancel_requested_at !== null } : null;
+};
+
+const listPendingBacktestTargets = async (db: Db, id: string): Promise<PendingBacktestTarget[]> => {
+  const result = await db.query(
+    `select target.ordinal, target.symbol
+       from public.strategy_backtest_targets as target
+       left join public.strategy_backtest_results as result
+         on result.run_id = target.run_id and result.symbol = target.symbol
+      where target.run_id = $1 and result.symbol is null
+      order by target.ordinal asc`,
+    [id],
+  );
+  return result.rows as PendingBacktestTarget[];
+};
+
+export const recordBacktestResult = async (
+  db: Db,
+  id: string,
+  workerId: string,
+  leaseMs: number,
+  write: BacktestResultWrite,
+): Promise<boolean> => {
+  const result = await db.query(
+    `with owned as materialized (
+       select id
+         from public.strategy_backtest_runs
+        where id = $1 and status = 'running' and lease_owner = $2
+        for update
+     ), inserted as (
+       insert into public.strategy_backtest_results
+         (run_id, symbol, status, bars_used, history_start, history_end, metrics, error)
+       select owned.id, $3, $4, $5, $6, $7, $8::jsonb, $9
+         from owned
+       on conflict (run_id, symbol) do nothing
+       returning status
+     )
+     update public.strategy_backtest_runs
+        set completed_count = completed_count + (select count(*) from inserted),
+            succeeded_count = succeeded_count +
+              (select count(*) from inserted where status = 'success'),
+            failed_count = failed_count +
+              (select count(*) from inserted where status = 'error'),
+            lease_expires_at = now() + $10::double precision * interval '1 millisecond',
+            updated_at = now()
+      where id in (select id from owned)
+        and status = 'running' and lease_owner = $2
+      returning id`,
+    [
+      id,
+      workerId,
+      write.symbol,
+      write.status,
+      write.barsUsed,
+      write.historyStart,
+      write.historyEnd,
+      write.metrics === null ? null : JSON.stringify(write.metrics),
+      write.error,
+      leaseMs,
+    ],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
+const loadStoredBacktestResults = async (db: Db, id: string): Promise<StoredBacktestResult[]> => {
+  const result = await db.query(
+    `select status, metrics from public.strategy_backtest_results where run_id = $1 order by symbol`,
+    [id],
+  );
+  return result.rows as StoredBacktestResult[];
+};
+
+const normalizedFinite = (value: number): number => (Number.isFinite(value) ? value : 0);
+
+export const normalizeStrategyMetrics = (
+  metrics: StrategyMetrics,
+): SerializableStrategyMetrics => ({
+  initialCapital: normalizedFinite(metrics.initialCapital),
+  finalEquity: normalizedFinite(metrics.finalEquity),
+  netProfit: normalizedFinite(metrics.netProfit),
+  netProfitPercent: normalizedFinite(metrics.netProfitPercent),
+  maxDrawdown: normalizedFinite(metrics.maxDrawdown),
+  maxDrawdownPercent: normalizedFinite(metrics.maxDrawdownPercent),
+  totalCommission: normalizedFinite(metrics.totalCommission),
+  totalTrades: Math.max(0, Math.floor(normalizedFinite(metrics.totalTrades))),
+  winningTrades: Math.max(0, Math.floor(normalizedFinite(metrics.winningTrades))),
+  losingTrades: Math.max(0, Math.floor(normalizedFinite(metrics.losingTrades))),
+  winRatePercent: normalizedFinite(metrics.winRatePercent),
+  grossProfit: normalizedFinite(metrics.grossProfit),
+  grossLoss: normalizedFinite(metrics.grossLoss),
+  profitFactor:
+    metrics.profitFactor !== null && Number.isFinite(metrics.profitFactor)
+      ? metrics.profitFactor
+      : null,
+  profitFactorState:
+    metrics.profitFactor === null
+      ? 'undefined'
+      : Number.isFinite(metrics.profitFactor)
+        ? 'finite'
+        : 'infinite',
+  buyAndHoldReturn: normalizedFinite(metrics.buyAndHoldReturn),
+  buyAndHoldReturnPercent: normalizedFinite(metrics.buyAndHoldReturnPercent),
+  exposurePercent: normalizedFinite(metrics.exposurePercent),
+});
+
+export const summarizeBacktestResults = (
+  requested: number,
+  stored: readonly StoredBacktestResult[],
+): BacktestSummary => {
+  const metrics = stored.flatMap((row) => {
+    if (row.status !== 'success') return [];
+    const parsed = parseJsonObject(row.metrics);
+    return parsed ? [parsed] : [];
+  });
+  const failed = stored.filter((row) => row.status === 'error').length;
+  const returns = metrics
+    .map((entry) => entry.netProfitPercent)
+    .sort((left, right) => left - right);
+  const middle = Math.floor(returns.length / 2);
+  const medianReturnPercent =
+    returns.length === 0
+      ? 0
+      : returns.length % 2 === 0
+        ? (returns[middle - 1]! + returns[middle]!) / 2
+        : returns[middle]!;
+  const initialCapital = metrics.reduce((sum, entry) => sum + entry.initialCapital, 0);
+  const netProfit = metrics.reduce((sum, entry) => sum + entry.netProfit, 0);
+  const totalTrades = metrics.reduce((sum, entry) => sum + entry.totalTrades, 0);
+  const winningTrades = metrics.reduce((sum, entry) => sum + entry.winningTrades, 0);
+  const grossProfit = metrics.reduce((sum, entry) => sum + entry.grossProfit, 0);
+  const grossLoss = metrics.reduce((sum, entry) => sum + entry.grossLoss, 0);
+  return {
+    requested,
+    succeeded: metrics.length,
+    failed,
+    profitable: metrics.filter((entry) => entry.netProfit > 0).length,
+    capitalWeightedReturnPercent: initialCapital > 0 ? (netProfit / initialCapital) * 100 : 0,
+    medianReturnPercent,
+    worstDrawdownPercent: metrics.reduce(
+      (worst, entry) => Math.max(worst, entry.maxDrawdownPercent),
+      0,
+    ),
+    totalTrades,
+    winRatePercent: totalTrades > 0 ? (winningTrades / totalTrades) * 100 : 0,
+    profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+    profitFactorState: grossLoss > 0 ? 'finite' : grossProfit > 0 ? 'infinite' : 'undefined',
+  };
+};
+
+const finalizeBacktestRun = async (
+  db: Db,
+  run: ClaimedBacktestRun,
+  workerId: string,
+  cancelled: boolean,
+): Promise<void> => {
+  const stored = await loadStoredBacktestResults(db, run.id);
+  const summary = summarizeBacktestResults(run.progress.total, stored);
+  const completed = summary.succeeded + summary.failed;
+  const status: BacktestRunStatus = cancelled
+    ? 'cancelled'
+    : summary.succeeded === 0
+      ? 'failed'
+      : summary.failed > 0
+        ? 'partial'
+        : 'completed';
+  await db.query(
+    `update public.strategy_backtest_runs
+        set status = case when cancel_requested_at is not null then 'cancelled' else $3 end,
+            completed_count = $4,
+            succeeded_count = $5,
+            failed_count = $6,
+            summary = $7::jsonb,
+            completed_at = now(),
+            lease_owner = null,
+            lease_expires_at = null,
+            updated_at = now()
+      where id = $1 and status = 'running' and lease_owner = $2`,
+    [
+      run.id,
+      workerId,
+      status,
+      completed,
+      summary.succeeded,
+      summary.failed,
+      JSON.stringify(summary),
+    ],
+  );
+};
+
+const failBacktestRun = async (
+  db: Db,
+  id: string,
+  workerId: string,
+  error: unknown,
+): Promise<void> => {
+  const message = (error instanceof Error ? error.message : String(error)).slice(0, 2_000);
+  await db.query(
+    `update public.strategy_backtest_runs
+        set status = case when cancel_requested_at is not null then 'cancelled' else 'failed' end,
+            error = case when cancel_requested_at is null then $3 else error end,
+            completed_at = now(),
+            lease_owner = null,
+            lease_expires_at = null,
+            updated_at = now()
+      where id = $1 and status = 'running' and lease_owner = $2`,
+    [id, workerId, message],
+  );
+};
+
+const candleCloseTime = (time: number, timeframe: Interval): number => {
+  if (timeframe === '1M') {
+    const date = new Date(time);
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  }
+  return time + INTERVAL_MS[timeframe];
+};
+
+export const selectCompletedBacktestCandles = (
+  candles: readonly StrategyCandle[],
+  timeframe: Interval,
+  requestedBars: number,
+  asOf: number,
+): StrategyCandle[] => {
+  const last = candles.at(-1);
+  const completed =
+    last && candleCloseTime(last.time, timeframe) > asOf ? candles.slice(0, -1) : candles;
+  return completed.slice(-requestedBars).map((candle) => ({ ...candle }));
+};
+
+export interface BacktestWorkerDependencies {
+  claim(workerId: string, leaseMs: number): Promise<ClaimedBacktestRun | null>;
+  finalizeExpiredCancellations(): Promise<void>;
+  cleanupExpiredRuns(retentionMs: number): Promise<number>;
+  renew(
+    id: string,
+    workerId: string,
+    leaseMs: number,
+  ): Promise<{ cancellationRequested: boolean } | null>;
+  pendingTargets(id: string): Promise<PendingBacktestTarget[]>;
+  loadCandles(run: ClaimedBacktestRun, symbol: string): Promise<StrategyCandle[]>;
+  record(
+    id: string,
+    workerId: string,
+    leaseMs: number,
+    write: BacktestResultWrite,
+  ): Promise<boolean>;
+  finalize(run: ClaimedBacktestRun, workerId: string, cancelled: boolean): Promise<void>;
+  fail(id: string, workerId: string, error: unknown): Promise<void>;
+  compile(source: string): CompiledProScript;
+  run(program: CompiledProScript, candles: readonly StrategyCandle[]): StrategyMetrics;
+}
+
+export interface BacktestWorkerOptions {
+  workerId?: string;
+  leaseMs?: number;
+  pollMs?: number;
+  retentionMs?: number;
+  cleanupIntervalMs?: number;
+  dependencies?: Partial<BacktestWorkerDependencies>;
+}
+
+export class BacktestWorker {
+  private readonly dependencies: BacktestWorkerDependencies;
+  private readonly workerId: string;
+  private readonly leaseMs: number;
+  private readonly pollMs: number;
+  private readonly retentionMs: number;
+  private readonly cleanupIntervalMs: number;
+  private nextCleanupAt = 0;
+  private controller: AbortController | null = null;
+  private loopPromise: Promise<void> | null = null;
+
+  constructor(db: Db, options: BacktestWorkerOptions = {}) {
+    this.workerId = options.workerId ?? `${hostname()}:${process.pid}:${randomUUID()}`;
+    this.leaseMs = Math.max(5_000, options.leaseMs ?? 60_000);
+    this.pollMs = Math.max(100, options.pollMs ?? 1_000);
+    this.retentionMs = Math.max(1, options.retentionMs ?? BACKTEST_DEFAULT_RETENTION_MS);
+    this.cleanupIntervalMs = Math.max(
+      60_000,
+      options.cleanupIntervalMs ?? BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS,
+    );
+    const defaults: BacktestWorkerDependencies = {
+      claim: (workerId, leaseMs) => claimBacktestRun(db, workerId, leaseMs),
+      finalizeExpiredCancellations: () => finalizeExpiredCancelledRuns(db),
+      cleanupExpiredRuns: (retentionMs) => deleteExpiredBacktestRuns(db, retentionMs),
+      renew: (id, workerId, leaseMs) => renewBacktestLease(db, id, workerId, leaseMs),
+      pendingTargets: (id) => listPendingBacktestTargets(db, id),
+      loadCandles: async (run, symbol) => {
+        try {
+          return await selectLatestCandles(
+            db,
+            'stocks',
+            symbol,
+            run.timeframe,
+            run.asOf,
+            run.requestedBars + 1,
+          );
+        } catch (error) {
+          throw new BacktestStorageError('Cached candle storage is temporarily unavailable.', {
+            cause: error,
+          });
+        }
+      },
+      record: (id, workerId, leaseMs, write) =>
+        recordBacktestResult(db, id, workerId, leaseMs, write),
+      finalize: (run, workerId, cancelled) => finalizeBacktestRun(db, run, workerId, cancelled),
+      fail: (id, workerId, error) => failBacktestRun(db, id, workerId, error),
+      compile: compileProScript,
+      run: (program, candles) => runCompiledProScriptCompact(program, candles).metrics,
+    };
+    this.dependencies = { ...defaults, ...options.dependencies };
+  }
+
+  start(): void {
+    if (this.loopPromise) return;
+    this.controller = new AbortController();
+    this.loopPromise = this.loop(this.controller.signal).finally(() => {
+      this.controller = null;
+      this.loopPromise = null;
+    });
+  }
+
+  async stop(): Promise<void> {
+    this.controller?.abort();
+    await this.loopPromise;
+  }
+
+  async runOnce(): Promise<boolean> {
+    const now = Date.now();
+    if (now >= this.nextCleanupAt) {
+      this.nextCleanupAt = now + this.cleanupIntervalMs;
+      await this.dependencies.cleanupExpiredRuns(this.retentionMs);
+    }
+    await this.dependencies.finalizeExpiredCancellations();
+    const run = await this.dependencies.claim(this.workerId, this.leaseMs);
+    if (!run) return false;
+    await this.process(run);
+    return true;
+  }
+
+  private async loop(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      try {
+        const worked = await this.runOnce();
+        if (!worked) await delay(this.pollMs, undefined, { signal });
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error('[market-data] backtest worker iteration failed:', error);
+        await delay(this.pollMs, undefined, { signal }).catch(() => {});
+      }
+    }
+  }
+
+  private async process(run: ClaimedBacktestRun): Promise<void> {
+    if (run.engineVersion !== BACKTEST_ENGINE_VERSION) {
+      await this.dependencies.fail(
+        run.id,
+        this.workerId,
+        new Error(
+          `Backtest engine version ${run.engineVersion} cannot resume on ${BACKTEST_ENGINE_VERSION}.`,
+        ),
+      );
+      return;
+    }
+    let program: CompiledProScript;
+    try {
+      // Compilation is deliberately once per claimed run, never once per symbol.
+      program = this.dependencies.compile(run.strategySource);
+    } catch (error) {
+      await this.dependencies.fail(run.id, this.workerId, error);
+      return;
+    }
+
+    const targets = await this.dependencies.pendingTargets(run.id);
+    for (const target of targets) {
+      if (this.controller?.signal.aborted) return;
+      const control = await this.dependencies.renew(run.id, this.workerId, this.leaseMs);
+      if (!control) return;
+      if (control.cancellationRequested) {
+        await this.dependencies.finalize(run, this.workerId, true);
+        return;
+      }
+
+      let candles: StrategyCandle[] = [];
+      let write: BacktestResultWrite;
+      try {
+        candles = selectCompletedBacktestCandles(
+          await this.dependencies.loadCandles(run, target.symbol),
+          run.timeframe,
+          run.requestedBars,
+          run.asOf,
+        );
+        const minimumBars =
+          run.scope === 'full'
+            ? Math.max(2, Math.ceil(run.requestedBars * BACKTEST_FULL_MIN_COVERAGE))
+            : 2;
+        if (candles.length < minimumBars) {
+          throw new Error(
+            run.scope === 'full'
+              ? `Insufficient cached history: ${candles.length} completed bars; ${minimumBars} required (${Math.round(BACKTEST_FULL_MIN_COVERAGE * 100)}% coverage).`
+              : 'Fewer than two completed cached candles were available.',
+          );
+        }
+        const metrics = normalizeStrategyMetrics(this.dependencies.run(program, candles));
+        write = {
+          symbol: target.symbol,
+          status: 'success',
+          barsUsed: candles.length,
+          historyStart: candles[0]!.time,
+          historyEnd: candles[candles.length - 1]!.time,
+          metrics,
+          error: null,
+        };
+      } catch (error) {
+        // Database/infrastructure outages are retryable run-level failures. Do
+        // not freeze thousands of permanent symbol errors during an outage;
+        // leave the run leased until recovery can reclaim it.
+        if (error instanceof BacktestStorageError) throw error;
+        write = {
+          symbol: target.symbol,
+          status: 'error',
+          barsUsed: candles.length,
+          historyStart: candles[0]?.time ?? null,
+          historyEnd: candles.at(-1)?.time ?? null,
+          metrics: null,
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 2_000),
+        };
+      }
+
+      const leaseOwned = await this.dependencies.record(run.id, this.workerId, this.leaseMs, write);
+      if (!leaseOwned) return;
+      await yieldToEventLoop();
+    }
+
+    const control = await this.dependencies.renew(run.id, this.workerId, this.leaseMs);
+    if (!control) return;
+    await this.dependencies.finalize(run, this.workerId, control.cancellationRequested);
+  }
+}
+
+export const isTerminalBacktestStatus = (status: BacktestRunStatus): boolean =>
+  TERMINAL_STATUSES.has(status);

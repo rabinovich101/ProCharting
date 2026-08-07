@@ -9,8 +9,8 @@
     "node": ">=22.7"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json && node scripts/copy-build-assets.mjs",
+    "start": "node dist/services/market-data/src/index.js",
     "dev": "node --experimental-strip-types src/index.ts",
     "backfill": "node --experimental-strip-types src/backfill.ts",
     "test": "node --experimental-strip-types --test tests/*.test.mts"

@@ -17,4 +17,10 @@ export const config = {
   fetchWindowCooldownMs: intFromEnv(process.env.FETCH_WINDOW_COOLDOWN_MS, 60 * 60 * 1000),
   // Hard ceiling on `limit`, mirroring the app's stock route clamp.
   maxLimit: intFromEnv(process.env.MAX_LIMIT, 5000),
+  backtestPollMs: intFromEnv(process.env.BACKTEST_POLL_MS, 1_000),
+  backtestLeaseMs: intFromEnv(process.env.BACKTEST_LEASE_MS, 60_000),
+  backtestMaxActiveSelectedRuns: intFromEnv(process.env.BACKTEST_MAX_ACTIVE_SELECTED_RUNS, 8),
+  backtestRetentionDays: intFromEnv(process.env.BACKTEST_RETENTION_DAYS, 30),
+  backtestCleanupIntervalMs: intFromEnv(process.env.BACKTEST_CLEANUP_INTERVAL_MS, 60 * 60 * 1_000),
+  backtestWorkerEnabled: process.env.BACKTEST_WORKER_ENABLED?.trim() !== '0',
 };
