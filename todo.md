@@ -5,9 +5,9 @@
 A separate, Dockerized **market-data service** ("the lake") that collects and stores
 historical OHLCV candles in our self-hosted Supabase Postgres and serves them to the
 app. The app (Next.js API routes + MCP candle path) asks the lake **first**; the lake
-fetches **only the missing ranges** from external APIs (Binance spot/futures/COIN-M,
-Bybit spot/linear/inverse, Yahoo/Alpaca for stocks+indices) and persists everything it
-fetches, so the database grows into a full historical archive over time.
+fetches **only the missing ranges** from Yahoo/Alpaca for stocks and indices and
+persists everything it fetches, so the database grows into a full historical archive
+over time. Crypto remains on the app's existing direct exchange routes.
 
 ## Architecture (decisions)
 
@@ -16,37 +16,44 @@ fetches, so the database grows into a full historical archive over time.
   are the only runtime deps), tsc build for Docker, `--experimental-strip-types` for
   local dev/tests (same pattern as the app's tests).
 - **Database**: existing self-hosted Supabase Postgres (`supabase-db` container,
-  network `supabase_default`). New migration
-  `infra/supabase/migrations/006_market_data_candles.sql` applied via the existing
+  network `supabase_default`). Migrations
+  `infra/supabase/migrations/006_market_data_candles.sql` and
+  `007_market_data_backfill_progress.sql` are applied via the existing
   `supabase.sh migrate`. Service connects with its own small `pg.Pool` to
   `supabase-db:5432` (container) or `127.0.0.1:${POOLER_PROXY_PORT_SESSION}` (local).
 - **Schema** (`public`, RLS-enabled, anon/authenticated revoked — same pattern as
   migrations 003/005):
   - `market_candles(venue, symbol, interval, time bigint ms, o/h/l/c/v, PK venue+symbol+interval+time)`
     — upsert `ON CONFLICT DO UPDATE` so restated tails self-repair.
-  - `market_fetch_windows(...)` — logs every upstream fetch window; avoids
-    re-hammering upstream for known-empty ranges (cooldown per range).
-  - `market_ingestion_state(venue, symbol, interval, oldest_time, newest_time)` —
-    resumable backfill progress.
-- **API contract** (drop-in for the 6 existing routes — same `?symbol&interval&limit&endTime`
+  - `market_fetch_windows(...)` — provider-keyed log of certified effective
+    upstream coverage; avoids re-hammering known-empty ranges without one
+    provider suppressing another.
+  - `market_ingestion_state(...)` — one provider-certified contiguous candle
+    anchor, provider-tagged wall-clock tail provenance, and a bounded no-data
+    retry marker for resumable backfill progress.
+- **API contract** (drop-in for the stock route and Yahoo MCP path — same `?symbol&interval&limit&endTime`
   params, same oldest-first tuple array `[ms,o,h,l,c,v]`):
   - `GET /health`
   - `GET /candles?venue&symbol&interval&limit&endTime&startTime` → tuples +
     `X-Market-Data-Source: db|mixed|upstream` / `X-Market-Data-Bars` headers.
-  - `POST /ingest` — bulk upsert (used by the backfill CLI and future producers).
+  - `POST /ingest` — bulk upsert for external/future producers; a successful
+    nonempty payload clears a stale unsupported marker but never certifies its
+    extrema as resumable anchor coverage. Backfill writes directly to Postgres.
 - **Gap-fill logic** (`gapfill.ts`): read cache window → tail stale?
   (`min(intervalMs, 4h)`) → head short? → fetch missing head/tail upstream (skip if
-  `market_fetch_windows` has the same range inside a cooldown) → upsert → re-read →
-  return. Boundary-based coverage (head/tail), never interior-density based, so stock
-  weekends/holidays don't cause refetch loops.
-- **Upstream adapters** ported from the app's proven code (explicit duplication
-  boundary — the lake is independent): Binance klines ×3, Bybit kline (+category,
-  interval map, reverse), Yahoo chart (+60m→4h/8h/12h aggregation, per-interval
-  lookback caps), Alpaca intraday (same env keys, US symbols only, Yahoo fallback).
+  the configured provider has certified that range inside a cooldown) → upsert →
+  update the ingestion anchor only across connected provider-certified coverage →
+  re-read → return. Disjoint candle clusters stay cached without widening resumable
+  progress. Boundary-based coverage (head/tail), never interior-density based, so
+  stock weekends/holidays don't cause refetch loops.
+- **Upstream adapters** ported from the app's proven stock code (explicit
+  duplication boundary — the lake is independent): Yahoo chart
+  (+60m→4h/8h/12h aggregation, retention/request-span caps) and Alpaca intraday
+  (same env keys, US symbols only, Yahoo fallback).
 - **App integration** (minimal, fallback-safe):
-  - New `TEST/binance-chart-test/lib/market-data.ts` client (2s timeout, returns
+  - New `TEST/binance-chart-test/lib/market-data.ts` client (14s timeout, returns
     `null` on any failure).
-  - 6 candle routes + `lib/mcp/candles.ts`: try lake first, on `null` fall back to
+  - `/api/stocks` + `lib/mcp/candles.ts` Yahoo path: try lake first, on `null` fall back to
     the **unchanged** existing upstream code. If the lake is down the app behaves
     exactly as today.
   - Browser code untouched (still calls `/api/*`).
@@ -56,13 +63,14 @@ fetches, so the database grows into a full historical archive over time.
     network, publishes `127.0.0.1:8080`. Canonical, also used on the VM.
   - Root `docker-compose.yml` — `include:` the service file (fallback: inline block
     if compose is too old) so the local full stack gets `MARKET_DATA_URL=http://market-data:8080`.
-  - VM: `docker compose -f services/market-data/docker-compose.yml up -d --build`
-    next to the existing Supabase runtime; app env gets `MARKET_DATA_URL=http://127.0.0.1:8080`
-    (documented; VM env file edit is a manual/deploy step).
-- **Backfill CLI** (`src/backfill.ts`): `--venue --symbols|--catalog --intervals
-  --from --sleep-ms`, walks 1000-bar windows backwards, resumable via
-  `market_ingestion_state`, rate-limit friendly. Catalogs from Binance exchangeInfo /
-  Bybit tickers; stocks need explicit `--symbols` (Yahoo has no free catalog).
+  - VM deploy is automatic on merge to `main`: migrations → lake build/start and
+    health check → app restart with `MARKET_DATA_URL`; manual Compose remains a
+    fallback documented in the service README.
+- **Backfill CLI** (`src/backfill.ts`): `--venue --symbols|--symbols-file
+  --intervals --from --to --sleep-ms --max-windows`, walks five-year request
+  windows backwards, refreshes the tail forward in bounded windows on reruns,
+  and resumes via `market_ingestion_state`. NASDAQ Trader supplies the
+  cross-exchange US universe.
 
 ## Checklist
 
@@ -72,7 +80,7 @@ fetches, so the database grows into a full historical archive over time.
 - [x] 3. `src/config.ts` + `src/db.ts` (pool, upsert, window reads, fetch log, state)
 - [x] 4. Upstream adapter: stocks.ts only (yahoo+alpaca) — crypto de-scoped by user,
       Binance/Bybit stay direct in the app
-- [x] 5. `src/gapfill.ts` coverage/gap-fill + unit tests (15/15 pass)
+- [x] 5. `src/gapfill.ts` coverage/gap-fill + unit tests
 - [x] 6. `src/server.ts` + `src/index.ts` (health/candles/ingest)
 - [x] 7. `src/backfill.ts` CLI
 - [x] 8. App client `lib/market-data.ts` + patch `/api/stocks` route (lake-first +
@@ -97,7 +105,8 @@ to the exchanges.
   (`market_candles`, `market_fetch_windows`, `market_ingestion_state`; RLS,
   service_role only).
 - New service `services/market-data/` (Node 22 + TS; `node:http` + `pg` only).
-  15/15 unit tests pass, `tsc` build clean, Docker image builds and serves.
+  55 tests: 54 pass and the real-`flock` serialization test is expected-skipped
+  on this macOS host; `tsc` build clean, Docker image builds and serves.
 - App: `TEST/binance-chart-test/lib/market-data.ts` client, lake-first in
   `app/api/stocks/route.ts` and `lib/mcp/candles.ts` (Yahoo path), silent
   fallback to the unchanged upstream code on any lake failure.
@@ -124,9 +133,10 @@ needs the tenant in the username — `local-env.sh` handles it
 (`postgres.procharting-local@127.0.0.1:54320`). Containers use
 `supabase-db:5432` directly.
 
-**Deploy (VM)**: `docker compose -f services/market-data/docker-compose.yml up -d --build`
-next to the Supabase runtime, add `MARKET_DATA_URL=http://127.0.0.1:8080` to the
-app env, restart app. Details in `services/market-data/README.md`.
+**Deploy (VM)**: merge to `main` triggers the existing deployment workflow,
+which migrates, builds/starts and health-checks the lake, then restarts the app
+with `MARKET_DATA_URL`. The manual Compose command remains a recovery fallback.
+Details are in `services/market-data/README.md`.
 
 ---
 
@@ -175,3 +185,126 @@ unconditionally under `set -e`. `ensure_market_data_url_env` now *exports* the
 var into the deploy shell (pm2 inherits it on every deploy; `pm2 save` keeps it
 across reboots) and only appends to the file when it is writable, so read-only
 `app.env` no longer blocks the deploy.
+
+---
+
+# Full US market backfill — Plan
+
+## Goal
+
+Load the full US stock universe into the lake on all 11 supported intervals
+(1m 5m 15m 30m 1h 4h 8h 12h 1d 1w 1M), then let gap-fill keep it current.
+
+## Decisions
+
+- **Universe**: NASDAQ Trader `nasdaqtraded.txt` (all US exchanges, one file).
+  Drop test issues and symbol syntax Yahoo cannot address, normalize
+  `BRK.B`→`BRK-B`, deduplicate/sort, and keep ETFs and other accepted listed
+  securities. Provider-unsupported instruments are reported during backfill.
+- **Depth reality**: 1d/1w/1M go back decades; Yahoo caps 1h+aggregates at
+  ~730d, 5m/15m/30m at 60d, and 1m at ~30d in seven-day pages. Optional Alpaca
+  reaches back to 2020 for US intraday. The job fetches all provider-available
+  depth selected by the operator.
+- **Scale**: the 2026-08-07 snapshot has 12,690 symbols × 11 intervals =
+  139,590 logical series before multi-window work. Yahoo-capped history is
+  still hundreds of millions of rows; Alpaca can be billions. The VM runner
+  requires explicit intraday acknowledgement and a provider-aware free-disk
+  preflight.
+- **Runner**: host-side script (repo checkout on the VM) loops intervals and
+  calls `docker compose run --rm -v <symbols>:/symbols:ro market-data
+  node dist/backfill.js --symbols-file=...`; it keeps the refreshed list in a
+  runtime directory, builds the current image once, and aggregates failures.
+
+## Checklist
+
+- [x] 1. `backfill.ts`: `--symbols-file=<path>` (one per line, `#` comments),
+      concise log for large lists
+- [x] 2. `scripts/fetch-us-symbols.mjs` (importable parser) +
+      `tests/us-symbols.test.mts` fixture test
+- [x] 3. `scripts/backfill-us-market.sh` VM runner (fetch list → loop intervals,
+      deepest first: 1d 1w 1M 1h 4h 8h 12h 30m 15m 5m 1m)
+- [x] 4. Local live test: 3 symbols x all 11 intervals via --symbols-file
+- [x] 5. Docs (README, ARCHITECTURE.md, this file) and operator safeguards
+- [x] 6. Final audit hardening: migration 007 + forward/resumable tail paging,
+      schema fail-fast, provider-tagged wall-clock tail cursors, expiring
+      terminal-window caching, unsupported-series retry deadlines, strict
+      options, transient catalog-download retries, and fatal container exits
+- [x] 7. Final correctness and delivery
+  - [x] Persist the actual upstream provider and only advance tail coverage across
+        the effective range that provider served
+  - [x] Reject malformed nonempty Yahoo/Alpaca payloads instead of caching them as
+        authoritative no-data
+  - [x] Reserve exit 10 for partial series failures; treat every other nonzero
+        runner status as fatal
+  - [x] Document retry/cache/provider-change behavior and all runner knobs
+  - [x] Treat Alpaca page overshoot as truncated coverage after dedupe and limiting
+  - [x] Resume through Yahoo retention-clamped empty suffixes and cache only the
+        effective upstream coverage; do not mark a capped first pass unsupported
+  - [x] Make on-demand gap-fill log only provider-certified coverage
+  - [x] Fail closed on a Supabase-runtime-scoped runner lock and strictly validate
+        `REFRESH`
+  - [x] Prove the runner builds once, stops on build failure, and cannot hang tests
+  - [x] Clean downloader temp files after atomic-write failures
+  - [x] Unit-test success (`0`) and partial (`10`) CLI summary exit mapping
+  - [x] Isolate fetch-window cooldown/exhaustion evidence by actual provider
+  - [x] Cache unsupported-series markers only for canonical full-history probes,
+        and bootstrap ingestion bounds from connected, provider-certified
+        on-demand coverage
+  - [x] Preserve one provider-certified contiguous ingestion anchor; cache disjoint
+        candle clusters without widening that anchor
+  - [x] Never resume from a provider tail cursor marked non-contiguous; retry from
+        the newest certified candle instead
+  - [x] Clear unsupported markers after a successful nonempty external `POST /ingest`
+        without treating external candle extrema as certified anchor coverage
+  - [x] Add focused regressions for provider isolation, disjoint coverage,
+        non-contiguous tail recovery, and external ingest marker clearing
+  - [x] Re-run final unit/build/format/shell/Compose/browser checks, commit, push,
+        and confirm a clean worktree
+
+## Review
+
+- Fixed the interrupted Yahoo clamp: 1m retention is ~30 days while each
+  request is limited to seven days. Live AAPL probes confirmed historical
+  7-day pages succeed through days 28→21 and ranges older than 30 days return
+  422. Yahoo's extra out-of-window current tick is now filtered.
+- Backfill input validates/deduplicates symbols, reruns refresh the mutable tail
+  forward in bounded windows before resuming older history, and interrupted
+  one-window runs advance without leaving an interior gap. Provider-keyed
+  window rows cache only certified effective coverage; retention-clamped Yahoo
+  empty suffixes resume behind that range, and Alpaca overshoot cannot certify
+  discarded bars. Provider-tagged wall-clock tail cursors persist empty/no-trade
+  coverage without inventing candle bounds. A contiguous cursor remains part of
+  the certified frontier, so a later nonempty page can advance through no-trade
+  windows; non-contiguous cursors are provenance only and are never used to skip
+  past `newest_time` on a later run. Only canonical default full-history exhaustion
+  writes the 24-hour unsupported marker; bounded probes do not. On-demand gap-fill
+  records the same provider coverage and only initializes or extends bounds when it
+  connects to the certified anchor; disjoint clusters stay cached. Nonempty external
+  ingest clears unsupported state without certifying external extrema. Database/schema
+  problems are fatal; canonical empty payloads alone mean exhaustion, while malformed
+  nonempty payloads fail the series. Transient connection, response-body, 429, and
+  5xx failures use up to three attempts.
+- The full-US runner uses Bash, requires a Supabase-runtime-scoped `flock`,
+  strictly validates `REFRESH`, imports only Alpaca credentials from the app
+  env, and cleans failed atomic-list temp files. It builds the current image
+  once, remaps fatal build status 10 to 2, continues only when an interval
+  backfill reports partial status 10, returns 10 if any remain, and immediately
+  propagates every other nonzero status. Oversized `MIN_FREE_GB` values are
+  rejected before multiplication, so Bash integer overflow cannot bypass the
+  disk-capacity preflight.
+- Verification: 55 tests (54 passed; the real-`flock` serialization test was
+  expected-skipped because this macOS host lacks `flock`); TypeScript build;
+  targeted Prettier; Bash/JavaScript syntax; migration 007 applied twice;
+  current Docker image build; a real Postgres contiguous/non-contiguous cursor
+  smoke; bounded Compose AAPL daily backfill (1 series, 0 failures, 1 row); fresh
+  NASDAQ download (12,690 symbols); transient downloader retry; and an earlier
+  local Postgres smoke test with
+  GOOGL/AMZN/IWM × all 11 intervals. All 33 series completed with
+  zero failures and zero empty series. The 1m bounds reached 2026-07-08
+  (~8,500 bars each); daily bounds reached AMZN 1997, IWM 2000, GOOGL 2004.
+- Browser/devtools verification: Playwright rendered NVDA daily history back to
+  1999; all eight paginated `/api/stocks` calls returned 200, and lake logs show
+  eight matching `/candles` 200s (4–316ms). Both HiDPI chart canvases, OHLC legend,
+  volume, indicators, quote card, and full time axis rendered correctly. Devtools
+  reported zero console warnings or errors. The browser tab, Next process, lake
+  container, and temporary Compose network were removed afterward.

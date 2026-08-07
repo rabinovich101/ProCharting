@@ -4,13 +4,14 @@ import {
   selectBounds,
   selectLatestCandles,
   selectRangeCandles,
+  updateIngestionState,
   upsertCandles,
   wasWindowFetchedRecently,
   type CandleBounds,
   type Db,
 } from './db.ts';
 import { INTERVAL_MS, type Interval } from './intervals.ts';
-import { fetchStockCandles } from './upstream/stocks.ts';
+import { fetchStockCandlesWithProvider, getStockProviderMode } from './upstream/stocks.ts';
 import { dedupeAndSort, type Candle, type Venue } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -127,6 +128,7 @@ export const getLakeCandles = async (
 ): Promise<LakeCandlesResult> => {
   const initial = await readCached(db, request);
   const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
+  const providerMode = getStockProviderMode(request.symbol, request.interval);
 
   let upserted = 0;
   let failed = 0;
@@ -139,6 +141,7 @@ export const getLakeCandles = async (
             request.venue,
             request.symbol,
             request.interval,
+            providerMode,
             range.start,
             range.end,
             config.fetchWindowCooldownMs,
@@ -146,7 +149,7 @@ export const getLakeCandles = async (
         ) {
           return 0;
         }
-        const candles = await fetchStockCandles(
+        const result = await fetchStockCandlesWithProvider(
           request.symbol,
           request.interval,
           range.start,
@@ -154,14 +157,37 @@ export const getLakeCandles = async (
           request.limit,
           config.fetchTimeoutMs,
         );
+        const candles = dedupeAndSort(result.candles);
         const rows = await upsertCandles(
           db,
           request.venue,
           request.symbol,
           request.interval,
-          dedupeAndSort(candles),
+          candles,
         );
-        await logFetchWindow(db, request.venue, request.symbol, request.interval, range.start, range.end, candles.length);
+        if (candles.length > 0) {
+          await updateIngestionState(
+            db,
+            request.venue,
+            request.symbol,
+            request.interval,
+            candles[0]!.time,
+            candles[candles.length - 1]!.time,
+            result.coverageStart,
+            result.coverageEnd,
+            INTERVAL_MS[request.interval],
+          );
+        }
+        await logFetchWindow(
+          db,
+          request.venue,
+          request.symbol,
+          request.interval,
+          result.provider,
+          result.coverageStart,
+          result.coverageEnd,
+          result.candles.length,
+        );
         return rows;
       }),
     );

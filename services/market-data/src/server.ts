@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { healthCheck, upsertCandles, type Db } from './db.ts';
+import { clearSeriesUnavailable, healthCheck, upsertCandles, type Db } from './db.ts';
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval } from './intervals.ts';
 import { config } from './config.ts';
@@ -117,6 +117,11 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
   }
 
   const upserted = await upsertCandles(db, venue, symbol, interval, candles);
+  if (candles.length > 0) {
+    // External producers prove that the series is available, but not that their
+    // payload connects to the lake's provider-certified contiguous anchor.
+    await clearSeriesUnavailable(db, venue, symbol, interval);
+  }
   return sendJson(res, 200, { upserted });
 };
 

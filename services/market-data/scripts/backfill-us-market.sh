@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Full US-market backfill runner. Runs on the VM host (or any machine with the
+# repo checkout + the Supabase runtime): refreshes the symbol universe, then
+# walks every supported interval — deepest history first — and ingests it via
+# the market-data container. Fully resumable: re-run any time, already-loaded
+# ranges are skipped via market_ingestion_state.
+#
+#   bash services/market-data/scripts/backfill-us-market.sh
+#
+# Exit contract: 0 = complete, 10 = one or more series failed, every other
+# nonzero status is fatal/container infrastructure failure and is propagated.
+#
+# Knobs (env):
+#   INTERVALS   space-separated, default all 11, deepest first
+#   SLEEP_MS    pause between upstream windows (default 300)
+#   MAX_WINDOWS per tail/history phase (default 1000000 = effectively unbounded)
+#   SYMBOLS     symbols file path (default /tmp/procharting-market-data/us-stocks.txt)
+#   REFRESH     0 = reuse an existing symbols file, 1 = refetch (default 1)
+#   USE_ALPACA  1 = load optional credentials from PROCHARTS_ENV_FILE (default 0)
+#   ALLOW_LARGE_BACKFILL=1 acknowledges full-universe intraday storage scale
+#   MIN_FREE_GB minimum free host disk (default 200 Yahoo / 1000 Alpaca; 0 skips)
+#   PROCHARTING_SUPABASE_RUNTIME_DIR Supabase runtime (default VM runtime path)
+#   PROCHARTING_MARKET_DATA_WORK_DIR symbols directory (default /tmp)
+#   PROCHARTS_ENV_FILE optional Alpaca credentials file (default app env path)
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SERVICE_DIR="$ROOT_DIR/services/market-data"
+RUNTIME_DIR="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
+APP_ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
+COMPOSE_FILE="$SERVICE_DIR/docker-compose.yml"
+WORK_DIR="${PROCHARTING_MARKET_DATA_WORK_DIR:-/tmp/procharting-market-data}"
+SYMBOLS_FILE="${SYMBOLS:-$WORK_DIR/us-stocks.txt}"
+INTERVALS="${INTERVALS:-1d 1w 1M 1h 4h 8h 12h 30m 15m 5m 1m}"
+SLEEP_MS="${SLEEP_MS:-300}"
+MAX_WINDOWS="${MAX_WINDOWS:-1000000}"
+USE_ALPACA="${USE_ALPACA:-0}"
+REFRESH="${REFRESH:-1}"
+
+load_alpaca_credentials() {
+  local entry name value
+  while IFS= read -r -d '' entry; do
+    name="${entry%%=*}"
+    case "$name" in
+      ALPACA_API_KEY|ALPACA_API_KEY_ID|ALPACA_SECRET_KEY|ALPACA_API_SECRET_KEY)
+        value="${entry#*=}"
+        printf -v "$name" '%s' "$value"
+        export "$name"
+        ;;
+    esac
+  done < <(
+    (
+      set -a
+      # Source only in an isolated subshell; import the four credentials above.
+      # shellcheck disable=SC1090
+      source "$APP_ENV_FILE" >/dev/null
+      env -0
+    )
+  )
+}
+
+if [[ "$REFRESH" != "0" && "$REFRESH" != "1" ]]; then
+  echo "[us-backfill] REFRESH must be 0 or 1." >&2
+  exit 1
+fi
+
+if [[ ! -r "$RUNTIME_DIR/.env" ]]; then
+  echo "[us-backfill] Supabase env not readable: $RUNTIME_DIR/.env" >&2
+  exit 1
+fi
+
+mkdir -p "$WORK_DIR"
+if ! command -v flock >/dev/null 2>&1; then
+  echo "[us-backfill] flock is required for exclusive full-US backfill locking." >&2
+  exit 1
+fi
+exec 9>"$RUNTIME_DIR/.procharting-market-data-backfill.lock"
+if ! flock -n 9; then
+  echo "[us-backfill] another full-US backfill is already running for $RUNTIME_DIR." >&2
+  exit 1
+fi
+
+HAS_INTRADAY=0
+for interval in $INTERVALS; do
+  if [[ "$interval" != "1d" && "$interval" != "1w" && "$interval" != "1M" ]]; then
+    HAS_INTRADAY=1
+    break
+  fi
+done
+if [[ "$HAS_INTRADAY" == "1" && "${ALLOW_LARGE_BACKFILL:-0}" != "1" ]]; then
+  echo "[us-backfill] intraday full-universe ingestion can consume hundreds of millions of rows." >&2
+  echo "[us-backfill] Set ALLOW_LARGE_BACKFILL=1 after confirming database capacity." >&2
+  exit 1
+fi
+
+if [[ "$USE_ALPACA" == "1" ]]; then
+  if [[ -r "$APP_ENV_FILE" ]]; then
+    load_alpaca_credentials
+  fi
+  ALPACA_KEY="${ALPACA_API_KEY:-${ALPACA_API_KEY_ID:-}}"
+  ALPACA_SECRET="${ALPACA_SECRET_KEY:-${ALPACA_API_SECRET_KEY:-}}"
+  if [[ -z "$ALPACA_KEY" || -z "$ALPACA_SECRET" ]]; then
+    echo "[us-backfill] USE_ALPACA=1 but Alpaca credentials are unavailable." >&2
+    exit 1
+  fi
+  echo "[us-backfill] provider depth: Alpaca intraday + Yahoo fallback (large mode)"
+else
+  export ALPACA_API_KEY="" ALPACA_API_KEY_ID="" ALPACA_SECRET_KEY="" ALPACA_API_SECRET_KEY=""
+  echo "[us-backfill] provider depth: Yahoo retention caps (set USE_ALPACA=1 for deeper intraday)"
+fi
+
+if [[ -z "${MIN_FREE_GB+x}" ]]; then
+  if [[ "$USE_ALPACA" == "1" ]]; then MIN_FREE_GB=1000; else MIN_FREE_GB=200; fi
+fi
+if [[ "$USE_ALPACA" != "0" && "$USE_ALPACA" != "1" ]]; then
+  echo "[us-backfill] USE_ALPACA must be 0 or 1." >&2
+  exit 1
+fi
+if [[ ! "$SLEEP_MS" =~ ^[0-9]+$ || ! "$MAX_WINDOWS" =~ ^[1-9][0-9]*$ || ! "$MIN_FREE_GB" =~ ^[0-9]+$ ]]; then
+  echo "[us-backfill] SLEEP_MS, MAX_WINDOWS, and MIN_FREE_GB must be non-negative integers (MAX_WINDOWS > 0)." >&2
+  exit 1
+fi
+if (( ${#MIN_FREE_GB} > 7 )) || (( 10#$MIN_FREE_GB > 1000000 )); then
+  echo "[us-backfill] MIN_FREE_GB must be between 0 and 1000000." >&2
+  exit 1
+fi
+MIN_FREE_GB=$((10#$MIN_FREE_GB))
+AVAILABLE_KB="$(df -Pk "$RUNTIME_DIR" | awk 'NR == 2 { print $4 }')"
+if [[ ! "$AVAILABLE_KB" =~ ^[0-9]+$ ]]; then
+  echo "[us-backfill] could not determine free disk for $RUNTIME_DIR." >&2
+  exit 1
+fi
+if [[ "$MIN_FREE_GB" != "0" && "$AVAILABLE_KB" -lt $((MIN_FREE_GB * 1024 * 1024)) ]]; then
+  echo "[us-backfill] only $((AVAILABLE_KB / 1024 / 1024)) GiB free; require ${MIN_FREE_GB} GiB." >&2
+  echo "[us-backfill] Increase capacity or deliberately override MIN_FREE_GB." >&2
+  exit 1
+fi
+echo "[us-backfill] host disk free: $((AVAILABLE_KB / 1024 / 1024)) GiB"
+
+if [[ "$REFRESH" == "1" || ! -s "$SYMBOLS_FILE" ]]; then
+  echo "[us-backfill] refreshing symbol universe -> $SYMBOLS_FILE"
+  node "$SERVICE_DIR/scripts/fetch-us-symbols.mjs" --output="$SYMBOLS_FILE"
+fi
+SYMBOLS_FILE="$(cd "$(dirname "$SYMBOLS_FILE")" && pwd)/$(basename "$SYMBOLS_FILE")"
+SYMBOL_COUNT="$(awk 'NF && $1 !~ /^#/ { count += 1 } END { print count + 0 }' "$SYMBOLS_FILE")"
+INTERVAL_COUNT="$(wc -w <<< "$INTERVALS" | tr -d ' ')"
+echo "[us-backfill] $SYMBOL_COUNT symbols x $INTERVAL_COUNT intervals; order: $INTERVALS"
+
+echo "[us-backfill] building current market-data image"
+if docker compose \
+  --env-file "$RUNTIME_DIR/.env" \
+  -f "$COMPOSE_FILE" \
+  build market-data; then
+  :
+else
+  BUILD_STATUS=$?
+  echo "[us-backfill] image build failed with fatal status $BUILD_STATUS." >&2
+  if [[ "$BUILD_STATUS" == "10" ]]; then
+    exit 2
+  fi
+  exit "$BUILD_STATUS"
+fi
+
+FAILED_INTERVALS=()
+for interval in $INTERVALS; do
+  echo "[us-backfill] === interval $interval ==="
+  if MARKET_DATA_PORT=8080 docker compose \
+    --env-file "$RUNTIME_DIR/.env" \
+    -f "$COMPOSE_FILE" \
+    run --rm --no-deps \
+    -v "$SYMBOLS_FILE:/symbols/us-stocks.txt:ro" \
+    market-data \
+    node dist/backfill.js \
+      --symbols-file=/symbols/us-stocks.txt \
+      --intervals="$interval" \
+      --sleep-ms="$SLEEP_MS" \
+      --max-windows="$MAX_WINDOWS"; then
+    continue
+  else
+    RUN_STATUS=$?
+  fi
+
+  if [[ "$RUN_STATUS" == "10" ]]; then
+    FAILED_INTERVALS+=("$interval")
+    echo "[us-backfill] interval $interval completed with failed series; continuing"
+  else
+    echo "[us-backfill] interval $interval aborted with fatal/container status $RUN_STATUS." >&2
+    exit "$RUN_STATUS"
+  fi
+done
+
+if (( ${#FAILED_INTERVALS[@]} > 0 )); then
+  echo "[us-backfill] failed intervals: ${FAILED_INTERVALS[*]} (re-run after resolving upstream errors)" >&2
+  exit 10
+fi
+
+echo "[us-backfill] all intervals complete"
