@@ -405,19 +405,59 @@ test.describe('advanced backtester', () => {
       .toBeNull();
   });
 
-  test('locks full-universe runs to daily data and pages no more than 100 rows', async ({
+  test('uses practical timeframe bar recommendations without overwriting a manual value', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL&timeframe=1M');
+
+    const timeframe = page.getByLabel('Timeframe');
+    const bars = page.getByLabel('Bars');
+    await expect(timeframe).toHaveValue('1M');
+    await expect(bars).toHaveValue('120');
+    await timeframe.selectOption('30m');
+    await expect(bars).toHaveValue('500');
+    await bars.fill('300');
+    await timeframe.selectOption('1h');
+    await expect(bars).toHaveValue('300');
+  });
+
+  test('runs the full universe on intraday and monthly data and pages no more than 100 rows', async ({
     page,
   }) => {
     const mocks = await installBacktesterMocks(page, {
       completeOnCreate: true,
       resultTotal: 205,
     });
-    await page.goto('/backtester?timeframe=1h');
+    await page.goto('/backtester?symbol=AAPL&timeframe=1h');
     await page.getByRole('radio', { name: 'All 12,690' }).check();
 
     const timeframe = page.getByLabel('Timeframe');
-    await expect(timeframe).toBeDisabled();
-    await expect(timeframe).toHaveValue('1d');
+    await expect(timeframe).toBeEnabled();
+    await expect(timeframe).toHaveValue('1h');
+    await page.getByRole('radio', { name: 'Selected 1' }).check();
+    await expect(timeframe).toHaveValue('1h');
+    await page.getByRole('radio', { name: 'All 12,690' }).check();
+    await expect(timeframe).toHaveValue('1h');
+    await expect(timeframe.locator('option')).toHaveText([
+      '1 minute',
+      '5 minutes',
+      '15 minutes',
+      '30 minutes',
+      '1 hour',
+      '4 hours',
+      '8 hours',
+      '12 hours',
+      '1 day',
+      '1 week',
+      '1 month',
+    ]);
+    expect(
+      await timeframe
+        .locator('option')
+        .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)),
+    ).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h', '1d', '1w', '1M']);
+    await timeframe.selectOption('1m');
     await page.getByLabel('Bars').fill('500');
     await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
 
@@ -425,7 +465,7 @@ test.describe('advanced backtester', () => {
     expect(mocks.createBodies[0]).toMatchObject({
       scope: 'full',
       universeVersion: UNIVERSE_VERSION,
-      timeframe: '1d',
+      timeframe: '1m',
       requestedBars: 500,
     });
     expect(mocks.createBodies[0]).not.toHaveProperty('symbols');
@@ -435,6 +475,22 @@ test.describe('advanced backtester', () => {
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await expect(page.getByText('Showing 101–200 of 205 rows')).toBeVisible();
     await expect(page.getByRole('row')).toHaveCount(101);
+
+    await timeframe.selectOption('1M');
+    await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
+    await expect.poll(() => mocks.createBodies.length).toBe(2);
+    expect(mocks.createBodies.at(-1)).toMatchObject({ scope: 'full', timeframe: '1M' });
+    await expect(page.getByRole('link', { name: 'Open T000 chart' })).toHaveAttribute(
+      'href',
+      /timeframe=1M/,
+    );
+
+    const statusCallsBeforeReload = mocks.getStatusCalls();
+    await page.reload();
+    await expect.poll(() => mocks.getStatusCalls()).toBeGreaterThan(statusCallsBeforeReload);
+    await expect(page.getByRole('radio', { name: 'All 12,690' })).toBeChecked();
+    await expect(page.getByLabel('Timeframe')).toHaveValue('1M');
+    await expect(page.getByLabel('Bars')).toHaveValue('500');
   });
 
   test('cancels explicitly and keeps the mobile workspace contained', async ({ page }) => {
@@ -451,7 +507,55 @@ test.describe('advanced backtester', () => {
     await expect(chooseSymbols).toBeFocused();
 
     await page.getByRole('radio', { name: 'All 12,690' }).check();
+    const mobileTimeframe = page.getByLabel('Timeframe');
+    await expect(mobileTimeframe).toBeEnabled();
+    await mobileTimeframe.selectOption('30m');
+
+    const mobileRegions = await page.evaluate(() => {
+      const selectors = {
+        content: 'main.chart-terminal > section > div:nth-of-type(2)',
+        executionRail: 'main.chart-terminal > section > div:nth-of-type(1)',
+        header: 'main.chart-terminal > section > header',
+        page: 'main.chart-terminal',
+        topbar: 'main.chart-terminal > header',
+        workbench: 'main.chart-terminal > section',
+        workspace: '[data-mobile-view]',
+      };
+
+      return Object.entries(selectors).map(([name, selector]) => {
+        const bounds = document.querySelector(selector)?.getBoundingClientRect();
+        return { name, left: bounds?.left ?? -1, right: bounds?.right ?? -1 };
+      });
+    });
+    for (const region of mobileRegions) {
+      expect(
+        region.left,
+        `${region.name} starts inside the mobile viewport`,
+      ).toBeGreaterThanOrEqual(0);
+      expect(region.right, `${region.name} ends inside the mobile viewport`).toBeLessThanOrEqual(
+        390,
+      );
+    }
+    const coverageLayout = await mobileTimeframe.evaluate((select) => {
+      const noteId = select.getAttribute('aria-describedby');
+      const noteContainer = noteId ? document.getElementById(noteId)?.parentElement : null;
+      return {
+        clientHeight: noteContainer?.clientHeight ?? 0,
+        clientWidth: noteContainer?.clientWidth ?? 0,
+        scrollHeight: noteContainer?.scrollHeight ?? 0,
+        scrollWidth: noteContainer?.scrollWidth ?? 0,
+      };
+    });
+    expect(coverageLayout.scrollWidth).toBeLessThanOrEqual(coverageLayout.clientWidth);
+    expect(coverageLayout.scrollHeight).toBeLessThanOrEqual(coverageLayout.clientHeight);
+    expect(coverageLayout.clientHeight).toBeGreaterThan(20);
+    await expect(page.getByRole('button', { name: 'Restore example' })).toBeInViewport();
+    await expect(
+      page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }),
+    ).toBeInViewport();
+
     await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
+    await expect.poll(() => mocks.createBodies.at(-1)?.timeframe).toBe('30m');
     await page.getByRole('button', { name: 'Cancel advanced backtest run' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Cancelled' })).toBeVisible();
     await expect(page.getByText('Not run').first()).toBeVisible();

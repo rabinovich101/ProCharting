@@ -37,6 +37,36 @@ falls back to the direct upstream path when the lake is down or unconfigured.
   widen the resumable ingestion anchor. The backfill CLI writes directly to
   Postgres in the same bulk shape.
 
+## Durable advanced backtests
+
+The `/backtests/*` API and worker accept selected or full-universe runs on every
+lake interval: `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`, `1d`, `1w`,
+and `1M`. Runs freeze the strategy, interval, bar count, UTC `asOf`, universe
+version, and target order before execution. The worker reads cached completed
+candles directly and never fans out to Yahoo or Alpaca during a run.
+
+Full-universe runs require at least 90% of the requested bars independently for
+each symbol; insufficient rows are explicit symbol errors and are excluded from
+aggregate metrics. This is especially important for intraday intervals, whose
+provider retention and cache depth can be shorter than daily history. The 1,000
+bar cap, single active full-universe job, lease recovery, cancellation, and
+compact result persistence are unchanged. Migration
+`009_strategy_backtests_all_timeframes.sql` removes the original daily-only
+database constraint, and `/health` fails until that constraint is absent.
+
+The UI starts each interval with a practical recommendation instead of assuming
+1,000 bars are equally available everywhere: 500 for `30m`/`12h`, 900 for `8h`,
+520 for `1w`, 120 for `1M`, and 1,000 for the remaining intervals. A trader-entered
+bar count is preserved when the interval changes. These are defaults, not new
+limits; the UI still accepts 100–1,000 bars and the durable service contract
+remains 2–1,000.
+
+Because `4h`/`8h`/`12h` stock rows can be derived from epoch-bucketed hourly
+constituents, advanced backtests wait one additional hour before treating those
+aggregates as complete. The worker filters all unsafe rows at the frozen `asOf`
+and reads two guard rows so this conservative cutoff does not reduce the requested
+completed-bar window.
+
 ## How gap-filling works
 
 For each request the lake reads its cache window, plans missing ranges

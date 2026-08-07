@@ -336,6 +336,10 @@ renders at most 50 browse/search matches; result pages request and render at mos
 100 rows. The browser
 stores the source and current durable run id, polls compact progress/results, and
 never receives every symbol's candles, derived series, trades, or equity curve.
+One timeframe control serves both Selected and All scopes and preserves its value
+while switching scope. The route exposes all 11 lake intervals and supplies
+retention-aware recommended bar counts (`30m` 500, `8h` 900, `12h` 500, `1w`
+520, `1M` 120; otherwise 1,000) until the trader manually edits the bar count.
 The route root explicitly uses the shared light terminal token set and native
 light color scheme by default. While mounted it also scopes the document canvas to
 the light palette so short-height scrolling and elastic overscroll cannot reveal
@@ -359,7 +363,10 @@ therefore consume the same build artifact.
 
 Migration `infra/supabase/migrations/008_strategy_backtests.sql` adds durable
 `strategy_backtest_runs`, ordered `strategy_backtest_targets`, and compact
-`strategy_backtest_results`. A market-data-service worker atomically leases queued
+`strategy_backtest_results`; migration
+`009_strategy_backtests_all_timeframes.sql` removes the original full-run daily
+constraint so both scopes use the lake's canonical 11-interval set. A
+market-data-service worker atomically leases queued
 or stale-running jobs, compiles the frozen strategy once, resumes by skipping
 idempotently persisted `(run_id, symbol)` rows, and updates progress/summary after
 each symbol. Cancellation stops scheduling after the active symbol and preserves
@@ -370,11 +377,23 @@ defaults to eight queued/running jobs across replicas; excess requests receive 4
 and the app proxy preserves the service's `Retry-After` guidance.
 Terminal runs default to 30-day retention and are deleted in bounded, hourly batches
 with target/result cascades.
+Market-data readiness checks both the durable table/column contract and that the
+retired daily-only constraint is absent, so a skipped/stale migration fails `/health`
+before a non-daily job can reach PostgreSQL as a raw constraint error.
 
-Full-universe v1 is daily-only, capped at 1,000 bars per symbol, and cache-only:
+Full-universe runs support `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`,
+`1d`, `1w`, and `1M`, remain capped at 1,000 bars per symbol, and are cache-only:
 the worker reads `market_candles` directly and records missing/insufficient cached
 history below 90% of the requested bar count as a symbol failure instead of invoking
-request-time Yahoo/Alpaca gap-fill.
+request-time Yahoo/Alpaca gap-fill. Intraday provider retention and completed cache
+depth can be materially shorter than daily/weekly history; the coverage error and
+visible per-row history bounds keep those symbols out of aggregates rather than
+presenting unequal depth as equivalent evidence.
+For epoch-bucketed `4h`/`8h`/`12h` stock aggregates, the worker conservatively
+waits one extra hourly-source-bar width, filters every row whose safe close exceeds
+the frozen `asOf`, and reads two guard rows. This prevents a later-restated hourly
+constituent from leaking past the cutoff while still delivering the requested
+completed-bar depth.
 Selected runs use the same durable path with at most 500 symbols. All inputs freeze
 the universe version, strategy source/hash, timeframe, bar count, and `asOf` cutoff.
 Every success row starts with the configured independent capital; aggregates use
