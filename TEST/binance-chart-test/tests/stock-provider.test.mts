@@ -250,6 +250,51 @@ try {
   });
   assert.match(requestedUrls[0]!, /includePrePost=true/);
 
+  let abortFetchCalls = 0;
+  globalThis.fetch = ((_input, init) => {
+    abortFetchCalls += 1;
+    const signal = init?.signal;
+    return new Promise<Response>((_resolve, reject) => {
+      if (!signal) {
+        reject(new Error('Expected an upstream abort signal.'));
+        return;
+      }
+      const rejectAbort = () => reject(signal.reason);
+      if (signal.aborted) rejectAbort();
+      else signal.addEventListener('abort', rejectAbort, { once: true });
+    });
+  }) as typeof fetch;
+
+  const alpacaAbort = new AbortController();
+  const pendingAlpaca = fetchAlpacaIntradayCandles(
+    'AAPL',
+    '1m',
+    Date.UTC(2026, 0, 3),
+    100,
+    alpacaAbort.signal,
+  );
+  alpacaAbort.abort();
+  await assert.rejects(
+    pendingAlpaca,
+    (error) => error instanceof Error && error.name === 'AbortError',
+  );
+  assert.equal(abortFetchCalls, 1, 'caller cancellation aborts the active Alpaca request');
+
+  const yahooAbort = new AbortController();
+  const pendingYahoo = fetchYahooChartData(
+    'AAPL',
+    '1d',
+    Date.UTC(2026, 0, 3),
+    Date.UTC(2026, 0, 2),
+    { signal: yahooAbort.signal },
+  );
+  yahooAbort.abort();
+  await assert.rejects(
+    pendingYahoo,
+    (error) => error instanceof Error && error.name === 'AbortError',
+  );
+  assert.equal(abortFetchCalls, 2, 'caller cancellation aborts the active Yahoo request');
+
   console.log('Yahoo stock provider parsing passed');
 } finally {
   globalThis.fetch = originalFetch;

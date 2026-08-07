@@ -17,6 +17,12 @@ const DAILY_LOOKBACK_MS = 5 * 365 * DAY_MS;
 const FETCH_TIMEOUT_MS = 12_000;
 export const ALPACA_HISTORY_START_MS = Date.UTC(2020, 6, 27);
 
+const createFetchSignal = (signal?: AbortSignal) => {
+  signal?.throwIfAborted();
+  const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+};
+
 const ALPACA_INTRADAY_TIMEFRAMES: Record<string, string> = {
   '1m': '1Min',
   '5m': '5Min',
@@ -334,7 +340,9 @@ export async function fetchAlpacaIntradayCandles(
   interval: string,
   endTime = Date.now(),
   limit = 1000,
+  signal?: AbortSignal,
 ): Promise<StockCandle[] | null> {
+  signal?.throwIfAborted();
   const normalizedSymbol = normalizeStockSymbol(symbol);
   const timeframe = ALPACA_INTRADAY_TIMEFRAMES[interval];
   const headers = getAlpacaHeaders();
@@ -351,44 +359,40 @@ export async function fetchAlpacaIntradayCandles(
   url.searchParams.set('sort', 'desc');
   url.searchParams.set('adjustment', 'all');
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const candles: StockCandle[] = [];
-    let nextPageToken: string | null = null;
+  const fetchSignal = createFetchSignal(signal);
+  const candles: StockCandle[] = [];
+  let nextPageToken: string | null = null;
 
-    for (let page = 0; page < 25; page += 1) {
-      if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
-      else url.searchParams.delete('page_token');
+  for (let page = 0; page < 25; page += 1) {
+    signal?.throwIfAborted();
+    if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
+    else url.searchParams.delete('page_token');
 
-      const response = await fetch(url, {
-        headers,
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      const payload = (await response.json()) as unknown;
-      if (!response.ok) {
-        const message =
-          payload &&
-          typeof payload === 'object' &&
-          typeof (payload as { message?: unknown }).message === 'string'
-            ? (payload as { message: string }).message
-            : 'Alpaca returned an error response.';
-        throw new Error(message);
-      }
-
-      const alpacaPage = parseAlpacaPage(payload, normalizedSymbol);
-      candles.push(...alpacaPage.candles);
-      nextPageToken = alpacaPage.nextPageToken;
-      if (candles.length >= safeLimit || !nextPageToken) break;
+    const response = await fetch(url, {
+      headers,
+      cache: 'no-store',
+      signal: fetchSignal,
+    });
+    const payload = (await response.json()) as unknown;
+    if (!response.ok) {
+      const message =
+        payload &&
+        typeof payload === 'object' &&
+        typeof (payload as { message?: unknown }).message === 'string'
+          ? (payload as { message: string }).message
+          : 'Alpaca returned an error response.';
+      throw new Error(message);
     }
 
-    return Array.from(new Map(candles.map((candle) => [candle.time, candle])).values())
-      .sort((left, right) => left.time - right.time)
-      .slice(-safeLimit);
-  } finally {
-    clearTimeout(timeout);
+    const alpacaPage = parseAlpacaPage(payload, normalizedSymbol);
+    candles.push(...alpacaPage.candles);
+    nextPageToken = alpacaPage.nextPageToken;
+    if (candles.length >= safeLimit || !nextPageToken) break;
   }
+
+  return Array.from(new Map(candles.map((candle) => [candle.time, candle])).values())
+    .sort((left, right) => left.time - right.time)
+    .slice(-safeLimit);
 }
 
 const getLookbackMs = (interval: string) => {
@@ -421,32 +425,25 @@ const createChartUrl = (
   return url;
 };
 
-async function fetchYahooJson(url: URL): Promise<unknown> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+async function fetchYahooJson(url: URL, signal?: AbortSignal): Promise<unknown> {
+  const response = await fetch(url, {
+    headers: {
+      accept: 'application/json',
+      'user-agent': 'Mozilla/5.0 (compatible; ProCharting/1.0)',
+    },
+    cache: 'no-store',
+    signal: createFetchSignal(signal),
+  });
+  const body = await response.text();
+
+  if (!response.ok) {
+    throw new Error(`Yahoo Finance request failed with ${response.status}.`);
+  }
 
   try {
-    const response = await fetch(url, {
-      headers: {
-        accept: 'application/json',
-        'user-agent': 'Mozilla/5.0 (compatible; ProCharting/1.0)',
-      },
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    const body = await response.text();
-
-    if (!response.ok) {
-      throw new Error(`Yahoo Finance request failed with ${response.status}.`);
-    }
-
-    try {
-      return JSON.parse(body) as unknown;
-    } catch (error) {
-      throw new Error('Yahoo Finance returned invalid JSON.', { cause: error });
-    }
-  } finally {
-    clearTimeout(timeout);
+    return JSON.parse(body) as unknown;
+  } catch (error) {
+    throw new Error('Yahoo Finance returned invalid JSON.', { cause: error });
   }
 }
 
@@ -701,7 +698,7 @@ export async function fetchYahooChartData(
   interval: string,
   endTime = Date.now(),
   startTime = endTime - getLookbackMs(interval),
-  options: { includePrePost?: boolean } = {},
+  options: { includePrePost?: boolean; signal?: AbortSignal } = {},
 ): Promise<YahooChartData> {
   const normalizedSymbol = normalizeStockSymbol(symbol);
   const url = createChartUrl(
@@ -711,7 +708,10 @@ export async function fetchYahooChartData(
     endTime,
     options.includePrePost,
   );
-  const chartData = parseYahooChartData(await fetchYahooJson(url), normalizedSymbol);
+  const chartData = parseYahooChartData(
+    await fetchYahooJson(url, options.signal),
+    normalizedSymbol,
+  );
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
   const candles = aggregationIntervalMs
     ? aggregateCandles(chartData.candles, aggregationIntervalMs)

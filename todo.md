@@ -492,3 +492,97 @@ fundamental values at the end of the results in both directions.
   `sort=peRatio`, verified ordered rows and `aria-sort` in Custom and Valuation,
   and reported no browser warnings or errors. The local tab and dev server were
   closed, with no generated screenshots or test artifacts left behind.
+
+---
+
+# Multi-stock Strategy Lab backtesting — Plan
+
+## Goal
+
+Extend the existing deterministic, single-instrument Strategy Lab so a trader can
+run the same ProScript strategy against selected stocks or the complete curated
+24-stock catalog. Keep the current chart run backward-compatible, compare each
+stock as an independent-capital simulation, and surface coverage and partial data
+failures without implying that the rows form a tradeable pooled portfolio.
+
+## Design direction
+
+- **Subject / audience / job:** an algo trader checking whether one strategy is
+  robust across instruments; the single job is to move from one chart result to
+  a trustworthy cross-stock comparison without leaving the lab.
+- **Visual system:** retain the existing terminal palette (`surface-0/1/2`,
+  `accent`, `positive`, `negative`, and border tokens), UI face, and monospaced
+  data face. Do not introduce a separate branded panel or decorative palette.
+- **Layout:** add a compact universe control to the execution rail, an accessible
+  stock checklist when Selected is active, and a dense comparison ledger beside
+  the existing Overview / Trades drill-down. On narrow screens the existing
+  Editor / Results switch remains the primary layout boundary.
+- **Signature:** the cross-symbol robustness ledger is the memorable element:
+  deterministic rows expose return, drawdown, trade quality, buy-and-hold excess,
+  tested bars/range, and failures in one scan-friendly matrix.
+
+## Checklist
+
+- [x] Map the current Strategy Lab, deterministic engine, stock-candle transport,
+      curated catalog, automated coverage, and deployment constraints with
+      CodeGraph and focused source inspection.
+- [x] Add a small testable batch orchestrator that normalizes/deduplicates symbols,
+      freezes one run timestamp, filters completed candles, limits concurrency,
+      supports cancellation, preserves catalog order, and isolates per-symbol
+      data/engine failures.
+- [x] Wire the chart page's existing provider-aware `/api/stocks` candle path into
+      Strategy Lab without adding a duplicate backend route or changing secrets.
+- [x] Add Current chart / Selected stocks / All 24 stocks controls, searchable
+      accessible selection, progress/cancel behavior, honest empty/error states,
+      summary metrics, and per-symbol drill-down into the existing overview and
+      trade ledger.
+- [x] Add focused unit tests for batch-of-one parity, stable ordering, bounded
+      concurrency, shared completed-candle cutoff, deduplication, aggregation,
+      cancellation, and mixed success/failure runs.
+- [x] Extend Playwright coverage for selected/all runs, request payloads,
+      comparison/drill-down behavior, partial failures, keyboard semantics, and
+      the existing 390×844 no-overflow contract.
+- [x] Update `ARCHITECTURE.md` with the batch boundary, curated “all” definition,
+      data-window semantics, resource limits, and independent-capital caveat.
+- [x] Run the strategy/unit suites, TypeScript, targeted lint/format checks, and
+      `git diff --check`; fix every relevant failure at its root.
+- [x] Run live Playwright plus browser/devtools QA at desktop and mobile widths,
+      inspect requests/console/layout, then remove screenshots and stop temporary
+      processes.
+- [x] Review the final diff, complete the review below, commit, push, and confirm
+      the worktree is clean.
+
+## Review
+
+- Strategy Lab now supports Current, Selected, and All 24 modes. Selected choices
+  persist locally; All is explicitly the curated `STOCK_SEEDS` catalog rather than
+  the 12,694-symbol production universe. Current mode keeps its existing chart-
+  snapshot auto-run behavior.
+- `lib/strategyBatch.ts` runs the unchanged deterministic engine once per stock
+  with independent initial capital, one frozen timeframe/UTC cutoff, a 1,000-bar
+  cap, stable catalog ordering, three-request maximum concurrency, partial-failure
+  isolation, and cancellation. The comparison ledger exposes tested bars/ranges,
+  return, buy-and-hold excess, drawdown, trades, win rate, and profit factor, then
+  drills into the existing Overview and Trades views. Aggregate figures are not a
+  pooled portfolio, and the UI discloses unequal available histories.
+- The searchable modal selector is keyboard-contained, restores focus on every
+  dismissal path, remains named on mobile, and fits inside 390×844. Result drill-
+  down moves focus to Overview, Trades visibly names the active symbol, provider
+  errors wrap for keyboard/touch users, and complete/partial/cancelled/error states
+  are distinct. All-failed runs do not display invented zero-performance metrics.
+- Existing `/api/stocks` transport and regular-session provider behavior are
+  reused. Caller cancellation now propagates through the app route, lake client,
+  market-data HTTP handler, gap-fill worker, and Alpaca/Yahoo requests without a
+  retry or provider fallback; ordinary timeouts keep the existing fallback rules.
+  No route, schema, credential, environment value, or deployment service was added.
+- Verification passed: full test-app unit chain, TypeScript, targeted ESLint and
+  Prettier, `git diff --check`, market-data TypeScript build, and all 57 lake tests
+  (56 passed, one expected `flock` skip on macOS). Six Strategy Lab Playwright
+  scenarios passed, covering Current parity, selected drill-down/cutoff, All-24
+  fan-out/partial failure, all-failure semantics, cancellation, and 390×844 layout.
+- Final live in-app browser/DevTools QA ran real AAPL and MSFT daily requests with
+  `limit=1000` and identical `endTime=1786117014375`; both returned 200 and 999
+  completed bars. The exact ISO cutoff was visible, drill-down focus and Trades
+  context were correct, mobile document width stayed 390px, Escape restored focus,
+  and the console had no warnings or errors. Temporary browser, server, and
+  Playwright artifacts were removed.

@@ -6913,6 +6913,12 @@ const fetchSingleSymbolCandles = async (
   return parseCandles(payload);
 };
 
+const fetchStrategyStockCandles = (
+  symbol: string,
+  timeframe: string,
+  request: MarketCandleRequest
+) => fetchSingleSymbolCandles(`${STOCK_SYMBOL_PREFIX}${symbol}`, timeframe, request);
+
 const fetchMarketCandles = async (
   symbol: string,
   timeframe: string,
@@ -27751,6 +27757,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       {strategyLabOpen && (
         <StrategyLab
           candles={activePane.candles}
+          loadStockCandles={fetchStrategyStockCandles}
           symbol={formatSymbol(activePane.symbol, symbolSearchOptions)}
           timeframe={activePane.timeframe}
           onClose={() => setStrategyLabOpen(false)}
