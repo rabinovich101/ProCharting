@@ -858,3 +858,37 @@ mandatory.
   50-row response, ticker `A`, a one-result `MSFT` search, and successful
   selection. A fresh DevTools session contained no warnings or errors. Temporary
   tabs, servers, and Playwright output were removed; `.env` was not changed.
+
+---
+
+# Production advanced-backtester service recovery — Plan
+
+## Goal
+
+Restore the production `/backtester` universe so the page loads the complete
+12,690-symbol US-listed catalog, opens the selector with stocks visible, and can
+reach the durable backtest API without weakening its failure handling.
+
+## Checklist
+
+- [x] Reproduce the production failure through the public universe endpoint and
+      browser DevTools, recording status/body without exposing credentials.
+- [x] Verify the deployed app revision, `MARKET_DATA_URL` wiring, market-data
+      container/process health, bundled universe asset, backtest routes, and
+      migration state on the production VM using read-only checks first.
+- [x] Fix the root cause at the smallest correct deployment/configuration/code
+      boundary; do not change `.env` or add a frontend fallback that hides a
+      service outage.
+- [x] Add or update focused regression/deployment checks for the failure mode and
+      update `ARCHITECTURE.md` if the production boundary changes or new behavior
+      is discovered.
+- [x] Run relevant unit/build/lint/format/diff checks plus Playwright coverage.
+- [ ] Validate production at desktop and 390×844: 12,690 total, 50 immediately
+      visible symbols, filtering/selection, API responses, layout, and clean
+      DevTools logs.
+- [ ] Remove temporary artifacts/processes, complete the review below, commit,
+      push, and confirm a clean worktree.
+
+## Review
+
+Pending diagnosis and production recovery.
