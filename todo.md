@@ -641,3 +641,107 @@ responsive even for the full stock universe.
   mobile table retained horizontal scrolling, and the console had no warnings or
   errors. Browser tabs, the dev server, Playwright output, and temporary review
   files were cleaned up.
+
+---
+
+# Dedicated advanced backtester with full US universe — Plan
+
+## Goal
+
+Restore the chart-docked Strategy Lab to its original single-symbol workflow and
+move selected-symbol and full-universe execution into a dedicated `/backtester`
+page reached through an **Advanced backtesting** link. The advanced page must use
+the tracked NASDAQ Trader universe (currently 12,690 Yahoo-normalized US-listed
+symbols) without retaining thousands of full candle/equity results or rendering
+thousands of DOM rows.
+
+## Architecture decisions
+
+- The original Strategy Lab remains the fast chart-local editor/backtest view. It
+  no longer owns universe selection, batch progress, or comparison tables.
+- `/api/backtester/universe` proxies the market-data service's versioned repository
+  snapshot from `services/market-data/symbols/us-stocks.txt`; the service image
+  copies that snapshot beside its compiled worker. The API validates, deduplicates,
+  and deterministically sorts the catalog and labels it precisely as US-listed
+  symbols (the source also keeps ETFs and other Yahoo-compatible listed instruments).
+- `/backtester` owns ProScript source, timeframe/bar inputs, selected/all scope,
+  durable job progress/cancellation, aggregate metrics, and a bounded comparison
+  table with chart links. Independent starting capital is used per symbol; this is
+  a cross-sectional comparison, not a pooled portfolio.
+- Selected and full-universe runs are frozen and persisted in Postgres. A
+  market-data-side worker claims jobs with a lease, reads candle rows directly
+  from the lake without request-time provider gap-fill/fallback, writes compact
+  idempotent per-symbol results, survives restarts, and honors cancellation.
+  Full-universe v1 is deliberately daily-only and one active job at a time.
+- Successful rows retain scalar metrics, tested-range/coverage metadata, and
+  failure classification only; candles, derived series, trades, equity curves,
+  and compiled source are never persisted per row.
+- The selector and comparison table have hard render caps (50 and 100 rows) with
+  universe search and server result pagination, so the page's DOM and React work
+  stay bounded at 12k+ symbols.
+  The browser polls compact job state/results and may safely leave the page while
+  the worker continues; Redis is not used because this deployment disables Redis
+  persistence.
+
+## Checklist
+
+- [x] Trace the pre-multi-stock Strategy Lab, current batch/data path, full-US
+      symbol snapshot, app navigation, deployment image, tests, and scaling risks
+      with CodeGraph plus focused history/source inspection.
+- [x] Restore the docked Strategy Lab component/CSS/call site to the original
+      single-symbol behavior and add a clear Advanced backtesting link.
+- [x] Add the validated full-US universe loader/API and package the snapshot in
+      the market-data service image without changing `.env`.
+- [x] Add durable backtest run/result migrations plus a cache-only worker/API with
+      leases, restart recovery, idempotent rows, frozen inputs, progress polling,
+      bounded concurrency, cancellation, and daily-only full-universe admission.
+- [x] Share the exact ProScript engine with the worker and add compact execution
+      while preserving existing metrics and compiling the strategy once per job.
+- [x] Build the responsive `/backtester` page, full-universe selector, bounded
+      server-paginated result table, progress/summary UI, and chart links.
+- [x] Add parser/API, compact-batch, original-Strategy regression, dedicated-page,
+      full-universe fixture, pagination, cancellation, accessibility, and mobile
+      Playwright coverage.
+- [x] Update `ARCHITECTURE.md` with the new route, universe source, browser-run
+      lifecycle, quantitative semantics, safety limits, and persistence boundary.
+- [x] Harden release-audit edges: allow valid one-character symbols, include the
+      universe snapshot in non-Docker production builds, and preserve queue
+      `Retry-After` guidance through the app proxy with focused regressions.
+- [x] Run targeted and full unit tests, TypeScript, lint/format/diff checks, then
+      live Playwright plus in-app-browser/DevTools QA at desktop and mobile sizes.
+- [x] Remove generated browser/test artifacts, review only task-related changes,
+      complete the review below, and report any unrelated dirty worktree files
+      without modifying them.
+
+## Review
+
+- The chart-docked Strategy Lab is back to its original single-symbol editor,
+  overview, and trade-ledger workflow. Its only batch-related addition is a clear
+  **Advanced backtesting** link to the dedicated `/backtester` page.
+- The advanced page runs selected universes of up to 500 symbols or the complete,
+  validated 12,690-symbol bundled US-listed universe. Search and selection stay
+  bounded in the browser, including valid one-character tickers, while result
+  search/filtering and 100-row pagination remain server-side. Full-universe runs
+  are daily-only, cache-only, capped at 1,000 completed bars per symbol, and
+  require at least 90% cached-history coverage.
+- Migration `008_strategy_backtests.sql` stores frozen runs, targets, compact
+  per-symbol results, explicit profit-factor states, and aggregate summaries.
+  The market-data worker adds transactional admission, request idempotency,
+  fenced leases, stale-run recovery, cancellation, reload-safe progress, bounded
+  queue capacity, and terminal-run retention cleanup without persisting candles,
+  equity curves, or trades per symbol. App and worker execute the same shared
+  ProScript engine, with independent starting capital per symbol rather than a
+  pooled-portfolio claim. Local production builds and the service image both use
+  the compiled universe snapshot; queue-capacity `Retry-After` headers survive the
+  app proxy.
+- Verification passed: the app unit suite; root TypeScript; market-data tests
+  (76 passed, one expected macOS `flock` skip) and TypeScript build; MCP build;
+  targeted ESLint/Prettier and `git diff --check`; eight Strategy Lab/backtester
+  Playwright scenarios; root app and market-data Docker/Compose builds; migration
+  apply/reapply plus concurrency and retention smoke tests. Live browser/DevTools
+  QA completed a real cached AAPL run, restored it after reload, confirmed the
+  12,690-symbol All scope, observed only 200/202 backtester responses with no
+  console errors, and found no overflow at 390×844.
+- `.env` was not changed. Task-created browser, Playwright, database-run, server,
+  container, and temporary-image artifacts were removed; pre-existing artifacts
+  and unrelated containers were left untouched.

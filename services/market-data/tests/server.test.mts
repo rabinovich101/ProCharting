@@ -4,7 +4,64 @@ import http from 'node:http';
 import { test } from 'node:test';
 
 import { createServer } from '../src/server.ts';
+import {
+  BacktestCapacityError,
+  BacktestConflictError,
+  type BacktestApi,
+  type BacktestRunResource,
+} from '../src/backtests.ts';
 import type { Db } from '../src/db.ts';
+
+const backtestRun = (): BacktestRunResource => ({
+  id: '11111111-1111-4111-8111-111111111111',
+  scope: 'selected',
+  status: 'queued',
+  strategyHash: 'a'.repeat(64),
+  engineVersion: 'proscript-v1',
+  timeframe: '1d',
+  requestedBars: 100,
+  asOf: 1_700_000_000_000,
+  universeVersion: 'us-test',
+  progress: { total: 2, completed: 0, succeeded: 0, failed: 0 },
+  summary: null,
+  cancellationRequested: false,
+  error: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  startedAt: null,
+  completedAt: null,
+});
+
+test('backtest queue capacity is exposed as a retryable 429', async () => {
+  const backtests = {
+    universe: () => assert.fail('not used'),
+    create: async () => {
+      throw new BacktestCapacityError('The selected-symbol backtest queue is full.');
+    },
+    get: async () => assert.fail('not used'),
+    results: async () => assert.fail('not used'),
+    cancel: async () => assert.fail('not used'),
+  } as unknown as BacktestApi;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, { backtests });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/backtests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get('retry-after'), '30');
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
 
 test('nonempty external ingest clears unavailability without changing certified bounds', async () => {
   const queries: Array<{ text: string; values: unknown[] | undefined }> = [];
@@ -106,5 +163,155 @@ test('disconnecting a candles client aborts the in-flight upstream request', { t
       server.close((error) => (error ? reject(error) : resolve()));
     });
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('backtest HTTP routes expose the documented universe/job/results/cancel contract', async () => {
+  const calls: Array<{ name: string; value: unknown }> = [];
+  const run = backtestRun();
+  const backtests: BacktestApi = {
+    universe: (query, offset, limit) => {
+      calls.push({ name: 'universe', value: { query, offset, limit } });
+      return {
+        version: 'us-test',
+        hash: 'b'.repeat(64),
+        total: 2,
+        filteredTotal: 1,
+        offset,
+        limit,
+        nextOffset: null,
+        symbols: [{ symbol: 'AAPL', name: 'AAPL', exchange: 'US' }],
+      };
+    },
+    create: async (value) => {
+      calls.push({ name: 'create', value });
+      return run;
+    },
+    get: async (id) => {
+      calls.push({ name: 'get', value: id });
+      return run;
+    },
+    results: async (id, offset, limit, query, status) => {
+      calls.push({ name: 'results', value: { id, offset, limit, query, status } });
+      return {
+        runId: id,
+        total: 1,
+        query: query ?? '',
+        statusFilter: status ?? null,
+        offset,
+        limit,
+        nextOffset: null,
+        results: [
+          {
+            ordinal: 1,
+            symbol: 'MSFT',
+            status: 'queued',
+            barsUsed: 0,
+            historyStart: null,
+            historyEnd: null,
+            metrics: null,
+            error: null,
+          },
+        ],
+      };
+    },
+    cancel: async (id) => {
+      calls.push({ name: 'cancel', value: id });
+      return { ...run, cancellationRequested: true };
+    },
+  };
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, { backtests });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const base = `http://127.0.0.1:${address.port}`;
+
+    const universeResponse = await fetch(`${base}/backtests/universe?q=app&offset=0&limit=25`);
+    assert.equal(universeResponse.status, 200);
+    assert.equal(universeResponse.headers.get('etag'), `"${'b'.repeat(64)}"`);
+    assert.equal(((await universeResponse.json()) as { symbols: unknown[] }).symbols.length, 1);
+
+    const createResponse = await fetch(`${base}/backtests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scope: 'selected', symbols: ['AAPL'] }),
+    });
+    assert.equal(createResponse.status, 202);
+    assert.equal(((await createResponse.json()) as { status: string }).status, 'queued');
+
+    const statusResponse = await fetch(`${base}/backtests/${run.id}`);
+    assert.equal(statusResponse.status, 200);
+
+    const resultsResponse = await fetch(
+      `${base}/backtests/${run.id}/results?offset=0&limit=50&query=ms&status=queued`,
+    );
+    assert.equal(resultsResponse.status, 200);
+    const resultsBody = (await resultsResponse.json()) as { query: string; statusFilter: string };
+    assert.equal(resultsBody.query, 'ms');
+    assert.equal(resultsBody.statusFilter, 'queued');
+
+    const cancelResponse = await fetch(`${base}/backtests/${run.id}/cancel`, { method: 'POST' });
+    assert.equal(cancelResponse.status, 202);
+    assert.equal(
+      ((await cancelResponse.json()) as { cancellationRequested: boolean }).cancellationRequested,
+      true,
+    );
+
+    assert.deepEqual(
+      calls.map((call) => call.name),
+      ['universe', 'create', 'get', 'results', 'cancel'],
+    );
+    assert.deepEqual(calls[3]!.value, {
+      id: run.id,
+      offset: 0,
+      limit: 50,
+      query: 'ms',
+      status: 'queued',
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('backtest routes reject invalid filters and surface admission conflicts', async () => {
+  const backtests = {
+    universe: () => assert.fail('invalid page must not reach the API'),
+    create: async () => {
+      throw new BacktestConflictError('Another full-universe backtest is already active.');
+    },
+    get: async () => backtestRun(),
+    results: async () => assert.fail('invalid filter must not reach the API'),
+    cancel: async () => backtestRun(),
+  } as unknown as BacktestApi;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, { backtests });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const base = `http://127.0.0.1:${address.port}`;
+    assert.equal((await fetch(`${base}/backtests/universe?limit=999`)).status, 400);
+    assert.equal(
+      (await fetch(`${base}/backtests/${backtestRun().id}/results?status=done`)).status,
+      400,
+    );
+    const conflict = await fetch(`${base}/backtests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(conflict.status, 409);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
   }
 });

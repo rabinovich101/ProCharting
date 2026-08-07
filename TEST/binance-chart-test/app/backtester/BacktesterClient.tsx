@@ -1,0 +1,1278 @@
+'use client';
+
+import Link from 'next/link';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
+import labStyles from '@/components/strategy/StrategyLab.module.css';
+import {
+  BacktesterApiError,
+  cancelBacktesterRun,
+  createBacktesterRun,
+  getBacktesterResults,
+  getBacktesterRun,
+  searchBacktesterUniverse,
+  type BacktesterResultRow,
+  type BacktesterResultsPage,
+  type BacktesterRun,
+  type BacktesterScope,
+  type BacktesterSummary,
+  type UniverseResponse,
+  type UniverseSecurity,
+} from './api';
+import { UniverseSelectorDialog } from './UniverseSelectorDialog';
+import styles from './backtester.module.css';
+
+type MobileView = 'editor' | 'results';
+type ResultTab = 'overview' | 'symbols' | 'guide';
+type ResultStatusFilter = 'all' | 'success' | 'error' | 'queued';
+
+const SOURCE_STORAGE_KEY = 'procharting.proscript.source.v1';
+const RUN_STORAGE_KEY = 'procharting.backtester.current-run.v1';
+const POLL_INTERVAL_MS = 2_000;
+const CREATE_RECOVERY_DELAYS_MS = [0, 250, 750, 1_500, 3_000] as const;
+const RESULT_PAGE_SIZE = 100;
+const MIN_BARS = 100;
+const MAX_BARS = 1_000;
+const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,29}$/;
+
+const EMPTY_UNIVERSE: UniverseResponse = {
+  items: [],
+  total: 0,
+  filteredTotal: 0,
+  version: '',
+  hash: '',
+  offset: 0,
+  limit: 1,
+  nextOffset: null,
+};
+
+const EMPTY_RESULTS: BacktesterResultsPage = {
+  items: [],
+  total: 0,
+  offset: 0,
+  limit: RESULT_PAGE_SIZE,
+  summary: null,
+  nextOffset: null,
+};
+
+const TIMEFRAME_OPTIONS = [
+  { value: '1h', label: '1 hour' },
+  { value: '4h', label: '4 hours' },
+  { value: '1d', label: '1 day' },
+  { value: '1w', label: '1 week' },
+  { value: '1M', label: '1 month' },
+] as const;
+
+const INTEGER_FORMATTER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  day: '2-digit',
+  month: 'short',
+  timeZone: 'UTC',
+  year: 'numeric',
+});
+
+const getErrorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+const persistCurrentRunId = (runId: string | null) => {
+  try {
+    if (runId) {
+      window.localStorage.setItem(RUN_STORAGE_KEY, runId);
+    } else {
+      window.localStorage.removeItem(RUN_STORAGE_KEY);
+    }
+  } catch {
+    // Run recovery is optional when browser storage is unavailable.
+  }
+};
+
+const isDefiniteRequestFailure = (error: unknown): error is BacktesterApiError =>
+  error instanceof BacktesterApiError && error.status >= 400 && error.status < 500;
+
+const recoverCreatedRun = async (requestId: string, signal?: AbortSignal) => {
+  let lastError: unknown = new Error('The run could not be found.');
+
+  for (const delayMs of CREATE_RECOVERY_DELAYS_MS) {
+    signal?.throwIfAborted();
+    if (delayMs > 0) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, delayMs));
+    }
+    signal?.throwIfAborted();
+
+    try {
+      return await getBacktesterRun(requestId, signal);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error;
+      if (isDefiniteRequestFailure(error) && error.status !== 404) throw error;
+    }
+  }
+
+  throw lastError;
+};
+
+const isActiveRun = (run: BacktesterRun | null) =>
+  run?.state === 'queued' || run?.state === 'running';
+
+const formatPercent = (value: number | null, digits = 2) =>
+  value === null || !Number.isFinite(value) ? '—' : `${value.toFixed(digits)}%`;
+
+const formatProfitFactor = (value: number | null) => {
+  if (value === null) return '—';
+  if (!Number.isFinite(value)) return '∞';
+  return value.toFixed(2);
+};
+
+const getTone = (value: number | null) => {
+  if (value === null || value === 0) return undefined;
+  return value > 0 ? 'positive' : 'negative';
+};
+
+const formatDate = (value: string | null) => {
+  if (!value) return '—';
+  const numeric = Number(value);
+  const epoch =
+    Number.isFinite(numeric) && Math.abs(numeric) < 10_000_000_000 ? numeric * 1_000 : numeric;
+  const date = new Date(Number.isFinite(epoch) ? epoch : value);
+  return Number.isNaN(date.getTime()) ? value : DATE_FORMATTER.format(date);
+};
+
+const formatDuration = (seconds: number) => {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  if (seconds < 3_600) return `${Math.ceil(seconds / 60)}m`;
+  const hours = Math.floor(seconds / 3_600);
+  const minutes = Math.ceil((seconds % 3_600) / 60);
+  return `${hours}h ${minutes}m`;
+};
+
+const runStateLabel = (run: BacktesterRun | null, canRun: boolean) => {
+  if (!run) return canRun ? 'Ready' : 'Choose symbols';
+  switch (run.state) {
+    case 'queued':
+      return 'Queued';
+    case 'running':
+      return 'Running';
+    case 'completed':
+      return 'Complete';
+    case 'partial':
+      return 'Complete with failures';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'failed':
+      return 'Error';
+  }
+};
+
+const runStatusTone = (run: BacktesterRun | null) => {
+  if (!run) return 'ready';
+  if (run.state === 'queued' || run.state === 'running') return 'running';
+  if (run.state === 'completed') return 'complete';
+  if (run.state === 'failed') return 'error';
+  return 'partial';
+};
+
+const rowStatusLabel = (
+  status: BacktesterResultRow['status'],
+  runState: BacktesterRun['state'] | undefined,
+) => {
+  if (status === 'queued' && runState === 'cancelled') return 'Not run';
+  switch (status) {
+    case 'success':
+      return 'Complete';
+    case 'error':
+      return 'Failed';
+    case 'running':
+      return 'Running';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return 'Queued';
+  }
+};
+
+const mergeRunSnapshot = (current: BacktesterRun | null, next: BacktesterRun): BacktesterRun => ({
+  ...next,
+  scope: next.scope ?? current?.scope ?? null,
+  timeframe: next.timeframe || current?.timeframe || '',
+  requestedBars: next.requestedBars || current?.requestedBars || 0,
+  asOf: next.asOf || current?.asOf || null,
+  universeVersion: next.universeVersion || current?.universeVersion || null,
+  summary: next.summary ?? current?.summary ?? null,
+});
+
+export function BacktesterClient() {
+  const titleId = useId();
+  const sourceId = useId();
+  const editorMobileTabId = useId();
+  const resultsMobileTabId = useId();
+  const editorPanelId = useId();
+  const resultsPanelId = useId();
+  const overviewTabId = useId();
+  const symbolsTabId = useId();
+  const guideTabId = useId();
+  const overviewPanelId = useId();
+  const symbolsPanelId = useId();
+  const guidePanelId = useId();
+  const sourceStorageReadyRef = useRef(false);
+  const selectedTimeframeRef = useRef('1d');
+
+  const [source, setSource] = useState(DEFAULT_PROSCRIPT_SOURCE);
+  const [scope, setScope] = useState<BacktesterScope>('selected');
+  const [selectedSymbols, setSelectedSymbols] = useState<UniverseSecurity[]>([]);
+  const [selectorOpen, setSelectorOpen] = useState(false);
+  const [timeframe, setTimeframe] = useState('1d');
+  const [bars, setBars] = useState(MAX_BARS);
+  const [universe, setUniverse] = useState<UniverseResponse>(EMPTY_UNIVERSE);
+  const [universeLoading, setUniverseLoading] = useState(true);
+  const [universeError, setUniverseError] = useState('');
+  const [universeReload, setUniverseReload] = useState(0);
+  const [run, setRun] = useState<BacktesterRun | null>(null);
+  const [runRestorePending, setRunRestorePending] = useState(true);
+  const [runActionPending, setRunActionPending] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [mobileView, setMobileView] = useState<MobileView>('editor');
+  const [activeTab, setActiveTab] = useState<ResultTab>('overview');
+  const [results, setResults] = useState<BacktesterResultsPage>(EMPTY_RESULTS);
+  const [resultsLoading, setResultsLoading] = useState(false);
+  const [resultsError, setResultsError] = useState('');
+  const [resultOffset, setResultOffset] = useState(0);
+  const [resultQueryInput, setResultQueryInput] = useState('');
+  const [resultQuery, setResultQuery] = useState('');
+  const [resultStatus, setResultStatus] = useState<ResultStatusFilter>('all');
+
+  const activeRun = isActiveRun(run);
+  const selectedCount = selectedSymbols.length;
+  const displayedSelectedCount = run?.scope === 'selected' ? run.total : selectedCount;
+  const displayedAllCount = run?.scope === 'all' ? run.total : universe.total;
+  const targetCount = run?.total || (scope === 'all' ? universe.total : selectedCount);
+  const canRun =
+    !universeLoading &&
+    !runRestorePending &&
+    !runActionPending &&
+    source.trim().length > 0 &&
+    bars >= MIN_BARS &&
+    bars <= MAX_BARS &&
+    (scope === 'all' ? Boolean(universe.version && universe.total > 0) : selectedCount > 0);
+
+  const summary = run?.summary ?? results.summary;
+  const completed = run?.completed ?? 0;
+  const progressTotal = run?.total || targetCount;
+  const progressPercent = progressTotal > 0 ? (completed / progressTotal) * 100 : 0;
+  const elapsedSeconds = useMemo(() => {
+    if (!run?.startedAt) return 0;
+    const start = new Date(run.startedAt).getTime();
+    const end = run.finishedAt ? new Date(run.finishedAt).getTime() : Date.now();
+    return Math.max(0, (end - start) / 1_000);
+  }, [run]);
+  const estimatedRemainingSeconds =
+    completed >= 5 && elapsedSeconds > 0 && progressTotal > completed
+      ? ((progressTotal - completed) * elapsedSeconds) / completed
+      : 0;
+
+  const clearCurrentRun = useCallback(() => {
+    setRun(null);
+    setResults(EMPTY_RESULTS);
+    setActionError('');
+    setResultsError('');
+    setResultOffset(0);
+    persistCurrentRunId(null);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let savedRunId = '';
+    try {
+      const savedSource = window.localStorage.getItem(SOURCE_STORAGE_KEY);
+      if (savedSource) setSource(savedSource);
+      savedRunId = window.localStorage.getItem(RUN_STORAGE_KEY)?.trim() ?? '';
+    } catch {
+      // Persistence is optional; the editor and new runs remain usable when storage is blocked.
+    } finally {
+      sourceStorageReadyRef.current = true;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const contextSymbol = params.get('symbol')?.trim().toUpperCase() ?? '';
+    if (SYMBOL_PATTERN.test(contextSymbol)) {
+      setSelectedSymbols([{ symbol: contextSymbol, name: contextSymbol, exchange: 'US' }]);
+    }
+    const contextTimeframe = params.get('timeframe')?.trim() ?? '';
+    if (TIMEFRAME_OPTIONS.some((option) => option.value === contextTimeframe)) {
+      setTimeframe(contextTimeframe);
+      selectedTimeframeRef.current = contextTimeframe;
+    }
+
+    if (!savedRunId) {
+      setRunRestorePending(false);
+      return () => controller.abort();
+    }
+
+    void recoverCreatedRun(savedRunId, controller.signal)
+      .then((restoredRun) => {
+        setRun(restoredRun);
+        if (restoredRun.scope) setScope(restoredRun.scope);
+        if (restoredRun.requestedBars > 0) setBars(restoredRun.requestedBars);
+        if (TIMEFRAME_OPTIONS.some((option) => option.value === restoredRun.timeframe)) {
+          setTimeframe(restoredRun.timeframe);
+          selectedTimeframeRef.current = restoredRun.timeframe;
+        }
+        setActiveTab('overview');
+        setMobileView('results');
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (isDefiniteRequestFailure(error)) {
+          persistCurrentRunId(null);
+          setActionError(`Saved run could not be restored. ${getErrorMessage(error)}`);
+        } else {
+          setActionError(
+            `Saved run could not be reached. Reload to reconnect. ${getErrorMessage(error)}`,
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRunRestorePending(false);
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!sourceStorageReadyRef.current) return;
+    try {
+      window.localStorage.setItem(SOURCE_STORAGE_KEY, source);
+    } catch {
+      // The run never depends on browser storage.
+    }
+  }, [source]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setUniverseLoading(true);
+    setUniverseError('');
+    void searchBacktesterUniverse('', 1, controller.signal)
+      .then(setUniverse)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setUniverse(EMPTY_UNIVERSE);
+        setUniverseError(getErrorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setUniverseLoading(false);
+      });
+    return () => controller.abort();
+  }, [universeReload]);
+
+  useEffect(() => {
+    if (!run || !isActiveRun(run)) return;
+    const controller = new AbortController();
+    let timeout: number | undefined;
+    let mounted = true;
+
+    const poll = async () => {
+      try {
+        const nextRun = await getBacktesterRun(run.id, controller.signal);
+        if (!mounted) return;
+        setRun((current) => mergeRunSnapshot(current, nextRun));
+        setActionError(nextRun.error ?? '');
+        if (isActiveRun(nextRun)) {
+          timeout = window.setTimeout(poll, POLL_INTERVAL_MS);
+        }
+      } catch (error) {
+        if (!mounted || (error instanceof DOMException && error.name === 'AbortError')) return;
+        setActionError(`Progress refresh failed. ${getErrorMessage(error)}`);
+        timeout = window.setTimeout(poll, POLL_INTERVAL_MS);
+      }
+    };
+
+    timeout = window.setTimeout(poll, POLL_INTERVAL_MS);
+    return () => {
+      mounted = false;
+      controller.abort();
+      if (timeout !== undefined) window.clearTimeout(timeout);
+    };
+  }, [run?.id, run?.state]);
+
+  useEffect(() => {
+    if (!run?.id) {
+      setResults(EMPTY_RESULTS);
+      return;
+    }
+    const controller = new AbortController();
+    setResultsLoading(true);
+    setResultsError('');
+    void getBacktesterResults(
+      run.id,
+      {
+        offset: resultOffset,
+        limit: RESULT_PAGE_SIZE,
+        query: resultQuery,
+        status: resultStatus,
+      },
+      controller.signal,
+    )
+      .then(setResults)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setResultsError(getErrorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setResultsLoading(false);
+      });
+    return () => controller.abort();
+  }, [resultOffset, resultQuery, resultStatus, run?.completed, run?.id, run?.state]);
+
+  const handleScopeChange = (nextScope: BacktesterScope) => {
+    if (activeRun || runRestorePending) return;
+    if (nextScope === 'all') {
+      selectedTimeframeRef.current = timeframe;
+      setTimeframe('1d');
+    } else {
+      setTimeframe(selectedTimeframeRef.current);
+      if (selectedSymbols.length === 0) setSelectorOpen(true);
+    }
+    setScope(nextScope);
+    clearCurrentRun();
+  };
+
+  const handleTimeframeChange = (nextTimeframe: string) => {
+    if (activeRun || runRestorePending) return;
+    setTimeframe(nextTimeframe);
+    selectedTimeframeRef.current = nextTimeframe;
+    clearCurrentRun();
+  };
+
+  const handleBarsChange = (nextBars: number) => {
+    if (activeRun || runRestorePending) return;
+    setBars(nextBars);
+    clearCurrentRun();
+  };
+
+  const startRun = useCallback(async () => {
+    if (!canRun || activeRun) return;
+    setRunActionPending(true);
+    clearCurrentRun();
+    setResultQuery('');
+    setResultQueryInput('');
+    setResultStatus('all');
+    setActiveTab('symbols');
+    setMobileView('results');
+    const requestId = window.crypto.randomUUID();
+    const asOf = Date.now();
+    persistCurrentRunId(requestId);
+    try {
+      const nextRun = await createBacktesterRun({
+        requestId,
+        scope,
+        ...(scope === 'selected' ? { symbols: selectedSymbols.map((stock) => stock.symbol) } : {}),
+        universeVersion: universe.version,
+        source,
+        timeframe: scope === 'all' ? '1d' : timeframe,
+        bars,
+        asOf,
+      });
+      setRun(nextRun);
+      persistCurrentRunId(nextRun.id);
+    } catch (error) {
+      if (isDefiniteRequestFailure(error)) {
+        persistCurrentRunId(null);
+        setActionError(getErrorMessage(error));
+        return;
+      }
+
+      try {
+        const recoveredRun = await recoverCreatedRun(requestId);
+        setRun(recoveredRun);
+        setActionError(recoveredRun.error ?? '');
+        persistCurrentRunId(recoveredRun.id);
+      } catch (recoveryError) {
+        if (isDefiniteRequestFailure(recoveryError)) {
+          persistCurrentRunId(null);
+          setActionError(`Run was not created. ${getErrorMessage(error)}`);
+        } else {
+          setActionError(
+            `Run creation could not be confirmed. Reload to reconnect. ${getErrorMessage(error)}`,
+          );
+        }
+      }
+    } finally {
+      setRunActionPending(false);
+    }
+  }, [
+    activeRun,
+    bars,
+    canRun,
+    clearCurrentRun,
+    scope,
+    selectedSymbols,
+    source,
+    timeframe,
+    universe.version,
+  ]);
+
+  const cancelRun = async () => {
+    if (!run || !activeRun || runActionPending) return;
+    setRunActionPending(true);
+    setActionError('');
+    try {
+      const cancelledRun = await cancelBacktesterRun(run.id);
+      setRun((current) => mergeRunSnapshot(current, cancelledRun));
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+    } finally {
+      setRunActionPending(false);
+    }
+  };
+
+  const handleRunAction = () => {
+    if (activeRun) {
+      void cancelRun();
+    } else {
+      void startRun();
+    }
+  };
+
+  const updateSource = (nextSource: string) => {
+    if (activeRun || runRestorePending) return;
+    setSource(nextSource);
+    clearCurrentRun();
+  };
+
+  const handleSourceKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      void startRun();
+      return;
+    }
+    if (event.key !== 'Tab' || activeRun) return;
+    event.preventDefault();
+    const textarea = event.currentTarget;
+    const selectionStart = textarea.selectionStart;
+    const selectionEnd = textarea.selectionEnd;
+    updateSource(`${source.slice(0, selectionStart)}  ${source.slice(selectionEnd)}`);
+    window.requestAnimationFrame(() => {
+      textarea.selectionStart = selectionStart + 2;
+      textarea.selectionEnd = selectionStart + 2;
+    });
+  };
+
+  const applyResultSearch = (event: FormEvent) => {
+    event.preventDefault();
+    setResultOffset(0);
+    setResultQuery(resultQueryInput.trim());
+  };
+
+  const resultTabs: Array<{ id: ResultTab; label: string; tabId: string; panelId: string }> = [
+    { id: 'overview', label: 'Overview', tabId: overviewTabId, panelId: overviewPanelId },
+    { id: 'symbols', label: 'Symbols', tabId: symbolsTabId, panelId: symbolsPanelId },
+    { id: 'guide', label: 'Language guide', tabId: guideTabId, panelId: guidePanelId },
+  ];
+
+  const runButtonLabel = activeRun
+    ? 'Cancel run'
+    : targetCount > 0
+      ? `Run ${INTEGER_FORMATTER.format(targetCount)}`
+      : 'Run backtest';
+
+  return (
+    <main className={`chart-terminal ${styles.page}`}>
+      <header className={styles.topbar}>
+        <div className={styles.brandLockup}>
+          <span aria-hidden="true" className={styles.brandMark}>
+            P
+          </span>
+          <span className={styles.brandCopy}>
+            <strong>ProCharting</strong>
+            <span>Backtester</span>
+          </span>
+        </div>
+        <Link aria-label="Back to chart" className={styles.backLink} href="/">
+          <span aria-hidden="true">←</span>
+          <span>Back to chart</span>
+        </Link>
+      </header>
+
+      <section aria-labelledby={titleId} className={styles.workbench}>
+        <header className={`${labStyles.header} ${styles.workbenchHeader}`}>
+          <div className={labStyles.titleGroup}>
+            <h1 className={labStyles.title} id={titleId}>
+              Advanced backtesting
+            </h1>
+            <span className={labStyles.languageBadge}>ProScript v1 · not Pine</span>
+          </div>
+          <span className={labStyles.headerSpacer} />
+          <span
+            className={`${labStyles.runStatus} ${styles.status}`}
+            data-status={runStatusTone(run)}
+            role="status"
+          >
+            <span aria-hidden="true" className={`${labStyles.statusDot} ${styles.statusDot}`} />
+            <span>{runStateLabel(run, canRun)}</span>
+          </span>
+          <button
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            aria-label={
+              activeRun
+                ? 'Cancel advanced backtest run'
+                : `Run backtest on ${INTEGER_FORMATTER.format(targetCount)} ${
+                    targetCount === 1 ? 'symbol' : 'symbols'
+                  }`
+            }
+            className={labStyles.runButton}
+            disabled={activeRun ? runActionPending : !canRun}
+            onClick={handleRunAction}
+            type="button"
+          >
+            {runActionPending ? 'Working…' : runButtonLabel}
+          </button>
+        </header>
+
+        <div className={`${labStyles.executionRail} ${styles.executionRail}`}>
+          <fieldset
+            className={styles.scopeSwitcher}
+            disabled={activeRun || runActionPending || runRestorePending}
+          >
+            <legend className={labStyles.srOnly}>Backtest universe</legend>
+            <label>
+              <input
+                checked={scope === 'selected'}
+                name="backtester-scope"
+                onChange={() => handleScopeChange('selected')}
+                type="radio"
+              />
+              <span>Selected {INTEGER_FORMATTER.format(displayedSelectedCount)}</span>
+            </label>
+            <label>
+              <input
+                checked={scope === 'all'}
+                name="backtester-scope"
+                onChange={() => handleScopeChange('all')}
+                type="radio"
+              />
+              <span>
+                All {universeLoading && !run ? '…' : INTEGER_FORMATTER.format(displayedAllCount)}
+              </span>
+            </label>
+          </fieldset>
+
+          {scope === 'selected' ? (
+            <button
+              className={styles.chooseSymbolsButton}
+              disabled={activeRun || runActionPending || runRestorePending}
+              onClick={() => setSelectorOpen(true)}
+              type="button"
+            >
+              Choose symbols
+            </button>
+          ) : null}
+
+          <label className={styles.compactField}>
+            <span>Timeframe</span>
+            <select
+              aria-describedby={scope === 'all' ? `${titleId}-daily-note` : undefined}
+              disabled={activeRun || runActionPending || runRestorePending || scope === 'all'}
+              onChange={(event) => handleTimeframeChange(event.target.value)}
+              value={scope === 'all' ? '1d' : timeframe}
+            >
+              {TIMEFRAME_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className={styles.compactField}>
+            <span>Bars</span>
+            <input
+              disabled={activeRun || runActionPending || runRestorePending}
+              max={MAX_BARS}
+              min={MIN_BARS}
+              onChange={(event) => handleBarsChange(Number(event.target.value))}
+              step={100}
+              type="number"
+              value={bars}
+            />
+          </label>
+
+          <span className={styles.runContext}>
+            {universeError ? (
+              <>
+                Universe unavailable
+                <button onClick={() => setUniverseReload((value) => value + 1)} type="button">
+                  Retry
+                </button>
+              </>
+            ) : scope === 'all' ? (
+              <span id={`${titleId}-daily-note`}>
+                Current US listings · daily only · cached history only · universe{' '}
+                {run?.universeVersion || universe.version || 'loading'}
+              </span>
+            ) : (
+              `${INTEGER_FORMATTER.format(displayedSelectedCount)} selected · up to ${INTEGER_FORMATTER.format(
+                bars,
+              )} bars each`
+            )}
+          </span>
+
+          {run ? (
+            <span
+              aria-label="Backtest progress"
+              aria-valuemax={Math.max(progressTotal, 1)}
+              aria-valuemin={0}
+              aria-valuenow={Math.min(completed, Math.max(progressTotal, 1))}
+              aria-valuetext={`${INTEGER_FORMATTER.format(completed)} of ${INTEGER_FORMATTER.format(
+                progressTotal,
+              )} symbols processed`}
+              className={styles.progressRail}
+              role="progressbar"
+            >
+              <span style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }} />
+            </span>
+          ) : null}
+        </div>
+
+        <div className={`${labStyles.content} ${styles.content}`}>
+          <div
+            aria-label="Backtester workspace"
+            className={labStyles.mobileSwitcher}
+            role="tablist"
+          >
+            <button
+              aria-controls={editorPanelId}
+              aria-selected={mobileView === 'editor'}
+              className={labStyles.mobileTab}
+              id={editorMobileTabId}
+              onClick={() => setMobileView('editor')}
+              role="tab"
+              type="button"
+            >
+              Editor
+            </button>
+            <button
+              aria-controls={resultsPanelId}
+              aria-selected={mobileView === 'results'}
+              className={labStyles.mobileTab}
+              id={resultsMobileTabId}
+              onClick={() => setMobileView('results')}
+              role="tab"
+              type="button"
+            >
+              Results
+            </button>
+          </div>
+
+          <div
+            className={`${labStyles.workspace} ${styles.workspace}`}
+            data-mobile-view={mobileView}
+          >
+            <section
+              aria-labelledby={editorMobileTabId}
+              className={labStyles.editor}
+              id={editorPanelId}
+              role="tabpanel"
+            >
+              <div className={labStyles.paneHeader}>
+                <label className={labStyles.sourceLabel} htmlFor={sourceId}>
+                  ProScript strategy source
+                </label>
+                <span className={labStyles.paneHeaderSpacer} />
+                <button
+                  className={labStyles.editorAction}
+                  disabled={activeRun}
+                  onClick={() => updateSource(DEFAULT_PROSCRIPT_SOURCE)}
+                  type="button"
+                >
+                  Restore example
+                </button>
+              </div>
+              <textarea
+                aria-describedby={`${sourceId}-hint`}
+                autoCapitalize="off"
+                autoComplete="off"
+                autoCorrect="off"
+                className={labStyles.source}
+                disabled={activeRun || runRestorePending}
+                id={sourceId}
+                onChange={(event) => updateSource(event.target.value)}
+                onKeyDown={handleSourceKeyDown}
+                spellCheck={false}
+                value={source}
+              />
+              <div className={labStyles.editorFooter} id={`${sourceId}-hint`}>
+                <span>Saved in this browser</span>
+                <span>{source.split('\n').length} lines · Ctrl/⌘ Enter to run</span>
+              </div>
+            </section>
+
+            <section
+              aria-busy={activeRun || resultsLoading}
+              aria-labelledby={resultsMobileTabId}
+              className={labStyles.results}
+              id={resultsPanelId}
+              role="tabpanel"
+            >
+              <div aria-label="Advanced backtest results" className={labStyles.tabs} role="tablist">
+                {resultTabs.map((tab) => (
+                  <button
+                    aria-controls={tab.panelId}
+                    aria-selected={activeTab === tab.id}
+                    className={labStyles.tab}
+                    id={tab.tabId}
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    role="tab"
+                    type="button"
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className={labStyles.resultBody}>
+                {actionError ? (
+                  <div className={labStyles.errorBanner} role="alert">
+                    <span className={labStyles.errorLabel}>Backtest error</span>
+                    <span>{actionError}</span>
+                  </div>
+                ) : null}
+
+                {resultsError && activeTab === 'symbols' ? (
+                  <div className={labStyles.errorBanner} role="alert">
+                    <span className={labStyles.errorLabel}>Results unavailable</span>
+                    <span>{resultsError}</span>
+                  </div>
+                ) : null}
+
+                {activeTab === 'overview' ? (
+                  <OverviewPanel
+                    elapsedSeconds={elapsedSeconds}
+                    estimatedRemainingSeconds={estimatedRemainingSeconds}
+                    panelId={overviewPanelId}
+                    run={run}
+                    summary={summary}
+                    tabId={overviewTabId}
+                    targetCount={targetCount}
+                  />
+                ) : null}
+
+                {activeTab === 'symbols' ? (
+                  <SymbolsPanel
+                    filter={resultStatus}
+                    loading={resultsLoading}
+                    offset={resultOffset}
+                    onFilterChange={(nextFilter) => {
+                      setResultOffset(0);
+                      setResultStatus(nextFilter);
+                    }}
+                    onNext={() =>
+                      setResultOffset(
+                        results.nextOffset ??
+                          Math.min(results.total, resultOffset + RESULT_PAGE_SIZE),
+                      )
+                    }
+                    onPrevious={() => setResultOffset(Math.max(0, resultOffset - RESULT_PAGE_SIZE))}
+                    onQueryChange={setResultQueryInput}
+                    onSearch={applyResultSearch}
+                    panelId={symbolsPanelId}
+                    query={resultQueryInput}
+                    results={results}
+                    run={run}
+                    runTimeframe={run?.timeframe || timeframe}
+                    tabId={symbolsTabId}
+                  />
+                ) : null}
+
+                {activeTab === 'guide' ? (
+                  <GuidePanel panelId={guidePanelId} tabId={guideTabId} />
+                ) : null}
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <UniverseSelectorDialog
+        onApply={(symbols) => {
+          setSelectedSymbols(symbols);
+          setSelectorOpen(false);
+          setScope('selected');
+          clearCurrentRun();
+        }}
+        onCancel={() => setSelectorOpen(false)}
+        open={selectorOpen}
+        selected={selectedSymbols}
+        universeTotal={universe.total}
+      />
+    </main>
+  );
+}
+
+function OverviewPanel({
+  elapsedSeconds,
+  estimatedRemainingSeconds,
+  panelId,
+  run,
+  summary,
+  tabId,
+  targetCount,
+}: {
+  elapsedSeconds: number;
+  estimatedRemainingSeconds: number;
+  panelId: string;
+  run: BacktesterRun | null;
+  summary: BacktesterSummary | null;
+  tabId: string;
+  targetCount: number;
+}) {
+  if (!run) {
+    return (
+      <div aria-labelledby={tabId} id={panelId} role="tabpanel">
+        <EmptyState
+          body={
+            targetCount > 0
+              ? 'Run the source to compare one frozen strategy across this universe.'
+              : 'Choose at least one symbol or select the full US-listed universe.'
+          }
+          title={targetCount > 0 ? 'Ready to run' : 'Choose a universe'}
+        />
+      </div>
+    );
+  }
+
+  const remaining = Math.max(0, run.total - run.completed);
+  return (
+    <div aria-labelledby={tabId} className={labStyles.overview} id={panelId} role="tabpanel">
+      <div className={styles.progressSummary}>
+        <div>
+          <strong>{runStateLabel(run, true)}</strong>
+          <span>
+            {INTEGER_FORMATTER.format(run.completed)} / {INTEGER_FORMATTER.format(run.total)}{' '}
+            processed
+          </span>
+        </div>
+        <span>
+          {run.succeeded.toLocaleString('en-US')} complete · {run.failed.toLocaleString('en-US')}{' '}
+          failed · {remaining.toLocaleString('en-US')} remaining
+        </span>
+        <span>
+          Elapsed {formatDuration(elapsedSeconds)}
+          {estimatedRemainingSeconds > 0
+            ? ` · estimated ${formatDuration(estimatedRemainingSeconds)} left`
+            : ''}
+        </span>
+      </div>
+
+      <dl className={labStyles.ledger}>
+        <Metric label="Processed" value={INTEGER_FORMATTER.format(run.completed)} />
+        <Metric label="Successful" value={INTEGER_FORMATTER.format(run.succeeded)} />
+        <Metric
+          label="Failed"
+          tone={run.failed > 0 ? 'negative' : undefined}
+          value={INTEGER_FORMATTER.format(run.failed)}
+        />
+        <Metric
+          label="Progress"
+          value={formatPercent(run.total > 0 ? (run.completed / run.total) * 100 : 0, 1)}
+        />
+        {summary ? (
+          <>
+            <Metric label="Profitable" value={INTEGER_FORMATTER.format(summary.profitable)} />
+            <Metric
+              label="Capital-wtd mean"
+              tone={getTone(summary.capitalWeightedReturnPercent)}
+              value={formatPercent(summary.capitalWeightedReturnPercent)}
+            />
+            <Metric
+              label="Median return"
+              tone={getTone(summary.medianReturnPercent)}
+              value={formatPercent(summary.medianReturnPercent)}
+            />
+            <Metric
+              label="Worst symbol DD"
+              tone={summary.worstDrawdownPercent > 0 ? 'negative' : undefined}
+              value={formatPercent(summary.worstDrawdownPercent)}
+            />
+            <Metric label="Combined win rate" value={formatPercent(summary.winRatePercent)} />
+            <Metric label="Combined PF" value={formatProfitFactor(summary.profitFactor)} />
+            <Metric label="Total trades" value={INTEGER_FORMATTER.format(summary.totalTrades)} />
+          </>
+        ) : null}
+      </dl>
+
+      <dl className={labStyles.properties}>
+        <Property label="Run ID" value={run.id} />
+        <Property label="Timeframe" value={run.timeframe || '—'} />
+        <Property label="Requested bars" value={INTEGER_FORMATTER.format(run.requestedBars)} />
+        <Property label="Universe version" value={run.universeVersion || '—'} />
+        <Property label="Cutoff" value={formatDate(run.asOf)} />
+        <Property label="Started" value={formatDate(run.startedAt)} />
+        <Property label="Finished" value={formatDate(run.finishedAt)} />
+      </dl>
+
+      <p className={styles.quantDisclosure}>
+        Each symbol uses independent capital. Aggregate ratios include successful rows only;
+        drawdown is the worst single-symbol result, not a combined equity curve.
+      </p>
+    </div>
+  );
+}
+
+function SymbolsPanel({
+  filter,
+  loading,
+  offset,
+  onFilterChange,
+  onNext,
+  onPrevious,
+  onQueryChange,
+  onSearch,
+  panelId,
+  query,
+  results,
+  run,
+  runTimeframe,
+  tabId,
+}: {
+  filter: ResultStatusFilter;
+  loading: boolean;
+  offset: number;
+  onFilterChange: (filter: ResultStatusFilter) => void;
+  onNext: () => void;
+  onPrevious: () => void;
+  onQueryChange: (query: string) => void;
+  onSearch: (event: FormEvent) => void;
+  panelId: string;
+  query: string;
+  results: BacktesterResultsPage;
+  run: BacktesterRun | null;
+  runTimeframe: string;
+  tabId: string;
+}) {
+  const firstVisible = results.total === 0 ? 0 : offset + 1;
+  const lastVisible = Math.min(results.total, offset + results.items.length);
+  const hasNext = results.nextOffset !== null || offset + results.limit < results.total;
+
+  return (
+    <div aria-labelledby={tabId} className={styles.symbolsPanel} id={panelId} role="tabpanel">
+      <div className={styles.resultsToolbar}>
+        <form className={styles.resultSearch} onSubmit={onSearch} role="search">
+          <label className={labStyles.srOnly} htmlFor={`${panelId}-search`}>
+            Search result symbols
+          </label>
+          <input
+            id={`${panelId}-search`}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="Find symbol"
+            type="search"
+            value={query}
+          />
+          <button type="submit">Search</button>
+        </form>
+        <label className={styles.resultFilter}>
+          <span>Status</span>
+          <select
+            onChange={(event) => onFilterChange(event.target.value as ResultStatusFilter)}
+            value={filter}
+          >
+            <option value="all">All rows</option>
+            <option value="success">Complete</option>
+            <option value="error">Failed</option>
+            <option value="queued">Queued</option>
+          </select>
+        </label>
+        <span className={styles.resultCount}>
+          {firstVisible.toLocaleString('en-US')}–{lastVisible.toLocaleString('en-US')} of{' '}
+          {results.total.toLocaleString('en-US')}
+        </span>
+      </div>
+
+      {!run ? (
+        <EmptyState
+          body="Completed and failed symbols will appear here as the run advances."
+          title="No run yet"
+        />
+      ) : results.items.length === 0 && !loading ? (
+        <EmptyState
+          body={
+            isActiveRun(run)
+              ? 'Results will appear as symbols finish.'
+              : 'Change the result search or status filter.'
+          }
+          title={isActiveRun(run) ? 'Waiting for the first result' : 'No matching results'}
+        />
+      ) : (
+        <div className={styles.resultTableWrap}>
+          <table className={styles.resultTable}>
+            <caption className={labStyles.srOnly}>Per-symbol advanced backtest comparison</caption>
+            <thead>
+              <tr>
+                <th scope="col">Symbol</th>
+                <th scope="col">Status</th>
+                <th scope="col">Bars</th>
+                <th scope="col">History</th>
+                <th scope="col">Net return</th>
+                <th scope="col">Buy &amp; hold</th>
+                <th scope="col">Excess</th>
+                <th scope="col">Max DD</th>
+                <th scope="col">Trades</th>
+                <th scope="col">Win rate</th>
+                <th scope="col">PF</th>
+                <th scope="col">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.items.map((row) => (
+                <tr key={`${row.ordinal ?? row.symbol}-${row.symbol}`}>
+                  <th scope="row">
+                    <strong>{row.symbol}</strong>
+                    <small>{row.name === row.symbol ? row.exchange : row.name}</small>
+                  </th>
+                  <td>
+                    <span className={styles.rowStatus} data-status={row.status}>
+                      {rowStatusLabel(row.status, run?.state)}
+                    </span>
+                    {row.error ? <small className={styles.rowError}>{row.error}</small> : null}
+                  </td>
+                  <td>{row.bars === null ? '—' : INTEGER_FORMATTER.format(row.bars)}</td>
+                  <td>
+                    {row.rangeStart || row.rangeEnd
+                      ? `${formatDate(row.rangeStart)} – ${formatDate(row.rangeEnd)}`
+                      : '—'}
+                  </td>
+                  <td data-tone={getTone(row.netReturnPercent)}>
+                    {formatPercent(row.netReturnPercent)}
+                  </td>
+                  <td data-tone={getTone(row.buyHoldReturnPercent)}>
+                    {formatPercent(row.buyHoldReturnPercent)}
+                  </td>
+                  <td data-tone={getTone(row.excessReturnPercent)}>
+                    {formatPercent(row.excessReturnPercent)}
+                  </td>
+                  <td
+                    data-tone={
+                      row.maxDrawdownPercent && row.maxDrawdownPercent > 0 ? 'negative' : undefined
+                    }
+                  >
+                    {formatPercent(row.maxDrawdownPercent)}
+                  </td>
+                  <td>
+                    {row.totalTrades === null ? '—' : INTEGER_FORMATTER.format(row.totalTrades)}
+                  </td>
+                  <td>{formatPercent(row.winRatePercent)}</td>
+                  <td>{formatProfitFactor(row.profitFactor)}</td>
+                  <td>
+                    {row.status === 'success' ? (
+                      <Link
+                        aria-label={`Open ${row.symbol} chart`}
+                        className={styles.openChartLink}
+                        href={`/?symbol=${encodeURIComponent(`STOCK:${row.symbol}`)}&timeframe=${encodeURIComponent(
+                          runTimeframe,
+                        )}`}
+                      >
+                        Open chart
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <footer className={styles.resultsPager}>
+        <span aria-live="polite">
+          Showing {firstVisible.toLocaleString('en-US')}–{lastVisible.toLocaleString('en-US')} of{' '}
+          {results.total.toLocaleString('en-US')} rows
+        </span>
+        <div>
+          <button disabled={loading || offset === 0} onClick={onPrevious} type="button">
+            Previous
+          </button>
+          <button disabled={loading || !hasNext} onClick={onNext} type="button">
+            Next
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function GuidePanel({ panelId, tabId }: { panelId: string; tabId: string }) {
+  return (
+    <div aria-labelledby={tabId} className={labStyles.guide} id={panelId} role="tabpanel">
+      <p className={labStyles.guideIntro}>
+        Advanced runs freeze one ProScript source, universe version, cutoff, timeframe, and bar
+        limit so every symbol is evaluated on the same request definition.
+      </p>
+      <section className={labStyles.guideSection}>
+        <h3>Selected</h3>
+        <p>
+          Search the current US-listed universe and choose a focused symbol set. Selected runs may
+          use any supported timeframe.
+        </p>
+      </section>
+      <section className={labStyles.guideSection}>
+        <h3>All US-listed</h3>
+        <p>
+          Full-universe runs use the exact displayed universe version and daily candles. The listing
+          set is present-day and does not reconstruct historical membership.
+        </p>
+      </section>
+      <section className={labStyles.guideSection}>
+        <h3>Execution</h3>
+        <p>
+          Jobs read the existing market-data cache only and never fetch from providers. Signals are
+          evaluated at bar close and fill at the next bar open. Symbols without enough cached
+          coverage stay visible as failed rows and are excluded from summary ratios.
+        </p>
+      </section>
+      <section className={labStyles.guideSection}>
+        <h3>Working example</h3>
+        <pre>{DEFAULT_PROSCRIPT_SOURCE}</pre>
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className={labStyles.metric}>
+      <dt>{label}</dt>
+      <dd data-tone={tone} title={value}>
+        <span className={labStyles.metricPrimary}>{value}</span>
+      </dd>
+    </div>
+  );
+}
+
+function Property({ label, value }: { label: string; value: string }) {
+  return (
+    <div className={labStyles.property}>
+      <dt>{label}</dt>
+      <dd title={value}>{value}</dd>
+    </div>
+  );
+}
+
+function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className={labStyles.emptyState}>
+      <strong>{title}</strong>
+      <span>{body}</span>
+    </div>
+  );
+}

@@ -5,6 +5,7 @@
     "declaration": false,
     "declarationMap": false,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "incremental": false,
     // This package bundles code owned by TEST/binance-chart-test, so it follows
     // that app's strictness (plain "strict") instead of the root extras.

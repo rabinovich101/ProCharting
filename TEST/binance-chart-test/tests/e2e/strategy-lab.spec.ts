@@ -28,61 +28,6 @@ const createMockKlines = () => {
   });
 };
 
-interface StockRequestRecord {
-  symbol: string;
-  interval: string;
-  limit: string;
-  endTime: string;
-}
-
-const installStockMocks = async (
-  page: Page,
-  options: { delayMs?: number; failAll?: boolean; failSymbols?: readonly string[] } = {},
-) => {
-  const requests: StockRequestRecord[] = [];
-  const failures = new Set(options.failSymbols ?? []);
-  let active = 0;
-  let maxActive = 0;
-
-  await page.route(
-    (url) => url.pathname === '/api/stocks',
-    async (route) => {
-      const url = new URL(route.request().url());
-      const symbol = url.searchParams.get('symbol') ?? '';
-      requests.push({
-        symbol,
-        interval: url.searchParams.get('interval') ?? '',
-        limit: url.searchParams.get('limit') ?? '',
-        endTime: url.searchParams.get('endTime') ?? '',
-      });
-      active += 1;
-      maxActive = Math.max(maxActive, active);
-      if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
-      active -= 1;
-
-      if (options.failAll || failures.has(symbol)) {
-        await route.fulfill({
-          body: JSON.stringify({ error: `Mock provider failure for ${symbol}` }),
-          contentType: 'application/json',
-          status: 503,
-        });
-        return;
-      }
-
-      await route.fulfill({
-        body: JSON.stringify(createMockKlines()),
-        contentType: 'application/json',
-        status: 200,
-      });
-    },
-  );
-
-  return {
-    requests,
-    getMaxActive: () => maxActive,
-  };
-};
-
 const installMarketMocks = async (page: Page) => {
   await page.addInitScript(() => {
     class MockWebSocket {
@@ -224,6 +169,11 @@ test.describe('Strategy Lab', () => {
     await expect(runButton).toBeEnabled();
     await expect(source).toBeVisible();
     await expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+    await expect(lab.getByRole('link', { name: 'Advanced backtesting' })).toHaveAttribute(
+      'href',
+      /\/backtester\?symbol=.*&timeframe=/,
+    );
+    await expect(lab.getByRole('radio', { name: /Selected|All/ })).toHaveCount(0);
     await expect(lab.getByText('Complete', { exact: true })).toBeVisible();
 
     const overviewPanel = await tabPanelControlledBy(page, overviewTab);
@@ -287,152 +237,16 @@ test.describe('Strategy Lab', () => {
     await expect(trigger).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('runs selected stocks with one cutoff and drills into a symbol result', async ({ page }) => {
-    await openApp(page);
-    const stockMocks = await installStockMocks(page, { delayMs: 80 });
-    await page.getByRole('button', { name: 'Strategy tester' }).click();
-
-    const lab = strategyLab(page);
-    const selectedMode = lab.getByRole('radio', { name: 'Selected 0' });
-    await selectedMode.check();
-
-    const selector = page.getByRole('dialog', { name: 'Choose stocks to test' });
-    await expect(selector).toBeVisible();
-    await selector.getByRole('searchbox').press('Escape');
-    await expect(selector).toBeHidden();
-    await expect(lab.getByRole('radio', { name: 'Current' })).toBeChecked();
-    await expect(selectedMode).toBeFocused();
-    await selectedMode.check();
-    await expect(selector).toBeVisible();
-    const search = selector.getByRole('searchbox', { name: 'Search catalog' });
-    await expect(search).toBeFocused();
-    await search.press('Shift+Tab');
-    await expect(selector.getByRole('button', { name: 'Close stock selector' })).toBeFocused();
-    await selector.getByRole('button', { name: 'Close stock selector' }).press('Shift+Tab');
-    await expect(selector.getByRole('button', { name: 'Cancel' })).toBeFocused();
-    await selector.getByRole('button', { name: 'Cancel' }).press('Tab');
-    await expect(selector.getByRole('button', { name: 'Close stock selector' })).toBeFocused();
-    await selector.getByRole('checkbox', { name: /AAPL/ }).check();
-    await selector.getByRole('checkbox', { name: /MSFT/ }).check();
-    await selector.getByRole('button', { name: 'Test 2 stocks' }).click();
-    await expect(selector).toBeHidden();
-    await expect(lab.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
-
-    await lab.getByRole('button', { name: 'Run backtest' }).click();
-    await expect(lab.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    await expect(lab.getByRole('progressbar', { name: 'Batch backtest progress' })).toBeVisible();
-    await expect(lab.getByText('2 complete · 0 failed', { exact: true })).toBeVisible();
-
-    expect(stockMocks.requests).toHaveLength(2);
-    expect(stockMocks.requests.map((request) => request.symbol)).toEqual(['AAPL', 'MSFT']);
-    expect(new Set(stockMocks.requests.map((request) => request.endTime)).size).toBe(1);
-    expect(new Set(stockMocks.requests.map((request) => request.interval)).size).toBe(1);
-    expect(stockMocks.requests[0].interval).not.toBe('');
-    expect(stockMocks.requests.every((request) => request.limit === '1000')).toBe(true);
-    const sharedCutoff = new Date(Number(stockMocks.requests[0].endTime)).toISOString();
-    await expect(lab.getByText(`cutoff ${sharedCutoff}`, { exact: true })).toBeVisible();
-    await expect(lab.getByText(/available history and tested ranges may differ/i)).toBeVisible();
-
-    await lab.getByRole('button', { name: 'View AAPL result' }).click();
-    const overviewTab = lab.getByRole('tab', { name: 'Overview', exact: true });
-    await expect(overviewTab).toHaveAttribute('aria-selected', 'true');
-    await expect(overviewTab).toBeFocused();
-    const overviewPanel = await tabPanelControlledBy(page, overviewTab);
-    await expect(overviewPanel.getByText('AAPL', { exact: true })).toBeVisible();
-    await expect(overviewPanel.getByText('Net profit', { exact: true })).toBeVisible();
-    await lab.getByRole('tab', { name: 'Trades', exact: true }).click();
-    await expect(lab.getByText('Trades for AAPL', { exact: true })).toBeVisible();
-  });
-
-  test('runs all curated stocks with bounded fan-out and keeps partial failures', async ({
-    page,
-  }) => {
-    await openApp(page);
-    const stockMocks = await installStockMocks(page, { delayMs: 30, failSymbols: ['UNH'] });
-    await page.getByRole('button', { name: 'Strategy tester' }).click();
-
-    const lab = strategyLab(page);
-    await lab.getByRole('radio', { name: 'All 24' }).check();
-    await expect(lab.getByRole('tab', { name: 'Stocks 24' })).toBeVisible();
-    await lab.getByRole('button', { name: 'Run backtest' }).click();
-    await expect(lab.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    await expect(lab.getByText('23 complete · 1 failed', { exact: true })).toBeVisible();
-
-    expect(stockMocks.requests).toHaveLength(24);
-    expect(new Set(stockMocks.requests.map((request) => request.symbol)).size).toBe(24);
-    expect(new Set(stockMocks.requests.map((request) => request.endTime)).size).toBe(1);
-    expect(new Set(stockMocks.requests.map((request) => request.interval)).size).toBe(1);
-    expect(stockMocks.requests[0].interval).not.toBe('');
-    expect(stockMocks.requests.every((request) => request.limit === '1000')).toBe(true);
-    expect(stockMocks.getMaxActive()).toBeLessThanOrEqual(3);
-
-    const failedRow = lab.getByRole('row').filter({ hasText: 'UNH' });
-    await expect(failedRow).toContainText('Failed');
-    await expect(failedRow).toContainText('Mock provider failure for UNH');
-    await expect(lab.getByRole('status')).toContainText('Complete with 1 failure');
-  });
-
-  test('reports an all-provider failure without zero-performance aggregates', async ({ page }) => {
-    await openApp(page);
-    await installStockMocks(page, { failAll: true });
-    await page.getByRole('button', { name: 'Strategy tester' }).click();
-
-    const lab = strategyLab(page);
-    await lab.getByRole('radio', { name: 'All 24' }).check();
-    await lab.getByRole('button', { name: 'Run backtest' }).click();
-
-    await expect(lab.getByText('0 complete · 24 failed', { exact: true })).toBeVisible();
-    await expect(lab.getByRole('alert')).toContainText('No selected stock produced a result');
-    await expect(lab.getByText('Capital-wtd mean', { exact: true })).toHaveCount(0);
-    await expect(lab.getByText('Median return', { exact: true })).toHaveCount(0);
-  });
-
-  test('cancels the queued stock work without starting another request', async ({ page }) => {
-    await openApp(page);
-    const stockMocks = await installStockMocks(page, { delayMs: 250 });
-    await page.getByRole('button', { name: 'Strategy tester' }).click();
-
-    const lab = strategyLab(page);
-    await lab.getByRole('radio', { name: 'All 24' }).check();
-    await lab.getByRole('button', { name: 'Run backtest' }).click();
-    await expect(lab.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    await expect.poll(() => stockMocks.requests.length).toBe(3);
-    await lab.getByRole('button', { name: 'Cancel run' }).click();
-    const requestsAtCancellation = stockMocks.requests.length;
-
-    await expect(lab.getByText('Ready', { exact: true })).toBeVisible();
-    await page.waitForTimeout(350);
-    expect(stockMocks.requests).toHaveLength(requestsAtCancellation);
-    expect(requestsAtCancellation).toBeLessThanOrEqual(3);
-  });
-
   test('stays within a 390 by 844 viewport without page overflow', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openApp(page);
 
     await page.getByRole('button', { name: 'Strategy tester' }).click();
-    await installStockMocks(page);
     const lab = strategyLab(page);
     await expect(lab).toBeVisible();
+    await expect(lab.getByRole('link', { name: 'Advanced backtesting' })).toBeVisible();
     await expectPanelInsideViewport(page, lab);
 
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-        ),
-      )
-      .toBe(true);
-
-    await lab.getByRole('radio', { name: 'Selected 0' }).check();
-    const selector = page.getByRole('dialog', { name: 'Choose stocks to test' });
-    await expect(selector).toBeVisible();
-    await expect(selector.getByRole('searchbox', { name: 'Search catalog' })).toBeVisible();
-    await expectPanelInsideViewport(page, selector);
-    await selector.getByRole('checkbox', { name: /AAPL/ }).check();
-    await selector.getByRole('button', { name: 'Test 1 stock' }).click();
-    await lab.getByRole('button', { name: 'Run backtest' }).click();
-    await expect(lab.getByText('1 complete · 0 failed', { exact: true })).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate(

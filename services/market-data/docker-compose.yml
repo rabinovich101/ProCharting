@@ -11,8 +11,8 @@
 services:
   market-data:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: services/market-data/Dockerfile
     image: procharting-market-data:local
     restart: unless-stopped
     ports:
@@ -26,6 +26,12 @@ services:
       ALPACA_API_KEY_ID: "${ALPACA_API_KEY_ID:-}"
       ALPACA_SECRET_KEY: "${ALPACA_SECRET_KEY:-}"
       ALPACA_API_SECRET_KEY: "${ALPACA_API_SECRET_KEY:-}"
+      BACKTEST_POLL_MS: "${BACKTEST_POLL_MS:-}"
+      BACKTEST_LEASE_MS: "${BACKTEST_LEASE_MS:-}"
+      BACKTEST_MAX_ACTIVE_SELECTED_RUNS: "${BACKTEST_MAX_ACTIVE_SELECTED_RUNS:-8}"
+      BACKTEST_RETENTION_DAYS: "${BACKTEST_RETENTION_DAYS:-30}"
+      BACKTEST_CLEANUP_INTERVAL_MS: "${BACKTEST_CLEANUP_INTERVAL_MS:-3600000}"
+      BACKTEST_WORKER_ENABLED: "${BACKTEST_WORKER_ENABLED:-1}"
     networks:
       - default
       - supabase

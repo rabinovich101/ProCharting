@@ -170,7 +170,7 @@ for interval in $INTERVALS; do
     run --rm --no-deps \
     -v "$SYMBOLS_FILE:/symbols/us-stocks.txt:ro" \
     market-data \
-    node dist/backfill.js \
+    node dist/services/market-data/src/backfill.js \
       --symbols-file=/symbols/us-stocks.txt \
       --intervals="$interval" \
       --sleep-ms="$SLEEP_MS" \
