@@ -77,30 +77,30 @@ export function UniverseSelectorDialog({
   }, [open, selected]);
 
   useEffect(() => {
-    if (!open || showSelected) return;
-    const normalizedQuery = query.trim();
-    if (!normalizedQuery) {
-      setResults([]);
+    if (!open || showSelected) {
       setLoading(false);
-      setError('');
       return;
     }
+    const normalizedQuery = query.trim();
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => {
-      setLoading(true);
-      setError('');
-      void searchBacktesterUniverse(normalizedQuery, SEARCH_LIMIT, controller.signal)
-        .then((response) => setResults(response.items))
-        .catch((searchError: unknown) => {
-          if (searchError instanceof DOMException && searchError.name === 'AbortError') return;
-          setResults([]);
-          setError(getErrorMessage(searchError));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    }, 250);
+    setLoading(true);
+    setError('');
+    const timeout = window.setTimeout(
+      () => {
+        void searchBacktesterUniverse(normalizedQuery, SEARCH_LIMIT, controller.signal)
+          .then((response) => setResults(response.items))
+          .catch((searchError: unknown) => {
+            if (searchError instanceof DOMException && searchError.name === 'AbortError') return;
+            setResults([]);
+            setError(getErrorMessage(searchError));
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setLoading(false);
+          });
+      },
+      normalizedQuery ? 250 : 0,
+    );
 
     return () => {
       window.clearTimeout(timeout);
@@ -156,16 +156,19 @@ export function UniverseSelectorDialog({
   };
 
   const selectionAtLimit = draft.length >= MAX_SELECTED_SYMBOLS;
+  const hasQuery = Boolean(query.trim());
   const searchStatus = loading
-    ? 'Searching the US-listed universe.'
+    ? hasQuery
+      ? 'Searching the US-listed universe.'
+      : 'Loading US-listed symbols.'
     : error
       ? `Search failed. ${error}`
       : showSelected
         ? `${draft.length} selected ${draft.length === 1 ? 'symbol' : 'symbols'}${
             selectionAtLimit ? '. Selection limit reached.' : '.'
           }`
-        : !query.trim()
-          ? `Type a ticker character to search ${universeTotal.toLocaleString('en-US')} symbols.`
+        : !hasQuery
+          ? `Showing the first ${results.length.toLocaleString('en-US')} of ${universeTotal.toLocaleString('en-US')} symbols. Search by ticker to filter.`
           : results.length === SEARCH_LIMIT
             ? `Showing the first ${SEARCH_LIMIT} matches. Refine the search for more.`
             : `${results.length} ${results.length === 1 ? 'match' : 'matches'}.`;
@@ -190,7 +193,7 @@ export function UniverseSelectorDialog({
           <div>
             <h2 id={titleId}>Choose US-listed symbols</h2>
             <p id={descriptionId}>
-              Search the current universe by ticker and build a focused comparison set of up to 500
+              Browse or search the current universe and build a focused comparison set of up to 500
               symbols.
             </p>
           </div>
@@ -256,13 +259,19 @@ export function UniverseSelectorDialog({
 
           {!loading && !error && visibleStocks.length === 0 ? (
             <div className={styles.selectorEmpty}>
-              <strong>{showSelected ? 'No symbols selected' : 'Search the universe'}</strong>
+              <strong>
+                {showSelected
+                  ? 'No symbols selected'
+                  : hasQuery
+                    ? 'No matches'
+                    : 'No symbols loaded'}
+              </strong>
               <span>
                 {showSelected
                   ? 'Return to search and add at least one symbol.'
-                  : query.trim().length >= 1
+                  : hasQuery
                     ? 'No US-listed symbols match this search.'
-                    : 'Type at least one ticker character. Results are capped at 50.'}
+                    : 'Close and reopen the selector. If the list stays empty, check the market-data service.'}
               </span>
             </div>
           ) : null}

@@ -812,3 +812,49 @@ theme behavior or the restored single-symbol Strategy Lab.
   overflow, and the console contained no warnings or errors. The temporary tab,
   viewport override, mock service, dev server, and Playwright artifacts were
   removed.
+
+---
+
+# Advanced backtester symbol-selector discoverability — Plan
+
+## Goal
+
+Make selectable symbols visible as soon as **Choose symbols** opens. Keep the
+50-row browser/render cap and live search across all 12,690 US-listed symbols,
+but remove the misleading empty state that requires users to guess that typing is
+mandatory.
+
+## Checklist
+
+- [x] Trace the selector open/search state, universe transport, 50-row cap, and
+      existing Playwright mock coverage with CodeGraph.
+- [x] Load the first 50 symbols for an empty query whenever the selector opens,
+      while preserving request cancellation and the 250ms typed-search debounce.
+- [x] Replace the empty-search instructions with clear browse/search status and
+      an actionable true-empty state.
+- [x] Add Playwright coverage proving symbols are immediately visible before the
+      user types, then search and selection still work.
+- [x] Update `ARCHITECTURE.md` with the browse-first selector contract.
+- [x] Run TypeScript, targeted lint/format/diff checks, full backtester Playwright,
+      and live desktop/mobile browser plus DevTools verification.
+- [x] Remove generated artifacts, review the task-only diff, complete the review,
+      and prepare a scoped commit and push.
+
+## Review
+
+- Opening **Choose symbols** now immediately requests and renders the first 50
+  entries in the full 12,690-symbol US-listed universe. Typed searches retain the
+  existing 250 ms debounce, aborted requests cannot replace newer results, and
+  the browser still renders no more than 50 rows.
+- Selector copy now describes browsing and searching, distinguishes loading,
+  initial browse, filtered matches, selected-only mode, and a true service-empty
+  state. Valid one-character symbols remain selectable.
+- Verification passed: root TypeScript, targeted ESLint and Prettier,
+  `git diff --check`, and all seven advanced-backtester Playwright scenarios,
+  including the 390×844 mobile containment flow. The updated regression proves
+  50 checkboxes and ticker `A` are present before typing, then confirms filtering
+  and selection still work.
+- Live in-app-browser QA against the real bundled universe observed the initial
+  50-row response, ticker `A`, a one-result `MSFT` search, and successful
+  selection. A fresh DevTools session contained no warnings or errors. Temporary
+  tabs, servers, and Playwright output were removed; `.env` was not changed.

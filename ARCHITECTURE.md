@@ -317,8 +317,9 @@ universe selection or batch state.
 surface. It keeps the ProScript editor and a bounded comparison workspace on a
 dedicated route, uses mobile Editor/Results tabs below 680px, and reaches the
 service only through `/api/backtester/*` proxy routes. Universe search accepts
-one-character tickers and renders at most 50 matches; result pages request and
-render at most 100 rows. The browser
+one-character tickers, opens with the first 50 symbols already visible, and
+renders at most 50 browse/search matches; result pages request and render at most
+100 rows. The browser
 stores the source and current durable run id, polls compact progress/results, and
 never receives every symbol's candles, derived series, trades, or equity curve.
 The route root explicitly uses the shared light terminal token set and native

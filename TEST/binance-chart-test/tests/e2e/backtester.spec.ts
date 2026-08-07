@@ -310,7 +310,11 @@ test.describe('advanced backtester', () => {
     const dialog = page.getByRole('dialog', { name: 'Choose US-listed symbols' });
     const search = dialog.getByRole('searchbox', { name: 'Search universe' });
     await expect(search).toBeFocused();
-    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await expect(dialog.getByRole('checkbox')).toHaveCount(50);
+    await expect(dialog.getByRole('checkbox', { name: /A Agilent Technologies/ })).toBeVisible();
+    await expect(dialog.getByRole('status')).toContainText(
+      'Showing the first 50 of 12,690 symbols',
+    );
     await search.fill('T0');
     await expect(dialog.getByRole('checkbox')).toHaveCount(50);
     await dialog.getByRole('checkbox', { name: /T000/ }).check();
