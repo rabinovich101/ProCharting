@@ -926,3 +926,81 @@ reach the durable backtest API without weakening its failure handling.
 - `.env` was not changed. The in-app QA tab, Playwright state, and temporary
   recovery Docker image were removed; the image is reproducibly rebuildable from
   the repository.
+
+---
+
+# Advanced backtester all-timeframe support — Plan
+
+## Goal
+
+Allow both selected-symbol and full **All 12,690** Advanced Backtesting runs on
+every interval already supported by the market-data lake and shared ProScript
+engine: `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`, `1d`, `1w`, and `1M`.
+The durable worker remains cache-only, freezes one UTC cutoff per run, and never
+fetches thousands of symbols from upstream while a backtest is running.
+
+## Architecture decisions
+
+- Use the existing canonical market-data `Interval` set end to end rather than
+  creating a backtester-only timeframe vocabulary.
+- Keep one active full-universe run, the 1,000-bar maximum, lease recovery,
+  cancellation, compact per-symbol persistence, and server-paginated results.
+- Keep the full-universe 90% requested-bar coverage requirement on every
+  interval. Symbols without enough cached completed candles fail explicitly;
+  shorter provider retention is not silently compared as equivalent history.
+- Preserve completed-candle/lookahead protection for every interval, including
+  calendar-month close handling for `1M` and the frozen `asOf` cutoff.
+- Add a forward SQL migration that removes the deployed daily-only constraint;
+  do not rewrite migration `008` or require manual production SQL.
+- Keep the light responsive workbench and one timeframe control. Switching
+  between Selected and All preserves the chosen interval instead of forcing `1d`.
+
+## Checklist
+
+- [x] Remove the full-universe `1d` restriction from service validation and add
+      all-interval parser regressions while retaining invalid-timeframe rejection.
+- [x] Add migration `009` to drop the deployed full-daily constraint idempotently
+      and verify apply/reapply behavior.
+- [x] Expand the Advanced Backtesting selector to all 11 intervals, preserve the
+      choice across scope changes/restoration, and submit it unchanged for All.
+- [x] Update the full-universe context copy to disclose cache-only execution and
+      the 90% per-symbol coverage rule without implying equal provider depth.
+- [x] Replace the daily-lock Playwright regression with all-timeframe selected and
+      full-universe request coverage, including an intraday and monthly interval.
+- [x] Add or strengthen worker/quant validation for completed bars and coverage on
+      non-daily intervals where current tests do not already prove it.
+- [x] Update `ARCHITECTURE.md` and market-data operator documentation for the new
+      admission contract and data-depth caveat.
+- [x] Run relevant service/app unit tests, TypeScript, lint/format, migration,
+      Docker/build, and diff checks; fix every task-related failure at its cause.
+- [x] Run Playwright plus live in-app browser/DevTools QA at desktop and 390×844,
+      verify request payloads and console/network health, then remove artifacts.
+- [x] Review the task-only diff, complete the review below, commit, push, deploy,
+      verify production, and leave the worktree clean without changing `.env`.
+
+## Review
+
+- Selected and full-universe runs now share one 11-interval selector. Scope
+  changes preserve the chosen interval, task requests carry it unchanged, and
+  retention-aware bar recommendations remain editable without overwriting a
+  trader-entered value.
+- Migration `009` removes the original daily-only database constraint. Readiness
+  fails closed while that constraint remains, and the durable worker keeps its
+  cache-only 90% coverage rule on every interval.
+- Completed-candle selection now filters every unsafe row. Epoch-bucketed
+  `4h`/`8h`/`12h` aggregates receive an additional one-hour safety lag and two
+  query guard rows, preventing constituent lookahead without shortening the
+  requested executable window.
+- The narrow workbench now constrains its grid column with `minmax(0, 1fr)` and
+  wraps the full-universe coverage note. At 390×844 all major regions, Run, and
+  Restore stay inside the viewport.
+- Verification passed: migration apply/reapply plus transactional all-interval
+  inserts, 80 market-data tests (79 passed and one expected macOS `flock` skip),
+  market-data TypeScript/build and production Docker build, app TypeScript,
+  targeted lint/format, optimized Next production build, and all eight
+  backtester Playwright scenarios. Live desktop/mobile QA confirmed all 11
+  options, recommendation and scope persistence, full-run disclosure, request
+  behavior, and zero application console errors; only the isolated Docker
+  browser's unreachable Google Analytics request failed.
+- `.env` was not changed. Temporary browser state, servers, Playwright artifacts,
+  and the one-off validation image were removed.

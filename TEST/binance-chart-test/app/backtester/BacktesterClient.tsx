@@ -65,12 +65,36 @@ const EMPTY_RESULTS: BacktesterResultsPage = {
 };
 
 const TIMEFRAME_OPTIONS = [
+  { value: '1m', label: '1 minute' },
+  { value: '5m', label: '5 minutes' },
+  { value: '15m', label: '15 minutes' },
+  { value: '30m', label: '30 minutes' },
   { value: '1h', label: '1 hour' },
   { value: '4h', label: '4 hours' },
+  { value: '8h', label: '8 hours' },
+  { value: '12h', label: '12 hours' },
   { value: '1d', label: '1 day' },
   { value: '1w', label: '1 week' },
   { value: '1M', label: '1 month' },
 ] as const;
+type BacktesterTimeframe = (typeof TIMEFRAME_OPTIONS)[number]['value'];
+
+const TIMEFRAME_RECOMMENDED_BARS: Record<BacktesterTimeframe, number> = {
+  '1m': 1_000,
+  '5m': 1_000,
+  '15m': 1_000,
+  '30m': 500,
+  '1h': 1_000,
+  '4h': 1_000,
+  '8h': 900,
+  '12h': 500,
+  '1d': 1_000,
+  '1w': 520,
+  '1M': 120,
+};
+
+const isBacktesterTimeframe = (value: string): value is BacktesterTimeframe =>
+  TIMEFRAME_OPTIONS.some((option) => option.value === value);
 
 const INTEGER_FORMATTER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
@@ -224,13 +248,12 @@ export function BacktesterClient() {
   const symbolsPanelId = useId();
   const guidePanelId = useId();
   const sourceStorageReadyRef = useRef(false);
-  const selectedTimeframeRef = useRef('1d');
 
   const [source, setSource] = useState(DEFAULT_PROSCRIPT_SOURCE);
   const [scope, setScope] = useState<BacktesterScope>('selected');
   const [selectedSymbols, setSelectedSymbols] = useState<UniverseSecurity[]>([]);
   const [selectorOpen, setSelectorOpen] = useState(false);
-  const [timeframe, setTimeframe] = useState('1d');
+  const [timeframe, setTimeframe] = useState<BacktesterTimeframe>('1d');
   const [bars, setBars] = useState(MAX_BARS);
   const [universe, setUniverse] = useState<UniverseResponse>(EMPTY_UNIVERSE);
   const [universeLoading, setUniverseLoading] = useState(true);
@@ -318,9 +341,9 @@ export function BacktesterClient() {
       setSelectedSymbols([{ symbol: contextSymbol, name: contextSymbol, exchange: 'US' }]);
     }
     const contextTimeframe = params.get('timeframe')?.trim() ?? '';
-    if (TIMEFRAME_OPTIONS.some((option) => option.value === contextTimeframe)) {
+    if (isBacktesterTimeframe(contextTimeframe)) {
       setTimeframe(contextTimeframe);
-      selectedTimeframeRef.current = contextTimeframe;
+      setBars(TIMEFRAME_RECOMMENDED_BARS[contextTimeframe]);
     }
 
     if (!savedRunId) {
@@ -333,9 +356,8 @@ export function BacktesterClient() {
         setRun(restoredRun);
         if (restoredRun.scope) setScope(restoredRun.scope);
         if (restoredRun.requestedBars > 0) setBars(restoredRun.requestedBars);
-        if (TIMEFRAME_OPTIONS.some((option) => option.value === restoredRun.timeframe)) {
+        if (isBacktesterTimeframe(restoredRun.timeframe)) {
           setTimeframe(restoredRun.timeframe);
-          selectedTimeframeRef.current = restoredRun.timeframe;
         }
         setActiveTab('overview');
         setMobileView('results');
@@ -445,21 +467,20 @@ export function BacktesterClient() {
 
   const handleScopeChange = (nextScope: BacktesterScope) => {
     if (activeRun || runRestorePending) return;
-    if (nextScope === 'all') {
-      selectedTimeframeRef.current = timeframe;
-      setTimeframe('1d');
-    } else {
-      setTimeframe(selectedTimeframeRef.current);
-      if (selectedSymbols.length === 0) setSelectorOpen(true);
-    }
+    if (nextScope === 'selected' && selectedSymbols.length === 0) setSelectorOpen(true);
     setScope(nextScope);
     clearCurrentRun();
   };
 
   const handleTimeframeChange = (nextTimeframe: string) => {
     if (activeRun || runRestorePending) return;
+    if (!isBacktesterTimeframe(nextTimeframe)) return;
+    setBars((currentBars) =>
+      currentBars === TIMEFRAME_RECOMMENDED_BARS[timeframe]
+        ? TIMEFRAME_RECOMMENDED_BARS[nextTimeframe]
+        : currentBars,
+    );
     setTimeframe(nextTimeframe);
-    selectedTimeframeRef.current = nextTimeframe;
     clearCurrentRun();
   };
 
@@ -488,7 +509,7 @@ export function BacktesterClient() {
         ...(scope === 'selected' ? { symbols: selectedSymbols.map((stock) => stock.symbol) } : {}),
         universeVersion: universe.version,
         source,
-        timeframe: scope === 'all' ? '1d' : timeframe,
+        timeframe,
         bars,
         asOf,
       });
@@ -690,10 +711,10 @@ export function BacktesterClient() {
           <label className={styles.compactField}>
             <span>Timeframe</span>
             <select
-              aria-describedby={scope === 'all' ? `${titleId}-daily-note` : undefined}
-              disabled={activeRun || runActionPending || runRestorePending || scope === 'all'}
+              aria-describedby={scope === 'all' ? `${titleId}-coverage-note` : undefined}
+              disabled={activeRun || runActionPending || runRestorePending}
               onChange={(event) => handleTimeframeChange(event.target.value)}
-              value={scope === 'all' ? '1d' : timeframe}
+              value={timeframe}
             >
               {TIMEFRAME_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -725,14 +746,16 @@ export function BacktesterClient() {
                 </button>
               </>
             ) : scope === 'all' ? (
-              <span id={`${titleId}-daily-note`}>
-                Current US listings · daily only · cached history only · universe{' '}
+              <span id={`${titleId}-coverage-note`}>
+                Cache only—no data is downloaded. Availability varies by timeframe; symbols below
+                90% completed-bar coverage fail and are excluded, so a run may have few or no
+                successes. Current US listings · {timeframe} · universe{' '}
                 {run?.universeVersion || universe.version || 'loading'}
               </span>
             ) : (
               `${INTEGER_FORMATTER.format(displayedSelectedCount)} selected · up to ${INTEGER_FORMATTER.format(
                 bars,
-              )} bars each`
+              )} cached completed bars each`
             )}
           </span>
 
@@ -1239,8 +1262,8 @@ function GuidePanel({ panelId, tabId }: { panelId: string; tabId: string }) {
       <section className={labStyles.guideSection}>
         <h3>All US-listed</h3>
         <p>
-          Full-universe runs use the exact displayed universe version and daily candles. The listing
-          set is present-day and does not reconstruct historical membership.
+          Full-universe runs use the exact displayed universe version and any supported timeframe.
+          The listing set is present-day and does not reconstruct historical membership.
         </p>
       </section>
       <section className={labStyles.guideSection}>
@@ -1248,7 +1271,8 @@ function GuidePanel({ panelId, tabId }: { panelId: string; tabId: string }) {
         <p>
           Jobs read the existing market-data cache only and never fetch from providers. Signals are
           evaluated at bar close and fill at the next bar open. Symbols without enough cached
-          coverage stay visible as failed rows and are excluded from summary ratios.
+          coverage stay visible as failed rows and are excluded from summary ratios; full-universe
+          rows require 90% of the requested completed bars.
         </p>
       </section>
       <section className={labStyles.guideSection}>

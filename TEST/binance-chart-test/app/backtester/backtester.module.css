@@ -82,6 +82,7 @@
 .workbench {
   background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 auto;
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;
@@ -819,6 +820,9 @@
     flex-basis: 100%;
     margin-left: 0;
     order: 4;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .content {

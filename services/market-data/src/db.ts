@@ -34,7 +34,18 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
          cross join public.market_ingestion_state as ingestion
         limit 0`,
     );
-    return true;
+    const capabilities = await db.query(
+      `select not exists (
+         select 1
+           from pg_catalog.pg_constraint
+          where conrelid = 'public.strategy_backtest_runs'::regclass
+            and conname = 'strategy_backtest_runs_full_daily'
+       ) as all_timeframes_ready`,
+    );
+    return (
+      (capabilities.rows[0] as { all_timeframes_ready?: boolean } | undefined)
+        ?.all_timeframes_ready === true
+    );
   } catch {
     return false;
   }

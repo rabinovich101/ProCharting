@@ -25,6 +25,7 @@ export const BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
 
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const HOURLY_AGGREGATED_INTERVALS = new Set<Interval>(['4h', '8h', '12h']);
 const TERMINAL_STATUSES = new Set<BacktestRunStatus>([
   'completed',
   'partial',
@@ -338,11 +339,6 @@ export const parseCreateBacktestInput = (
   }
   const timeframe = typeof value.timeframe === 'string' ? value.timeframe : '';
   if (!isInterval(timeframe)) throw new BacktestValidationError('Invalid timeframe.');
-  if (scope === 'full' && timeframe !== '1d') {
-    throw new BacktestValidationError(
-      'Full-universe backtests currently support the 1d timeframe only.',
-    );
-  }
   const requestedBars = Number(value.requestedBars);
   if (!Number.isInteger(requestedBars) || requestedBars < 2 || requestedBars > BACKTEST_MAX_BARS) {
     throw new BacktestValidationError(
@@ -980,7 +976,12 @@ const candleCloseTime = (time: number, timeframe: Interval): number => {
     const date = new Date(time);
     return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
   }
-  return time + INTERVAL_MS[timeframe];
+  // The lake derives 4h/8h/12h stock candles from hourly bars inside
+  // epoch-aligned buckets. A constituent can start just before the nominal
+  // bucket end and close up to one hour later, so delay eligibility by that
+  // source-bar width instead of admitting a later-restated aggregate early.
+  const aggregationLag = HOURLY_AGGREGATED_INTERVALS.has(timeframe) ? INTERVAL_MS['1h'] : 0;
+  return time + INTERVAL_MS[timeframe] + aggregationLag;
 };
 
 export const selectCompletedBacktestCandles = (
@@ -989,9 +990,7 @@ export const selectCompletedBacktestCandles = (
   requestedBars: number,
   asOf: number,
 ): StrategyCandle[] => {
-  const last = candles.at(-1);
-  const completed =
-    last && candleCloseTime(last.time, timeframe) > asOf ? candles.slice(0, -1) : candles;
+  const completed = candles.filter((candle) => candleCloseTime(candle.time, timeframe) <= asOf);
   return completed.slice(-requestedBars).map((candle) => ({ ...candle }));
 };
 
@@ -1061,7 +1060,7 @@ export class BacktestWorker {
             symbol,
             run.timeframe,
             run.asOf,
-            run.requestedBars + 1,
+            run.requestedBars + 2,
           );
         } catch (error) {
           throw new BacktestStorageError('Cached candle storage is temporarily unavailable.', {

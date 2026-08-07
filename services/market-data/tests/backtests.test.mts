@@ -27,7 +27,9 @@ import {
   type ClaimedBacktestRun,
 } from '../src/backtests.ts';
 import type { Db } from '../src/db.ts';
+import { INTERVAL_MS, INTERVALS } from '../src/intervals.ts';
 import { parseBacktestUniverse } from '../src/universe.ts';
+import { aggregateCandles } from '../src/upstream/stocks.ts';
 
 const metrics = (overrides: Partial<StrategyMetrics> = {}): StrategyMetrics => ({
   initialCapital: 10_000,
@@ -105,7 +107,7 @@ const storedRunRow = (overrides: Record<string, unknown> = {}): Record<string, u
   ...overrides,
 });
 
-test('create validation freezes selected targets and restricts full runs to daily/current universe', () => {
+test('create validation freezes selected targets and accepts every interval for the current universe', () => {
   const universe = parseBacktestUniverse(
     '# US-listed symbols (Yahoo-normalized), 2 total\nAAPL\nMSFT\n',
   );
@@ -123,6 +125,34 @@ test('create validation freezes selected targets and restricts full runs to dail
   assert.deepEqual(selected.targets, ['AAPL', 'MSFT']);
   assert.equal(selected.input.asOf, 123_456);
 
+  assert.deepEqual(INTERVALS, [
+    '1m',
+    '5m',
+    '15m',
+    '30m',
+    '1h',
+    '4h',
+    '8h',
+    '12h',
+    '1d',
+    '1w',
+    '1M',
+  ]);
+  for (const timeframe of INTERVALS) {
+    const full = parseCreateBacktestInput(
+      {
+        scope: 'full',
+        universeVersion: universe.version,
+        strategySource: 'strategy "test"',
+        timeframe,
+        requestedBars: 100,
+      },
+      universe,
+      123_456,
+    );
+    assert.equal(full.input.timeframe, timeframe);
+    assert.deepEqual(full.targets, ['AAPL', 'MSFT']);
+  }
   assert.throws(
     () =>
       parseCreateBacktestInput(
@@ -130,12 +160,12 @@ test('create validation freezes selected targets and restricts full runs to dail
           scope: 'full',
           universeVersion: universe.version,
           strategySource: 'strategy "test"',
-          timeframe: '1h',
+          timeframe: '2h',
           requestedBars: 100,
         },
         universe,
       ),
-    (error) => error instanceof BacktestValidationError && /1d timeframe only/.test(error.message),
+    (error) => error instanceof BacktestValidationError && /Invalid timeframe/.test(error.message),
   );
   assert.throws(
     () =>
@@ -278,6 +308,54 @@ test('worker compiles once, resumes only missing targets, and writes compact cac
   assert.deepEqual(finalized, { cancelled: false });
 });
 
+test('worker loads two guard rows and still executes the requested completed aggregate depth', async () => {
+  const boundary = Date.UTC(2026, 6, 1, 16);
+  const ascending = [-16, -12, -8, -4, 0].map((hours, index) => ({
+    time: boundary + hours * INTERVAL_MS['1h'],
+    open: index + 1,
+    high: index + 1,
+    low: index + 1,
+    close: index + 1,
+    volume: 1,
+  }));
+  let selectedLimit = 0;
+  let executedCloses: number[] = [];
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      assert.match(text, /from public\.market_candles/);
+      selectedLimit = Number(values?.[4] ?? 0);
+      return { rowCount: ascending.length, rows: [...ascending].reverse() };
+    },
+  } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          timeframe: '4h',
+          requestedBars: 3,
+          asOf: boundary + 30 * 60_000,
+          progress: { total: 1, completed: 0, succeeded: 0, failed: 0 },
+        }),
+      pendingTargets: async () => [{ ordinal: 0, symbol: 'AAPL' }],
+      renew: async () => ({ cancellationRequested: false }),
+      record: async () => true,
+      finalize: async () => {},
+      fail: async () => assert.fail('the guarded cache window must remain executable'),
+      compile: () => ({}) as never,
+      run: (_program, candles) => {
+        executedCloses = candles.map((candle) => candle.close);
+        return metrics();
+      },
+    },
+  });
+
+  await worker.runOnce();
+  assert.equal(selectedLimit, 5);
+  assert.deepEqual(executedCloses, [1, 2, 3]);
+});
+
 test('worker honors persisted cancellation before loading the next symbol', async () => {
   let loaded = 0;
   let finalized = false;
@@ -336,17 +414,18 @@ test('worker leaves retryable cache-storage outages for lease recovery', async (
   assert.equal(recorded, false);
 });
 
-test('full-universe rows below the coverage threshold are excluded as errors', async () => {
+test('full-universe intraday rows enforce the 90% coverage threshold exactly', async () => {
   const writes: BacktestResultWrite[] = [];
   const start = Date.UTC(2026, 0, 1);
-  const candles = Array.from({ length: 8 }, (_, index) => ({
-    time: start + index * 24 * 60 * 60 * 1_000,
-    open: 10,
-    high: 11,
-    low: 9,
-    close: 10,
-    volume: 100,
-  }));
+  const candles = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      time: start + index * INTERVAL_MS['1m'],
+      open: 10,
+      high: 11,
+      low: 9,
+      close: 10,
+      volume: 100,
+    }));
   const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
   const worker = new BacktestWorker(db, {
     dependencies: {
@@ -354,13 +433,17 @@ test('full-universe rows below the coverage threshold are excluded as errors', a
       claim: async () =>
         claimed({
           scope: 'full',
+          timeframe: '1m',
           requestedBars: 10,
-          asOf: Date.UTC(2026, 0, 20),
-          progress: { total: 1, completed: 0, succeeded: 0, failed: 0 },
+          asOf: start + 20 * INTERVAL_MS['1m'],
+          progress: { total: 2, completed: 0, succeeded: 0, failed: 0 },
         }),
-      pendingTargets: async () => [{ ordinal: 0, symbol: 'NEWIPO' }],
+      pendingTargets: async () => [
+        { ordinal: 0, symbol: 'EIGHT' },
+        { ordinal: 1, symbol: 'NINE' },
+      ],
       renew: async () => ({ cancellationRequested: false }),
-      loadCandles: async () => candles,
+      loadCandles: async (_run, symbol) => candles(symbol === 'NINE' ? 9 : 8),
       record: async (_id, _worker, _lease, write) => {
         writes.push(write);
         return true;
@@ -368,22 +451,25 @@ test('full-universe rows below the coverage threshold are excluded as errors', a
       finalize: async () => {},
       fail: async () => assert.fail('coverage is a symbol error, not a run failure'),
       compile: () => ({}) as never,
-      run: () => assert.fail('insufficient coverage must not execute the strategy'),
+      run: () => metrics(),
     },
   });
 
   assert.equal(BACKTEST_FULL_MIN_COVERAGE, 0.9);
   await worker.runOnce();
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
   assert.equal(writes[0]!.status, 'error');
   assert.equal(writes[0]!.barsUsed, 8);
-  assert.equal(writes[0]!.historyStart, candles[0]!.time);
-  assert.equal(writes[0]!.historyEnd, candles.at(-1)!.time);
+  assert.equal(writes[0]!.historyStart, candles(8)[0]!.time);
+  assert.equal(writes[0]!.historyEnd, candles(8).at(-1)!.time);
   assert.equal(writes[0]!.metrics, null);
   assert.match(writes[0]!.error ?? '', /9 required \(90% coverage\)/);
+  assert.equal(writes[1]!.status, 'success');
+  assert.equal(writes[1]!.barsUsed, 9);
+  assert.equal(writes[1]!.metrics?.netProfitPercent, 10);
 });
 
-test('unfinished final candle is excluded at the frozen asOf', () => {
+test('unfinished intraday, daily, and monthly candles are excluded at the frozen asOf', () => {
   const asOf = Date.UTC(2026, 0, 3, 12);
   const candles = [
     { time: Date.UTC(2026, 0, 1), open: 1, high: 1, low: 1, close: 1, volume: 1 },
@@ -393,6 +479,87 @@ test('unfinished final candle is excluded at the frozen asOf', () => {
   assert.deepEqual(
     selectCompletedBacktestCandles(candles, '1d', 3, asOf).map((candle) => candle.close),
     [1, 2],
+  );
+
+  const intraday = [
+    { time: Date.UTC(2026, 0, 3, 12, 0), open: 1, high: 1, low: 1, close: 1, volume: 1 },
+    { time: Date.UTC(2026, 0, 3, 12, 1), open: 2, high: 2, low: 2, close: 2, volume: 1 },
+  ];
+  assert.deepEqual(
+    selectCompletedBacktestCandles(intraday, '1m', 2, Date.UTC(2026, 0, 3, 12, 1, 30)).map(
+      (candle) => candle.close,
+    ),
+    [1],
+  );
+
+  const monthly = [
+    { time: Date.UTC(2025, 11, 1), open: 1, high: 1, low: 1, close: 1, volume: 1 },
+    { time: Date.UTC(2026, 0, 1), open: 2, high: 2, low: 2, close: 2, volume: 1 },
+  ];
+  assert.deepEqual(
+    selectCompletedBacktestCandles(monthly, '1M', 2, Date.UTC(2026, 0, 15)).map(
+      (candle) => candle.close,
+    ),
+    [1],
+  );
+});
+
+test('every interval is excluded until its exact safe close boundary', () => {
+  const start = Date.UTC(2024, 1, 1);
+  const candles = [{ time: start, open: 1, high: 1, low: 1, close: 1, volume: 1 }];
+
+  for (const timeframe of INTERVALS) {
+    const safeClose =
+      timeframe === '1M'
+        ? Date.UTC(2024, 2, 1)
+        : start +
+          INTERVAL_MS[timeframe] +
+          (timeframe === '4h' || timeframe === '8h' || timeframe === '12h' ? INTERVAL_MS['1h'] : 0);
+    assert.equal(selectCompletedBacktestCandles(candles, timeframe, 1, safeClose - 1).length, 0);
+    assert.equal(selectCompletedBacktestCandles(candles, timeframe, 1, safeClose).length, 1);
+  }
+});
+
+test('derived hourly aggregates filter overlapping unsafe rows and prevent constituent lookahead', () => {
+  const start = Date.UTC(2026, 6, 1, 12);
+  for (const timeframe of ['4h', '8h', '12h'] as const) {
+    const duration = INTERVAL_MS[timeframe];
+    const candles = [
+      { time: start, open: 1, high: 1, low: 1, close: 1, volume: 1 },
+      { time: start + duration, open: 2, high: 2, low: 2, close: 2, volume: 1 },
+    ];
+    assert.equal(
+      selectCompletedBacktestCandles(candles, timeframe, 2, start + duration + 30 * 60_000).length,
+      0,
+    );
+    assert.deepEqual(
+      selectCompletedBacktestCandles(
+        candles,
+        timeframe,
+        2,
+        start + duration + INTERVAL_MS['1h'],
+      ).map((candle) => candle.close),
+      [1],
+    );
+  }
+
+  const hourly = [13, 14, 15].map((hour, index) => ({
+    time: Date.UTC(2026, 6, 1, hour, 30),
+    open: index + 1,
+    high: index + 1,
+    low: index + 1,
+    close: index + 1,
+    volume: 1,
+  }));
+  const aggregated = aggregateCandles(hourly, INTERVAL_MS['4h']);
+  assert.equal(aggregated[0]!.time, start);
+  assert.equal(
+    selectCompletedBacktestCandles(aggregated, '4h', 1, Date.UTC(2026, 6, 1, 16, 30)).length,
+    0,
+  );
+  assert.equal(
+    selectCompletedBacktestCandles(aggregated, '4h', 1, Date.UTC(2026, 6, 1, 17)).length,
+    1,
   );
 });
 
@@ -426,6 +593,10 @@ test('requestId retries resolve frozen runs before current-universe admission', 
 
   await assert.rejects(
     api.create({ ...payload, strategySource: 'strategy "Different"\nenter long when close > 0' }),
+    (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
+  );
+  await assert.rejects(
+    api.create({ ...payload, timeframe: '1h' }),
     (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
   );
 });

@@ -12,12 +12,14 @@ import {
   type Db,
 } from '../src/db.ts';
 
-test('readiness verifies market-data and durable-backtest schema', async () => {
-  let queryText = '';
+test('readiness verifies market-data and all-timeframe backtest schema', async () => {
+  const queries: string[] = [];
   const db = {
     query: async (text: string) => {
-      queryText = text;
-      return { rowCount: 0, rows: [] };
+      queries.push(text);
+      return text.includes('pg_catalog.pg_constraint')
+        ? { rowCount: 1, rows: [{ all_timeframes_ready: true }] }
+        : { rowCount: 0, rows: [] };
     },
   } as unknown as Db;
 
@@ -30,9 +32,18 @@ test('readiness verifies market-data and durable-backtest schema', async () => {
     'market_fetch_windows',
     'market_ingestion_state',
   ]) {
-    assert.match(queryText, new RegExp(`public\\.${relation}`));
+    assert.match(queries[0]!, new RegExp(`public\\.${relation}`));
   }
-  assert.match(queryText, /run\.engine_version/);
+  assert.match(queries[0]!, /run\.engine_version/);
+  assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
+
+  const staleMigrationDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? { rowCount: 1, rows: [{ all_timeframes_ready: false }] }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(staleMigrationDb), false);
 
   const failingDb = {
     query: async () => {
