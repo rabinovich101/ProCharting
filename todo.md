@@ -453,3 +453,42 @@ categories, rating choices, or date windows that make sense for that field.
   in-app browser/DevTools pass applied recent earnings `2026-08-02`–`2026-08-06`,
   received 200, and produced no console warnings or errors. Temporary browser/test
   processes and generated artifacts were removed.
+
+---
+
+# Scanner Market Cap and P/E sorting — Plan
+
+## Goal
+
+Allow scanner users to sort the complete filtered result set by Market Cap or P/E
+from either table view where those columns appear, while keeping unavailable
+fundamental values at the end of the results in both directions.
+
+## Checklist
+
+- [x] Extend the shared scanner sort-key contract with `marketCap` and `peRatio`.
+- [x] Make numeric sorting deterministic for optional fundamental values and add
+      focused engine regressions for ascending, descending, and missing values.
+- [x] Enable the Market Cap and P/E header controls in the Custom and Valuation
+      table views using the existing accessible sort interaction.
+- [x] Update `ARCHITECTURE.md` with the newly supported scanner sort keys and
+      missing-value behavior.
+- [x] Run scanner tests, TypeScript/lint checks, and Playwright/devtools browser
+      verification; remove generated test artifacts and stop test processes.
+- [x] Review the diff, record results below, commit, push, and confirm a clean
+      worktree.
+
+## Review
+
+- Added `marketCap` and `peRatio` to the validated shared sort contract and to
+  the existing sortable headers in both Custom and Valuation views. Sorting
+  remains server-side and therefore applies before pagination.
+- Optional or non-finite fundamentals are placed after populated rows for both
+  ascending and descending sorts; focused engine coverage proves both new keys,
+  both directions, and the missing-value behavior.
+- Verification passed: scanner engine tests, test-app TypeScript, targeted
+  ESLint, and `git diff --check`. A live Playwright/devtools pass exercised all
+  four sort directions, confirmed 200 responses carrying `sort=marketCap` and
+  `sort=peRatio`, verified ordered rows and `aria-sort` in Custom and Valuation,
+  and reported no browser warnings or errors. The local tab and dev server were
+  closed, with no generated screenshots or test artifacts left behind.
