@@ -146,14 +146,15 @@ rebuilds the app, so the lake hooks into it.
       docker-compose.yml up -d --build` + `/health` wait. Non-fatal on failure
       (app falls back to direct upstreams); `PROCHARTS_MARKET_DATA_DEPLOY=off`
       opts out; skips cleanly when no Supabase runtime/docker.
-- [x] 2. `deploy-vm.sh`: `ensure_market_data_url_env` — before `$ENV_FILE` is
-      sourced, append `MARKET_DATA_URL=http://127.0.0.1:8080` to
-      `/etc/procharts/app.env` if absent (never overrides an admin value), so
-      this deploy's pm2 env already carries it. One port knob
-      (`PROCHARTS_MARKET_DATA_PORT`) feeds both compose and the app.
+- [x] 2. `deploy-vm.sh`: `ensure_market_data_url_env` — after `$ENV_FILE` is
+      sourced, export `MARKET_DATA_URL=http://127.0.0.1:8080` when unset (admin
+      value always wins) so this deploy's pm2 env carries it and `pm2 save`
+      persists it; append to `/etc/procharts/app.env` only when writable. One
+      port knob (`PROCHARTS_MARKET_DATA_PORT`) feeds both compose and the app.
 - [x] 3. Tests: `bash -n` + harness running the verbatim extracted functions
-      with stubbed docker/curl — 16/16 assertions (skip paths, idempotent env
-      append, compose args, unhealthy-lake warning).
+      with stubbed docker/curl — 15/15 assertions (skip paths, idempotent
+      export/append, non-writable env file, compose args, unhealthy-lake
+      warning).
 - [x] 4. Docs: `services/market-data/README.md` VM section, ARCHITECTURE.md
       DevOps bullet, this file.
 
@@ -166,3 +167,11 @@ migrations → lake container up + health-checked → app rebuild/restart with
 healthy, the deploy logs a warning and continues; the app then behaves exactly
 as before the lake existed. First live proof comes with the next merge to
 `main` (watch the `Deploy VM` run log for "Market-data lake healthy").
+
+**Fix after first run:** the first attempt died at
+`scripts/deploy-vm.sh:41: /etc/procharts/app.env: Permission denied` — the
+runner has read-only access to that file and the initial version appended to it
+unconditionally under `set -e`. `ensure_market_data_url_env` now *exports* the
+var into the deploy shell (pm2 inherits it on every deploy; `pm2 save` keeps it
+across reboots) and only appends to the file when it is writable, so read-only
+`app.env` no longer blocks the deploy.

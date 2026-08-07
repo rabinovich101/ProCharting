@@ -119,9 +119,11 @@ reached; resumable via `market_ingestion_state`. Yahoo caps intraday history
 Automatic: merging to `main` triggers the `Deploy VM` workflow
 (`.github/workflows/deploy-vm.yml` → `scripts/deploy-vm.sh`), which runs the
 Supabase migrations, then builds/starts the lake container next to the Supabase
-runtime (`docker compose --env-file <runtime>/.env up -d --build`), adds
-`MARKET_DATA_URL=http://127.0.0.1:8080` to `/etc/procharts/app.env` if missing
-(never overrides an admin-set value), and rebuilds/restarts the app. A lake
+runtime (`docker compose --env-file <runtime>/.env up -d --build`), exports
+`MARKET_DATA_URL=http://127.0.0.1:8080` into the app process environment on
+every deploy (persisted across reboots via `pm2 save`; also appended to
+`/etc/procharts/app.env` when that file is writable — an admin-set value
+always wins), and rebuilds/restarts the app. A lake
 failure never blocks the app deploy — the app falls back to direct upstreams.
 Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to skip the lake entirely;
 `PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
