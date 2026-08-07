@@ -858,3 +858,71 @@ mandatory.
   50-row response, ticker `A`, a one-result `MSFT` search, and successful
   selection. A fresh DevTools session contained no warnings or errors. Temporary
   tabs, servers, and Playwright output were removed; `.env` was not changed.
+
+---
+
+# Production advanced-backtester service recovery — Plan
+
+## Goal
+
+Restore the production `/backtester` universe so the page loads the complete
+12,690-symbol US-listed catalog, opens the selector with stocks visible, and can
+reach the durable backtest API without weakening its failure handling.
+
+## Checklist
+
+- [x] Reproduce the production failure through the public universe endpoint and
+      browser DevTools, recording status/body without exposing credentials.
+- [x] Verify the deployed app revision, `MARKET_DATA_URL` wiring, market-data
+      container/process health, bundled universe asset, backtest routes, and
+      migration state on the production VM using read-only checks first.
+- [x] Fix the root cause at the smallest correct deployment/configuration/code
+      boundary; do not change `.env` or add a frontend fallback that hides a
+      service outage.
+- [x] Add or update focused regression/deployment checks for the failure mode and
+      update `ARCHITECTURE.md` if the production boundary changes or new behavior
+      is discovered.
+- [x] Run relevant unit/build/lint/format/diff checks plus Playwright coverage.
+- [x] Validate production at desktop and 390×844: 12,690 total, 50 immediately
+      visible symbols, filtering/selection, API responses, layout, and clean
+      DevTools logs.
+- [x] Harden the release gate so only an explicit opt-out can skip market data
+      and the served universe must match the repository total, hash, and version.
+- [x] Remove temporary artifacts/processes and complete the review below.
+- [x] Commit and push the final hardening, run the production deployment, and
+      confirm a clean worktree.
+
+## Review
+
+- Root cause: the production market-data container restarted 44 times because
+  its Docker build omitted the repository-root `package.json`. Without the
+  `"type": "module"` boundary, NodeNext emitted the shared ProScript module as
+  CommonJS, and service startup failed while importing `compileProScript` as an
+  ESM export. The app proxy consequently had no universe to return.
+- The service image now copies the root manifest and smoke-imports the emitted
+  ProScript module during the build. CI independently tests/builds the Node 22
+  service and its production Docker image. Deployment now requires lake health,
+  the exact repository universe snapshot, and that same snapshot through the app
+  proxy; failures include Compose status and the last 120 service log lines.
+  Missing prerequisites fail closed, while `PROCHARTS_MARKET_DATA_DEPLOY=off`
+  explicitly bypasses both lake and proxy gates.
+- Recovery deployment run `31207342681` published commit `9909143`. Production
+  now serves universe `us-348ba01d570e8e70` with all 12,690 symbols. PM2 and the
+  market-data container are running with zero restarts, database health is up,
+  and recent service logs contain no fatal, syntax, or worker errors.
+- Hardened deployment run `31208257082` then published commit `3e7e5d8` and
+  passed the exact snapshot gates. Its final public probe returned HTTP 200 with
+  total 12,690, hash `348ba01d570e8e708655bfd394250f8bf21b3ea7af8575724fb01875243e9f3f`,
+  and version `us-348ba01d570e8e70`.
+- Verification passed: 77 market-data tests (76 passed, one expected macOS
+  `flock` skip), market-data TypeScript and Docker builds, in-image ProScript and
+  universe smoke checks, the deployment harness, root TypeScript, and all seven
+  backtester Playwright scenarios. Live desktop and 390×844 production QA showed
+  `All 12,690`, 50 immediate selector rows including `A`, a one-result `MSFT`
+  search, successful selection, HTTP 200 universe requests, and no horizontal
+  overflow. In-app DevTools contained no warnings/errors; headless Chromium's
+  only failed resources were unreachable Cloudflare/Google analytics scripts,
+  not application assets or APIs.
+- `.env` was not changed. The in-app QA tab, Playwright state, and temporary
+  recovery Docker image were removed; the image is reproducibly rebuildable from
+  the repository.

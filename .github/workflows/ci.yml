@@ -53,3 +53,30 @@ jobs:
       run: |
         echo "Checking bundle sizes..."
         find packages/*/dist -name "*.js" -exec ls -lh {} \;
+
+  market-data:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: services/market-data/package-lock.json
+
+    - name: Install market-data dependencies
+      working-directory: services/market-data
+      run: npm ci
+
+    - name: Test and build market-data
+      working-directory: services/market-data
+      run: npm test && npm run build
+
+    - name: Test VM deployment gates
+      run: bash scripts/tests/deploy-vm.test.sh
+
+    - name: Build production market-data image
+      run: docker build -f services/market-data/Dockerfile .

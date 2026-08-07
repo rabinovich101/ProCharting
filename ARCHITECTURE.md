@@ -60,7 +60,9 @@ historical archive over time.
   when `MARKET_DATA_URL` is set). `app/api/stocks/route.ts` tries the lake right
   after parameter parsing and before the Alpaca/Yahoo path; `lib/mcp/candles.ts`
   does the same inside `fetchYahooCandles`. If the lake is down, behavior is
-  byte-identical to before (verified: route still 200 via direct Yahoo).
+  byte-identical to before (verified: route still 200 via direct Yahoo). This
+  fallback applies only to candle reads: the durable `/backtester` universe and
+  run lifecycle require the lake service and deliberately surface an outage.
 - **DevOps**: `services/market-data/docker-compose.yml` joins the external
   `supabase_default` network, publishes `127.0.0.1:${MARKET_DATA_PORT:-8080}`,
   and builds `DATABASE_URL` from the Supabase runtime env (`postgres@
@@ -71,8 +73,20 @@ historical archive over time.
   (`--env-file <runtime>/.env`), and exports
   `MARKET_DATA_URL=http://127.0.0.1:8080` for the app process (persisted via
   `pm2 save`; appended to `/etc/procharts/app.env` only when writable — an
-  admin-set value always wins). A lake failure never blocks the app deploy
-  (`PROCHARTS_MARKET_DATA_DEPLOY=off` opts out). For host-local dev,
+  admin-set value always wins). When lake deployment is enabled, release
+  readiness requires both its database-aware `/health` response and the exact
+  repository `/backtests/universe` snapshot (declared total plus SHA-256-derived
+  hash/version), then repeats the same validation through the deployed app proxy.
+  Missing runtime/Docker prerequisites, a truncated or substituted catalog, and
+  service failures all fail the release; only `PROCHARTS_MARKET_DATA_DEPLOY=off`
+  explicitly bypasses both lake and proxy gates. Compose status and the last 120
+  service log lines are emitted on service failure instead of publishing a false
+  green result. The Docker build
+  copies the repository `package.json` so NodeNext compiles shared ProScript as
+  ESM, then imports the emitted module during the image build to verify its
+  `compileProScript` export. CI has a dedicated Node 22 market-data job that runs
+  its tests/build, the VM release-gate harness, and the production Docker build.
+  For host-local dev,
   `scripts/local-env.sh` emits a `DATABASE_URL` through the Supabase pooler —
   note Supavisor publishes host port **54320** and requires the tenant in the
   username (`postgres.procharting-local`, tenant from `POOLER_TENANT_ID`).

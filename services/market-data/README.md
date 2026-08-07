@@ -240,10 +240,22 @@ runtime (`docker compose --env-file <runtime>/.env up -d --build`), exports
 `MARKET_DATA_URL=http://127.0.0.1:8080` into the app process environment on
 every deploy (persisted across reboots via `pm2 save`; also appended to
 `/etc/procharts/app.env` when that file is writable — an admin-set value
-always wins), and rebuilds/restarts the app. A lake
-failure never blocks the app deploy — the app falls back to direct upstreams.
-Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to skip the lake entirely;
-`PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
+always wins), and rebuilds/restarts the app. Candle reads can still fall back to
+direct upstreams, but the durable advanced backtester cannot. With lake deploys
+enabled, the release therefore requires a healthy database/schema, a nonempty
+`/backtests/universe` whose total, SHA-256 hash, and derived version match the
+repository snapshot, and the same exact snapshot through the rebuilt app proxy.
+Missing Supabase/Docker prerequisites and truncated or substituted catalogs fail
+as well. A service failure prints Compose status plus the last 120 market-data log
+lines and fails the workflow instead of reporting a healthy production release.
+Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to bypass both lake and proxy
+gates explicitly; `PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
+
+The image build copies the repository-root `package.json` before compiling the
+shared ProScript source. That manifest is the NodeNext ESM boundary; omitting it
+causes Docker-only CommonJS output even though local builds remain ESM. The build
+imports the emitted module and requires `compileProScript`, preventing that
+module-format mismatch from reaching runtime again.
 
 Manual equivalent on the VM, in the repo checkout:
 
@@ -262,6 +274,9 @@ keep it that way.
 cd services/market-data
 npm test          # unit: gap-fill planning, yahoo/alpaca parsing, aggregation
 npm run build     # typecheck + emit dist/
+cd ../..
+bash scripts/tests/deploy-vm.test.sh
+docker build -f services/market-data/Dockerfile .
 ```
 
 The unit suite also covers symbols-file parsing, NASDAQ universe parsing and
