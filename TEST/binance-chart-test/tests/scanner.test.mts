@@ -1203,6 +1203,53 @@ assert.deepEqual(
   ['AAPL'],
 );
 
+const timedEarningsRows: ScannerRow[] = [
+  { ...rows[0]!, earningsNextDate: Date.parse('2026-08-10T20:30:00Z') },
+  { ...rows[2]!, earningsNextDate: Date.parse('2026-08-11T12:00:00Z') },
+];
+const sameEarningsDay = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'earningsNextDate', operator: 'eq', value: '2026-08-10' },
+    ]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(timedEarningsRows, sameEarningsDay).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+const inclusiveEarningsRange = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      {
+        field: 'earningsNextDate',
+        operator: 'between',
+        value: '2026-08-09',
+        valueTo: '2026-08-10',
+      },
+    ]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(timedEarningsRows, inclusiveEarningsRange).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+
+const missingAnalystRatingFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([{ field: 'analystRating', operator: 'missing', value: '' }]),
+  }),
+);
+assert.deepEqual(missingAnalystRatingFilters.fieldFilters, [
+  { field: 'analystRating', operator: 'missing', value: '' },
+]);
+assert.equal(isScannerFieldFilter({ field: 'peRatio', operator: 'missing', value: '' }), false);
+const analystRatingRows: ScannerRow[] = [{ ...rows[0]!, analystRating: 1 }, { ...rows[2]! }];
+assert.deepEqual(
+  applyScannerQuery(analystRatingRows, missingAnalystRatingFilters).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+
 const missingFundamental = applyScannerQuery(rows, {
   ...defaults,
   assetGroups: ['stocks', 'spot'],

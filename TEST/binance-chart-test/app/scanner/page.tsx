@@ -513,6 +513,7 @@ const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
 
 const NUMERIC_FILTERS = new Set<ScannerFilterField>(SCANNER_NUMERIC_FILTER_FIELDS);
 const DATE_FILTERS = new Set<ScannerFilterField>(SCANNER_DATE_FILTER_FIELDS);
+const FILTER_DIALOG_ID = 'scanner-filter-dialog';
 const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
   ...SCANNER_NUMERIC_FILTER_FIELDS,
   ...SCANNER_DATE_FILTER_FIELDS,
@@ -545,6 +546,7 @@ const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   is: 'Is',
   isNot: 'Is not',
   contains: 'Contains',
+  missing: 'Is unavailable',
 };
 
 /** The condition wording TradingView uses inside a moving-average filter. */
@@ -642,12 +644,328 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   relativeVolume: 'Rel vol',
 };
 
-interface MovingAveragePreset {
+interface FilterPreset {
   id: string;
   title: string;
-  description: string;
+  description?: string;
   filter: Pick<ScannerFieldFilter, 'operator' | 'value' | 'valueTo' | 'target' | 'targetLength'>;
 }
+
+interface FilterPresetSet {
+  title: string;
+  context?: string;
+  presets: FilterPreset[];
+  manualLabel?: string;
+}
+
+const filterPreset = (
+  id: string,
+  title: string,
+  description: string | undefined,
+  operator: ScannerFilterOperator,
+  value: string,
+  valueTo?: string,
+): FilterPreset => ({
+  id,
+  title,
+  description,
+  filter: { operator, value, ...(valueTo === undefined ? {} : { valueTo }) },
+});
+
+const MOVEMENT_PRESETS: FilterPreset[] = [
+  filterPreset('above-30', 'Above 30%', 'Exceptional up', 'gt', '30'),
+  filterPreset('above-20', 'Above 20%', 'Very strong up', 'gt', '20'),
+  filterPreset('above-10', 'Above 10%', 'Strong up', 'gt', '10'),
+  filterPreset('above-5', 'Above 5%', 'Moderate up', 'gt', '5'),
+  filterPreset('zero-to-5', '0% to 5%', 'Weak up', 'between', '0', '5'),
+  filterPreset('above-0', 'Above 0%', 'Up', 'gt', '0'),
+  filterPreset('below-0', 'Below 0%', 'Down', 'lt', '0'),
+  filterPreset('minus-5-to-0', '−5% to 0%', 'Weak down', 'between', '-5', '0'),
+  filterPreset('below-minus-5', 'Below −5%', 'Moderate down', 'lt', '-5'),
+  filterPreset('below-minus-10', 'Below −10%', 'Strong down', 'lt', '-10'),
+  filterPreset('below-minus-20', 'Below −20%', 'Severe down', 'lt', '-20'),
+  filterPreset('below-minus-30', 'Below −30%', 'Extreme down', 'lt', '-30'),
+];
+
+const GROWTH_PRESETS: FilterPreset[] = [
+  filterPreset('above-50', 'Above 50%', 'Exceptional growth', 'gt', '50'),
+  filterPreset('25-to-50', '25% to 50%', 'Strong growth', 'between', '25', '50'),
+  filterPreset('10-to-25', '10% to 25%', 'Moderate growth', 'between', '10', '25'),
+  filterPreset('5-to-10', '5% to 10%', 'Low growth', 'between', '5', '10'),
+  filterPreset('0-to-5', '0% to 5%', 'Minimal growth', 'between', '0', '5'),
+  filterPreset('above-0', 'Above 0%', 'Growth', 'gt', '0'),
+  filterPreset('below-0', 'Below 0%', 'Reduction', 'lt', '0'),
+];
+
+const SECTOR_OPTIONS = [
+  'Commercial services',
+  'Communications',
+  'Consumer durables',
+  'Consumer non-durables',
+  'Consumer services',
+  'Distribution services',
+  'Electronic technology',
+  'Energy minerals',
+  'Finance',
+  'Government',
+  'Health services',
+  'Health technology',
+  'Industrial services',
+  'Miscellaneous',
+  'Non-energy minerals',
+  'Process industries',
+  'Producer manufacturing',
+  'Retail trade',
+  'Technology services',
+  'Transportation',
+  'Utilities',
+] as const;
+
+const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPresetSet>> = {
+  price: {
+    title: 'Price',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-100', 'Above 100', 'High-priced stocks', 'gt', '100'),
+      filterPreset('10-to-100', '10 to 100', 'Mid-priced', 'between', '10', '100'),
+      filterPreset('10-and-below', '10 and below', 'Low-priced', 'lte', '10'),
+      filterPreset('5-and-below', '5 and below', 'Penny stocks', 'lte', '5'),
+    ],
+  },
+  changePercent: {
+    title: 'Price change %',
+    context: '1 day',
+    manualLabel: 'Manual setup',
+    presets: MOVEMENT_PRESETS,
+  },
+  marketCap: {
+    title: 'Market capitalization',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('mega', '200 B and above', 'Mega', 'gte', '200B'),
+      filterPreset('large', '10 B to 200 B', 'Large', 'between', '10B', '200B'),
+      filterPreset('mid', '2 B to 10 B', 'Mid', 'between', '2B', '10B'),
+      filterPreset('small', '300 M to 2 B', 'Small', 'between', '300M', '2B'),
+      filterPreset('micro', '50 M to 300 M', 'Micro', 'between', '50M', '300M'),
+      filterPreset('nano', '50 M and below', 'Nano', 'lte', '50M'),
+    ],
+  },
+  peRatio: {
+    title: 'Price to earnings ratio',
+    context: 'TTM',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('50-and-above', '50 and above', 'Extremely high', 'gte', '50'),
+      filterPreset('35-to-50', '35 to 50', 'Very high', 'between', '35', '50'),
+      filterPreset('25-to-35', '25 to 35', 'High', 'between', '25', '35'),
+      filterPreset('15-to-25', '15 to 25', 'Moderate', 'between', '15', '25'),
+      filterPreset('5-to-15', '5 to 15', 'Low', 'between', '5', '15'),
+      filterPreset('0-to-5', '0 to 5', 'Very low', 'between', '0', '5'),
+    ],
+  },
+  epsGrowth: {
+    title: 'Earnings per share diluted growth %',
+    context: 'TTM YoY',
+    manualLabel: 'Manual setup',
+    presets: GROWTH_PRESETS,
+  },
+  dividendYield: {
+    title: 'Dividend yield %',
+    context: 'Trailing 12 months',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-15', 'Above 15%', 'Exceptional', 'gt', '15'),
+      filterPreset('10-to-15', '10% to 15%', 'Very high', 'between', '10', '15'),
+      filterPreset('6-to-10', '6% to 10%', 'High', 'between', '6', '10'),
+      filterPreset('4-to-6', '4% to 6%', 'Moderate', 'between', '4', '6'),
+      filterPreset('2-to-4', '2% to 4%', 'Low', 'between', '2', '4'),
+      filterPreset('0-to-2', '0% to 2%', 'Very low', 'between', '0', '2'),
+      filterPreset('no-dividend', '0%', 'No dividend', 'eq', '0'),
+    ],
+  },
+  sector: {
+    title: 'Sector',
+    presets: SECTOR_OPTIONS.map((sector) =>
+      filterPreset(
+        sector.toLocaleLowerCase().replaceAll(' ', '-'),
+        sector,
+        undefined,
+        'is',
+        sector,
+      ),
+    ),
+  },
+  analystRating: {
+    title: 'Analyst rating',
+    presets: [
+      filterPreset('strong-buy', 'Strong buy', undefined, 'lte', '1.5'),
+      // TradingView returns recommendation averages with up to six decimals. These are the
+      // next representable bounds around the display thresholds, so no score falls in a gap.
+      filterPreset('buy', 'Buy', undefined, 'between', '1.5000000000000002', '2.5'),
+      filterPreset(
+        'neutral',
+        'Neutral',
+        undefined,
+        'between',
+        '2.5000000000000004',
+        '3.4999999999999996',
+      ),
+      filterPreset('sell', 'Sell', undefined, 'between', '3.5', '4.499999999999999'),
+      filterPreset('strong-sell', 'Strong sell', undefined, 'gte', '4.5'),
+      filterPreset('no-rating', 'No rating', undefined, 'missing', ''),
+    ],
+  },
+  performance1m: {
+    title: 'Performance %',
+    context: '1 month',
+    manualLabel: 'Manual setup',
+    presets: MOVEMENT_PRESETS,
+  },
+  revenueGrowth: {
+    title: 'Revenue growth %',
+    context: 'TTM YoY',
+    manualLabel: 'Manual setup',
+    presets: [
+      ...GROWTH_PRESETS,
+      filterPreset('minus-25-to-0', '−25% to 0%', 'Moderate reduction', 'between', '-25', '0'),
+      filterPreset(
+        'minus-50-to-minus-25',
+        '−50% to −25%',
+        'Strong reduction',
+        'between',
+        '-50',
+        '-25',
+      ),
+      filterPreset('below-minus-50', 'Below −50%', 'Severe reduction', 'lt', '-50'),
+    ],
+  },
+  roe: {
+    title: 'Return on equity %',
+    context: 'Trailing 12 months',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-30', 'Above 30%', 'Very high', 'gt', '30'),
+      filterPreset('20-to-30', '20% to 30%', 'High', 'between', '20', '30'),
+      filterPreset('10-to-20', '10% to 20%', 'Moderate', 'between', '10', '20'),
+      filterPreset('5-to-10', '5% to 10%', 'Low', 'between', '5', '10'),
+      filterPreset('0-to-5', '0% to 5%', 'Very low', 'between', '0', '5'),
+      filterPreset('above-0', 'Above 0%', 'Positive', 'gt', '0'),
+      filterPreset('0-and-below', '0% and below', 'Zero and negative', 'lte', '0'),
+      filterPreset('minus-15-to-0', '−15% to 0%', 'Moderate loss', 'between', '-15', '0'),
+      filterPreset(
+        'minus-30-to-minus-15',
+        '−30% to −15%',
+        'Substantial loss',
+        'between',
+        '-30',
+        '-15',
+      ),
+      filterPreset('below-minus-30', 'Below −30%', 'Severe loss', 'lt', '-30'),
+    ],
+  },
+  beta1y: {
+    title: 'Beta',
+    context: '1 year',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-1-5', 'Above 1.5', 'Very high volatility', 'gt', '1.5'),
+      filterPreset('1-1-to-1-5', '1.1 to 1.5', 'High volatility', 'between', '1.1', '1.5'),
+      filterPreset('0-9-to-1-1', '0.9 to 1.1', 'Near market volatility', 'between', '0.9', '1.1'),
+      filterPreset('0-5-to-0-9', '0.5 to 0.9', 'Low volatility', 'between', '0.5', '0.9'),
+      filterPreset('0-to-0-5', '0 to 0.5', 'Very low volatility', 'between', '0', '0.5'),
+      filterPreset('above-0', 'Above 0', 'Positive sensitivity', 'gt', '0'),
+      filterPreset('below-0', 'Below 0', 'Inverse sensitivity', 'lt', '0'),
+    ],
+  },
+};
+
+const localDate = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const shiftDate = (date: Date, days: number) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+
+const mondayOf = (date: Date) => {
+  const day = date.getDay() === 0 ? 7 : date.getDay();
+  return shiftDate(date, 1 - day);
+};
+
+const datePreset = (id: string, title: string, operator: 'eq' | 'between', from: Date, to?: Date) =>
+  filterPreset(id, title, undefined, operator, localDate(from), to ? localDate(to) : undefined);
+
+const earningsDatePresetSet = (
+  field: 'earningsDate' | 'earningsNextDate',
+  now = new Date(),
+): FilterPresetSet => {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const thisMonday = mondayOf(today);
+  if (field === 'earningsDate') {
+    return {
+      title: 'Recent earnings date',
+      manualLabel: 'Custom date range',
+      presets: [
+        datePreset('today', 'Current trading day', 'eq', today),
+        datePreset('previous-day', 'Previous day', 'eq', shiftDate(today, -1)),
+        datePreset(
+          'previous-5-days',
+          'Previous 5 days',
+          'between',
+          shiftDate(today, -5),
+          shiftDate(today, -1),
+        ),
+        datePreset('this-week', 'This week', 'between', thisMonday, today),
+        datePreset(
+          'previous-week',
+          'Previous week',
+          'between',
+          shiftDate(thisMonday, -7),
+          shiftDate(thisMonday, -1),
+        ),
+        datePreset(
+          'this-month',
+          'This month',
+          'between',
+          new Date(today.getFullYear(), today.getMonth(), 1),
+          today,
+        ),
+      ],
+    };
+  }
+
+  const thisSunday = shiftDate(thisMonday, 6);
+  const nextMonday = shiftDate(thisMonday, 7);
+  return {
+    title: 'Upcoming earnings date',
+    manualLabel: 'Custom date range',
+    presets: [
+      datePreset('today', 'Current trading day', 'eq', today),
+      datePreset('next-day', 'Next day', 'eq', shiftDate(today, 1)),
+      datePreset(
+        'next-5-days',
+        'Next 5 days',
+        'between',
+        shiftDate(today, 1),
+        shiftDate(today, 5),
+      ),
+      datePreset('this-week', 'This week', 'between', today, thisSunday),
+      datePreset('next-week', 'Next week', 'between', nextMonday, shiftDate(nextMonday, 6)),
+      datePreset(
+        'this-month',
+        'This month',
+        'between',
+        today,
+        new Date(today.getFullYear(), today.getMonth() + 1, 0),
+      ),
+    ],
+  };
+};
+
+const contextualFilterPresetSet = (field: ScannerFilterField): FilterPresetSet | null => {
+  if (field === 'earningsDate' || field === 'earningsNextDate') {
+    return earningsDatePresetSet(field);
+  }
+  return STATIC_FILTER_PRESET_SETS[field] ?? null;
+};
 
 /**
  * The comparison averages a preset list offers: TradingView shows the two nearest standard
@@ -658,9 +976,9 @@ const PRESET_COMPARISON_LENGTHS = ['200', '100', '50', '20'];
 const movingAveragePresets = (
   field: ScannerMovingAverageField,
   length: string,
-): MovingAveragePreset[] => {
+): FilterPreset[] => {
   const label = INDICATOR_SHORT_LABELS[field];
-  const presets: MovingAveragePreset[] = [
+  const presets: FilterPreset[] = [
     {
       id: 'below-price',
       title: 'Below Price',
@@ -811,7 +1129,7 @@ const slopeSummary = (filter: ScannerFieldFilter): string => {
 /** Finds the preset an existing filter came from, so editing reopens the same view. */
 const matchingPresetId = (
   filter: ScannerFieldFilter,
-  presets: readonly MovingAveragePreset[],
+  presets: readonly FilterPreset[],
 ): string | null =>
   presets.find(
     (preset) =>
@@ -1045,6 +1363,7 @@ export default function ScannerPage() {
   const [presetStatus, setPresetStatus] = useState('');
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterMenuOpener, setFilterMenuOpener] = useState<string | null>(null);
   const [filterSearch, setFilterSearch] = useState('');
   const [tableView, setTableView] = useState<ScannerTableView>('custom');
   const [editingField, setEditingField] = useState<ScannerFilterField | null>(null);
@@ -1061,6 +1380,7 @@ export default function ScannerPage() {
   const [editingTargetLength, setEditingTargetLength] = useState('');
   const [editingTargetLine, setEditingTargetLine] = useState('');
   const [editingManual, setEditingManual] = useState(false);
+  const [editingFromCatalog, setEditingFromCatalog] = useState(false);
   const [presetSearch, setPresetSearch] = useState('');
   /** Empty means the chip carries no slope condition. */
   const [editingSlopeOperator, setEditingSlopeOperator] = useState('');
@@ -1325,6 +1645,7 @@ export default function ScannerPage() {
     setPage(0);
     markPresetDirty();
     setFilterMenuOpen(false);
+    setFilterMenuOpener(null);
     setEditingField(null);
     setEditingFilterIdentity(null);
   };
@@ -1341,7 +1662,11 @@ export default function ScannerPage() {
 
   const activeFieldFilters = filters.fieldFilters ?? [];
 
-  const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
+  const openFilterEditor = (
+    field: ScannerFilterField,
+    filterIdentity?: string,
+    manualOnCreate = false,
+  ) => {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
       : activeFieldFilters.find((filter) => filter.field === field);
@@ -1354,6 +1679,7 @@ export default function ScannerPage() {
     setEditingValue(existing?.value ?? (isScannerCrossField(field) ? 'up' : ''));
     setEditingValueTo(existing?.valueTo ?? '');
     setPresetSearch('');
+    setEditingFromCatalog(manualOnCreate);
     const length = isScannerIndicatorField(field)
       ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
       : '';
@@ -1379,12 +1705,15 @@ export default function ScannerPage() {
     setEditingTarget(isScannerMovingAverageField(field) ? target : 'value');
     setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
     setEditingTargetLine(existing?.targetLine ?? scannerTargetDefaultLine(target) ?? '');
-    // A moving average opens on its preset list; an existing filter that no preset produced
-    // reopens straight into the manual setup that built it.
+    const availablePresets = isScannerMovingAverageField(field)
+      ? movingAveragePresets(field, length)
+      : (contextualFilterPresetSet(field)?.presets ?? []);
+    // Rail fields open on their subject presets. Catalog-created filters keep the raw editor,
+    // and any existing custom condition reopens in the same manual view that built it.
     setEditingManual(
-      isScannerMovingAverageField(field)
-        ? Boolean(existing) && !matchingPresetId(existing!, movingAveragePresets(field, length))
-        : true,
+      availablePresets.length === 0 ||
+        manualOnCreate ||
+        (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
     );
   };
 
@@ -1438,7 +1767,8 @@ export default function ScannerPage() {
     const comparesSeries = movingAverage && target !== 'value';
     const value = (overrides?.value ?? editingValue).trim();
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
-    const needsValue = !comparesSeries || isScannerPercentOperator(operator);
+    const needsValue =
+      operator !== 'missing' && (!comparesSeries || isScannerPercentOperator(operator));
     const slope = editingSlope(editingField);
     // A slope can carry the chip on its own, so the main condition may stay empty.
     if (needsValue && !value && !slope) return;
@@ -1487,6 +1817,7 @@ export default function ScannerPage() {
       ],
     });
     setFilterMenuOpen(false);
+    setFilterMenuOpener(null);
     setEditingField(null);
     setEditingFilterIdentity(null);
   };
@@ -1517,7 +1848,7 @@ export default function ScannerPage() {
     setEditingTargetLine(scannerTargetDefaultLine(target) ?? '');
   };
 
-  const applyMovingAveragePreset = (preset: MovingAveragePreset) => {
+  const applyFilterPreset = (preset: FilterPreset) => {
     setEditingOperator(preset.filter.operator);
     setEditingTarget(preset.filter.target ?? 'value');
     setEditingTargetLength(preset.filter.targetLength ?? '');
@@ -1540,12 +1871,6 @@ export default function ScannerPage() {
     }
   };
 
-  const applyQuickPriceFilter = (operator: ScannerFilterOperator, value: string, valueTo = '') => {
-    setEditingOperator(operator);
-    setEditingValue(value);
-    setEditingValueTo(valueTo);
-  };
-
   const filterSummary = (filter: ScannerFieldFilter) => {
     if (isScannerCrossField(filter.field)) {
       const fastLength = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
@@ -1557,6 +1882,14 @@ export default function ScannerPage() {
         CROSS_DIRECTION_LABELS[filter.value as keyof typeof CROSS_DIRECTION_LABELS] ??
         filter.value;
       return `${INDICATOR_SHORT_LABELS[filter.field]} ${fastLength}/${slowLength} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} ${direction.toLocaleLowerCase()}`;
+    }
+    const label = FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field];
+    if (filter.operator === 'missing') return `${label} no rating`;
+    if (filter.field === 'analystRating') {
+      const ratingPreset = contextualFilterPresetSet('analystRating')?.presets.find(
+        (preset) => matchingPresetId(filter, [preset]) !== null,
+      );
+      if (ratingPreset) return `${label} ${ratingPreset.title}`;
     }
     const target = filter.target ?? 'value';
     // A slope can stand alone, and then there is no main condition to word.
@@ -1584,7 +1917,7 @@ export default function ScannerPage() {
         .filter(Boolean)
         .join(' ');
     }
-    return `${FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field]} ${suffix}`;
+    return `${label} ${suffix}`;
   };
 
   const railFilterIdentities = new Set(
@@ -1599,15 +1932,32 @@ export default function ScannerPage() {
 
   const movingAverageField: ScannerMovingAverageField | null =
     editingField && isScannerMovingAverageField(editingField) ? editingField : null;
-  const editingPresets = movingAverageField
-    ? movingAveragePresets(movingAverageField, editingLength).filter((preset) =>
-        `${preset.title} ${preset.description}`
-          .toLocaleLowerCase()
-          .includes(presetSearch.toLocaleLowerCase()),
-      )
-    : [];
+  const contextualPresetSet =
+    editingField && !movingAverageField ? contextualFilterPresetSet(editingField) : null;
+  const availableEditingPresets = movingAverageField
+    ? movingAveragePresets(movingAverageField, editingLength)
+    : (contextualPresetSet?.presets ?? []);
+  const editingPresets = availableEditingPresets.filter((preset) =>
+    `${preset.title} ${preset.description ?? ''}`
+      .toLocaleLowerCase()
+      .includes(presetSearch.toLocaleLowerCase()),
+  );
+  const hasPresetList = availableEditingPresets.length > 0;
+  const showingPresetList = hasPresetList && !editingManual;
+  const editingExistingFilter = editingFilterIdentity
+    ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === editingFilterIdentity)
+    : undefined;
+  const selectedPresetId = editingExistingFilter
+    ? matchingPresetId(editingExistingFilter, availableEditingPresets)
+    : null;
+  const editingDialogTitle =
+    contextualPresetSet?.title ?? (editingField ? FILTER_LABELS[editingField] : 'Filters');
+  const editingDialogContext = contextualPresetSet?.context;
+  const manualLabel = movingAverageField ? 'Manual setup' : contextualPresetSet?.manualLabel;
   const editingComparesSeries = movingAverageField !== null && editingTarget !== 'value';
-  const editingNeedsValue = !editingComparesSeries || isScannerPercentOperator(editingOperator);
+  const editingNeedsValue =
+    editingOperator !== 'missing' &&
+    (!editingComparesSeries || isScannerPercentOperator(editingOperator));
   const slopeField: ScannerSlopeField | null =
     editingField &&
     isScannerSlopeField(editingField) &&
@@ -1738,13 +2088,18 @@ export default function ScannerPage() {
             </label>
             {FILTER_RAIL_FIELDS.map((field) => {
               const filter = activeFieldFilters.find((value) => value.field === field);
+              const opener = `rail:${field}`;
               if (filter) {
                 return (
                   <div className={styles.activeFilter} key={field}>
                     <button
                       type="button"
+                      aria-expanded={filterMenuOpen && filterMenuOpener === opener}
+                      aria-controls={FILTER_DIALOG_ID}
+                      aria-haspopup="dialog"
                       onClick={() => {
                         setFilterMenuOpen(true);
+                        setFilterMenuOpener(opener);
                         openFilterEditor(field, scannerFilterIdentity(filter));
                       }}
                     >
@@ -1765,8 +2120,12 @@ export default function ScannerPage() {
                   className={styles.starterFilter}
                   type="button"
                   key={field}
+                  aria-expanded={filterMenuOpen && filterMenuOpener === opener}
+                  aria-controls={FILTER_DIALOG_ID}
+                  aria-haspopup="dialog"
                   onClick={() => {
                     setFilterMenuOpen(true);
+                    setFilterMenuOpener(opener);
                     openFilterEditor(field);
                   }}
                 >
@@ -1781,8 +2140,15 @@ export default function ScannerPage() {
                 <div className={styles.activeFilter} key={scannerFilterIdentity(filter)}>
                   <button
                     type="button"
+                    aria-expanded={
+                      filterMenuOpen &&
+                      filterMenuOpener === `active:${scannerFilterIdentity(filter)}`
+                    }
+                    aria-controls={FILTER_DIALOG_ID}
+                    aria-haspopup="dialog"
                     onClick={() => {
                       setFilterMenuOpen(true);
+                      setFilterMenuOpener(`active:${scannerFilterIdentity(filter)}`);
                       openFilterEditor(filter.field, scannerFilterIdentity(filter));
                     }}
                   >
@@ -1803,9 +2169,13 @@ export default function ScannerPage() {
               <button
                 className={styles.addFilterButton}
                 type="button"
-                aria-expanded={filterMenuOpen}
+                aria-expanded={filterMenuOpen && filterMenuOpener === 'catalog'}
+                aria-controls={FILTER_DIALOG_ID}
+                aria-haspopup="dialog"
                 onClick={() => {
-                  setFilterMenuOpen((open) => !open);
+                  const opening = !filterMenuOpen;
+                  setFilterMenuOpen(opening);
+                  setFilterMenuOpener(opening ? 'catalog' : null);
                   setEditingField(null);
                   setEditingFilterIdentity(null);
                   setFilterSearch('');
@@ -1816,6 +2186,7 @@ export default function ScannerPage() {
               </button>
               {filterMenuOpen && (
                 <div
+                  id={FILTER_DIALOG_ID}
                   className={styles.filterDialog}
                   role="dialog"
                   aria-label={editingField ? `${FILTER_LABELS[editingField]} filter` : 'Filters'}
@@ -1825,28 +2196,33 @@ export default function ScannerPage() {
                       <button
                         type="button"
                         aria-label={
-                          movingAverageField && editingManual
+                          hasPresetList && editingManual && !editingFromCatalog
                             ? 'Back to preset conditions'
                             : 'Back to filter list'
                         }
                         onClick={() => {
-                          if (movingAverageField && editingManual) {
+                          if (hasPresetList && editingManual && !editingFromCatalog) {
                             setEditingManual(false);
                             return;
                           }
                           setEditingField(null);
                           setEditingFilterIdentity(null);
+                          setEditingFromCatalog(false);
                         }}
                       >
                         <ArrowLeft size={16} />
                       </button>
                     )}
-                    <strong>{editingField ? FILTER_LABELS[editingField] : 'Filters'}</strong>
+                    <div className={styles.filterDialogTitle}>
+                      <strong>{editingDialogTitle}</strong>
+                      {editingDialogContext && <span>{editingDialogContext}</span>}
+                    </div>
                     <button
                       type="button"
                       aria-label="Close filters"
                       onClick={() => {
                         setFilterMenuOpen(false);
+                        setFilterMenuOpener(null);
                         setEditingFilterIdentity(null);
                       }}
                     >
@@ -1884,7 +2260,9 @@ export default function ScannerPage() {
                               <button
                                 type="button"
                                 key={field}
-                                onClick={() => openFilterEditor(field)}
+                                onClick={() =>
+                                  openFilterEditor(field, undefined, !isScannerMovingAverageField(field))
+                                }
                               >
                                 <span>{FILTER_LABELS[field]}</span>
                                 {activeFieldFilters.some((filter) => filter.field === field) && (
@@ -1970,7 +2348,7 @@ export default function ScannerPage() {
                           </label>
                         </div>
                       )}
-                      {movingAverageField && !editingManual ? (
+                      {showingPresetList ? (
                         <>
                           <label className={styles.catalogSearch}>
                             <Search size={15} />
@@ -1989,10 +2367,12 @@ export default function ScannerPage() {
                                 className={styles.conditionRow}
                                 type="button"
                                 key={preset.id}
-                                onClick={() => applyMovingAveragePreset(preset)}
+                                aria-pressed={selectedPresetId === preset.id}
+                                onClick={() => applyFilterPreset(preset)}
                               >
                                 <strong>{preset.title}</strong>
-                                <span>{preset.description}</span>
+                                {preset.description && <span>{preset.description}</span>}
+                                {selectedPresetId === preset.id && <Check size={15} />}
                               </button>
                             ))}
                           </div>
@@ -2004,43 +2384,26 @@ export default function ScannerPage() {
                                 onClick={() => {
                                   removeFieldFilter(editingField, editingFilterIdentity);
                                   setFilterMenuOpen(false);
+                                  setFilterMenuOpener(null);
                                 }}
                               >
                                 Remove
                               </button>
                             )}
-                            <button
-                              className={styles.manualLink}
-                              type="button"
-                              onClick={() => setEditingManual(true)}
-                            >
-                              <SlidersHorizontal size={14} />
-                              Manual setup
-                            </button>
+                            {manualLabel && (
+                              <button
+                                className={styles.manualLink}
+                                type="button"
+                                onClick={() => setEditingManual(true)}
+                              >
+                                <SlidersHorizontal size={14} />
+                                {manualLabel}
+                              </button>
+                            )}
                           </div>
                         </>
                       ) : (
                         <>
-                      {editingField === 'price' && (
-                        <div className={styles.quickFilters}>
-                          <span>Popular</span>
-                          <button type="button" onClick={() => applyQuickPriceFilter('gt', '100')}>
-                            Above 100
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => applyQuickPriceFilter('between', '10', '100')}
-                          >
-                            10 to 100
-                          </button>
-                          <button type="button" onClick={() => applyQuickPriceFilter('lte', '10')}>
-                            10 and below
-                          </button>
-                          <button type="button" onClick={() => applyQuickPriceFilter('lte', '5')}>
-                            5 and below
-                          </button>
-                        </div>
-                      )}
                       {isScannerCrossField(editingField) ? (
                         <label className={styles.editorField}>
                           <span>Direction</span>
@@ -2312,6 +2675,7 @@ export default function ScannerPage() {
                             onClick={() => {
                               removeFieldFilter(editingField, editingFilterIdentity);
                               setFilterMenuOpen(false);
+                              setFilterMenuOpener(null);
                             }}
                           >
                             Remove

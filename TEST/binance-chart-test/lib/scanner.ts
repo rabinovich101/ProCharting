@@ -585,6 +585,7 @@ export const SCANNER_FILTER_OPERATORS = [
   'is',
   'isNot',
   'contains',
+  'missing',
 ] as const;
 export type ScannerFilterOperator = (typeof SCANNER_FILTER_OPERATORS)[number];
 
@@ -746,6 +747,7 @@ const NUMERIC_FILTER_OPERATORS = new Set<ScannerFilterOperator>([
   'lte',
   'eq',
   'between',
+  'missing',
 ]);
 const TEXT_FILTER_OPERATORS = new Set<ScannerFilterOperator>(['is', 'isNot', 'contains']);
 
@@ -942,6 +944,7 @@ export const parseScannerNumber = (value: string): number | null => {
 };
 
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
+  if (filter.operator === 'missing') return true;
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
@@ -1062,6 +1065,7 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
   if (!hasValidShape) return false;
   if (!isScannerSlopedFilter(candidate)) return false;
   const field = candidate.field as ScannerFilterField;
+  if (candidate.operator === 'missing' && field !== 'analystRating') return false;
   if (isScannerIndicatorField(field)) {
     const lengths = SCANNER_INDICATOR_LENGTHS[field];
     if (candidate.length !== undefined && !lengths.includes(candidate.length)) return false;
@@ -1271,6 +1275,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   const rowValue = isScannerIndicatorField(filter.field)
     ? resolveScannerIndicatorValue(row, filter)
     : row[filter.field];
+  if (filter.operator === 'missing') return rowValue === undefined || rowValue === null;
   if (rowValue === undefined || rowValue === null) return false;
   if (typeof rowValue !== 'number') {
     const normalizedRow = rowValue.toLocaleLowerCase();
@@ -1291,6 +1296,22 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   const value = parseValue(filter.value);
   const valueTo = parseValue(filter.valueTo ?? '');
   if (value === null) return true;
+  if (dateField) {
+    const dayAfter = (timestamp: number) => timestamp + 86_400_000;
+    if (filter.operator === 'gt') return rowValue >= dayAfter(value);
+    if (filter.operator === 'gte') return rowValue >= value;
+    if (filter.operator === 'lt') return rowValue < value;
+    if (filter.operator === 'lte') return rowValue < dayAfter(value);
+    if (filter.operator === 'eq') return rowValue >= value && rowValue < dayAfter(value);
+    if (isScannerRangeOperator(filter.operator)) {
+      if (valueTo === null) return filter.operator === 'outside';
+      const from = Math.min(value, valueTo);
+      const through = dayAfter(Math.max(value, valueTo));
+      const inside = rowValue >= from && rowValue < through;
+      return filter.operator === 'between' ? inside : !inside;
+    }
+    return true;
+  }
   if (filter.operator === 'gt') return rowValue > value;
   if (filter.operator === 'gte') return rowValue >= value;
   if (filter.operator === 'lt') return rowValue < value;
