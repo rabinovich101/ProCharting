@@ -510,6 +510,10 @@ const combined = parseScannerSearchParams(
 );
 assert.deepEqual(combined.assetGroups, ['stocks', 'spot']);
 
+for (const sort of ['marketCap', 'peRatio'] as const) {
+  assert.equal(parseScannerSearchParams(new URLSearchParams({ sort })).sort, sort);
+}
+
 const indicatorParameterFilters = parseScannerSearchParams(
   new URLSearchParams({
     filters: JSON.stringify([
@@ -1270,6 +1274,30 @@ const searched = applyScannerQuery(rows, {
 });
 assert.equal(searched.total, 1);
 assert.equal(searched.rows[0]?.id, 'STOCK:AAPL');
+
+for (const sort of ['marketCap', 'peRatio'] as const) {
+  const ascending = applyScannerQuery(rows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort,
+    direction: 'asc',
+  });
+  assert.deepEqual(
+    ascending.rows.map((row) => row.symbol),
+    ['AAPL', 'NVDA', 'BTCUSDT'],
+  );
+
+  const descending = applyScannerQuery(rows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort,
+    direction: 'desc',
+  });
+  assert.deepEqual(
+    descending.rows.map((row) => row.symbol),
+    ['NVDA', 'AAPL', 'BTCUSDT'],
+  );
+}
 
 const paged = applyScannerQuery(rows, {
   ...defaults,

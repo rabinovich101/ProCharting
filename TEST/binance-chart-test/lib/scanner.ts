@@ -11,6 +11,8 @@ export const SCANNER_SORT_KEYS = [
   'changePercent',
   'volume',
   'quoteVolume',
+  'marketCap',
+  'peRatio',
 ] as const;
 export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
 export type ScannerSortDirection = 'asc' | 'desc';
@@ -1373,7 +1375,15 @@ export const applyScannerQuery = (
     if (query.sort === 'symbol') {
       return left.symbol.localeCompare(right.symbol) * direction;
     }
-    const difference = left[query.sort] - right[query.sort];
+    const leftValue = left[query.sort];
+    const rightValue = right[query.sort];
+    const leftMissing = typeof leftValue !== 'number' || !Number.isFinite(leftValue);
+    const rightMissing = typeof rightValue !== 'number' || !Number.isFinite(rightValue);
+    if (leftMissing || rightMissing) {
+      if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+      return left.symbol.localeCompare(right.symbol);
+    }
+    const difference = leftValue - rightValue;
     return (difference === 0 ? left.symbol.localeCompare(right.symbol) : difference) * direction;
   });
 

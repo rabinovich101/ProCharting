@@ -664,8 +664,12 @@ table has client-owned data views for Custom, Overview, Performance, Technicals,
 Extended hours, Valuation, Dividends, Profitability, and Income statement. These
 views select columns from the already-normalized `ScannerRow` returned for the
 current server-paginated result set; they do not introduce a second query or data
-contract. Missing stock-only cells display an em dash. TradingView's optional
-`logoid` is normalized into a source SVG URL for company identity. Binance and
+contract. Market Cap and P/E headers in the Custom and Valuation views use the
+shared server-side sort contract, so sorting occurs before pagination. Optional
+fundamental values stay at the end in both directions instead of allowing blank
+cells to lead the result set. Missing stock-only cells display an em dash.
+TradingView's optional `logoid` is normalized into a source SVG URL for company
+identity. Binance and
 Bybit rows resolve their base asset through the same CoinCap icon rules used by
 chart symbol search and watchlists. `lib/assetIcons.ts` owns those URL rules and
 the shared two-character fallback label. Scanner and chart renderers keep that
