@@ -3,10 +3,12 @@ import { test } from 'node:test';
 
 import {
   calendarPadForInterval,
+  getLakeCandles,
   paddedWindowStart,
   planGapFill,
   type GapRequest,
 } from '../src/gapfill.ts';
+import type { Db } from '../src/db.ts';
 import { INTERVAL_MS } from '../src/intervals.ts';
 
 const HOUR = 60 * 60 * 1000;
@@ -93,4 +95,142 @@ test('never produces inverted ranges', () => {
   const req = request({ interval: '1h', start: 1_799_999_999_999 });
   const bounds = { count: 1, minTime: req.start! - 10 * HOUR, maxTime: req.end + HOUR };
   assert.deepEqual(planGapFill(bounds, req, STALE_CAP), []);
+});
+
+test('gap-fill isolates provider evidence and caches disjoint fallback bars without widening the anchor', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const now = Date.UTC(2026, 7, 7, 15);
+  const start = now - HOUR;
+  const candleTime = now - 30 * 60 * 1000;
+  const cached: Array<{
+    time: number;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number;
+  }> = [];
+  const anchor = { oldest: now - 10 * DAY, newest: now - 9 * DAY };
+  const originalAnchor = { ...anchor };
+  const providerChecks: string[] = [];
+  const providerLogs: string[] = [];
+
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    if (String(input).includes('data.alpaca.markets')) {
+      return new Response(JSON.stringify({ message: 'temporary Alpaca rejection' }), {
+        status: 403,
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [candleTime / 1000],
+              indicators: {
+                quote: [{ open: [100], high: [102], low: [99], close: [101], volume: [1_000] }],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached] };
+      }
+      if (text.includes('from public.market_fetch_windows')) {
+        const provider = String(values[3]);
+        providerChecks.push(provider);
+        return { rowCount: provider === 'yahoo' ? 1 : 0, rows: [] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const times = values[3] as number[];
+        const opens = values[4] as number[];
+        const highs = values[5] as number[];
+        const lows = values[6] as number[];
+        const closes = values[7] as number[];
+        const volumes = values[8] as number[];
+        cached.push(
+          ...times.map((time, index) => ({
+            time,
+            open: opens[index]!,
+            high: highs[index]!,
+            low: lows[index]!,
+            close: closes[index]!,
+            volume: volumes[index]!,
+          })),
+        );
+        return { rowCount: times.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        const [, , , oldestTime, newestTime, coverageStart, coverageEnd, adjacencyMs] = values as [
+          string,
+          string,
+          string,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ];
+        const connected =
+          coverageStart <= anchor.newest + adjacencyMs &&
+          coverageEnd >= anchor.oldest - adjacencyMs;
+        if (connected) {
+          anchor.oldest = Math.min(anchor.oldest, oldestTime);
+          anchor.newest = Math.max(anchor.newest, newestTime);
+        }
+        return { rowCount: connected ? 1 : 0, rows: connected ? [{ '?column?': 1 }] : [] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        providerLogs.push(String(values[3]));
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error(`Unexpected query in gap-fill test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'AAPL',
+      interval: '1m',
+      limit: 100,
+      start,
+      end: now,
+    });
+
+    assert.equal(result.source, 'upstream');
+    assert.deepEqual(
+      result.candles.map((candle) => candle.time),
+      [candleTime],
+    );
+    assert.deepEqual(
+      providerChecks,
+      ['alpaca'],
+      'Yahoo evidence cannot suppress an Alpaca attempt',
+    );
+    assert.deepEqual(providerLogs, ['yahoo'], 'the fallback records the provider actually used');
+    assert.deepEqual(anchor, originalAnchor, 'disjoint certified coverage cannot widen the anchor');
+    assert.equal(cached.length, 1, 'the disjoint candle remains available in raw storage');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
 });

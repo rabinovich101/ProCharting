@@ -9,6 +9,7 @@ const { Pool } = pg;
 pg.types.setTypeParser(20, (value: string) => Number(value));
 
 export type Db = pg.Pool;
+export type FetchProvider = 'yahoo' | 'alpaca';
 
 export const createDb = (databaseUrl: string, max: number): Db =>
   new Pool({
@@ -135,6 +136,7 @@ export const wasWindowFetchedRecently = async (
   venue: Venue,
   symbol: string,
   interval: Interval,
+  provider: FetchProvider,
   start: number,
   end: number,
   cooldownMs: number,
@@ -143,12 +145,43 @@ export const wasWindowFetchedRecently = async (
     `select 1
        from public.market_fetch_windows
       where venue = $1 and symbol = $2 and interval = $3
-        and window_start <= $4 and window_end >= $5
-        and fetched_at > $6
+        and provider = $4
+        and window_start <= $5 and window_end >= $6
+        and fetched_at > $7
       limit 1`,
-    [venue, symbol, interval, start, end, new Date(Date.now() - cooldownMs)],
+    [venue, symbol, interval, provider, start, end, new Date(Date.now() - cooldownMs)],
   );
   return result.rowCount !== null && result.rowCount > 0;
+};
+
+export interface FetchWindow {
+  start: number;
+  end: number;
+}
+
+export const findRecentEmptyWindowCoveringEnd = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  end: number,
+  cooldownMs: number,
+): Promise<FetchWindow | null> => {
+  const result = await db.query(
+    `select window_start, window_end
+       from public.market_fetch_windows
+      where venue = $1 and symbol = $2 and interval = $3
+        and provider = $4
+        and window_start <= $5 and window_end >= $5
+        and bars = 0
+        and fetched_at > $6
+      order by window_start asc, fetched_at desc
+      limit 1`,
+    [venue, symbol, interval, provider, end, new Date(Date.now() - cooldownMs)],
+  );
+  const row = result.rows[0] as { window_start: number; window_end: number } | undefined;
+  return row === undefined ? null : { start: row.window_start, end: row.window_end };
 };
 
 export const logFetchWindow = async (
@@ -156,23 +189,29 @@ export const logFetchWindow = async (
   venue: Venue,
   symbol: string,
   interval: Interval,
+  provider: FetchProvider,
   start: number,
   end: number,
   bars: number,
 ): Promise<void> => {
   await db.query(
-    `insert into public.market_fetch_windows (venue, symbol, interval, window_start, window_end, bars)
-     values ($1, $2, $3, $4, $5, $6)
-     on conflict (venue, symbol, interval, window_start, window_end) do update set
+    `insert into public.market_fetch_windows
+       (venue, symbol, interval, provider, window_start, window_end, bars)
+     values ($1, $2, $3, $4, $5, $6, $7)
+     on conflict (venue, symbol, interval, provider, window_start, window_end) do update set
        fetched_at = now(),
        bars = excluded.bars`,
-    [venue, symbol, interval, start, end, bars],
+    [venue, symbol, interval, provider, start, end, bars],
   );
 };
 
 export interface IngestionState {
   oldestTime: number | null;
   newestTime: number | null;
+  tailCursor: number | null;
+  tailProvider: FetchProvider | null;
+  tailContiguous: boolean;
+  unavailableUntil: number | null;
 }
 
 export const getIngestionState = async (
@@ -182,13 +221,30 @@ export const getIngestionState = async (
   interval: Interval,
 ): Promise<IngestionState> => {
   const result = await db.query(
-    `select oldest_time, newest_time
+    `select oldest_time, newest_time, tail_cursor, tail_provider,
+            tail_contiguous, unavailable_until
        from public.market_ingestion_state
       where venue = $1 and symbol = $2 and interval = $3`,
     [venue, symbol, interval],
   );
-  const row = result.rows[0] as { oldest_time: number | null; newest_time: number | null } | undefined;
-  return { oldestTime: row?.oldest_time ?? null, newestTime: row?.newest_time ?? null };
+  const row = result.rows[0] as
+    | {
+        oldest_time: number | null;
+        newest_time: number | null;
+        tail_cursor: number | null;
+        tail_provider: 'yahoo' | 'alpaca' | null;
+        tail_contiguous: boolean;
+        unavailable_until: Date | null;
+      }
+    | undefined;
+  return {
+    oldestTime: row?.oldest_time ?? null,
+    newestTime: row?.newest_time ?? null,
+    tailCursor: row?.tail_cursor ?? null,
+    tailProvider: row?.tail_provider ?? null,
+    tailContiguous: row?.tail_contiguous ?? true,
+    unavailableUntil: row?.unavailable_until?.getTime() ?? null,
+  };
 };
 
 export const updateIngestionState = async (
@@ -198,14 +254,100 @@ export const updateIngestionState = async (
   interval: Interval,
   oldestTime: number,
   newestTime: number,
-): Promise<void> => {
-  await db.query(
+  coverageStart: number,
+  coverageEnd: number,
+  adjacencyMs: number,
+): Promise<boolean> => {
+  const result = await db.query(
     `insert into public.market_ingestion_state (venue, symbol, interval, oldest_time, newest_time)
      values ($1, $2, $3, $4, $5)
      on conflict (venue, symbol, interval) do update set
-       oldest_time = least(market_ingestion_state.oldest_time, excluded.oldest_time),
-       newest_time = greatest(market_ingestion_state.newest_time, excluded.newest_time),
+       oldest_time = least(
+         coalesce(market_ingestion_state.oldest_time, excluded.oldest_time),
+         excluded.oldest_time
+       ),
+       newest_time = greatest(
+         coalesce(market_ingestion_state.newest_time, excluded.newest_time),
+         excluded.newest_time
+       ),
+       unavailable_until = null,
+       updated_at = now()
+     where market_ingestion_state.oldest_time is null
+        or market_ingestion_state.newest_time is null
+        or (
+          $6 <= greatest(
+            market_ingestion_state.newest_time,
+            case
+              when market_ingestion_state.tail_contiguous
+                then coalesce(
+                  market_ingestion_state.tail_cursor,
+                  market_ingestion_state.newest_time
+                )
+              else market_ingestion_state.newest_time
+            end
+          ) + $8
+          and $7 >= market_ingestion_state.oldest_time - $8
+        )
+     returning 1`,
+    [venue, symbol, interval, oldestTime, newestTime, coverageStart, coverageEnd, adjacencyMs],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
+export const clearSeriesUnavailable = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+): Promise<void> => {
+  await db.query(
+    `update public.market_ingestion_state
+        set unavailable_until = null,
+            updated_at = now()
+      where venue = $1 and symbol = $2 and interval = $3
+        and unavailable_until is not null`,
+    [venue, symbol, interval],
+  );
+};
+
+export const updateTailCursor = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  cursor: number,
+  provider: FetchProvider,
+  contiguous: boolean,
+): Promise<void> => {
+  await db.query(
+    `insert into public.market_ingestion_state
+       (venue, symbol, interval, tail_cursor, tail_provider, tail_contiguous)
+     values ($1, $2, $3, $4, $5, $6)
+     on conflict (venue, symbol, interval) do update set
+       tail_cursor = excluded.tail_cursor,
+       tail_provider = excluded.tail_provider,
+       tail_contiguous = excluded.tail_contiguous,
        updated_at = now()`,
-    [venue, symbol, interval, oldestTime, newestTime],
+    [venue, symbol, interval, cursor, provider, contiguous],
+  );
+};
+
+export const markSeriesUnavailable = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  unavailableUntil: number,
+): Promise<void> => {
+  await db.query(
+    `insert into public.market_ingestion_state
+       (venue, symbol, interval, tail_provider, unavailable_until)
+     values ($1, $2, $3, $4, $5)
+     on conflict (venue, symbol, interval) do update set
+       tail_provider = excluded.tail_provider,
+       unavailable_until = excluded.unavailable_until,
+       updated_at = now()`,
+    [venue, symbol, interval, provider, new Date(unavailableUntil)],
   );
 };

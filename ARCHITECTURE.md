@@ -9,29 +9,49 @@ the lake serves what it has from Postgres, fetches only the missing head/tail
 ranges from the external APIs, persists them, and thereby grows into a full
 historical archive over time.
 
-- **Schema** (`infra/supabase/migrations/006_market_data_candles.sql`, applied via
-  `supabase.sh migrate`): `market_candles` (PK `venue+symbol+interval+time`,
+- **Schema** (`infra/supabase/migrations/006_market_data_candles.sql` and
+  `007_market_data_backfill_progress.sql`, applied via `supabase.sh migrate`):
+  `market_candles` (PK `venue+symbol+interval+time`,
   venue CHECK allows only `stocks`/`indices`, upsert-on-conflict so restated
-  tails self-repair), `market_fetch_windows` (per-range upstream fetch log with
-  cooldown, so known-empty ranges aren't re-hammered), `market_ingestion_state`
-  (resumable backfill progress). RLS on; only `service_role` has access — same
-  pattern as migrations 003/005.
+  tails self-repair), `market_fetch_windows` (provider-keyed, certified
+  effective-coverage log with cooldown, so one upstream cannot suppress
+  another), `market_ingestion_state` (resumable candle bounds plus
+  provider-tagged wall-clock tail progress and a bounded no-data retry marker).
+  RLS on; only `service_role` has access — same pattern as migrations 003/005.
 - **Service** (`services/market-data/`): Node 22 + TypeScript, `node:http` + `pg`
   are the only runtime dependencies (no framework), tsc build for Docker,
   `node --experimental-strip-types` for local dev/tests. Endpoints:
   `GET /health`, `GET /candles?venue&symbol&interval&limit&endTime&startTime`
   (oldest-first `[ms,o,h,l,c,v]` tuples — the same shape as the app's
   `/api/stocks` — plus `X-Market-Data-Source: db|mixed|upstream`), and
-  `POST /ingest` for the backfill CLI.
+  `POST /ingest` for external/future producers. A successful nonempty external
+  ingest clears a stale unsupported marker, but its unproven extrema do not
+  initialize or widen the certified resumable anchor. The backfill CLI uses the
+  same bulk-upsert path directly against Postgres.
 - **Gap-fill** (`src/gapfill.ts`): boundary-based coverage only (cache head/tail
   vs requested window; tail is stale after `min(intervalMs, 4h)`), never
   interior-density based, so stock weekends/holidays don't cause refetch loops.
-  Missing ranges are fetched upstream (skipped when `market_fetch_windows` has
-  the same range inside its cooldown), upserted, re-read, and returned.
+  Missing ranges are fetched upstream (skipped only when a recent row for the
+  configured provider covers the range), upserted, re-read, and returned. The
+  fetch log stores the actual provider's certified coverage rather than the
+  requested range. Successful on-demand writes initialize or widen the one
+  certified contiguous `market_ingestion_state` anchor only when that coverage
+  connects; disjoint candle clusters remain cached without changing resumable
+  progress.
 - **Upstream adapters** (`src/upstream/stocks.ts`) are ported from the app's
   proven `app/api/stocks/_lib.ts` (Yahoo chart API incl. 60m→4h/8h/12h
-  aggregation and per-interval lookback caps, Alpaca intraday with Yahoo
-  fallback). The duplication is deliberate: the lake must stay independently
+  aggregation, Alpaca intraday with Yahoo fallback). Yahoo retention and
+  per-request spans are separate: 1m retains ~30d but pages in 7d requests;
+  5m/15m/30m retain 60d; 1h-derived feeds retain ~730d. A six-hour margin keeps
+  requests inside Yahoo's now-relative caps, expired windows return exhausted
+  without a known 422, and out-of-range current ticks are filtered. Detailed
+  fetch results carry the actual provider plus proven wall-clock coverage, so a
+  retention-clamped Yahoo fallback cannot masquerade as contiguous Alpaca
+  history. Alpaca pagination/result-limit overshoot narrows coverage to the
+  earliest retained candle instead of certifying a discarded prefix. Only
+  canonical empty responses mean exhaustion; malformed nonempty payloads throw.
+  Transient connection, response-body, 429, and 5xx failures make up to three
+  attempts. The duplication is deliberate: the lake must stay independently
   deployable.
 - **App integration** is lake-first with silent fallback. New client
   `TEST/binance-chart-test/lib/market-data.ts` (`fetchLakeCandles` returns `null`
@@ -56,11 +76,35 @@ historical archive over time.
   `scripts/local-env.sh` emits a `DATABASE_URL` through the Supabase pooler —
   note Supavisor publishes host port **54320** and requires the tenant in the
   username (`postgres.procharting-local`, tenant from `POOLER_TENANT_ID`).
-- **Backfill CLI** (`src/backfill.ts`): `--venue --symbols --intervals --from
-  --sleep-ms`, walks ~1255-bar windows backwards from `--from`, resumable via
-  `market_ingestion_state`. Verified: AAPL 1d back to the 1980 IPO (11,514 rows),
-  MSFT to 1986 (10,187 rows). Yahoo has no free symbol catalog, so stock symbols
-  are passed explicitly.
+- **Backfill CLI and US-universe runner** (`src/backfill.ts`,
+  `scripts/fetch-us-symbols.mjs`, `scripts/backfill-us-market.sh`): accepts
+  `--symbols` or a validated/deduplicated `--symbols-file`, walks five-calendar-
+  year request windows backwards from `--to` toward `--from`, refreshes the
+  mutable tail forward in provider-safe windows on reruns, and resumes older
+  history via `market_ingestion_state`. Empty Yahoo suffixes cache only the
+  provider-certified served range for 30 days and resume immediately behind it.
+  A tail cursor marked non-contiguous is provenance only; the next run retries
+  from `newest_time`, the newest candle in the certified anchor, rather than
+  resuming past an unproven gap. A contiguous cursor is part of the certified
+  frontier, allowing the next nonempty page to advance candle bounds through
+  preceding provider-certified no-trade windows.
+  Only a canonical default full-history probe may write the provider-tagged
+  24-hour unsupported marker; explicit bounded probes cannot. Connectivity and
+  schema checks happen before the symbol loop, and database failures during a
+  series remain fatal. The NASDAQ Trader cross-exchange directory is normalized
+  to Yahoo-safe syntax and atomically replaced; failed writes clean their temp
+  file before the list is bind-mounted into one-off Compose jobs. The host
+  runner requires `flock`, takes its exclusive lock in the selected Supabase
+  runtime, accepts only `REFRESH=0|1`, and imports only Alpaca credentials from
+  the optional app env. It builds the current image once, then processes all 11
+  intervals sequentially. A fatal build status `10` is remapped to `2`; status
+  `10` remains reserved for partial series failures and is aggregated across
+  intervals, while every other nonzero status aborts immediately.
+  The 2026-08-07 snapshot has 12,690 symbols, or 139,590 logical series before
+  multi-window work, so intraday requires `ALLOW_LARGE_BACKFILL=1` plus a
+  provider-aware free-disk preflight. Yahoo is the bounded default; deeper
+  Alpaca history requires explicit `USE_ALPACA=1` and credentials from
+  `PROCHARTS_ENV_FILE`.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 

@@ -15,6 +15,7 @@ browser ──► Next /api/stocks ──► market-data lake ──► Supabase
                    │                    └─► Alpaca / Yahoo (missing head/tail only)
                    └─► (fallback, lake down) Alpaca / Yahoo direct — pre-lake path
 MCP backtest_proscript (yahoo) ─ same lake-first contract
+NASDAQ Trader ─► normalized symbol file ─► backfill CLI ─► Supabase Postgres
 ```
 
 The lake answers with the exact contract the app's candle routes already use:
@@ -30,7 +31,11 @@ falls back to the direct upstream path when the lake is down or unconfigured.
   → tuple array + `X-Market-Data-Source: db|mixed|upstream`, `X-Market-Data-Bars` headers.
   `startTime` is optional; without it you get the latest `limit` bars at or before `endTime`.
 - `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`
-  bulk upsert (max 50k rows). Used by the backfill CLI and future producers.
+  bulk upsert (max 50k rows) for external/future producers. A successful
+  nonempty ingest clears a stale unsupported-series retry marker, but external
+  candle extrema are not provider-certified and therefore never initialize or
+  widen the resumable ingestion anchor. The backfill CLI writes directly to
+  Postgres in the same bulk shape.
 
 ## How gap-filling works
 
@@ -38,15 +43,21 @@ For each request the lake reads its cache window, plans missing ranges
 (boundary-based: stale **tail** older than `min(interval, TAIL_STALE_CAP_MS)`,
 short **head** vs. `limit`/`startTime`), fetches those ranges upstream, upserts
 them, and re-reads. Interior gaps (weekends, holidays) never trigger refetches.
-`market_fetch_windows` records every upstream window; an identical window is
-never refetched inside `FETCH_WINDOW_COOLDOWN_MS`, so closed sessions and
-known-empty ranges can't cause request loops. Restated/forming tail bars
-self-repair via `ON CONFLICT DO UPDATE`.
+`market_fetch_windows` records the actual provider plus only its certified
+effective coverage. A requested range already covered by a recent row for the
+configured provider is not refetched inside `FETCH_WINDOW_COOLDOWN_MS`, so
+closed sessions and known-empty ranges cannot cause request loops or suppress a
+different provider. Successful on-demand writes merge their candle bounds into
+`market_ingestion_state` only when the provider-certified coverage connects to
+the existing certified contiguous anchor (or initializes an empty anchor).
+Disjoint candle clusters remain cached without widening resumable progress;
+restated/forming tail bars self-repair via `ON CONFLICT DO UPDATE`.
 
 ## Database
 
 Schema lives with the other app migrations:
-`infra/supabase/migrations/006_market_data_candles.sql`
+`infra/supabase/migrations/006_market_data_candles.sql` and
+`infra/supabase/migrations/007_market_data_backfill_progress.sql`
 (`market_candles`, `market_fetch_windows`, `market_ingestion_state`; RLS on,
 anon/authenticated revoked). Apply it with the existing tooling:
 
@@ -89,6 +100,7 @@ cd services/market-data
 # bare metal:
 npm run backfill -- --symbols=AAPL,MSFT,^GSPC --intervals=1d,1w
 npm run backfill -- --symbols=AAPL --intervals=1h --from=2022-01-01
+npm run backfill -- --symbols-file=symbols/us-stocks.txt --intervals=1d,1w,1M
 
 # or in the container:
 docker compose -f docker-compose.yml run --rm market-data \
@@ -96,10 +108,112 @@ docker compose -f docker-compose.yml run --rm market-data \
 ```
 
 Walks backwards from `--to` (now) until upstream is exhausted or `--from` is
-reached; resumable via `market_ingestion_state`. Yahoo caps intraday history
-(1m→7d, 5m/15m/30m→60d, 1h+→730d); daily/weekly/monthly go back decades.
+reached; resumable via `market_ingestion_state`. On reruns it first refreshes
+the recent tail forward from the stored newest candle in provider-safe windows,
+so interrupted runs cannot strand an interior gap, then resumes older history.
+Known-empty Yahoo terminal coverage is cached for 30 days in the provider-keyed
+`market_fetch_windows` table. A retention-clamped empty suffix certifies only
+the range Yahoo actually served, so backfill resumes immediately before that
+suffix; Alpaca mode uses separate cache evidence. Wall-clock tail cursors record
+the provider actually used and advance only across that fetch's effective
+coverage, including valid no-trade windows, without inventing candle bounds. A
+retention-clamped Yahoo fallback is marked non-contiguous so later Alpaca depth
+can revisit the gap. A non-contiguous cursor is provenance only: the next run
+retries from `newest_time` (the newest certified candle), never from that cursor.
+Conversely, a cursor marked contiguous is part of the certified frontier, so a
+later nonempty page can advance candle bounds through preceding no-trade pages.
+Only a canonical default full-history probe (no explicit `--from` or `--to`)
+that exhausts with no candles gets a provider-tagged 24-hour unsupported retry
+marker; a bounded probe fails without poisoning future full history, and a
+different configured provider bypasses the marker. Before processing symbols,
+the CLI validates the database connection, permissions, and all three required
+tables.
+A symbols file is one symbol per line, supports full-line/inline `#` comments,
+normalizes to uppercase, validates Yahoo syntax, and deduplicates in file order.
+
+Yahoo retains 1m for about 30 days but only accepts seven-day request pages;
+the CLI pages through the full retention window. It caps 5m/15m/30m at 60 days
+and 1h/4h/8h/12h at about 730 days; daily/weekly/monthly go back decades. Caps
+are evaluated against the current time with a six-hour safety margin, and a
+wholly expired page is treated as exhausted rather than sent upstream as a
+known 422. Only canonical provider no-data shapes count as exhausted; a nonempty
+Yahoo/Alpaca payload with no usable bars throws. Transient connection,
+response-body, 429, and 5xx failures make up to three attempts.
+When Alpaca pagination or the result limit drops an older prefix, coverage
+starts at the earliest retained candle rather than certifying discarded bars.
 `--sleep-ms` (default 250) throttles between windows; `--max-windows` (default
-50) bounds one run.
+50) bounds each tail/history phase (up to twice that many windows on a resumed
+series).
+
+Backfill exit contract:
+
+| Status | Meaning | Full-US runner behavior |
+| ------ | ------- | ----------------------- |
+| `0` | Every series completed | Continues/finishes successfully |
+| `10` | One or more individual series failed | Records the interval, continues, then returns `10` |
+| Any other nonzero (`2` for a fatal CLI error) | Database/schema/CLI/container failure | Aborts immediately and propagates the status |
+
+### Full US exchange-listed universe
+
+`scripts/fetch-us-symbols.mjs` downloads NASDAQ Trader's cross-exchange
+`nasdaqtraded.txt`, removes test issues and symbol forms Yahoo cannot address,
+normalizes class-share dots (`BRK.B` → `BRK-B`), then deduplicates and sorts.
+The download uses a 30-second timeout, structural/count validation, transient
+retries, and atomic replacement; failed writes or renames clean their temporary
+file. The 2026-08-07 snapshot contains 12,690 common stocks, ETFs, and other
+accepted exchange-listed securities; unsupported upstream instruments are
+reported rather than silently counted as complete.
+
+Run the host-side orchestrator from the repository checkout on the VM:
+
+```sh
+ALLOW_LARGE_BACKFILL=1 \
+  bash services/market-data/scripts/backfill-us-market.sh
+```
+
+It refreshes its runtime symbol file, builds the current image once, and runs
+all intervals sequentially in deepest-first order:
+`1d 1w 1M 1h 4h 8h 12h 30m 15m 5m 1m`. Each interval continues after
+individual-series errors reported with status `10`; the runner returns `10` at
+the end if any interval had partial failures. Every other nonzero status aborts
+immediately. Re-running is safe and resumes from stored bounds.
+The runner requires `flock` and keeps its exclusive job lock in the selected
+Supabase runtime, so changing the symbols work directory cannot bypass it.
+`REFRESH` accepts only `0` or `1`. With `USE_ALPACA=1`, the app env is sourced in
+an isolated subshell and only the four supported Alpaca credential variables
+are imported. The image build is fatal before any interval starts; a Docker
+build status `10` is remapped to `2` so `10` remains reserved for partial
+backfill results.
+
+Operational knobs:
+
+| Var                                | Default                                      | Purpose                                                               |
+| ---------------------------------- | -------------------------------------------- | --------------------------------------------------------------------- |
+| `INTERVALS`                        | all 11 above                                 | Space-separated interval order/subset                                 |
+| `SLEEP_MS`                         | `300`                                        | Delay between upstream windows                                        |
+| `MAX_WINDOWS`                      | `1000000`                                    | Per-phase cap; a resumed series can use up to 2×                       |
+| `SYMBOLS`                          | `/tmp/procharting-market-data/us-stocks.txt` | Runtime symbol-file path                                              |
+| `REFRESH`                          | `1`                                          | `0` reuses an existing nonempty file; accepts only `0` or `1`         |
+| `PROCHARTING_SUPABASE_RUNTIME_DIR` | `/home/ooo/procharts-supabase/runtime`       | Supabase runtime containing `.env`                                    |
+| `PROCHARTING_MARKET_DATA_WORK_DIR` | `/tmp/procharting-market-data`               | Runtime symbol-list directory                                         |
+| `PROCHARTS_ENV_FILE`               | `/etc/procharts/app.env`                     | Optional Alpaca credential file                                       |
+| `USE_ALPACA`                       | `0`                                          | Set `1` to load deeper intraday credentials from `PROCHARTS_ENV_FILE` |
+| `ALLOW_LARGE_BACKFILL`             | —                                            | Required whenever intraday intervals are selected                     |
+| `MIN_FREE_GB`                      | `200` Yahoo / `1000` Alpaca                  | Host disk preflight (`0` bypasses; maximum `1000000`)                  |
+
+Capacity matters: the 2026-08-07 snapshot is 12,690 × 11 = 139,590 logical
+series before multi-window history. Yahoo-capped ingestion can still produce
+hundreds of millions of rows; Alpaca depth back to 2020 can produce billions.
+The runner therefore requires explicit intraday acknowledgement, checks host
+free space, defaults to bounded Yahoo retention, and only enables Alpaca when
+explicitly requested.
+Request-time gap-fill keeps actively viewed symbols current between bulk runs.
+
+The service test suite covers upstream parsing/retries and actual-provider
+coverage, tail resume/provenance, CLI failure classification, runner
+build/lock/exit safeguards, gap planning, database provenance, and
+symbol-universe parsing/downloading/atomic writes (55 tests: 54 pass plus one
+expected real-`flock` skip on this macOS host).
 
 ## Configuration
 
@@ -110,7 +224,7 @@ reached; resumable via `market_ingestion_state`. Yahoo caps intraday history
 | `DB_POOL_MAX` | `4` | pg pool size |
 | `FETCH_TIMEOUT_MS` | `12000` | upstream fetch timeout |
 | `TAIL_STALE_CAP_MS` | `14400000` (4h) | tail staleness cap: `min(interval, cap)` |
-| `FETCH_WINDOW_COOLDOWN_MS` | `3600000` (1h) | identical-window refetch cooldown |
+| `FETCH_WINDOW_COOLDOWN_MS` | `3600000` (1h) | provider-keyed covering-window refetch cooldown |
 | `MAX_LIMIT` | `5000` | `limit` ceiling (mirrors the app route) |
 | `ALPACA_API_KEY` / `ALPACA_SECRET_KEY` | — | optional; enables Alpaca for US intraday (same names the app uses) |
 
@@ -146,3 +260,7 @@ cd services/market-data
 npm test          # unit: gap-fill planning, yahoo/alpaca parsing, aggregation
 npm run build     # typecheck + emit dist/
 ```
+
+The unit suite also covers symbols-file parsing, NASDAQ universe parsing and
+download retry, forward tail-resume planning, Yahoo retention/request-span
+separation, expected no-data exhaustion, and Alpaca failure preservation.
