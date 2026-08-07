@@ -1,4 +1,5 @@
 import { fetchYahooChartData, limitCandles } from '@/app/api/stocks/_lib';
+import { fetchLakeCandles, lakeVenueForSymbol } from '@/lib/market-data';
 import type { StrategyCandle } from '@/lib/strategy';
 
 export const MCP_MARKETS = [
@@ -217,6 +218,19 @@ const fetchYahooCandles = async (
       ? requestedStart
       : Math.max(requestedStart, endTime - maxLookbackMs);
 
+  // Market-data lake first (same fallback contract as the /api/stocks route).
+  const lakeCandles = await fetchLakeCandles({
+    venue: lakeVenueForSymbol(symbol),
+    symbol,
+    interval: timeframe,
+    limit: bars,
+    startTime,
+    endTime,
+  });
+  if (lakeCandles !== null) {
+    return parseLakeRows(lakeCandles, bars);
+  }
+
   const { candles } = await fetchYahooChartData(symbol, timeframe, endTime, startTime);
   return limitCandles(candles, bars).map((candle) => ({
     time: toEpochMs(candle.time),
@@ -227,6 +241,22 @@ const fetchYahooCandles = async (
     volume: candle.volume,
   }));
 };
+
+// The lake answers with the same tuple shape the /api/stocks route returns.
+const parseLakeRows = (rows: unknown[], bars: number): StrategyCandle[] =>
+  rows
+    .flatMap((row): StrategyCandle[] => {
+      if (!Array.isArray(row)) return [];
+      const [time, open, high, low, close, volume] = row.map(toFiniteNumber);
+      if (
+        time === undefined || open === undefined || high === undefined ||
+        low === undefined || close === undefined
+      ) {
+        return [];
+      }
+      return [{ time, open, high, low, close, volume: volume ?? 0 }];
+    })
+    .slice(-bars);
 
 export const fetchMcpCandles = async (
   market: McpMarket,

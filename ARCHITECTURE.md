@@ -1,5 +1,60 @@
 # ProCharting Architecture
 
+## Market Data Lake (services/market-data)
+
+A standalone Dockerized service owns historical OHLCV storage for **stocks and
+indices only** — crypto (Binance/Bybit) is deliberately untouched and still flows
+through the app's existing direct-upstream routes. The app asks the lake first;
+the lake serves what it has from Postgres, fetches only the missing head/tail
+ranges from the external APIs, persists them, and thereby grows into a full
+historical archive over time.
+
+- **Schema** (`infra/supabase/migrations/006_market_data_candles.sql`, applied via
+  `supabase.sh migrate`): `market_candles` (PK `venue+symbol+interval+time`,
+  venue CHECK allows only `stocks`/`indices`, upsert-on-conflict so restated
+  tails self-repair), `market_fetch_windows` (per-range upstream fetch log with
+  cooldown, so known-empty ranges aren't re-hammered), `market_ingestion_state`
+  (resumable backfill progress). RLS on; only `service_role` has access — same
+  pattern as migrations 003/005.
+- **Service** (`services/market-data/`): Node 22 + TypeScript, `node:http` + `pg`
+  are the only runtime dependencies (no framework), tsc build for Docker,
+  `node --experimental-strip-types` for local dev/tests. Endpoints:
+  `GET /health`, `GET /candles?venue&symbol&interval&limit&endTime&startTime`
+  (oldest-first `[ms,o,h,l,c,v]` tuples — the same shape as the app's
+  `/api/stocks` — plus `X-Market-Data-Source: db|mixed|upstream`), and
+  `POST /ingest` for the backfill CLI.
+- **Gap-fill** (`src/gapfill.ts`): boundary-based coverage only (cache head/tail
+  vs requested window; tail is stale after `min(intervalMs, 4h)`), never
+  interior-density based, so stock weekends/holidays don't cause refetch loops.
+  Missing ranges are fetched upstream (skipped when `market_fetch_windows` has
+  the same range inside its cooldown), upserted, re-read, and returned.
+- **Upstream adapters** (`src/upstream/stocks.ts`) are ported from the app's
+  proven `app/api/stocks/_lib.ts` (Yahoo chart API incl. 60m→4h/8h/12h
+  aggregation and per-interval lookback caps, Alpaca intraday with Yahoo
+  fallback). The duplication is deliberate: the lake must stay independently
+  deployable.
+- **App integration** is lake-first with silent fallback. New client
+  `TEST/binance-chart-test/lib/market-data.ts` (`fetchLakeCandles` returns `null`
+  on any error/timeout — default 14s via `MARKET_DATA_TIMEOUT_MS`;
+  `lakeVenueForSymbol`: `^`-prefixed → `indices`, else `stocks`; enabled only
+  when `MARKET_DATA_URL` is set). `app/api/stocks/route.ts` tries the lake right
+  after parameter parsing and before the Alpaca/Yahoo path; `lib/mcp/candles.ts`
+  does the same inside `fetchYahooCandles`. If the lake is down, behavior is
+  byte-identical to before (verified: route still 200 via direct Yahoo).
+- **DevOps**: `services/market-data/docker-compose.yml` joins the external
+  `supabase_default` network, publishes `127.0.0.1:${MARKET_DATA_PORT:-8080}`,
+  and builds `DATABASE_URL` from the Supabase runtime env (`postgres@
+  supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
+  `MARKET_DATA_URL=http://market-data:8080` on the app. For host-local dev,
+  `scripts/local-env.sh` emits a `DATABASE_URL` through the Supabase pooler —
+  note Supavisor publishes host port **54320** and requires the tenant in the
+  username (`postgres.procharting-local`, tenant from `POOLER_TENANT_ID`).
+- **Backfill CLI** (`src/backfill.ts`): `--venue --symbols --intervals --from
+  --sleep-ms`, walks ~1255-bar windows backwards from `--from`, resumable via
+  `market_ingestion_state`. Verified: AAPL 1d back to the 1980 IPO (11,514 rows),
+  MSFT to 1986 (10,187 rows). Yahoo has no free symbol catalog, so stock symbols
+  are passed explicitly.
+
 ## MCP Server (LLM Scan/Backtest Boundary)
 
 The MCP server exposes three tools to LLM clients — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks). All tool logic lives once in `TEST/binance-chart-test/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).

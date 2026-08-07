@@ -1,0 +1,151 @@
+import http from 'node:http';
+import { healthCheck, upsertCandles, type Db } from './db.ts';
+import { getLakeCandles } from './gapfill.ts';
+import { isInterval } from './intervals.ts';
+import { config } from './config.ts';
+import { dedupeAndSort, isVenue, toTuple, type Candle } from './types.ts';
+import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
+
+const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const MAX_INGEST_ROWS = 50_000;
+const TIME_PARAM_PATTERN = /^\d{10,16}$/;
+
+const sendJson = (res: http.ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...headers });
+  res.end(JSON.stringify(body));
+};
+
+const readBody = (request: http.IncomingMessage): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('Request body too large.'));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    request.on('error', reject);
+  });
+
+const parseTimeParam = (value: string | null, name: string): number | undefined => {
+  if (value === null) return undefined;
+  if (!TIME_PARAM_PATTERN.test(value)) throw new Error(`Invalid ${name}.`);
+  return Number(value);
+};
+
+const parseCandleRows = (value: unknown): Candle[] => {
+  if (!Array.isArray(value)) throw new Error('candles must be an array of [time, open, high, low, close, volume] rows.');
+  if (value.length > MAX_INGEST_ROWS) throw new Error(`candles is capped at ${MAX_INGEST_ROWS} rows per call.`);
+
+  return value.flatMap((row): Candle[] => {
+    if (!Array.isArray(row) || row.length < 6) return [];
+    const [time, open, high, low, close, volume] = row.map(Number);
+    if (
+      ![time, open, high, low, close, volume].every(Number.isFinite) ||
+      time <= 0
+    ) {
+      return [];
+    }
+    return [{ time, open, high, low, close, volume }];
+  });
+};
+
+const handleCandles = async (db: Db, url: URL, res: http.ServerResponse) => {
+  const venue = url.searchParams.get('venue') ?? '';
+  const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
+  const interval = url.searchParams.get('interval') ?? '';
+
+  if (!isVenue(venue)) return sendJson(res, 400, { error: `Invalid venue "${venue}".` });
+  if (!YAHOO_SYMBOL_PATTERN.test(symbol)) return sendJson(res, 400, { error: 'Invalid symbol.' });
+  if (!isInterval(interval)) return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
+
+  let end = Date.now();
+  let start: number | undefined;
+  try {
+    end = parseTimeParam(url.searchParams.get('endTime'), 'endTime') ?? Date.now();
+    start = parseTimeParam(url.searchParams.get('startTime'), 'startTime');
+    if (start !== undefined && start >= end) throw new Error('startTime must be before endTime.');
+  } catch (error) {
+    return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid time range.' });
+  }
+
+  const requestedLimit = Number(url.searchParams.get('limit') ?? '1000');
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.max(1, Math.min(config.maxLimit, Math.floor(requestedLimit)))
+    : 1000;
+
+  try {
+    const result = await getLakeCandles(db, { venue, symbol, interval, limit, end, start });
+    return sendJson(res, 200, result.candles.map(toTuple), {
+      'x-market-data-source': result.source,
+      'x-market-data-bars': String(result.candles.length),
+    });
+  } catch (error) {
+    return sendJson(res, 502, {
+      error: error instanceof Error ? error.message : 'Failed to fetch candles.',
+    });
+  }
+};
+
+const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.ServerResponse) => {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(await readBody(request));
+  } catch (error) {
+    return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid JSON body.' });
+  }
+
+  const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  const venue = typeof body.venue === 'string' ? body.venue : '';
+  const symbol = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
+  const interval = typeof body.interval === 'string' ? body.interval : '';
+
+  if (!isVenue(venue)) return sendJson(res, 400, { error: `Invalid venue "${venue}".` });
+  if (!YAHOO_SYMBOL_PATTERN.test(symbol)) return sendJson(res, 400, { error: 'Invalid symbol.' });
+  if (!isInterval(interval)) return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
+
+  let candles: Candle[];
+  try {
+    candles = dedupeAndSort(parseCandleRows(body.candles));
+  } catch (error) {
+    return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid candles.' });
+  }
+
+  const upserted = await upsertCandles(db, venue, symbol, interval, candles);
+  return sendJson(res, 200, { upserted });
+};
+
+export const createServer = (db: Db): http.Server =>
+  http.createServer(async (request, res) => {
+    const startedAt = Date.now();
+    try {
+      const url = new URL(request.url ?? '/', 'http://localhost');
+
+      if (url.pathname === '/health' && request.method === 'GET') {
+        const ok = await healthCheck(db);
+        return sendJson(res, ok ? 200 : 503, { ok, db: ok ? 'up' : 'down' });
+      }
+      if (url.pathname === '/candles' && request.method === 'GET') {
+        return await handleCandles(db, url, res);
+      }
+      if (url.pathname === '/ingest' && request.method === 'POST') {
+        return await handleIngest(db, request, res);
+      }
+
+      return sendJson(res, 404, { error: 'Not found.' });
+    } catch (error) {
+      console.error('[market-data] unhandled request error:', error);
+      return sendJson(res, 500, { error: 'Internal error.' });
+    } finally {
+      res.on('finish', () => {
+        console.log(
+          `[market-data] ${request.method} ${request.url} → ${res.statusCode} (${Date.now() - startedAt}ms)`,
+        );
+      });
+    }
+  });
