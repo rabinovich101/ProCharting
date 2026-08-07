@@ -124,6 +124,13 @@
   --type-mono-dense-tracking: 0;
 }
 
+html[data-backtester-theme='light'] {
+  --background: #f8f5fb;
+  --foreground: #1f1633;
+  background: #f8f5fb;
+  color-scheme: light;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

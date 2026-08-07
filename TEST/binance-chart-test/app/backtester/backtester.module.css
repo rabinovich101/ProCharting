@@ -1,7 +1,15 @@
 .page {
-  color-scheme: dark;
+  background: var(--surface-0);
+  color-scheme: light;
   height: 100dvh;
   min-height: 560px;
+}
+
+:global(.chart-terminal).page[data-theme='light'] {
+  /* Dense ledger states stay above 4.5:1 on paper and the row-hover surface. */
+  --negative: #ad285b;
+  --positive: #0f6f5d;
+  --warn: #7a5a00;
 }
 
 .topbar {

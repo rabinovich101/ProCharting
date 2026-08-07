@@ -745,3 +745,116 @@ thousands of DOM rows.
 - `.env` was not changed. Task-created browser, Playwright, database-run, server,
   container, and temporary-image artifacts were removed; pre-existing artifacts
   and unrelated containers were left untouched.
+
+---
+
+# Advanced backtester light-default theme — Plan
+
+## Goal
+
+Make the dedicated `/backtester` workspace render with ProCharting's existing
+light trading palette by default, without changing the chart workspace's saved
+theme behavior or the restored single-symbol Strategy Lab.
+
+## Design direction
+
+- **Audience / job:** an algo trader reading dense strategy code, progress, and
+  cross-symbol metrics for long sessions; the page should feel bright, precise,
+  and low-glare rather than like a separate marketing surface.
+- **Palette:** reuse the existing light terminal tokens: canvas `#f8f5fb`, paper
+  `#ffffff`, quiet panel `#f0eef6`, ink `#1f1633`, violet action `#422082`, and
+  accessible positive teal `#0f6f5d`. Preserve the existing negative/warning
+  semantics and focus treatment with route-local contrast-safe tones.
+- **Type / layout:** retain the product's Rubik UI face, monospaced market data,
+  dense workbench structure, and bounded mobile layout. Theme only; no component
+  rearrangement or new decorative treatment.
+- **Signature:** keep the high-density result ledger as the visual anchor, using
+  lavender surface separation instead of dark terminal contrast.
+
+## Checklist
+
+- [x] Inspect the backtester root, shared light tokens, chart theme boundary, and
+      current Playwright coverage with CodeGraph and focused source inspection.
+- [x] Mark `/backtester` as a light-themed terminal by default and make native
+      controls use the light color scheme.
+- [x] Add a focused regression proving the route exposes the light theme and its
+      expected surface/text tokens without changing other page behavior.
+- [x] Update `ARCHITECTURE.md` with the route-local theme ownership.
+- [x] Harden the light route after visual audit: prevent dark viewport-canvas
+      leakage, preserve theme cleanup on navigation, keep result-state contrast
+      above WCAG AA, and assert the rendered background rather than tokens alone.
+- [x] Run TypeScript, targeted lint/format/diff checks, and backtester Playwright;
+      then inspect desktop and 390×844 layouts plus console/layout state in the
+      live browser/DevTools workflow.
+- [x] Remove generated artifacts, review the task-only diff, complete the review
+      below, and prepare the branch for a task-scoped commit and push.
+
+## Review
+
+- `/backtester` now declares `data-theme="light"`, uses the shared pale-lavender
+  and paper surfaces, and opts native inputs/selects into the light color scheme.
+  Its own canvas is explicitly light instead of depending on the shared terminal's
+  dark gradient being hidden by child panels.
+- While the route is mounted, a document-level marker changes the root/body canvas
+  and viewport chrome to the same light palette. Cleanup restores the previous
+  marker on unmount, so the chart workspace keeps sole ownership of its persisted
+  light/dark preference.
+- Route-local result colors keep the financial semantics but deepen positive,
+  negative, and warning tones for the dense 10px ledger. Their contrast remains
+  at least 5.52:1 on both white and the light row-hover surface.
+- Verification passed: root TypeScript, targeted ESLint and Prettier for the
+  task-owned component/module/test files, `git diff --check`, and all seven
+  advanced-backtester Playwright scenarios. The theme regression proves the
+  rendered background has no dark image, checks the route and document canvases,
+  validates the exact light/status tokens, and covers a scrolling 844×390 viewport.
+- Live browser/DevTools review at 1440×900 and 390×844 confirmed the light editor,
+  workbench, and symbol selector; the mobile document stayed 390px wide with no
+  overflow, and the console contained no warnings or errors. The temporary tab,
+  viewport override, mock service, dev server, and Playwright artifacts were
+  removed.
+
+---
+
+# Advanced backtester symbol-selector discoverability — Plan
+
+## Goal
+
+Make selectable symbols visible as soon as **Choose symbols** opens. Keep the
+50-row browser/render cap and live search across all 12,690 US-listed symbols,
+but remove the misleading empty state that requires users to guess that typing is
+mandatory.
+
+## Checklist
+
+- [x] Trace the selector open/search state, universe transport, 50-row cap, and
+      existing Playwright mock coverage with CodeGraph.
+- [x] Load the first 50 symbols for an empty query whenever the selector opens,
+      while preserving request cancellation and the 250ms typed-search debounce.
+- [x] Replace the empty-search instructions with clear browse/search status and
+      an actionable true-empty state.
+- [x] Add Playwright coverage proving symbols are immediately visible before the
+      user types, then search and selection still work.
+- [x] Update `ARCHITECTURE.md` with the browse-first selector contract.
+- [x] Run TypeScript, targeted lint/format/diff checks, full backtester Playwright,
+      and live desktop/mobile browser plus DevTools verification.
+- [x] Remove generated artifacts, review the task-only diff, complete the review,
+      and prepare a scoped commit and push.
+
+## Review
+
+- Opening **Choose symbols** now immediately requests and renders the first 50
+  entries in the full 12,690-symbol US-listed universe. Typed searches retain the
+  existing 250 ms debounce, aborted requests cannot replace newer results, and
+  the browser still renders no more than 50 rows.
+- Selector copy now describes browsing and searching, distinguishes loading,
+  initial browse, filtered matches, selected-only mode, and a true service-empty
+  state. Valid one-character symbols remain selectable.
+- Verification passed: root TypeScript, targeted ESLint and Prettier,
+  `git diff --check`, and all seven advanced-backtester Playwright scenarios,
+  including the 390×844 mobile containment flow. The updated regression proves
+  50 checkboxes and ticker `A` are present before typing, then confirms filtering
+  and selection still work.
+- Live in-app-browser QA against the real bundled universe observed the initial
+  50-row response, ticker `A`, a one-result `MSFT` search, and successful
+  selection. A fresh DevTools session contained no warnings or errors. Temporary
+  tabs, servers, and Playwright output were removed; `.env` was not changed.

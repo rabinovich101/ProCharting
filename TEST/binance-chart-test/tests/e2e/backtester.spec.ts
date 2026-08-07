@@ -223,6 +223,61 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
 };
 
 test.describe('advanced backtester', () => {
+  test('uses the light terminal theme by default', async ({ page }) => {
+    await installBacktesterMocks(page);
+    await page.goto('/backtester');
+
+    const shell = page.locator('main.chart-terminal');
+    await expect(shell).toHaveAttribute('data-theme', 'light');
+    await expect(shell).toHaveCSS('color-scheme', 'light');
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const shellElement = document.querySelector('main.chart-terminal');
+          if (!shellElement) return null;
+          const shellStyle = getComputedStyle(shellElement);
+          const rootStyle = getComputedStyle(document.documentElement);
+          return {
+            accent: shellStyle.getPropertyValue('--accent').trim(),
+            backgroundColor: shellStyle.backgroundColor,
+            backgroundImage: shellStyle.backgroundImage,
+            canvas: shellStyle.getPropertyValue('--surface-0').trim(),
+            ink: shellStyle.getPropertyValue('--text-strong').trim(),
+            negative: shellStyle.getPropertyValue('--negative').trim(),
+            paper: shellStyle.getPropertyValue('--surface-1').trim(),
+            positive: shellStyle.getPropertyValue('--positive').trim(),
+            rootBackground: rootStyle.backgroundColor,
+            rootColorScheme: rootStyle.colorScheme,
+            rootTheme: document.documentElement.getAttribute('data-backtester-theme'),
+            warn: shellStyle.getPropertyValue('--warn').trim(),
+          };
+        }),
+      )
+      .toEqual({
+        accent: '#422082',
+        backgroundColor: 'rgb(248, 245, 251)',
+        backgroundImage: 'none',
+        canvas: '#f8f5fb',
+        ink: '#1f1633',
+        negative: '#ad285b',
+        paper: '#ffffff',
+        positive: '#0f6f5d',
+        rootBackground: 'rgb(248, 245, 251)',
+        rootColorScheme: 'light',
+        rootTheme: 'light',
+        warn: '#7a5a00',
+      });
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    const shortViewport = await page.evaluate(() => ({
+      background: getComputedStyle(document.documentElement).backgroundColor,
+      clientHeight: document.documentElement.clientHeight,
+      scrollHeight: document.documentElement.scrollHeight,
+    }));
+    expect(shortViewport.background).toBe('rgb(248, 245, 251)');
+    expect(shortViewport.scrollHeight).toBeGreaterThan(shortViewport.clientHeight);
+  });
+
   test('searches and selects a valid one-character ticker', async ({ page }) => {
     await installBacktesterMocks(page);
     await page.goto('/backtester?symbol=AAPL');
@@ -255,7 +310,11 @@ test.describe('advanced backtester', () => {
     const dialog = page.getByRole('dialog', { name: 'Choose US-listed symbols' });
     const search = dialog.getByRole('searchbox', { name: 'Search universe' });
     await expect(search).toBeFocused();
-    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await expect(dialog.getByRole('checkbox')).toHaveCount(50);
+    await expect(dialog.getByRole('checkbox', { name: /A Agilent Technologies/ })).toBeVisible();
+    await expect(dialog.getByRole('status')).toContainText(
+      'Showing the first 50 of 12,690 symbols',
+    );
     await search.fill('T0');
     await expect(dialog.getByRole('checkbox')).toHaveCount(50);
     await dialog.getByRole('checkbox', { name: /T000/ }).check();
