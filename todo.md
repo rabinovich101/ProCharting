@@ -308,3 +308,92 @@ Load the full US stock universe into the lake on all 11 supported intervals
   volume, indicators, quote card, and full time axis rendered correctly. Devtools
   reported zero console warnings or errors. The browser tab, Next process, lake
   container, and temporary Compose network were removed afterward.
+
+---
+
+# Production data-volume migration — Plan
+
+## Goal
+
+Move the production Supabase runtime from the 30 GiB VM root filesystem to the
+verified-empty 1,590 GiB disk without changing its application-facing path or
+losing any stored market data. Keep independent physical and logical rollback
+assets, and do not start the full-US backfill as part of the migration.
+
+## Checklist
+
+- [x] Identify the exact blank 1,590 GiB device and verify it has no filesystem,
+      partition, mount, or existing data.
+- [x] Create physical runtime, logical Postgres, and `/etc/fstab` rollback copies.
+- [x] Partition and format the disk as ext4, mount it by UUID with `noatime`, and
+      copy the runtime offline with a zero-difference verification pass.
+- [x] Restart and validate all Supabase/lake containers, database records,
+      transactional writes, lake endpoints, filesystem writes, boot persistence,
+      and service health.
+- [x] Render a production AAPL daily chart and inspect its stock requests, browser
+      console, and page-error log.
+- [x] Record the mounted volume and retained rollback assets in project docs.
+
+## Review
+
+- `/home/ooo/procharts-supabase/runtime` is now the unchanged runtime path on the
+  dedicated ext4 filesystem. It has 1,588.42 GiB total and 1,572.42 GiB available.
+- All 12 containers restarted successfully. Postgres preserved 153,643 candles,
+  one ingestion-state row, and seven fetch-window rows; database and filesystem
+  write tests passed, and the lake health and candle endpoints returned 200.
+- Production browser QA rendered AAPL daily history back to 1984. All observed
+  `/api/stocks` history requests returned 200, with no console or page errors.
+- Retained rollback assets are
+  `/home/ooo/procharts-supabase/runtime.root-backup-20260807T122515Z`,
+  `/home/ooo/procharts-supabase-pre-storage-migration-20260807T122132Z.sql.gz`,
+  and `/etc/fstab.procharts-before-storage-20260807T122515Z`.
+- The 12,690-symbol production backfill was not launched; source selection remains
+  a separate explicit operator decision.
+
+---
+
+# Production full-US backfill launch — Plan
+
+## Goal
+
+Launch the resumable 12,690-symbol backfill only on the production VM, using
+Alpaca IEX for deeper intraday history and Yahoo for daily/weekly/monthly data
+and automatic intraday fallback. Keep the live app responsive, preserve at least
+the runner's 1,000 GiB start guard, and retain an auditable service log.
+
+## Checklist
+
+- [x] Confirm mixed-provider routing, interval order, resumability, locking, and
+      fatal/partial exit behavior in the deployed runner.
+- [x] Verify the production commit, Alpaca credential presence, free-space guard,
+      container health, and absence of another backfill process.
+- [x] Launch the runner as a production-only persistent service with
+      `USE_ALPACA=1` and `ALLOW_LARGE_BACKFILL=1`.
+- [x] Verify the refreshed universe, image build, first-interval progress,
+      database growth, disk headroom, app health, and service journal.
+- [x] Record the production unit and initial verification, then commit and push
+      the documentation with a clean worktree.
+
+## Review
+
+- Launched at 2026-08-07 15:53:38 IDT from production commit `9a72e2c` as
+  `procharting-us-backfill-alpaca-yahoo.service`. The system unit runs as `ooo`,
+  does not restart automatically, uses a 500 ms upstream delay and 1,000 GiB
+  start guard, and keeps its durable log at
+  `/home/ooo/procharts-supabase/runtime/backfill-runs/full-us-alpaca-yahoo-20260807.log`.
+- The refreshed production universe contains 12,694 symbols. The current mixed
+  mode routes all eight intraday intervals to Alpaca IEX first and uses Yahoo for
+  daily/weekly/monthly history plus intraday fallback.
+- Initial verification found the unit active with its exclusive lock held. It
+  reached 101 daily symbols and 303,460 daily rows; the total candle count grew
+  from 153,643 before launch to 380,385 while disk use remained 1% and the lake
+  stayed healthy. Expected unsupported/incomplete symbols are isolated as
+  per-series failures, so the interval continues and the final unit may report
+  partial status `10` for an operator rerun.
+- Chromium/CDP and Playwright both rendered the production AAPL daily chart
+  during ingestion. More than five paginated AAPL history calls returned 200,
+  with no AAPL request failures, same-origin console errors, or page errors.
+- The transient service survives SSH logout but not a VM reboot. The stored
+  ingestion state is resumable; after a reboot, launch a new unit. Avoid a normal
+  production deploy while this run is active because deploy and backfill both
+  build or consume the mutable `procharting-market-data:local` image tag.

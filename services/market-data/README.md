@@ -179,6 +179,9 @@ the end if any interval had partial failures. Every other nonzero status aborts
 immediately. Re-running is safe and resumes from stored bounds.
 The runner requires `flock` and keeps its exclusive job lock in the selected
 Supabase runtime, so changing the symbols work directory cannot bypass it.
+Avoid rebuilding the production market-data image while the runner is active:
+the current one-off interval container keeps its image, but a later interval
+could otherwise resolve a newly replaced `procharting-market-data:local` tag.
 `REFRESH` accepts only `0` or `1`. With `USE_ALPACA=1`, the app env is sourced in
 an isolated subshell and only the four supported Alpaca credential variables
 are imported. The image build is fatal before any interval starts; a Docker

@@ -76,6 +76,11 @@ historical archive over time.
   `scripts/local-env.sh` emits a `DATABASE_URL` through the Supabase pooler —
   note Supavisor publishes host port **54320** and requires the tenant in the
   username (`postgres.procharting-local`, tenant from `POOLER_TENANT_ID`).
+  On the production VM, `/home/ooo/procharts-supabase/runtime` is a UUID-mounted
+  dedicated 1,590 GiB ext4 filesystem (`noatime`), so the existing Postgres bind
+  source and runner path stay unchanged while database growth is isolated from
+  the 30 GiB root filesystem. Docker's `unless-stopped` policies start against
+  that mount after normal local-filesystem initialization.
 - **Backfill CLI and US-universe runner** (`src/backfill.ts`,
   `scripts/fetch-us-symbols.mjs`, `scripts/backfill-us-market.sh`): accepts
   `--symbols` or a validated/deduplicated `--symbols-file`, walks five-calendar-
@@ -99,7 +104,9 @@ historical archive over time.
   the optional app env. It builds the current image once, then processes all 11
   intervals sequentially. A fatal build status `10` is remapped to `2`; status
   `10` remains reserved for partial series failures and is aggregated across
-  intervals, while every other nonzero status aborts immediately.
+  intervals, while every other nonzero status aborts immediately. Production
+  deploys should not rebuild the mutable `procharting-market-data:local` tag
+  during a full run, because each later one-off interval resolves that tag anew.
   The 2026-08-07 snapshot has 12,690 symbols, or 139,590 logical series before
   multi-window work, so intraday requires `ALLOW_LARGE_BACKFILL=1` plus a
   provider-aware free-disk preflight. Yahoo is the bounded default; deeper
