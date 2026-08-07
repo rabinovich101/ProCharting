@@ -496,12 +496,261 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
 });
 
+test('opens subject-specific preset menus from the scanner rail', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  const railButton = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first();
+
+  const addFilterButton = page.getByRole('button', { name: 'Add filter', exact: true });
+  const changeTrigger = railButton('Chg %');
+  await expect(changeTrigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(changeTrigger).toHaveAttribute('aria-controls', 'scanner-filter-dialog');
+  await changeTrigger.click();
+  await expect(changeTrigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(addFilterButton).toHaveAttribute('aria-expanded', 'false');
+  const changeEditor = page.getByRole('dialog', { name: 'Change % filter' });
+  await expect(changeEditor).toHaveAttribute('id', 'scanner-filter-dialog');
+  await expect(changeEditor.getByText('Price change %', { exact: true })).toBeVisible();
+  await expect(changeEditor.getByText('1 day', { exact: true })).toBeVisible();
+  const aboveFive = changeEditor.getByRole('button').filter({ hasText: 'Above 5%' });
+  await expect(aboveFive.getByText('Above 5%', { exact: true })).toBeVisible();
+  await expect(aboveFive.getByText('Moderate up', { exact: true })).toBeVisible();
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'changePercent');
+  });
+  await aboveFive.click();
+  const appliedFilters = JSON.parse(
+    new URL((await appliedRequest).url()).searchParams.get('filters') ?? '[]',
+  );
+  expect(appliedFilters).toEqual([{ field: 'changePercent', operator: 'gt', value: '5' }]);
+  await expect(page.getByRole('button', { name: 'Chg % greater than 5' })).toBeVisible();
+
+  await railButton('Mkt cap').click();
+  const marketCapEditor = page.getByRole('dialog', { name: 'Market capitalization filter' });
+  await expect(marketCapEditor.getByText('200 B and above', { exact: true })).toBeVisible();
+  await expect(marketCapEditor.getByText('50 M and below', { exact: true })).toBeVisible();
+  await expect(
+    marketCapEditor.getByRole('button', { name: 'Manual setup', exact: true }),
+  ).toBeVisible();
+  await marketCapEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('P/E').click();
+  const peEditor = page.getByRole('dialog', { name: 'P/E ratio (TTM) filter' });
+  await expect(peEditor.getByText('Price to earnings ratio', { exact: true })).toBeVisible();
+  await expect(peEditor.getByText('TTM', { exact: true })).toBeVisible();
+  await expect(peEditor.getByText('50 and above', { exact: true })).toBeVisible();
+  await expect(peEditor.getByText('0 to 5', { exact: true })).toBeVisible();
+  const peSearch = peEditor.getByRole('searchbox', { name: 'Search conditions' });
+  await expect(peSearch).toBeFocused();
+  await peSearch.press('Tab');
+  await expect(peEditor.getByRole('button').filter({ hasText: '50 and above' })).toBeFocused();
+  await peEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('EPS dil growth').click();
+  const epsEditor = page.getByRole('dialog', { name: 'Diluted EPS growth % filter' });
+  await expect(
+    epsEditor.getByText('Earnings per share diluted growth %', { exact: true }),
+  ).toBeVisible();
+  await expect(epsEditor.getByText('TTM YoY', { exact: true })).toBeVisible();
+  await expect(epsEditor.getByText('Above 50%', { exact: true })).toBeVisible();
+  await expect(epsEditor.getByText('Below 0%', { exact: true })).toBeVisible();
+  await epsEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Div yield %').click();
+  const dividendEditor = page.getByRole('dialog', { name: 'Dividend yield % filter' });
+  await expect(dividendEditor.getByText('Trailing 12 months', { exact: true })).toBeVisible();
+  await expect(dividendEditor.getByText('Above 15%', { exact: true })).toBeVisible();
+  await expect(dividendEditor.getByText('0%', { exact: true })).toBeVisible();
+  await dividendEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Sector').click();
+  const sectorEditor = page.getByRole('dialog', { name: 'Sector filter' });
+  await expect(
+    sectorEditor.getByRole('button', { name: 'Technology services', exact: true }),
+  ).toBeVisible();
+  await sectorEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Analyst rating').click();
+  const ratingEditor = page.getByRole('dialog', { name: 'Analyst rating filter' });
+  await expect(ratingEditor.getByRole('button', { name: 'Strong buy', exact: true })).toBeVisible();
+  await expect(ratingEditor.getByRole('button', { name: 'No rating', exact: true })).toBeVisible();
+  await ratingEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Perf %').click();
+  const performanceEditor = page.getByRole('dialog', { name: 'Performance (1M) filter' });
+  await expect(performanceEditor.getByText('Performance %', { exact: true })).toBeVisible();
+  await expect(performanceEditor.getByText('1 month', { exact: true })).toBeVisible();
+  await expect(performanceEditor.getByText('Above 30%', { exact: true })).toBeVisible();
+  await performanceEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Revenue growth').click();
+  const revenueEditor = page.getByRole('dialog', { name: 'Revenue growth % filter' });
+  await expect(revenueEditor.getByText('TTM YoY', { exact: true })).toBeVisible();
+  await expect(revenueEditor.getByText('−50% to −25%', { exact: true })).toBeVisible();
+  await revenueEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('ROE').click();
+  const roeEditor = page.getByRole('dialog', { name: 'Return on equity % filter' });
+  await expect(roeEditor.getByText('Trailing 12 months', { exact: true })).toBeVisible();
+  await expect(roeEditor.getByText('0% and below', { exact: true })).toBeVisible();
+  await roeEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Beta').click();
+  const betaEditor = page.getByRole('dialog', { name: 'Beta (1Y) filter' });
+  await expect(betaEditor.getByText('1 year', { exact: true })).toBeVisible();
+  await expect(betaEditor.getByText('Above 1.5', { exact: true })).toBeVisible();
+  await expect(betaEditor.getByText('Below 0', { exact: true })).toBeVisible();
+  await betaEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Recent earnings date').click();
+  const earningsEditor = page.getByRole('dialog', { name: 'Most recent earnings date filter' });
+  await expect(
+    earningsEditor.getByRole('button', { name: 'Current trading day', exact: true }),
+  ).toBeVisible();
+  await expect(
+    earningsEditor.getByRole('button', { name: 'Previous 5 days', exact: true }),
+  ).toBeVisible();
+  await expect(
+    earningsEditor.getByRole('button', { name: 'Custom date range', exact: true }),
+  ).toBeVisible();
+  await earningsEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Upcoming earnings date').click();
+  const upcomingEditor = page.getByRole('dialog', { name: 'Next earnings date filter' });
+  await expect(upcomingEditor.getByText('Upcoming earnings date', { exact: true })).toBeVisible();
+  await expect(
+    upcomingEditor.getByRole('button', { name: 'Next day', exact: true }),
+  ).toBeVisible();
+  await expect(
+    upcomingEditor.getByRole('button', { name: 'Next week', exact: true }),
+  ).toBeVisible();
+  await upcomingEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await railButton('Price').click();
+  const priceEditor = page.getByRole('dialog', { name: 'Price filter' });
+  const priceConditions = priceEditor.locator('[aria-label="Preset conditions"]');
+  await expect(priceConditions.getByRole('button')).toHaveCount(4);
+  for (const preset of ['Above 100', '10 to 100', '10 and below', '5 and below']) {
+    await expect(priceConditions.getByText(preset, { exact: true })).toBeVisible();
+  }
+  await expect(
+    priceEditor.getByRole('button', { name: 'Manual setup', exact: true }),
+  ).toBeVisible();
+});
+
+test('applies categorical, missing-rating, and relative earnings presets', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  const waitForField = (field: string) =>
+    page.waitForRequest((request) => {
+      const requestUrl = new URL(request.url());
+      if (requestUrl.pathname !== '/api/scanner') return false;
+      const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+        field?: string;
+      }>;
+      return filters.some((filter) => filter.field === field);
+    });
+
+  await page.getByRole('button', { name: 'Sector', exact: true }).first().click();
+  const sectorRequest = waitForField('sector');
+  await page
+    .getByRole('dialog', { name: 'Sector filter' })
+    .getByRole('button', { name: 'Technology services', exact: true })
+    .click();
+  const sectorFilters = JSON.parse(
+    new URL((await sectorRequest).url()).searchParams.get('filters') ?? '[]',
+  );
+  expect(sectorFilters).toEqual([
+    { field: 'sector', operator: 'is', value: 'Technology services' },
+  ]);
+  await expect(page.getByRole('button', { name: 'Sector is Technology services' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Analyst rating', exact: true }).first().click();
+  const buyRatingRequest = waitForField('analystRating');
+  await page
+    .getByRole('dialog', { name: 'Analyst rating filter' })
+    .getByRole('button', { name: 'Buy', exact: true })
+    .click();
+  const buyRatingFilters = JSON.parse(
+    new URL((await buyRatingRequest).url()).searchParams.get('filters') ?? '[]',
+  ) as Array<Record<string, string>>;
+  expect(buyRatingFilters.find((filter) => filter.field === 'analystRating')).toEqual({
+    field: 'analystRating',
+    operator: 'between',
+    value: '1.5000000000000002',
+    valueTo: '2.5',
+  });
+  await expect(page.getByRole('button', { name: 'Analyst rating Buy' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Analyst rating Buy' }).click();
+  const missingRatingRequest = waitForField('analystRating');
+  await page
+    .getByRole('dialog', { name: 'Analyst rating filter' })
+    .getByRole('button', { name: 'No rating', exact: true })
+    .click();
+  const missingRatingFilters = JSON.parse(
+    new URL((await missingRatingRequest).url()).searchParams.get('filters') ?? '[]',
+  ) as Array<Record<string, string>>;
+  expect(missingRatingFilters.find((filter) => filter.field === 'analystRating')).toEqual({
+    field: 'analystRating',
+    operator: 'missing',
+    value: '',
+  });
+  await expect(page.getByRole('button', { name: 'Analyst rating no rating' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Recent earnings date', exact: true }).first().click();
+  const earningsRequest = waitForField('earningsDate');
+  await page
+    .getByRole('dialog', { name: 'Most recent earnings date filter' })
+    .getByRole('button', { name: 'Previous 5 days', exact: true })
+    .click();
+  const earningsFilters = JSON.parse(
+    new URL((await earningsRequest).url()).searchParams.get('filters') ?? '[]',
+  ) as Array<Record<string, string>>;
+  const earningsFilter = earningsFilters.find((filter) => filter.field === 'earningsDate');
+  expect(earningsFilter).toMatchObject({ field: 'earningsDate', operator: 'between' });
+  expect(earningsFilter?.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(earningsFilter?.valueTo).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(
+    (Date.parse(`${earningsFilter?.valueTo}T00:00:00Z`) -
+      Date.parse(`${earningsFilter?.value}T00:00:00Z`)) /
+      86_400_000,
+  ).toBe(4);
+});
+
+test('returns catalog-created contextual filters directly to the filter list', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  const addFilterButton = page.getByRole('button', { name: 'Add filter', exact: true });
+  await addFilterButton.click();
+  await expect(addFilterButton).toHaveAttribute('aria-expanded', 'true');
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  await catalog.getByRole('button', { name: 'P/E ratio (TTM)', exact: true }).click();
+
+  const editor = page.getByRole('dialog', { name: 'P/E ratio (TTM) filter' });
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toBeVisible();
+  await editor.getByRole('button', { name: 'Back to filter list' }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await expect(addFilterButton).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('accepts compact suffixes in numeric filters', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
 
   await page.getByRole('button', { name: 'Mkt cap', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Market capitalization filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
   const value = editor.getByRole('textbox', { name: 'Value' });
   await expect(value).toHaveAttribute('placeholder', '0, 1M, 1B…');
   await expect(
@@ -1094,6 +1343,19 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
   await expect(relativeVolumeEditor.getByRole('combobox', { name: 'Length' })).toHaveCount(0);
   const editorBox = await relativeVolumeEditor.boundingBox();
   expect(editorBox?.width).toBeLessThanOrEqual(390);
+  await relativeVolumeEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  await page.getByRole('button', { name: 'Price', exact: true }).first().click();
+  const priceEditor = page.getByRole('dialog', { name: 'Price filter' });
+  await expect(priceEditor.getByText('Above 100', { exact: true })).toBeVisible();
+  await expect(
+    priceEditor.getByRole('button', { name: 'Manual setup', exact: true }),
+  ).toBeVisible();
+  const priceEditorBox = await priceEditor.boundingBox();
+  expect(priceEditorBox?.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 });
 
 test('uses the light theme and supports filter discovery, editing, and removal', async ({

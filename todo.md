@@ -397,3 +397,59 @@ the runner's 1,000 GiB start guard, and retain an auditable service log.
   ingestion state is resumable; after a reboot, launch a new unit. Avoid a normal
   production deploy while this run is active because deploy and backfill both
   build or consume the mutable `procharting-market-data:local` image tag.
+
+---
+
+# Scanner subject-specific filter menus — Plan
+
+## Goal
+
+Replace the scanner rail's generic placeholder experience with a field-specific
+menu for each visible stock-screening subject. Preserve the existing validated
+manual editor for custom values, but make the first click present only presets,
+categories, rating choices, or date windows that make sense for that field.
+
+## Checklist
+
+- [x] Capture the current ProCharting filter drawer and inspect TradingView's
+      Price, Change %, Market cap, P/E, EPS growth, Dividend yield, Sector,
+      Analyst rating, Performance, Revenue growth, ROE, Beta, and earnings-date
+      menus as behavioral references.
+- [x] Add a small typed preset model for the requested numeric, percentage,
+      categorical, rating, and date fields, including explicit timeframe or
+      reporting-period context where the underlying scanner field is fixed.
+- [x] Open rail fields on their searchable subject-specific choices while keeping
+      Add filter and Manual setup available for arbitrary supported conditions.
+- [x] Make every one-click choice apply a real `ScannerFieldFilter`, including a
+      validated missing-value condition for the Analyst rating "No rating" choice.
+- [x] Add focused engine and Playwright coverage for preset application,
+      categorical menus, dynamic earnings windows, Manual setup, filter summaries,
+      and saved request payloads.
+- [x] Update `ARCHITECTURE.md` with the subject-specific menu boundary and the
+      shared engine behavior discovered during this change.
+- [x] Run scanner unit tests, typecheck/lint or formatting checks, Playwright and
+      in-app browser/devtools visual QA at desktop and narrow widths, then remove
+      temporary screenshots and stop local test processes.
+- [x] Review the final diff, commit, push, and confirm the worktree is clean.
+
+## Review
+
+- The requested rail fields now open searchable, subject-specific TradingView-style
+  choices: numeric/range presets for valuation and growth fields, sector and analyst
+  categories, and relative earnings windows. Fixed-period fields state their 1-day,
+  1-month, TTM/YoY, trailing-12-month, or 1-year context in the menu.
+- One-click choices create normal validated scanner filters. Analyst “No rating” is
+  limited to the analyst field, rating bands account for fractional recommendation
+  scores, and date equality/ranges include the complete UTC calendar day. “Previous
+  5 days” and “Next 5 days” each cover exactly five dates and exclude the separate
+  current-day preset.
+- Manual setup remains available for custom values. Contextual fields chosen through
+  Add filter return directly to the catalog, while moving-average preset/manual
+  navigation remains unchanged. The actual opener now exposes the filter dialog’s
+  `aria-expanded`, `aria-controls`, and dialog relationship.
+- Verification passed: scanner engine tests, test-app TypeScript, targeted ESLint,
+  `git diff --check`, and all 19 scanner Playwright tests (including 390×844 layout,
+  keyboard focus, saved payloads, and moving-average compatibility). A final live
+  in-app browser/DevTools pass applied recent earnings `2026-08-02`–`2026-08-06`,
+  received 200, and produced no console warnings or errors. Temporary browser/test
+  processes and generated artifacts were removed.

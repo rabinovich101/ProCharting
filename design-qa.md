@@ -81,3 +81,73 @@ No actionable P0, P1, or P2 visual or interaction differences remain for the req
 No actionable P0, P1, or P2 mismatch remains for Relative Volume naming, interval selection, control order, applied state, saved-state restoration, desktop layout, or mobile containment.
 
 final result: passed
+
+---
+
+# Scanner subject-menu design QA
+
+- Source visual truth: `/tmp/procharting-scanner-audit/02-tradingview-price-menu.png`
+- Implementation: `/tmp/procharting-scanner-audit/06-procharting-price-menu-final.jpg`
+- CSS viewport: 1280 × 720 at device pixel ratio 2
+- Source pixels: 1280 × 720
+- Implementation capture pixels: 1253 × 705 (the in-app browser capture excludes its scrollbars)
+- State: stock scanner with the Price subject menu open
+- Retention: the temporary captures were removed after the accepted comparison, per the
+  repository's test-artifact cleanup policy.
+
+## Full-view comparison
+
+The TradingView reference and ProCharting implementation were opened together in one
+comparison pass. ProCharting intentionally retains its existing 340 px scanner drawer,
+type scale, spacing, borders, and color tokens instead of copying TradingView's brand shell
+or chip-anchored popover. Within that product constraint, the information hierarchy is the
+same: subject title, focused search, readable preset name plus supporting description, and
+a persistent Manual setup action. The menu remains legible over the dense scanner table and
+does not introduce a new visual system.
+
+TradingView's Price reference also includes price-versus-indicator conditions. Those are
+intentionally kept in ProCharting's established EMA and moving-average filters; this change
+only replaces generic starter-rail placeholders with conditions that belong to each named
+subject.
+
+## Focused comparison
+
+A separate crop was not needed: all menu typography, borders, spacing, and copy are clearly
+readable at the full-view size. Automated checks cover the longer P/E, EPS growth, dividend,
+revenue, ROE, beta, sector, analyst-rating, and earnings menus where the Price screenshot is
+not representative.
+
+## Required fidelity surfaces
+
+- Fonts and typography: existing ProCharting families and dense UI weights are preserved;
+  titles, reporting-period context, preset names, and descriptions retain clear hierarchy
+  without truncation in the tested states.
+- Spacing and layout rhythm: the existing drawer geometry and row rhythm are unchanged;
+  added two-line headers and optional descriptions fit the established spacing. The menu is
+  usable at 1280 px and in the tested 390 × 844 viewport.
+- Colors and tokens: all new states use existing surface, text, muted, line, focus, and blue
+  tokens. No new palette or hard-coded subject color was introduced.
+- Image quality and assets: the menu contains no imagery. The selected-state check uses the
+  project's existing Lucide icon dependency.
+- Copy and content: each rail subject has only its relevant ranges, categories, rating
+  choices, or relative date windows, with fixed periods such as `1 day`, `TTM YoY`,
+  `Trailing 12 months`, `1 month`, and `1 year` shown in context.
+
+## Interaction and diagnostics
+
+- Preset search receives initial focus and Tab advances to the first preset.
+- One-click numeric, categorical, missing-rating, and relative-date choices emit validated
+  scanner request payloads and readable active-filter summaries.
+- Manual setup remains available for numeric customization; moving-average catalog entries
+  retain their existing preset-first flow.
+- Playwright verifies the menu at 390 × 844 without document overflow.
+- In-app browser developer logs contain no errors or warnings from the scanner flow.
+
+## Findings and comparison history
+
+No actionable P0, P1, or P2 visual or interaction differences remain within the requested
+subject-menu scope. The first combined comparison passed; no visual fix-and-recapture
+iteration was required. The source and implementation use different product shells by
+design, so pixel-level brand matching is not an acceptance criterion.
+
+final result: passed

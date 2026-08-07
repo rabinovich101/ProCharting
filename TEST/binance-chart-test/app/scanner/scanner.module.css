@@ -361,9 +361,21 @@
   min-height: 48px;
   padding: 0 8px;
 }
-.filterDialogHeader strong {
-  font-size: var(--type-input-size);
+.filterDialogTitle {
+  display: grid;
+  gap: 1px;
   grid-column: 2;
+  min-width: 0;
+}
+.filterDialogTitle strong {
+  font-size: var(--type-input-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filterDialogTitle span {
+  color: var(--muted);
+  font-size: var(--type-label-dense-size);
 }
 .filterDialogHeader button {
   align-items: center;
@@ -490,34 +502,6 @@
   outline: 2px solid rgba(41, 98, 255, 0.16);
   outline-offset: 1px;
 }
-.quickFilters {
-  border-bottom: 1px solid var(--line-soft);
-  display: grid;
-  gap: 2px;
-  padding-bottom: 12px;
-}
-.quickFilters > span {
-  color: var(--muted);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-body-dense-strong-weight);
-  padding: 2px 8px 6px;
-  text-transform: uppercase;
-}
-.quickFilters button {
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--type-body-dense-size);
-  height: 34px;
-  padding: 0 8px;
-  text-align: left;
-}
-.quickFilters button:hover {
-  background: var(--surface-soft);
-}
 .editorField {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -574,21 +558,31 @@
   display: grid;
   font: inherit;
   gap: 1px;
+  grid-template-columns: minmax(0, 1fr) auto;
   padding: 7px 8px;
   text-align: left;
   width: 100%;
 }
-.conditionRow:hover {
+.conditionRow:hover,
+.conditionRow[aria-pressed='true'] {
   background: var(--surface-soft);
 }
 .conditionRow strong {
   color: var(--text);
   font-size: var(--type-body-dense-size);
   font-weight: var(--type-body-dense-weight);
+  grid-column: 1;
 }
 .conditionRow span {
   color: var(--muted);
   font-size: var(--type-label-dense-size);
+  grid-column: 1;
+}
+.conditionRow svg {
+  align-self: center;
+  color: var(--blue);
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 .manualLink {
   align-items: center;

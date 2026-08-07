@@ -563,6 +563,22 @@ its own one-click percentage conditions (`Below Price by 0% to 10%`, `… by 20%
 so the common bands stay one tap away while any other band is typed. Averages without a length grid (VWMA, VWAP) list
 only the ten price-relative presets.
 
+The curated stock-screening subjects on the starter rail use the same preset-list surface
+but own field-specific definitions rather than falling through to one generic editor.
+Price, daily change, market capitalization, P/E, diluted-EPS growth, dividend yield,
+one-month performance, revenue growth, ROE, and one-year beta expose only meaningful
+numeric bands and display their fixed reporting period in the dialog header. Sector is a
+searchable categorical list; analyst rating maps its named bands to the provider's numeric
+score and emits a validated `missing` condition for `No rating`; recent and upcoming
+earnings choices generate calendar-date equality or inclusive whole-day range filters when
+the menu opens. Earnings timestamps retain their release time, so the shared evaluator
+expands a selected date through the end of that UTC calendar day instead of requiring an
+impossible midnight timestamp match. Each choice still becomes a normal
+`ScannerFieldFilter`, so URL persistence, saved
+screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract.
+The full Add filter catalog continues to open the manual editor for arbitrary fields, while
+moving-average catalog entries retain their established preset-first flow.
+
 ### Slope: an average against its own past
 
 An SMA or EMA filter can carry a **second condition on the same chip**: the average now
@@ -641,8 +657,9 @@ separate parsing paths.
 
 The scanner's presentation layer mirrors TradingView's high-density stock-screener
 hierarchy without copying its brand shell. A curated starter rail keeps frequently
-used filters visible before selection and routes every chip into the same validated
-shared editor; an applied starter becomes a dark editable/removable chip. The
+used filters visible before selection and routes each chip into its subject preset menu
+when one exists, otherwise into the validated shared editor; an applied starter becomes a
+dark editable/removable chip. The
 table has client-owned data views for Custom, Overview, Performance, Technicals,
 Extended hours, Valuation, Dividends, Profitability, and Income statement. These
 views select columns from the already-normalized `ScannerRow` returned for the
