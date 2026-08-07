@@ -174,6 +174,8 @@ const fulfillApi = async (route: Route) => {
     }>;
     const sort = url.searchParams.get('sort') ?? 'quoteVolume';
     const direction = url.searchParams.get('direction') === 'asc' ? 1 : -1;
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    const limit = Number(url.searchParams.get('limit') ?? 100);
     const filtered = rows
       .filter((row) => groups.includes(row.assetGroup))
       .filter(
@@ -196,22 +198,15 @@ const fulfillApi = async (route: Route) => {
             : leftValue - Number(rightValue)) * direction
         );
       });
-    const total =
-      groups.length === 1 &&
-      groups[0] === 'stocks' &&
-      !query &&
-      fieldFilters.length === 0 &&
-      !url.searchParams.get('minChange')
-        ? 11_634
-        : filtered.length;
+    const total = filtered.length;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        rows: filtered,
+        rows: filtered.slice(offset, offset + limit),
         total,
-        offset: 0,
-        limit: 50,
+        offset,
+        limit,
         updatedAt: Date.now(),
         warnings: [],
       }),
@@ -357,7 +352,7 @@ test('opens from the existing rail icon and scans multiple asset types', async (
   const spot = page.getByRole('button', { name: 'Spot crypto' });
   await expect(stocks).toHaveAttribute('aria-pressed', 'true');
   await expect(spot).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByText('11,634', { exact: true })).toBeVisible();
+  await expect(page.locator('thead th').first()).toContainText('2');
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('Bitcoin / Tether')).toHaveCount(0);
 
@@ -386,6 +381,60 @@ test('opens from the existing rail icon and scans multiple asset types', async (
   await page.getByPlaceholder('Search symbols').fill('btc');
   await expect(page.getByText('Bitcoin / Tether')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('continuously appends scanner results without numbered pages', async ({ page }) => {
+  await installMocks(page);
+  const requestOffsets: number[] = [];
+  const lazyRows = Array.from({ length: 205 }, (_, index) => {
+    const number = String(index + 1).padStart(3, '0');
+    return {
+      ...rows[0],
+      id: `STOCK:TEST${number}`,
+      symbol: `TEST${number}`,
+      name: `Test stock ${number}`,
+      price: 205 - index,
+      quoteVolume: 20_000_000_000 - index,
+      iconUrl: undefined,
+    };
+  });
+
+  await page.route('**/api/scanner?**', async (route) => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    const limit = Number(url.searchParams.get('limit') ?? 100);
+    requestOffsets.push(offset);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        rows: lazyRows.slice(offset, offset + limit),
+        total: lazyRows.length,
+        offset,
+        limit,
+        updatedAt: Date.now(),
+        warnings: [],
+      }),
+    });
+  });
+
+  await page.goto('/scanner');
+  const resultRows = page.locator('tbody tr[role="link"]');
+  await expect(resultRows).toHaveCount(100);
+  expect(requestOffsets).toEqual([0]);
+  await expect(page.getByRole('button', { name: /scanner page/i })).toHaveCount(0);
+  await expect(page.getByText('100 of 205 results loaded')).toBeVisible();
+
+  await page.getByText('Scroll to load more').scrollIntoViewIfNeeded();
+  await expect(resultRows).toHaveCount(200);
+  await expect.poll(() => requestOffsets).toEqual([0, 100]);
+  await expect(page.getByText('200 of 205 results loaded')).toBeVisible();
+
+  await page.getByText('Scroll to load more').scrollIntoViewIfNeeded();
+  await expect(resultRows).toHaveCount(205);
+  await expect.poll(() => requestOffsets).toEqual([0, 100, 200]);
+  await expect(page.getByText('205 of 205 results loaded')).toBeVisible();
+  await expect(page.getByText('All results loaded')).toBeVisible();
 });
 
 test('filters, saves a preset, and opens the selected chart', async ({ page }) => {
@@ -748,7 +797,10 @@ test('accepts compact suffixes in numeric filters', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: 'Mkt cap', exact: true }).click();
+  await page
+    .locator('button[aria-controls="scanner-filter-dialog"]')
+    .filter({ hasText: /^Mkt cap$/ })
+    .click();
   const editor = page.getByRole('dialog', { name: 'Market capitalization filter' });
   await editor.getByRole('button', { name: 'Manual setup' }).click();
   const value = editor.getByRole('textbox', { name: 'Value' });
@@ -1366,7 +1418,9 @@ test('uses the light theme and supports filter discovery, editing, and removal',
 
   await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.getByText('Apple Inc.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'P/E', exact: true })).toBeVisible();
+  await expect(
+    page.locator('button[aria-controls="scanner-filter-dialog"]').filter({ hasText: /^P\/E$/ }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rel vol', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Valuation', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Enterprise value' })).toBeVisible();
