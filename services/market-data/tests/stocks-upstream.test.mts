@@ -359,6 +359,60 @@ test('fetchStockCandles retries when a Yahoo response body disconnects', async (
   }
 });
 
+test('caller abort stops the active provider without retrying or falling back', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  const requestedHosts: string[] = [];
+
+  globalThis.fetch = ((input, init) => {
+    requestedHosts.push(new URL(String(input)).hostname);
+    const signal = init?.signal;
+    return new Promise<Response>((_resolve, reject) => {
+      if (!signal) {
+        reject(new Error('Expected an upstream abort signal.'));
+        return;
+      }
+      const rejectAbort = () => reject(signal.reason);
+      if (signal.aborted) rejectAbort();
+      else signal.addEventListener('abort', rejectAbort, { once: true });
+    });
+  }) as typeof fetch;
+
+  try {
+    const controller = new AbortController();
+    const now = Date.now();
+    const pending = fetchStockCandlesWithProvider(
+      'AAPL',
+      '1m',
+      now - DAY,
+      now,
+      1_000,
+      10_000,
+      controller.signal,
+    );
+    controller.abort();
+
+    await assert.rejects(
+      pending,
+      (error) => error instanceof Error && error.name === 'AbortError',
+    );
+    assert.deepEqual(
+      requestedHosts,
+      ['data.alpaca.markets'],
+      'caller abort must not retry Alpaca or fall back to Yahoo',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
 test('supportsAlpacaIntradayHistory only matches US intraday symbols', () => {
   assert.equal(supportsAlpacaIntradayHistory('AAPL', '1m'), true);
   assert.equal(supportsAlpacaIntradayHistory('BRK.B', '15m'), true);

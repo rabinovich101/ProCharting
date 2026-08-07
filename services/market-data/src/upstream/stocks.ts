@@ -2,6 +2,7 @@
 // provider code (TEST/binance-chart-test/app/api/stocks/_lib.ts) — the lake is
 // an independent service, so this duplication is deliberate and bounded here.
 
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Candle } from '../types.ts';
 import { INTERVAL_MS, type Interval } from '../intervals.ts';
 
@@ -97,8 +98,12 @@ const fetchJson = async (
   timeoutMs: number,
   headers: Record<string, string> = {},
   acceptHttpErrorJson = false,
+  signal?: AbortSignal,
 ) => {
+  signal?.throwIfAborted();
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    signal?.throwIfAborted();
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -107,11 +112,12 @@ const fetchJson = async (
           'user-agent': 'Mozilla/5.0 (compatible; ProChartingMarketData/1.0)',
           ...headers,
         },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
       });
     } catch (error) {
+      signal?.throwIfAborted();
       if (attempt === 2) throw error;
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 500 * 2 ** attempt));
+      await delay(500 * 2 ** attempt, undefined, { signal });
       continue;
     }
 
@@ -119,8 +125,9 @@ const fetchJson = async (
     try {
       body = await response.text();
     } catch (error) {
+      signal?.throwIfAborted();
       if (attempt === 2) throw error;
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 500 * 2 ** attempt));
+      await delay(500 * 2 ** attempt, undefined, { signal });
       continue;
     }
     const transient = response.status === 429 || response.status >= 500;
@@ -130,7 +137,7 @@ const fetchJson = async (
         Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
           ? Math.min(retryAfterSeconds * 1000, 30_000)
           : 500 * 2 ** attempt;
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
+      await delay(delayMs, undefined, { signal });
       continue;
     }
 
@@ -144,6 +151,7 @@ const fetchJson = async (
     if (!response.ok && !acceptHttpErrorJson) {
       throw new Error(`${url.hostname} returned HTTP ${response.status}.`);
     }
+    signal?.throwIfAborted();
     return payload;
   }
 
@@ -267,7 +275,9 @@ const fetchAlpacaIntradayCandles = async (
   endTime: number,
   limit: number,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<StockCandleFetchResult | null> => {
+  signal?.throwIfAborted();
   const timeframe = ALPACA_INTRADAY_TIMEFRAMES[interval];
   const headers = getAlpacaHeaders();
   if (!timeframe || !STOCK_SYMBOL_PATTERN.test(symbol) || !headers) return null;
@@ -291,10 +301,11 @@ const fetchAlpacaIntradayCandles = async (
   let nextPageToken: string | null = null;
 
   for (let page = 0; page < 25; page += 1) {
+    signal?.throwIfAborted();
     if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
     else url.searchParams.delete('page_token');
 
-    const payload = await fetchJson(url, timeoutMs, headers);
+    const payload = await fetchJson(url, timeoutMs, headers, false, signal);
     const alpacaPage = parseAlpacaPage(payload, symbol);
     candles.push(...alpacaPage.candles);
     nextPageToken = alpacaPage.nextPageToken;
@@ -425,7 +436,9 @@ const fetchYahooCandles = async (
   startTime: number,
   endTime: number,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<StockCandleFetchResult> => {
+  signal?.throwIfAborted();
   const yahooInterval =
     DIRECT_YAHOO_INTERVALS[interval] ?? (AGGREGATED_INTERVAL_MS[interval] ? '60m' : null);
   if (!yahooInterval) {
@@ -445,7 +458,7 @@ const fetchYahooCandles = async (
   url.searchParams.set('events', 'div,splits');
   url.searchParams.set('includePrePost', 'false');
 
-  const candles = parseYahooCandles(await fetchJson(url, timeoutMs, {}, true), symbol).filter(
+  const candles = parseYahooCandles(await fetchJson(url, timeoutMs, {}, true, signal), symbol).filter(
     (candle) => candle.time >= start && candle.time <= endTime,
   );
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
@@ -473,7 +486,9 @@ export const fetchStockCandlesWithProvider = async (
   endTime: number,
   limit: number,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<StockCandleFetchResult> => {
+  signal?.throwIfAborted();
   let alpacaError: unknown;
   let emptyAlpacaResult: StockCandleFetchResult | null = null;
   if (supportsAlpacaIntradayHistory(symbol, interval)) {
@@ -485,16 +500,26 @@ export const fetchStockCandlesWithProvider = async (
         endTime,
         limit,
         timeoutMs,
+        signal,
       );
       if (alpacaResult !== null && alpacaResult.candles.length > 0) return alpacaResult;
       emptyAlpacaResult = alpacaResult;
     } catch (error) {
+      signal?.throwIfAborted();
       alpacaError = error;
       // Yahoo remains the credential-free fallback for temporary Alpaca failures.
     }
   }
 
-  const yahooResult = await fetchYahooCandles(symbol, interval, startTime, endTime, timeoutMs);
+  signal?.throwIfAborted();
+  const yahooResult = await fetchYahooCandles(
+    symbol,
+    interval,
+    startTime,
+    endTime,
+    timeoutMs,
+    signal,
+  );
   if (yahooResult.candles.length === 0) {
     const yahooCoverage = yahooResult.coverageEnd - yahooResult.coverageStart;
     if (alpacaError !== undefined) {
@@ -517,6 +542,17 @@ export const fetchStockCandles = async (
   endTime: number,
   limit: number,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<Candle[]> =>
-  (await fetchStockCandlesWithProvider(symbol, interval, startTime, endTime, limit, timeoutMs))
+  (
+    await fetchStockCandlesWithProvider(
+      symbol,
+      interval,
+      startTime,
+      endTime,
+      limit,
+      timeoutMs,
+      signal,
+    )
+  )
     .candles;

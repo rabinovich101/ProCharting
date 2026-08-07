@@ -28,6 +28,7 @@ const parseEndTime = (value: string | null) => {
 };
 
 export async function GET(request: Request) {
+  request.signal.throwIfAborted();
   const { searchParams } = new URL(request.url);
   const symbol = normalizeStockSymbol(searchParams.get('symbol') ?? '');
   const interval = searchParams.get('interval') ?? '1d';
@@ -58,15 +59,23 @@ export async function GET(request: Request) {
     interval,
     limit,
     endTime,
+    signal: request.signal,
   });
   if (lakeCandles !== null) {
     return NextResponse.json(lakeCandles);
   }
+  request.signal.throwIfAborted();
 
   try {
     if (supportsAlpacaIntradayHistory(symbol, interval)) {
       try {
-        const alpacaCandles = await fetchAlpacaIntradayCandles(symbol, interval, endTime, limit);
+        const alpacaCandles = await fetchAlpacaIntradayCandles(
+          symbol,
+          interval,
+          endTime,
+          limit,
+          request.signal,
+        );
         if (alpacaCandles !== null) {
           return NextResponse.json(
             limitCandles(alpacaCandles, limit).map((candle) => [
@@ -80,11 +89,14 @@ export async function GET(request: Request) {
           );
         }
       } catch {
+        request.signal.throwIfAborted();
         // Yahoo remains the credential-free fallback for temporary Alpaca failures.
       }
     }
 
-    const chartData = await fetchYahooChartData(symbol, interval, endTime);
+    const chartData = await fetchYahooChartData(symbol, interval, endTime, undefined, {
+      signal: request.signal,
+    });
     const candles = limitCandles(chartData.candles, limit);
     return NextResponse.json(
       candles.map((candle) => [
@@ -97,6 +109,7 @@ export async function GET(request: Request) {
       ]),
     );
   } catch (error) {
+    request.signal.throwIfAborted();
     return NextResponse.json(
       {
         error: error instanceof Error ? error.message : 'Failed to fetch Yahoo Finance stock data.',

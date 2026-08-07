@@ -32,6 +32,23 @@ const readBody = (request: http.IncomingMessage): Promise<string> =>
     request.on('error', reject);
   });
 
+const createDisconnectSignal = (
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+): AbortSignal => {
+  const controller = new AbortController();
+  const abort = () => {
+    if (!controller.signal.aborted) controller.abort();
+  };
+
+  request.once('aborted', abort);
+  request.once('error', abort);
+  res.once('close', () => {
+    if (!res.writableEnded) abort();
+  });
+  return controller.signal;
+};
+
 const parseTimeParam = (value: string | null, name: string): number | undefined => {
   if (value === null) return undefined;
   if (!TIME_PARAM_PATTERN.test(value)) throw new Error(`Invalid ${name}.`);
@@ -55,7 +72,12 @@ const parseCandleRows = (value: unknown): Candle[] => {
   });
 };
 
-const handleCandles = async (db: Db, url: URL, res: http.ServerResponse) => {
+const handleCandles = async (
+  db: Db,
+  url: URL,
+  res: http.ServerResponse,
+  signal: AbortSignal,
+) => {
   const venue = url.searchParams.get('venue') ?? '';
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   const interval = url.searchParams.get('interval') ?? '';
@@ -80,12 +102,21 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse) => {
     : 1000;
 
   try {
-    const result = await getLakeCandles(db, { venue, symbol, interval, limit, end, start });
+    const result = await getLakeCandles(db, {
+      venue,
+      symbol,
+      interval,
+      limit,
+      end,
+      start,
+      signal,
+    });
     return sendJson(res, 200, result.candles.map(toTuple), {
       'x-market-data-source': result.source,
       'x-market-data-bars': String(result.candles.length),
     });
   } catch (error) {
+    if (signal.aborted) return;
     return sendJson(res, 502, {
       error: error instanceof Error ? error.message : 'Failed to fetch candles.',
     });
@@ -136,7 +167,7 @@ export const createServer = (db: Db): http.Server =>
         return sendJson(res, ok ? 200 : 503, { ok, db: ok ? 'up' : 'down' });
       }
       if (url.pathname === '/candles' && request.method === 'GET') {
-        return await handleCandles(db, url, res);
+        return await handleCandles(db, url, res, createDisconnectSignal(request, res));
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);

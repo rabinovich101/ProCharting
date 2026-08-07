@@ -20,6 +20,7 @@ export interface LakeCandlesRequest {
   limit: number;
   endTime?: number;
   startTime?: number;
+  signal?: AbortSignal;
 }
 
 // Returns the lake's oldest-first [ms, o, h, l, c, v] tuples, or null when the
@@ -27,6 +28,7 @@ export interface LakeCandlesRequest {
 export const fetchLakeCandles = async (
   request: LakeCandlesRequest,
 ): Promise<unknown[] | null> => {
+  request.signal?.throwIfAborted();
   if (!MARKET_DATA_URL) return null;
 
   const url = new URL(`${MARKET_DATA_URL}/candles`);
@@ -38,14 +40,19 @@ export const fetchLakeCandles = async (
   if (request.startTime !== undefined) url.searchParams.set('startTime', String(request.startTime));
 
   try {
+    const timeoutSignal = AbortSignal.timeout(LAKE_TIMEOUT_MS);
     const response = await fetch(url, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(LAKE_TIMEOUT_MS),
+      signal: request.signal
+        ? AbortSignal.any([request.signal, timeoutSignal])
+        : timeoutSignal,
     });
     if (!response.ok) return null;
     const payload: unknown = await response.json();
+    request.signal?.throwIfAborted();
     return Array.isArray(payload) ? payload : null;
   } catch {
+    request.signal?.throwIfAborted();
     return null;
   }
 };

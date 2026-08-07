@@ -119,6 +119,11 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--positive) 14%, transparent);
 }
 
+.runStatus[data-status='partial'] .statusDot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
 .runStatus[data-status='error'] .statusDot {
   background: var(--negative);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--negative) 14%, transparent);
@@ -133,7 +138,10 @@
 .closeButton,
 .editorAction,
 .tab,
-.mobileTab {
+.mobileTab,
+.chooseStocksButton,
+.batchSymbolButton,
+.stockDialog button {
   appearance: none;
   border: 0;
   font: inherit;
@@ -183,6 +191,11 @@
 .editorAction:focus-visible,
 .tab:focus-visible,
 .mobileTab:focus-visible,
+.chooseStocksButton:focus-visible,
+.batchSymbolButton:focus-visible,
+.scopeSwitcher input:focus-visible + span,
+.stockDialog button:focus-visible,
+.stockDialog input:focus-visible,
 .source:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
@@ -195,17 +208,92 @@
   display: flex;
   font-family: var(--lab-mono);
   font-size: var(--type-micro-cap-size);
-  gap: 14px;
-  justify-content: space-between;
+  gap: 9px;
+  justify-content: flex-start;
   line-height: 1.35;
   min-height: 29px;
   padding: 5px 13px;
+  position: relative;
 }
 
 .executionRule {
   color: var(--text-strong);
+  margin-right: auto;
   letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+.scopeSwitcher {
+  align-items: stretch;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.scopeSwitcher label {
+  cursor: pointer;
+  display: block;
+  position: relative;
+}
+
+.scopeSwitcher label + label {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.scopeSwitcher input {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.scopeSwitcher span {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-family: var(--lab-font);
+  font-size: var(--type-micro-cap-size);
+  min-height: 22px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.scopeSwitcher input:checked + span {
+  background: color-mix(in srgb, var(--accent) 17%, var(--surface-1));
+  color: var(--accent);
+}
+
+.scopeSwitcher:disabled {
+  opacity: 0.55;
+}
+
+.scopeSwitcher:disabled label {
+  cursor: not-allowed;
+}
+
+.chooseStocksButton {
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  color: var(--accent);
+  font-family: var(--lab-font);
+  font-size: var(--type-micro-cap-size);
+  min-height: 22px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.chooseStocksButton:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.chooseStocksButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
 }
 
 .executionRule::before {
@@ -219,8 +307,26 @@
   display: flex;
   gap: 12px;
   min-width: 0;
+  margin-left: 3px;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.batchProgress {
+  background: color-mix(in srgb, var(--focus-ring) 15%, transparent);
+  bottom: -1px;
+  height: 2px;
+  left: 0;
+  overflow: hidden;
+  position: absolute;
+  right: 0;
+}
+
+.batchProgress > span {
+  background: var(--focus-ring);
+  display: block;
+  height: 100%;
+  transition: width 140ms ease;
 }
 
 .dataContext span + span::before {
@@ -292,6 +398,12 @@
   color: var(--text-strong);
 }
 
+.editorAction:disabled,
+.source:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
 .source {
   background: var(--surface-0);
   border: 0;
@@ -338,6 +450,7 @@
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   gap: 2px;
+  overflow-x: auto;
   padding: 0 8px;
 }
 
@@ -346,6 +459,7 @@
   border-bottom: 2px solid transparent;
   border-radius: 0;
   color: var(--text-muted);
+  flex: 0 0 auto;
   font-size: var(--type-label-dense-size);
   min-width: 70px;
   padding: 0 10px;
@@ -592,6 +706,20 @@
   overflow: auto;
 }
 
+.tradeContext {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  margin: 0;
+  padding: 7px 10px;
+}
+
+.tradeContext strong {
+  color: var(--text-strong);
+  font-family: var(--lab-mono);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
 .tradesTable {
   border-collapse: collapse;
   font-family: var(--lab-mono);
@@ -646,6 +774,382 @@
 
 .profit {
   color: var(--positive);
+}
+
+.batchComparison {
+  min-width: 0;
+}
+
+.batchComparisonHeader {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 9px 12px;
+}
+
+.batchComparisonHeader > div {
+  display: grid;
+  gap: 3px;
+}
+
+.batchComparisonHeader strong {
+  font-size: var(--type-label-dense-size);
+}
+
+.batchComparisonHeader span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+}
+
+.batchAsOf {
+  font-family: var(--lab-mono);
+  white-space: nowrap;
+}
+
+.batchSummary {
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.batchSummary .metric:nth-child(4n) {
+  border-right: 0;
+}
+
+.batchSummary .metric:nth-child(n + 5) {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.batchTableWrap {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.batchTable {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--lab-mono);
+  font-size: var(--type-micro-cap-size);
+  min-width: 1080px;
+  width: 100%;
+}
+
+.batchTable th,
+.batchTable td {
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  padding: 8px 9px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.batchTable thead th {
+  background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
+  color: var(--text-muted);
+  font-family: var(--lab-font);
+  font-weight: var(--type-input-weight);
+  letter-spacing: 0.045em;
+  position: sticky;
+  text-transform: uppercase;
+  top: 0;
+  z-index: 2;
+}
+
+.batchTable th:first-child {
+  left: 0;
+  min-width: 104px;
+  position: sticky;
+  text-align: left;
+  z-index: 1;
+}
+
+.batchTable thead th:first-child {
+  z-index: 3;
+}
+
+.batchTable td:nth-child(2),
+.batchTable thead th:nth-child(2) {
+  text-align: left;
+}
+
+.batchTable tbody tr:hover th,
+.batchTable tbody tr:hover td,
+.batchTable tbody tr[data-active] th,
+.batchTable tbody tr[data-active] td {
+  background: color-mix(in srgb, var(--surface-2) 68%, var(--surface-1));
+}
+
+.batchTable td[data-tone='positive'] {
+  color: var(--positive);
+}
+
+.batchTable td[data-tone='negative'] {
+  color: var(--negative);
+}
+
+.batchTable th small,
+.batchTable td small {
+  color: var(--text-muted);
+  display: block;
+  font-family: var(--lab-font);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-input-weight);
+  margin-top: 2px;
+}
+
+.batchTable td small {
+  max-width: 220px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.batchStockMarker {
+  border-radius: 1px;
+  display: inline-block;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  width: 2px;
+}
+
+.batchSymbolButton {
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  color: var(--accent);
+  font-family: var(--lab-mono);
+  font-size: inherit;
+  font-weight: var(--type-body-dense-strong-weight);
+  padding: 1px 2px;
+}
+
+.batchSymbolButton:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.batchSymbolLabel {
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+.batchStatusSuccess {
+  color: var(--positive);
+}
+
+.batchStatusError {
+  color: var(--negative);
+}
+
+.batchStatusPending {
+  color: var(--text-muted);
+}
+
+.batchDisclosure,
+.stockUniverseNote {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.batchDisclosure {
+  padding: 9px 12px 12px;
+}
+
+.stockDialog {
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  font-family: var(--lab-font);
+  max-height: calc(100dvh - 40px);
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  width: min(680px, calc(100vw - 32px));
+}
+
+.stockDialog::backdrop {
+  background: color-mix(in srgb, #05070b 70%, transparent);
+}
+
+.stockDialogSurface {
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  box-shadow: 0 22px 70px color-mix(in srgb, #000 48%, transparent);
+  display: grid;
+  grid-template-rows: auto auto minmax(120px, 1fr) auto auto;
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+}
+
+.stockDialogHeader {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 14px 15px 12px;
+}
+
+.stockDialogHeader h3 {
+  font-size: var(--type-input-size);
+  margin: 0 0 4px;
+}
+
+.stockDialogHeader p {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  margin: 0;
+}
+
+.stockDialogClose {
+  align-items: center;
+  background: transparent;
+  border-radius: 3px;
+  color: var(--text-muted);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: var(--type-heading-sm-size);
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.stockDialogToolbar {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 7px;
+  grid-template-columns: auto minmax(160px, 1fr) auto auto auto;
+  padding: 9px 12px;
+}
+
+.stockDialogToolbar label {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  text-transform: uppercase;
+}
+
+.stockDialogToolbar input {
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  min-height: 30px;
+  outline: 0;
+  padding: 0 9px;
+}
+
+.stockDialogToolbar > span {
+  color: var(--text-muted);
+  font-family: var(--lab-mono);
+  font-size: var(--type-micro-cap-size);
+  white-space: nowrap;
+}
+
+.stockDialogToolbar button,
+.stockDialogActions button {
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  color: var(--text-strong);
+  font-size: var(--type-label-dense-size);
+  min-height: 30px;
+  padding: 0 10px;
+}
+
+.stockChecklist {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 7px;
+}
+
+.stockChoice {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: auto 2px 50px minmax(0, 1fr) auto;
+  min-height: 36px;
+  padding: 4px 7px;
+}
+
+.stockChoice:hover {
+  background: var(--surface-2);
+  border-color: var(--border-subtle);
+}
+
+.stockChoice input {
+  accent-color: var(--accent);
+}
+
+.stockMarker {
+  border-radius: 1px;
+  height: 16px;
+  width: 2px;
+}
+
+.stockChoiceSymbol {
+  font-family: var(--lab-mono);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+.stockChoiceName {
+  font-size: var(--type-label-dense-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stockChoiceExchange {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+}
+
+.stockSearchEmpty {
+  color: var(--text-muted);
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+}
+
+.stockUniverseNote {
+  border-top: 1px solid var(--border-subtle);
+  padding: 8px 12px;
+}
+
+.stockDialogActions {
+  align-items: center;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 10px 12px;
+}
+
+.stockDialogActions .stockDialogApply {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+.stockDialogActions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
 }
 
 .guide {
@@ -757,11 +1261,23 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .batchSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .metric:nth-child(2n) {
     border-right: 0;
   }
 
   .metric:nth-child(n + 3) {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .batchSummary .metric:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .batchSummary .metric:nth-child(n + 3) {
     border-top: 1px solid var(--border-subtle);
   }
 
@@ -787,18 +1303,26 @@
   }
 
   .executionRail {
-    align-items: flex-start;
-    flex-direction: column;
-    min-height: 43px;
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-height: 64px;
     padding: 5px 10px 6px;
   }
 
   .executionRule {
+    margin-right: 0;
     white-space: normal;
+    width: 100%;
   }
 
   .dataContext {
+    margin-left: auto;
     max-width: 100%;
+  }
+
+  .scopeSwitcher span {
+    padding: 0 6px;
   }
 
   .content {
@@ -857,6 +1381,53 @@
   .guideSection {
     grid-template-columns: 1fr;
   }
+
+  .batchComparisonHeader {
+    align-items: flex-start;
+  }
+
+  .batchAsOf {
+    display: none;
+  }
+
+  .stockDialog {
+    max-height: calc(100dvh - 16px);
+    max-width: calc(100vw - 16px);
+    width: calc(100vw - 16px);
+  }
+
+  .stockDialogSurface {
+    max-height: calc(100dvh - 16px);
+  }
+
+  .stockDialogToolbar {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .stockDialogToolbar label {
+    border: 0;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  .stockDialogToolbar input {
+    grid-column: 1 / -1;
+  }
+
+  .stockDialogToolbar > span {
+    margin-right: auto;
+  }
+
+  .stockChecklist {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 430px) {
@@ -879,8 +1450,17 @@
   }
 
   .ledger,
-  .properties {
+  .properties,
+  .batchSummary {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .dataContext {
+    display: none;
+  }
+
+  .chooseStocksButton {
+    margin-left: auto;
   }
 }
 
@@ -890,6 +1470,10 @@
   }
 
   .resizeHandle::after {
+    transition: none;
+  }
+
+  .batchProgress > span {
     transition: none;
   }
 }

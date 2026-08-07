@@ -96,6 +96,7 @@ export interface LakeCandlesRequest {
   limit: number;
   end: number;
   start?: number;
+  signal?: AbortSignal;
 }
 
 export interface LakeCandlesResult {
@@ -126,7 +127,9 @@ export const getLakeCandles = async (
   db: Db,
   request: LakeCandlesRequest,
 ): Promise<LakeCandlesResult> => {
+  request.signal?.throwIfAborted();
   const initial = await readCached(db, request);
+  request.signal?.throwIfAborted();
   const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
   const providerMode = getStockProviderMode(request.symbol, request.interval);
 
@@ -135,6 +138,7 @@ export const getLakeCandles = async (
   if (fetches.length > 0) {
     const settled = await Promise.allSettled(
       fetches.map(async (range) => {
+        request.signal?.throwIfAborted();
         if (
           await wasWindowFetchedRecently(
             db,
@@ -149,6 +153,7 @@ export const getLakeCandles = async (
         ) {
           return 0;
         }
+        request.signal?.throwIfAborted();
         const result = await fetchStockCandlesWithProvider(
           request.symbol,
           request.interval,
@@ -156,7 +161,9 @@ export const getLakeCandles = async (
           range.end,
           request.limit,
           config.fetchTimeoutMs,
+          request.signal,
         );
+        request.signal?.throwIfAborted();
         const candles = dedupeAndSort(result.candles);
         const rows = await upsertCandles(
           db,
@@ -192,6 +199,7 @@ export const getLakeCandles = async (
       }),
     );
 
+    request.signal?.throwIfAborted();
     for (const result of settled) {
       if (result.status === 'fulfilled') upserted += result.value;
       else {
@@ -208,7 +216,9 @@ export const getLakeCandles = async (
     throw new Error(`No cached candles and upstream failed for ${request.symbol} ${request.interval}.`);
   }
 
+  request.signal?.throwIfAborted();
   const finalCandles = fetches.length === 0 ? initial : await readCached(db, request);
+  request.signal?.throwIfAborted();
   return {
     candles: finalCandles,
     source: upserted > 0 ? (initial.length === 0 ? 'upstream' : 'mixed') : 'db',

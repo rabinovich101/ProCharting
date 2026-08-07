@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import http from 'node:http';
 import { test } from 'node:test';
 
 import { createServer } from '../src/server.ts';
@@ -44,5 +45,66 @@ test('nonempty external ingest clears unavailability without changing certified 
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
     });
+  }
+});
+
+test('disconnecting a candles client aborts the in-flight upstream request', { timeout: 3_000 }, async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  let markStarted!: () => void;
+  let markAborted!: () => void;
+  const upstreamStarted = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const upstreamAborted = new Promise<void>((resolve) => {
+    markAborted = resolve;
+  });
+
+  globalThis.fetch = ((_input, init) => {
+    upstreamCalls += 1;
+    markStarted();
+    const signal = init?.signal;
+    return new Promise<Response>((_resolve, reject) => {
+      if (!signal) {
+        reject(new Error('Expected an upstream abort signal.'));
+        return;
+      }
+      const rejectAbort = () => {
+        markAborted();
+        reject(signal.reason);
+      };
+      if (signal.aborted) rejectAbort();
+      else signal.addEventListener('abort', rejectAbort, { once: true });
+    });
+  }) as typeof fetch;
+
+  const db = {
+    query: async () => ({ rowCount: 0, rows: [] }),
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  let clientRequest: http.ClientRequest | null = null;
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    clientRequest = http.get(
+      `http://127.0.0.1:${address.port}/candles?venue=indices&symbol=%5EGSPC&interval=1d&limit=10`,
+    );
+    clientRequest.on('error', () => {
+      // Expected when the test intentionally disconnects before a response.
+    });
+
+    await upstreamStarted;
+    clientRequest.destroy();
+    await upstreamAborted;
+    assert.equal(upstreamCalls, 1, 'disconnect cancellation must not start an upstream retry');
+  } finally {
+    clientRequest?.destroy();
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    globalThis.fetch = originalFetch;
   }
 });
