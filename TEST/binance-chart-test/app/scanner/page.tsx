@@ -6,8 +6,6 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   LineChart,
   MoreHorizontal,
   Plus,
@@ -74,7 +72,7 @@ import {
 import { getAssetIconFallback } from '@/lib/assetIcons';
 import styles from './scanner.module.css';
 
-const PAGE_SIZE = 50;
+const BATCH_SIZE = 100;
 const MAX_PRESETS = 20;
 const PRESET_STORAGE_KEY = 'procharting.scannerPresets';
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -1338,7 +1336,7 @@ const tableValueTone = (row: ScannerRow, column: ScannerTableColumn) => {
   return value > 0 ? 'positive' : value < 0 ? 'negative' : 'flat';
 };
 
-const scannerParams = (filters: ScannerFilterState, page: number) => {
+const scannerParams = (filters: ScannerFilterState, offset: number) => {
   const params = new URLSearchParams({
     assets: filters.assetGroups.join(','),
     query: filters.query,
@@ -1350,8 +1348,8 @@ const scannerParams = (filters: ScannerFilterState, page: number) => {
     maxVolume: filters.maxVolume,
     sort: filters.sort,
     direction: filters.direction,
-    offset: String(page * PAGE_SIZE),
-    limit: String(PAGE_SIZE),
+    offset: String(offset),
+    limit: String(BATCH_SIZE),
   });
   params.set('filters', JSON.stringify(filters.fieldFilters ?? []));
   return params;
@@ -1363,9 +1361,10 @@ export default function ScannerPage() {
   const [filters, setFilters] = useState<ScannerFilterState>({ ...DEFAULT_SCANNER_FILTERS });
   const [rows, setRows] = useState<ScannerRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadMoreError, setLoadMoreError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
   const [updatedAt, setUpdatedAt] = useState(0);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -1399,6 +1398,7 @@ export default function ScannerPage() {
   const [editingSlopeLookback, setEditingSlopeLookback] = useState('');
   const [editingSlopeValue, setEditingSlopeValue] = useState('');
   const [editingSlopeValueTo, setEditingSlopeValueTo] = useState('');
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const markPresetDirty = useCallback(() => {
     if (!activePresetId) return;
@@ -1409,7 +1409,10 @@ export default function ScannerPage() {
   const updateFilters = useCallback(
     (patch: Partial<ScannerFilterState>) => {
       setFilters((current) => ({ ...current, ...patch }));
-      setPage(0);
+      setRows([]);
+      setTotal(0);
+      setOffset(0);
+      setLoadMoreError('');
       markPresetDirty();
     },
     [markPresetDirty],
@@ -1505,26 +1508,39 @@ export default function ScannerPage() {
     const controller = new AbortController();
     const handle = window.setTimeout(async () => {
       setLoading(true);
-      setError('');
+      if (offset === 0) setError('');
+      setLoadMoreError('');
       try {
-        const response = await fetch(`/api/scanner?${scannerParams(filters, page)}`, {
+        const response = await fetch(`/api/scanner?${scannerParams(filters, offset)}`, {
           signal: controller.signal,
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data?.error || 'Scanner data could not be loaded.');
         const scannerData = data as ScannerResponse;
-        setRows(scannerData.rows);
-        setTotal(scannerData.total);
+        setRows((current) => {
+          if (offset === 0) return scannerData.rows;
+          const loadedIds = new Set(current.map((row) => row.id));
+          return [...current, ...scannerData.rows.filter((row) => !loadedIds.has(row.id))];
+        });
+        setTotal(
+          scannerData.rows.length < BATCH_SIZE
+            ? Math.min(scannerData.total, offset + scannerData.rows.length)
+            : scannerData.total,
+        );
         setWarnings(scannerData.warnings);
         setUpdatedAt(scannerData.updatedAt);
       } catch (fetchError) {
         if (controller.signal.aborted) return;
-        setRows([]);
-        setTotal(0);
-        setWarnings([]);
-        setError(
-          fetchError instanceof Error ? fetchError.message : 'Scanner data could not be loaded.',
-        );
+        const message =
+          fetchError instanceof Error ? fetchError.message : 'Scanner data could not be loaded.';
+        if (offset === 0) {
+          setRows([]);
+          setTotal(0);
+          setWarnings([]);
+          setError(message);
+        } else {
+          setLoadMoreError(message);
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -1534,11 +1550,31 @@ export default function ScannerPage() {
       controller.abort();
       window.clearTimeout(handle);
     };
-  }, [filters, page, refreshNonce]);
+  }, [filters, offset, refreshNonce]);
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const resultStart = total === 0 ? 0 : page * PAGE_SIZE + 1;
-  const resultEnd = Math.min(total, (page + 1) * PAGE_SIZE);
+  const hasMore = rows.length < total;
+
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasMore || loading || loadMoreError) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setOffset(rows.length);
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loadMoreError, loading, rows.length]);
+
+  const refreshScanner = useCallback(() => {
+    setRows([]);
+    setTotal(0);
+    setOffset(0);
+    setLoadMoreError('');
+    setRefreshNonce((value) => value + 1);
+  }, []);
 
   const toggleAssetGroup = (group: ScannerAssetGroup) => {
     const selected = filters.assetGroups.includes(group);
@@ -1632,7 +1668,10 @@ export default function ScannerPage() {
       assetGroups: [...migrated.assetGroups],
       fieldFilters: [...(migrated.fieldFilters ?? [])],
     });
-    setPage(0);
+    setRows([]);
+    setTotal(0);
+    setOffset(0);
+    setLoadMoreError('');
     setPresetStatus(`Loaded ${preset.name}.`);
   };
 
@@ -1654,7 +1693,10 @@ export default function ScannerPage() {
 
   const resetFilters = () => {
     setFilters({ ...DEFAULT_SCANNER_FILTERS, assetGroups: ['stocks'] });
-    setPage(0);
+    setRows([]);
+    setTotal(0);
+    setOffset(0);
+    setLoadMoreError('');
     markPresetDirty();
     setFilterMenuOpen(false);
     setFilterMenuOpener(null);
@@ -2061,7 +2103,7 @@ export default function ScannerPage() {
               className={styles.refreshButton}
               type="button"
               aria-label="Refresh scanner"
-              onClick={() => setRefreshNonce((value) => value + 1)}
+              onClick={refreshScanner}
             >
               <RotateCw size={16} />
             </button>
@@ -2769,7 +2811,7 @@ export default function ScannerPage() {
             <button
               type="button"
               aria-label="Refresh scanner results"
-              onClick={() => setRefreshNonce((value) => value + 1)}
+              onClick={refreshScanner}
             >
               <RotateCw size={16} />
             </button>
@@ -2811,8 +2853,7 @@ export default function ScannerPage() {
                 </tr>
               </thead>
               <tbody>
-                {!loading &&
-                  !error &&
+                {!error &&
                   rows.map((row) => {
                     return (
                       <tr
@@ -2878,17 +2919,17 @@ export default function ScannerPage() {
               </tbody>
             </table>
 
-            {loading && (
+            {loading && rows.length === 0 && (
               <div className={styles.tableState}>
                 <span className={styles.spinner} />
                 Scanning selected markets…
               </div>
             )}
-            {!loading && error && (
+            {!loading && error && rows.length === 0 && (
               <div className={styles.tableState} role="alert">
                 <strong>Scanner unavailable</strong>
                 <span>{error}</span>
-                <button type="button" onClick={() => setRefreshNonce((value) => value + 1)}>
+                <button type="button" onClick={refreshScanner}>
                   Try again
                 </button>
               </div>
@@ -2904,31 +2945,28 @@ export default function ScannerPage() {
             )}
           </div>
 
-          <footer className={styles.pagination}>
+          <footer className={styles.resultsFooter}>
             <span>
-              {resultStart.toLocaleString()}–{resultEnd.toLocaleString()} of{' '}
-              {total.toLocaleString()}
+              {rows.length.toLocaleString()} of {total.toLocaleString()} results loaded
             </span>
-            <div>
-              <button
-                type="button"
-                aria-label="Previous scanner page"
-                disabled={page === 0 || loading}
-                onClick={() => setPage((value) => Math.max(0, value - 1))}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <span>
-                Page {page + 1} of {pageCount}
-              </span>
-              <button
-                type="button"
-                aria-label="Next scanner page"
-                disabled={page + 1 >= pageCount || loading}
-                onClick={() => setPage((value) => value + 1)}
-              >
-                <ChevronRight size={16} />
-              </button>
+            <div className={styles.loadMoreStatus} ref={loadMoreRef} aria-live="polite">
+              {loading && rows.length > 0 ? (
+                <>
+                  <span className={styles.spinnerSmall} />
+                  Loading more results…
+                </>
+              ) : loadMoreError ? (
+                <>
+                  <span role="alert">More results could not be loaded.</span>
+                  <button type="button" onClick={() => setRefreshNonce((value) => value + 1)}>
+                    Try again
+                  </button>
+                </>
+              ) : hasMore ? (
+                <span>Scroll to load more</span>
+              ) : total > 0 ? (
+                <span>All results loaded</span>
+              ) : null}
             </div>
           </footer>
         </section>

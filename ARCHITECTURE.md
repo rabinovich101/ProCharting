@@ -458,7 +458,7 @@ be a browser-exposed `NEXT_PUBLIC_` variable.
 
 The standalone app exposes a dedicated `/scanner` workbench from the existing
 `rail-screener` widget-bar control. The scanner is intentionally separate from
-the chart canvas so its dense, sortable result table, filters, pagination, and
+the chart canvas so its dense, sortable result table, filters, continuous loading, and
 saved presets do not add state or rendering work to chart panes. Stocks are the
 default selected asset group; users can combine stocks, indices, spot crypto,
 and perpetual crypto futures in one query. Selecting a row returns to `/` with
@@ -484,6 +484,14 @@ successful groups remain usable. Five-second crypto
 and 15-second Yahoo caches use the existing resilient Redis L2 helper with a
 process-local stale fallback; the query-specific response remains private and
 uncached.
+
+The browser requests that server-sorted result in 100-row offset batches. The
+first batch replaces the current table; an intersection sentinel near the result
+footer requests and appends each later batch, de-duplicated by normalized row id,
+until the reported total is loaded. Filters, sort changes, saved-screen loads,
+resets, and manual refreshes clear the accumulated rows and restart at offset zero.
+This keeps the complete matching universe on one continuously growing scanner page
+without downloading or rendering every row before the initial results are usable.
 
 Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
@@ -667,7 +675,7 @@ dark editable/removable chip. The
 table has client-owned data views for Custom, Overview, Performance, Technicals,
 Extended hours, Valuation, Dividends, Profitability, and Income statement. These
 views select columns from the already-normalized `ScannerRow` returned for the
-current server-paginated result set; they do not introduce a second query or data
+continuously accumulated server-paginated result set; they do not introduce a second query or data
 contract. Market Cap and P/E headers in the Custom and Valuation views use the
 shared server-side sort contract, so sorting occurs before pagination. Optional
 fundamental values stay at the end in both directions instead of allowing blank

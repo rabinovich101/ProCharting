@@ -586,3 +586,58 @@ failures without implying that the rows form a tradeable pooled portfolio.
   context were correct, mobile document width stayed 390px, Escape restored focus,
   and the console had no warnings or errors. Temporary browser, server, and
   Playwright artifacts were removed.
+
+---
+
+# Scanner continuous lazy loading — Plan
+
+## Goal
+
+Keep every matching scanner result in one continuously growing table instead of
+splitting the universe across numbered pages. Fetch additional rows only as the
+trader approaches the end of the current results so the initial scanner remains
+responsive even for the full stock universe.
+
+## Checklist
+
+- [x] Trace the scanner client request/state/render flow, server pagination cap,
+      existing Playwright mocks, and architecture documentation with CodeGraph
+      and focused source inspection.
+- [x] Replace numbered page navigation with offset-based 100-row batch loading
+      that appends stable, de-duplicated rows and resets cleanly when filters,
+      sorting, presets, or refresh state changes.
+- [x] Add an intersection sentinel and compact progress/loading state so the next
+      batch loads automatically on approach while initial, empty, and error states
+      retain their existing behavior.
+- [x] Add focused Playwright coverage proving that the first batch is requested at
+      offset 0, scrolling requests the next offset, both batches remain in the same
+      table, and numbered page controls are absent.
+- [x] Update `ARCHITECTURE.md` to document the scanner's continuous client loading
+      boundary while preserving server-side filtering and sorting before slicing.
+- [x] Run scanner tests, TypeScript, targeted lint/format checks, and
+      `git diff --check`; fix every relevant failure at its root.
+- [x] Run live Playwright/in-app-browser and DevTools QA at desktop and mobile
+      widths, inspect request offsets, console errors, and layout, then remove any
+      generated artifacts and stop temporary processes.
+- [x] Review the final diff, complete the review below, commit and push the scanner
+      changes, and confirm the final worktree state.
+
+## Review
+
+- The scanner now requests server-sorted results in 100-row batches, appends each
+  later offset into the existing table, and de-duplicates normalized row ids.
+  Filter, sort, preset, reset, and refresh actions clear the accumulated rows and
+  restart from offset zero.
+- An intersection sentinel begins the next request near the result footer. The
+  footer reports loaded/total progress, numbered previous/next controls are gone,
+  and an incremental request failure keeps existing stocks visible with a retry.
+- Focused Playwright coverage proves offsets 0, 100, and 200 grow one table from
+  100 to 200 to all 205 mocked rows. The complete scanner file passes all 20
+  desktop/mobile scenarios; the complete test-app unit chain, TypeScript,
+  targeted ESLint/CSS formatting, and `git diff --check` also pass.
+- Live in-app browser/DevTools verification loaded 100 of 11,343 real stock rows
+  with `offset=0&limit=100`, then appended the next 100 with `offset=100` after
+  scrolling. Desktop and 390×844 mobile layouts had no document overflow, the
+  mobile table retained horizontal scrolling, and the console had no warnings or
+  errors. Browser tabs, the dev server, Playwright output, and temporary review
+  files were cleaned up.
