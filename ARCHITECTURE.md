@@ -104,7 +104,9 @@ historical archive over time.
   the optional app env. It builds the current image once, then processes all 11
   intervals sequentially. A fatal build status `10` is remapped to `2`; status
   `10` remains reserved for partial series failures and is aggregated across
-  intervals, while every other nonzero status aborts immediately.
+  intervals, while every other nonzero status aborts immediately. Production
+  deploys should not rebuild the mutable `procharting-market-data:local` tag
+  during a full run, because each later one-off interval resolves that tag anew.
   The 2026-08-07 snapshot has 12,690 symbols, or 139,590 logical series before
   multi-window work, so intraday requires `ALLOW_LARGE_BACKFILL=1` plus a
   provider-aware free-disk preflight. Yahoo is the bounded default; deeper
