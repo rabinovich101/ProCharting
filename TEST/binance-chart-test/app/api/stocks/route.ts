@@ -7,6 +7,7 @@ import {
   normalizeStockSymbol,
   supportsAlpacaIntradayHistory,
 } from './_lib';
+import { fetchLakeCandles, lakeVenueForSymbol } from '@/lib/market-data';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,20 @@ export async function GET(request: Request) {
 
   const requestedLimit = Number(searchParams.get('limit') ?? '1000');
   const limit = Number.isFinite(requestedLimit) ? requestedLimit : 1000;
+
+  // Market-data lake first: it serves cached candles and backfills the missing
+  // ranges upstream itself. A null answer (lake down/unconfigured/error) falls
+  // through to the direct providers below — the pre-lake behavior.
+  const lakeCandles = await fetchLakeCandles({
+    venue: lakeVenueForSymbol(symbol),
+    symbol,
+    interval,
+    limit,
+    endTime,
+  });
+  if (lakeCandles !== null) {
+    return NextResponse.json(lakeCandles);
+  }
 
   try {
     if (supportsAlpacaIntradayHistory(symbol, interval)) {

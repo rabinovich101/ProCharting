@@ -1,3 +1,6 @@
+include:
+  - path: services/market-data/docker-compose.yml
+
 services:
   redis:
     image: redis:7-alpine
@@ -24,3 +27,4 @@ services:
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}"
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      MARKET_DATA_URL: "${MARKET_DATA_URL:-http://market-data:8080}"

@@ -8,6 +8,69 @@ LEGACY_APP_NAME="procharts-demo"
 HOST="${PROCHARTS_HOST:-127.0.0.1}"
 PORT="${PROCHARTS_PORT:-3000}"
 ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
+MARKET_DATA_COMPOSE="$ROOT_DIR/services/market-data/docker-compose.yml"
+# One knob for both sides: compose publishes 127.0.0.1:$MARKET_DATA_PORT and the
+# app's MARKET_DATA_URL points at it.
+MARKET_DATA_PORT="${PROCHARTS_MARKET_DATA_PORT:-8080}"
+
+market_data_deploy_possible() {
+  local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
+
+  case "${PROCHARTS_MARKET_DATA_DEPLOY:-auto}" in
+    false|0|no|off) return 1 ;;
+  esac
+
+  [[ -f "$runtime_dir/docker-compose.yml" ]] || return 1
+  [[ -f "$runtime_dir/.env" ]] || return 1
+  command -v docker >/dev/null 2>&1 || return 1
+  docker compose version >/dev/null 2>&1 || return 1
+  return 0
+}
+
+# Wire the app to the lake before $ENV_FILE is sourced, so this very deploy's
+# pm2 environment already carries MARKET_DATA_URL. Idempotent: an admin-set
+# value is never overridden.
+ensure_market_data_url_env() {
+  [[ -f "$ENV_FILE" ]] || return 0
+  market_data_deploy_possible || return 0
+
+  if grep -q '^MARKET_DATA_URL=' "$ENV_FILE"; then
+    return 0
+  fi
+
+  echo "MARKET_DATA_URL=http://127.0.0.1:${MARKET_DATA_PORT}" >> "$ENV_FILE"
+  echo "Added MARKET_DATA_URL=http://127.0.0.1:${MARKET_DATA_PORT} to $ENV_FILE"
+}
+
+# Starts (or rebuilds) the market-data lake container next to the Supabase
+# runtime. Runs after migrations so market_candles exists before the first
+# request. Failure here must NOT fail the deploy: the app falls back to direct
+# upstreams when the lake is unreachable.
+deploy_market_data_service() {
+  if ! market_data_deploy_possible; then
+    echo "Skipping market-data lake deploy (no Supabase runtime/docker, or PROCHARTS_MARKET_DATA_DEPLOY=off)."
+    return 0
+  fi
+
+  local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
+
+  echo "Deploying market-data lake (port ${MARKET_DATA_PORT})..."
+  MARKET_DATA_PORT="$MARKET_DATA_PORT" docker compose \
+    --env-file "$runtime_dir/.env" \
+    -f "$MARKET_DATA_COMPOSE" \
+    up -d --build
+
+  for attempt in {1..15}; do
+    if curl -fsS "http://127.0.0.1:${MARKET_DATA_PORT}/health" >/dev/null; then
+      echo "Market-data lake healthy at http://127.0.0.1:${MARKET_DATA_PORT}/"
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "WARNING: market-data lake started but health check failed; app will fall back to direct upstreams." >&2
+  return 0
+}
 
 run_supabase_migrations() {
   local migrations_mode="${PROCHARTS_SUPABASE_MIGRATIONS:-auto}"
@@ -58,6 +121,8 @@ if [[ ! -f package-lock.json ]]; then
   exit 1
 fi
 
+ensure_market_data_url_env
+
 if [[ -f "$ENV_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
@@ -73,6 +138,8 @@ for local_env_file in .env.local .env.production.local; do
 done
 
 run_supabase_migrations
+
+deploy_market_data_service || echo "WARNING: market-data lake deploy failed; app will use direct upstreams." >&2
 
 for process_name in "$APP_NAME" "$LEGACY_APP_NAME"; do
   if pm2 describe "$process_name" >/dev/null 2>&1; then

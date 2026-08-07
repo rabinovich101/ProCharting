@@ -1,0 +1,36 @@
+# Market data lake service. Joins the self-hosted Supabase stack's network
+# (supabase_default, created by infra/supabase/runtime) to reach supabase-db.
+#
+# Local run (from the repo root):
+#   export POSTGRES_PASSWORD=$(grep '^POSTGRES_PASSWORD=' infra/supabase/runtime/.env | cut -d= -f2)
+#   docker compose -f services/market-data/docker-compose.yml up -d --build
+#
+# The root docker-compose.yml `include:`s this file, so the full local stack
+# (app + redis + market-data) comes up with one `docker compose up`.
+
+services:
+  market-data:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: procharting-market-data:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MARKET_DATA_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?export POSTGRES_PASSWORD from infra/supabase/runtime/.env}@supabase-db:5432/postgres"
+      FETCH_WINDOW_COOLDOWN_MS: "${FETCH_WINDOW_COOLDOWN_MS:-}"
+      TAIL_STALE_CAP_MS: "${TAIL_STALE_CAP_MS:-}"
+      ALPACA_API_KEY: "${ALPACA_API_KEY:-}"
+      ALPACA_API_KEY_ID: "${ALPACA_API_KEY_ID:-}"
+      ALPACA_SECRET_KEY: "${ALPACA_SECRET_KEY:-}"
+      ALPACA_API_SECRET_KEY: "${ALPACA_API_SECRET_KEY:-}"
+    networks:
+      - default
+      - supabase
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default
