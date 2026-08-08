@@ -41,18 +41,32 @@ falls back to the direct upstream path when the lake is down or unconfigured.
 
 The `/backtests/*` API and worker accept selected or full-universe runs on every
 lake interval: `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`, `1d`, `1w`,
-and `1M`. Runs freeze the strategy, interval, bar count, UTC `asOf`, universe
-version, and target order before execution. The worker reads cached completed
+and `1M`. Runs freeze the strategy, interval, bar count, UTC `asOf`, optional UTC
+date window, universe version, and target order before execution. A window is
+stored as paired inclusive `start_time` and exclusive `end_before` midnights while
+`as_of` independently freezes real completion time. Both boundaries are null for
+legacy/latest-N runs. The worker reads cached completed
 candles directly and never fans out to Yahoo or Alpaca during a run.
 
-Full-universe runs require at least 90% of the requested bars independently for
-each symbol; insufficient rows are explicit symbol errors and are excluded from
-aggregate metrics. This is especially important for intraday intervals, whose
-provider retention and cache depth can be shorter than daily history. The 1,000
-bar cap, single active full-universe job, lease recovery, cancellation, and
-compact result persistence are unchanged. Migration
+Full-universe legacy runs require at least 90% of the requested bars independently
+for each symbol. A dated run instead uses 90% of the smaller requested cap and a
+deterministic scheduled US regular-session estimate to set a minimum total cached-row
+count. The heuristic covers ordinary holidays, early closes, Eastern DST,
+partial-today completion, and derived hourly bucket alignment, but not exceptional
+exchange closures. Insufficient rows are explicit symbol errors and are excluded
+from aggregate metrics. Execution deliberately retains every completed cached
+provider candle, including off-session rows: the estimate neither filters or
+normalizes sessions nor proves regular-session completeness. Provider/session
+composition can therefore differ across symbols, especially intraday; actual row
+counts and history bounds expose but cannot remove that comparison limitation.
+Intraday provider retention and cache depth can also be shorter than daily history.
+Bars remains the trailing per-symbol maximum inside a date window; no pre-window
+candles are passed to ProScript. The 1,000-bar cap, single active full-universe job,
+lease recovery, cancellation, and compact result persistence are unchanged. Migration
 `009_strategy_backtests_all_timeframes.sql` removes the original daily-only
-database constraint, and `/health` fails until that constraint is absent.
+database constraint. Migration `010_strategy_backtest_date_windows.sql` adds the
+paired nullable boundaries, and `/health` fails until both columns exist and the
+daily-only constraint is absent.
 
 The UI starts each interval with a practical recommendation instead of assuming
 1,000 bars are equally available everywhere: 500 for `30m`/`12h`, 900 for `8h`,
@@ -66,6 +80,16 @@ constituents, advanced backtests wait one additional hour before treating those
 aggregates as complete. The worker filters all unsafe rows at the frozen `asOf`
 and reads two guard rows so this conservative cutoff does not reduce the requested
 completed-bar window.
+
+For dated runs, daily candle completion is conservatively the next UTC midnight
+after the candle's calendar date, weekly completion is Saturday 00:00 UTC, and
+monthly completion is the first UTC midnight of the next month. Weekly/monthly rows
+are canonicalized and deduplicated by period before execution. This keeps a
+historical Through date inclusive for Yahoo's session-open timestamps while `as_of`
+still excludes unfinished current-period candles; legacy null-window runs retain
+their prior completion rules. Historical All runs continue to use today's versioned
+universe snapshot, so date selection does not remove survivorship bias or restore
+delisted constituents.
 
 ### Performance Overview contract
 

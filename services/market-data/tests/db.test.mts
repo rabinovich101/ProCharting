@@ -18,7 +18,7 @@ test('readiness verifies market-data and all-timeframe backtest schema', async (
     query: async (text: string) => {
       queries.push(text);
       return text.includes('pg_catalog.pg_constraint')
-        ? { rowCount: 1, rows: [{ all_timeframes_ready: true }] }
+        ? { rowCount: 1, rows: [{ all_timeframes_ready: true, date_windows_ready: true }] }
         : { rowCount: 0, rows: [] };
     },
   } as unknown as Db;
@@ -35,15 +35,26 @@ test('readiness verifies market-data and all-timeframe backtest schema', async (
     assert.match(queries[0]!, new RegExp(`public\\.${relation}`));
   }
   assert.match(queries[0]!, /run\.engine_version/);
+  assert.match(queries[0]!, /run\.start_time/);
+  assert.match(queries[0]!, /run\.end_before/);
   assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
+  assert.match(queries[1]!, /strategy_backtest_runs_date_window/);
 
   const staleMigrationDb = {
     query: async (text: string) =>
       text.includes('pg_catalog.pg_constraint')
-        ? { rowCount: 1, rows: [{ all_timeframes_ready: false }] }
+        ? { rowCount: 1, rows: [{ all_timeframes_ready: false, date_windows_ready: true }] }
         : { rowCount: 0, rows: [] },
   } as unknown as Db;
   assert.equal(await healthCheck(staleMigrationDb), false);
+
+  const missingDateWindowDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? { rowCount: 1, rows: [{ all_timeframes_ready: true, date_windows_ready: false }] }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingDateWindowDb), false);
 
   const failingDb = {
     query: async () => {

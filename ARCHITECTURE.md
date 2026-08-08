@@ -340,6 +340,12 @@ One timeframe control serves both Selected and All scopes and preserves its valu
 while switching scope. The route exposes all 11 lake intervals and supplies
 retention-aware recommended bar counts (`30m` 500, `8h` 900, `12h` 500, `1w`
 520, `1M` 120; otherwise 1,000) until the trader manually edits the bar count.
+An optional paired **From / Through** control freezes a UTC calendar window:
+From is inclusive on candle timestamps and Through is inclusive to the trader but
+stored as the following exclusive UTC midnight. Both fields are required together;
+leaving both blank preserves the latest-N-bars workflow. Bars remains the
+per-symbol maximum inside a chosen window, and requested dates stay distinct from
+each result's actual cached history bounds.
 The route root explicitly uses the shared light terminal token set and native
 light color scheme by default. While mounted it also scopes the document canvas to
 the light palette so short-height scrolling and elastic overscroll cannot reveal
@@ -365,7 +371,11 @@ Migration `infra/supabase/migrations/008_strategy_backtests.sql` adds durable
 `strategy_backtest_runs`, ordered `strategy_backtest_targets`, and compact
 `strategy_backtest_results`; migration
 `009_strategy_backtests_all_timeframes.sql` removes the original full-run daily
-constraint so both scopes use the lake's canonical 11-interval set. A
+constraint so both scopes use the lake's canonical 11-interval set. Migration
+`010_strategy_backtest_date_windows.sql` adds nullable paired `start_time` /
+`end_before` boundaries; legacy rows keep both null. `as_of` remains a separate,
+server-frozen completion cutoff, so a Through date includes its full historical
+calendar day without allowing unfinished candles from today. A
 market-data-service worker atomically leases queued
 or stale-running jobs, compiles the frozen strategy once, resumes by skipping
 idempotently persisted `(run_id, symbol)` rows, and updates progress/summary after
@@ -384,18 +394,37 @@ before a non-daily job can reach PostgreSQL as a raw constraint error.
 Full-universe runs support `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`,
 `1d`, `1w`, and `1M`, remain capped at 1,000 bars per symbol, and are cache-only:
 the worker reads `market_candles` directly and records missing/insufficient cached
-history below 90% of the requested bar count as a symbol failure instead of invoking
-request-time Yahoo/Alpaca gap-fill. Intraday provider retention and completed cache
-depth can be materially shorter than daily/weekly history; the coverage error and
-visible per-row history bounds keep those symbols out of aggregates rather than
-presenting unequal depth as equivalent evidence.
+history as a symbol failure instead of invoking request-time Yahoo/Alpaca gap-fill.
+Legacy latest-N runs require 90% of the requested bar count. Date-window runs use
+90% of the smaller requested cap and a deterministic scheduled US regular-session
+estimate for the frozen window, including ordinary holidays, observed holidays,
+early closes, Eastern DST, partial-today completion, and derived-hour bucket
+alignment. The compact calendar is a scheduled-session heuristic and does not model
+exceptional exchange closures. Short windows are therefore not compared with an
+unrelated 1,000-bar request. This estimate sets only a minimum total cached-row
+admission floor: ProScript executes every completed provider candle already stored
+in `market_candles`, including off-session rows. It neither filters or normalizes
+sessions nor proves regular-session completeness. Provider/session composition can
+vary across symbols—especially intraday—so aggregate comparisons may contain
+different session mixes. Actual per-row bar counts and history bounds expose, but
+cannot remove, that limitation. Intraday provider retention and completed cache
+depth can also be materially shorter than daily/weekly history; insufficient rows
+remain explicit symbol failures outside the aggregates.
 For epoch-bucketed `4h`/`8h`/`12h` stock aggregates, the worker conservatively
 waits one extra hourly-source-bar width, filters every row whose safe close exceeds
 the frozen `asOf`, and reads two guard rows. This prevents a later-restated hourly
 constituent from leaking past the cutoff while still delivering the requested
 completed-bar depth.
 Selected runs use the same durable path with at most 500 symbols. All inputs freeze
-the universe version, strategy source/hash, timeframe, bar count, and `asOf` cutoff.
+the universe version, strategy source/hash, timeframe, bar count, optional UTC
+window, and `asOf` cutoff. A window is filtered before the trailing per-symbol Bars
+cap, and ProScript receives no hidden pre-window warm-up rows, so it cannot create
+trades before From. In date-window mode, daily rows become safe at the next UTC
+midnight, weekly rows at Saturday 00:00 UTC, and monthly rows at the next month
+boundary; derived hourly aggregates retain the extra one-hour constituent guard.
+Legacy null-window runs retain their original completion rules so an active durable
+run cannot mix engine semantics across a deployment. Dated weekly/monthly reads
+canonicalize and deduplicate provider rows by period before execution.
 Every success row starts with the configured independent capital; aggregates use
 successful rows only, pool profit/loss and wins/trades, report exact median symbol
 return and worst single-symbol drawdown, and are explicitly not a pooled portfolio

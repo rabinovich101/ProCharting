@@ -232,6 +232,58 @@
   width: 68px;
 }
 
+.dateRange {
+  align-items: center;
+  border: 0;
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  min-inline-size: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.dateRangeLabel,
+.dateRangeHint,
+.dateRangeError {
+  font-family: var(--font-ui);
+  font-size: var(--type-micro-cap-size);
+}
+
+.dateRangeMeta {
+  align-items: center;
+  display: inline-flex;
+  gap: 5px;
+}
+
+.dateRangeLabel {
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.dateField input {
+  min-width: 0;
+  width: 118px;
+}
+
+.dateRangeHint {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dateRangeError {
+  color: var(--negative);
+  flex-basis: 100%;
+  line-height: 1.25;
+}
+
+.dateRange:disabled .dateRangeLabel,
+.dateRange:disabled .dateRangeHint {
+  opacity: 0.52;
+}
+
 .runContext {
   align-items: center;
   display: inline-flex;
@@ -951,10 +1003,36 @@
     order: 3;
   }
 
+  .dateRange {
+    flex: 1 0 100%;
+    order: 4;
+  }
+
+  .dateRange .dateField {
+    flex: 1 1 calc(50% - 3px);
+    min-width: 0;
+    order: 2;
+  }
+
+  .dateField input {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .dateRangeMeta {
+    flex: 1 0 100%;
+    justify-content: space-between;
+    order: 1;
+  }
+
+  .dateRangeError {
+    order: 3;
+  }
+
   .runContext {
     flex-basis: 100%;
     margin-left: 0;
-    order: 4;
+    order: 5;
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
@@ -1039,6 +1117,16 @@
     position: absolute;
     white-space: nowrap;
     width: 1px;
+  }
+
+  .dateRange .dateField > span {
+    clip: auto;
+    clip-path: none;
+    height: auto;
+    overflow: visible;
+    position: static;
+    white-space: nowrap;
+    width: auto;
   }
 
   .runContext {

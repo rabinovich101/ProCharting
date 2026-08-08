@@ -25,7 +25,8 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
     // without the latest migrations must fail readiness instead of accepting
     // durable jobs that its worker cannot claim.
     await db.query(
-      `select run.engine_version, target.ordinal, result.status
+      `select run.engine_version, run.start_time, run.end_before,
+              target.ordinal, result.status
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
@@ -40,11 +41,22 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
            from pg_catalog.pg_constraint
           where conrelid = 'public.strategy_backtest_runs'::regclass
             and conname = 'strategy_backtest_runs_full_daily'
-       ) as all_timeframes_ready`,
+       ) as all_timeframes_ready,
+       exists (
+         select 1
+           from pg_catalog.pg_constraint
+          where conrelid = 'public.strategy_backtest_runs'::regclass
+            and conname = 'strategy_backtest_runs_date_window'
+       ) as date_windows_ready`,
     );
     return (
-      (capabilities.rows[0] as { all_timeframes_ready?: boolean } | undefined)
-        ?.all_timeframes_ready === true
+      (
+        capabilities.rows[0] as
+          | { all_timeframes_ready?: boolean; date_windows_ready?: boolean }
+          | undefined
+      )?.all_timeframes_ready === true &&
+      (capabilities.rows[0] as { date_windows_ready?: boolean } | undefined)?.date_windows_ready ===
+        true
     );
   } catch {
     return false;

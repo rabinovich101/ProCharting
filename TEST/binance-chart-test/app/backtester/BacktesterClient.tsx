@@ -117,6 +117,40 @@ const DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
   year: 'numeric',
 });
+const UTC_DAY_MS = 86_400_000;
+const UTC_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const parseUtcDateStart = (value: string) => {
+  if (!UTC_DATE_PATTERN.test(value)) return null;
+  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(timestamp)) return null;
+  return new Date(timestamp).toISOString().slice(0, 10) === value ? timestamp : null;
+};
+
+const formatUtcDateInput = (value: string | number | null) => {
+  if (value === null || value === '') return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+};
+
+const formatUtcThroughInput = (exclusiveEnd: string | null) => {
+  if (!exclusiveEnd) return '';
+  const timestamp = new Date(exclusiveEnd).getTime();
+  return Number.isNaN(timestamp) ? '' : formatUtcDateInput(timestamp - 1);
+};
+
+const validateUtcDateRange = (from: string, through: string, today: string) => {
+  if (
+    (from && parseUtcDateStart(from) === null) ||
+    (through && parseUtcDateStart(through) === null)
+  ) {
+    return 'Enter valid UTC dates.';
+  }
+  if (Boolean(from) !== Boolean(through)) return 'Choose both From and Through dates.';
+  if (through > today) return 'Through cannot be in the future.';
+  if (from && from > through) return 'From must be on or before Through.';
+  return '';
+};
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -277,6 +311,8 @@ const mergeRunSnapshot = (current: BacktesterRun | null, next: BacktesterRun): B
   scope: next.scope ?? current?.scope ?? null,
   timeframe: next.timeframe || current?.timeframe || '',
   requestedBars: next.requestedBars || current?.requestedBars || 0,
+  startTime: next.startTime ?? current?.startTime ?? null,
+  endTime: next.endTime ?? current?.endTime ?? null,
   asOf: next.asOf || current?.asOf || null,
   universeVersion: next.universeVersion || current?.universeVersion || null,
   summary: next.summary ?? current?.summary ?? null,
@@ -285,6 +321,8 @@ const mergeRunSnapshot = (current: BacktesterRun | null, next: BacktesterRun): B
 export function BacktesterClient() {
   const titleId = useId();
   const sourceId = useId();
+  const dateRangeHintId = useId();
+  const dateRangeErrorId = useId();
   const editorMobileTabId = useId();
   const resultsMobileTabId = useId();
   const editorPanelId = useId();
@@ -303,6 +341,8 @@ export function BacktesterClient() {
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [timeframe, setTimeframe] = useState<BacktesterTimeframe>('1d');
   const [bars, setBars] = useState(MAX_BARS);
+  const [fromDate, setFromDate] = useState('');
+  const [throughDate, setThroughDate] = useState('');
   const [universe, setUniverse] = useState<UniverseResponse>(EMPTY_UNIVERSE);
   const [universeLoading, setUniverseLoading] = useState(true);
   const [universeError, setUniverseError] = useState('');
@@ -337,10 +377,21 @@ export function BacktesterClient() {
   const displayedSelectedCount = run?.scope === 'selected' ? run.total : selectedCount;
   const displayedAllCount = run?.scope === 'all' ? run.total : universe.total;
   const targetCount = run?.total || (scope === 'all' ? universe.total : selectedCount);
+  const todayUtc = formatUtcDateInput(Date.now());
+  const dateRangeError = validateUtcDateRange(fromDate, throughDate, todayUtc);
+  const dateRangeDescriptionIds = dateRangeError
+    ? `${dateRangeHintId} ${dateRangeErrorId}`
+    : dateRangeHintId;
+  const dateRangeContext = fromDate
+    ? `${fromDate} through ${throughDate || '…'} UTC`
+    : throughDate
+      ? `through ${throughDate} UTC`
+      : 'latest completed data';
   const canRun =
     !universeLoading &&
     !runRestorePending &&
     !runActionPending &&
+    !dateRangeError &&
     source.trim().length > 0 &&
     bars >= MIN_BARS &&
     bars <= MAX_BARS &&
@@ -407,6 +458,8 @@ export function BacktesterClient() {
         if (isBacktesterTimeframe(restoredRun.timeframe)) {
           setTimeframe(restoredRun.timeframe);
         }
+        setFromDate(formatUtcDateInput(restoredRun.startTime));
+        setThroughDate(formatUtcThroughInput(restoredRun.endTime));
         setActiveTab('overview');
         setMobileView('results');
       })
@@ -538,6 +591,18 @@ export function BacktesterClient() {
     clearCurrentRun();
   };
 
+  const handleFromDateChange = (nextDate: string) => {
+    if (activeRun || runRestorePending) return;
+    setFromDate(nextDate);
+    clearCurrentRun();
+  };
+
+  const handleThroughDateChange = (nextDate: string) => {
+    if (activeRun || runRestorePending) return;
+    setThroughDate(nextDate);
+    clearCurrentRun();
+  };
+
   const startRun = useCallback(async () => {
     if (!canRun || activeRun) return;
     setRunActionPending(true);
@@ -548,7 +613,8 @@ export function BacktesterClient() {
     setActiveTab('symbols');
     setMobileView('results');
     const requestId = window.crypto.randomUUID();
-    const asOf = Date.now();
+    const startTime = fromDate ? parseUtcDateStart(fromDate)! : undefined;
+    const endTime = throughDate ? parseUtcDateStart(throughDate)! + UTC_DAY_MS : undefined;
     persistCurrentRunId(requestId);
     try {
       const nextRun = await createBacktesterRun({
@@ -559,7 +625,8 @@ export function BacktesterClient() {
         source,
         timeframe,
         bars,
-        asOf,
+        ...(startTime === undefined ? {} : { startTime }),
+        ...(endTime === undefined ? {} : { endTime }),
       });
       setRun(nextRun);
       persistCurrentRunId(nextRun.id);
@@ -593,10 +660,12 @@ export function BacktesterClient() {
     bars,
     canRun,
     clearCurrentRun,
+    fromDate,
     scope,
     selectedSymbols,
     source,
     timeframe,
+    throughDate,
     universe.version,
   ]);
 
@@ -697,7 +766,7 @@ export function BacktesterClient() {
             role="status"
           >
             <span aria-hidden="true" className={`${labStyles.statusDot} ${styles.statusDot}`} />
-            <span>{runStateLabel(run, canRun)}</span>
+            <span>{dateRangeError && !run ? 'Fix dates' : runStateLabel(run, canRun)}</span>
           </span>
           <button
             aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -785,6 +854,48 @@ export function BacktesterClient() {
             />
           </label>
 
+          <fieldset
+            aria-describedby={dateRangeDescriptionIds}
+            className={styles.dateRange}
+            disabled={activeRun || runActionPending || runRestorePending}
+          >
+            <legend className={labStyles.srOnly}>UTC backtest date range</legend>
+            <span className={styles.dateRangeMeta}>
+              <span aria-hidden="true" className={styles.dateRangeLabel}>
+                UTC range
+              </span>
+              <span className={styles.dateRangeHint} id={dateRangeHintId}>
+                Optional · inclusive · Bars cap
+              </span>
+            </span>
+            <label className={`${styles.compactField} ${styles.dateField}`}>
+              <span>From</span>
+              <input
+                aria-invalid={dateRangeError ? true : undefined}
+                max={throughDate || todayUtc}
+                onChange={(event) => handleFromDateChange(event.target.value)}
+                type="date"
+                value={fromDate}
+              />
+            </label>
+            <label className={`${styles.compactField} ${styles.dateField}`}>
+              <span>Through</span>
+              <input
+                aria-invalid={dateRangeError ? true : undefined}
+                max={todayUtc}
+                min={fromDate || undefined}
+                onChange={(event) => handleThroughDateChange(event.target.value)}
+                type="date"
+                value={throughDate}
+              />
+            </label>
+            {dateRangeError ? (
+              <span className={styles.dateRangeError} id={dateRangeErrorId} role="alert">
+                {dateRangeError}
+              </span>
+            ) : null}
+          </fieldset>
+
           <span className={styles.runContext}>
             {universeError ? (
               <>
@@ -795,15 +906,18 @@ export function BacktesterClient() {
               </>
             ) : scope === 'all' ? (
               <span id={`${titleId}-coverage-note`}>
-                Cache only—no data is downloaded. Availability varies by timeframe; symbols below
-                90% completed-bar coverage fail and are excluded, so a run may have few or no
-                successes. Current US listings · {timeframe} · universe{' '}
+                Cache only—every completed cached provider bar is executed.{' '}
+                {fromDate
+                  ? 'The dated 90% gate uses a scheduled US-session estimate only as a minimum total-row floor; it does not filter sessions or prove regular-session completeness. '
+                  : 'Symbols need at least 90% of Bars. '}
+                Provider/session mix may differ by symbol, especially intraday. Bars caps each
+                symbol · {dateRangeContext} · Current US listings · {timeframe} · universe{' '}
                 {run?.universeVersion || universe.version || 'loading'}
               </span>
             ) : (
               `${INTEGER_FORMATTER.format(displayedSelectedCount)} selected · up to ${INTEGER_FORMATTER.format(
                 bars,
-              )} cached completed bars each`
+              )} cached completed bars each · ${dateRangeContext}`
             )}
           </span>
 
@@ -1033,6 +1147,7 @@ function OverviewPanel({
   }
 
   const remaining = Math.max(0, run.total - run.completed);
+  const hasCustomDateRange = Boolean(run.startTime && run.endTime);
   return (
     <div aria-labelledby={tabId} className={labStyles.overview} id={panelId} role="tabpanel">
       <div className={styles.progressSummary}>
@@ -1064,9 +1179,22 @@ function OverviewPanel({
       <dl className={labStyles.properties}>
         <Property label="Run ID" value={run.id} />
         <Property label="Timeframe" value={run.timeframe || '—'} />
-        <Property label="Requested bars" value={INTEGER_FORMATTER.format(run.requestedBars)} />
+        {hasCustomDateRange ? (
+          <>
+            <Property label="From (UTC)" value={formatDate(run.startTime)} />
+            <Property
+              label="Through (UTC)"
+              value={formatDate(formatUtcThroughInput(run.endTime))}
+            />
+            <Property label="Bars cap" value={INTEGER_FORMATTER.format(run.requestedBars)} />
+          </>
+        ) : (
+          <Property
+            label="Data window"
+            value={`Latest ${INTEGER_FORMATTER.format(run.requestedBars)} bars`}
+          />
+        )}
         <Property label="Universe version" value={run.universeVersion || '—'} />
-        <Property label="Cutoff" value={formatDate(run.asOf)} />
         <Property label="Started" value={formatDate(run.startedAt)} />
         <Property label="Finished" value={formatDate(run.finishedAt)} />
       </dl>
@@ -1074,7 +1202,8 @@ function OverviewPanel({
       <p className={styles.quantDisclosure}>
         Each symbol uses independent capital. Trade statistics pool successful rows only; streaks
         are the maximum observed per symbol, and drawdown is the worst single-symbol result rather
-        than a combined equity curve.
+        than a combined equity curve. Date windows bound cached provider bars as stored; they do not
+        create point-in-time universe membership or normalize provider sessions.
       </p>
     </div>
   );
@@ -1531,10 +1660,13 @@ function GuidePanel({ panelId, tabId }: { panelId: string; tabId: string }) {
       <section className={labStyles.guideSection}>
         <h3>Execution</h3>
         <p>
-          Jobs read the existing market-data cache only and never fetch from providers. Signals are
-          evaluated at bar close and fill at the next bar open. Symbols without enough cached
-          coverage stay visible as failed rows and are excluded from summary ratios; full-universe
-          rows require 90% of the requested completed bars.
+          Jobs execute every completed provider bar already in the market-data cache and never fetch
+          during a run. Signals are evaluated at bar close and fill at the next bar open.
+          Full-universe latest-data runs require 90% of Bars. For a dated run, a scheduled
+          US-session estimate sets only the minimum total cached-row count; it does not filter
+          sessions, normalize providers, or prove regular-session completeness. Provider/session
+          composition can differ by symbol, especially intraday. Insufficient symbols stay visible
+          as failed rows and are excluded from summary ratios.
         </p>
       </section>
       <section className={labStyles.guideSection}>
