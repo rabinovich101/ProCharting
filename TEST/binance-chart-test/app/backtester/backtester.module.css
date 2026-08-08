@@ -1,3 +1,16 @@
+/* ============================================================================
+ * Backtester workbench — implements design/DESIGN.md § Workbench.
+ * Drawn reference: design/gallery/components/{workbench,data-table,metrics}.html
+ *
+ * Tokens only. Radii are 4/6/8/pill/circle. Nothing interactive drops below
+ * 11px; 10px is caps-labels only. --focus-ring is keyboard focus and nothing
+ * else — in-flight work is --accent.
+ *
+ * This module is loaded AFTER StrategyLab.module.css (see the import order in
+ * BacktesterClient.tsx), so equal-specificity rules here win. StrategyLab is
+ * shared with the inline lab on `/` and is deliberately never edited.
+ * ========================================================================== */
+
 .page {
   background: var(--surface-0);
   color-scheme: light;
@@ -5,78 +18,107 @@
   min-height: 560px;
 }
 
-:global(.chart-terminal).page[data-theme='light'] {
-  /* Dense ledger states stay above 4.5:1 on paper and the row-hover surface. */
-  --negative: #ad285b;
-  --positive: #0f6f5d;
-  --warn: #7a5a00;
-}
+/* ---------------------------------------------------------------------------
+ * Command bar — one 48px band per page: brand · title · status · run · back.
+ * ------------------------------------------------------------------------- */
 
-.topbar {
-  align-items: center;
+.workbenchHeader {
   background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  flex: 0 0 56px;
-  justify-content: space-between;
-  min-width: 0;
-  padding: 0 16px;
-}
-
-.brandLockup,
-.backLink {
-  align-items: center;
-  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--space-4);
+  min-height: 48px;
+  padding: 0 var(--space-7);
 }
 
 .brandLockup {
-  gap: 9px;
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--space-4);
   min-width: 0;
 }
 
 .brandMark {
   align-items: center;
   background: var(--accent);
-  border-radius: 7px 7px 2px 7px;
+  border-radius: var(--radius-md);
   color: var(--accent-contrast);
   display: flex;
   flex: 0 0 auto;
-  font-size: var(--type-body-dense-size);
+  font-size: var(--type-control-size);
   font-weight: var(--type-control-weight);
-  height: 27px;
+  height: 24px;
   justify-content: center;
-  transform: skew(-7deg);
-  width: 27px;
+  width: 24px;
 }
 
 .brandCopy {
-  display: grid;
-  line-height: 1.05;
-  min-width: 0;
+  color: var(--text-strong);
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
 }
 
-.brandCopy strong {
-  font-size: var(--type-body-dense-size);
-}
-
-.brandCopy > span {
-  color: var(--text-muted);
-  font-size: var(--type-micro-cap-size);
-  margin-top: 3px;
+/* The page's one type anchor. StrategyLab sizes its inline title at 14px because
+   it is a pane header; here it is the page title. */
+.workbenchHeader h1 {
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  letter-spacing: var(--type-heading-sm-tracking);
+  line-height: var(--type-heading-sm-leading);
 }
 
 .backLink {
-  border-radius: 3px;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   color: var(--text-muted);
-  font-size: var(--type-control-light-size);
-  gap: 6px;
-  padding: 7px 9px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-light-weight);
+  gap: var(--space-3);
+  min-height: 30px;
+  padding: 0 var(--space-6);
   text-decoration: none;
+  transition:
+    border-color var(--motion-ui),
+    color var(--motion-ui);
+  white-space: nowrap;
 }
 
 .backLink:hover {
-  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
   color: var(--text-strong);
+}
+
+/* StrategyLab's inline-lab buttons carry legacy 2/3px radii and a 10px label;
+   normalised here rather than in the shared module, which `/` also loads. */
+.runButton {
+  border-radius: var(--radius-md);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  min-height: 32px;
+  padding: 0 var(--space-7);
+}
+
+.editorAction {
+  border-radius: var(--radius-sm);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 26px;
+  padding: 0 var(--space-4);
+}
+
+/* The run status dot never borrows --focus-ring; in-flight work is accent. */
+.status[data-status='partial'] .statusDot {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.status[data-status='running'] .statusDot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .workbench {
@@ -93,33 +135,43 @@
   grid-template-rows: auto auto auto minmax(0, 1fr);
 }
 
-.workbenchHeader {
-  flex: 0 0 auto;
-}
-
-.status[data-status='partial'] .statusDot {
-  background: var(--warn);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent);
-}
+/* ---------------------------------------------------------------------------
+ * Execution rail — clusters split by `divider`, never a loose row of controls.
+ * ------------------------------------------------------------------------- */
 
 .executionRail {
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-4);
   justify-content: flex-start;
   min-height: 41px;
-  padding-bottom: 7px;
-  padding-top: 7px;
+  padding: var(--space-3) var(--space-7);
   position: relative;
+}
+
+.railCluster {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.railDivider {
+  background: var(--border-subtle);
+  flex: 0 0 1px;
+  height: 24px;
+  margin: 0 3px;
 }
 
 .scopeSwitcher {
   align-items: stretch;
   border: 1px solid var(--border-subtle);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   display: inline-flex;
   flex: 0 0 auto;
   margin: 0;
   min-width: 0;
+  overflow: hidden;
   padding: 0;
 }
 
@@ -133,7 +185,9 @@
   border-left: 1px solid var(--border-subtle);
 }
 
+/* Visually hidden — the styled <span> beside it is the control. */
 .scopeSwitcher input {
+  font-size: var(--type-label-dense-size);
   height: 1px;
   opacity: 0;
   position: absolute;
@@ -145,15 +199,26 @@
   color: var(--text-muted);
   display: flex;
   font-family: var(--font-ui);
-  font-size: var(--type-micro-cap-size);
-  min-height: 25px;
-  padding: 0 8px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 28px;
+  padding: 0 var(--space-4);
+  transition:
+    background var(--motion-ui),
+    color var(--motion-ui);
   white-space: nowrap;
 }
 
+.scopeSwitcher label:hover span {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+/* Committed state, universal grammar: accent-soft wash + 40% accent hairline. */
 .scopeSwitcher input:checked + span {
-  background: color-mix(in srgb, var(--accent) 17%, var(--surface-1));
-  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
 }
 
 .scopeSwitcher:disabled,
@@ -161,13 +226,12 @@
 .compactField input:disabled,
 .chooseSymbolsButton:disabled {
   cursor: not-allowed;
-  opacity: 0.52;
+  opacity: 0.45;
 }
 
 .chooseSymbolsButton,
 .runContext button,
 .resultsToolbar button,
-.resultsPager button,
 .selectorDialog button {
   appearance: none;
   border: 0;
@@ -177,20 +241,28 @@
 
 .chooseSymbolsButton {
   background: transparent;
-  border-radius: 2px;
-  color: var(--accent);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
   flex: 0 0 auto;
   font-family: var(--font-ui);
-  font-size: var(--type-micro-cap-size);
-  min-height: 25px;
-  padding: 0 7px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 28px;
+  padding: 0 var(--space-5);
+  transition:
+    border-color var(--motion-ui),
+    color var(--motion-ui);
   white-space: nowrap;
 }
 
-.chooseSymbolsButton:hover:not(:disabled),
+.chooseSymbolsButton:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  color: var(--text-strong);
+}
+
 .runContext button:hover,
 .resultsToolbar button:hover,
-.resultsPager button:hover:not(:disabled),
 .selectorDialog button:hover:not(:disabled) {
   background: var(--surface-2);
 }
@@ -199,7 +271,7 @@
   align-items: center;
   display: inline-flex;
   flex: 0 0 auto;
-  gap: 5px;
+  gap: var(--space-3);
 }
 
 .compactField > span,
@@ -207,6 +279,8 @@
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   text-transform: uppercase;
 }
 
@@ -217,23 +291,26 @@
 .selectorToolbar input {
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   color: var(--text-strong);
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-label-dense-size);
   outline: 0;
+  transition:
+    border-color var(--motion-ui),
+    box-shadow var(--motion-ui);
 }
 
 .compactField select {
-  height: 25px;
-  max-width: 92px;
-  padding: 0 22px 0 6px;
+  height: 28px;
+  max-width: 104px;
+  padding: 0 22px 0 var(--space-3);
 }
 
 .compactField input {
-  height: 25px;
-  padding: 0 5px;
-  width: 68px;
+  height: 28px;
+  padding: 0 var(--space-3);
+  width: 72px;
 }
 
 .dateRange {
@@ -242,7 +319,7 @@
   display: inline-flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--space-4);
   margin: 0;
   min-inline-size: 0;
   min-width: 0;
@@ -259,17 +336,19 @@
 .dateRangeMeta {
   align-items: center;
   display: inline-flex;
-  gap: 5px;
+  gap: var(--space-3);
 }
 
 .dateRangeLabel {
   color: var(--text-muted);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   text-transform: uppercase;
 }
 
 .dateField input {
   min-width: 0;
-  width: 118px;
+  width: 124px;
 }
 
 .dateRangeHint {
@@ -278,21 +357,36 @@
 }
 
 .dateRangeError {
-  color: var(--negative);
+  color: var(--negative-dense);
   flex-basis: 100%;
-  line-height: 1.25;
+  font-size: var(--type-label-dense-size);
+  line-height: 1.3;
 }
 
 .dateRange:disabled .dateRangeLabel,
 .dateRange:disabled .dateRangeHint {
-  opacity: 0.52;
+  opacity: 0.45;
 }
 
+/* One line, ellipsised. The full string stays in the DOM for aria-describedby;
+   it must never wrap and grow the rail. Left-aligned inside its box so the
+   ellipsis eats the tail — right-aligning would clip the sentence's opening. */
 .runContext {
   align-items: center;
+  color: var(--text-muted);
   display: inline-flex;
-  gap: 7px;
+  flex: 1 1 220px;
+  font-size: var(--type-label-dense-size);
+  gap: var(--space-3);
+  justify-content: flex-start;
   margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runContext > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -301,13 +395,14 @@
 
 .runContext button {
   background: transparent;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   color: var(--accent);
-  padding: 2px 5px;
+  flex: 0 0 auto;
+  padding: 2px var(--space-3);
 }
 
 .progressRail {
-  background: color-mix(in srgb, var(--focus-ring) 15%, transparent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
   bottom: -1px;
   height: 2px;
   left: 0;
@@ -317,10 +412,10 @@
 }
 
 .progressRail > span {
-  background: var(--focus-ring);
+  background: var(--accent);
   display: block;
   height: 100%;
-  transition: width 160ms ease;
+  transition: width var(--motion-ui);
 }
 
 .liveProgressStats {
@@ -330,15 +425,15 @@
 }
 
 .liveProgressStats > div {
-  padding: 5px 9px 4px;
+  padding: var(--space-4) var(--space-6);
 }
 
 .liveProgressStats > div dt {
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
 }
 
 .liveProgressStats > div dd {
-  font-size: var(--type-label-dense-size);
+  font-size: var(--type-body-dense-strong-size);
 }
 
 .content,
@@ -346,9 +441,15 @@
   min-height: 0;
 }
 
+/* The source pane stops growing past 520px — beyond that it is only whitespace,
+   and the ledger is what benefits from a wide screen. */
 .workspace {
-  grid-template-columns: minmax(340px, 39%) minmax(0, 1fr);
+  grid-template-columns: clamp(340px, 39%, 520px) minmax(0, 1fr);
 }
+
+/* ---------------------------------------------------------------------------
+ * Results header — tabs + export cluster.
+ * ------------------------------------------------------------------------- */
 
 .resultsHeader {
   background: color-mix(in srgb, var(--surface-1) 93%, var(--surface-2));
@@ -365,6 +466,12 @@
   scrollbar-width: none;
 }
 
+/* The strip scrolls sideways; labels must not wrap into two lines inside it. */
+.resultTabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .resultTabs::-webkit-scrollbar {
   display: none;
 }
@@ -373,25 +480,29 @@
   align-items: center;
   border-left: 1px solid var(--border-subtle);
   display: flex;
-  gap: 4px;
-  padding: 0 7px;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
 }
 
 .exportButton {
   align-items: center;
   appearance: none;
-  background: var(--surface-0);
+  background: var(--surface-1);
   border: 1px solid var(--border-subtle);
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   display: inline-flex;
-  font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-body-dense-strong-weight);
-  min-height: 24px;
-  min-width: 38px;
-  padding: 0 7px;
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 26px;
+  min-width: 40px;
+  padding: 0 var(--space-4);
   text-decoration: none;
+  transition:
+    background var(--motion-ui),
+    border-color var(--motion-ui),
+    color var(--motion-ui);
   white-space: nowrap;
 }
 
@@ -403,31 +514,37 @@
 
 .exportButton:disabled {
   cursor: wait;
-  opacity: 0.58;
+  opacity: 0.45;
 }
 
+/* ---------------------------------------------------------------------------
+ * Overview — headline, metric bands, direction table.
+ * ------------------------------------------------------------------------- */
+
 .progressSummary {
-  align-items: center;
+  align-items: baseline;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
-  gap: 5px 16px;
-  grid-template-columns: minmax(180px, 1fr) auto;
-  padding: 10px 12px;
+  font-size: var(--type-mono-dense-size);
+  gap: var(--space-3) var(--space-7);
+  padding: var(--space-5) var(--space-6);
 }
 
 .progressSummary > div {
   align-items: baseline;
   display: flex;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .progressSummary strong {
   color: var(--text-strong);
   font-family: var(--font-ui);
-  font-size: var(--type-label-dense-size);
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: var(--type-heading-sm-leading);
 }
 
 .metricSections {
@@ -441,19 +558,23 @@
 }
 
 .metricSectionTitle {
-  background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  background: color-mix(in srgb, var(--surface-2) 40%, transparent);
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-body-dense-strong-weight);
-  letter-spacing: 0.075em;
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   margin: 0;
-  padding: 7px 12px 6px;
+  padding: var(--space-3) var(--space-6);
   text-transform: uppercase;
 }
 
 .metricSection .metricGrid {
   border-bottom: 0;
+}
+
+.metricGrid > div {
+  padding: var(--space-5) var(--space-6);
 }
 
 .metricGrid > div > dt {
@@ -462,6 +583,23 @@
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
+}
+
+/* Exactly one emphasis band per pane — promote a second and the pane flattens. */
+.metricSection[data-emphasis='primary'] .metricGrid > div > dd {
+  font-size: var(--type-heading-sm-size);
+}
+
+.metricSection[data-emphasis='primary'] .metricGrid > div > dd > span:last-child:not(:first-child) {
+  font-size: var(--type-label-dense-size);
+}
+
+.metricGrid > div > dd[data-tone='positive'] {
+  color: var(--positive-dense);
+}
+
+.metricGrid > div > dd[data-tone='negative'] {
+  color: var(--negative-dense);
 }
 
 .universeGrid {
@@ -479,14 +617,14 @@
   font-size: var(--type-label-dense-size);
   line-height: 1.45;
   margin: 0;
-  padding: 8px 12px;
+  padding: var(--space-4) var(--space-6);
 }
 
 .directionTable {
   border-collapse: collapse;
   color: var(--text-strong);
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-mono-dense-size);
   font-variant-numeric: tabular-nums;
   table-layout: fixed;
   width: 100%;
@@ -495,7 +633,7 @@
 .directionTable th,
 .directionTable td {
   border-right: 1px solid var(--border-subtle);
-  padding: 7px 8px;
+  padding: var(--space-4) var(--space-5);
   text-align: right;
   vertical-align: middle;
 }
@@ -513,22 +651,32 @@
 .directionTable thead th {
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-weight: var(--type-input-weight);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   line-height: 1.2;
   text-transform: uppercase;
 }
 
+/* Every column gets a width — with only three fixed, the free columns ballooned
+   and the numbers drifted away from their headers. */
 .directionTable th:first-child {
   text-align: left;
-  width: 54px;
+  width: 22%;
 }
 
 .directionTable th:nth-child(2) {
-  width: 78px;
+  width: 16%;
+}
+
+.directionTable th:nth-child(3),
+.directionTable th:nth-child(4),
+.directionTable th:nth-child(5) {
+  width: 17%;
 }
 
 .directionTable th:last-child {
-  width: 48px;
+  width: 11%;
 }
 
 .directionTable tbody th {
@@ -546,18 +694,20 @@
   color: var(--text-muted);
   display: block;
   font-family: var(--font-ui);
-  font-size: 8px;
+  font-size: var(--type-micro-cap-size);
   line-height: 1.25;
-  margin-top: 2px;
+  margin-top: var(--space-1);
   white-space: nowrap;
 }
 
 .directionTable td[data-tone='positive'] {
-  color: var(--positive);
+  color: var(--positive-dense);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .directionTable td[data-tone='negative'] {
-  color: var(--negative);
+  color: var(--negative-dense);
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .directionEmpty {
@@ -567,11 +717,66 @@
 
 .quantDisclosure {
   color: var(--text-muted);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-label-dense-size);
   line-height: 1.5;
   margin: 0;
-  padding: 10px 12px 14px;
+  padding: var(--space-5) var(--space-6) var(--space-8);
 }
+
+/* ---------------------------------------------------------------------------
+ * Empty state — a framed offer, not a void.
+ * ------------------------------------------------------------------------- */
+
+.emptyState {
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-9);
+}
+
+.emptyCard {
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  max-width: 420px;
+  padding: var(--space-9);
+}
+
+.emptyCard > strong {
+  color: var(--text-strong);
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+}
+
+.emptyCard > span {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+}
+
+.emptyAction {
+  appearance: none;
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--accent-contrast);
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  min-height: 32px;
+  outline: 0;
+  padding: 0 var(--space-7);
+  transition: background var(--motion-ui);
+}
+
+.emptyAction:hover {
+  background: color-mix(in srgb, var(--accent) 92%, var(--surface-0));
+}
+
+/* ---------------------------------------------------------------------------
+ * Results / trades ledger.
+ * ------------------------------------------------------------------------- */
 
 .symbolsPanel {
   display: grid;
@@ -584,9 +789,9 @@
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: var(--space-4);
   min-height: 43px;
-  padding: 6px 9px;
+  padding: var(--space-3) var(--space-6);
 }
 
 .resultSearch {
@@ -596,10 +801,10 @@
 }
 
 .resultSearch input {
-  border-radius: 3px 0 0 3px;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   height: 28px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   width: 100%;
 }
 
@@ -608,32 +813,41 @@
 .selectorActions button {
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   color: var(--text-strong);
-  font-size: var(--type-micro-cap-size);
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
   min-height: 28px;
-  padding: 0 9px;
+  padding: 0 var(--space-5);
+  transition: background var(--motion-ui);
 }
 
 .resultSearch button {
   border-left: 0;
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.resultsPager button:hover:not(:disabled),
+.selectorActions button:hover:not(:disabled) {
+  background: var(--surface-2);
 }
 
 .resultFilter {
   align-items: center;
   display: inline-flex;
-  gap: 5px;
+  gap: var(--space-3);
 }
 
 .resultFilter select {
   height: 28px;
-  padding: 0 22px 0 7px;
+  padding: 0 22px 0 var(--space-4);
 }
 
 .resultCount {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-mono-dense-size);
   margin-left: auto;
   white-space: nowrap;
 }
@@ -648,8 +862,9 @@
   border-collapse: separate;
   border-spacing: 0;
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
-  min-width: 1120px;
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+  min-width: 1240px;
   width: 100%;
 }
 
@@ -659,26 +874,33 @@
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
-  padding: 8px 9px;
+  padding: var(--space-4) var(--space-5);
   text-align: right;
   white-space: nowrap;
 }
 
+/* The header is chrome, not data: caps on a surface-2 wash, closed with the
+   heavier --border-strong rule. */
 .resultTable thead th {
-  background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-1));
+  border-bottom: 1px solid var(--border-strong);
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-weight: var(--type-input-weight);
-  letter-spacing: 0.045em;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   position: sticky;
   text-transform: uppercase;
   top: 0;
   z-index: 2;
 }
 
+/* Frozen column: its own 1px cast, or the ticker smears into whatever number
+   scrolls under it. */
 .resultTable th:first-child {
+  box-shadow: 1px 0 0 var(--border-subtle);
   left: 0;
-  min-width: 108px;
+  min-width: 116px;
   position: sticky;
   text-align: left;
   z-index: 1;
@@ -697,7 +919,7 @@
 
 .resultTable tbody tr:hover th,
 .resultTable tbody tr:hover td {
-  background: color-mix(in srgb, var(--surface-2) 68%, var(--surface-1));
+  background: var(--surface-2);
 }
 
 .resultTable th small,
@@ -705,17 +927,66 @@
   color: var(--text-muted);
   display: block;
   font-family: var(--font-ui);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-input-weight);
-  margin-top: 2px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  margin-top: var(--space-1);
 }
 
 .resultTable td[data-tone='positive'] {
-  color: var(--positive);
+  color: var(--positive-dense);
 }
 
 .resultTable td[data-tone='negative'] {
-  color: var(--negative);
+  color: var(--negative-dense);
+}
+
+/* One lead column — Net return is what the reader opened the table for. */
+.resultTable tbody td:nth-child(5) {
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+/* Status carries a wrapping failure reason, so cap it or it out-widths the data. */
+.resultTable th:nth-child(2),
+.resultTable td:nth-child(2) {
+  width: 148px;
+}
+
+/* Trades ledger — same contract as the results table. StrategyLab's own
+   tradesTable runs at 10px with the chart tones; the backtester is a ledger, so
+   it takes the 11px floor and the -dense tones. */
+.tradesTable {
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+}
+
+.tradesTable thead th {
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-1));
+  border-bottom: 1px solid var(--border-strong);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  padding: var(--space-4) var(--space-5);
+}
+
+.tradesTable td {
+  padding: var(--space-4) var(--space-5);
+}
+
+.tradesTable tbody tr:hover {
+  background: var(--surface-2);
+}
+
+.toneUp {
+  color: var(--positive-dense);
+}
+
+.toneDown {
+  color: var(--negative-dense);
+}
+
+/* Net P&L is the column the reader opened the ledger for. */
+.tradePnl {
+  font-weight: var(--type-body-dense-strong-weight);
 }
 
 .rowStatus {
@@ -723,19 +994,19 @@
 }
 
 .rowStatus[data-status='success'] {
-  color: var(--positive);
+  color: var(--positive-dense);
 }
 
 .rowStatus[data-status='error'] {
-  color: var(--negative);
+  color: var(--negative-dense);
 }
 
 .rowStatus[data-status='running'] {
-  color: var(--focus-ring);
+  color: var(--accent);
 }
 
 .rowStatus[data-status='cancelled'] {
-  color: var(--warn);
+  color: var(--warn-dense);
 }
 
 .rowError {
@@ -745,11 +1016,13 @@
 }
 
 .openChartLink {
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   color: var(--accent);
   display: inline-block;
   font-family: var(--font-ui);
-  padding: 2px 3px;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  padding: 2px var(--space-2);
   text-decoration: none;
 }
 
@@ -765,19 +1038,15 @@
   color: var(--text-muted);
   display: flex;
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-mono-dense-size);
   justify-content: space-between;
-  min-height: 39px;
-  padding: 5px 9px;
+  min-height: 40px;
+  padding: var(--space-3) var(--space-5);
 }
 
 .resultsPager > div {
   display: flex;
-  gap: 5px;
-}
-
-.resultsPager button {
-  border-radius: 3px;
+  gap: var(--space-3);
 }
 
 .resultsPager button:disabled,
@@ -786,11 +1055,18 @@
   opacity: 0.45;
 }
 
+/* ---------------------------------------------------------------------------
+ * Universe selector — floating chrome, so it rounds and casts a shadow.
+ * ------------------------------------------------------------------------- */
+
+/* `margin: auto` is what centres a modal <dialog>; Tailwind's preflight resets
+   it to 0, which pinned this dialog to the top-left corner. */
 .selectorDialog {
   background: transparent;
   border: 0;
   color: var(--text-strong);
   font-family: var(--font-ui);
+  margin: auto;
   max-height: calc(100dvh - 40px);
   max-width: calc(100vw - 32px);
   padding: 0;
@@ -798,14 +1074,14 @@
 }
 
 .selectorDialog::backdrop {
-  background: color-mix(in srgb, #05030a 72%, transparent);
+  background: var(--scrim);
 }
 
 .selectorSurface {
   background: var(--surface-1);
   border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  box-shadow: 0 22px 70px color-mix(in srgb, #000 48%, transparent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-modal);
   display: grid;
   grid-template-rows: auto auto auto minmax(150px, 1fr) auto auto;
   max-height: calc(100dvh - 40px);
@@ -816,79 +1092,84 @@
   align-items: flex-start;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
-  gap: 16px;
+  gap: var(--space-7);
   justify-content: space-between;
-  padding: 14px 15px 12px;
+  padding: var(--space-6) var(--space-7);
 }
 
 .selectorHeader h2 {
-  font-size: var(--type-input-size);
-  margin: 0 0 4px;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  margin: 0 0 var(--space-2);
 }
 
 .selectorHeader p {
   color: var(--text-muted);
-  font-size: var(--type-label-dense-size);
+  font-size: var(--type-body-dense-size);
   margin: 0;
 }
 
 .selectorHeader button {
   align-items: center;
   background: transparent;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   display: inline-flex;
   flex: 0 0 auto;
   font-size: var(--type-heading-sm-size);
-  height: 28px;
+  height: 30px;
   justify-content: center;
-  width: 28px;
+  width: 30px;
 }
 
 .selectorToolbar {
   align-items: center;
   border-bottom: 1px solid var(--border-subtle);
   display: grid;
-  gap: 7px;
+  gap: var(--space-4);
   grid-template-columns: auto minmax(180px, 1fr) auto auto;
-  padding: 9px 12px;
+  padding: var(--space-4) var(--space-7);
 }
 
 .selectorToolbar > label {
   color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
   text-transform: uppercase;
 }
 
 .selectorToolbar input {
   height: 30px;
-  padding: 0 9px;
+  padding: 0 var(--space-4);
   width: 100%;
 }
 
 .selectorToolbar button {
   background: transparent;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
   min-height: 28px;
-  padding: 0 6px;
+  padding: 0 var(--space-4);
   white-space: nowrap;
 }
 
 .showSelectedButton[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface-1));
-  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
 }
 
 .selectorStatus {
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-mono-dense-size);
   margin: 0;
   min-height: 30px;
-  padding: 7px 12px;
+  padding: var(--space-4) var(--space-7);
 }
 
 .selectorResults {
@@ -898,24 +1179,23 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 7px;
+  padding: var(--space-3);
 }
 
 .symbolChoice {
   align-items: center;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   display: grid;
-  gap: 2px 7px;
-  grid-template-columns: 18px minmax(58px, auto) minmax(0, 1fr);
-  min-height: 45px;
-  padding: 5px 7px;
+  gap: var(--space-1) var(--space-4);
+  grid-template-columns: 18px minmax(62px, auto) minmax(0, 1fr);
+  min-height: 44px;
+  padding: var(--space-3) var(--space-4);
 }
 
 .symbolChoice:hover {
   background: var(--surface-2);
-  border-color: var(--border-subtle);
 }
 
 .symbolChoice input {
@@ -947,7 +1227,7 @@
 
 .symbolExchange {
   color: var(--text-muted);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-label-dense-size);
   grid-column: 3;
 }
 
@@ -956,85 +1236,114 @@
   color: var(--text-muted);
   display: flex;
   flex-direction: column;
-  font-size: var(--type-label-dense-size);
-  gap: 5px;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-3);
   grid-column: 1 / -1;
   justify-content: center;
   min-height: 140px;
-  padding: 20px;
+  padding: var(--space-8);
 }
 
 .selectorEmpty strong {
   color: var(--text-strong);
-  font-size: var(--type-body-dense-size);
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
 }
 
 .universeDisclosure {
   border-top: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-label-dense-size);
   line-height: 1.45;
   margin: 0;
-  padding: 8px 12px;
+  padding: var(--space-4) var(--space-7);
 }
 
 .selectorActions {
   align-items: center;
   border-top: 1px solid var(--border-subtle);
   display: flex;
-  gap: 7px;
+  gap: var(--space-4);
   justify-content: flex-end;
-  padding: 9px 12px;
+  padding: var(--space-4) var(--space-7);
 }
 
 .selectorActions > span {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: var(--type-micro-cap-size);
+  font-size: var(--type-mono-dense-size);
   margin-right: auto;
-}
-
-.selectorActions button {
-  border-radius: 3px;
 }
 
 .selectorActions .primaryButton {
   background: var(--accent);
   border-color: var(--accent);
+  border-radius: var(--radius-md);
   color: var(--accent-contrast);
-  font-weight: var(--type-body-dense-strong-weight);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  min-height: 32px;
+  padding: 0 var(--space-7);
 }
 
 .selectorActions .primaryButton:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.05);
+  background: color-mix(in srgb, var(--accent) 92%, var(--surface-0));
 }
 
+/* ---------------------------------------------------------------------------
+ * Focus — the only blue in the system.
+ * ------------------------------------------------------------------------- */
+
 .backLink:focus-visible,
-.scopeSwitcher input:focus-visible + span,
 .chooseSymbolsButton:focus-visible,
-.compactField select:focus-visible,
-.compactField input:focus-visible,
 .runContext button:focus-visible,
-.resultSearch input:focus-visible,
 .resultSearch button:focus-visible,
-.resultFilter select:focus-visible,
 .resultsPager button:focus-visible,
 .openChartLink:focus-visible,
 .exportButton:focus-visible,
-.selectorDialog button:focus-visible,
-.selectorDialog input:focus-visible {
+.emptyAction:focus-visible,
+.selectorDialog button:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.scopeSwitcher input:focus-visible + span {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+.compactField select:focus-visible,
+.compactField input:focus-visible,
+.resultFilter select:focus-visible,
+.resultSearch input:focus-visible,
+.selectorDialog input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--glow-accent);
+}
+
+/* ---------------------------------------------------------------------------
+ * Responsive — drop elements, never shrink type below the floor.
+ * ------------------------------------------------------------------------- */
+
+@media (max-width: 1180px) {
+  /* History reads as a second copy of the date range already in the rail. */
+  .resultTable thead th:nth-child(4),
+  .resultTable tbody td:nth-child(4) {
+    display: none;
+  }
+
+  .resultTable {
+    min-width: 1080px;
+  }
 }
 
 @media (max-width: 980px) {
   .runContext {
     flex-basis: 100%;
+    justify-content: flex-start;
     margin-left: 0;
   }
 
   .workspace {
-    grid-template-columns: minmax(290px, 38%) minmax(0, 1fr);
+    grid-template-columns: clamp(290px, 38%, 460px) minmax(0, 1fr);
   }
 }
 
@@ -1043,44 +1352,47 @@
     min-height: 520px;
   }
 
-  .topbar {
-    flex-basis: 48px;
-    padding: 0 10px;
+  .workbenchHeader {
+    gap: var(--space-3);
+    min-height: 46px;
+    padding: 0 var(--space-5);
   }
 
-  .brandCopy > span,
+  /* The title keeps its rank but yields space to the run action. */
+  .workbenchHeader h1 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brandCopy,
   .backLink > span:last-child {
     display: none;
   }
 
-  .workbenchHeader {
-    min-height: 43px;
-    padding-left: 10px;
+  .backLink {
+    padding: 0 var(--space-4);
   }
 
   .executionRail {
     align-items: center;
     flex-direction: row;
-    gap: 6px;
+    gap: var(--space-3);
     min-height: 78px;
-    padding: 6px 10px 7px;
+    padding: var(--space-3) var(--space-5);
   }
 
-  .scopeSwitcher {
-    order: 1;
+  .railDivider {
+    display: none;
   }
 
-  .chooseSymbolsButton {
-    order: 2;
-  }
-
-  .compactField {
-    order: 3;
+  .railCluster {
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
   .dateRange {
     flex: 1 0 100%;
-    order: 4;
   }
 
   .dateRange .dateField {
@@ -1106,11 +1418,6 @@
 
   .runContext {
     flex-basis: 100%;
-    margin-left: 0;
-    order: 5;
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
   }
 
   .content {
@@ -1128,10 +1435,6 @@
   .resultCount {
     flex-basis: 100%;
     margin-left: 0;
-  }
-
-  .progressSummary {
-    grid-template-columns: 1fr;
   }
 
   .liveProgressStats {
@@ -1152,6 +1455,11 @@
 
   .universeGrid > div:nth-child(3) {
     border-right: 1px solid var(--border-subtle);
+  }
+
+  .emptyState,
+  .emptyCard {
+    padding: var(--space-7);
   }
 
   .selectorDialog {
@@ -1188,58 +1496,40 @@
 }
 
 @media (max-width: 430px) {
-  .scopeSwitcher span {
-    padding: 0 6px;
+  /* Drop the ProScript badge rather than the field labels: a bare `1000` input
+     is unreadable, and a badge truncated to "ProS…" says nothing. (The badge is
+     StrategyLab's `languageBadge`, addressed structurally — its class is hashed
+     into the other module.) */
+  .workbenchHeader h1 + span {
+    display: none;
   }
 
-  .compactField > span {
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    height: 1px;
-    overflow: hidden;
-    position: absolute;
-    white-space: nowrap;
-    width: 1px;
+  .workbenchHeader h1 {
+    font-size: var(--type-body-strong-size);
   }
 
-  .dateRange .dateField > span {
-    clip: auto;
-    clip-path: none;
-    height: auto;
-    overflow: visible;
-    position: static;
-    white-space: nowrap;
-    width: auto;
-  }
-
-  .runContext {
-    font-size: 9px;
-  }
-
-  .metricSectionTitle {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-
+  .metricSectionTitle,
   .metricGrid > div {
-    padding-left: 10px;
-    padding-right: 10px;
+    padding-left: var(--space-5);
+    padding-right: var(--space-5);
   }
 
-  .directionTable {
-    font-size: 9px;
+  /* Bars duplicates the History window; drop the column rather than the type. */
+  .directionTable th:nth-child(5),
+  .directionTable td:nth-child(5) {
+    display: none;
   }
 
   .directionTable th,
   .directionTable td {
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
   }
 
   .resultsPager {
     align-items: flex-start;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-3);
   }
 
   .selectorHeader p {

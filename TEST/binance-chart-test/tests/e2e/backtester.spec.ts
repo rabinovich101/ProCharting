@@ -502,28 +502,37 @@ test.describe('advanced backtester', () => {
             canvas: shellStyle.getPropertyValue('--surface-0').trim(),
             ink: shellStyle.getPropertyValue('--text-strong').trim(),
             negative: shellStyle.getPropertyValue('--negative').trim(),
+            negativeDense: shellStyle.getPropertyValue('--negative-dense').trim(),
             paper: shellStyle.getPropertyValue('--surface-1').trim(),
             positive: shellStyle.getPropertyValue('--positive').trim(),
+            positiveDense: shellStyle.getPropertyValue('--positive-dense').trim(),
             rootBackground: rootStyle.backgroundColor,
             rootColorScheme: rootStyle.colorScheme,
             rootTheme: document.documentElement.getAttribute('data-backtester-theme'),
             warn: shellStyle.getPropertyValue('--warn').trim(),
+            warnDense: shellStyle.getPropertyValue('--warn-dense').trim(),
           };
         }),
       )
+      // The ledger tones live on the `-dense` siblings now (design/DESIGN.md
+      // § Dense/ledger tones). `--positive`/`--negative`/`--warn` keep the chart
+      // values; the page-local hex overrides they used to carry are gone.
       .toEqual({
         accent: '#422082',
         backgroundColor: 'rgb(248, 245, 251)',
         backgroundImage: 'none',
         canvas: '#f8f5fb',
         ink: '#1f1633',
-        negative: '#ad285b',
+        negative: '#c84274',
+        negativeDense: '#ad285b',
         paper: '#ffffff',
-        positive: '#0f6f5d',
+        positive: '#16846d',
+        positiveDense: '#0f6f5d',
         rootBackground: 'rgb(248, 245, 251)',
         rootColorScheme: 'light',
         rootTheme: 'light',
-        warn: '#7a5a00',
+        warn: '#b98a12',
+        warnDense: '#7a5a00',
       });
 
     await page.setViewportSize({ width: 844, height: 390 });

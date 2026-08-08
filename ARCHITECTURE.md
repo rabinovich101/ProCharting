@@ -347,6 +347,21 @@ failed-after-progress reports remain downloadable. A lightweight preflight on th
 same route surfaces readiness or service errors before the browser starts the
 download.
 
+**Visual layer.** The route is the design system's first *page-level* surface, so
+`design/DESIGN.md § Workbench` (drawn in `design/gallery/components/workbench.html`,
+`data-table.html`, `metrics.html`) specifies the vocabulary it consumes: one 48px
+`command-bar` carrying brand, page title and the single filled accent action; a
+`rail` whose controls are grouped into clusters split by `divider`; `data-table`
+with a sticky first column that casts its own hairline; `metric-tile` with exactly
+one `-primary` emphasis band per pane; and `empty-state` / `error-banner` / `pager`.
+`app/backtester/backtester.module.css` implements that spec and overrides
+`components/strategy/StrategyLab.module.css` by import order — the shared module is
+never edited, because `/`'s inline Strategy Lab loads it too. Three token groups
+were promoted for this surface: `--positive-dense`/`--negative-dense`/`--warn-dense`
+(ledger luminances that hold 4.5:1 at 11px on paper, aliasing the chart tones on
+dark), `--scrim`, and the radius/spacing/elevation scales the app had never declared
+even though `design/tokens.css` defined them.
+
 `GET /backtests/:id/export/:format`, proxied by
 `/api/backtester/runs/:id/export/:format`, streams reports end-to-end without
 assembling them in browser or proxy memory. Terminal result/trade relations are

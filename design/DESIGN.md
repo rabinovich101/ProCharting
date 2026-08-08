@@ -29,6 +29,10 @@ colors:
   positive: "#c2ef4e"
   negative: "#fa7faa"
   warn: "#fae07a"
+  positive-dense: "#c2ef4e"
+  negative-dense: "#fa7faa"
+  warn-dense: "#fae07a"
+  scrim: "rgba(0, 0, 0, 0.5)"
 
 colors-light:
   surface-0: "#f8f5fb"
@@ -47,6 +51,10 @@ colors-light:
   positive: "#16846d"
   negative: "#c84274"
   warn: "#b98a12"
+  positive-dense: "#0f6f5d"
+  negative-dense: "#ad285b"
+  warn-dense: "#7a5a00"
+  scrim: "rgba(0, 0, 0, 0.5)"
 
 typography:
   display-hero:
@@ -365,6 +373,133 @@ components:
   divider:
     backgroundColor: "{colors.border-subtle}"
     size: "1px (24px tall inside 38px bars)"
+  command-bar:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 96%, {colors.surface-0})"
+    borderBottom: "1px solid {colors.border-subtle}"
+    minHeight: 48px
+    padding: "0 {spacing.s7}"
+    gap: "{spacing.s4}"
+    titleTypography: "{typography.heading-sm}"
+    markSize: 24px
+    markRounded: "{rounded.md}"
+  rail:
+    backgroundColor: "color-mix(in srgb, {colors.surface-0} 68%, {colors.surface-1})"
+    borderBottom: "1px solid {colors.border-subtle}"
+    minHeight: 41px
+    padding: "{spacing.s3} {spacing.s7}"
+    clusterGap: "{spacing.s4}"
+    labelTypography: "{typography.micro-cap}"
+  rail-field:
+    backgroundColor: "{colors.surface-1}"
+    border: "1px solid {colors.border-subtle}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.label-dense}"
+    fontFamily: mono
+    rounded: "{rounded.sm}"
+    minHeight: 28px
+    padding: "0 {spacing.s3}"
+  rail-field-focused:
+    border: "1px solid {colors.accent}"
+    shadow: "{glow-accent}"
+  progress-rail:
+    backgroundColor: "color-mix(in srgb, {colors.accent} 15%, transparent)"
+    fill: "{colors.accent}"
+    height: 2px
+    offset: "bottom: -1px (overlays the rail hairline)"
+  segmented:
+    backgroundColor: transparent
+    border: "1px solid {colors.border-subtle}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense}"
+    rounded: "{rounded.sm}"
+    minHeight: 28px
+    padding: "0 {spacing.s4}"
+  segmented-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  segmented-selected:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    border: "inset 0 0 0 1px color-mix(in srgb, {colors.accent} 40%, transparent)"
+  tab:
+    backgroundColor: transparent
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense}"
+    borderBottom: "2px solid transparent"
+    minWidth: 70px
+    padding: "0 {spacing.s5}"
+  tab-selected:
+    textColor: "{colors.text-strong}"
+    borderBottom: "2px solid {colors.accent}"
+  data-table:
+    backgroundColor: "{colors.surface-1}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.mono-dense}"
+    numerals: tabular-nums
+    padding: "{spacing.s4} {spacing.s5}"
+    rowBorder: "1px solid {colors.border-subtle}"
+  data-table-header:
+    backgroundColor: "color-mix(in srgb, {colors.surface-2} 60%, {colors.surface-1})"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.micro-cap}"
+    borderBottom: "1px solid {colors.border-strong}"
+    position: sticky
+  data-table-sticky-col:
+    backgroundColor: "{colors.surface-1}"
+    shadow: "1px 0 0 {colors.border-subtle}"
+    position: sticky
+    align: left
+  data-table-row-hover:
+    backgroundColor: "{colors.surface-2}"
+  data-table-lead:
+    fontWeight: "{typography.body-dense-strong}"
+    textColor: "{colors.positive-dense} / {colors.negative-dense}"
+  metric-tile:
+    borderRight: "1px solid {colors.border-subtle}"
+    padding: "{spacing.s5} {spacing.s6}"
+    labelTypography: "{typography.micro-cap}"
+    valueTypography: "{typography.body-strong}"
+    valueFontFamily: mono
+    detailTypography: "{typography.label-dense}"
+    detailOpacity: 0.78
+  metric-tile-primary:
+    valueTypography: "{typography.heading-sm}"
+  metric-band:
+    backgroundColor: "color-mix(in srgb, {colors.surface-2} 40%, transparent)"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.micro-cap}"
+    borderBottom: "1px solid {colors.border-subtle}"
+    padding: "{spacing.s3} {spacing.s6}"
+  empty-state:
+    border: "1px dashed {colors.border-subtle}"
+    rounded: "{rounded.md}"
+    padding: "{spacing.s9}"
+    maxWidth: 420px
+    titleTypography: "{typography.body-strong}"
+    bodyTypography: "{typography.body-dense}"
+    bodyColor: "{colors.text-muted}"
+  error-banner:
+    backgroundColor: "color-mix(in srgb, {colors.negative} 6%, transparent)"
+    textColor: "{colors.negative-dense}"
+    borderBottom: "1px solid color-mix(in srgb, {colors.negative} 45%, {colors.border-subtle})"
+    labelTypography: "{typography.micro-cap}"
+    typography: "{typography.body-dense}"
+    padding: "{spacing.s5} {spacing.s6}"
+  notice-warn:
+    backgroundColor: "color-mix(in srgb, {colors.warn} 7%, {colors.surface-1})"
+    textColor: "{colors.text-muted}"
+    borderBottom: "1px solid color-mix(in srgb, {colors.warn} 28%, {colors.border-subtle})"
+    typography: "{typography.label-dense}"
+    padding: "{spacing.s4} {spacing.s6}"
+  pager:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 94%, {colors.surface-0})"
+    borderTop: "1px solid {colors.border-subtle}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.mono-dense}"
+    minHeight: 40px
+    padding: "{spacing.s3} {spacing.s5}"
+    buttonMinHeight: 28px
+    buttonRounded: "{rounded.sm}"
 ---
 
 # ProCharting Design System
@@ -446,13 +581,29 @@ palette and voice are ProCharting's own.
   only blue in the system — reserved so `:focus-visible` is unmistakable.
 - **Warn** (`{colors.warn}` — `#fae07a`): Connecting/stale feed states only.
 
+### Dense/ledger tones
+
+`{colors.positive-dense}` · `{colors.negative-dense}` · `{colors.warn-dense}` are
+the same three semantic roles at a second luminance, for **11px numerals on
+`{colors.surface-1}` and on the `{colors.surface-2}` row-hover fill** — data
+tables, metric tiles, ledger cells.
+
+On dark they alias `{colors.positive}` / `{colors.negative}` / `{colors.warn}`
+exactly; only the light theme re-tunes them (`#0f6f5d` / `#ad285b` / `#7a5a00`),
+because the light chart tones are built for large saturated marks on
+`{colors.surface-0}` and fall under 4.5:1 at ledger size on paper.
+
+They are **not new hues and not a third accent** — the two-accent rule is intact.
+Chart marks, dots, buttons and candles keep the base tones; only dense type
+reaches for the `-dense` sibling.
+
 ### Light theme
 
 Same token names, different values (see `colors-light` frontmatter). Rules that
 change with polarity: accent becomes deep violet `#422082` (lime fails on white);
-positive/negative become `#16846d`/`#c84274`; everything else is a straight
-surface/ink inversion. Components never reference raw hex, so they inherit the
-swap for free.
+positive/negative become `#16846d`/`#c84274`, with the `-dense` siblings one step
+darker again for ledger type; everything else is a straight surface/ink inversion.
+Components never reference raw hex, so they inherit the swap for free.
 
 ## Typography
 
@@ -662,7 +813,8 @@ Dialog shell for pickers, settings, auth.
 - Same skin as menu but `{shadow-modal}`; header `{typography.body-strong}` with close
   icon-button; body 16–20px padding; footer right-aligned
   `button-ghost` + `button-primary` pair.
-- Backdrop: `rgba(0,0,0,0.5)`; dialog centers, `min(520px, calc(100vw−32px))`.
+- Backdrop: `{colors.scrim}` (`rgba(0,0,0,0.5)`, identical in both polarities —
+  tinting it with a surface token washes light dialogs out); dialog centers, `min(520px, calc(100vw−32px))`.
 
 ### Auth gate (`auth-gate`)
 
@@ -791,6 +943,99 @@ Two rules keep it a pulse rather than a strobe:
 - Rows: 32–36px, `{typography.body-dense}`, hover `{colors.surface-2}`, selected
   `{colors.accent-soft}` left-edge 2px accent bar.
 
+## Workbench — full-page surfaces
+
+> Drawn in `gallery/components/workbench.html`, `data-table.html`, `metrics.html`.
+
+Everything above frames a *canvas*. A workbench frames a *page*: `/backtester`
+today, `/scanner` next. The chart's grammar carries over unchanged — same tokens,
+same states, same density — but the page needs three things the chart never did:
+a title that anchors, a rail that groups, and tables that can be read at speed.
+
+**Three anchors, one per region. No more.** A command bar with one 20px title and
+one filled accent button; a rail whose clusters are legible at a glance; a results
+pane with exactly one emphasised metric band. Promote a fourth and the page
+flattens back into the undifferentiated grey it started as.
+
+### Command bar (`command-bar`)
+
+One 48px band per page — never a brand strip stacked on a title strip.
+
+`[mark] Wordmark │ Title  (badge) ······ ● status  [Primary]  [Ghost]`
+
+- Mark 24px square, `{colors.accent}` fill, `{rounded.md}`. **No skew, no compound
+  radius** — the 27px `skew(-7deg)` / `7px 7px 2px 7px` mark in legacy page CSS is
+  drift, not a brand asset.
+- Title `{typography.heading-sm}` (20/600) — the page's single type anchor, and the
+  only role above 16px anywhere in the product. Everything else in the bar is 11–13px.
+- `{components.button-primary}` is the page's **only** filled accent element.
+  Secondary actions are `{components.button-ghost}`.
+- `{components.divider}` separates brand from title, exactly as it separates
+  toolbar clusters.
+
+### Rail (`rail`, `rail-field`, `segmented`, `progress-rail`)
+
+The rail is a bar, so it obeys the bar grammar in § Layout: **0-gap clusters split
+by `{components.divider}`** (1px × 24px). A rail of eight ungrouped controls is a
+defect, not a density win — grouping costs nothing and is the whole difference
+between scanning and reading.
+
+- Clusters are `inline-flex` with `{spacing.s4}` internal gap.
+- `rail-field` controls are **28px at `{typography.label-dense}`** (11px). 10px is
+  reserved for the caps label beside them, which is not interactive.
+- `segmented` marks its selection with the universal committed grammar —
+  `{colors.accent-soft}` plus a 40% accent hairline. Never a bespoke accent tint,
+  never accent ink sitting on a tinted fill.
+- Context/summary copy is right-aligned, one line, ellipsised. It never wraps and
+  grows the rail; the full string stays in the DOM for `aria-describedby`.
+- `progress-rail` is `{colors.accent}` on a 15% accent track, sitting at
+  `bottom: -1px` so it overlays the rail's hairline instead of adding height.
+  **In-flight work is accent. `{colors.focus-ring}` stays keyboard-focus only.**
+
+### Tabs (`tab`)
+
+The one sanctioned deviation from "selected = `{colors.accent-soft}`": a strip of
+four filled tabs reads as four selected buttons. A tab is marked by a 2px
+`{colors.accent}` bottom border plus `{colors.text-strong}` ink, with no fill.
+
+### Data table (`data-table`)
+
+11px mono, `tabular-nums`, `{spacing.s4} {spacing.s5}` cells, 1px
+`{colors.border-subtle}` row rules. Three rules make it readable:
+
+1. **The header is chrome, not data.** `{colors.surface-2}` 60% wash, 10px caps,
+   and a `{colors.border-strong}` bottom hairline — a heavier rule than the ones
+   between rows.
+2. **The frozen column must separate.** `data-table-sticky-col` keeps
+   `{colors.surface-1}` and adds `box-shadow: 1px 0 0 {colors.border-subtle}`.
+   Sharing the body fill lets the ticker smear into whatever scrolls under it.
+3. **One column leads.** `data-table-lead` puts the metric the reader opened the
+   table for at weight 600; every other numeric column stays 500. Emphasise two and
+   ten columns of numbers go flat again.
+
+Row hover is plain `{colors.surface-2}` — the universal grammar, not a partial mix.
+Tone cells use the `-dense` tokens (see § Dense/ledger tones).
+
+### Metrics (`metric-tile`, `metric-band`)
+
+A tile is a caps label over a mono `tabular-nums` value, so values align down the
+grid. The trailing `detail` span is 11px at 78% opacity — a *second reading of the
+same number* (a percent beside a dollar), never a second number.
+
+`metric-tile-primary` raises the value to `{typography.heading-sm}`. Exactly one
+section per pane may carry it.
+
+### States (`empty-state`, `error-banner`, `notice-warn`, `pager`)
+
+- `empty-state`: a **dashed** `{colors.border-subtle}` frame at `{rounded.md}`,
+  capped at 420px and centred. Dashed says "this fills in"; solid would say "this
+  is finished." An empty state that owns most of the viewport earns an action
+  button — two lines of grey text in a void does not.
+- `error-banner`: `{colors.negative-dense}` on a 6% negative wash with a 45%
+  negative hairline. Loud enough to stop a scan, quiet enough to sit above data
+  without becoming the subject. `notice-warn` is the same construction one step down.
+- `pager`: 40px footer, count in `{typography.mono-dense}`, prev/next at 28px.
+
 ## Do's and Don'ts
 
 ### Do
@@ -813,6 +1058,12 @@ Two rules keep it a pulse rather than a strobe:
 - Don't go below 11px for anything interactive; 10px is caps-badges only.
 - Don't invent radii (7px, 5px are legacy drift) or spacing off the 2/4/6/8 grid.
 - Don't dim disabled controls by remapping to grey — use opacity.
+- Don't spend `{colors.focus-ring}` on progress, running states, or anything else
+  that is not keyboard focus.
+- Don't stack a brand strip above a title strip, or leave a page rail as an
+  ungrouped row of controls — one `command-bar`, clustered `rail`.
+- Don't emphasise more than one metric band or more than one table column; the
+  hierarchy only exists while it is scarce.
 
 ## Responsive Behavior
 

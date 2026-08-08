@@ -122,6 +122,30 @@
   --type-mono-dense-weight: 500;
   --type-mono-dense-leading: 1.2;
   --type-mono-dense-tracking: 0;
+
+  /* ==========================================================================
+   * Shape & spacing — canonical source: design/tokens.css, spec in
+   * design/DESIGN.md § Shapes and § Layout. On :root for the same reason as
+   * type: neither changes with theme.
+   *
+   * These are the ONLY legal radii and the only legal gaps. 2/3/5/7px radii and
+   * off-grid gaps found in older page CSS are drift — normalise when touching.
+   * ======================================================================== */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 16px;
+  --space-8: 20px;
+  --space-9: 24px;
 }
 
 html[data-backtester-theme='light'] {
@@ -196,6 +220,23 @@ summary {
   /* Approved token (design/tokens.css) the app had never declared; the market
      session glyph and its extended-hours quote are its first consumers. */
   --warn: #fae07a;
+  /* Dense/ledger tones (design/DESIGN.md § Dense/ledger tones): the same three
+     semantic roles at a second luminance, for 11px numerals on --surface-1 and
+     on the --surface-2 row-hover fill. On dark they alias the chart tones. */
+  --positive-dense: var(--positive);
+  --negative-dense: var(--negative);
+  --warn-dense: var(--warn);
+  /* Modal scrim — same 50% black in both polarities (DESIGN.md § Modal). */
+  --scrim: rgba(0, 0, 0, 0.5);
+  /* Elevation — floating layers only; docked chrome stays flat (DESIGN.md
+     § Elevation & Depth). Both shadows carry the faint 1px lime "powered edge". */
+  --shadow-menu:
+    0 18px 52px rgba(0, 0, 0, 0.42),
+    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+  --shadow-modal:
+    0 26px 80px rgba(0, 0, 0, 0.54),
+    0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent);
+  --glow-accent: 0 0 0 3px var(--accent-soft);
   background:
     linear-gradient(180deg, #150f23 0%, #1f1633 48%, #150f23 100%);
   color: var(--text-strong);
@@ -223,6 +264,17 @@ summary {
   --positive: #16846d;
   --negative: #c84274;
   --warn: #b98a12;
+  /* Re-tuned on paper: the chart tones above are built for large saturated marks
+     on --surface-0 and fall under 4.5:1 at 11px on --surface-1/--surface-2. */
+  --positive-dense: #0f6f5d;
+  --negative-dense: #ad285b;
+  --warn-dense: #7a5a00;
+  --shadow-menu:
+    0 18px 52px rgba(31, 22, 51, 0.18),
+    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+  --shadow-modal:
+    0 26px 80px rgba(31, 22, 51, 0.24),
+    0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent);
 }
 
 .chart-topbar {

@@ -10,6 +10,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
 import labStyles from '@/components/strategy/StrategyLab.module.css';
@@ -888,28 +889,21 @@ function BacktesterWorkspace() {
 
   return (
     <main className={`chart-terminal ${styles.page}`} data-theme="light">
-      <header className={styles.topbar}>
-        <div className={styles.brandLockup}>
-          <span aria-hidden="true" className={styles.brandMark}>
-            P
-          </span>
-          <span className={styles.brandCopy}>
-            <strong>ProCharting</strong>
-            <span>Backtester</span>
-          </span>
-        </div>
-        <Link aria-label="Back to chart" className={styles.backLink} href="/">
-          <span aria-hidden="true">←</span>
-          <span>Back to chart</span>
-        </Link>
-      </header>
-
       <section
         aria-labelledby={titleId}
         className={styles.workbench}
         data-has-run={run ? 'true' : undefined}
       >
+        {/* One command bar per page: brand, title, status and the single filled
+            accent action share a 48px band (design/DESIGN.md § Workbench). */}
         <header className={`${labStyles.header} ${styles.workbenchHeader}`}>
+          <div className={styles.brandLockup}>
+            <span aria-hidden="true" className={styles.brandMark}>
+              P
+            </span>
+            <span className={styles.brandCopy}>ProCharting</span>
+          </div>
+          <span aria-hidden="true" className={styles.railDivider} />
           <div className={labStyles.titleGroup}>
             <h1 className={labStyles.title} id={titleId}>
               Advanced backtesting
@@ -934,16 +928,23 @@ function BacktesterWorkspace() {
                     targetCount === 1 ? 'symbol' : 'symbols'
                   }`
             }
-            className={labStyles.runButton}
+            className={`${labStyles.runButton} ${styles.runButton}`}
             disabled={activeRun ? runActionPending : !canRun}
             onClick={handleRunAction}
             type="button"
           >
             {runActionPending ? 'Working…' : runButtonLabel}
           </button>
+          <Link aria-label="Back to chart" className={styles.backLink} href="/">
+            <span aria-hidden="true">←</span>
+            <span>Back to chart</span>
+          </Link>
         </header>
 
+        {/* The rail is a bar, so it obeys the bar grammar: 0-gap clusters split by
+            `divider`, never a loose row of eight controls. */}
         <div className={`${labStyles.executionRail} ${styles.executionRail}`}>
+          <div className={styles.railCluster}>
           <fieldset
             className={styles.scopeSwitcher}
             disabled={activeRun || runActionPending || runRestorePending}
@@ -981,7 +982,11 @@ function BacktesterWorkspace() {
               Choose symbols
             </button>
           ) : null}
+          </div>
 
+          <span aria-hidden="true" className={styles.railDivider} />
+
+          <div className={styles.railCluster}>
           <label className={styles.compactField}>
             <span>Timeframe</span>
             <select
@@ -1010,6 +1015,9 @@ function BacktesterWorkspace() {
               value={bars}
             />
           </label>
+          </div>
+
+          <span aria-hidden="true" className={styles.railDivider} />
 
           <fieldset
             aria-describedby={dateRangeDescriptionIds}
@@ -1072,9 +1080,13 @@ function BacktesterWorkspace() {
                 {run?.universeVersion || universe.version || 'loading'}
               </span>
             ) : (
-              `${INTEGER_FORMATTER.format(displayedSelectedCount)} selected · up to ${INTEGER_FORMATTER.format(
-                bars,
-              )} cached completed bars each · ${dateRangeContext}`
+              // Wrapped so `text-overflow: ellipsis` has an element to apply to —
+              // a bare text node in a flex row is clipped without the ellipsis.
+              <span>
+                {`${INTEGER_FORMATTER.format(displayedSelectedCount)} selected · up to ${INTEGER_FORMATTER.format(
+                  bars,
+                )} cached completed bars each · ${dateRangeContext}`}
+              </span>
             )}
           </span>
 
@@ -1161,7 +1173,7 @@ function BacktesterWorkspace() {
                 </label>
                 <span className={labStyles.paneHeaderSpacer} />
                 <button
-                  className={labStyles.editorAction}
+                  className={`${labStyles.editorAction} ${styles.editorAction}`}
                   disabled={activeRun}
                   onClick={() => updateSource(DEFAULT_PROSCRIPT_SOURCE)}
                   type="button"
@@ -1284,8 +1296,10 @@ function BacktesterWorkspace() {
                   <OverviewPanel
                     elapsedSeconds={elapsedSeconds}
                     estimatedRemainingSeconds={estimatedRemainingSeconds}
+                    onChooseSymbols={() => setSelectorOpen(true)}
                     panelId={overviewPanelId}
                     run={run}
+                    scope={scope}
                     summary={summary}
                     tabId={overviewTabId}
                     targetCount={targetCount}
@@ -1368,16 +1382,20 @@ function BacktesterWorkspace() {
 function OverviewPanel({
   elapsedSeconds,
   estimatedRemainingSeconds,
+  onChooseSymbols,
   panelId,
   run,
+  scope,
   summary,
   tabId,
   targetCount,
 }: {
   elapsedSeconds: number;
   estimatedRemainingSeconds: number;
+  onChooseSymbols: () => void;
   panelId: string;
   run: BacktesterRun | null;
+  scope: BacktesterScope;
   summary: BacktesterSummary | null;
   tabId: string;
   targetCount: number;
@@ -1386,6 +1404,13 @@ function OverviewPanel({
     return (
       <div aria-labelledby={tabId} id={panelId} role="tabpanel">
         <EmptyState
+          action={
+            targetCount === 0 && scope === 'selected' ? (
+              <button className={styles.emptyAction} onClick={onChooseSymbols} type="button">
+                Choose symbols
+              </button>
+            ) : null
+          }
           body={
             targetCount > 0
               ? 'Run the source to compare one frozen strategy across this universe.'
@@ -1473,7 +1498,12 @@ function SummaryMetrics({ panelId, summary }: { panelId: string; summary: Backte
         </p>
       ) : null}
 
-      <section aria-labelledby={performanceId} className={styles.metricSection}>
+      {/* Exactly one emphasis band per results pane — see DESIGN.md § Workbench. */}
+      <section
+        aria-labelledby={performanceId}
+        className={styles.metricSection}
+        data-emphasis="primary"
+      >
         <h3 className={styles.metricSectionTitle} id={performanceId}>
           Performance
         </h3>
@@ -1966,7 +1996,7 @@ function TradesPanel({
         <EmptyState body={emptyBody} title={emptyTitle} />
       ) : (
         <div className={styles.resultTableWrap}>
-          <table className={labStyles.tradesTable}>
+          <table className={`${labStyles.tradesTable} ${styles.tradesTable}`}>
             <caption className={labStyles.srOnly}>
               Completed simulated trades across backtest symbols
             </caption>
@@ -1993,9 +2023,7 @@ function TradesPanel({
                   </td>
                   <td>{trade.tradeOrdinal + 1}</td>
                   <td>
-                    <span
-                      className={trade.side === 'long' ? labStyles.sideLong : labStyles.sideShort}
-                    >
+                    <span className={trade.side === 'long' ? styles.toneUp : styles.toneDown}>
                       {trade.side.toUpperCase()}
                     </span>
                   </td>
@@ -2006,7 +2034,9 @@ function TradesPanel({
                   <td>{formatNumber(trade.exitPrice)}</td>
                   <td>{formatMoney(trade.totalCommission)}</td>
                   <td>
-                    <span className={trade.netPnl >= 0 ? labStyles.profit : labStyles.loss}>
+                    <span
+                      className={`${styles.tradePnl} ${trade.netPnl >= 0 ? styles.toneUp : styles.toneDown}`}
+                    >
                       {formatMoney(trade.netPnl)}
                     </span>
                   </td>
@@ -2119,11 +2149,22 @@ function Property({ label, value }: { label: string; value: string }) {
   );
 }
 
-function EmptyState({ title, body }: { title: string; body: string }) {
+function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className={labStyles.emptyState}>
-      <strong>{title}</strong>
-      <span>{body}</span>
+    <div className={`${labStyles.emptyState} ${styles.emptyState}`}>
+      <div className={styles.emptyCard}>
+        <strong>{title}</strong>
+        <span>{body}</span>
+        {action}
+      </div>
     </div>
   );
 }

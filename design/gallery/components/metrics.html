@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Metrics &amp; states — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Metrics &amp; states</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>headline + metric-tile — one emphasis band per results pane</h2>
+    <div class="spec-stage" style="padding: 0; overflow: hidden;">
+      <div class="pc-headline">
+        <strong>Complete</strong>
+        <span>0 remaining</span>
+        <span>Elapsed 4m 12s</span>
+      </div>
+
+      <h3 class="pc-metric-band">Performance</h3>
+      <dl class="pc-metric-grid is-primary">
+        <div class="pc-metric"><dt>Net profit</dt><dd data-tone="positive">$18,402.55 <span class="detail">+24.10%</span></dd></div>
+        <div class="pc-metric"><dt>Average return/trade</dt><dd data-tone="positive">+0.62%</dd></div>
+        <div class="pc-metric"><dt>Profit factor</dt><dd>1.94</dd></div>
+        <div class="pc-metric"><dt>Expectancy</dt><dd data-tone="positive">$61.34</dd></div>
+      </dl>
+
+      <h3 class="pc-metric-band">Trade profile</h3>
+      <dl class="pc-metric-grid">
+        <div class="pc-metric"><dt>Total trades</dt><dd>1,284</dd></div>
+        <div class="pc-metric"><dt>Winning trades</dt><dd>702</dd></div>
+        <div class="pc-metric"><dt>Losing trades</dt><dd>582</dd></div>
+        <div class="pc-metric"><dt>Win rate</dt><dd>54.67%</dd></div>
+        <div class="pc-metric"><dt>Average winner</dt><dd data-tone="positive">$212.40 <span class="detail">+1.84%</span></dd></div>
+        <div class="pc-metric"><dt>Average loser</dt><dd data-tone="negative">−$148.02 <span class="detail">−1.21%</span></dd></div>
+        <div class="pc-metric"><dt>Consecutive wins</dt><dd>9</dd></div>
+        <div class="pc-metric"><dt>Consecutive losses</dt><dd>6</dd></div>
+      </dl>
+    </div>
+    <p class="spec-note">The first section carries <code>is-primary</code> and renders its values at
+      <code>--type-heading-sm</code> (20px); every later section stays at
+      <code>--type-body-strong</code> (16px). One band of emphasis, exactly as the accent gets one fill —
+      promote two and the pane flattens again.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>metric-tile — tones</h2>
+    <div class="spec-row" style="align-items: stretch;">
+      <div class="spec-item" style="flex: 0 0 auto;">
+        <dl class="pc-metric-grid" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); grid-template-columns: repeat(3, 150px); overflow: hidden;">
+          <div class="pc-metric"><dt>Net profit</dt><dd data-tone="positive">$18,402.55</dd></div>
+          <div class="pc-metric"><dt>Worst symbol DD</dt><dd data-tone="negative">33.60%</dd></div>
+          <div class="pc-metric"><dt>Profit factor</dt><dd>1.94</dd></div>
+        </dl>
+        <span class="spec-tag">positive · negative · neutral</span>
+      </div>
+    </div>
+    <p class="spec-note">Label is 10px uppercase caps (non-interactive, so 10px is legal); value is mono with
+      <code>tabular-nums</code> so columns of tiles align down the grid. The trailing
+      <code>.detail</code> span rides at 11px and 78% opacity — a secondary reading of the same number, never a
+      second number.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>empty-state — a framed offer, not a void</h2>
+    <div class="spec-stage" style="padding: 0;">
+      <div class="pc-empty">
+        <div class="pc-empty-card">
+          <strong>Choose a universe</strong>
+          <span>Pick a focused symbol set, or run the full US-listed universe. The results land here as
+            metrics, per-symbol rows and a trade ledger.</span>
+          <button class="pc-btn-primary" type="button">Choose symbols</button>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Dashed <code>--border-subtle</code> frame at <code>--radius-md</code>, capped at
+      420px and centred. The dashed edge says "this fills in" where a solid card would say "this is finished".
+      An empty state that owns 60% of the viewport earns an action.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>empty-state — without an action</h2>
+    <div class="spec-stage" style="padding: 0;">
+      <div class="pc-empty" style="min-height: 160px;">
+        <div class="pc-empty-card">
+          <strong>Waiting for the first result</strong>
+          <span>Completed and failed symbols appear here as the run advances.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>error-banner &amp; notice</h2>
+    <div class="spec-stage" style="padding: 0; overflow: hidden;">
+      <div class="pc-banner">
+        <span class="label">Backtest error</span>
+        <span>The universe snapshot changed while the run was queued. Start a new run to pick up version 2026-08-08.</span>
+      </div>
+      <p class="pc-notice">Detailed trade statistics are unavailable for this legacy run. Run it again to populate them.</p>
+    </div>
+    <p class="spec-note">The banner is <code>--negative-dense</code> ink on a 6% negative wash with a 45%
+      negative hairline — loud enough to stop a scan, quiet enough to sit above data without becoming the
+      subject. The warn notice is the same construction one step down.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Contrast — why the dense tones exist</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <span style="background: var(--surface-1); color: var(--positive); display: inline-block; font-family: var(--font-mono); font-size: var(--type-mono-dense-size); padding: 6px 10px;">+41.28% on --surface-1</span>
+        <span class="spec-tag">--positive (chart tone)</span>
+      </div>
+      <div class="spec-item">
+        <span style="background: var(--surface-1); color: var(--positive-dense); display: inline-block; font-family: var(--font-mono); font-size: var(--type-mono-dense-size); padding: 6px 10px;">+41.28% on --surface-1</span>
+        <span class="spec-tag">--positive-dense</span>
+      </div>
+      <div class="spec-item">
+        <span style="background: var(--surface-2); color: var(--negative); display: inline-block; font-family: var(--font-mono); font-size: var(--type-mono-dense-size); padding: 6px 10px;">−8.44% on hover fill</span>
+        <span class="spec-tag">--negative (chart tone)</span>
+      </div>
+      <div class="spec-item">
+        <span style="background: var(--surface-2); color: var(--negative-dense); display: inline-block; font-family: var(--font-mono); font-size: var(--type-mono-dense-size); padding: 6px 10px;">−8.44% on hover fill</span>
+        <span class="spec-tag">--negative-dense</span>
+      </div>
+    </div>
+    <p class="spec-note">Toggle to light and the pairs separate: the chart tones are tuned for large saturated
+      marks on <code>--surface-0</code> and drop under 4.5:1 at 11px on paper. On dark the dense tokens alias
+      the chart tones exactly, so both rows above are identical there — that is the point.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

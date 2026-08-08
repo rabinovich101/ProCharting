@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Data table — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Data table</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>data-table — the dense ledger (scroll me sideways)</h2>
+    <div class="pc-table-wrap" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); max-height: 320px; max-width: 940px;">
+      <table class="pc-table" style="min-width: 940px;">
+        <thead>
+          <tr>
+            <th scope="col">Symbol</th>
+            <th scope="col">Status</th>
+            <th scope="col">Bars</th>
+            <th scope="col">Net return</th>
+            <th scope="col">Buy &amp; hold</th>
+            <th scope="col">Excess</th>
+            <th scope="col">Max DD</th>
+            <th scope="col">Trades</th>
+            <th scope="col">Win rate</th>
+            <th scope="col">PF</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">AAPL<small>Apple Inc.</small></th>
+            <td data-tone="positive">Complete</td>
+            <td>1,000</td>
+            <td class="lead" data-tone="positive">+41.28%</td>
+            <td data-tone="positive">+22.90%</td>
+            <td class="lead" data-tone="positive">+18.38%</td>
+            <td data-tone="negative">14.02%</td>
+            <td>38</td>
+            <td>57.89%</td>
+            <td>1.94</td>
+          </tr>
+          <tr>
+            <th scope="row">MSFT<small>Microsoft Corp.</small></th>
+            <td data-tone="positive">Complete</td>
+            <td>1,000</td>
+            <td class="lead" data-tone="positive">+12.06%</td>
+            <td data-tone="positive">+31.44%</td>
+            <td class="lead" data-tone="negative">−19.38%</td>
+            <td data-tone="negative">9.71%</td>
+            <td>26</td>
+            <td>50.00%</td>
+            <td>1.11</td>
+          </tr>
+          <tr>
+            <th scope="row">TSLA<small>Tesla Inc.</small></th>
+            <td data-tone="positive">Complete</td>
+            <td>1,000</td>
+            <td class="lead" data-tone="negative">−8.44%</td>
+            <td data-tone="negative">−4.10%</td>
+            <td class="lead" data-tone="negative">−4.34%</td>
+            <td data-tone="negative">33.60%</td>
+            <td>52</td>
+            <td>42.31%</td>
+            <td>0.87</td>
+          </tr>
+          <tr>
+            <th scope="row">NVDA<small>NVIDIA Corp.</small></th>
+            <td data-tone="warn">Queued</td>
+            <td data-tone="muted">—</td>
+            <td class="lead" data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td class="lead" data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+          </tr>
+          <tr>
+            <th scope="row">ZZZQ<small>Zed Holdings</small></th>
+            <td data-tone="negative">Failed<small>142 of 1,000 bars</small></td>
+            <td>142</td>
+            <td class="lead" data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td class="lead" data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+            <td data-tone="muted">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pc-pager" style="border: 1px solid var(--border-subtle); border-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md);">
+      <span>Showing 1–5 of 12,690 rows</span>
+      <div class="pc-pager-actions">
+        <button class="is-disabled" type="button">Previous</button>
+        <button type="button">Next</button>
+      </div>
+    </div>
+    <p class="spec-note">Body is 11px mono with <code>tabular-nums</code> — the 10px the ledger used to run at
+      is below <strong>DESIGN.md</strong>'s floor for anything a reader has to parse. Row hover is plain
+      <code>--surface-2</code>, the universal grammar, not a partial mix.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>data-table-header — chrome, not data</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 300px;">
+          <thead><tr><th>Symbol</th><th>Net return</th><th>PF</th></tr></thead>
+          <tbody><tr><th scope="row">AAPL</th><td class="lead" data-tone="positive">+41.28%</td><td>1.94</td></tr></tbody>
+        </table>
+        <span class="spec-tag">--surface-2 60% wash · --border-strong under</span>
+      </div>
+    </div>
+    <p class="spec-note">10px uppercase caps on a <code>--surface-2</code> wash, closed with a
+      <code>--border-strong</code> hairline instead of the <code>--border-subtle</code> used between rows. The
+      heavier rule is what stops the header reading as another row of data.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>data-table-sticky-col — separation, not smear</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item" style="flex: 1 1 300px; min-width: 0;">
+        <div class="pc-table-wrap" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); max-width: 320px;">
+          <table class="pc-table" style="min-width: 620px;">
+            <thead><tr><th>Symbol</th><th>Net return</th><th>Buy &amp; hold</th><th>Excess</th><th>Trades</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">AAPL</th><td class="lead" data-tone="positive">+41.28%</td><td data-tone="positive">+22.90%</td><td class="lead" data-tone="positive">+18.38%</td><td>38</td></tr>
+              <tr><th scope="row">MSFT</th><td class="lead" data-tone="positive">+12.06%</td><td data-tone="positive">+31.44%</td><td class="lead" data-tone="negative">−19.38%</td><td>26</td></tr>
+              <tr><th scope="row">TSLA</th><td class="lead" data-tone="negative">−8.44%</td><td data-tone="negative">−4.10%</td><td class="lead" data-tone="negative">−4.34%</td><td>52</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <span class="spec-tag">scroll right — the symbol column stays legible</span>
+      </div>
+    </div>
+    <p class="spec-note">The frozen column keeps <code>--surface-1</code> but adds
+      <code>box-shadow: 1px 0 0 var(--border-subtle)</code>. Without that cast it shares its fill with the
+      body and the ticker smears into whatever number scrolls under it.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>tone &amp; lead — where the eye is sent</h2>
+    <div class="spec-row" style="font-family: var(--font-mono); font-size: var(--type-mono-dense-size);">
+      <div class="spec-item"><span style="color: var(--positive-dense); font-weight: var(--type-body-dense-strong-weight);">+41.28%</span><span class="spec-tag">lead · positive-dense</span></div>
+      <div class="spec-item"><span style="color: var(--negative-dense); font-weight: var(--type-body-dense-strong-weight);">−8.44%</span><span class="spec-tag">lead · negative-dense</span></div>
+      <div class="spec-item"><span style="color: var(--positive-dense);">+22.90%</span><span class="spec-tag">support · 500</span></div>
+      <div class="spec-item"><span style="color: var(--warn-dense);">Queued</span><span class="spec-tag">warn-dense</span></div>
+      <div class="spec-item"><span style="color: var(--text-muted);">—</span><span class="spec-tag">no value</span></div>
+    </div>
+    <p class="spec-note">Exactly one column class leads at weight 600 — the metric the reader opened the table
+      for. Everything else numeric stays at 500, so the emphasis survives ten columns.
+      <code>--positive-dense</code> / <code>--negative-dense</code> / <code>--warn-dense</code> are the ledger
+      luminances of the same two semantic roles; on dark they alias the chart tones exactly.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>
