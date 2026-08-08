@@ -1081,10 +1081,42 @@ new statistics as `—`, never fabricated zeroes.
       handling, and align legacy documentation with the derivable v1 metrics.
 - [x] Run service/app tests, TypeScript, lint, format, optimized builds, Docker,
       migration/readiness checks, and `git diff --check`; fix root causes.
-- [ ] Run Playwright plus live desktop/mobile DevTools QA, clean all artifacts and
+- [x] Run Playwright plus live desktop/mobile DevTools QA, clean all artifacts and
       temporary processes, complete the review, commit, push, deploy, and verify
       production without changing `.env`.
 
 ## Review
 
-Pending implementation and validation.
+- The Overview is now a non-duplicated research ledger with Performance, Trade
+  profile, Long vs short performance, and Universe distribution sections. It
+  reports every requested metric while the existing progress strip retains only
+  run state/counts. The old capital-weighted, combined win-rate, and combined-PF
+  tiles no longer duplicate the new scorecard.
+- ProScript metrics schema v2 carries pooled sufficient statistics rather than
+  averages of per-symbol averages. Flat trades remain in Total trades but not
+  wins/losses and reset streaks; failed symbols never enter pooled statistics;
+  Average R includes only trades with positive frozen entry risk; and long/short
+  trade counts and P&L reconcile with the overall result. The deterministic
+  33-centroid median sketch is marked `≈` after compression and is stripped from
+  every terminal result path and every public response.
+- Legacy and mixed-version runs retain v1-derivable Net Profit, counts, win rate,
+  Profit Factor, winner/loser money, and Expectancy. V2-dependent return
+  distribution, extrema, R, streak, holding-period, and directional values fail
+  closed as `—`. Corrupt v2 sketches, negative side gross totals, and inconsistent
+  cross-fields also fail closed instead of being normalized into plausible data.
+- Validation passed on the rebased release tree: 87 market-data tests (86 passed,
+  one expected macOS `flock` skip), affected app strategy suites, market-data and
+  app TypeScript, targeted frontend ESLint and Prettier, optimized Next and Docker
+  builds, the deployment harness, and `git diff --check`. All 11 backtester
+  Playwright scenarios passed, including API normalization, duplicate-label,
+  legacy, all-timeframe, accessibility, and 390 px containment coverage.
+- Deployment run `31247245358` published feature commit `17480a9` successfully.
+  Production serves universe `us-348ba01d570e8e70` with 12,690 symbols. Fresh AAPL
+  run `39f8521d-18b8-4222-875d-2b4bfe217c57` completed on 1,000 daily bars with
+  summary schema v2, 37 trades, reconciled long/short counts of 19/18, all requested
+  labels exactly once, and no internal sketch in either result API. Live 1280 px
+  and 390×844 QA showed the light theme, contained metric/table layouts, and an
+  empty warning/error log.
+- `.env` was not changed. The temporary production tab, viewport override, local
+  Playwright result marker, test servers, screenshots, and Docker QA images were
+  removed or reset.
