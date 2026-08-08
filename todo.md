@@ -1230,3 +1230,77 @@ or inverted range.
   warnings or errors.
 - `.env` was not modified. Temporary servers, browser tabs/overrides, Playwright
   output, QA containers, and disposable validation images were removed.
+
+---
+
+# Advanced backtester live run statistics — Plan
+
+## Goal
+
+Restore the operational statistics a trader needs while a backtest is still
+processing: Processed, Progress percentage, Successful, and Failed. The figures
+must update with the existing run poll, remain visible from every results tab,
+and coexist with the completed trade-quality Overview without duplicating its
+strategy metrics.
+
+## Design and architecture decisions
+
+- Keep the existing light quant-ledger visual system and two-pixel progress rail.
+  Add one compact four-cell statistics tape directly below the execution rail
+  whenever a run exists, so starting on the Symbols tab never hides live progress.
+- Read all four values directly from the durable run resource already refreshed by
+  the two-second poll. No backend, persistence, or market-data contract changes are
+  needed.
+- Keep the tape for queued, running, cancelling, and terminal states so the final
+  operational outcome does not disappear. Preserve the progressbar's accessible
+  count announcement and give the visible percentage its own exact label.
+- Remove the equivalent processed/success/failed prose from Overview while keeping
+  run state, remaining work, elapsed time, and ETA there. The trade-quality
+  scorecard remains unchanged.
+- On narrow viewports, keep a two-by-two tabular tape inside 390 px without
+  horizontal overflow.
+
+## Checklist
+
+- [x] Trace the polling, progress calculations, current header/Overview rendering,
+      removed statistics, responsive styles, and existing test surface.
+- [x] Implement the always-visible four-metric live statistics tape and remove
+      duplicate Overview count prose.
+- [x] Add targeted Playwright coverage for initial and polled values, percentage,
+      failures, accessibility, terminal persistence, and 390 px containment.
+- [x] Update `ARCHITECTURE.md` with the restored presentation contract.
+- [x] Run targeted/full tests, typecheck, lint/format, optimized build, and
+      `git diff --check`; fix task-related failures at their cause.
+- [x] Validate desktop and 390 px behavior with Playwright plus in-app
+      browser/DevTools, then remove generated artifacts and temporary processes.
+- [x] Review the task-only diff, complete the review below, commit, push, verify
+      deployment as applicable, and leave the worktree clean without changing
+      `.env`.
+
+## Review
+
+- Restored Processed, Progress, Successful, and Failed as one always-visible
+  operational tape driven directly by the existing durable run snapshot. It is
+  visible while the automatically selected Symbols tab is open, updates on every
+  poll, and remains after completed, partial, cancelled, or failed runs.
+- The existing progressbar and two-second polling path remain unchanged. Overview
+  now keeps only state, remaining work, elapsed time, and ETA before the canonical
+  trade-quality scorecard, so the operational counts are not duplicated.
+- Added a controlled polling regression that proves initial values, a running
+  6,345 / 12,690 snapshot with 6,300 successes and 45 failures, the exact 50.0%
+  calculation, accessible progressbar values, a terminal partial snapshot, and
+  390 px containment. Existing completed-scorecard coverage now requires every
+  operational label exactly once.
+- Validation passed: the full app unit suite, root package/app TypeScript,
+  targeted ESLint and Prettier, optimized Next production build,
+  `git diff --check`, and all 13 backtester Playwright scenarios. The focused
+  live-progress test also passed again after its final initial-state assertions.
+- In-app browser/DevTools QA on the production build showed a four-column 1280 px
+  tape and a contained two-by-two 390×844 tape. While Running it displayed 6,345
+  processed, 50.0%, 6,300 successful, and 45 failed; the partial terminal state
+  retained 12,690, 100.0%, 12,600, and 90. Overview exposed each operational label
+  once, document overflow stayed false, and DevTools contained no warnings or
+  errors.
+- `.env` was not modified. The browser tab and viewport override were finalized,
+  the temporary local API stub and production server were stopped, and Playwright
+  output was removed.

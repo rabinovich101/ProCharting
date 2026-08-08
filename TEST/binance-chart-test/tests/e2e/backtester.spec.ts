@@ -272,6 +272,19 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     resultRequests,
     getCancelCalls: () => cancelCalls,
     getStatusCalls: () => statusCalls,
+    setRunProgress: ({
+      status,
+      completed,
+      succeeded,
+    }: {
+      status: 'running' | 'completed' | 'partial';
+      completed: number;
+      succeeded: number;
+    }) => {
+      currentStatus = status;
+      currentCompleted = completed;
+      currentSucceeded = succeeded;
+    },
   };
 };
 
@@ -471,11 +484,15 @@ test.describe('advanced backtester', () => {
       await expect(page.getByText(label, { exact: true }), `${label} appears once`).toHaveCount(1);
     }
 
+    const operationalLabels = ['Processed', 'Progress', 'Successful', 'Failed'];
+    for (const label of operationalLabels) {
+      await expect(
+        page.getByText(label, { exact: true }),
+        `${label} appears once in the run statistics tape`,
+      ).toHaveCount(1);
+    }
+
     const removedTileLabels = [
-      'Processed',
-      'Successful',
-      'Failed',
-      'Progress',
       'Capital-wtd mean',
       'Combined win rate',
       'Combined PF',
@@ -839,6 +856,88 @@ test.describe('advanced backtester', () => {
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       ),
     ).toBe(true);
+  });
+
+  test('shows live run statistics through polling and keeps them after a partial result at 390px', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mocks = await installBacktesterMocks(page);
+    await page.goto('/backtester');
+    await page.getByRole('radio', { name: 'All 12,690' }).check();
+    await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
+
+    const statistics = page.locator('dl[aria-label="Backtest run statistics"]');
+    await expect(statistics).toBeVisible();
+    await expect(statistics.locator('dt')).toHaveText([
+      'Processed',
+      'Progress',
+      'Successful',
+      'Failed',
+    ]);
+    await expect(statistics.locator('dd')).toHaveCount(4);
+
+    const metric = (label: string) => statistics.getByText(label, { exact: true }).locator('..');
+    const metricValue = (label: string) => metric(label).locator('dd > span').first();
+    await expect(metricValue('Processed')).toHaveText('1');
+    await expect(metric('Processed')).toContainText('of 12,690');
+    await expect(metricValue('Progress')).toHaveText('0.0%');
+    await expect(metricValue('Successful')).toHaveText('1');
+    await expect(metricValue('Failed')).toHaveText('0');
+
+    mocks.setRunProgress({ status: 'running', completed: 6_345, succeeded: 6_300 });
+
+    await expect(metricValue('Processed')).toHaveText('6,345', { timeout: 6_000 });
+    await expect(metric('Processed')).toContainText('of 12,690');
+    await expect(metricValue('Progress')).toHaveText('50.0%');
+    await expect(metricValue('Successful')).toHaveText('6,300');
+    await expect(metricValue('Failed')).toHaveText('45');
+    await expect(metric('Failed').locator('dd')).toHaveAttribute('data-tone', 'negative');
+
+    const progressbar = page.getByRole('progressbar', { name: 'Backtest progress' });
+    await expect(progressbar).toHaveAttribute('aria-valuemin', '0');
+    await expect(progressbar).toHaveAttribute('aria-valuemax', '12690');
+    await expect(progressbar).toHaveAttribute('aria-valuenow', '6345');
+    await expect(progressbar).toHaveAttribute(
+      'aria-valuetext',
+      '6,345 of 12,690 symbols processed',
+    );
+
+    const layout = await statistics.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        clientWidth: element.clientWidth,
+        left: bounds.left,
+        right: bounds.right,
+        scrollWidth: element.scrollWidth,
+      };
+    });
+    expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(390);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+
+    mocks.setRunProgress({ status: 'partial', completed: 12_690, succeeded: 12_600 });
+
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Complete with failures' }),
+    ).toBeVisible({
+      timeout: 6_000,
+    });
+    await expect(statistics).toBeVisible();
+    await expect(metricValue('Processed')).toHaveText('12,690');
+    await expect(metricValue('Progress')).toHaveText('100.0%');
+    await expect(metricValue('Successful')).toHaveText('12,600');
+    await expect(metricValue('Failed')).toHaveText('90');
+    await expect(progressbar).toHaveAttribute('aria-valuenow', '12690');
+    await expect(progressbar).toHaveAttribute(
+      'aria-valuetext',
+      '12,690 of 12,690 symbols processed',
+    );
   });
 
   test('cancels explicitly and keeps the mobile workspace contained', async ({ page }) => {

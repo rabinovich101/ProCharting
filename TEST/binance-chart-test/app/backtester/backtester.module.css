@@ -89,6 +89,10 @@
   min-width: 0;
 }
 
+.workbench[data-has-run='true'] {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+
 .workbenchHeader {
   flex: 0 0 auto;
 }
@@ -319,6 +323,24 @@
   transition: width 160ms ease;
 }
 
+.liveProgressStats {
+  background: var(--surface-1);
+  margin: 0;
+  min-width: 0;
+}
+
+.liveProgressStats > div {
+  padding: 5px 9px 4px;
+}
+
+.liveProgressStats > div dt {
+  margin-bottom: 2px;
+}
+
+.liveProgressStats > div dd {
+  font-size: var(--type-label-dense-size);
+}
+
 .content,
 .workspace {
   min-height: 0;
@@ -350,10 +372,6 @@
   color: var(--text-strong);
   font-family: var(--font-ui);
   font-size: var(--type-label-dense-size);
-}
-
-.progressSummary > span:last-child {
-  grid-column: 1 / -1;
 }
 
 .metricSections {
@@ -1059,8 +1077,16 @@
     grid-template-columns: 1fr;
   }
 
-  .progressSummary > span:last-child {
-    grid-column: auto;
+  .liveProgressStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .liveProgressStats > div:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .liveProgressStats > div:nth-child(n + 3) {
+    border-top: 1px solid var(--border-subtle);
   }
 
   .universeGrid {

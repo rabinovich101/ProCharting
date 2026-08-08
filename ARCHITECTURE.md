@@ -336,6 +336,10 @@ renders at most 50 browse/search matches; result pages request and render at mos
 100 rows. The browser
 stores the source and current durable run id, polls compact progress/results, and
 never receives every symbol's candles, derived series, trades, or equity curve.
+Every run renders an always-visible operational tape directly below the execution
+controls. Its Processed, Progress, Successful, and Failed values read from the
+same polled durable run snapshot, remain visible on every results tab and after a
+terminal state, and do not create a second backend or aggregation path.
 One timeframe control serves both Selected and All scopes and preserves its value
 while switching scope. The route exposes all 11 lake intervals and supplies
 retention-aware recommended bar counts (`30m` 500, `8h` 900, `12h` 500, `1w`
@@ -434,11 +438,12 @@ listings and cache coverage may differ.
 #### Trade-quality Overview contract
 
 The advanced Overview is one canonical scorecard rather than a second progress
-view. The existing status strip owns processed, successful, failed, and progress;
-the scorecard owns performance and trade-quality measures. `Net Profit` includes
-its return on summed independent initial capital, so the old capital-weighted-mean
-tile is not repeated. `Win rate` and `Profit factor` replace their former
-"combined" tiles. The universe section retains `Profitable symbols`, exact
+view. The always-visible operational tape owns Processed, Progress, Successful,
+and Failed; Overview retains only state, remaining work, elapsed time, and ETA
+before the scorecard's performance and trade-quality measures. `Net Profit`
+includes its return on summed independent initial capital, so the old
+capital-weighted-mean tile is not repeated. `Win rate` and `Profit factor`
+replace their former "combined" tiles. The universe section retains `Profitable symbols`, exact
 `Median symbol return`, and worst single-symbol drawdown because those describe
 the cross-symbol distribution, not the pooled trade distribution.
 
