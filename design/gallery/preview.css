@@ -286,7 +286,7 @@ html, body {
 
 .pc-backdrop {
   align-items: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--scrim);
   border-radius: var(--radius-md);
   display: flex;
   justify-content: center;
@@ -726,4 +726,441 @@ html, body {
   flex: 0 0 1px;
   height: 24px;
   margin: 0 3px;
+}
+
+/* ============================================================================
+ * Workbench — full-page surfaces (backtester, scanner). The chart chrome above
+ * frames a canvas; these recipes frame a *page*: one command bar, one control
+ * rail, then a split of source and results.
+ * ========================================================================== */
+
+.pc-wb {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+/* ---------- command-bar ---------- */
+
+.pc-wb-bar {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-4);
+  min-height: 48px;
+  padding: 0 var(--space-7);
+}
+.pc-wb-mark {
+  align-items: center;
+  background: var(--accent);
+  border-radius: var(--radius-md);
+  color: var(--accent-contrast);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  height: 24px;
+  justify-content: center;
+  width: 24px;
+}
+.pc-wb-wordmark {
+  color: var(--text-strong);
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
+}
+.pc-wb-title {
+  color: var(--text-strong);
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  letter-spacing: var(--type-heading-sm-tracking);
+  line-height: var(--type-heading-sm-leading);
+  margin: 0;
+  white-space: nowrap;
+}
+.pc-wb-spacer { flex: 1 1 auto; }
+.pc-wb-status {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+
+/* ---------- rail ---------- */
+
+.pc-wb-rail {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-0) 68%, var(--surface-1));
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  min-height: 41px;
+  padding: var(--space-3) var(--space-7);
+  position: relative;
+}
+.pc-wb-cluster {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--space-4);
+}
+.pc-wb-label {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pc-wb-context {
+  color: var(--text-muted);
+  flex: 1 1 220px;
+  font-size: var(--type-label-dense-size);
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* progress-rail — accent, never --focus-ring: blue is keyboard focus only. */
+.pc-wb-progress {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  bottom: -1px;
+  height: 2px;
+  left: 0;
+  overflow: hidden;
+  position: absolute;
+  right: 0;
+}
+.pc-wb-progress > span {
+  background: var(--accent);
+  display: block;
+  height: 100%;
+  transition: width var(--motion-ui);
+}
+
+/* ---------- segmented ---------- */
+
+.pc-segmented {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+.pc-segmented > button {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  margin: 0;
+  min-height: 28px;
+  outline: 0;
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+.pc-segmented > button:last-child { border-right: 0; }
+.pc-segmented > button:hover,
+.pc-segmented > button.is-hover { background: var(--surface-2); color: var(--text-strong); }
+.pc-segmented > button.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+.pc-segmented > button:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+
+/* Dense field: caps label + 28px control, the rail's unit of composition. */
+.pc-wb-field { align-items: center; display: inline-flex; gap: var(--space-3); }
+.pc-wb-input,
+.pc-wb-select {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+  min-height: 28px;
+  outline: 0;
+  padding: 0 var(--space-3);
+}
+.pc-wb-input:focus,
+.pc-wb-input.is-focus,
+.pc-wb-select:focus { border-color: var(--accent); box-shadow: var(--glow-accent); }
+.pc-wb-input.is-disabled,
+.pc-wb-select.is-disabled { opacity: 0.45; }
+
+/* ---------- tabs ---------- */
+
+.pc-tabs {
+  align-items: stretch;
+  background: color-mix(in srgb, var(--surface-1) 93%, var(--surface-2));
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-1);
+  min-height: 35px;
+  padding: 0 var(--space-4);
+}
+.pc-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-width: 70px;
+  outline: 0;
+  padding: 0 var(--space-5);
+}
+.pc-tab:hover, .pc-tab.is-hover { color: var(--text-strong); }
+/* The one deviation from "selected = accent-soft": a strip of four filled tabs
+   reads as four selected buttons. The accent underline marks it instead. */
+.pc-tab.is-selected { border-bottom-color: var(--accent); color: var(--text-strong); }
+.pc-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+
+/* ---------- data-table ---------- */
+
+.pc-table-wrap { overflow: auto; overscroll-behavior: contain; }
+.pc-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+  width: 100%;
+}
+.pc-table th,
+.pc-table td {
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  padding: var(--space-4) var(--space-5);
+  text-align: right;
+  white-space: nowrap;
+}
+.pc-table thead th {
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-1));
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  position: sticky;
+  text-transform: uppercase;
+  top: 0;
+  z-index: 2;
+}
+/* Sticky first column: own hairline + 1px cast so it separates from the body
+   instead of smearing into it when the table scrolls sideways. */
+.pc-table th:first-child,
+.pc-table td:first-child {
+  box-shadow: 1px 0 0 var(--border-subtle);
+  left: 0;
+  position: sticky;
+  text-align: left;
+  z-index: 1;
+}
+.pc-table thead th:first-child { z-index: 3; }
+.pc-table tbody tr:hover th,
+.pc-table tbody tr:hover td { background: var(--surface-2); }
+.pc-table tbody th { font-weight: var(--type-body-dense-strong-weight); }
+.pc-table th small,
+.pc-table td small {
+  color: var(--text-muted);
+  display: block;
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  margin-top: var(--space-1);
+}
+/* The column the reader came for leads at 600; every other numeric stays 500. */
+.pc-table .lead { font-weight: var(--type-body-dense-strong-weight); }
+.pc-table [data-tone="positive"] { color: var(--positive-dense); }
+.pc-table [data-tone="negative"] { color: var(--negative-dense); }
+.pc-table [data-tone="warn"] { color: var(--warn-dense); }
+.pc-table [data-tone="muted"] { color: var(--text-muted); }
+
+/* ---------- pager ---------- */
+
+.pc-pager {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  gap: var(--space-4);
+  justify-content: space-between;
+  min-height: 40px;
+  padding: var(--space-3) var(--space-5);
+}
+.pc-pager-actions { display: flex; gap: var(--space-3); }
+.pc-pager-actions > button {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 28px;
+  outline: 0;
+  padding: 0 var(--space-5);
+}
+.pc-pager-actions > button:hover,
+.pc-pager-actions > button.is-hover { background: var(--surface-2); }
+.pc-pager-actions > button:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+
+/* ---------- metric-tile ---------- */
+
+.pc-metric-band {
+  background: color-mix(in srgb, var(--surface-2) 40%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  text-transform: uppercase;
+}
+.pc-metric-grid {
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+.pc-metric {
+  border-right: 1px solid var(--border-subtle);
+  min-width: 0;
+  padding: var(--space-5) var(--space-6);
+}
+.pc-metric:nth-child(4n) { border-right: 0; }
+.pc-metric:nth-child(n + 5) { border-top: 1px solid var(--border-subtle); }
+.pc-metric dt {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  margin: 0 0 var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pc-metric dd {
+  align-items: baseline;
+  color: var(--text-strong);
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--type-body-strong-size);
+  font-variant-numeric: tabular-nums;
+  gap: var(--space-3);
+  line-height: 1.15;
+  margin: 0;
+  min-width: 0;
+}
+.pc-metric dd > .detail {
+  flex: 0 0 auto;
+  font-size: var(--type-label-dense-size);
+  opacity: 0.78;
+}
+.pc-metric dd[data-tone="positive"] { color: var(--positive-dense); }
+.pc-metric dd[data-tone="negative"] { color: var(--negative-dense); }
+/* One emphasis band per results pane — the section the reader scans first. */
+.pc-metric-grid.is-primary .pc-metric dd { font-size: var(--type-heading-sm-size); }
+
+/* ---------- headline / empty-state / banners ---------- */
+
+.pc-headline {
+  align-items: baseline;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-7);
+  padding: var(--space-5) var(--space-6);
+}
+.pc-headline > strong {
+  color: var(--text-strong);
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: var(--type-heading-sm-leading);
+}
+.pc-headline > span {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+}
+
+.pc-empty {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 220px;
+  padding: var(--space-9);
+}
+.pc-empty-card {
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  max-width: 420px;
+  padding: var(--space-9);
+  text-align: left;
+}
+.pc-empty-card > strong {
+  color: var(--text-strong);
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+}
+.pc-empty-card > span {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+}
+
+.pc-banner {
+  border-bottom: 1px solid color-mix(in srgb, var(--negative) 45%, var(--border-subtle));
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+  color: var(--negative-dense);
+  display: grid;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-2);
+  line-height: var(--type-body-dense-leading);
+  padding: var(--space-5) var(--space-6);
+}
+.pc-banner > .label {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-notice {
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface-1));
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 28%, var(--border-subtle));
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.45;
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
 }

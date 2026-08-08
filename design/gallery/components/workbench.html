@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Workbench — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Workbench</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>command-bar — one 48px band per page</h2>
+    <div class="pc-wb" style="grid-template-rows: auto;">
+      <div class="pc-wb-bar">
+        <span class="pc-wb-mark" aria-hidden="true">P</span>
+        <span class="pc-wb-wordmark">ProCharting</span>
+        <span class="pc-divider"></span>
+        <h2 class="pc-wb-title">Advanced backtesting</h2>
+        <span class="pc-chip" style="cursor:default;">ProScript v1 · not Pine</span>
+        <span class="pc-wb-spacer"></span>
+        <span class="pc-wb-status"><span class="pc-dot live"></span> Complete</span>
+        <button class="pc-btn-primary" type="button">Run backtest</button>
+        <button class="pc-btn-ghost" type="button">← Back to chart</button>
+      </div>
+    </div>
+    <p class="spec-note">Brand mark 24px square on <code>--radius-md</code> — no skew, no compound radius.
+      The title is the page's one type anchor at <code>--type-heading-sm</code> (20/600); everything else
+      in the bar sits at 11–13px. The filled <code>button-primary</code> is the page's single accent fill.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>command-bar — states</h2>
+    <div class="spec-row">
+      <div class="spec-item"><span class="pc-wb-status"><span class="pc-dot off" style="background:var(--text-muted); box-shadow:none;"></span> Idle</span><span class="spec-tag">rest · --text-muted</span></div>
+      <div class="spec-item"><span class="pc-wb-status"><span class="pc-dot" style="background:var(--accent); box-shadow:0 0 0 3px var(--accent-soft);"></span> Running</span><span class="spec-tag">running · --accent</span></div>
+      <div class="spec-item"><span class="pc-wb-status"><span class="pc-dot live"></span> Complete</span><span class="spec-tag">--positive</span></div>
+      <div class="spec-item"><span class="pc-wb-status"><span class="pc-dot warn"></span> Partial</span><span class="spec-tag">--warn</span></div>
+      <div class="spec-item"><span class="pc-wb-status"><span class="pc-dot off"></span> Failed</span><span class="spec-tag">--negative</span></div>
+    </div>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-btn-primary" type="button">Run backtest</button><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><button class="pc-btn-primary is-hover" type="button">Run backtest</button><span class="spec-tag">hover</span></div>
+      <div class="spec-item"><button class="pc-btn-primary is-disabled" type="button">Run backtest</button><span class="spec-tag">disabled · 45%</span></div>
+      <div class="spec-item"><button class="pc-btn-primary" type="button" style="box-shadow:0 0 0 2px var(--focus-ring);">Run backtest</button><span class="spec-tag">focus</span></div>
+    </div>
+    <p class="spec-note">A running job never borrows <code>--focus-ring</code>. Blue is keyboard focus and
+      nothing else; in-flight work is <code>--accent</code>.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>rail — clusters split by divider, never a loose row of controls</h2>
+    <div class="pc-wb" style="grid-template-rows: auto;">
+      <div class="pc-wb-rail">
+        <div class="pc-wb-cluster">
+          <div class="pc-segmented">
+            <button class="is-selected" type="button">Selected 12</button>
+            <button type="button">All 12,690</button>
+          </div>
+          <button class="pc-btn-ghost" style="min-height:28px; padding:0 10px; font-size:var(--type-label-dense-size);" type="button">Choose symbols</button>
+        </div>
+        <span class="pc-divider"></span>
+        <div class="pc-wb-cluster">
+          <label class="pc-wb-field"><span class="pc-wb-label">Timeframe</span>
+            <select class="pc-wb-select"><option>1 day</option></select></label>
+          <label class="pc-wb-field"><span class="pc-wb-label">Bars</span>
+            <input class="pc-wb-input" size="5" type="text" value="1000" /></label>
+        </div>
+        <span class="pc-divider"></span>
+        <div class="pc-wb-cluster">
+          <span class="pc-wb-label">UTC range</span>
+          <label class="pc-wb-field"><span class="pc-wb-label">From</span>
+            <input class="pc-wb-input" size="10" type="text" value="2024-01-01" /></label>
+          <label class="pc-wb-field"><span class="pc-wb-label">Through</span>
+            <input class="pc-wb-input" size="10" type="text" value="2026-08-01" /></label>
+        </div>
+        <span class="pc-wb-context">12 selected · up to 1,000 cached completed bars each · 2024-01-01 → 2026-08-01</span>
+        <span class="pc-wb-progress"><span style="width: 62%;"></span></span>
+      </div>
+    </div>
+    <p class="spec-note">Same eight controls as an ungrouped rail, three clusters deep. The
+      <code>divider</code> is the toolbar grammar from <strong>DESIGN.md § Layout</strong> (1px × 24px, 3px
+      margins) applied to a page rail. The context line is right-aligned and truncates to one line — it
+      never wraps and pushes the rail taller.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>segmented — states</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-segmented"><button class="is-selected" type="button">Selected 12</button><button type="button">All 12,690</button></div>
+        <span class="spec-tag">rest + selected</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-segmented"><button type="button">Selected 12</button><button class="is-hover" type="button">All 12,690</button></div>
+        <span class="spec-tag">hover · --surface-2</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-segmented"><button type="button" style="box-shadow: inset 0 0 0 2px var(--focus-ring);">Selected 12</button><button type="button">All 12,690</button></div>
+        <span class="spec-tag">focus · --focus-ring</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-segmented is-disabled"><button class="is-selected" type="button">Selected 12</button><button type="button">All 12,690</button></div>
+        <span class="spec-tag">disabled · 45%</span>
+      </div>
+    </div>
+    <p class="spec-note">Selected = the universal committed grammar: <code>--accent-soft</code> fill and a
+      40% accent hairline. Never a one-off accent tint, never accent ink on a tinted fill.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>rail fields — 28px controls, 11px ink</h2>
+    <div class="spec-row">
+      <div class="spec-item"><input class="pc-wb-input" type="text" value="1000" /><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><input class="pc-wb-input is-focus" type="text" value="1000" /><span class="spec-tag">focus · accent + glow</span></div>
+      <div class="spec-item"><input class="pc-wb-input is-disabled" type="text" value="1000" /><span class="spec-tag">disabled</span></div>
+      <div class="spec-item"><select class="pc-wb-select"><option>1 day</option></select><span class="spec-tag">select</span></div>
+    </div>
+    <p class="spec-note">Controls are 28px, not 25px, and their ink is <code>--type-label-dense</code> (11px),
+      not 10px — <strong>DESIGN.md</strong> puts an 11px floor under anything interactive. 10px caps are for
+      the labels beside them, which are not.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>tabs — accent underline, no fill</h2>
+    <div class="pc-tabs">
+      <button class="pc-tab is-selected" type="button">Overview</button>
+      <button class="pc-tab" type="button">Symbols</button>
+      <button class="pc-tab is-hover" type="button">Trades</button>
+      <button class="pc-tab" type="button">Language guide</button>
+    </div>
+    <p class="spec-note">The one deviation from "selected = <code>--accent-soft</code>": four filled tabs read
+      as four selected buttons. A 2px <code>--accent</code> bottom border plus <code>--text-strong</code> ink
+      marks the active tab instead.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>progress-rail — 2px, flush to the rail's hairline</h2>
+    <div class="spec-stage" style="padding: 0; position: relative; height: 41px; overflow: hidden;">
+      <span class="pc-wb-progress" style="bottom: 0;"><span style="width: 38%;"></span></span>
+    </div>
+    <p class="spec-note">Track <code>color-mix(--accent 15%, transparent)</code>, fill <code>--accent</code>.
+      It sits at <code>bottom: -1px</code> so it overlays the rail's bottom hairline rather than adding height.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>pager — the footer of every paged surface</h2>
+    <div class="pc-pager">
+      <span>Showing 1–100 of 12,690 rows</span>
+      <div class="pc-pager-actions">
+        <button class="is-disabled" type="button">Previous</button>
+        <button type="button">Next</button>
+      </div>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

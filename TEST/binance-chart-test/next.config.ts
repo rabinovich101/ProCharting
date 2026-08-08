@@ -1,6 +1,14 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Turbopack infers its root from the nearest lockfile and can wander outside
+  // the repo (there is a stray package-lock.json in $HOME), which breaks the
+  // relative imports into `packages/` — e.g. lib/strategy.ts → packages/proscript.
+  // Pin it to the monorepo root so resolution is deterministic.
+  turbopack: {
+    root: path.join(__dirname, "..", ".."),
+  },
   async rewrites() {
     const supabaseGateway =
       process.env.PROCHARTS_SUPABASE_PROXY_TARGET ?? "http://127.0.0.1:8000";
