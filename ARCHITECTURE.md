@@ -362,6 +362,20 @@ were promoted for this surface: `--positive-dense`/`--negative-dense`/`--warn-de
 dark), `--scrim`, and the radius/spacing/elevation scales the app had never declared
 even though `design/tokens.css` defined them.
 
+The route also carries the design system's **workbench type density**
+(`DESIGN.md § Typography, "Two densities"`). The dense tier has two settings: the
+*canvas* setting (10/11/12) that chart chrome is pixel-matched to TradingView with,
+and the *workbench* setting (12/13/14) for a page that is read rather than glanced
+at — measured off TradingView's own screener and financials pages, where table cells
+are 14/400, headers 14/700 sentence case and 11px appears only on chart axes. The
+setting is applied by restating the three canvas `-size` tokens on the page root
+(`.page` in `backtester.module.css`), so no individual rule knows which density it
+is in, the chart at `/` is untouched, and the components borrowed from the inline
+Strategy Lab re-type by inheritance without editing that shared module. Roles the
+reading tier needed and the scale lacked — `--type-cell-label` (14/600),
+`--type-mono-cell` (13/500), `--type-eyebrow-cap` (12/600 caps) — were promoted with
+it. `/scanner` is still on the canvas setting.
+
 `GET /backtests/:id/export/:format`, proxied by
 `/api/backtester/runs/:id/export/:format`, streams reports end-to-end without
 assembling them in browser or proxy memory. Terminal result/trade relations are

@@ -2,9 +2,11 @@
  * Backtester workbench — implements design/DESIGN.md § Workbench.
  * Drawn reference: design/gallery/components/{workbench,data-table,metrics}.html
  *
- * Tokens only. Radii are 4/6/8/pill/circle. Nothing interactive drops below
- * 11px; 10px is caps-labels only. --focus-ring is keyboard focus and nothing
- * else — in-flight work is --accent.
+ * Tokens only. Radii are 4/6/8/pill/circle. This page runs the *workbench*
+ * setting of the dense tier (see .page below): nothing drops below 12px, 12px is
+ * caps-eyebrows only, and the surfaces you actually read — table cells, rail
+ * fields, metric labels — are 13-14px. --focus-ring is keyboard focus and
+ * nothing else — in-flight work is --accent.
  *
  * This module is loaded AFTER StrategyLab.module.css (see the import order in
  * BacktesterClient.tsx), so equal-specificity rules here win. StrategyLab is
@@ -16,6 +18,28 @@
   color-scheme: light;
   height: 100dvh;
   min-height: 560px;
+
+  /* Workbench setting of the dense tier — DESIGN.md § Typography, "Two densities".
+     A chart is glanced at, so its chrome runs 10/11/12. A workbench is *read*, so
+     it runs one to three rungs up. Measured against TradingView's own full-page
+     read-surfaces: their screener table is 14/400 with 14/700 headers, their
+     metric tiles 14/600, their secondary rows 13px — 11px appears only on chart
+     axes. See design/proposals/workbench-reading-tier.md for the full capture.
+
+     Scoped to this root rather than changed globally for two reasons: the chart
+     at `/` keeps the canvas setting it was matched to TradingView with, and
+     everything StrategyLab renders inside this page inherits the page density
+     without editing that shared module (it is also the inline lab on `/`). */
+  --type-micro-cap-size: var(--type-eyebrow-cap-size);
+  --type-micro-cap-weight: var(--type-eyebrow-cap-weight);
+  --type-micro-cap-leading: var(--type-eyebrow-cap-leading);
+  --type-micro-cap-tracking: var(--type-eyebrow-cap-tracking);
+  --type-label-dense-size: var(--type-body-dense-strong-size);
+  --type-label-dense-leading: var(--type-body-dense-strong-leading);
+  --type-mono-dense-size: var(--type-mono-cell-size);
+  --type-mono-dense-leading: var(--type-mono-cell-leading);
+  --type-control-size: var(--type-body-dense-strong-size);
+  --type-control-leading: var(--type-body-dense-strong-leading);
 }
 
 /* ---------------------------------------------------------------------------
@@ -577,11 +601,20 @@
   padding: var(--space-5) var(--space-6);
 }
 
+/* The tile label is the thing you read to know what the number means, so it takes
+   the reading tier (TradingView's is 14/600). Sentence case, not caps: 14px
+   uppercase at 0.25px tracking is ~35% wider than the 10px caps this replaces and
+   would not survive the four-column grid. Caps stay on .metricSectionTitle, which
+   is a real eyebrow. */
 .metricGrid > div > dt {
-  line-height: 1.25;
+  font-size: var(--type-cell-label-size);
+  font-weight: var(--type-cell-label-weight);
+  letter-spacing: var(--type-cell-label-tracking);
+  line-height: var(--type-cell-label-leading);
   min-height: 2.5em;
   overflow: visible;
   text-overflow: clip;
+  text-transform: none;
   white-space: normal;
 }
 
@@ -648,14 +681,15 @@
   border-right: 0;
 }
 
+/* Same contract as the trades ledger header — see .tradesTable thead th. */
 .directionTable thead th {
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: 700;
+  letter-spacing: 0;
   line-height: 1.2;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 /* Every column gets a width — with only three fixed, the free columns ballooned
@@ -959,13 +993,18 @@
   font-weight: var(--type-mono-dense-weight);
 }
 
+/* Header is chrome, not data — but it still has to be read to know what the column
+   is. TradingView's screener header is 14/700 sentence case; ours takes the same
+   weight one rung down, and drops the caps for the same width reason as the metric
+   labels. The heavier bottom hairline still does the "this is the header" work. */
 .tradesTable thead th {
   background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-1));
   border-bottom: 1px solid var(--border-strong);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: 700;
+  letter-spacing: 0;
   padding: var(--space-4) var(--space-5);
+  text-transform: none;
 }
 
 .tradesTable td {

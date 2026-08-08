@@ -105,3 +105,84 @@ is shared with `/`'s inline lab and was deliberately not edited — the backtest
 loads after it and overrides by import order, which is the pattern the file already
 used. `app/scanner/` keeps its own off-system palette (`#2962ff`/`#089981`/`#f23645`)
 and is the origin of the skewed brand mark; systematising it is a separate job.
+
+---
+
+# Backtester type — raise `/backtester` to TradingView's reading tier
+
+Route: `TEST/binance-chart-test/app/backtester/` (`/backtester`).
+Reference: TradingView's own public full-page read-surfaces, measured live 2026-08-08.
+Trigger: the page was hard to read. Flow per `design/WORKFLOW.md`.
+
+## The measurement
+
+Across `backtester.module.css` + `StrategyLab.module.css`, 87 `font-size`
+declarations — **60 of them (69%) at 10px or 11px**: 27 `label-dense` (11), 25
+`micro-cap` (10 caps), 8 `mono-dense` (11).
+
+Cause was architectural, not sloppiness: `DESIGN.md § Workbench` prescribed the
+*chart-chrome* tier for a *page* (data tables "11px mono", rail fields "28px at
+label-dense (11px)", headers "10px caps"). Correct for chrome over a canvas you
+glance at — and pixel-matched to TradingView. Wrong for a page you read.
+
+TradingView, measured: screener table cells **14/400**, headers **14/700 sentence
+case**, 41px rows; financials metric labels **14/600**, values 18/400, secondary
+rows 13px. 11px appears only on mini-chart axis labels. Their 11px tier is canvas
+chrome — they just never let a page inherit it. Their 28px filter pill carries 14px
+text, so our 28px rail controls did not need to grow.
+
+## Checklist
+
+- [x] **1 · Propose** — `design/proposals/workbench-reading-tier.md` (deleted after promotion).
+- [x] **2 · Draw** — workbench tier on `.pc-wb`/`.pc-density-wb` in `gallery/preview.css`;
+      `pc-table thead th` and `pc-metric dt` re-typed; density class applied in
+      `components/{data-table,metrics}.html`.
+- [x] **3 · Review** — Playwright audit at 1440/1180/980/680/430, Overview + Trades.
+- [x] **4 · Promote** — `DESIGN.md § Typography → "Two densities"` + three new roles
+      (`cell-label` 14/600, `mono-cell` 13/500, `eyebrow-cap` 12/600 caps) in
+      `DESIGN.md` + `design/tokens.css`; § Workbench `data-table`/`rail-field`/
+      `metric-tile`/`command-bar` prose and the `components:` entries updated.
+- [x] **5 · Implement** — `.page` in `backtester.module.css` restates the three canvas
+      `-size` tokens as the workbench setting; precision rules drop caps and set 700/600
+      on `.tradesTable thead th`, `.directionTable thead th`, `.metricGrid > div > dt`.
+      `globals.css` gained the three new roles (**+17/−0, additive only**).
+      `StrategyLab.module.css` untouched — it re-types by inheritance.
+- [x] **6 · Verify** — see below.
+- [x] **7 · Sync** — `ARCHITECTURE.md § Dedicated advanced backtester` Visual layer;
+      this file.
+
+## Review
+
+**What changed on the page.** Nothing below 12px anywhere (was 60 declarations at
+10–11px). Measured distribution on the completed-run Overview at 1440px:
+13px/400 ×47, 14px/600 ×20 (metric labels), 12px/400 ×14, 16px/400 ×14,
+13px/500 ×11, 12px caps ×20, 13px/700 ×9 (table headers), 20px ×9.
+Hierarchy is now 12 eyebrow · 13 body/data · 14 metric label · 16 value · 20 anchor.
+
+**Caps dropped** on metric tile labels and table headers — forced by the size, not a
+separate opinion: uppercase at 0.25px tracking runs ~35% wider than the 10px caps it
+replaced and would not survive the four-column metric grid. TradingView uses sentence
+case for both. Caps survive on section eyebrows (`metricSectionTitle`, rail labels).
+
+**Mono cells land at 13px, not TradingView's 14px** — ours are mono ("numbers are
+mono" is a hard rule here and not there), and mono runs ~8% wider per glyph, so 13px
+mono ≈ 14px proportional in measure and the numeric columns hold.
+
+**Verification.**
+- `backtester.spec.ts` — 26/26 pass.
+- Audit at 1440/1180/980/680/430 × {Overview, Trades}: **0 elements under 12px, 0
+  clipped text nodes, 0 sideways page scroll** at every width.
+- `/` and `/scanner` unchanged, proven twice: app-code diff is exactly two files
+  (a route-scoped CSS module + `globals.css` additive-only), and a live probe shows
+  both routes still resolve the canvas tier — `micro-cap` 10px, `label-dense` 11px,
+  `mono-dense` 11px, `control` 12px — and still render 10/11px text.
+
+**Known follow-up.** `/scanner` has the same profile (9 `label-dense` + 7
+`micro-cap`) and `DESIGN.md § Workbench` already names it as the next workbench. It
+was deliberately left on the canvas setting for this pass and will read small until
+it gets the same treatment.
+
+**Environment note.** Running the e2e suite while another dev server was live on
+:3000 corrupted the shared `.next` (both Next dev servers write the same build dir,
+even on different ports) — the :3000 server now 500s on every route and needs a
+restart. Clearing `.next` alone does not recover a running server.

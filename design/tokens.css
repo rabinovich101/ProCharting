@@ -195,6 +195,27 @@
   --type-mono-dense-leading: 1.2;
   --type-mono-dense-tracking: 0;
 
+  /* -- Workbench setting of the dense tier (pages you read, not canvas chrome)
+     The three roles above are the *canvas* setting: 10/11/12, right for chrome
+     over a chart you glance at. A full-page workbench is read, so its dense tier
+     sits one to three rungs up — see DESIGN.md § Typography, "Two densities".
+     The rest of the workbench tier reuses caption (14/400), input (14/500),
+     body-dense (13/400) and body-dense-strong (13/600).                       */
+  --type-cell-label-size: 14px;  /* metric tile label — the 14px slot had no 600 */
+  --type-cell-label-weight: 600;
+  --type-cell-label-leading: 1.29;
+  --type-cell-label-tracking: 0;
+
+  --type-mono-cell-size: 13px;   /* workbench numeric cell (mono runs ~8% wider) */
+  --type-mono-cell-weight: 500;
+  --type-mono-cell-leading: 1.23;
+  --type-mono-cell-tracking: 0;
+
+  --type-eyebrow-cap-size: 12px; /* section eyebrow at workbench density         */
+  --type-eyebrow-cap-weight: 600;
+  --type-eyebrow-cap-leading: 1.33;
+  --type-eyebrow-cap-tracking: 0.25px;
+
   /* Radius scale (observed: 4 / 6 / 8 / pill / circle) */
   --radius-xs: 4px;   /* checks, swatches, micro chips        */
   --radius-sm: 6px;   /* inputs, list rows, small buttons     */
