@@ -112,6 +112,12 @@ html, body {
   color: var(--text-strong);
 }
 .pc-btn-toolbar:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+/* Account-only trigger: rest skin kept, label dimmed, lock glyph appended. It
+   stays clickable — the click opens the sign-in dialog. */
+.pc-btn-toolbar.is-locked > .pc-btn-label { opacity: 0.45; }
+.pc-btn-toolbar.is-locked > .pc-lock { color: var(--text-muted); flex: 0 0 auto; height: 12px; width: 12px; }
+.pc-btn-toolbar.is-locked:hover > .pc-lock,
+.pc-btn-toolbar.is-locked.is-hover > .pc-lock { color: var(--accent); }
 
 .pc-btn-primary,
 .pc-btn-ghost {
@@ -249,6 +255,20 @@ html, body {
   transform: rotate(45deg);
   width: 3px;
 }
+/* Locked = account-only, NOT disabled: the row still hovers and still takes a
+   click, because clicking it is what opens the sign-in dialog. Only the copy
+   drops to the disabled ink level so the row reads as unavailable-for-now. */
+.pc-menu-item.is-locked .pc-menu-label,
+.pc-menu-item.is-locked .pc-menu-hint { opacity: 0.45; }
+.pc-menu-item.is-locked .pc-menu-check { visibility: hidden; }
+.pc-menu-lock {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  height: 12px;
+  width: 12px;
+}
+.pc-menu-item.is-locked:hover .pc-menu-lock,
+.pc-menu-item.is-locked.is-hover .pc-menu-lock { color: var(--accent); }
 .pc-menu-label { flex: 1; }
 .pc-menu-hint {
   color: var(--text-muted);
@@ -298,6 +318,73 @@ html, body {
   justify-content: flex-end;
   padding: 12px 16px;
 }
+
+/* ---------- auth gate ---------- */
+
+.pc-authgate {
+  border-radius: var(--radius-md);
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+}
+.pc-authgate-behind {
+  filter: blur(6px) saturate(0.7);
+  pointer-events: none;
+  user-select: none;
+}
+.pc-authgate-veil {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-0) 62%, transparent);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: absolute;
+}
+.pc-authgate-card {
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-strong);
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  padding: 24px;
+  text-align: center;
+  width: min(380px, 100%);
+}
+.pc-authgate-mark {
+  align-items: center;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--radius-circle);
+  color: var(--accent);
+  display: flex;
+  height: 44px;
+  justify-content: center;
+  width: 44px;
+}
+.pc-authgate-copy { display: grid; gap: 6px; }
+.pc-authgate-copy h3 {
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  letter-spacing: var(--type-heading-sm-tracking);
+  margin: 0;
+}
+.pc-authgate-copy p {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  margin: 0;
+}
+.pc-authgate-actions { display: flex; gap: 8px; }
+.pc-authgate-back {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  text-decoration: none;
+}
+.pc-authgate-back:hover { color: var(--text-strong); }
 
 /* ---------- inputs ---------- */
 

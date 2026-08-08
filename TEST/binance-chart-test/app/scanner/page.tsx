@@ -1,6 +1,6 @@
 'use client';
 
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
   ArrowLeft,
   Bookmark,
@@ -70,14 +70,13 @@ import {
   type ScannerTableView,
 } from '@/lib/scanner';
 import { getAssetIconFallback } from '@/lib/assetIcons';
+import { AuthGate } from '@/components/auth/AuthGate';
+import { getSupabaseBrowserClient } from '@/lib/auth/supabaseBrowserClient';
 import styles from './scanner.module.css';
 
 const BATCH_SIZE = 100;
 const MAX_PRESETS = 20;
 const PRESET_STORAGE_KEY = 'procharting.scannerPresets';
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 const ASSET_LABELS: Record<ScannerAssetGroup, string> = {
   stocks: 'Stocks',
@@ -1231,11 +1230,6 @@ interface ScannerPresetRow {
   updated_at: string;
 }
 
-const createSupabaseClient = (): SupabaseClient | null => {
-  if (typeof window === 'undefined' || !SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return null;
-  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-};
-
 const loadLocalPresets = (): ScannerPreset[] => {
   if (typeof window === 'undefined') return [];
   try {
@@ -1355,7 +1349,7 @@ const scannerParams = (filters: ScannerFilterState, offset: number) => {
   return params;
 };
 
-export default function ScannerPage() {
+function ScannerWorkspace() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const presetStatusRevisionRef = useRef(0);
   const [filters, setFilters] = useState<ScannerFilterState>({ ...DEFAULT_SCANNER_FILTERS });
@@ -1423,7 +1417,7 @@ export default function ScannerPage() {
   }, []);
 
   useEffect(() => {
-    const supabase = createSupabaseClient();
+    const supabase = getSupabaseBrowserClient();
     supabaseRef.current = supabase;
     if (!supabase) return;
 
@@ -3006,5 +3000,17 @@ function SortHeader({
         </span>
       </button>
     </th>
+  );
+}
+
+/**
+ * The screener sits outside the free tier — a signed-out visitor gets the daily
+ * chart and drawing tools on `/`, and this page behind an account wall.
+ */
+export default function ScannerPage() {
+  return (
+    <AuthGate feature="the Screener">
+      <ScannerWorkspace />
+    </AuthGate>
   );
 }
