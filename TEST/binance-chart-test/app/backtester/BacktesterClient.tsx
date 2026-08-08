@@ -37,6 +37,7 @@ import styles from './backtester.module.css';
 type MobileView = 'editor' | 'results';
 type ResultTab = 'overview' | 'symbols' | 'trades' | 'guide';
 type ResultStatusFilter = 'all' | 'success' | 'error' | 'queued';
+type ReportExportFormat = 'csv' | 'pdf';
 
 const SOURCE_STORAGE_KEY = 'procharting.proscript.source.v1';
 const RUN_STORAGE_KEY = 'procharting.backtester.current-run.v1';
@@ -398,6 +399,10 @@ export function BacktesterClient() {
   const [tradeOffset, setTradeOffset] = useState(0);
   const [tradeQueryInput, setTradeQueryInput] = useState('');
   const [tradeQuery, setTradeQuery] = useState('');
+  const [exportFormat, setExportFormat] = useState<ReportExportFormat | null>(null);
+  const [exportError, setExportError] = useState('');
+  const [exportStatusMessage, setExportStatusMessage] = useState('');
+  const exportControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -411,6 +416,7 @@ export function BacktesterClient() {
   }, []);
 
   const activeRun = isActiveRun(run);
+  const reportExportAvailable = Boolean(run && !activeRun && run.completed > 0);
   const selectedCount = selectedSymbols.length;
   const displayedSelectedCount = run?.scope === 'selected' ? run.total : selectedCount;
   const displayedAllCount = run?.scope === 'all' ? run.total : universe.total;
@@ -452,6 +458,8 @@ export function BacktesterClient() {
       : 0;
 
   const clearCurrentRun = useCallback(() => {
+    exportControllerRef.current?.abort();
+    exportControllerRef.current = null;
     setRun(null);
     setResults(EMPTY_RESULTS);
     setTrades(EMPTY_TRADES);
@@ -461,8 +469,18 @@ export function BacktesterClient() {
     setTradesError('');
     setResultOffset(0);
     setTradeOffset(0);
+    setExportFormat(null);
+    setExportError('');
+    setExportStatusMessage('');
     persistCurrentRunId(null);
   }, []);
+
+  useEffect(
+    () => () => {
+      exportControllerRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -766,6 +784,55 @@ export function BacktesterClient() {
       void cancelRun();
     } else {
       void startRun();
+    }
+  };
+
+  const requestReportExport = async (format: ReportExportFormat) => {
+    if (!run || activeRun || run.completed === 0 || exportFormat) return;
+    const controller = new AbortController();
+    exportControllerRef.current?.abort();
+    exportControllerRef.current = controller;
+    setExportFormat(format);
+    setExportError('');
+    setExportStatusMessage('');
+    const downloadUrl = `/api/backtester/runs/${run.id}/export/${format}`;
+
+    try {
+      const response = await fetch(`${downloadUrl}?preflight=1`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        available?: unknown;
+        error?: unknown;
+      } | null;
+      if (!response.ok) {
+        throw new Error(
+          typeof payload?.error === 'string'
+            ? payload.error
+            : `Report export failed with HTTP ${response.status}.`,
+        );
+      }
+      if (payload?.available !== true) {
+        throw new Error('Report export did not become available.');
+      }
+      controller.signal.throwIfAborted();
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = '';
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setExportStatusMessage(`${format.toUpperCase()} report download requested.`);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setExportError(getErrorMessage(error));
+    } finally {
+      if (exportControllerRef.current === controller) {
+        exportControllerRef.current = null;
+        setExportFormat(null);
+      }
     }
   };
 
@@ -1121,30 +1188,76 @@ export function BacktesterClient() {
             </section>
 
             <section
-              aria-busy={activeRun || resultsLoading || tradesLoading}
+              aria-busy={activeRun || resultsLoading || tradesLoading || exportFormat !== null}
               aria-labelledby={resultsMobileTabId}
               className={labStyles.results}
               id={resultsPanelId}
               role="tabpanel"
             >
-              <div aria-label="Advanced backtest results" className={labStyles.tabs} role="tablist">
-                {resultTabs.map((tab) => (
-                  <button
-                    aria-controls={tab.panelId}
-                    aria-selected={activeTab === tab.id}
-                    className={labStyles.tab}
-                    id={tab.tabId}
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    role="tab"
-                    type="button"
+              <div className={styles.resultsHeader}>
+                <div
+                  aria-label="Advanced backtest results"
+                  className={`${labStyles.tabs} ${styles.resultTabs}`}
+                  role="tablist"
+                >
+                  {resultTabs.map((tab) => (
+                    <button
+                      aria-controls={tab.panelId}
+                      aria-selected={activeTab === tab.id}
+                      className={labStyles.tab}
+                      id={tab.tabId}
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      role="tab"
+                      type="button"
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {reportExportAvailable ? (
+                  <div
+                    aria-label="Export backtest report"
+                    className={styles.exportActions}
+                    role="group"
                   >
-                    {tab.label}
-                  </button>
-                ))}
+                    <button
+                      aria-busy={exportFormat === 'csv'}
+                      aria-label="Export backtest report as CSV"
+                      className={styles.exportButton}
+                      disabled={exportFormat !== null}
+                      onClick={() => void requestReportExport('csv')}
+                      type="button"
+                    >
+                      {exportFormat === 'csv' ? 'Checking…' : 'CSV'}
+                    </button>
+                    <button
+                      aria-busy={exportFormat === 'pdf'}
+                      aria-label="Export backtest report as PDF"
+                      className={styles.exportButton}
+                      disabled={exportFormat !== null}
+                      onClick={() => void requestReportExport('pdf')}
+                      type="button"
+                    >
+                      {exportFormat === 'pdf' ? 'Checking…' : 'PDF'}
+                    </button>
+                  </div>
+                ) : null}
+
+                <span aria-live="polite" className={labStyles.srOnly} role="status">
+                  {exportStatusMessage}
+                </span>
               </div>
 
               <div className={labStyles.resultBody}>
+                {exportError ? (
+                  <div className={labStyles.errorBanner} role="alert">
+                    <span className={labStyles.errorLabel}>Export unavailable</span>
+                    <span>{exportError}</span>
+                  </div>
+                ) : null}
+
                 {actionError ? (
                   <div className={labStyles.errorBanner} role="alert">
                     <span className={labStyles.errorLabel}>Backtest error</span>

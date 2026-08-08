@@ -350,6 +350,62 @@
   grid-template-columns: minmax(340px, 39%) minmax(0, 1fr);
 }
 
+.resultsHeader {
+  background: color-mix(in srgb, var(--surface-1) 93%, var(--surface-2));
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
+.resultTabs {
+  border-bottom: 0;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.resultTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.exportActions {
+  align-items: center;
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  gap: 4px;
+  padding: 0 7px;
+}
+
+.exportButton {
+  align-items: center;
+  appearance: none;
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  min-height: 24px;
+  min-width: 38px;
+  padding: 0 7px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.exportButton:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
+.exportButton:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
 .progressSummary {
   align-items: center;
   border-bottom: 1px solid var(--border-subtle);
@@ -965,6 +1021,7 @@
 .resultFilter select:focus-visible,
 .resultsPager button:focus-visible,
 .openChartLink:focus-visible,
+.exportButton:focus-visible,
 .selectorDialog button:focus-visible,
 .selectorDialog input:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);

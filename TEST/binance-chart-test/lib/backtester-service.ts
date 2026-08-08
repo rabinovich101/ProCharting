@@ -1,10 +1,13 @@
 const MARKET_DATA_URL = process.env.MARKET_DATA_URL?.replace(/\/+$/, '');
 const BACKTESTER_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_000) || 14_000;
+const BACKTESTER_EXPORT_HEADER_TIMEOUT_MS =
+  Number(process.env.MARKET_DATA_EXPORT_HEADER_TIMEOUT_MS ?? 60_000) || 60_000;
 
 interface BacktesterServiceRequest {
   method?: 'GET' | 'POST';
   path: string;
   request: Request;
+  stream?: boolean;
 }
 
 const unavailableResponse = () =>
@@ -14,15 +17,23 @@ export const proxyBacktesterService = async ({
   method = 'GET',
   path,
   request,
+  stream = false,
 }: BacktesterServiceRequest): Promise<Response> => {
   if (!MARKET_DATA_URL) return unavailableResponse();
 
   const incomingUrl = new URL(request.url);
   const serviceUrl = new URL(`${MARKET_DATA_URL}${path}`);
   serviceUrl.search = incomingUrl.search;
+  const timeoutController = new AbortController();
+  const timeout = setTimeout(
+    () =>
+      timeoutController.abort(
+        new DOMException('The advanced backtesting service timed out.', 'TimeoutError'),
+      ),
+    stream ? BACKTESTER_EXPORT_HEADER_TIMEOUT_MS : BACKTESTER_TIMEOUT_MS,
+  );
 
   try {
-    const timeoutSignal = AbortSignal.timeout(BACKTESTER_TIMEOUT_MS);
     const response = await fetch(serviceUrl, {
       body: method === 'POST' ? await request.text() : undefined,
       cache: 'no-store',
@@ -31,16 +42,27 @@ export const proxyBacktesterService = async ({
           ? { 'content-type': request.headers.get('content-type') ?? 'application/json' }
           : undefined,
       method,
-      signal: AbortSignal.any([request.signal, timeoutSignal]),
+      signal: AbortSignal.any([request.signal, timeoutController.signal]),
     });
+    if (stream) clearTimeout(timeout);
     const headers = new Headers({
       'content-type': response.headers.get('content-type') ?? 'application/json',
     });
-    for (const name of ['cache-control', 'etag', 'retry-after']) {
+    for (const name of [
+      'cache-control',
+      'content-disposition',
+      'content-length',
+      'etag',
+      'retry-after',
+      'x-content-type-options',
+    ]) {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(await response.text(), { headers, status: response.status });
+    return new Response(stream ? response.body : await response.text(), {
+      headers,
+      status: response.status,
+    });
   } catch (error) {
     request.signal.throwIfAborted();
     return Response.json(
@@ -52,5 +74,7 @@ export const proxyBacktesterService = async ({
       },
       { status: 503 },
     );
+  } finally {
+    clearTimeout(timeout);
   }
 };

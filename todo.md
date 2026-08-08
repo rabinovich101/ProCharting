@@ -1385,3 +1385,124 @@ and useful for selected-symbol and full-universe runs.
   HTTP 200 from the real Next Trades proxy, and zero console warnings/errors.
   Temporary QA services, tabs, viewport override, and Playwright artifacts were
   removed; `.env` was not modified.
+
+---
+
+# Dedicated backtester report export - Plan
+
+## Goal
+
+Add CSV and PDF download actions to the dedicated `/backtester` results pane for
+every terminal run that processed at least one symbol, including completed runs
+and stopped/cancelled runs with partial data.
+
+## Design and architecture decisions
+
+- **Subject / audience / job:** this is a research handoff for a trader who needs
+  to take a durable backtest snapshot out of the application. Keep the existing
+  light quant-ledger visual language, UI/monospace type roles, square compact
+  controls, and violet interaction accent. Reuse existing tokens and button
+  grammar; no new palette, font, decorative motif, or design-system primitive is
+  warranted for two utility actions.
+- **Placement and signature:** place direct `CSV` and `PDF` actions at the right
+  edge of the result-tab rail, making the report formats read like compact ledger
+  output stamps instead of a generic floating download card. Collapse cleanly on
+  the existing mobile results pane without changing the tab order or hiding the
+  format names behind icons.
+- **Eligibility:** the backend has no literal paused status. Treat a report as
+  exportable when its run is terminal and `completed > 0`; this covers completed,
+  partial, cancelled, and failed-after-progress outcomes while preventing empty
+  queued/running/zero-row downloads.
+- **Scalability and completeness:** generate both formats in the market-data
+  service from deterministic PostgreSQL keyset batches rather than assembling
+  report pages in browser memory. Terminal rows are immutable, and releasing the
+  shared-pool connection between batches prevents slow downloads from starving
+  workers or normal APIs. Stream each response through the existing Next proxy,
+  propagate disconnect cancellation, validate final row counts, and keep memory
+  bounded for full-universe reports with millions of stored trades.
+- **CSV contract:** emit one standards-compliant UTF-8 CSV with a stable union
+  schema and explicit `record_type` rows for report metadata, summary metrics,
+  per-symbol results, and closed trades. This preserves one-file semantics while
+  remaining parseable without section-specific header changes; quote spreadsheet
+  formula prefixes as plain data and escape commas, quotes, and newlines. Preserve
+  Unicode text and identify legacy runs whose aggregate trade count predates
+  detailed ledger storage.
+- **PDF contract:** stream a paginated landscape report with embedded DejaVu fonts,
+  run metadata/error, summary metrics, every symbol result, repeated table headers,
+  page numbers, and generation timestamp. Keep it human-readable and bounded by
+  reporting the stored-trade count/status plus a clear pointer to CSV for the full
+  ledger rather than attempting to print millions of trades.
+- **Interaction and failure:** use compact buttons that run a lightweight,
+  structured preflight before triggering the direct same-origin download, so the
+  browser owns normal download progress and filenames without buffering the file.
+  Keep both formats keyboard accessible, announce the requested download politely,
+  and surface readiness/service failures in the results pane.
+- **Scope:** add one export surface to the existing market-data API and a streaming
+  Next proxy route; reuse durable result/trade tables without changing the schema,
+  retention model, `.env`, or run lifecycle.
+
+## Checklist
+
+- [x] Trace terminal-state rules, durable result/trade storage, UI placement,
+      responsive behavior, proxy conventions, and the export test surface; reject
+      the initial unbounded browser-assembly design during independent review.
+- [x] Add keyset-backed CSV/PDF stream builders with safe filenames, complete CSV
+      data, Unicode fonts, legacy-ledger disclosure, and bounded PDF content.
+- [x] Add the guarded market-data export API and streaming HTTP route with
+      disconnect cancellation and download/cache headers.
+- [x] Add a genuinely streaming Next proxy route that preserves download headers
+      and allows long report generation without buffering the response.
+- [x] Replace client-side builders with accessible direct CSV/PDF actions using the
+      exact terminal-with-data eligibility rule and contained mobile layout.
+- [x] Add focused service, route/proxy, and Playwright regressions for completed and
+      stopped reports, zero-data/active suppression, multi-page PDF, complete CSV,
+      escaping/Unicode, headers, streaming behavior, and error contracts.
+- [x] Update `ARCHITECTURE.md` with the server-streaming export and report-format
+      contract.
+- [x] Run affected/full tests, TypeScript, lint/format, optimized build, dependency
+      audit, and `git diff --check`; fix task-related failures at their cause.
+- [x] Validate desktop and 390 px behavior with Playwright plus in-app
+      browser/DevTools, render and inspect a generated PDF, then remove generated
+      downloads, PDF PNGs, screenshots, test output, and temporary processes.
+- [x] Review the task-only diff, complete the review below, commit, push, verify
+      deployment as applicable, and leave the worktree clean without changing
+      `.env` or `AGENTS.md`.
+
+## Review
+
+- Added guarded CSV/PDF export endpoints for any non-active run with processed
+  data. The project has no literal paused lifecycle state, so stopped work is
+  represented by cancelled/partial terminal runs; those remain exportable while
+  queued, running, and terminal zero-data runs do not expose an export.
+- Reports stream from the market-data service through the Next route without
+  browser/proxy buffering. PostgreSQL result and trade reads use deterministic
+  1,000-row keyset batches and release pooled connections between chunks. Streams
+  stop on disconnect and verify final row counts so incomplete persistence cannot
+  be presented as a complete report.
+- CSV provides the full machine-readable record set: report metadata, summary,
+  every symbol result, and every stored trade. It preserves Unicode and neutralizes
+  spreadsheet formulas, including control-whitespace-prefixed payloads. PDF embeds
+  DejaVu fonts and produces a paginated landscape report containing metadata,
+  summary, run error, ledger status/count, and every symbol result; it points to CSV
+  for the potentially millions-row trade ledger.
+- Added compact, keyboard-accessible CSV/PDF controls to the result-tab rail. A
+  structured preflight surfaces readiness/service errors before the same-origin
+  download starts, while the browser retains native streaming progress and the
+  server-provided filename. The controls remain contained at 390 px. Independent
+  review also found and fixed a stalled-body edge case: preflight retains a bounded
+  full-response timeout, while only the actual file transfer switches to the
+  header-only streaming timeout.
+- Verification passed: 114 market-data tests (113 passed plus the expected macOS
+  `flock` skip), the complete app unit suite, market-data and optimized Next builds,
+  root/app TypeScript, targeted ESLint and Prettier, and the full dedicated-
+  backtester Playwright spec. The market-data production audit found zero
+  vulnerabilities; the app audit's five findings are pre-existing and unrelated to
+  the export dependencies.
+- A generated five-page PDF was rendered and inspected page by page; Unicode,
+  metadata, repeated headers, ledger disclosure, empty-value wording, and page
+  numbers were correct. Final review additionally bounded newline-heavy run errors
+  so PDFKit cannot create pages outside the report's header/footer counter. Browser/
+  DevTools QA verified desktop and 390 px containment,
+  successful preflight/download flow and filename, live-region feedback, no document
+  overflow, and an empty console. Temporary services, downloads, render images, and
+  QA artifacts were removed. `.env` and `AGENTS.md` were not modified.
