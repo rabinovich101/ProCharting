@@ -28,7 +28,20 @@ export interface UniverseResponse {
   nextOffset: number | null;
 }
 
+export interface BacktesterSidePerformance {
+  netProfit: number | null;
+  totalTrades: number | null;
+  winningTrades: number | null;
+  losingTrades: number | null;
+  winRatePercent: number | null;
+  averageTradeReturnPercent: number | null;
+  profitFactor: number | null;
+}
+
 export interface BacktesterSummary {
+  summarySchemaVersion: number;
+  tradeStatisticsComplete: boolean;
+  netProfit: number | null;
   profitable: number;
   capitalWeightedReturnPercent: number;
   medianReturnPercent: number;
@@ -36,6 +49,28 @@ export interface BacktesterSummary {
   totalTrades: number;
   winRatePercent: number;
   profitFactor: number | null;
+  winningTrades: number | null;
+  losingTrades: number | null;
+  averageWinner: number | null;
+  averageWinnerReturnPercent: number | null;
+  averageLoser: number | null;
+  averageLoserReturnPercent: number | null;
+  largestWinner: number | null;
+  largestWinnerReturnPercent: number | null;
+  largestLoser: number | null;
+  largestLoserReturnPercent: number | null;
+  averageTradeReturnPercent: number | null;
+  medianTradeReturnPercent: number | null;
+  medianTradeReturnEstimated: boolean | null;
+  expectancy: number | null;
+  averageRMultiple: number | null;
+  rMultipleTrades: number | null;
+  maxConsecutiveWins: number | null;
+  maxConsecutiveLosses: number | null;
+  averageHoldingBars: number | null;
+  averageHoldingMilliseconds: number | null;
+  longPerformance: BacktesterSidePerformance | null;
+  shortPerformance: BacktesterSidePerformance | null;
 }
 
 export interface BacktesterRun {
@@ -161,6 +196,67 @@ const readNumber = (record: JsonRecord | null, keys: readonly string[]): number 
 const readCount = (record: JsonRecord | null, keys: readonly string[]) =>
   Math.max(0, Math.floor(readNumber(record, keys) ?? 0));
 
+const readNullableCount = (record: JsonRecord | null, keys: readonly string[]) => {
+  const value = readNumber(record, keys);
+  return value === null ? null : Math.max(0, Math.floor(value));
+};
+
+const readBoolean = (record: JsonRecord | null, keys: readonly string[], fallback = false) => {
+  if (!record) return fallback;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'boolean') return value;
+    if (value === 1 || value === 'true') return true;
+    if (value === 0 || value === 'false') return false;
+  }
+  return fallback;
+};
+
+const readNullableBoolean = (record: JsonRecord | null, keys: readonly string[]) => {
+  if (!record) return null;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'boolean') return value;
+    if (value === 1 || value === 'true') return true;
+    if (value === 0 || value === 'false') return false;
+  }
+  return null;
+};
+
+const readRecord = (record: JsonRecord, keys: readonly string[]) => {
+  for (const key of keys) {
+    const value = asRecord(record[key]);
+    if (value) return value;
+  }
+  return null;
+};
+
+const readProfitFactor = (record: JsonRecord | null): number | null => {
+  const state = readString(record, ['profitFactorState', 'profit_factor_state']).toLowerCase();
+  if (state === 'infinite') return Number.POSITIVE_INFINITY;
+  if (state === 'undefined') return null;
+  return readNumber(record, ['profitFactor', 'profit_factor']);
+};
+
+const normalizeSidePerformance = (value: unknown): BacktesterSidePerformance | null => {
+  const record = asRecord(value);
+  if (!record) return null;
+  return {
+    netProfit: readNumber(record, ['netProfit', 'net_profit']),
+    totalTrades: readNullableCount(record, ['totalTrades', 'total_trades']),
+    winningTrades: readNullableCount(record, ['winningTrades', 'winning_trades']),
+    losingTrades: readNullableCount(record, ['losingTrades', 'losing_trades']),
+    winRatePercent: readNumber(record, ['winRatePercent', 'win_rate_percent']),
+    averageTradeReturnPercent: readNumber(record, [
+      'averageTradeReturnPercent',
+      'average_trade_return_percent',
+      'averageReturnPercent',
+      'average_return_percent',
+    ]),
+    profitFactor: readProfitFactor(record),
+  };
+};
+
 const readNullableDate = (record: JsonRecord, keys: readonly string[]) => {
   for (const key of keys) {
     const value = record[key];
@@ -175,17 +271,25 @@ const readNullableDate = (record: JsonRecord, keys: readonly string[]) => {
 const normalizeSummary = (value: unknown): BacktesterSummary | null => {
   const record = asRecord(value);
   if (!record) return null;
-  const profitFactorState = readString(record, [
-    'profitFactorState',
-    'profit_factor_state',
-  ]).toLowerCase();
-  const profitFactor =
-    profitFactorState === 'infinite'
-      ? Number.POSITIVE_INFINITY
-      : profitFactorState === 'undefined'
-        ? null
-        : readNumber(record, ['profitFactor', 'profit_factor']);
+  const longPerformance = readRecord(record, ['longPerformance', 'long_performance']);
+  const shortPerformance = readRecord(record, ['shortPerformance', 'short_performance']);
+  const averageWinner = readRecord(record, ['averageWinner', 'average_winner']);
+  const averageLoser = readRecord(record, ['averageLoser', 'average_loser']);
+  const largestWinner = readRecord(record, ['largestWinner', 'largest_winner']);
+  const largestLoser = readRecord(record, ['largestLoser', 'largest_loser']);
   return {
+    summarySchemaVersion:
+      readNullableCount(record, [
+        'summarySchemaVersion',
+        'summary_schema_version',
+        'schemaVersion',
+        'schema_version',
+      ]) ?? 1,
+    tradeStatisticsComplete: readBoolean(record, [
+      'tradeStatisticsComplete',
+      'trade_statistics_complete',
+    ]),
+    netProfit: readNumber(record, ['netProfit', 'net_profit']),
     profitable: readCount(record, ['profitable']),
     capitalWeightedReturnPercent:
       readNumber(record, [
@@ -198,7 +302,80 @@ const normalizeSummary = (value: unknown): BacktesterSummary | null => {
       readNumber(record, ['worstDrawdownPercent', 'worst_drawdown_percent']) ?? 0,
     totalTrades: readCount(record, ['totalTrades', 'total_trades']),
     winRatePercent: readNumber(record, ['winRatePercent', 'win_rate_percent']) ?? 0,
-    profitFactor,
+    profitFactor: readProfitFactor(record),
+    winningTrades: readNullableCount(record, ['winningTrades', 'winning_trades']),
+    losingTrades: readNullableCount(record, ['losingTrades', 'losing_trades']),
+    averageWinner:
+      readNumber(averageWinner, ['netProfit', 'net_profit']) ??
+      readNumber(record, [
+        'averageWinnerAmount',
+        'average_winner_amount',
+        'averageWinner',
+        'average_winner',
+      ]),
+    averageWinnerReturnPercent:
+      readNumber(averageWinner, ['returnPercent', 'return_percent']) ??
+      readNumber(record, ['averageWinnerReturnPercent', 'average_winner_return_percent']),
+    averageLoser:
+      readNumber(averageLoser, ['netProfit', 'net_profit']) ??
+      readNumber(record, [
+        'averageLoserAmount',
+        'average_loser_amount',
+        'averageLoser',
+        'average_loser',
+      ]),
+    averageLoserReturnPercent:
+      readNumber(averageLoser, ['returnPercent', 'return_percent']) ??
+      readNumber(record, ['averageLoserReturnPercent', 'average_loser_return_percent']),
+    largestWinner:
+      readNumber(largestWinner, ['netProfit', 'net_profit']) ??
+      readNumber(record, [
+        'largestWinnerAmount',
+        'largest_winner_amount',
+        'largestWinner',
+        'largest_winner',
+      ]),
+    largestWinnerReturnPercent:
+      readNumber(largestWinner, ['returnPercent', 'return_percent']) ??
+      readNumber(record, ['largestWinnerReturnPercent', 'largest_winner_return_percent']),
+    largestLoser:
+      readNumber(largestLoser, ['netProfit', 'net_profit']) ??
+      readNumber(record, [
+        'largestLoserAmount',
+        'largest_loser_amount',
+        'largestLoser',
+        'largest_loser',
+      ]),
+    largestLoserReturnPercent:
+      readNumber(largestLoser, ['returnPercent', 'return_percent']) ??
+      readNumber(record, ['largestLoserReturnPercent', 'largest_loser_return_percent']),
+    averageTradeReturnPercent: readNumber(record, [
+      'averageTradeReturnPercent',
+      'average_trade_return_percent',
+    ]),
+    medianTradeReturnPercent: readNumber(record, [
+      'medianTradeReturnPercent',
+      'median_trade_return_percent',
+    ]),
+    medianTradeReturnEstimated: readNullableBoolean(record, [
+      'medianTradeReturnEstimated',
+      'median_trade_return_estimated',
+    ]),
+    expectancy: readNumber(record, ['expectancy']),
+    averageRMultiple: readNumber(record, ['averageRMultiple', 'average_r_multiple']),
+    rMultipleTrades: readNullableCount(record, ['rMultipleTrades', 'r_multiple_trades']),
+    maxConsecutiveWins: readNullableCount(record, ['maxConsecutiveWins', 'max_consecutive_wins']),
+    maxConsecutiveLosses: readNullableCount(record, [
+      'maxConsecutiveLosses',
+      'max_consecutive_losses',
+    ]),
+    averageHoldingBars: readNumber(record, ['averageHoldingBars', 'average_holding_bars']),
+    averageHoldingMilliseconds: readNumber(record, [
+      'averageHoldingMilliseconds',
+      'average_holding_milliseconds',
+    ]),
+    longPerformance: normalizeSidePerformance(longPerformance),
+    shortPerformance: normalizeSidePerformance(shortPerformance),
   };
 };
 

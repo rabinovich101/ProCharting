@@ -3,11 +3,18 @@ import { hostname } from 'node:os';
 import { setImmediate as yieldToEventLoop, setTimeout as delay } from 'node:timers/promises';
 
 import {
+  STRATEGY_METRICS_SCHEMA_VERSION,
   compileProScript,
+  mergeStrategyReturnQuantileSketches,
+  readStrategyReturnQuantile,
   runCompiledProScriptCompact,
   type CompiledProScript,
   type StrategyCandle,
   type StrategyMetrics,
+  type StrategyReturnQuantileSketch,
+  type StrategySideStatistics,
+  type StrategyTradeExtreme,
+  type StrategyTradeStatistics,
 } from '../../../packages/proscript/src/index.ts';
 import { selectLatestCandles, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
@@ -19,6 +26,7 @@ export const BACKTEST_MAX_SOURCE_BYTES = 100_000;
 export const BACKTEST_MAX_PAGE_SIZE = 250;
 export const BACKTEST_FULL_MIN_COVERAGE = 0.9;
 export const BACKTEST_ENGINE_VERSION = 'proscript-v1';
+export const BACKTEST_SUMMARY_SCHEMA_VERSION = 2;
 export const BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS = 8;
 export const BACKTEST_DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 export const BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
@@ -50,7 +58,32 @@ export interface SerializableStrategyMetrics extends Omit<StrategyMetrics, 'prof
   profitFactorState: ProfitFactorState;
 }
 
+export type PublicStrategyTradeStatistics = Omit<StrategyTradeStatistics, 'returnQuantileSketch'>;
+
+export interface PublicSerializableStrategyMetrics
+  extends Omit<SerializableStrategyMetrics, 'tradeStatistics'> {
+  tradeStatistics: PublicStrategyTradeStatistics;
+}
+
+export interface BacktestTradeOutcome {
+  netProfit: number;
+  returnPercent: number | null;
+}
+
+export interface BacktestSidePerformance {
+  netProfit: number;
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  winRatePercent: number | null;
+  averageReturnPercent: number | null;
+  profitFactor: number | null;
+  profitFactorState: ProfitFactorState;
+}
+
 export interface BacktestSummary {
+  summarySchemaVersion: number;
+  tradeStatisticsComplete: boolean;
   requested: number;
   succeeded: number;
   failed: number;
@@ -58,10 +91,29 @@ export interface BacktestSummary {
   capitalWeightedReturnPercent: number;
   medianReturnPercent: number;
   worstDrawdownPercent: number;
+  netProfit: number | null;
   totalTrades: number;
+  winningTrades: number | null;
+  losingTrades: number | null;
   winRatePercent: number;
   profitFactor: number | null;
   profitFactorState: ProfitFactorState;
+  averageWinner: BacktestTradeOutcome | null;
+  averageLoser: BacktestTradeOutcome | null;
+  largestWinner: BacktestTradeOutcome | null;
+  largestLoser: BacktestTradeOutcome | null;
+  averageTradeReturnPercent: number | null;
+  medianTradeReturnPercent: number | null;
+  medianTradeReturnEstimated: boolean | null;
+  expectancy: number | null;
+  averageRMultiple: number | null;
+  rMultipleTrades: number | null;
+  maxConsecutiveWins: number | null;
+  maxConsecutiveLosses: number | null;
+  averageHoldingBars: number | null;
+  averageHoldingMilliseconds: number | null;
+  longPerformance: BacktestSidePerformance | null;
+  shortPerformance: BacktestSidePerformance | null;
 }
 
 export interface BacktestRunResource {
@@ -95,7 +147,7 @@ export interface BacktestResultResource {
   barsUsed: number;
   historyStart: number | null;
   historyEnd: number | null;
-  metrics: SerializableStrategyMetrics | null;
+  metrics: PublicSerializableStrategyMetrics | null;
   error: string | null;
 }
 
@@ -159,7 +211,7 @@ export interface PendingBacktestTarget {
 
 interface StoredBacktestResult {
   status: BacktestStoredResultStatus;
-  metrics: SerializableStrategyMetrics | string | null;
+  metrics: unknown | string | null;
 }
 
 export interface BacktestResultWrite {
@@ -191,6 +243,124 @@ const parseJsonObject = <Value>(value: Value | string | null): Value | null => {
   return typeof value === 'string' ? (JSON.parse(value) as Value) : value;
 };
 
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const nonnegativeIntegerOrNull = (value: unknown): number | null => {
+  const finite = finiteOrNull(value);
+  return finite === null ? null : Math.max(0, Math.floor(finite));
+};
+
+const profitFactorFromRecord = (
+  record: Record<string, unknown>,
+): { profitFactor: number | null; profitFactorState: ProfitFactorState } => {
+  const profitFactor = finiteOrNull(record.profitFactor);
+  const state = record.profitFactorState;
+  if (state === 'infinite') return { profitFactor: null, profitFactorState: 'infinite' };
+  if (state === 'undefined') return { profitFactor: null, profitFactorState: 'undefined' };
+  return profitFactor === null
+    ? { profitFactor: null, profitFactorState: 'undefined' }
+    : { profitFactor, profitFactorState: 'finite' };
+};
+
+const normalizeStoredTradeOutcome = (value: unknown): BacktestTradeOutcome | null => {
+  if (!isRecord(value)) return null;
+  const netProfit = finiteOrNull(value.netProfit);
+  if (netProfit === null) return null;
+  return { netProfit, returnPercent: finiteOrNull(value.returnPercent) };
+};
+
+const normalizeStoredSidePerformance = (value: unknown): BacktestSidePerformance | null => {
+  if (!isRecord(value)) return null;
+  const netProfit = finiteOrNull(value.netProfit);
+  const totalTrades = nonnegativeIntegerOrNull(value.totalTrades);
+  const winningTrades = nonnegativeIntegerOrNull(value.winningTrades);
+  const losingTrades = nonnegativeIntegerOrNull(value.losingTrades);
+  if (
+    netProfit === null ||
+    totalTrades === null ||
+    winningTrades === null ||
+    losingTrades === null
+  ) {
+    return null;
+  }
+  return {
+    netProfit,
+    totalTrades,
+    winningTrades,
+    losingTrades,
+    winRatePercent: finiteOrNull(value.winRatePercent),
+    averageReturnPercent: finiteOrNull(value.averageReturnPercent),
+    ...profitFactorFromRecord(value),
+  };
+};
+
+const normalizeStoredBacktestSummary = (
+  value: BacktestSummary | string | null,
+): BacktestSummary | null => {
+  const parsed = parseJsonObject<Record<string, unknown>>(
+    value as Record<string, unknown> | string | null,
+  );
+  if (!isRecord(parsed)) return null;
+  const summarySchemaVersion = nonnegativeIntegerOrNull(parsed.summarySchemaVersion) ?? 1;
+  return {
+    summarySchemaVersion,
+    tradeStatisticsComplete:
+      summarySchemaVersion >= BACKTEST_SUMMARY_SCHEMA_VERSION &&
+      parsed.tradeStatisticsComplete === true,
+    requested: nonnegativeIntegerOrNull(parsed.requested) ?? 0,
+    succeeded: nonnegativeIntegerOrNull(parsed.succeeded) ?? 0,
+    failed: nonnegativeIntegerOrNull(parsed.failed) ?? 0,
+    profitable: nonnegativeIntegerOrNull(parsed.profitable) ?? 0,
+    capitalWeightedReturnPercent: finiteOrNull(parsed.capitalWeightedReturnPercent) ?? 0,
+    medianReturnPercent: finiteOrNull(parsed.medianReturnPercent) ?? 0,
+    worstDrawdownPercent: finiteOrNull(parsed.worstDrawdownPercent) ?? 0,
+    netProfit: finiteOrNull(parsed.netProfit),
+    totalTrades: nonnegativeIntegerOrNull(parsed.totalTrades) ?? 0,
+    winningTrades: nonnegativeIntegerOrNull(parsed.winningTrades),
+    losingTrades: nonnegativeIntegerOrNull(parsed.losingTrades),
+    winRatePercent: finiteOrNull(parsed.winRatePercent) ?? 0,
+    ...profitFactorFromRecord(parsed),
+    averageWinner: normalizeStoredTradeOutcome(parsed.averageWinner),
+    averageLoser: normalizeStoredTradeOutcome(parsed.averageLoser),
+    largestWinner: normalizeStoredTradeOutcome(parsed.largestWinner),
+    largestLoser: normalizeStoredTradeOutcome(parsed.largestLoser),
+    averageTradeReturnPercent: finiteOrNull(parsed.averageTradeReturnPercent),
+    medianTradeReturnPercent: finiteOrNull(parsed.medianTradeReturnPercent),
+    medianTradeReturnEstimated:
+      typeof parsed.medianTradeReturnEstimated === 'boolean'
+        ? parsed.medianTradeReturnEstimated
+        : null,
+    expectancy: finiteOrNull(parsed.expectancy),
+    averageRMultiple: finiteOrNull(parsed.averageRMultiple),
+    rMultipleTrades: nonnegativeIntegerOrNull(parsed.rMultipleTrades),
+    maxConsecutiveWins: nonnegativeIntegerOrNull(parsed.maxConsecutiveWins),
+    maxConsecutiveLosses: nonnegativeIntegerOrNull(parsed.maxConsecutiveLosses),
+    averageHoldingBars: finiteOrNull(parsed.averageHoldingBars),
+    averageHoldingMilliseconds: finiteOrNull(parsed.averageHoldingMilliseconds),
+    longPerformance: normalizeStoredSidePerformance(parsed.longPerformance),
+    shortPerformance: normalizeStoredSidePerformance(parsed.shortPerformance),
+  };
+};
+
+const strategyMetricsForApi = (
+  value: unknown | string | null,
+): PublicSerializableStrategyMetrics | null => {
+  const parsed = parseJsonObject<Record<string, unknown>>(
+    value as Record<string, unknown> | string | null,
+  );
+  if (!isRecord(parsed)) return null;
+  if (!isRecord(parsed.tradeStatistics)) {
+    return parsed as unknown as PublicSerializableStrategyMetrics;
+  }
+  const publicTradeStatistics = { ...parsed.tradeStatistics };
+  delete publicTradeStatistics.returnQuantileSketch;
+  return {
+    ...parsed,
+    tradeStatistics: publicTradeStatistics,
+  } as unknown as PublicSerializableStrategyMetrics;
+};
+
 const mapRun = (row: BacktestRunRow): BacktestRunResource => ({
   id: row.id,
   scope: row.scope,
@@ -207,7 +377,7 @@ const mapRun = (row: BacktestRunRow): BacktestRunResource => ({
     succeeded: row.succeeded_count,
     failed: row.failed_count,
   },
-  summary: parseJsonObject(row.summary),
+  summary: normalizeStoredBacktestSummary(row.summary),
   cancellationRequested: row.cancel_requested_at !== null,
   error: row.error,
   createdAt: asIsoString(row.created_at)!,
@@ -583,7 +753,7 @@ export const getBacktestResults = async (
       bars_used: number | null;
       history_start: number | null;
       history_end: number | null;
-      metrics: SerializableStrategyMetrics | string | null;
+      metrics: unknown | string | null;
       error: string | null;
     };
     return {
@@ -593,7 +763,7 @@ export const getBacktestResults = async (
       barsUsed: row.bars_used ?? 0,
       historyStart: row.history_start,
       historyEnd: row.history_end,
-      metrics: parseJsonObject(row.metrics),
+      metrics: strategyMetricsForApi(row.metrics),
       error: row.error,
     } satisfies BacktestResultResource;
   });
@@ -705,20 +875,27 @@ export const claimBacktestRun = async (
 
 export const finalizeExpiredCancelledRuns = async (db: Db): Promise<void> => {
   await db.query(
-    `update public.strategy_backtest_runs
-        set status = 'cancelled',
-            completed_at = coalesce(completed_at, now()),
-            lease_owner = null,
-            lease_expires_at = null,
-            updated_at = now()
-      where cancel_requested_at is not null
-        and (
-          status = 'queued'
-          or (
-            status = 'running'
-            and coalesce(lease_expires_at, '-infinity'::timestamptz) < now()
+    `with finalized as (
+       update public.strategy_backtest_runs
+          set status = 'cancelled',
+              completed_at = coalesce(completed_at, now()),
+              lease_owner = null,
+              lease_expires_at = null,
+              updated_at = now()
+        where cancel_requested_at is not null
+          and (
+            status = 'queued'
+            or (
+              status = 'running'
+              and coalesce(lease_expires_at, '-infinity'::timestamptz) < now()
+            )
           )
-        )`,
+        returning id
+     )
+     update public.strategy_backtest_results as result
+        set metrics = result.metrics #- '{tradeStatistics,returnQuantileSketch}'
+       from finalized
+      where result.run_id = finalized.id and result.metrics is not null`,
   );
 };
 
@@ -836,9 +1013,70 @@ const loadStoredBacktestResults = async (db: Db, id: string): Promise<StoredBack
 
 const normalizedFinite = (value: number): number => (Number.isFinite(value) ? value : 0);
 
+const normalizedCount = (value: number): number => Math.max(0, Math.floor(normalizedFinite(value)));
+
+const normalizeTradeExtreme = (value: StrategyTradeExtreme | null): StrategyTradeExtreme | null =>
+  value && Number.isFinite(value.netProfit) && Number.isFinite(value.returnPercent)
+    ? { netProfit: value.netProfit, returnPercent: value.returnPercent }
+    : null;
+
+const normalizeReturnQuantileSketch = (
+  sketch: StrategyReturnQuantileSketch,
+): StrategyReturnQuantileSketch => {
+  const centroids = (Array.isArray(sketch.centroids) ? sketch.centroids : []).flatMap(
+    (centroid): [number, number][] =>
+      Array.isArray(centroid) &&
+      Number.isFinite(centroid[0]) &&
+      Number.isFinite(centroid[1]) &&
+      centroid[1] > 0
+        ? [[centroid[0], centroid[1]]]
+        : [],
+  );
+  const count = Math.max(0, Math.round(centroids.reduce((sum, [, weight]) => sum + weight, 0)));
+  return {
+    count,
+    estimated:
+      sketch.estimated === true ||
+      centroids.length !== sketch.centroids.length ||
+      !Number.isFinite(sketch.count) ||
+      Math.round(sketch.count) !== count,
+    centroids,
+  };
+};
+
+const normalizeSideStatistics = (side: StrategySideStatistics): StrategySideStatistics => ({
+  totalTrades: normalizedCount(side.totalTrades),
+  winningTrades: normalizedCount(side.winningTrades),
+  losingTrades: normalizedCount(side.losingTrades),
+  netProfit: normalizedFinite(side.netProfit),
+  grossProfit: Math.max(0, normalizedFinite(side.grossProfit)),
+  grossLoss: Math.max(0, normalizedFinite(side.grossLoss)),
+  returnPercentSum: normalizedFinite(side.returnPercentSum),
+});
+
+const normalizeTradeStatistics = (
+  statistics: StrategyTradeStatistics,
+): StrategyTradeStatistics => ({
+  returnPercentSum: normalizedFinite(statistics.returnPercentSum),
+  winningReturnPercentSum: normalizedFinite(statistics.winningReturnPercentSum),
+  losingReturnPercentSum: normalizedFinite(statistics.losingReturnPercentSum),
+  largestWinner: normalizeTradeExtreme(statistics.largestWinner),
+  largestLoser: normalizeTradeExtreme(statistics.largestLoser),
+  returnQuantileSketch: normalizeReturnQuantileSketch(statistics.returnQuantileSketch),
+  rMultipleSum: normalizedFinite(statistics.rMultipleSum),
+  rMultipleTrades: normalizedCount(statistics.rMultipleTrades),
+  maxConsecutiveWins: normalizedCount(statistics.maxConsecutiveWins),
+  maxConsecutiveLosses: normalizedCount(statistics.maxConsecutiveLosses),
+  holdingBarsSum: Math.max(0, normalizedFinite(statistics.holdingBarsSum)),
+  holdingMillisecondsSum: Math.max(0, normalizedFinite(statistics.holdingMillisecondsSum)),
+  long: normalizeSideStatistics(statistics.long),
+  short: normalizeSideStatistics(statistics.short),
+});
+
 export const normalizeStrategyMetrics = (
   metrics: StrategyMetrics,
 ): SerializableStrategyMetrics => ({
+  metricsSchemaVersion: STRATEGY_METRICS_SCHEMA_VERSION,
   initialCapital: normalizedFinite(metrics.initialCapital),
   finalEquity: normalizedFinite(metrics.finalEquity),
   netProfit: normalizedFinite(metrics.netProfit),
@@ -846,12 +1084,12 @@ export const normalizeStrategyMetrics = (
   maxDrawdown: normalizedFinite(metrics.maxDrawdown),
   maxDrawdownPercent: normalizedFinite(metrics.maxDrawdownPercent),
   totalCommission: normalizedFinite(metrics.totalCommission),
-  totalTrades: Math.max(0, Math.floor(normalizedFinite(metrics.totalTrades))),
-  winningTrades: Math.max(0, Math.floor(normalizedFinite(metrics.winningTrades))),
-  losingTrades: Math.max(0, Math.floor(normalizedFinite(metrics.losingTrades))),
+  totalTrades: normalizedCount(metrics.totalTrades),
+  winningTrades: normalizedCount(metrics.winningTrades),
+  losingTrades: normalizedCount(metrics.losingTrades),
   winRatePercent: normalizedFinite(metrics.winRatePercent),
-  grossProfit: normalizedFinite(metrics.grossProfit),
-  grossLoss: normalizedFinite(metrics.grossLoss),
+  grossProfit: Math.max(0, normalizedFinite(metrics.grossProfit)),
+  grossLoss: Math.max(0, normalizedFinite(metrics.grossLoss)),
   profitFactor:
     metrics.profitFactor !== null && Number.isFinite(metrics.profitFactor)
       ? metrics.profitFactor
@@ -865,49 +1103,333 @@ export const normalizeStrategyMetrics = (
   buyAndHoldReturn: normalizedFinite(metrics.buyAndHoldReturn),
   buyAndHoldReturnPercent: normalizedFinite(metrics.buyAndHoldReturnPercent),
   exposurePercent: normalizedFinite(metrics.exposurePercent),
+  tradeStatistics: normalizeTradeStatistics(metrics.tradeStatistics),
 });
+
+interface StoredMetricView {
+  initialCapital: number;
+  netProfit: number;
+  netProfitPercent: number;
+  maxDrawdownPercent: number;
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  grossProfit: number;
+  grossLoss: number;
+  tradeStatistics: StrategyTradeStatistics | null;
+}
+
+const isFiniteRecordNumber = (record: Record<string, unknown>, name: string): boolean =>
+  typeof record[name] === 'number' && Number.isFinite(record[name]);
+
+const isNonnegativeRecordInteger = (record: Record<string, unknown>, name: string): boolean =>
+  isFiniteRecordNumber(record, name) && Number.isInteger(record[name]) && Number(record[name]) >= 0;
+
+const isStoredTradeExtreme = (value: unknown): value is StrategyTradeExtreme =>
+  isRecord(value) &&
+  isFiniteRecordNumber(value, 'netProfit') &&
+  isFiniteRecordNumber(value, 'returnPercent');
+
+const approximatelyEqual = (left: number, right: number): boolean =>
+  Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right));
+
+const isStoredReturnQuantileSketch = (value: unknown): value is StrategyReturnQuantileSketch =>
+  isRecord(value) &&
+  isNonnegativeRecordInteger(value, 'count') &&
+  typeof value.estimated === 'boolean' &&
+  Array.isArray(value.centroids) &&
+  value.centroids.every(
+    (centroid) =>
+      Array.isArray(centroid) &&
+      centroid.length === 2 &&
+      typeof centroid[0] === 'number' &&
+      Number.isFinite(centroid[0]) &&
+      typeof centroid[1] === 'number' &&
+      Number.isFinite(centroid[1]) &&
+      centroid[1] > 0,
+  ) &&
+  approximatelyEqual(
+    value.centroids.reduce((sum, centroid) => sum + Number(centroid[1]), 0),
+    Number(value.count),
+  );
+
+const isStoredSideStatistics = (value: unknown): value is StrategySideStatistics =>
+  isRecord(value) &&
+  ['totalTrades', 'winningTrades', 'losingTrades'].every((name) =>
+    isNonnegativeRecordInteger(value, name),
+  ) &&
+  ['netProfit', 'grossProfit', 'grossLoss', 'returnPercentSum'].every((name) =>
+    isFiniteRecordNumber(value, name),
+  ) &&
+  Number(value.grossProfit) >= 0 &&
+  Number(value.grossLoss) >= 0 &&
+  Number(value.winningTrades) + Number(value.losingTrades) <= Number(value.totalTrades);
+
+const readStoredTradeStatistics = (
+  metrics: Record<string, unknown>,
+): StrategyTradeStatistics | null => {
+  if (metrics.metricsSchemaVersion !== STRATEGY_METRICS_SCHEMA_VERSION) return null;
+  const value = metrics.tradeStatistics;
+  if (!isRecord(value)) return null;
+  if (
+    ![
+      'returnPercentSum',
+      'winningReturnPercentSum',
+      'losingReturnPercentSum',
+      'rMultipleSum',
+      'holdingBarsSum',
+      'holdingMillisecondsSum',
+    ].every((name) => isFiniteRecordNumber(value, name)) ||
+    !['rMultipleTrades', 'maxConsecutiveWins', 'maxConsecutiveLosses'].every((name) =>
+      isNonnegativeRecordInteger(value, name),
+    ) ||
+    (value.largestWinner !== null && !isStoredTradeExtreme(value.largestWinner)) ||
+    (value.largestLoser !== null && !isStoredTradeExtreme(value.largestLoser)) ||
+    !isStoredReturnQuantileSketch(value.returnQuantileSketch) ||
+    !isStoredSideStatistics(value.long) ||
+    !isStoredSideStatistics(value.short)
+  ) {
+    return null;
+  }
+  const statistics = value as unknown as StrategyTradeStatistics;
+  const sides = [statistics.long, statistics.short];
+  if (
+    sides.reduce((sum, side) => sum + side.totalTrades, 0) !== Number(metrics.totalTrades) ||
+    sides.reduce((sum, side) => sum + side.winningTrades, 0) !== Number(metrics.winningTrades) ||
+    sides.reduce((sum, side) => sum + side.losingTrades, 0) !== Number(metrics.losingTrades) ||
+    statistics.returnQuantileSketch.count !== Number(metrics.totalTrades) ||
+    !approximatelyEqual(
+      sides.reduce((sum, side) => sum + side.netProfit, 0),
+      Number(metrics.netProfit),
+    ) ||
+    !approximatelyEqual(
+      sides.reduce((sum, side) => sum + side.grossProfit, 0),
+      Number(metrics.grossProfit),
+    ) ||
+    !approximatelyEqual(
+      sides.reduce((sum, side) => sum + side.grossLoss, 0),
+      Number(metrics.grossLoss),
+    ) ||
+    !approximatelyEqual(
+      sides.reduce((sum, side) => sum + side.returnPercentSum, 0),
+      statistics.returnPercentSum,
+    )
+  ) {
+    return null;
+  }
+  return normalizeTradeStatistics(statistics);
+};
+
+const readStoredMetric = (value: unknown | string | null): StoredMetricView | null => {
+  const parsed = parseJsonObject<Record<string, unknown>>(
+    value as Record<string, unknown> | string | null,
+  );
+  if (!isRecord(parsed)) return null;
+  const numericFields = [
+    'initialCapital',
+    'netProfit',
+    'netProfitPercent',
+    'maxDrawdownPercent',
+    'grossProfit',
+    'grossLoss',
+  ];
+  const countFields = ['totalTrades', 'winningTrades', 'losingTrades'];
+  if (
+    !numericFields.every((name) => isFiniteRecordNumber(parsed, name)) ||
+    !countFields.every((name) => isNonnegativeRecordInteger(parsed, name))
+  ) {
+    return null;
+  }
+  return {
+    initialCapital: Number(parsed.initialCapital),
+    netProfit: Number(parsed.netProfit),
+    netProfitPercent: Number(parsed.netProfitPercent),
+    maxDrawdownPercent: Number(parsed.maxDrawdownPercent),
+    totalTrades: Number(parsed.totalTrades),
+    winningTrades: Number(parsed.winningTrades),
+    losingTrades: Number(parsed.losingTrades),
+    grossProfit: Math.max(0, Number(parsed.grossProfit)),
+    grossLoss: Math.max(0, Number(parsed.grossLoss)),
+    tradeStatistics: readStoredTradeStatistics(parsed),
+  };
+};
+
+const median = (values: readonly number[]): number => {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!;
+};
+
+const profitFactorFromTotals = (
+  grossProfit: number,
+  grossLoss: number,
+): { profitFactor: number | null; profitFactorState: ProfitFactorState } =>
+  grossLoss > 0
+    ? { profitFactor: grossProfit / grossLoss, profitFactorState: 'finite' }
+    : grossProfit > 0
+      ? { profitFactor: null, profitFactorState: 'infinite' }
+      : { profitFactor: null, profitFactorState: 'undefined' };
+
+const summarizeSidePerformance = (
+  sides: readonly StrategySideStatistics[],
+): BacktestSidePerformance => {
+  const totalTrades = sides.reduce((sum, side) => sum + side.totalTrades, 0);
+  const winningTrades = sides.reduce((sum, side) => sum + side.winningTrades, 0);
+  const losingTrades = sides.reduce((sum, side) => sum + side.losingTrades, 0);
+  const netProfit = sides.reduce((sum, side) => sum + side.netProfit, 0);
+  const grossProfit = sides.reduce((sum, side) => sum + side.grossProfit, 0);
+  const grossLoss = sides.reduce((sum, side) => sum + side.grossLoss, 0);
+  const returnPercentSum = sides.reduce((sum, side) => sum + side.returnPercentSum, 0);
+  return {
+    netProfit,
+    totalTrades,
+    winningTrades,
+    losingTrades,
+    winRatePercent: totalTrades > 0 ? (winningTrades / totalTrades) * 100 : null,
+    averageReturnPercent: totalTrades > 0 ? returnPercentSum / totalTrades : null,
+    ...profitFactorFromTotals(grossProfit, grossLoss),
+  };
+};
 
 export const summarizeBacktestResults = (
   requested: number,
   stored: readonly StoredBacktestResult[],
 ): BacktestSummary => {
-  const metrics = stored.flatMap((row) => {
-    if (row.status !== 'success') return [];
-    const parsed = parseJsonObject(row.metrics);
+  const successful = stored.filter((row) => row.status === 'success');
+  const metrics = successful.flatMap((row) => {
+    const parsed = readStoredMetric(row.metrics);
     return parsed ? [parsed] : [];
   });
   const failed = stored.filter((row) => row.status === 'error').length;
-  const returns = metrics
-    .map((entry) => entry.netProfitPercent)
-    .sort((left, right) => left - right);
-  const middle = Math.floor(returns.length / 2);
-  const medianReturnPercent =
-    returns.length === 0
-      ? 0
-      : returns.length % 2 === 0
-        ? (returns[middle - 1]! + returns[middle]!) / 2
-        : returns[middle]!;
   const initialCapital = metrics.reduce((sum, entry) => sum + entry.initialCapital, 0);
   const netProfit = metrics.reduce((sum, entry) => sum + entry.netProfit, 0);
   const totalTrades = metrics.reduce((sum, entry) => sum + entry.totalTrades, 0);
   const winningTrades = metrics.reduce((sum, entry) => sum + entry.winningTrades, 0);
+  const losingTrades = metrics.reduce((sum, entry) => sum + entry.losingTrades, 0);
   const grossProfit = metrics.reduce((sum, entry) => sum + entry.grossProfit, 0);
   const grossLoss = metrics.reduce((sum, entry) => sum + entry.grossLoss, 0);
+  const tradeStatisticsComplete =
+    successful.length > 0 &&
+    metrics.length === successful.length &&
+    metrics.every((entry) => entry.tradeStatistics !== null);
+  const tradeStatistics = tradeStatisticsComplete
+    ? metrics.map((entry) => entry.tradeStatistics!)
+    : null;
+  const returnQuantileSketch = tradeStatistics
+    ? mergeStrategyReturnQuantileSketches(
+        tradeStatistics.map((entry) => entry.returnQuantileSketch),
+      )
+    : null;
+  const medianTradeReturnPercent = returnQuantileSketch
+    ? readStrategyReturnQuantile(returnQuantileSketch, 0.5)
+    : null;
+  const rMultipleTrades = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.rMultipleTrades, 0)
+    : null;
+  const rMultipleSum = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.rMultipleSum, 0)
+    : 0;
+  const largestWinner = tradeStatistics
+    ? tradeStatistics.reduce<StrategyTradeExtreme | null>(
+        (largest, entry) =>
+          entry.largestWinner &&
+          (largest === null || entry.largestWinner.netProfit > largest.netProfit)
+            ? entry.largestWinner
+            : largest,
+        null,
+      )
+    : null;
+  const largestLoser = tradeStatistics
+    ? tradeStatistics.reduce<StrategyTradeExtreme | null>(
+        (largest, entry) =>
+          entry.largestLoser &&
+          (largest === null || entry.largestLoser.netProfit < largest.netProfit)
+            ? entry.largestLoser
+            : largest,
+        null,
+      )
+    : null;
+  const winningReturnPercentSum = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.winningReturnPercentSum, 0)
+    : null;
+  const losingReturnPercentSum = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.losingReturnPercentSum, 0)
+    : null;
+  const returnPercentSum = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.returnPercentSum, 0)
+    : null;
+  const holdingBarsSum = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.holdingBarsSum, 0)
+    : null;
+  const holdingMillisecondsSum = tradeStatistics
+    ? tradeStatistics.reduce((sum, entry) => sum + entry.holdingMillisecondsSum, 0)
+    : null;
+
   return {
+    summarySchemaVersion: BACKTEST_SUMMARY_SCHEMA_VERSION,
+    tradeStatisticsComplete,
     requested,
     succeeded: metrics.length,
     failed,
     profitable: metrics.filter((entry) => entry.netProfit > 0).length,
     capitalWeightedReturnPercent: initialCapital > 0 ? (netProfit / initialCapital) * 100 : 0,
-    medianReturnPercent,
+    medianReturnPercent: median(metrics.map((entry) => entry.netProfitPercent)),
     worstDrawdownPercent: metrics.reduce(
       (worst, entry) => Math.max(worst, entry.maxDrawdownPercent),
       0,
     ),
+    netProfit,
     totalTrades,
+    winningTrades,
+    losingTrades,
     winRatePercent: totalTrades > 0 ? (winningTrades / totalTrades) * 100 : 0,
-    profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
-    profitFactorState: grossLoss > 0 ? 'finite' : grossProfit > 0 ? 'infinite' : 'undefined',
+    ...profitFactorFromTotals(grossProfit, grossLoss),
+    averageWinner:
+      winningTrades > 0
+        ? {
+            netProfit: grossProfit / winningTrades,
+            returnPercent:
+              winningReturnPercentSum === null ? null : winningReturnPercentSum / winningTrades,
+          }
+        : null,
+    averageLoser:
+      losingTrades > 0
+        ? {
+            netProfit: -grossLoss / losingTrades,
+            returnPercent:
+              losingReturnPercentSum === null ? null : losingReturnPercentSum / losingTrades,
+          }
+        : null,
+    largestWinner,
+    largestLoser,
+    averageTradeReturnPercent:
+      returnPercentSum !== null && totalTrades > 0 ? returnPercentSum / totalTrades : null,
+    medianTradeReturnPercent,
+    medianTradeReturnEstimated:
+      medianTradeReturnPercent === null ? null : (returnQuantileSketch?.estimated ?? null),
+    expectancy: totalTrades > 0 ? netProfit / totalTrades : null,
+    averageRMultiple:
+      rMultipleTrades !== null && rMultipleTrades > 0 ? rMultipleSum / rMultipleTrades : null,
+    rMultipleTrades,
+    maxConsecutiveWins: tradeStatistics
+      ? tradeStatistics.reduce((maximum, entry) => Math.max(maximum, entry.maxConsecutiveWins), 0)
+      : null,
+    maxConsecutiveLosses: tradeStatistics
+      ? tradeStatistics.reduce((maximum, entry) => Math.max(maximum, entry.maxConsecutiveLosses), 0)
+      : null,
+    averageHoldingBars:
+      holdingBarsSum !== null && totalTrades > 0 ? holdingBarsSum / totalTrades : null,
+    averageHoldingMilliseconds:
+      holdingMillisecondsSum !== null && totalTrades > 0
+        ? holdingMillisecondsSum / totalTrades
+        : null,
+    longPerformance: tradeStatistics
+      ? summarizeSidePerformance(tradeStatistics.map((entry) => entry.long))
+      : null,
+    shortPerformance: tradeStatistics
+      ? summarizeSidePerformance(tradeStatistics.map((entry) => entry.short))
+      : null,
   };
 };
 
@@ -928,17 +1450,24 @@ const finalizeBacktestRun = async (
         ? 'partial'
         : 'completed';
   await db.query(
-    `update public.strategy_backtest_runs
-        set status = case when cancel_requested_at is not null then 'cancelled' else $3 end,
-            completed_count = $4,
-            succeeded_count = $5,
-            failed_count = $6,
-            summary = $7::jsonb,
-            completed_at = now(),
-            lease_owner = null,
-            lease_expires_at = null,
-            updated_at = now()
-      where id = $1 and status = 'running' and lease_owner = $2`,
+    `with finalized as (
+       update public.strategy_backtest_runs
+          set status = case when cancel_requested_at is not null then 'cancelled' else $3 end,
+              completed_count = $4,
+              succeeded_count = $5,
+              failed_count = $6,
+              summary = $7::jsonb,
+              completed_at = now(),
+              lease_owner = null,
+              lease_expires_at = null,
+              updated_at = now()
+        where id = $1 and status = 'running' and lease_owner = $2
+        returning id
+     )
+     update public.strategy_backtest_results as result
+        set metrics = result.metrics #- '{tradeStatistics,returnQuantileSketch}'
+       from finalized
+      where result.run_id = finalized.id and result.metrics is not null`,
     [
       run.id,
       workerId,
@@ -959,14 +1488,21 @@ const failBacktestRun = async (
 ): Promise<void> => {
   const message = (error instanceof Error ? error.message : String(error)).slice(0, 2_000);
   await db.query(
-    `update public.strategy_backtest_runs
-        set status = case when cancel_requested_at is not null then 'cancelled' else 'failed' end,
-            error = case when cancel_requested_at is null then $3 else error end,
-            completed_at = now(),
-            lease_owner = null,
-            lease_expires_at = null,
-            updated_at = now()
-      where id = $1 and status = 'running' and lease_owner = $2`,
+    `with finalized as (
+       update public.strategy_backtest_runs
+          set status = case when cancel_requested_at is not null then 'cancelled' else 'failed' end,
+              error = case when cancel_requested_at is null then $3 else error end,
+              completed_at = now(),
+              lease_owner = null,
+              lease_expires_at = null,
+              updated_at = now()
+        where id = $1 and status = 'running' and lease_owner = $2
+        returning id
+     )
+     update public.strategy_backtest_results as result
+        set metrics = result.metrics #- '{tradeStatistics,returnQuantileSketch}'
+       from finalized
+      where result.run_id = finalized.id and result.metrics is not null`,
     [id, workerId, message],
   );
 };

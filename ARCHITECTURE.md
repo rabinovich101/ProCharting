@@ -402,6 +402,70 @@ return and worst single-symbol drawdown, and are explicitly not a pooled portfol
 or combined equity curve. Per-row bars and history bounds remain visible because
 listings and cache coverage may differ.
 
+#### Trade-quality Overview contract
+
+The advanced Overview is one canonical scorecard rather than a second progress
+view. The existing status strip owns processed, successful, failed, and progress;
+the scorecard owns performance and trade-quality measures. `Net Profit` includes
+its return on summed independent initial capital, so the old capital-weighted-mean
+tile is not repeated. `Win rate` and `Profit factor` replace their former
+"combined" tiles. The universe section retains `Profitable symbols`, exact
+`Median symbol return`, and worst single-symbol drawdown because those describe
+the cross-symbol distribution, not the pooled trade distribution.
+
+All trade-quality aggregates pool closed trades from **successful symbols only**;
+failed symbols contribute to run status but not to any denominator. End-of-data
+liquidations remain closed trades. A zero-P&L trade counts in Total trades, counts
+as neither a winner nor a loser, and remains in the win-rate, average-return,
+median-return, expectancy, holding-period, and side denominators. The scorecard
+uses these definitions:
+
+| Measure                         | Definition and scope                                                                                                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Net Profit                      | `sum(netPnl)` across all pooled trades. Its percentage detail is `sum(netPnl) / sum(initialCapital) * 100`, where each successful symbol contributes its independently configured initial capital.                     |
+| Total / winning / losing trades | Count every closed trade; winner means `netPnl > 0`, loser means `netPnl < 0`, and flat means `netPnl = 0`.                                                                                                            |
+| Win rate                        | `winningTrades / totalTrades * 100`; flat trades therefore remain in the denominator.                                                                                                                                  |
+| Average winner / loser          | `sum(positive netPnl) / winningTrades` and `sum(negative netPnl) / losingTrades`. The loser remains negative. Percentage details use the same subsets' arithmetic mean trade returns.                                  |
+| Largest winner / loser          | Maximum positive and minimum negative `netPnl`; each percentage detail is the return of that same monetary-extreme trade, not a separately selected percentage extreme.                                                |
+| Average return/trade            | Arithmetic mean of every pooled trade's net `returnPercent`.                                                                                                                                                           |
+| Median return/trade             | Median of every pooled trade's net `returnPercent`, never a median of per-symbol medians. It is exact while the bounded sketch is uncompressed and visibly marked approximate (`≈`) once compression has occurred.     |
+| Profit factor                   | `grossProfit / grossLoss`, where gross profit is summed positive net P&L and gross loss is the absolute sum of negative net P&L. Positive profit with no loss is `∞`; no profit and no loss is unavailable.            |
+| Expectancy                      | `sum(netPnl) / totalTrades`, equivalent to probability-weighted winner, loser, and flat outcomes; displayed in account currency.                                                                                       |
+| Average R multiple              | Arithmetic mean of eligible trades' `netPnl / initialRiskAmount`; the eligible-trade count is shown because trades without valid initial risk are excluded.                                                            |
+| Consecutive wins / losses       | Maximum same-outcome run observed within any one symbol. Flat trades reset both counters, and independent symbol timelines are never concatenated.                                                                     |
+| Average holding period          | Trade-weighted `sum(exitIndex - entryIndex) / totalTrades` in bars, with trade-weighted `sum(exitTime - entryTime) / totalTrades` wall-clock duration as secondary context.                                            |
+| Long vs short performance       | Two disjoint partitions of the same pooled ledger, each showing trades, net P&L, win rate, average return/trade, and profit factor. Directional trade counts and net P&L must reconcile exactly to the overall values. |
+
+Initial risk is frozen when the entry fills. It is quantity multiplied by the
+adverse price distance from the fill to the tightest effective protective level
+available at entry (`stop_loss`, `trailing_stop`, or whichever is tighter). The
+protective unit uses the already-closed signal bar, preserving the existing
+no-lookahead rule; later trailing-stop movement never rewrites initial risk. A
+missing, non-finite, zero, or non-adverse distance makes the trade ineligible for
+Average R instead of assigning it zero risk or zero R.
+
+Trade medians use a deterministic, mergeable quantile sketch capped at 33
+centroids. A small ledger stays exact; a larger per-symbol ledger or merged run
+is compressed and carries an `estimated` flag through subsequent merges. The
+flag drives the visible approximation marker. Centroids are aggregation internals:
+they may remain in result JSONB while a run is resumable, are removed from every
+finalized per-symbol metrics document in the same finalization transaction, and
+are never exposed by result APIs. The terminal summary persists only the median
+value and whether it is estimated.
+
+This is a JSONB contract evolution: ProScript metrics and durable summaries carry
+schema version 2, while the existing tables and columns remain valid. It requires
+no SQL migration and does not change `BACKTEST_ENGINE_VERSION` from
+`proscript-v1`, because trade execution semantics and strategy reproducibility
+remain on the same engine boundary. A missing metrics version is legacy v1. If
+even one successful row in a run lacks the complete v2 sufficient statistics,
+v2-dependent return distribution, extrema, R, streak, holding-period, and
+directional fields are unavailable (`null`, rendered `—`) rather than reported
+as zero or as a misleading partial aggregate. Values derivable from v1 rows—Net
+Profit, trade/win/loss counts, win rate, Profit Factor, average winner/loser
+money, and Expectancy—remain readable, as do the existing per-symbol distribution
+fields.
+
 ## Price Scale Settings
 
 Price-scale width ownership is numeric: visible price ticks, the current formatted price, and an optional symbol badge determine the shared column width. Countdown subtext never widens the scale; its secondary font reduces only when necessary to keep the full time readable inside the price-driven badge.

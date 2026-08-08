@@ -4,6 +4,9 @@ import {
   ProScriptError,
   compileProScriptIndicator,
   compileProScript,
+  createStrategyReturnQuantileSketch,
+  mergeStrategyReturnQuantileSketches,
+  readStrategyReturnQuantile,
   runCompiledProScript,
   runCompiledProScriptCompact,
   runProScriptIndicator,
@@ -71,10 +74,7 @@ assert.deepEqual(
   compiledIndicator.plots.map((plot) => plot.series),
   ['average', 'smooth', 'strength'],
 );
-assert.equal(
-  compileProScriptIndicator('indicator "Price overlay"\nplot close').pane,
-  'price',
-);
+assert.equal(compileProScriptIndicator('indicator "Price overlay"\nplot close').pane, 'price');
 
 const customIndicatorResult = runProScriptIndicator(compiledIndicator.source, [
   candle(1, 1),
@@ -158,10 +158,7 @@ assert.equal(
   selectCompletedStrategyCandles(historyBoundary, '1d', Date.UTC(2026, 0, 3, 12)).length,
   2,
 );
-assert.equal(
-  selectCompletedStrategyCandles(historyBoundary, '1d', Date.UTC(2026, 0, 4)).length,
-  3,
-);
+assert.equal(selectCompletedStrategyCandles(historyBoundary, '1d', Date.UTC(2026, 0, 4)).length, 3);
 
 const timingResult = runProScript(
   `strategy "Next open"
@@ -221,6 +218,91 @@ assert.equal(reversalResult.trades[1].side, 'short');
 assert.equal(reversalResult.trades[1].entryIndex, 3);
 assert.equal(reversalResult.trades[1].exitIndex, 4);
 assert.equal(reversalResult.trades[1].exitReason, 'end-of-data');
+assert.equal(
+  reversalResult.metrics.tradeStatistics.long.totalTrades +
+    reversalResult.metrics.tradeStatistics.short.totalTrades,
+  reversalResult.metrics.totalTrades,
+);
+approximatelyEqual(
+  reversalResult.metrics.tradeStatistics.long.netProfit +
+    reversalResult.metrics.tradeStatistics.short.netProfit,
+  reversalResult.metrics.netProfit,
+);
+
+const outcomeSequence = runProScript(
+  `strategy "Trade statistics"
+initial_capital = 100
+commission = 0%
+slippage = 0%
+position_size = 100%
+enter long when bar_index == 0 or bar_index == 2 or bar_index == 4 or bar_index == 6 or bar_index == 8 or bar_index == 10 or bar_index == 12 or bar_index == 14 or bar_index == 16 or bar_index == 18
+exit long when bar_index == 1 or bar_index == 3 or bar_index == 5 or bar_index == 7 or bar_index == 9 or bar_index == 11 or bar_index == 13 or bar_index == 15 or bar_index == 17 or bar_index == 19
+stop_loss = 10%`,
+  [
+    100, 100, 110, 100, 110, 100, 100, 100, 110, 100, 110, 100, 90, 100, 90, 100, 100, 100, 90, 100,
+    90,
+  ].map((price, index) => candle(index * 1_000, price)),
+);
+
+assert.equal(outcomeSequence.metrics.metricsSchemaVersion, 2);
+assert.equal(outcomeSequence.metrics.totalTrades, 10);
+assert.equal(outcomeSequence.metrics.winningTrades, 4);
+assert.equal(outcomeSequence.metrics.losingTrades, 4);
+assert.equal(outcomeSequence.metrics.tradeStatistics.maxConsecutiveWins, 2);
+assert.equal(outcomeSequence.metrics.tradeStatistics.maxConsecutiveLosses, 2);
+assert.equal(outcomeSequence.metrics.tradeStatistics.holdingBarsSum, 10);
+assert.equal(outcomeSequence.metrics.tradeStatistics.holdingMillisecondsSum, 10_000);
+assert.equal(outcomeSequence.metrics.tradeStatistics.rMultipleTrades, 10);
+approximatelyEqual(outcomeSequence.metrics.tradeStatistics.rMultipleSum, 0);
+assert.equal(outcomeSequence.metrics.tradeStatistics.long.totalTrades, 10);
+assert.equal(outcomeSequence.metrics.tradeStatistics.short.totalTrades, 0);
+approximatelyEqual(
+  outcomeSequence.metrics.tradeStatistics.returnPercentSum,
+  outcomeSequence.trades.reduce((sum, trade) => sum + trade.returnPercent, 0),
+);
+assert.deepEqual(outcomeSequence.metrics.tradeStatistics.largestWinner, {
+  netProfit: Math.max(...outcomeSequence.trades.map((trade) => trade.netPnl)),
+  returnPercent: outcomeSequence.trades.reduce((largest, trade) =>
+    trade.netPnl > largest.netPnl ? trade : largest,
+  ).returnPercent,
+});
+assert.deepEqual(outcomeSequence.metrics.tradeStatistics.largestLoser, {
+  netProfit: Math.min(...outcomeSequence.trades.map((trade) => trade.netPnl)),
+  returnPercent: outcomeSequence.trades.reduce((largest, trade) =>
+    trade.netPnl < largest.netPnl ? trade : largest,
+  ).returnPercent,
+});
+assert.equal(outcomeSequence.metrics.tradeStatistics.returnQuantileSketch.count, 10);
+assert.equal(outcomeSequence.metrics.tradeStatistics.returnQuantileSketch.estimated, false);
+assert.equal(outcomeSequence.trades[0].holdingBars, 1);
+assert.equal(outcomeSequence.trades[0].holdingMilliseconds, 1_000);
+assert.ok(outcomeSequence.trades.every((trade) => trade.initialRiskAmount !== null));
+assert.equal(reversalResult.metrics.tradeStatistics.rMultipleTrades, 0);
+assert.equal(reversalResult.metrics.tradeStatistics.rMultipleSum, 0);
+assert.ok(reversalResult.trades.every((trade) => trade.rMultiple === null));
+
+const exactReturnSketch = createStrategyReturnQuantileSketch([5, 1, 4, 2, 3]);
+assert.equal(exactReturnSketch.estimated, false);
+assert.equal(readStrategyReturnQuantile(exactReturnSketch, 0.5), 3);
+assert.equal(
+  readStrategyReturnQuantile(
+    mergeStrategyReturnQuantileSketches([
+      createStrategyReturnQuantileSketch([1, 2]),
+      createStrategyReturnQuantileSketch([3, 4]),
+    ]),
+    0.5,
+  ),
+  2.5,
+);
+
+const compressedReturns = Array.from({ length: 1_000 }, (_, index) => index + 1);
+const compressedSketch = createStrategyReturnQuantileSketch(compressedReturns, 9);
+const repeatedCompressedSketch = createStrategyReturnQuantileSketch(compressedReturns, 9);
+assert.deepEqual(compressedSketch, repeatedCompressedSketch);
+assert.equal(compressedSketch.estimated, true);
+assert.ok(compressedSketch.centroids.length <= 9);
+const compressedMedian = readStrategyReturnQuantile(compressedSketch, 0.5);
+assert.ok(compressedMedian !== null && Math.abs(compressedMedian - 500.5) <= 56);
 
 assert.throws(
   () =>
@@ -258,10 +340,7 @@ const sharedCoreProgram = compileProScript(sharedCoreSource);
 const sourceResult = runProScript(sharedCoreSource, sharedCoreCandles);
 const compiledResult = runCompiledProScript(sharedCoreProgram, sharedCoreCandles);
 const sourceCompactResult = runProScriptCompact(sharedCoreSource, sharedCoreCandles);
-const compiledCompactResult = runCompiledProScriptCompact(
-  sharedCoreProgram,
-  sharedCoreCandles,
-);
+const compiledCompactResult = runCompiledProScriptCompact(sharedCoreProgram, sharedCoreCandles);
 
 assert.deepEqual(compiledResult, sourceResult);
 assert.deepEqual(sourceCompactResult.metrics, sourceResult.metrics);

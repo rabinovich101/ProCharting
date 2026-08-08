@@ -31,6 +31,10 @@ export interface StrategyTrade {
   grossPnl: number;
   netPnl: number;
   returnPercent: number;
+  holdingBars: number;
+  holdingMilliseconds: number;
+  initialRiskAmount: number | null;
+  rMultiple: number | null;
   exitReason: 'rule' | 'reversal' | 'stop' | 'end-of-data';
   entryRuleLine: number;
   exitRuleLine: number | null;
@@ -45,7 +49,51 @@ export interface StrategyEquityPoint {
   inMarket: boolean;
 }
 
+export const STRATEGY_METRICS_SCHEMA_VERSION = 2;
+export const STRATEGY_RETURN_SKETCH_MAX_CENTROIDS = 33;
+
+export type StrategyReturnQuantileCentroid = [mean: number, weight: number];
+
+export interface StrategyReturnQuantileSketch {
+  count: number;
+  estimated: boolean;
+  centroids: StrategyReturnQuantileCentroid[];
+}
+
+export interface StrategyTradeExtreme {
+  netProfit: number;
+  returnPercent: number;
+}
+
+export interface StrategySideStatistics {
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  netProfit: number;
+  grossProfit: number;
+  grossLoss: number;
+  returnPercentSum: number;
+}
+
+export interface StrategyTradeStatistics {
+  returnPercentSum: number;
+  winningReturnPercentSum: number;
+  losingReturnPercentSum: number;
+  largestWinner: StrategyTradeExtreme | null;
+  largestLoser: StrategyTradeExtreme | null;
+  returnQuantileSketch: StrategyReturnQuantileSketch;
+  rMultipleSum: number;
+  rMultipleTrades: number;
+  maxConsecutiveWins: number;
+  maxConsecutiveLosses: number;
+  holdingBarsSum: number;
+  holdingMillisecondsSum: number;
+  long: StrategySideStatistics;
+  short: StrategySideStatistics;
+}
+
 export interface StrategyMetrics {
+  metricsSchemaVersion: number;
   initialCapital: number;
   finalEquity: number;
   netProfit: number;
@@ -63,6 +111,7 @@ export interface StrategyMetrics {
   buyAndHoldReturn: number;
   buyAndHoldReturnPercent: number;
   exposurePercent: number;
+  tradeStatistics: StrategyTradeStatistics;
 }
 
 export interface StrategyRunResult {
@@ -85,15 +134,113 @@ export interface StrategyCompactRunResult {
   metrics: StrategyMetrics;
 }
 
-type SeriesFunction =
-  | 'sma'
-  | 'ema'
-  | 'rsi'
-  | 'rma'
-  | 'atr'
-  | 'highest'
-  | 'lowest'
-  | 'percentile';
+const compressStrategyReturnCentroids = (
+  input: readonly StrategyReturnQuantileCentroid[],
+  inheritedEstimate: boolean,
+  maxCentroids = STRATEGY_RETURN_SKETCH_MAX_CENTROIDS,
+): StrategyReturnQuantileSketch => {
+  const centroids = input
+    .filter(([mean, weight]) => Number.isFinite(mean) && Number.isFinite(weight) && weight > 0)
+    .map(([mean, weight]): StrategyReturnQuantileCentroid => [mean, weight])
+    .sort(([left], [right]) => left - right);
+  const totalWeight = centroids.reduce((sum, [, weight]) => sum + weight, 0);
+  const safeMaximum = Math.max(1, Math.floor(maxCentroids));
+
+  if (centroids.length <= safeMaximum) {
+    return {
+      count: Math.max(0, Math.round(totalWeight)),
+      estimated: inheritedEstimate,
+      centroids,
+    };
+  }
+
+  const targetWeight = totalWeight / safeMaximum;
+  const compressed: StrategyReturnQuantileCentroid[] = [];
+  let currentWeight = 0;
+  let currentWeightedMean = 0;
+
+  const flush = (): void => {
+    if (currentWeight <= 0) return;
+    compressed.push([currentWeightedMean / currentWeight, currentWeight]);
+    currentWeight = 0;
+    currentWeightedMean = 0;
+  };
+
+  for (const [mean, weight] of centroids) {
+    let remaining = weight;
+    while (remaining > Number.EPSILON) {
+      const finalBucket = compressed.length >= safeMaximum - 1;
+      const capacity = finalBucket ? remaining : Math.max(0, targetWeight - currentWeight);
+      if (!finalBucket && capacity <= Number.EPSILON) {
+        flush();
+        continue;
+      }
+      const taken = finalBucket ? remaining : Math.min(remaining, capacity);
+      currentWeightedMean += mean * taken;
+      currentWeight += taken;
+      remaining -= taken;
+      if (!finalBucket && currentWeight >= targetWeight - Number.EPSILON) flush();
+    }
+  }
+  flush();
+
+  return {
+    count: Math.max(0, Math.round(totalWeight)),
+    estimated: true,
+    centroids: compressed,
+  };
+};
+
+export const createStrategyReturnQuantileSketch = (
+  values: readonly number[],
+  maxCentroids = STRATEGY_RETURN_SKETCH_MAX_CENTROIDS,
+): StrategyReturnQuantileSketch =>
+  compressStrategyReturnCentroids(
+    values
+      .filter((value) => Number.isFinite(value))
+      .map((value): StrategyReturnQuantileCentroid => [value, 1]),
+    false,
+    maxCentroids,
+  );
+
+export const mergeStrategyReturnQuantileSketches = (
+  sketches: readonly StrategyReturnQuantileSketch[],
+  maxCentroids = STRATEGY_RETURN_SKETCH_MAX_CENTROIDS,
+): StrategyReturnQuantileSketch =>
+  compressStrategyReturnCentroids(
+    sketches.flatMap((sketch) => sketch.centroids),
+    sketches.some((sketch) => sketch.estimated),
+    maxCentroids,
+  );
+
+export const readStrategyReturnQuantile = (
+  sketch: StrategyReturnQuantileSketch,
+  quantile: number,
+): number | null => {
+  const centroids = sketch.centroids
+    .filter(([mean, weight]) => Number.isFinite(mean) && Number.isFinite(weight) && weight > 0)
+    .sort(([left], [right]) => left - right);
+  const totalWeight = centroids.reduce((sum, [, weight]) => sum + weight, 0);
+  if (centroids.length === 0 || totalWeight <= 0) return null;
+
+  const clamped = Math.min(1, Math.max(0, quantile));
+  const rank = clamped * Math.max(0, totalWeight - 1);
+  const valueAtRank = (target: number): number => {
+    let cumulative = 0;
+    for (const [mean, weight] of centroids) {
+      cumulative += weight;
+      if (target < cumulative) return mean;
+    }
+    return centroids[centroids.length - 1]?.[0] ?? 0;
+  };
+  const lowerRank = Math.floor(rank);
+  const upperRank = Math.ceil(rank);
+  const lower = valueAtRank(lowerRank);
+  const upper = valueAtRank(upperRank);
+  return lower + (upper - lower) * (rank - lowerRank);
+};
+
+type SeriesFunction = 'sma' | 'ema' | 'rsi' | 'rma' | 'atr' | 'highest' | 'lowest' | 'percentile';
 type ComparisonOperator = '>' | '>=' | '<' | '<=' | '==' | '!=';
 type ArithmeticOperator = '+' | '-' | '*' | '/';
 
@@ -407,7 +554,10 @@ class ExpressionParser {
     if (this.tokens.length === 0) throw new ProScriptError(emptyMessage, this.line);
     const expression = this.parseConditional();
     if (this.peek()) {
-      throw new ProScriptError(`Unexpected token "${this.peek()!.value}" in expression.`, this.line);
+      throw new ProScriptError(
+        `Unexpected token "${this.peek()!.value}" in expression.`,
+        this.line,
+      );
     }
     return expression;
   }
@@ -504,10 +654,7 @@ class ExpressionParser {
       this.index += 1;
       const bars = Number(token.value);
       if (!Number.isInteger(bars) || bars < 0 || bars > MAX_LOOKBACK) {
-        throw new ProScriptError(
-          `A bar offset must be between 0 and ${MAX_LOOKBACK}.`,
-          this.line,
-        );
+        throw new ProScriptError(`A bar offset must be between 0 and ${MAX_LOOKBACK}.`, this.line);
       }
       this.expectPunctuation(']');
       operand = { kind: 'offset', operand, bars };
@@ -540,7 +687,12 @@ class ExpressionParser {
       this.expectPunctuation(',');
       const right = this.parseConditional();
       this.expectPunctuation(')');
-      return { kind: 'cross', direction: token.value === 'crossover' ? 'over' : 'under', left, right };
+      return {
+        kind: 'cross',
+        direction: token.value === 'crossover' ? 'over' : 'under',
+        left,
+        right,
+      };
     }
 
     if ((FUNCTION_NAMES as string[]).includes(token.value)) {
@@ -741,7 +893,10 @@ const parseRiskExit = (
 
   const seriesName = multiple[2].toLowerCase();
   if (!knownSeries.has(seriesName)) {
-    throw new ProScriptError(`Unknown series "${seriesName}". Define it above this rule.`, lineNumber);
+    throw new ProScriptError(
+      `Unknown series "${seriesName}". Define it above this rule.`,
+      lineNumber,
+    );
   }
   const factor = Number(multiple[1]);
   if (!Number.isFinite(factor) || factor <= 0) {
@@ -1427,6 +1582,8 @@ interface OpenPosition {
   quantity: number;
   entryCommission: number;
   entryRuleLine: number;
+  /** Monetary loss at the tightest protective level available at entry. */
+  initialRiskAmount: number | null;
   /** Protective distances frozen at entry; null when the script declares none. */
   stopDistance: number | null;
   trailDistance: number | null;
@@ -1495,18 +1652,57 @@ export const runCompiledProScript = (
     return unit * definition.multiple;
   };
 
+  /** Tightest protective level for a frozen stop/trail snapshot. */
+  const protectiveStopLevel = (
+    side: StrategySide,
+    entryPrice: number,
+    extremeClose: number,
+    stopDistance: number | null,
+    trailDistance: number | null,
+  ): number | null => {
+    const levels: number[] = [];
+    if (stopDistance !== null) {
+      levels.push(side === 'long' ? entryPrice - stopDistance : entryPrice + stopDistance);
+    }
+    if (trailDistance !== null) {
+      levels.push(side === 'long' ? extremeClose - trailDistance : extremeClose + trailDistance);
+    }
+    if (levels.length === 0) return null;
+    return side === 'long' ? Math.max(...levels) : Math.min(...levels);
+  };
+
   const openPosition = (
     side: StrategySide,
     candleIndex: number,
     rawPrice: number,
     ruleLine: number,
-  ) => {
+  ): void => {
     if (position || balance <= 0) return;
     const entryPrice = applySlippage(rawPrice, side, true, program.slippagePercent);
     const notional = balance * (program.positionSizePercent / 100);
     if (entryPrice <= 0 || notional <= 0) return;
     const quantity = notional / entryPrice;
     const entryCommission = notional * commissionRate;
+    const stopDistance = freezeRiskDistance(program.stopLoss, candleIndex, entryPrice);
+    const trailDistance = freezeRiskDistance(program.trailingStop, candleIndex, entryPrice);
+    const extremeClose = candleIndex > 0 ? candles[candleIndex - 1].close : entryPrice;
+    const initialStopLevel = protectiveStopLevel(
+      side,
+      entryPrice,
+      extremeClose,
+      stopDistance,
+      trailDistance,
+    );
+    const riskPerUnit =
+      initialStopLevel === null
+        ? null
+        : side === 'long'
+          ? entryPrice - initialStopLevel
+          : initialStopLevel - entryPrice;
+    const initialRiskAmount =
+      riskPerUnit !== null && Number.isFinite(riskPerUnit) && riskPerUnit > 0
+        ? riskPerUnit * quantity
+        : null;
     balance -= entryCommission;
     totalCommission += entryCommission;
     position = {
@@ -1517,43 +1713,31 @@ export const runCompiledProScript = (
       quantity,
       entryCommission,
       entryRuleLine: ruleLine,
-      stopDistance: freezeRiskDistance(program.stopLoss, candleIndex, entryPrice),
-      trailDistance: freezeRiskDistance(program.trailingStop, candleIndex, entryPrice),
+      initialRiskAmount,
+      stopDistance,
+      trailDistance,
       // Pine seeds the trail with `close[1]`: the signal bar's close is the last
       // one known when the order is placed.
-      extremeClose: candleIndex > 0 ? candles[candleIndex - 1].close : entryPrice,
+      extremeClose,
     };
   };
 
   /** Worst price the position may be held to, or null when nothing is armed. */
-  const stopLevelFor = (open: OpenPosition) => {
-    const levels: number[] = [];
-    if (open.stopDistance !== null) {
-      levels.push(
-        open.side === 'long'
-          ? open.entryPrice - open.stopDistance
-          : open.entryPrice + open.stopDistance,
-      );
-    }
-    if (open.trailDistance !== null) {
-      levels.push(
-        open.side === 'long'
-          ? open.extremeClose - open.trailDistance
-          : open.extremeClose + open.trailDistance,
-      );
-    }
-    if (levels.length === 0) return null;
-    // Whichever level is tightest wins, so the trail takes over once it passes
-    // the initial stop.
-    return open.side === 'long' ? Math.max(...levels) : Math.min(...levels);
-  };
+  const stopLevelFor = (open: OpenPosition): number | null =>
+    protectiveStopLevel(
+      open.side,
+      open.entryPrice,
+      open.extremeClose,
+      open.stopDistance,
+      open.trailDistance,
+    );
 
   const closePosition = (
     candleIndex: number,
     rawPrice: number,
     exitReason: StrategyTrade['exitReason'],
     exitRuleLine: number | null,
-  ) => {
+  ): void => {
     if (!position) return;
     const closed = position;
     const exitPrice = applySlippage(rawPrice, closed.side, false, program.slippagePercent);
@@ -1562,6 +1746,11 @@ export const runCompiledProScript = (
     const exitCommission = exitPrice * closed.quantity * commissionRate;
     const totalTradeCommission = closed.entryCommission + exitCommission;
     const netPnl = grossPnl - totalTradeCommission;
+    const returnPercent = (netPnl / (closed.entryPrice * closed.quantity)) * 100;
+    const rMultiple =
+      closed.initialRiskAmount !== null && closed.initialRiskAmount > 0
+        ? netPnl / closed.initialRiskAmount
+        : null;
     balance += grossPnl - exitCommission;
     totalCommission += exitCommission;
     trades.push({
@@ -1578,7 +1767,11 @@ export const runCompiledProScript = (
       totalCommission: totalTradeCommission,
       grossPnl,
       netPnl,
-      returnPercent: (netPnl / (closed.entryPrice * closed.quantity)) * 100,
+      returnPercent,
+      holdingBars: Math.max(0, candleIndex - closed.entryIndex),
+      holdingMilliseconds: Math.max(0, candles[candleIndex].time - closed.entryTime),
+      initialRiskAmount: closed.initialRiskAmount,
+      rMultiple: rMultiple !== null && Number.isFinite(rMultiple) ? rMultiple : null,
       exitReason,
       entryRuleLine: closed.entryRuleLine,
       exitRuleLine,
@@ -1637,8 +1830,7 @@ export const runCompiledProScript = (
     if (armed) {
       const stopLevel = stopLevelFor(armed);
       if (stopLevel !== null) {
-        const breached =
-          armed.side === 'long' ? candle.low <= stopLevel : candle.high >= stopLevel;
+        const breached = armed.side === 'long' ? candle.low <= stopLevel : candle.high >= stopLevel;
         if (breached) {
           const fill =
             armed.side === 'long'
@@ -1694,6 +1886,83 @@ export const runCompiledProScript = (
   const losingTrades = trades.filter((trade) => trade.netPnl < 0).length;
   const grossProfit = trades.reduce((sum, trade) => sum + Math.max(0, trade.netPnl), 0);
   const grossLoss = trades.reduce((sum, trade) => sum + Math.max(0, -trade.netPnl), 0);
+  const sideStatistics = (side: StrategySide): StrategySideStatistics => {
+    const sideTrades = trades.filter((trade) => trade.side === side);
+    return {
+      totalTrades: sideTrades.length,
+      winningTrades: sideTrades.filter((trade) => trade.netPnl > 0).length,
+      losingTrades: sideTrades.filter((trade) => trade.netPnl < 0).length,
+      netProfit: sideTrades.reduce((sum, trade) => sum + trade.netPnl, 0),
+      grossProfit: sideTrades.reduce((sum, trade) => sum + Math.max(0, trade.netPnl), 0),
+      grossLoss: sideTrades.reduce((sum, trade) => sum + Math.max(0, -trade.netPnl), 0),
+      returnPercentSum: sideTrades.reduce((sum, trade) => sum + trade.returnPercent, 0),
+    };
+  };
+  let currentWinStreak = 0;
+  let currentLossStreak = 0;
+  let maxConsecutiveWins = 0;
+  let maxConsecutiveLosses = 0;
+  for (const trade of trades) {
+    if (trade.netPnl > 0) {
+      currentWinStreak += 1;
+      currentLossStreak = 0;
+      maxConsecutiveWins = Math.max(maxConsecutiveWins, currentWinStreak);
+    } else if (trade.netPnl < 0) {
+      currentLossStreak += 1;
+      currentWinStreak = 0;
+      maxConsecutiveLosses = Math.max(maxConsecutiveLosses, currentLossStreak);
+    } else {
+      currentWinStreak = 0;
+      currentLossStreak = 0;
+    }
+  }
+  const largestWinnerTrade = trades.reduce<StrategyTrade | null>(
+    (largest, trade) =>
+      trade.netPnl > 0 && (!largest || trade.netPnl > largest.netPnl) ? trade : largest,
+    null,
+  );
+  const largestLoserTrade = trades.reduce<StrategyTrade | null>(
+    (largest, trade) =>
+      trade.netPnl < 0 && (!largest || trade.netPnl < largest.netPnl) ? trade : largest,
+    null,
+  );
+  const riskQualifiedTrades = trades.filter(
+    (trade) => trade.rMultiple !== null && Number.isFinite(trade.rMultiple),
+  );
+  const tradeStatistics: StrategyTradeStatistics = {
+    returnPercentSum: trades.reduce((sum, trade) => sum + trade.returnPercent, 0),
+    winningReturnPercentSum: trades.reduce(
+      (sum, trade) => sum + (trade.netPnl > 0 ? trade.returnPercent : 0),
+      0,
+    ),
+    losingReturnPercentSum: trades.reduce(
+      (sum, trade) => sum + (trade.netPnl < 0 ? trade.returnPercent : 0),
+      0,
+    ),
+    largestWinner: largestWinnerTrade
+      ? {
+          netProfit: largestWinnerTrade.netPnl,
+          returnPercent: largestWinnerTrade.returnPercent,
+        }
+      : null,
+    largestLoser: largestLoserTrade
+      ? {
+          netProfit: largestLoserTrade.netPnl,
+          returnPercent: largestLoserTrade.returnPercent,
+        }
+      : null,
+    returnQuantileSketch: createStrategyReturnQuantileSketch(
+      trades.map((trade) => trade.returnPercent),
+    ),
+    rMultipleSum: riskQualifiedTrades.reduce((sum, trade) => sum + (trade.rMultiple ?? 0), 0),
+    rMultipleTrades: riskQualifiedTrades.length,
+    maxConsecutiveWins,
+    maxConsecutiveLosses,
+    holdingBarsSum: trades.reduce((sum, trade) => sum + trade.holdingBars, 0),
+    holdingMillisecondsSum: trades.reduce((sum, trade) => sum + trade.holdingMilliseconds, 0),
+    long: sideStatistics('long'),
+    short: sideStatistics('short'),
+  };
   const finalEquity = balance;
   const netProfit = finalEquity - program.initialCapital;
   const firstClose = candles[0].close;
@@ -1703,6 +1972,7 @@ export const runCompiledProScript = (
   const maxDrawdown = Math.max(...equityCurve.map((point) => point.drawdown));
   const maxDrawdownPercent = Math.max(...equityCurve.map((point) => point.drawdownPercent));
   const metrics: StrategyMetrics = {
+    metricsSchemaVersion: STRATEGY_METRICS_SCHEMA_VERSION,
     initialCapital: program.initialCapital,
     finalEquity,
     netProfit,
@@ -1721,6 +1991,7 @@ export const runCompiledProScript = (
     buyAndHoldReturn,
     buyAndHoldReturnPercent,
     exposurePercent: (exposureBars / candles.length) * 100,
+    tradeStatistics,
   };
 
   const series = Object.fromEntries(
@@ -1748,5 +2019,4 @@ export const runCompiledProScriptCompact = (
 export const runProScriptCompact = (
   source: string,
   inputCandles: readonly StrategyCandle[],
-): StrategyCompactRunResult =>
-  runCompiledProScriptCompact(compileProScript(source), inputCandles);
+): StrategyCompactRunResult => runCompiledProScriptCompact(compileProScript(source), inputCandles);
