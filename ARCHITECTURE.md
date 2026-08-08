@@ -339,8 +339,38 @@ renders at most 50 browse/search matches; result pages request and render at mos
 progress/results, and requests the separate closed-trade ledger only while the
 Trades tab is active. Trade pages are capped at 100 rows, support symbol search,
 and preserve target order plus each symbol's execution order. The browser never
-receives every symbol's candles, derived series, or equity curve, and never
-receives an unbounded trade collection.
+receives every symbol's candles, derived series, or equity curve. Interactive
+browsing never receives an unbounded result or trade collection. Terminal runs
+with at least one processed symbol expose CSV and PDF controls; queued/running and
+terminal zero-data runs do not, while cancelled, partial, and
+failed-after-progress reports remain downloadable. A lightweight preflight on the
+same route surfaces readiness or service errors before the browser starts the
+download.
+
+`GET /backtests/:id/export/:format`, proxied by
+`/api/backtester/runs/:id/export/:format`, streams reports end-to-end without
+assembling them in browser or proxy memory. Terminal result/trade relations are
+immutable, so the service reads deterministic 1,000-row keyset batches through the
+shared pool and releases each database connection between batches; slow clients do
+not reserve a pool connection. The stream verifies the expected symbol and stored
+trade row counts so retention races or corrupt storage terminate the export rather
+than silently producing a report labelled complete. Disconnect cancellation stops
+further queries. Preflight keeps the normal bounded JSON-response timeout; the
+actual file proxy bounds only the wait for upstream response headers and does not
+impose an absolute deadline on a valid, backpressured transfer.
+
+The CSV is the complete machine-readable artifact: one UTF-8 union-schema stream
+whose `record_type` distinguishes run metadata, summary metrics, every symbol
+result, and every stored closed trade. Metadata includes strategy hash, engine and
+universe versions, run error, time bounds, and lifecycle timestamps. Untrusted text
+is escaped and neutralized against spreadsheet formula execution even after
+leading control whitespace; raw Unicode is preserved. Legacy summaries that
+predate detailed trade persistence are labelled `unavailable_legacy` instead of
+claiming an empty ledger. The printable landscape PDF embeds DejaVu fonts, includes
+the same identifying metadata, summary, run error, trade-ledger count/status, and
+every symbol result with repeated headers and page numbers. It intentionally does
+not print potentially millions of trade rows and directs the reader to CSV for the
+complete trade-level ledger.
 Every run renders an always-visible operational tape directly below the execution
 controls. Its Processed, Progress, Successful, and Failed values read from the
 same polled durable run snapshot, remain visible on every results tab and after a

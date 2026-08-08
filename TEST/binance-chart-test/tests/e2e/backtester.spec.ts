@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const UNIVERSE_TOTAL = 12_690;
 const UNIVERSE_VERSION = '2026-08-07-v1';
@@ -74,14 +75,46 @@ const makeTrade = (index: number) => {
       };
 };
 
+const installRoutedDownloadShim = (page: Page) =>
+  page.addInitScript(() => {
+    const nativeClick = HTMLAnchorElement.prototype.click;
+    const exportPath = /^\/api\/backtester\/runs\/[^/]+\/export\/(?:csv|pdf)$/;
+
+    HTMLAnchorElement.prototype.click = function routedExportClick() {
+      const url = new URL(this.href, window.location.href);
+      if (!exportPath.test(url.pathname) || url.search) {
+        nativeClick.call(this);
+        return;
+      }
+
+      void (async () => {
+        const response = await fetch(url, { cache: 'no-store' });
+        const disposition = response.headers.get('content-disposition') ?? '';
+        const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? 'backtest-report';
+        const objectUrl = URL.createObjectURL(await response.blob());
+        const downloadLink = document.createElement('a');
+        downloadLink.download = filename;
+        downloadLink.href = objectUrl;
+        downloadLink.hidden = true;
+        document.body.append(downloadLink);
+        nativeClick.call(downloadLink);
+        downloadLink.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+      })();
+    };
+  });
+
 interface MockOptions {
   abortCreateResponse?: boolean;
   averageHoldingMilliseconds?: number;
   completeOnCreate?: boolean;
   completeOnPoll?: boolean;
+  exportPreflightStatus?: 409 | 503;
   legacySummary?: boolean;
+  processedOnCreate?: number;
   resultTotal?: number;
   statusNotFoundCount?: number;
+  terminalStatus?: 'completed' | 'partial';
   tradeResponseDelayMs?: number;
   tradeTotal?: number;
   tradesFollowProgress?: boolean;
@@ -89,15 +122,24 @@ interface MockOptions {
 
 const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => {
   const createBodies: Array<Record<string, unknown>> = [];
+  const exportRequests: Array<{
+    format: 'csv' | 'pdf';
+    method: string;
+    pathname: string;
+    preflight: boolean;
+    url: string;
+  }> = [];
   const resultRequests: Array<{ offset: number; limit: number }> = [];
   const tradeRequests: Array<{ offset: number; limit: number; query: string }> = [];
   let cancelCalls = 0;
   let statusCalls = 0;
   let statusNotFoundRemaining = options.statusNotFoundCount ?? 0;
-  let currentStatus = options.completeOnCreate ? 'completed' : 'running';
+  let currentStatus = options.completeOnCreate
+    ? (options.terminalStatus ?? 'completed')
+    : 'running';
   let requestedTotal = 1;
-  let currentCompleted = options.completeOnCreate ? 1 : 0;
-  let currentSucceeded = options.completeOnCreate ? 1 : 0;
+  let currentCompleted = options.processedOnCreate ?? (options.completeOnCreate ? 1 : 0);
+  let currentSucceeded = currentCompleted;
   let currentRunId = 'run-1';
   const resultTotal = options.resultTotal ?? 2;
   const tradeTotal = options.tradeTotal ?? 4;
@@ -182,6 +224,57 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
         : null,
   });
 
+  const fulfillExportRequest = async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const format = url.pathname.endsWith('/csv') ? 'csv' : 'pdf';
+    const preflight = url.searchParams.get('preflight') === '1';
+    const filename = `procharting-backtest-${currentRunId}-2026-08-08.${format}`;
+    exportRequests.push({
+      format,
+      method: request.method(),
+      pathname: url.pathname,
+      preflight,
+      url: request.url(),
+    });
+    if (preflight) {
+      await route.fulfill({
+        status: options.exportPreflightStatus ?? 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          options.exportPreflightStatus
+            ? { error: 'Export service is temporarily unavailable.' }
+            : {
+                available: true,
+                contentType: format === 'csv' ? 'text/csv; charset=utf-8' : 'application/pdf',
+                filename,
+              },
+        ),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: {
+        'cache-control': 'private, no-store',
+        'content-disposition': `attachment; filename="${filename}"`,
+        'content-type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/pdf',
+      },
+      body:
+        format === 'csv'
+          ? [
+              '\uFEFFrecord_type,run_id,run_state',
+              `run,${currentRunId},${currentStatus}`,
+              'summary_metric,,,',
+              'symbol_result,,,',
+              'trade,,,',
+            ].join('\r\n') + '\r\n'
+          : '%PDF-1.7\n% ProCharting backtest report fixture\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n',
+    });
+  };
+
+  await page.context().route('**/api/backtester/runs/*/export/*', fulfillExportRequest);
+
   await page.route('**/api/backtester/**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -220,7 +313,9 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
           : Array.isArray(body.symbols)
             ? body.symbols.length
             : 0;
-      currentCompleted = options.completeOnCreate ? requestedTotal : Math.min(1, requestedTotal);
+      currentCompleted =
+        options.processedOnCreate ??
+        (options.completeOnCreate ? requestedTotal : Math.min(1, requestedTotal));
       currentSucceeded = currentCompleted;
       if (options.abortCreateResponse) {
         await route.abort('failed');
@@ -245,6 +340,14 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
         contentType: 'application/json',
         body: JSON.stringify(statusResource()),
       });
+      return;
+    }
+
+    if (
+      url.pathname === `/api/backtester/runs/${currentRunId}/export/csv` ||
+      url.pathname === `/api/backtester/runs/${currentRunId}/export/pdf`
+    ) {
+      await fulfillExportRequest(route);
       return;
     }
 
@@ -353,6 +456,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
 
   return {
     createBodies,
+    exportRequests,
     resultRequests,
     tradeRequests,
     getCancelCalls: () => cancelCalls,
@@ -617,6 +721,145 @@ test.describe('advanced backtester', () => {
     await expect(shortRow).toContainText('-$2.7K');
     await expect(shortRow).toContainText('-0.18%');
     await expect(shortRow.getByLabel('Not available')).toBeVisible();
+  });
+
+  test('downloads completed CSV and PDF reports from same-origin export endpoints', async ({
+    page,
+  }) => {
+    await installRoutedDownloadShim(page);
+    const mocks = await installBacktesterMocks(page, { completeOnCreate: true });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    const runId = String(mocks.createBodies.at(-1)?.requestId);
+    const csvButton = page.getByRole('button', { name: 'Export backtest report as CSV' });
+    const pdfButton = page.getByRole('button', { name: 'Export backtest report as PDF' });
+    await expect(csvButton).toBeEnabled();
+    await expect(pdfButton).toBeEnabled();
+
+    const [csvDownload] = await Promise.all([page.waitForEvent('download'), csvButton.click()]);
+    await expect.poll(() => mocks.exportRequests.length).toBe(2);
+    expect(csvDownload.suggestedFilename()).toBe(`procharting-backtest-${runId}-2026-08-08.csv`);
+    const csvPath = await csvDownload.path();
+    if (!csvPath) throw new Error('The CSV download did not produce a local file.');
+    const csv = await readFile(csvPath, 'utf8');
+    expect(csv).toContain('record_type,run_id,run_state');
+    expect(csv).toContain(`run,${runId},completed`);
+    expect(csv).toContain('summary_metric');
+    expect(csv).toContain('symbol_result');
+    expect(csv).toContain('trade');
+
+    const [pdfDownload] = await Promise.all([page.waitForEvent('download'), pdfButton.click()]);
+    expect(pdfDownload.suggestedFilename()).toBe(`procharting-backtest-${runId}-2026-08-08.pdf`);
+    const pdfPath = await pdfDownload.path();
+    if (!pdfPath) throw new Error('The PDF download did not produce a local file.');
+    const pdf = await readFile(pdfPath);
+    expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(pdf.toString('utf8')).toContain('ProCharting backtest report fixture');
+    expect(mocks.exportRequests).toMatchObject([
+      {
+        format: 'csv',
+        method: 'GET',
+        pathname: `/api/backtester/runs/${runId}/export/csv`,
+        preflight: true,
+      },
+      {
+        format: 'csv',
+        method: 'GET',
+        pathname: `/api/backtester/runs/${runId}/export/csv`,
+        preflight: false,
+      },
+      {
+        format: 'pdf',
+        method: 'GET',
+        pathname: `/api/backtester/runs/${runId}/export/pdf`,
+        preflight: true,
+      },
+      {
+        format: 'pdf',
+        method: 'GET',
+        pathname: `/api/backtester/runs/${runId}/export/pdf`,
+        preflight: false,
+      },
+    ]);
+    expect(
+      mocks.exportRequests.every(
+        (request) => new URL(request.url).origin === new URL(page.url()).origin,
+      ),
+    ).toBe(true);
+  });
+
+  test('keeps export actions hidden while a report is active', async ({ page }) => {
+    await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'Running' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Export backtest report' })).toHaveCount(0);
+  });
+
+  test('keeps export actions hidden for a terminal report with no processed data', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      processedOnCreate: 0,
+      resultTotal: 0,
+      tradeTotal: 0,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'Complete' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Export backtest report' })).toHaveCount(0);
+  });
+
+  test('shows export actions for a partial report with processed data', async ({ page }) => {
+    await installBacktesterMocks(page, { completeOnCreate: true, terminalStatus: 'partial' });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Complete with failures' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export backtest report as CSV' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export backtest report as PDF' })).toBeVisible();
+  });
+
+  test('shows export actions after a report with processed data is cancelled', async ({ page }) => {
+    await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await expect(page.getByRole('group', { name: 'Export backtest report' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Cancel advanced backtest run' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Cancelled' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export backtest report as CSV' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export backtest report as PDF' })).toBeVisible();
+  });
+
+  test('shows a structured error when export preflight fails without starting a download', async ({
+    page,
+  }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      exportPreflightStatus: 503,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    const csvButton = page.getByRole('button', { name: 'Export backtest report as CSV' });
+    await csvButton.click();
+    await expect(page.getByText('Export unavailable', { exact: true }).locator('..')).toContainText(
+      'Export service is temporarily unavailable.',
+    );
+    await expect(csvButton).toBeEnabled();
+    expect(mocks.exportRequests).toHaveLength(1);
+    expect(mocks.exportRequests[0]).toMatchObject({
+      format: 'csv',
+      method: 'GET',
+      preflight: true,
+    });
   });
 
   test('marks expanded metrics unavailable for a legacy completed run without false zeroes', async ({
@@ -1320,10 +1563,30 @@ test.describe('advanced backtester', () => {
     ).toBeInViewport();
 
     await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
+    await expect(page.getByRole('group', { name: 'Export backtest report' })).toHaveCount(0);
     await expect.poll(() => mocks.createBodies.at(-1)?.timeframe).toBe('30m');
     await page.getByRole('button', { name: 'Cancel advanced backtest run' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Cancelled' })).toBeVisible();
     await expect(page.getByText('Not run').first()).toBeVisible();
+    const mobileExportActions = page.getByRole('group', { name: 'Export backtest report' });
+    await expect(
+      mobileExportActions.getByRole('button', { name: 'Export backtest report as CSV' }),
+    ).toBeVisible();
+    await expect(
+      mobileExportActions.getByRole('button', { name: 'Export backtest report as PDF' }),
+    ).toBeVisible();
+    const exportLayout = await mobileExportActions.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        clientWidth: element.clientWidth,
+        left: bounds.left,
+        right: bounds.right,
+        scrollWidth: element.scrollWidth,
+      };
+    });
+    expect(exportLayout.scrollWidth).toBeLessThanOrEqual(exportLayout.clientWidth);
+    expect(exportLayout.left).toBeGreaterThanOrEqual(0);
+    expect(exportLayout.right).toBeLessThanOrEqual(390);
     expect(mocks.getCancelCalls()).toBe(1);
 
     await expect(page.getByRole('tab', { name: 'Results', exact: true })).toHaveAttribute(

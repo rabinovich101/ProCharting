@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import { test } from 'node:test';
+import { Readable } from 'node:stream';
 
 import { createServer } from '../src/server.ts';
 import {
@@ -167,7 +168,7 @@ test('disconnecting a candles client aborts the in-flight upstream request', { t
   }
 });
 
-test('backtest HTTP routes expose the documented universe/job/results/trades/cancel contract', async () => {
+test('backtest HTTP routes expose the documented universe/job/results/trades/export/cancel contract', async () => {
   const calls: Array<{ name: string; value: unknown }> = [];
   const run = backtestRun();
   const backtests: BacktestApi = {
@@ -227,6 +228,19 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/can
         nextOffset: null,
         trades: [],
       };
+    },
+    exportReport: async (id, format, signal) => {
+      calls.push({ name: 'export', value: { format, id } });
+      assert.equal(signal.aborted, false);
+      return {
+        contentType: 'text/csv; charset=utf-8',
+        filename: `procharting-backtest-${id}-2026-08-08.csv`,
+        stream: Readable.from(['record_type,run_id\r\n', `report,${id}\r\n`]),
+      };
+    },
+    validateExport: async (id, signal) => {
+      calls.push({ name: 'validateExport', value: id });
+      assert.equal(signal.aborted, false);
     },
     cancel: async (id) => {
       calls.push({ name: 'cancel', value: id });
@@ -290,6 +304,21 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/can
       trades: [],
     });
 
+    const preflightResponse = await fetch(`${base}/backtests/${run.id}/export/csv?preflight=1`);
+    assert.equal(preflightResponse.status, 200);
+    assert.deepEqual(await preflightResponse.json(), { available: true });
+
+    const exportResponse = await fetch(`${base}/backtests/${run.id}/export/csv`);
+    assert.equal(exportResponse.status, 200);
+    assert.equal(exportResponse.headers.get('cache-control'), 'private, no-store');
+    assert.equal(exportResponse.headers.get('content-type'), 'text/csv; charset=utf-8');
+    assert.equal(exportResponse.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(
+      exportResponse.headers.get('content-disposition'),
+      `attachment; filename="procharting-backtest-${run.id}-2026-08-08.csv"`,
+    );
+    assert.equal(await exportResponse.text(), `record_type,run_id\r\nreport,${run.id}\r\n`);
+
     const cancelResponse = await fetch(`${base}/backtests/${run.id}/cancel`, { method: 'POST' });
     assert.equal(cancelResponse.status, 202);
     assert.equal(
@@ -299,7 +328,7 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/can
 
     assert.deepEqual(
       calls.map((call) => call.name),
-      ['universe', 'create', 'get', 'results', 'trades', 'cancel'],
+      ['universe', 'create', 'get', 'results', 'trades', 'validateExport', 'export', 'cancel'],
     );
     assert.deepEqual(calls[3]!.value, {
       id: run.id,
@@ -313,6 +342,11 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/can
       offset: 25,
       limit: 10,
       query: 'aa',
+    });
+    assert.equal(calls[5]!.value, run.id);
+    assert.deepEqual(calls[6]!.value, {
+      format: 'csv',
+      id: run.id,
     });
   } finally {
     await new Promise<void>((resolve, reject) => {
@@ -330,6 +364,12 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
     get: async () => backtestRun(),
     results: async () => assert.fail('invalid filter must not reach the API'),
     trades: async () => assert.fail('invalid filter must not reach the API'),
+    exportReport: async () => {
+      throw new BacktestConflictError('Backtest report is still running.');
+    },
+    validateExport: async () => {
+      throw new BacktestConflictError('Backtest report is still running.');
+    },
     cancel: async () => backtestRun(),
   } as unknown as BacktestApi;
   const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
@@ -351,6 +391,13 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
       (await fetch(`${base}/backtests/${backtestRun().id}/trades?query=${'x'.repeat(65)}`)).status,
       400,
     );
+    const unavailableExport = await fetch(
+      `${base}/backtests/${backtestRun().id}/export/pdf?preflight=1`,
+    );
+    assert.equal(unavailableExport.status, 409);
+    assert.deepEqual(await unavailableExport.json(), {
+      error: 'Backtest report is still running.',
+    });
     const conflict = await fetch(`${base}/backtests`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

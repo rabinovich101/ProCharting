@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { pipeline } from 'node:stream/promises';
 import {
   BACKTEST_MAX_PAGE_SIZE,
   BacktestCapacityError,
@@ -9,6 +10,7 @@ import {
   type BacktestApi,
   type BacktestResultStatus,
 } from './backtests.ts';
+import type { BacktestExportFormat } from './backtest-export.ts';
 import { clearSeriesUnavailable, healthCheck, upsertCandles, type Db } from './db.ts';
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval } from './intervals.ts';
@@ -202,6 +204,7 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
  * - GET /backtests/:id -> BacktestRunResource.
  * - GET /backtests/:id/results -> ordered compact BacktestResultsPage.
  * - GET /backtests/:id/trades -> ordered, paginated BacktestTradesPage.
+ * - GET /backtests/:id/export/:format -> streamed CSV or PDF report.
  * - POST /backtests/:id/cancel -> BacktestRunResource (202).
  * The worker is intentionally decoupled from request lifetime; cancelling an
  * HTTP request never cancels a persisted run.
@@ -339,6 +342,36 @@ const handleBacktestTrades = async (
   }
 };
 
+const handleBacktestExport = async (
+  backtests: BacktestApi,
+  id: string,
+  format: BacktestExportFormat,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+  preflight = false,
+) => {
+  const signal = createDisconnectSignal(request, res);
+  try {
+    if (preflight) {
+      await backtests.validateExport(id, signal);
+      return sendJson(res, 200, { available: true }, { 'cache-control': 'private, no-store' });
+    }
+    const report = await backtests.exportReport(id, format, signal);
+    res.writeHead(200, {
+      'cache-control': 'private, no-store',
+      'content-disposition': `attachment; filename="${report.filename}"`,
+      'content-type': report.contentType,
+      'x-content-type-options': 'nosniff',
+    });
+    await pipeline(report.stream, res, { signal });
+  } catch (error) {
+    if (signal.aborted) return;
+    if (!res.headersSent) return sendBacktestError(res, error);
+    console.error('[market-data] backtest export stream failed:', error);
+    res.destroy(error instanceof Error ? error : undefined);
+  }
+};
+
 const handleCancelBacktest = async (
   backtests: BacktestApi,
   id: string,
@@ -387,6 +420,17 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       const tradesMatch = /^\/backtests\/([^/]+)\/trades$/.exec(url.pathname);
       if (tradesMatch && request.method === 'GET') {
         return await handleBacktestTrades(backtests, tradesMatch[1]!, url, res);
+      }
+      const exportMatch = /^\/backtests\/([^/]+)\/export\/(csv|pdf)$/.exec(url.pathname);
+      if (exportMatch && request.method === 'GET') {
+        return await handleBacktestExport(
+          backtests,
+          exportMatch[1]!,
+          exportMatch[2]! as BacktestExportFormat,
+          request,
+          res,
+          url.searchParams.get('preflight') === '1',
+        );
       }
       const cancelMatch = /^\/backtests\/([^/]+)\/cancel$/.exec(url.pathname);
       if (cancelMatch && request.method === 'POST') {

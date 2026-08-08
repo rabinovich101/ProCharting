@@ -1549,6 +1549,52 @@ test('requestId retries resolve frozen runs before current-universe admission', 
   );
 });
 
+test('report exports require a terminal run with at least one processed result', async () => {
+  const universe = parseBacktestUniverse('# US-listed symbols (Yahoo-normalized), 1 total\nAAPL\n');
+  let row = storedRunRow();
+  const db = {
+    query: async () => ({ rowCount: 1, rows: [row] }),
+  } as unknown as Db;
+  const api = createBacktestApi(db, universe);
+  const signal = new AbortController().signal;
+
+  await assert.rejects(
+    api.validateExport(String(row.id), signal),
+    (error) => error instanceof BacktestConflictError && /still running/u.test(error.message),
+  );
+
+  row = storedRunRow({
+    status: 'cancelled',
+    completed_at: new Date('2026-01-01T00:03:00.000Z'),
+  });
+  await assert.rejects(
+    api.exportReport(String(row.id), 'csv', signal),
+    (error) =>
+      error instanceof BacktestConflictError && /no processed results/u.test(error.message),
+  );
+
+  row = storedRunRow({
+    status: 'cancelled',
+    completed_count: 1,
+    succeeded_count: 1,
+    completed_at: new Date('2026-01-01T00:03:00.000Z'),
+  });
+  await api.validateExport(String(row.id), signal);
+  const report = await api.exportReport(String(row.id), 'csv', signal);
+  assert.equal(report.contentType, 'text/csv; charset=utf-8');
+  assert.match(
+    report.filename,
+    new RegExp(`^procharting-backtest-${row.id}-\\d{4}-\\d{2}-\\d{2}\\.csv$`, 'u'),
+  );
+  report.stream.destroy();
+
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(api.validateExport(String(row.id), aborted.signal), {
+    name: 'AbortError',
+  });
+});
+
 test('unique-constraint races return the same idempotent run even with server-generated asOf', async () => {
   const universe = parseBacktestUniverse('# US-listed symbols (Yahoo-normalized), 1 total\nAAPL\n');
   const parsed = parseCreateBacktestInput(

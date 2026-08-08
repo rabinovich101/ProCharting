@@ -18,6 +18,12 @@ import {
   type StrategyTradeExtreme,
   type StrategyTradeStatistics,
 } from '../../../packages/proscript/src/index.ts';
+import {
+  createBacktestExportFromSource,
+  createPostgresBacktestExportSource,
+  type BacktestExportFormat,
+  type BacktestExportResource,
+} from './backtest-export.ts';
 import { selectLatestCandles, selectRangeCandles, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import type { BacktestUniverseCatalog, BacktestUniversePage } from './universe.ts';
@@ -958,12 +964,35 @@ export interface BacktestApi {
     status?: BacktestResultStatus | null,
   ): Promise<BacktestResultsPage>;
   trades(id: string, offset: number, limit: number, query?: string): Promise<BacktestTradesPage>;
+  exportReport(
+    id: string,
+    format: BacktestExportFormat,
+    signal: AbortSignal,
+  ): Promise<BacktestExportResource>;
+  validateExport(id: string, signal: AbortSignal): Promise<void>;
   cancel(id: string): Promise<BacktestRunResource>;
 }
 
 export interface BacktestApiOptions {
   maxActiveSelectedRuns?: number;
 }
+
+const getExportableBacktestRun = async (
+  db: Db,
+  id: string,
+  signal: AbortSignal,
+): Promise<BacktestRunResource> => {
+  signal.throwIfAborted();
+  const run = await getBacktestRun(db, id);
+  signal.throwIfAborted();
+  if (!isTerminalBacktestStatus(run.status)) {
+    throw new BacktestConflictError('Backtest report is still running.');
+  }
+  if (run.progress.completed === 0) {
+    throw new BacktestConflictError('Backtest report has no processed results to export.');
+  }
+  return run;
+};
 
 export const createBacktestApi = (
   db: Db,
@@ -986,6 +1015,18 @@ export const createBacktestApi = (
   results: (id, offset, limit, query, status) =>
     getBacktestResults(db, id, offset, limit, query, status),
   trades: (id, offset, limit, query) => getBacktestTrades(db, id, offset, limit, query),
+  exportReport: async (id, format, signal) => {
+    const run = await getExportableBacktestRun(db, id, signal);
+    return createBacktestExportFromSource(
+      run,
+      format,
+      createPostgresBacktestExportSource(db, id),
+      signal,
+    );
+  },
+  validateExport: async (id, signal) => {
+    await getExportableBacktestRun(db, id, signal);
+  },
   cancel: (id) => cancelBacktestRun(db, id),
 });
 
