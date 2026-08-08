@@ -401,6 +401,7 @@ export function BacktesterClient() {
   const completed = run?.completed ?? 0;
   const progressTotal = run?.total || targetCount;
   const progressPercent = progressTotal > 0 ? (completed / progressTotal) * 100 : 0;
+  const boundedProgressPercent = Math.min(100, Math.max(0, progressPercent));
   const elapsedSeconds = useMemo(() => {
     if (!run?.startedAt) return 0;
     const start = new Date(run.startedAt).getTime();
@@ -751,7 +752,11 @@ export function BacktesterClient() {
         </Link>
       </header>
 
-      <section aria-labelledby={titleId} className={styles.workbench}>
+      <section
+        aria-labelledby={titleId}
+        className={styles.workbench}
+        data-has-run={run ? 'true' : undefined}
+      >
         <header className={`${labStyles.header} ${styles.workbenchHeader}`}>
           <div className={labStyles.titleGroup}>
             <h1 className={labStyles.title} id={titleId}>
@@ -933,10 +938,30 @@ export function BacktesterClient() {
               className={styles.progressRail}
               role="progressbar"
             >
-              <span style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }} />
+              <span style={{ width: `${boundedProgressPercent}%` }} />
             </span>
           ) : null}
         </div>
+
+        {run ? (
+          <dl
+            aria-label="Backtest run statistics"
+            className={`${labStyles.ledger} ${styles.liveProgressStats}`}
+          >
+            <Metric
+              detail={`of ${INTEGER_FORMATTER.format(progressTotal)}`}
+              label="Processed"
+              value={INTEGER_FORMATTER.format(run.completed)}
+            />
+            <Metric label="Progress" value={formatPercent(boundedProgressPercent, 1)} />
+            <Metric label="Successful" value={INTEGER_FORMATTER.format(run.succeeded)} />
+            <Metric
+              label="Failed"
+              tone={run.failed > 0 ? 'negative' : undefined}
+              value={INTEGER_FORMATTER.format(run.failed)}
+            />
+          </dl>
+        ) : null}
 
         <div className={`${labStyles.content} ${styles.content}`}>
           <div
@@ -1153,15 +1178,8 @@ function OverviewPanel({
       <div className={styles.progressSummary}>
         <div>
           <strong>{runStateLabel(run, true)}</strong>
-          <span>
-            {INTEGER_FORMATTER.format(run.completed)} / {INTEGER_FORMATTER.format(run.total)}{' '}
-            processed
-          </span>
+          <span>{remaining.toLocaleString('en-US')} remaining</span>
         </div>
-        <span>
-          {run.succeeded.toLocaleString('en-US')} complete · {run.failed.toLocaleString('en-US')}{' '}
-          failed · {remaining.toLocaleString('en-US')} remaining
-        </span>
         <span>
           Elapsed {formatDuration(elapsedSeconds)}
           {estimatedRemainingSeconds > 0
