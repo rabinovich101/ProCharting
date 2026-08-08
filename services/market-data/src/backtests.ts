@@ -7,12 +7,14 @@ import {
   compileProScript,
   mergeStrategyReturnQuantileSketches,
   readStrategyReturnQuantile,
-  runCompiledProScriptCompact,
+  runCompiledProScript,
   type CompiledProScript,
   type StrategyCandle,
   type StrategyMetrics,
+  type StrategyRunResult,
   type StrategyReturnQuantileSketch,
   type StrategySideStatistics,
+  type StrategyTrade,
   type StrategyTradeExtreme,
   type StrategyTradeStatistics,
 } from '../../../packages/proscript/src/index.ts';
@@ -165,6 +167,21 @@ export interface BacktestResultsPage {
   results: BacktestResultResource[];
 }
 
+export interface BacktestTradeResource extends StrategyTrade {
+  symbol: string;
+  tradeOrdinal: number;
+}
+
+export interface BacktestTradesPage {
+  runId: string;
+  total: number;
+  query: string;
+  offset: number;
+  limit: number;
+  nextOffset: number | null;
+  trades: BacktestTradeResource[];
+}
+
 export interface CreateBacktestInput {
   requestId?: string;
   scope: BacktestScope;
@@ -229,6 +246,7 @@ export interface BacktestResultWrite {
   historyStart: number | null;
   historyEnd: number | null;
   metrics: SerializableStrategyMetrics | null;
+  trades: StrategyTrade[];
   error: string | null;
 }
 
@@ -839,6 +857,78 @@ export const getBacktestResults = async (
   };
 };
 
+const parseStoredStrategyTrade = (value: unknown | string): StrategyTrade => {
+  const parsed = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+  if (!isRecord(parsed)) {
+    throw new BacktestStorageError('A stored backtest trade has an invalid payload.');
+  }
+  return parsed as unknown as StrategyTrade;
+};
+
+export const getBacktestTrades = async (
+  db: Db,
+  id: string,
+  offset: number,
+  limit: number,
+  query = '',
+): Promise<BacktestTradesPage> => {
+  assertRunId(id);
+  await getBacktestRun(db, id);
+  const normalizedQuery = query.trim().toUpperCase();
+  const pageResult = await db.query(
+    `select total.count, page.symbol, page.trade_ordinal, payload.trade
+       from (
+         select count(*)::int as count
+           from public.strategy_backtest_trades as trade
+          where trade.run_id = $1
+            and ($2 = '' or position($2 in trade.symbol) > 0)
+       ) as total
+       left join lateral (
+         select target.ordinal as target_ordinal,
+                trade.symbol,
+                trade.trade_ordinal
+           from public.strategy_backtest_trades as trade
+           join public.strategy_backtest_targets as target
+             on target.run_id = trade.run_id and target.symbol = trade.symbol
+          where trade.run_id = $1
+            and ($2 = '' or position($2 in trade.symbol) > 0)
+          order by target.ordinal asc, trade.trade_ordinal asc
+          offset $3 limit $4
+       ) as page on true
+       left join public.strategy_backtest_trades as payload
+         on payload.run_id = $1
+        and payload.symbol = page.symbol
+        and payload.trade_ordinal = page.trade_ordinal
+      order by page.target_ordinal asc, page.trade_ordinal asc`,
+    [id, normalizedQuery, offset, limit],
+  );
+  const total = Number((pageResult.rows[0] as { count?: number } | undefined)?.count ?? 0);
+  const trades = pageResult.rows.flatMap((rawRow) => {
+    const row = rawRow as {
+      symbol?: string | null;
+      trade_ordinal?: number | null;
+      trade?: unknown | string;
+    };
+    if (typeof row.symbol !== 'string' || typeof row.trade_ordinal !== 'number') return [];
+    return [
+      {
+        ...parseStoredStrategyTrade(row.trade),
+        symbol: row.symbol,
+        tradeOrdinal: row.trade_ordinal,
+      } satisfies BacktestTradeResource,
+    ];
+  });
+  return {
+    runId: id,
+    total,
+    query: normalizedQuery,
+    offset,
+    limit,
+    nextOffset: offset + trades.length < total ? offset + trades.length : null,
+    trades,
+  };
+};
+
 export const cancelBacktestRun = async (db: Db, id: string): Promise<BacktestRunResource> => {
   assertRunId(id);
   const result = await db.query(
@@ -867,6 +957,7 @@ export interface BacktestApi {
     query?: string,
     status?: BacktestResultStatus | null,
   ): Promise<BacktestResultsPage>;
+  trades(id: string, offset: number, limit: number, query?: string): Promise<BacktestTradesPage>;
   cancel(id: string): Promise<BacktestRunResource>;
 }
 
@@ -894,6 +985,7 @@ export const createBacktestApi = (
   get: (id) => getBacktestRun(db, id),
   results: (id, offset, limit, query, status) =>
     getBacktestResults(db, id, offset, limit, query, status),
+  trades: (id, offset, limit, query) => getBacktestTrades(db, id, offset, limit, query),
   cancel: (id) => cancelBacktestRun(db, id),
 });
 
@@ -1031,10 +1123,18 @@ export const recordBacktestResult = async (
      ), inserted as (
        insert into public.strategy_backtest_results
          (run_id, symbol, status, bars_used, history_start, history_end, metrics, error)
-       select owned.id, $3, $4, $5, $6, $7, $8::jsonb, $9
+       select owned.id, $3, $4, $5, $6, $7, $8::jsonb, $10
          from owned
        on conflict (run_id, symbol) do nothing
-       returning status
+       returning run_id, symbol, status
+     ), inserted_trades as (
+       insert into public.strategy_backtest_trades (run_id, symbol, trade_ordinal, trade)
+       select inserted.run_id, inserted.symbol, trade.ordinality::integer - 1, trade.value
+         from inserted
+         cross join lateral jsonb_array_elements($9::jsonb)
+           with ordinality as trade(value, ordinality)
+        where inserted.status = 'success'
+       returning 1
      )
      update public.strategy_backtest_runs
         set completed_count = completed_count + (select count(*) from inserted),
@@ -1042,7 +1142,7 @@ export const recordBacktestResult = async (
               (select count(*) from inserted where status = 'success'),
             failed_count = failed_count +
               (select count(*) from inserted where status = 'error'),
-            lease_expires_at = now() + $10::double precision * interval '1 millisecond',
+            lease_expires_at = now() + $11::double precision * interval '1 millisecond',
             updated_at = now()
       where id in (select id from owned)
         and status = 'running' and lease_owner = $2
@@ -1056,6 +1156,7 @@ export const recordBacktestResult = async (
       write.historyStart,
       write.historyEnd,
       write.metrics === null ? null : JSON.stringify(write.metrics),
+      JSON.stringify(write.trades),
       write.error,
       leaseMs,
     ],
@@ -1847,7 +1948,10 @@ export interface BacktestWorkerDependencies {
   finalize(run: ClaimedBacktestRun, workerId: string, cancelled: boolean): Promise<void>;
   fail(id: string, workerId: string, error: unknown): Promise<void>;
   compile(source: string): CompiledProScript;
-  run(program: CompiledProScript, candles: readonly StrategyCandle[]): StrategyMetrics;
+  run(
+    program: CompiledProScript,
+    candles: readonly StrategyCandle[],
+  ): Pick<StrategyRunResult, 'metrics' | 'trades'>;
 }
 
 export interface BacktestWorkerOptions {
@@ -1921,7 +2025,7 @@ export class BacktestWorker {
       finalize: (run, workerId, cancelled) => finalizeBacktestRun(db, run, workerId, cancelled),
       fail: (id, workerId, error) => failBacktestRun(db, id, workerId, error),
       compile: compileProScript,
-      run: (program, candles) => runCompiledProScriptCompact(program, candles).metrics,
+      run: (program, candles) => runCompiledProScript(program, candles),
     };
     this.dependencies = { ...defaults, ...options.dependencies };
   }
@@ -2026,7 +2130,8 @@ export class BacktestWorker {
               : 'Fewer than two completed cached candles were available.',
           );
         }
-        const metrics = normalizeStrategyMetrics(this.dependencies.run(program, candles));
+        const execution = this.dependencies.run(program, candles);
+        const metrics = normalizeStrategyMetrics(execution.metrics);
         write = {
           symbol: target.symbol,
           status: 'success',
@@ -2034,6 +2139,7 @@ export class BacktestWorker {
           historyStart: candles[0]!.time,
           historyEnd: candles[candles.length - 1]!.time,
           metrics,
+          trades: execution.trades.map((trade) => ({ ...trade })),
           error: null,
         };
       } catch (error) {
@@ -2048,6 +2154,7 @@ export class BacktestWorker {
           historyStart: candles[0]?.time ?? null,
           historyEnd: candles.at(-1)?.time ?? null,
           metrics: null,
+          trades: [],
           error: (error instanceof Error ? error.message : String(error)).slice(0, 2_000),
         };
       }

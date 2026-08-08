@@ -12,7 +12,7 @@ import {
   type Db,
 } from '../src/db.ts';
 
-test('readiness verifies market-data and all-timeframe backtest schema', async () => {
+test('readiness verifies market-data and durable backtest schema', async () => {
   const queries: string[] = [];
   const db = {
     query: async (text: string) => {
@@ -28,6 +28,7 @@ test('readiness verifies market-data and all-timeframe backtest schema', async (
     'strategy_backtest_runs',
     'strategy_backtest_targets',
     'strategy_backtest_results',
+    'strategy_backtest_trades',
     'market_candles',
     'market_fetch_windows',
     'market_ingestion_state',
@@ -37,6 +38,8 @@ test('readiness verifies market-data and all-timeframe backtest schema', async (
   assert.match(queries[0]!, /run\.engine_version/);
   assert.match(queries[0]!, /run\.start_time/);
   assert.match(queries[0]!, /run\.end_before/);
+  assert.match(queries[0]!, /trade\.trade_ordinal/);
+  assert.match(queries[0]!, /trade\.trade/);
   assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
   assert.match(queries[1]!, /strategy_backtest_runs_date_window/);
 

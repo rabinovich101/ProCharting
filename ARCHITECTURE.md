@@ -305,7 +305,9 @@ access to the DOM, network, wall clock, storage, randomness, or mutable
 application state. Source length, indicator count, rule count, and lookback
 length are bounded, and compile errors retain their source line for editor
 feedback. Full, precompiled, and compact execution share the same engine;
-compact execution returns scalar metrics only for durable universe jobs.
+compact execution remains available to metric-only callers, while the durable
+backtest worker uses one full execution per symbol so it can persist both the
+normalized metrics and the closed-trade ledger without rerunning a strategy.
 
 ProScript exposes raw `open`, `high`, `low`, `close`, `volume`, and `bar_index` series; long/short market entries and exits; and optional protective exits. Strategy properties cover initial capital, percent-of-equity position size, percentage commission, and adverse percentage slippage. Limit, stop-limit, pyramiding, multi-symbol/timeframe requests, optimization, and live trading are intentionally outside this version because they require materially wider execution and data contracts.
 
@@ -333,9 +335,12 @@ dedicated route, uses mobile Editor/Results tabs below 680px, and reaches the
 service only through `/api/backtester/*` proxy routes. Universe search accepts
 one-character tickers, opens with the first 50 symbols already visible, and
 renders at most 50 browse/search matches; result pages request and render at most
-100 rows. The browser
-stores the source and current durable run id, polls compact progress/results, and
-never receives every symbol's candles, derived series, trades, or equity curve.
+100 rows. The browser stores the source and current durable run id, polls compact
+progress/results, and requests the separate closed-trade ledger only while the
+Trades tab is active. Trade pages are capped at 100 rows, support symbol search,
+and preserve target order plus each symbol's execution order. The browser never
+receives every symbol's candles, derived series, or equity curve, and never
+receives an unbounded trade collection.
 Every run renders an always-visible operational tape directly below the execution
 controls. Its Processed, Progress, Successful, and Failed values read from the
 same polled durable run snapshot, remain visible on every results tab and after a
@@ -379,18 +384,25 @@ constraint so both scopes use the lake's canonical 11-interval set. Migration
 `010_strategy_backtest_date_windows.sql` adds nullable paired `start_time` /
 `end_before` boundaries; legacy rows keep both null. `as_of` remains a separate,
 server-frozen completion cutoff, so a Through date includes its full historical
-calendar day without allowing unfinished candles from today. A
+calendar day without allowing unfinished candles from today. Migration
+`011_strategy_backtest_trades.sql` adds `strategy_backtest_trades`, keyed by
+`(run_id, symbol, trade_ordinal)`, with one compact JSONB engine payload per closed
+trade and cascading ownership through the per-symbol result. Legacy runs have no
+rows in this table and therefore expose an honest empty trade ledger. A
 market-data-service worker atomically leases queued
 or stale-running jobs, compiles the frozen strategy once, resumes by skipping
-idempotently persisted `(run_id, symbol)` rows, and updates progress/summary after
-each symbol. Cancellation stops scheduling after the active symbol and preserves
-completed rows. A partial unique index permits only one queued/running full-US job
+idempotently persisted `(run_id, symbol)` rows, and writes each result plus all of
+its trades in the same lease-fenced SQL statement before updating progress. The
+service exposes those rows through bounded `GET /backtests/:id/trades` pages; the
+Next app forwards them at `/api/backtester/runs/:id/trades`. Cancellation stops
+scheduling after the active symbol and preserves completed rows. A partial unique
+index permits only one queued/running full-US job
 across service replicas. Redis is not used because production Redis persistence is
 disabled. Selected admission uses a transaction-scoped PostgreSQL advisory lock and
 defaults to eight queued/running jobs across replicas; excess requests receive 429,
 and the app proxy preserves the service's `Retry-After` guidance.
 Terminal runs default to 30-day retention and are deleted in bounded, hourly batches
-with target/result cascades.
+with target/result/trade cascades.
 Market-data readiness checks both the durable table/column contract and that the
 retired daily-only constraint is absent, so a skipped/stale migration fails `/health`
 before a non-daily job can reach PostgreSQL as a raw constraint error.

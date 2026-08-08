@@ -152,6 +152,35 @@ export interface BacktesterResultsQuery {
   status?: 'all' | 'success' | 'error' | 'queued';
 }
 
+export interface BacktesterTradeRow {
+  symbol: string;
+  tradeOrdinal: number;
+  side: 'long' | 'short';
+  entryTime: number;
+  exitTime: number;
+  quantity: number;
+  entryPrice: number;
+  exitPrice: number;
+  totalCommission: number;
+  netPnl: number;
+  exitReason: string;
+}
+
+export interface BacktesterTradesPage {
+  items: BacktesterTradeRow[];
+  total: number;
+  query: string;
+  offset: number;
+  limit: number;
+  nextOffset: number | null;
+}
+
+export interface BacktesterTradesQuery {
+  offset: number;
+  limit: number;
+  query?: string;
+}
+
 type JsonRecord = Record<string, unknown>;
 
 const asRecord = (value: unknown): JsonRecord | null =>
@@ -583,6 +612,51 @@ const normalizeResultRow = (value: unknown): BacktesterResultRow | null => {
   };
 };
 
+const normalizeTradeRow = (value: unknown): BacktesterTradeRow | null => {
+  const record = asRecord(value);
+  if (!record) return null;
+  const symbol = readString(record, ['symbol', 'ticker']).toUpperCase();
+  const side = readString(record, ['side']).toLowerCase();
+  const tradeOrdinal = readNumber(record, ['tradeOrdinal', 'trade_ordinal', 'ordinal']);
+  const entryTime = readNumber(record, ['entryTime', 'entry_time']);
+  const exitTime = readNumber(record, ['exitTime', 'exit_time']);
+  const quantity = readNumber(record, ['quantity', 'qty']);
+  const entryPrice = readNumber(record, ['entryPrice', 'entry_price']);
+  const exitPrice = readNumber(record, ['exitPrice', 'exit_price']);
+  const totalCommission = readNumber(record, ['totalCommission', 'total_commission', 'fees']);
+  const netPnl = readNumber(record, ['netPnl', 'net_pnl', 'netProfit', 'net_profit']);
+  const exitReason = readString(record, ['exitReason', 'exit_reason']);
+  if (
+    !symbol ||
+    (side !== 'long' && side !== 'short') ||
+    tradeOrdinal === null ||
+    tradeOrdinal < 0 ||
+    entryTime === null ||
+    exitTime === null ||
+    quantity === null ||
+    entryPrice === null ||
+    exitPrice === null ||
+    totalCommission === null ||
+    netPnl === null ||
+    !exitReason
+  ) {
+    return null;
+  }
+  return {
+    symbol,
+    tradeOrdinal: Math.floor(tradeOrdinal),
+    side,
+    entryTime,
+    exitTime,
+    quantity,
+    entryPrice,
+    exitPrice,
+    totalCommission,
+    netPnl,
+    exitReason,
+  };
+};
+
 const errorMessageFromPayload = (payload: unknown, fallback: string) => {
   const record = asRecord(payload);
   if (!record) return fallback;
@@ -716,6 +790,39 @@ export const getBacktesterResults = async (
     offset: readCount(record, ['offset']),
     limit: readCount(record, ['limit']) || limit,
     summary: normalizeSummary(record.summary),
+    nextOffset: readNumber(record, ['nextOffset', 'next_offset']),
+  };
+};
+
+export const getBacktesterTrades = async (
+  runId: string,
+  query: BacktesterTradesQuery,
+  signal?: AbortSignal,
+): Promise<BacktesterTradesPage> => {
+  const limit = Math.min(100, Math.max(1, Math.floor(query.limit)));
+  const params = new URLSearchParams({
+    offset: String(Math.max(0, Math.floor(query.offset))),
+    limit: String(limit),
+  });
+  if (query.query?.trim()) params.set('query', query.query.trim());
+
+  const payload = await requestJson(
+    `/api/backtester/runs/${encodeURIComponent(runId)}/trades?${params}`,
+    { signal },
+  );
+  const record = asRecord(payload);
+  if (!record) throw new Error('The trades endpoint returned an invalid payload.');
+  const items = firstArray(record, ['items', 'rows', 'trades'])
+    .map(normalizeTradeRow)
+    .filter((item): item is BacktesterTradeRow => item !== null)
+    .slice(0, limit);
+
+  return {
+    items,
+    total: readCount(record, ['total', 'count']),
+    query: readString(record, ['query']),
+    offset: readCount(record, ['offset']),
+    limit: readCount(record, ['limit']) || limit,
     nextOffset: readNumber(record, ['nextOffset', 'next_offset']),
   };
 };

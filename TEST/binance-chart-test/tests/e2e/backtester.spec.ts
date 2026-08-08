@@ -36,6 +36,44 @@ const makeResult = (index: number) => ({
   ...(index === 3 ? { error: 'Mock market-data failure for T003' } : {}),
 });
 
+const tradeSymbols = ['AAPL', 'MSFT', 'NVDA', 'TSLA'] as const;
+
+const makeTrade = (index: number) => {
+  const symbol = tradeSymbols[index] ?? `T${String(index).padStart(3, '0')}`;
+  const entryTime = Date.UTC(2025, 0, 2, 14, 30) + index * 86_400_000;
+  const exitTime = entryTime + 21_600_000;
+  const isLong = index % 2 === 0;
+  const netPnl = isLong ? 420.5 + index : -180.25 - (index - 1);
+
+  return index % 2 === 0
+    ? {
+        symbol,
+        tradeOrdinal: index,
+        side: 'long',
+        entryTime,
+        exit_time: exitTime,
+        quantity: 10.5 + index,
+        entryPrice: 100 + index,
+        exit_price: 104 + index,
+        totalCommission: 2.25,
+        net_pnl: netPnl,
+        exitReason: 'Take profit',
+      }
+    : {
+        ticker: symbol,
+        trade_ordinal: index,
+        side: 'short',
+        entry_time: entryTime,
+        exitTime,
+        qty: 8.25 + index,
+        entry_price: 200 + index,
+        exitPrice: 204 + index,
+        total_commission: 1.75,
+        netPnl,
+        exit_reason: 'Stop loss',
+      };
+};
+
 interface MockOptions {
   abortCreateResponse?: boolean;
   averageHoldingMilliseconds?: number;
@@ -44,11 +82,15 @@ interface MockOptions {
   legacySummary?: boolean;
   resultTotal?: number;
   statusNotFoundCount?: number;
+  tradeResponseDelayMs?: number;
+  tradeTotal?: number;
+  tradesFollowProgress?: boolean;
 }
 
 const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => {
   const createBodies: Array<Record<string, unknown>> = [];
   const resultRequests: Array<{ offset: number; limit: number }> = [];
+  const tradeRequests: Array<{ offset: number; limit: number; query: string }> = [];
   let cancelCalls = 0;
   let statusCalls = 0;
   let statusNotFoundRemaining = options.statusNotFoundCount ?? 0;
@@ -58,6 +100,8 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
   let currentSucceeded = options.completeOnCreate ? 1 : 0;
   let currentRunId = 'run-1';
   const resultTotal = options.resultTotal ?? 2;
+  const tradeTotal = options.tradeTotal ?? 4;
+  let tradeResponseDelayMs = options.tradeResponseDelayMs ?? 0;
 
   const statusResource = () => ({
     id: currentRunId,
@@ -236,6 +280,46 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
       return;
     }
 
+    if (url.pathname === `/api/backtester/runs/${currentRunId}/trades`) {
+      const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0));
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 100)));
+      const query = (url.searchParams.get('query') ?? '').trim();
+      tradeRequests.push({ offset, limit, query });
+
+      const availableTotal =
+        options.tradesFollowProgress && currentStatus === 'running'
+          ? Math.min(tradeTotal, currentCompleted)
+          : tradeTotal;
+      const rows = Array.from({ length: availableTotal }, (_, index) => makeTrade(index));
+      const normalizedQuery = query.toUpperCase();
+      const filtered = normalizedQuery
+        ? rows.filter((row) =>
+            String('symbol' in row ? row.symbol : row.ticker)
+              .toUpperCase()
+              .includes(normalizedQuery),
+          )
+        : rows;
+
+      if (tradeResponseDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, tradeResponseDelayMs));
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          run_id: currentRunId,
+          total: filtered.length,
+          query,
+          offset,
+          limit,
+          next_offset: offset + limit < filtered.length ? offset + limit : null,
+          trades: filtered.slice(offset, offset + limit),
+        }),
+      });
+      return;
+    }
+
     if (url.pathname === `/api/backtester/runs/${currentRunId}` && request.method() === 'GET') {
       statusCalls += 1;
       if (statusNotFoundRemaining > 0) {
@@ -270,8 +354,12 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
   return {
     createBodies,
     resultRequests,
+    tradeRequests,
     getCancelCalls: () => cancelCalls,
     getStatusCalls: () => statusCalls,
+    setTradeResponseDelayMs: (delayMs: number) => {
+      tradeResponseDelayMs = delayMs;
+    },
     setRunProgress: ({
       status,
       completed,
@@ -758,6 +846,214 @@ test.describe('advanced backtester', () => {
     await expect(page.getByRole('radio', { name: 'All 12,690' })).toBeChecked();
     await expect(page.getByLabel('Timeframe')).toHaveValue('1M');
     await expect(page.getByLabel('Bars')).toHaveValue('500');
+  });
+
+  test('shows an accessible trade ledger with Strategy Lab columns and normalized trade tones', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, { completeOnCreate: true, tradeTotal: 4 });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    const tradesTab = page.getByRole('tab', { name: 'Trades', exact: true });
+    await expect(tradesTab).toBeVisible();
+    await tradesTab.click();
+    await expect(tradesTab).toHaveAttribute('aria-selected', 'true');
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    await expect(tradesPanel).toBeVisible();
+    const table = tradesPanel.getByRole('table', {
+      name: 'Completed simulated trades across backtest symbols',
+    });
+    await expect(table).toBeVisible();
+    await expect(table.getByRole('columnheader')).toHaveText([
+      'Symbol',
+      '#',
+      'Side',
+      'Entry',
+      'Exit',
+      'Qty',
+      'Entry price',
+      'Exit price',
+      'Fees',
+      'Net P&L',
+      'Exit reason',
+    ]);
+
+    const profitableLong = table.getByRole('row').filter({ hasText: 'AAPL' });
+    await expect(profitableLong).toContainText('Take profit');
+    await expect(profitableLong.getByText('LONG', { exact: true })).toHaveClass(/sideLong/);
+    await expect(profitableLong.getByText('$420.50', { exact: true })).toHaveClass(/profit/);
+
+    const losingShort = table.getByRole('row').filter({ hasText: 'MSFT' });
+    await expect(losingShort).toContainText('Stop loss');
+    await expect(losingShort).toContainText('9.25');
+    await expect(losingShort.getByText('SHORT', { exact: true })).toHaveClass(/sideShort/);
+    await expect(losingShort.getByText('-$180.25', { exact: true })).toHaveClass(/loss/);
+  });
+
+  test('pages trades in batches of at most 100 and searches symbols server-side', async ({
+    page,
+  }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      tradeTotal: 205,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    const table = tradesPanel.getByRole('table', {
+      name: 'Completed simulated trades across backtest symbols',
+    });
+    await expect(table.getByRole('row')).toHaveCount(101);
+    expect(mocks.tradeRequests.length).toBeGreaterThan(0);
+    expect(mocks.tradeRequests.every((request) => request.limit <= 100)).toBe(true);
+
+    await tradesPanel.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(tradesPanel.getByText('Showing 101–200 of 205 trades')).toBeVisible();
+    await expect(table.getByRole('row')).toHaveCount(101);
+    await expect
+      .poll(() => mocks.tradeRequests.some((request) => request.offset === 100))
+      .toBe(true);
+
+    await tradesPanel.getByRole('searchbox', { name: 'Search trade symbols' }).fill(' msft ');
+    await tradesPanel.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(tradesPanel.getByText('Showing 1–1 of 1 trades')).toBeVisible();
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.getByRole('row').filter({ hasText: 'MSFT' })).toBeVisible();
+    await expect
+      .poll(() => mocks.tradeRequests.at(-1))
+      .toEqual({ offset: 0, limit: 100, query: 'msft' });
+  });
+
+  test('does not relabel stale trade rows during slow pagination and search', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      tradeTotal: 205,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    await expect(tradesPanel.getByText('Showing 1–100 of 205 trades')).toBeVisible();
+    mocks.setTradeResponseDelayMs(750);
+    await tradesPanel.getByRole('button', { name: 'Next', exact: true }).click();
+
+    await expect(tradesPanel.getByText('Loading trades', { exact: true })).toBeVisible();
+    await expect(tradesPanel.getByRole('table')).toHaveCount(0);
+    await expect(tradesPanel.getByText('Showing 1–100 of 205 trades')).toBeVisible();
+    await expect(tradesPanel.getByText('Showing 101–200 of 205 trades')).toBeVisible();
+
+    await tradesPanel.getByRole('searchbox', { name: 'Search trade symbols' }).fill('msft');
+    await tradesPanel.getByRole('button', { name: 'Search', exact: true }).click();
+
+    await expect(tradesPanel.getByText('Loading trades', { exact: true })).toBeVisible();
+    await expect(tradesPanel.getByRole('table')).toHaveCount(0);
+    await expect(tradesPanel.getByText('Showing 101–200 of 205 trades')).toBeVisible();
+    await expect(tradesPanel.getByText('Showing 1–1 of 1 trades')).toBeVisible();
+  });
+
+  test('refetches visible trades as an active run advances', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page, {
+      tradeTotal: 4,
+      tradesFollowProgress: true,
+    });
+    await page.goto('/backtester');
+    await page.getByRole('radio', { name: 'All 12,690' }).check();
+    await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    const table = tradesPanel.getByRole('table', {
+      name: 'Completed simulated trades across backtest symbols',
+    });
+    await expect(table.getByRole('row')).toHaveCount(2);
+    const statusCallsBeforeProgress = mocks.getStatusCalls();
+    const tradeRequestsBeforeProgress = mocks.tradeRequests.length;
+
+    mocks.setRunProgress({ status: 'running', completed: 2, succeeded: 2 });
+
+    await expect.poll(() => mocks.getStatusCalls()).toBeGreaterThan(statusCallsBeforeProgress);
+    await expect
+      .poll(() => mocks.tradeRequests.length)
+      .toBeGreaterThan(tradeRequestsBeforeProgress);
+    await expect(table.getByRole('row')).toHaveCount(3);
+    await expect(table.getByRole('row').filter({ hasText: 'MSFT' })).toBeVisible();
+  });
+
+  test('clears the trade loading state when leaving the tab during a request', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      tradeResponseDelayMs: 1_000,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    const resultsRegion = page.locator('section[aria-busy]');
+    await expect(resultsRegion).toHaveAttribute('aria-busy', 'false');
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+    await expect.poll(() => mocks.tradeRequests.length).toBeGreaterThan(0);
+    await expect(resultsRegion).toHaveAttribute('aria-busy', 'true');
+
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(resultsRegion).toHaveAttribute('aria-busy', 'false');
+  });
+
+  test('explains why a completed legacy run has no detailed trade ledger', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      legacySummary: true,
+      tradeTotal: 0,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    await expect(tradesPanel.getByText('Trade details unavailable', { exact: true })).toBeVisible();
+    await expect(tradesPanel).toContainText(
+      'This run reports closed trades, but its detailed trade ledger was not stored.',
+    );
+    await expect(tradesPanel.getByRole('table')).toHaveCount(0);
+    await expect.poll(() => mocks.tradeRequests.length).toBeGreaterThan(0);
+  });
+
+  test('contains the trade ledger at 390px while keeping the table internally scrollable', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installBacktesterMocks(page, { completeOnCreate: true, tradeTotal: 4 });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const table = page.getByRole('table', {
+      name: 'Completed simulated trades across backtest symbols',
+    });
+    await expect(table).toBeVisible();
+    const tableWrap = table.locator('..');
+    const layout = await tableWrap.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        clientWidth: element.clientWidth,
+        left: bounds.left,
+        overflowX: getComputedStyle(element).overflowX,
+        right: bounds.right,
+        scrollWidth: element.scrollWidth,
+      };
+    });
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(390);
+    expect(layout.scrollWidth).toBeGreaterThan(layout.clientWidth);
+    expect(['auto', 'scroll']).toContain(layout.overflowX);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
   });
 
   test('keeps the completed trade-quality overview contained at 390px', async ({ page }) => {

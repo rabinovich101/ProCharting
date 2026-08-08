@@ -1304,3 +1304,84 @@ strategy metrics.
 - `.env` was not modified. The browser tab and viewport override were finalized,
   the temporary local API stub and production server were stopped, and Playwright
   output was removed.
+
+---
+
+# Dedicated backtester Trades tab — Plan
+
+## Goal
+
+Add a **Trades** tab to the dedicated `/backtester` page that presents the same
+closed-trade ledger as the chart's regular Strategy Lab, while remaining bounded
+and useful for selected-symbol and full-universe runs.
+
+## Design and architecture decisions
+
+- **Subject / audience / job:** a research ledger for a trader who needs to audit
+  the actual fills behind aggregate backtest statistics. Preserve the route's
+  existing light paper ledger, UI/monospace type pairing, violet tab accent,
+  green/red P&L semantics, and compact density rather than introducing a new
+  dashboard style.
+- **Layout:** insert Trades between Symbols and Language guide. Reuse the regular
+  Strategy Lab columns, add Symbol because a dedicated run can span many targets,
+  and keep the table horizontally scrollable at narrow widths. A symbol search
+  and Previous/Next paging rail bound both payload and rendering cost.
+- **Signature:** each row reads as a cross-symbol execution blotter—Symbol and
+  per-symbol trade number lead into Side, Entry/Exit, quantity, prices, fees,
+  net P&L, and exit reason. This is the one necessary distinction from the
+  single-symbol Strategy Lab ledger.
+- **Self-critique:** copying trades into the existing Symbols response would make
+  full-universe pages unbounded, while recomputing them on every tab visit would
+  violate the durable-run model. Persist one compact JSON trade payload per
+  indexed `(run, symbol, trade ordinal)` row and expose a separate paginated
+  endpoint. This adds one table and one route but keeps every request bounded and
+  lets run-retention cascades clean the data automatically.
+- New runs execute the existing full ProScript result once per symbol, normalize
+  the same metrics as today, and atomically persist its closed trades with the
+  result. Legacy runs naturally return an empty ledger; no statistics are
+  fabricated and no strategy is rerun on read.
+- Forward migration `011` adds `strategy_backtest_trades` with service-role-only
+  access and cascading ownership through the existing result row. Readiness checks
+  the new relation so incompatible deployments fail before accepting durable jobs.
+
+## Checklist
+
+- [x] Add the forward trade-ledger migration, readiness check, durable trade types,
+      atomic worker persistence, and paginated service query/API route.
+- [x] Add the Next proxy and defensive frontend API normalization for paginated
+      trade rows.
+- [x] Add the accessible Trades tab, live refresh, symbol search, paging, ledger
+      table, P&L/side styling, and precise running/empty/error states.
+- [x] Add focused service, worker, API, migration/readiness, and Playwright
+      regressions, including legacy-empty, multi-symbol, pagination, polling, and
+      390 px containment behavior.
+- [x] Update `ARCHITECTURE.md` with the durable trade-ledger and endpoint contract.
+- [x] Run affected/full unit suites, TypeScript, lint/format, optimized builds,
+      migration checks, and `git diff --check`; fix task-related failures at their
+      cause.
+- [x] Validate desktop and 390 px behavior with Playwright plus DevTools, remove
+      generated artifacts/processes, complete the review below, commit, push, and
+      leave the worktree clean without changing `.env`.
+
+## Review
+
+- Added a normalized `strategy_backtest_trades` relation, live-schema readiness
+  check, atomic lease-fenced result/trade persistence, one-snapshot paginated
+  service query, HTTP route, Next proxy, and defensive browser normalization.
+- Added the dedicated Trades tab with the regular Strategy Lab ledger columns plus
+  Symbol, bounded 100-row paging, server-side symbol search, active-run refresh,
+  truthful legacy/empty/error/loading states, and contained mobile scrolling.
+- Independent review found and fixed tab-away busy-state retention, split-snapshot
+  count/page reads, misleading legacy copy, and missing direct proxy coverage.
+- Verification passed: 100 market-data tests (99 passed, one expected macOS
+  `flock` skip), market-data build, the complete app unit suite, root/app
+  TypeScript, targeted ESLint and Prettier, optimized Next build, and all 20
+  dedicated-backtester Playwright tests.
+- Migration `011` applied idempotently twice. A rolled-back live PostgreSQL probe
+  verified multi-trade success, error/no-trade writes, stale leases, duplicate
+  retries, trade-failure rollback, result/run cascades, RLS, and role grants.
+- Production browser/DevTools QA verified desktop paging/search and a 390 px
+  viewport with no document overflow, a horizontally scrollable 770 px ledger,
+  HTTP 200 from the real Next Trades proxy, and zero console warnings/errors.
+  Temporary QA services, tabs, viewport override, and Playwright artifacts were
+  removed; `.env` was not modified.
