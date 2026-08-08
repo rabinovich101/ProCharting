@@ -123,6 +123,23 @@
   --type-mono-dense-leading: 1.2;
   --type-mono-dense-tracking: 0;
 
+  /* Workbench setting of the dense tier — see DESIGN.md § Typography, "Two
+     densities". The roles above are the canvas setting (chart chrome, 10/11/12);
+     a page you read sits one to three rungs up. Declared here, applied only by
+     a workbench root (today: .page in app/backtester/backtester.module.css). */
+  --type-cell-label-size: 14px;
+  --type-cell-label-weight: 600;
+  --type-cell-label-leading: 1.29;
+  --type-cell-label-tracking: 0;
+  --type-mono-cell-size: 13px;
+  --type-mono-cell-weight: 500;
+  --type-mono-cell-leading: 1.23;
+  --type-mono-cell-tracking: 0;
+  --type-eyebrow-cap-size: 12px;
+  --type-eyebrow-cap-weight: 600;
+  --type-eyebrow-cap-leading: 1.33;
+  --type-eyebrow-cap-tracking: 0.25px;
+
   /* ==========================================================================
    * Shape & spacing — canonical source: design/tokens.css, spec in
    * design/DESIGN.md § Shapes and § Layout. On :root for the same reason as

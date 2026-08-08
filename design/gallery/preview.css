@@ -734,6 +734,25 @@ html, body {
  * rail, then a split of source and results.
  * ========================================================================== */
 
+/* Workbench setting of the dense tier — DESIGN.md § Typography, "Two densities".
+   A chart is glanced at (10/11/12); a workbench is read, so it runs one to three
+   rungs up. Applied at the root, exactly as the app applies it to `.page`, so the
+   recipes below stay density-agnostic. `.pc-density-wb` is for the standalone
+   data-table and metrics pages, where the table/grid is not inside a `.pc-wb`. */
+.pc-wb,
+.pc-density-wb {
+  --type-micro-cap-size: var(--type-eyebrow-cap-size);
+  --type-micro-cap-weight: var(--type-eyebrow-cap-weight);
+  --type-micro-cap-leading: var(--type-eyebrow-cap-leading);
+  --type-micro-cap-tracking: var(--type-eyebrow-cap-tracking);
+  --type-label-dense-size: var(--type-body-dense-strong-size);
+  --type-label-dense-leading: var(--type-body-dense-strong-leading);
+  --type-mono-dense-size: var(--type-mono-cell-size);
+  --type-mono-dense-leading: var(--type-mono-cell-leading);
+  --type-control-size: var(--type-body-dense-strong-size);
+  --type-control-leading: var(--type-body-dense-strong-leading);
+}
+
 .pc-wb {
   background: var(--surface-1);
   border: 1px solid var(--border-subtle);
@@ -952,16 +971,20 @@ html, body {
   text-align: right;
   white-space: nowrap;
 }
+/* Header is chrome, not data — but it is still read to know what the column is.
+   TradingView's screener header is 14/700 sentence case; ours takes the weight one
+   rung down and drops the caps, which at this size would run ~35% wider than the
+   10px caps it replaces. The heavier bottom hairline still marks it as the header. */
 .pc-table thead th {
   background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-1));
   border-bottom: 1px solid var(--border-strong);
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: 700;
+  letter-spacing: 0;
   position: sticky;
-  text-transform: uppercase;
+  text-transform: none;
   top: 0;
   z-index: 2;
 }
@@ -1055,15 +1078,19 @@ html, body {
 }
 .pc-metric:nth-child(4n) { border-right: 0; }
 .pc-metric:nth-child(n + 5) { border-top: 1px solid var(--border-subtle); }
+/* The tile label is what you read to know what the number means, so it takes the
+   reading tier (TradingView's is 14/600) in sentence case. Caps stay on
+   .pc-metric-band, which is a real eyebrow. */
 .pc-metric dt {
   color: var(--text-muted);
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
+  font-size: var(--type-cell-label-size);
+  font-weight: var(--type-cell-label-weight);
+  letter-spacing: var(--type-cell-label-tracking);
+  line-height: var(--type-cell-label-leading);
   margin: 0 0 var(--space-2);
   overflow: hidden;
   text-overflow: ellipsis;
-  text-transform: uppercase;
+  text-transform: none;
   white-space: nowrap;
 }
 .pc-metric dd {

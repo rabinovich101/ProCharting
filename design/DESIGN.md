@@ -388,7 +388,7 @@ components:
     minHeight: 41px
     padding: "{spacing.s3} {spacing.s7}"
     clusterGap: "{spacing.s4}"
-    labelTypography: "{typography.micro-cap}"
+    labelTypography: "{typography.eyebrow-cap}"
   rail-field:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
@@ -434,14 +434,16 @@ components:
   data-table:
     backgroundColor: "{colors.surface-1}"
     textColor: "{colors.text-strong}"
-    typography: "{typography.mono-dense}"
+    typography: "{typography.mono-cell}"
     numerals: tabular-nums
     padding: "{spacing.s4} {spacing.s5}"
     rowBorder: "1px solid {colors.border-subtle}"
   data-table-header:
     backgroundColor: "color-mix(in srgb, {colors.surface-2} 60%, {colors.surface-1})"
     textColor: "{colors.text-muted}"
-    typography: "{typography.micro-cap}"
+    typography: "{typography.body-dense-strong}"
+    fontWeight: 700
+    textTransform: none
     borderBottom: "1px solid {colors.border-strong}"
     position: sticky
   data-table-sticky-col:
@@ -457,7 +459,8 @@ components:
   metric-tile:
     borderRight: "1px solid {colors.border-subtle}"
     padding: "{spacing.s5} {spacing.s6}"
-    labelTypography: "{typography.micro-cap}"
+    labelTypography: "{typography.cell-label}"
+    labelTextTransform: none
     valueTypography: "{typography.body-strong}"
     valueFontFamily: mono
     detailTypography: "{typography.label-dense}"
@@ -467,7 +470,7 @@ components:
   metric-band:
     backgroundColor: "color-mix(in srgb, {colors.surface-2} 40%, transparent)"
     textColor: "{colors.text-muted}"
-    typography: "{typography.micro-cap}"
+    typography: "{typography.eyebrow-cap}"
     borderBottom: "1px solid {colors.border-subtle}"
     padding: "{spacing.s3} {spacing.s6}"
   empty-state:
@@ -669,6 +672,63 @@ are derived with Sentry's grammar: weights from its four, tracking from its
 | `{typography.price-mono}` | 12px | 500 | 1.2 | 0 | Prices, OHLC, deltas (mono) |
 | `{typography.label-dense}` | 11px | 500 | 1.36 | 0 | Legends, scale labels, table cells |
 | `{typography.mono-dense}` | 11px | 500 | 1.2 | 0 | Dense numeric cells (mono) |
+
+Workbench-only roles — the three sizes the reading tier needs that nothing above
+provides. See § Two densities for when they apply.
+
+| Token | Size | Weight | Leading | Tracking | Use |
+|---|---|---|---|---|---|
+| `{typography.cell-label}` | 14px | 600 | 1.29 | 0 | Metric tile label (the 14px slot had 400/500/700, no 600) |
+| `{typography.mono-cell}` | 13px | 500 | 1.23 | 0 | Workbench numeric cell (mono) |
+| `{typography.eyebrow-cap}` | 12px | 600 | 1.33 | 0.25px caps | Section eyebrow at workbench density |
+
+### Two densities
+
+**The dense tier has two settings, and the surface picks one.** A chart is
+*glanced at* — its chrome floats over the price action and must not compete with
+it, so it runs 10/11/12. A workbench is *read* — it is a page, and a page at
+chart-chrome density is a page nobody can read. It runs one to three rungs up.
+
+| Role | Canvas (chart chrome) | Workbench (a page you read) |
+|---|---|---|
+| Table cell, mono numeric | 11 / 500 | **13 / 500** `{typography.mono-cell}` |
+| Table header | 10 / 600 caps | **13 / 700 sentence** |
+| Metric tile label | 10 / 600 caps | **14 / 600 sentence** `{typography.cell-label}` |
+| Rail field, input, tab, meta | 11–12 | **13** (`body-dense-strong` size) |
+| Section eyebrow | 10 / 600 caps | **12 / 600 caps** `{typography.eyebrow-cap}` |
+| Metric value / page title | 16 / 20 | 16 / 20 — same |
+
+**Floor: nothing on a workbench drops below 12px, and 12px is caps-eyebrows only.**
+
+This is not a preference. Measured off TradingView's own full-page read-surfaces
+on 2026-08-08: their stock screener runs table cells at **14/400** and headers at
+**14/700 sentence case** in 41px rows; their symbol financials run metric tile
+labels at **14/600**, values at 18/400, secondary rows at 13px. Across both pages
+11px appears only on mini-chart axis labels. Their 11px tier is canvas chrome, and
+so is ours — the difference is that they never let a *page* inherit it.
+
+Our numeric cells land at 13px rather than TradingView's 14px because ours are
+mono ("numbers are mono" is a hard rule here and not there): mono runs ~8% wider
+per glyph, so 13px mono ≈ 14px proportional in measure and the columns hold.
+
+Caps are dropped on table headers and metric tile labels. This is forced by the
+size, not a second opinion — uppercase at 0.25px tracking runs ~35% wider than the
+10px caps it replaces and overflows a four-column metric grid, and
+`{typography.micro-cap}` is scoped to "eyebrows, badges, status caps" anyway. A
+column header is not one of those.
+
+**How it is applied:** the workbench root restates the three canvas `-size` tokens
+as its own setting — nothing else in the page CSS changes, and no rule has to know
+which density it is in. In the app that root is `.page` in
+`app/backtester/backtester.module.css`; in the gallery it is `.pc-wb` /
+`.pc-density-wb` in `preview.css`. Scoping it to the root rather than changing the
+tokens globally is what keeps the chart at `/` on the canvas setting it was
+pixel-matched to TradingView with — and it is also how the workbench re-types the
+components it borrows from the inline lab on `/` without editing that shared
+module.
+
+`/scanner` is still on the canvas setting and will read small until it gets the
+same pass.
 
 ### Principles
 
@@ -967,7 +1027,7 @@ One 48px band per page — never a brand strip stacked on a title strip.
   radius** — the 27px `skew(-7deg)` / `7px 7px 2px 7px` mark in legacy page CSS is
   drift, not a brand asset.
 - Title `{typography.heading-sm}` (20/600) — the page's single type anchor, and the
-  only role above 16px anywhere in the product. Everything else in the bar is 11–13px.
+  only role above 16px anywhere in the product. Everything else in the bar is 12–13px.
 - `{components.button-primary}` is the page's **only** filled accent element.
   Secondary actions are `{components.button-ghost}`.
 - `{components.divider}` separates brand from title, exactly as it separates
@@ -981,8 +1041,10 @@ defect, not a density win — grouping costs nothing and is the whole difference
 between scanning and reading.
 
 - Clusters are `inline-flex` with `{spacing.s4}` internal gap.
-- `rail-field` controls are **28px at `{typography.label-dense}`** (11px). 10px is
-  reserved for the caps label beside them, which is not interactive.
+- `rail-field` controls are **28px at 13px** (the workbench setting of
+  `{typography.label-dense}`); `{typography.eyebrow-cap}` (12px) is reserved for
+  the caps label beside them, which is not interactive. The control height does not
+  change with the density — TradingView carries 14px text in a 28px filter pill.
 - `segmented` marks its selection with the universal committed grammar —
   `{colors.accent-soft}` plus a 40% accent hairline. Never a bespoke accent tint,
   never accent ink sitting on a tinted fill.
@@ -1000,12 +1062,13 @@ four filled tabs reads as four selected buttons. A tab is marked by a 2px
 
 ### Data table (`data-table`)
 
-11px mono, `tabular-nums`, `{spacing.s4} {spacing.s5}` cells, 1px
-`{colors.border-subtle}` row rules. Three rules make it readable:
+`{typography.mono-cell}` (13px mono), `tabular-nums`, `{spacing.s4} {spacing.s5}`
+cells, 1px `{colors.border-subtle}` row rules. Three rules make it readable:
 
-1. **The header is chrome, not data.** `{colors.surface-2}` 60% wash, 10px caps,
-   and a `{colors.border-strong}` bottom hairline — a heavier rule than the ones
-   between rows.
+1. **The header is chrome, not data.** `{colors.surface-2}` 60% wash, 13px/700
+   sentence case, and a `{colors.border-strong}` bottom hairline — a heavier rule
+   than the ones between rows. The hairline is what marks it as the header; caps
+   at this size only cost width (§ Two densities).
 2. **The frozen column must separate.** `data-table-sticky-col` keeps
    `{colors.surface-1}` and adds `box-shadow: 1px 0 0 {colors.border-subtle}`.
    Sharing the body fill lets the ticker smear into whatever scrolls under it.
@@ -1018,9 +1081,11 @@ Tone cells use the `-dense` tokens (see § Dense/ledger tones).
 
 ### Metrics (`metric-tile`, `metric-band`)
 
-A tile is a caps label over a mono `tabular-nums` value, so values align down the
-grid. The trailing `detail` span is 11px at 78% opacity — a *second reading of the
-same number* (a percent beside a dollar), never a second number.
+A tile is a `{typography.cell-label}` label over a mono `tabular-nums` value, so
+values align down the grid. Sentence case, not caps — the label is read, not
+glanced at (§ Two densities). The trailing `detail` span is 13px at 78% opacity —
+a *second reading of the same number* (a percent beside a dollar), never a second
+number.
 
 `metric-tile-primary` raises the value to `{typography.heading-sm}`. Exactly one
 section per pane may carry it.
