@@ -1196,7 +1196,7 @@ or inverted range.
 - [x] Run affected and full unit suites, TypeScript, targeted lint/format, migration
       apply/reapply, optimized builds, Docker/deployment harness, and diff checks;
       fix every task-related failure at its cause.
-- [ ] Run all backtester Playwright scenarios and live desktop/mobile DevTools QA,
+- [x] Run all backtester Playwright scenarios and live desktop/mobile DevTools QA,
       clean artifacts, review/commit/push, deploy, verify a fresh production dated
       AAPL run, and leave `.env` untouched and the worktree clean.
 
@@ -1222,6 +1222,11 @@ or inverted range.
   It persisted the inclusive dates, reported seven exact cached bars, showed the
   requested Overview metadata, stayed within the mobile viewport in the light
   theme, and produced no new browser warning/error logs.
-- `.env` was not modified. Temporary servers, browser overrides, Playwright output,
-  QA containers, and disposable validation images were removed. Production
-  deployment and verification remain before final completion.
+- PR `#125` merged implementation commit `2ed18f5`; deployment run `31249973624`
+  completed successfully. Fresh production run
+  `c25d19b6-4184-4e1c-bd2f-b821a65c87c3` executed AAPL on seven daily bars from
+  Jan 2 through Jan 10, 2024, and persisted both UTC dates plus the 1,000 Bars cap.
+  Production remained light and horizontally contained at 390×844, with no browser
+  warnings or errors.
+- `.env` was not modified. Temporary servers, browser tabs/overrides, Playwright
+  output, QA containers, and disposable validation images were removed.
