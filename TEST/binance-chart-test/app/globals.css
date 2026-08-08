@@ -958,7 +958,8 @@ summary {
   z-index: 60;
 }
 
-.header-modal {
+.header-modal,
+.auth-gate-card {
   background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -967,6 +968,114 @@ summary {
     0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent);
   color: var(--text-strong);
   overflow: hidden;
+}
+
+/* Account wall for the pages outside the free tier (screener, backtester).
+   The gated page stays mounted behind a blur — seeing the product is the
+   pitch — but it is inert, so only the card takes input. Spec: DESIGN.md
+   § Auth gate, drawn in design/gallery/components/auth-gate.html. */
+.auth-gate {
+  height: 100dvh;
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+}
+
+.auth-gate-behind {
+  filter: blur(6px) saturate(0.7);
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.auth-gate-veil {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-0) 62%, transparent);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: absolute;
+  z-index: 1;
+}
+
+.auth-gate-card {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  padding: 24px;
+  text-align: center;
+  width: min(380px, 100%);
+}
+
+.auth-gate-mark {
+  align-items: center;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 50%;
+  color: var(--accent);
+  display: flex;
+  height: 44px;
+  justify-content: center;
+  width: 44px;
+}
+
+.auth-gate-copy {
+  display: grid;
+  gap: 6px;
+}
+
+.auth-gate-copy h2 {
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  letter-spacing: var(--type-heading-sm-tracking);
+  margin: 0;
+}
+
+.auth-gate-copy p {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  margin: 0;
+}
+
+.auth-gate-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.auth-gate-actions button {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  min-height: 34px;
+  padding: 0 16px;
+}
+
+.auth-gate-actions .auth-gate-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.auth-gate-actions button:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.auth-gate-back {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  text-decoration: none;
+}
+
+.auth-gate-back:hover {
+  color: var(--text-strong);
 }
 
 .quick-search-dialog {
@@ -1678,26 +1787,6 @@ button.watchlist-advanced-row:hover {
   width: 19px;
 }
 
-.auth-dialog-divider {
-  align-items: center;
-  color: var(--text-muted);
-  display: grid;
-  gap: 9px;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  line-height: 1;
-}
-
-.auth-dialog-divider span {
-  background: var(--border-subtle);
-  height: 1px;
-}
-
-.auth-dialog-divider small {
-  font-size: var(--type-label-dense-size);
-  font-weight: var(--type-control-weight);
-  text-transform: uppercase;
-}
-
 .auth-dialog-copy,
 .auth-dialog-status {
   color: var(--text-muted);
@@ -1705,180 +1794,11 @@ button.watchlist-advanced-row:hover {
   line-height: var(--type-body-dense-leading);
 }
 
-.auth-dialog .header-panel-field {
-  gap: 6px;
-}
-
-.auth-dialog .header-panel-field span,
-.auth-dialog .header-panel-field label {
-  color: var(--text-muted);
-  font-size: var(--type-label-dense-size);
-  font-weight: var(--type-control-weight);
-  line-height: 1.1;
-  text-transform: uppercase;
-}
-
-.auth-dialog .header-panel-field input {
-  min-height: 40px;
-  padding: 0 11px;
-}
-
-.auth-dialog .header-panel-field input::placeholder {
-  color: color-mix(in srgb, var(--text-muted) 58%, transparent);
-}
-
-.auth-password-control {
-  display: grid;
-  position: relative;
-}
-
-.auth-password-control input {
-  padding-right: 44px;
-}
-
-.auth-password-visibility {
-  align-items: center;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--text-muted);
-  display: inline-flex;
-  height: 30px;
-  justify-content: center;
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 30px;
-}
-
-.auth-password-visibility:hover,
-.auth-password-visibility:focus-visible {
-  background: var(--surface-2);
-  border-color: var(--border-subtle);
-  color: var(--text-strong);
-}
-
-.auth-password-visibility svg {
-  display: block;
-  fill: none;
-  height: 18px;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-  width: 18px;
-}
-
-.auth-password-guidance {
-  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  display: grid;
-  gap: 9px;
-  padding: 11px;
-}
-
-.auth-password-guidance-header {
-  align-items: center;
-  display: flex;
-  gap: 10px;
-  justify-content: space-between;
-}
-
-.auth-password-guidance-header strong {
-  font-size: var(--type-control-size);
-  line-height: 1.2;
-}
-
-.auth-generate-password-button {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
-  border-radius: 8px;
-  color: color-mix(in srgb, var(--accent) 82%, var(--text-strong));
-  font-size: var(--type-control-size);
-  font-weight: var(--type-control-weight);
-  min-height: 30px;
-  padding: 0 10px;
-  white-space: nowrap;
-}
-
-.auth-generate-password-button:hover,
-.auth-generate-password-button:focus-visible {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border-subtle));
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.auth-generate-password-button:disabled {
-  cursor: default;
-  opacity: 0.68;
-}
-
-.auth-password-guidance p {
-  color: var(--text-muted);
-  font-size: var(--type-control-size);
-  line-height: var(--type-body-dense-leading);
-  margin: 0;
-}
-
-.auth-password-requirements {
-  display: grid;
-  gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.auth-password-requirements li {
-  align-items: flex-start;
-  color: var(--text-muted);
-  display: flex;
-  font-size: var(--type-control-size);
-  gap: 7px;
-  line-height: 1.35;
-}
-
-.auth-password-requirements li.met {
-  color: color-mix(in srgb, var(--positive) 78%, var(--text-strong));
-}
-
-.auth-password-requirement-dot {
-  background: var(--negative);
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--negative) 13%, transparent);
-  flex: 0 0 auto;
-  height: 6px;
-  margin-top: 5px;
-  width: 6px;
-}
-
-.auth-password-requirements li.met .auth-password-requirement-dot {
-  background: var(--positive);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--positive) 13%, transparent);
-}
-
 .auth-dialog-status {
   background: var(--surface-2);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   padding: 9px 10px;
-}
-
-.auth-dialog-footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
-  padding: 12px 18px 18px;
-}
-
-.auth-dialog-footer button {
-  min-height: 40px;
-  white-space: nowrap;
-}
-
-.auth-dialog-footer .settings-ok:disabled {
-  cursor: default;
-  opacity: 0.68;
 }
 
 .layout-save-body {
@@ -2067,6 +1987,41 @@ button.watchlist-advanced-row:hover {
 .toolbar-menu-item[data-active="true"] {
   background: var(--accent-soft);
   color: var(--text-strong);
+}
+
+/* Account-only row for signed-out visitors. Locked is NOT disabled: the row
+   keeps its hover surface and stays clickable, because the click is what opens
+   the sign-in dialog. Only the copy drops to the disabled ink level.
+   Spec: DESIGN.md § Menus → menu-item -locked. */
+.toolbar-menu-item[data-locked="true"] .menu-item-copy {
+  opacity: 0.45;
+}
+
+.toolbar-menu-item[data-locked="true"] .menu-check {
+  visibility: hidden;
+}
+
+.menu-lock {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  height: 12px;
+  margin-left: auto;
+  width: 12px;
+}
+
+.toolbar-menu-item[data-locked="true"]:hover .menu-lock,
+.toolbar-menu-item[data-locked="true"]:focus-visible .menu-lock {
+  color: var(--accent);
+}
+
+/* Same treatment on a trigger (the Indicators button). */
+.toolbar-trigger[data-locked="true"] .trigger-label,
+.toolbar-trigger[data-locked="true"] .indicator-count {
+  opacity: 0.45;
+}
+
+.toolbar-trigger[data-locked="true"]:hover .menu-lock {
+  color: var(--accent);
 }
 
 .menu-check {
@@ -6422,59 +6377,11 @@ button.watchlist-advanced-row:hover {
     min-height: 38px;
   }
 
-  .auth-dialog .header-panel-field input {
-    min-height: 34px;
-  }
-
-  .auth-password-control input {
-    padding-right: 40px;
-  }
-
-  .auth-password-visibility {
-    height: 28px;
-    width: 28px;
-  }
-
-  .auth-password-guidance {
-    gap: 7px;
-    padding: 9px;
-  }
-
-  .auth-password-guidance-header {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 7px;
-  }
-
-  .auth-generate-password-button {
-    min-height: 28px;
-    width: 100%;
-  }
-
-  .auth-password-guidance p,
-  .auth-password-requirements li {
-    font-size: var(--type-label-dense-size);
-  }
-
-  .auth-password-requirements {
-    gap: 4px;
-  }
-
   .auth-dialog-status {
     font-size: var(--type-control-size);
     padding: 7px 9px;
   }
 
-  .auth-dialog-footer {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 10px 12px 12px;
-  }
-
-  .auth-dialog-footer button {
-    font-size: var(--type-input-size);
-    min-height: 36px;
-    padding: 0 10px;
-  }
 }
 
 @media (max-width: 380px) {

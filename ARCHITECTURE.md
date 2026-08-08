@@ -2215,3 +2215,72 @@ the same face.
 
 Grep gate for this subsystem, alongside the color one:
 `grep -nE "font-(size|weight): [0-9]" <changed css>` must return nothing.
+
+## Access Tiers (free tier vs account)
+
+The app is publicly browsable. A visitor who has never signed in lands on `/` and gets a
+**free tier**: the **1D chart of any symbol** (all venues — crypto, stocks, indices — via
+the normal symbol search), any chart type, and the **full drawing toolset**, persisted to
+`localStorage` exactly like a signed-in user's. Everything else needs an account.
+
+**Accounts are OAuth-only** — Google or GitHub through Supabase. There is no email/password
+form anywhere in the product.
+
+| Surface | Signed out |
+|---|---|
+| `/`, symbol search, chart type, drawing tools + their persistence | free |
+| Timeframe | `1d` only; every other interval is a *locked* row |
+| Indicators dropdown | locked trigger |
+| Right widget bar (watchlist / alerts / object tree) and every rail extra | prompts |
+| Toolbar: templates, layouts, alerts, replay, settings, snapshot, trade, publish, quick search | prompts (pre-existing gate) |
+| `/scanner`, `/backtester` | blurred page behind an account wall |
+
+### How a gate is expressed
+
+Three mechanisms, all funnelling into one dialog:
+
+- `openAuthPanel(mode, actionLabel)` in `app/page.tsx` sets `authMode` and renders
+  `components/auth/AuthDialog.tsx`, whose copy reads *"Sign up to use {actionLabel}."*
+  `requireAuthenticatedAction` (toolbar panels/quick actions, keyed by
+  `ACCOUNT_ONLY_HEADER_PANELS` / `AUTH_ACTION_LABELS`) and `requireWatchlistAuth`
+  (watchlist mutations) are the two named wrappers; everything else calls `openAuthPanel`
+  inline with a literal label.
+- **Locked, not disabled.** `MenuOption.locked` on `ToolbarDropdown` (and the `locked` prop
+  on `IndicatorsDropdown`) dims the copy to 45%, appends a lock glyph, and keeps the row
+  clickable — the click is what opens the dialog. `pointer-events: none` would swallow the
+  prompt. Spec: `design/DESIGN.md § Menus → menu-item -locked`.
+- **`AuthGate`** (`components/auth/AuthGate.tsx`) wraps a whole route. It renders the real
+  page behind `filter: blur(6px)` + `inert` + `aria-hidden` and floats a card over it.
+  Route-level middleware is not an option: the Supabase session lives in `localStorage`
+  (plain `createClient`, no `@supabase/ssr` cookies), so the server cannot see it —
+  `middleware.ts` stays scoped to `/admin`.
+
+### Shared auth modules
+
+Extracted so the three pages agree:
+
+- `lib/auth/supabaseBrowserClient.ts` — `getSupabaseBrowserClient()`, a **module singleton**.
+  Two GoTrue clients on one page make Supabase warn about duplicate storage listeners.
+- `lib/auth/authProviders.ts` — `AuthMode`, `AuthOAuthProvider`, `AUTH_OAUTH_PROVIDERS`.
+- `lib/auth/useSupabaseAuthUser.ts` — `{ user, resolved, supabase }` for pages outside the
+  chart terminal. `app/page.tsx` keeps its own richer session effect because it also emits
+  analytics events.
+- `components/auth/AuthDialog.tsx` / `components/auth/AuthGate.tsx`.
+
+### The `authResolved` rule
+
+`getSession()` is async, so for the first tick after mount every page looks signed out.
+Two different behaviours hang off that:
+
+- **Presentation** (locks, the Log in / Sign up buttons) keys off `isAuthenticated`
+  directly — a brief locked flash on a signed-in reload is harmless.
+- **State normalization** — forcing panes back to `1d`, resetting `activeIndicators` to the
+  defaults, closing the widget bar — keys off `authResolved && !isAuthenticated`. Running
+  it before the session resolves would clobber a signed-in user's restored layout.
+  `AuthGate` applies the same rule by rendering `null` until `resolved`.
+
+That normalization is **view-only**: it never calls the persisting setters
+(`setAndPersistActiveIndicators`, layout autosave is `isAuthenticated`-gated), so
+`procharting.chartLayouts` survives a sign-out intact and signing back in restores it.
+Drawings likewise survive sign-out — `handleSignOut` no longer tears down drawing state,
+because drawing is free.

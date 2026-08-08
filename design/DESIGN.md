@@ -641,6 +641,21 @@ Floating dropdowns and context menus.
 - Right-aligned shortcut hints in `{typography.price-mono}` muted.
 - Section separators: 1px `{colors.border-subtle}` with 4px block margins.
 
+**`menu-item -locked`** — an account-only row shown to a signed-out visitor
+(every timeframe except 1D, for example).
+- Keeps the full resting row skin; label and hint drop to **45% opacity**, the
+  check square is `visibility: hidden` (space reserved so rows stay aligned),
+  and a 12px lock glyph sits at the row end in `{colors.text-muted}`.
+- Hover behaves normally — `{colors.surface-2}` fill — and the lock turns
+  `{colors.accent}`, because the row **is** clickable: the click opens the
+  sign-in dialog.
+- Locked is not disabled. Never reach for `button-disabled` /
+  `pointer-events: none` here; that would swallow the prompt.
+
+**`button-toolbar -locked`** — same idea on a trigger (the Indicators button).
+Resting skin unchanged, label at 45%, trailing lock glyph muted → accent on
+hover.
+
 ### Modal (`modal`)
 
 Dialog shell for pickers, settings, auth.
@@ -648,6 +663,30 @@ Dialog shell for pickers, settings, auth.
   icon-button; body 16–20px padding; footer right-aligned
   `button-ghost` + `button-primary` pair.
 - Backdrop: `rgba(0,0,0,0.5)`; dialog centers, `min(520px, calc(100vw−32px))`.
+
+### Auth gate (`auth-gate`)
+
+Whole-page wall for account-only routes (Screener, Backtester). The free tier is
+the 1D chart plus drawing; everything else lands here.
+- **Behind**: the real page stays mounted and rendered, `blur(6px)
+  saturate(0.7)`, `inert` + `aria-hidden`. Showing the product is the pitch.
+- **Veil**: 62% `{colors.surface-0}` over the blur, fills the viewport.
+- **Card**: menu/modal skin — 97% black-mixed `{colors.surface-1}`,
+  `{colors.border-strong}` hairline, `{rounded.md}`, `{shadow-modal}` — centred,
+  `min(380px, 100%)`, 24px padding, 14px stack gap, centred text.
+- **Mark**: 44px `{rounded.circle}` in `{colors.accent-soft}` with a 40% accent
+  hairline and an accent lock glyph.
+- **Copy**: `{typography.heading-sm}` title naming the feature ("Sign in to use
+  the Screener"), muted `{typography.body-dense}` sub-line listing what an
+  account unlocks.
+- **Actions**: `button-primary` **Log in** + `button-ghost` **Sign up** (a gate
+  is hit far more often by returning users than by new ones), with a quiet
+  `{typography.label-dense}` muted "← Back to chart" link beneath.
+- Renders **nothing** until the auth session has resolved — a signed-in reload
+  must never flash the wall.
+- **In the app the gate renders in the light theme** on both `/scanner` and
+  `/backtester`, matching those pages' chrome. The dark values above are the
+  system reference, exercised by the gallery toggle.
 
 ### Inputs (`text-input`, search rows)
 

@@ -9,14 +9,13 @@ import {
   useState,
   type CanvasHTMLAttributes,
   type CSSProperties,
-  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
   INDICATOR_DEFINITIONS,
   INDICATOR_MA_TYPE_OPTIONS,
@@ -74,6 +73,9 @@ import {
 } from '@/lib/assetDetails';
 import { StrategyLab } from '@/components/strategy/StrategyLab';
 import { IndicatorEditorDialog } from '@/components/indicators/IndicatorEditorDialog';
+import { AuthDialog } from '@/components/auth/AuthDialog';
+import { getSupabaseBrowserClient } from '@/lib/auth/supabaseBrowserClient';
+import type { AuthMode } from '@/lib/auth/authProviders';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
   ICON_CATEGORIES,
@@ -112,18 +114,6 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-const createSupabaseBrowserClient = (): SupabaseClient | null => {
-  if (typeof window === 'undefined' || !SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    return null;
-  }
-
-  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-};
 
 const getOrCreateUserTrackingDeviceId = (): string => {
   const existingDeviceId = window.localStorage.getItem(USER_TRACKING_DEVICE_STORAGE_KEY);
@@ -403,8 +393,6 @@ type DrawingAlertFrequency = 'only-once' | 'once-per-bar' | 'once-per-bar-close'
 type DrawingDragMode = 'none' | 'body' | 'start' | 'end' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'seventh';
 type DrawingHitTarget = Exclude<DrawingDragMode, 'none'>;
 type DrawingHoverTarget = DrawingHitTarget | null;
-type AuthMode = 'login' | 'signup';
-type AuthOAuthProvider = 'google' | 'github';
 type UserTrackingEventType = 'session_seen' | 'sign_in' | 'sign_up' | 'token_refreshed' | 'sign_out';
 interface ChartDragState {
   mode: ChartDragMode;
@@ -675,6 +663,11 @@ interface MenuOption<T extends string> {
   shortLabel?: string;
   description?: string;
   group?: string;
+  /**
+   * Account-only row for a signed-out visitor. Locked is not disabled — the row
+   * stays clickable so the click can open the sign-in dialog.
+   */
+  locked?: boolean;
 }
 
 interface IndicatorLegendTarget {
@@ -896,24 +889,6 @@ interface QuickAction {
   description: string;
 }
 
-interface AuthFormState {
-  displayName: string;
-  email: string;
-  password: string;
-}
-
-interface PasswordSecurityRequirement {
-  id: string;
-  label: string;
-  isMet: boolean;
-}
-
-interface PasswordSecurityReport {
-  isValid: boolean;
-  missingRequirements: string[];
-  requirements: PasswordSecurityRequirement[];
-}
-
 type SymbolSearchCategory =
   | 'all'
   | 'stocks'
@@ -1038,6 +1013,9 @@ const DEFAULT_ACCOUNT_LAYOUT_ID = 'layout-default';
 const DEFAULT_ACCOUNT_LAYOUT_NAME = 'Default';
 const DEFAULT_ACCOUNT_LAYOUT_SYMBOL = 'BTCUSDT';
 const DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME = '1d';
+// The free tier is the daily chart: a signed-out visitor can browse any symbol
+// on 1D and draw on it, and every other interval prompts for an account.
+const GUEST_TIMEFRAME = '1d';
 const DEFAULT_ACCOUNT_LAYOUT_THEME: ThemeName = 'light';
 
 const LAYOUT_SYNC_LABELS: Record<LayoutSyncKey, string> = {
@@ -2507,206 +2485,6 @@ const AUTH_ACTION_LABELS: Partial<Record<HeaderPanelKey | QuickActionId, string>
   trade: 'broker trading',
   publish: 'publishing',
 };
-const DEFAULT_AUTH_FORM_STATE: AuthFormState = {
-  displayName: '',
-  email: '',
-  password: '',
-};
-const AUTH_OAUTH_PROVIDERS: Array<{ provider: AuthOAuthProvider; label: string; iconSrc: string }> = [
-  { provider: 'google', label: 'Continue with Google', iconSrc: '/auth/google.svg' },
-  { provider: 'github', label: 'Continue with GitHub', iconSrc: '/auth/github.svg' },
-];
-const PASSWORD_MIN_LENGTH = 15;
-const PASSWORD_MAX_LENGTH = 128;
-const PASSWORD_PASSPHRASE_LENGTH = 20;
-const PASSWORD_SEQUENCE_LENGTH = 5;
-const PASSWORD_CHARACTER_GROUPS = {
-  lower: 'abcdefghijkmnopqrstuvwxyz',
-  upper: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
-  number: '23456789',
-  symbol: '!@#$%^&*()-_=+[]{};:,.?',
-} as const;
-const PASSWORD_GENERATOR_GROUPS = Object.values(PASSWORD_CHARACTER_GROUPS);
-const PASSWORD_GENERATOR_POOL = PASSWORD_GENERATOR_GROUPS.join('');
-const PASSWORD_GENERATOR_LENGTH = 20;
-const PASSWORD_BLOCKED_TERMS = [
-  'password',
-  'passw0rd',
-  'qwerty',
-  'letmein',
-  'welcome',
-  'admin',
-  'login',
-  'changeme',
-  'default',
-  'procharting',
-  'procharts',
-  'binance',
-  'tradingview',
-];
-const PASSWORD_SEQUENCE_SOURCES = [
-  'abcdefghijklmnopqrstuvwxyz',
-  'qwertyuiop',
-  'asdfghjkl',
-  'zxcvbnm',
-  '0123456789',
-];
-
-const getPasswordCharacterTypeCount = (password: string) =>
-  Number(/[a-z]/.test(password)) +
-  Number(/[A-Z]/.test(password)) +
-  Number(/[0-9]/.test(password)) +
-  Number(/[^A-Za-z0-9]/.test(password));
-
-const hasPasswordSequence = (password: string) => {
-  const normalized = password.toLowerCase();
-
-  return PASSWORD_SEQUENCE_SOURCES.some((source) => {
-    const reversed = source.split('').reverse().join('');
-
-    for (let index = 0; index <= source.length - PASSWORD_SEQUENCE_LENGTH; index += 1) {
-      const forward = source.slice(index, index + PASSWORD_SEQUENCE_LENGTH);
-      const backward = reversed.slice(index, index + PASSWORD_SEQUENCE_LENGTH);
-
-      if (normalized.includes(forward) || normalized.includes(backward)) {
-        return true;
-      }
-    }
-
-    return false;
-  });
-};
-
-const hasRepeatedPasswordRun = (password: string) => /(.)\1{4,}/.test(password);
-
-const getPasswordContextTerms = (email: string, displayName: string) => {
-  const terms = new Set<string>();
-  const [emailLocalPart] = email.toLowerCase().split('@');
-
-  for (const value of [emailLocalPart ?? '', displayName.toLowerCase()]) {
-    value
-      .split(/[^a-z0-9]+/)
-      .filter((part) => part.length >= 3)
-      .forEach((part) => terms.add(part));
-  }
-
-  return [...terms];
-};
-
-const getPasswordSecurityReport = (
-  password: string,
-  context: Pick<AuthFormState, 'displayName' | 'email'>
-): PasswordSecurityReport => {
-  const normalizedPassword = password.toLowerCase();
-  const characterTypeCount = getPasswordCharacterTypeCount(password);
-  const contextTerms = getPasswordContextTerms(context.email, context.displayName);
-  const hasCommonTerm = PASSWORD_BLOCKED_TERMS.some((term) => normalizedPassword.includes(term));
-  const hasContextTerm = contextTerms.some((term) => normalizedPassword.includes(term));
-  const hasPassphraseLength = password.length >= PASSWORD_PASSPHRASE_LENGTH;
-
-  const requirements: PasswordSecurityRequirement[] = [
-    {
-      id: 'visible',
-      label: 'Use at least one visible character.',
-      isMet: /\S/.test(password),
-    },
-    {
-      id: 'length',
-      label: `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
-      isMet: password.length >= PASSWORD_MIN_LENGTH,
-    },
-    {
-      id: 'maximum',
-      label: `Keep it ${PASSWORD_MAX_LENGTH} characters or fewer.`,
-      isMet: password.length <= PASSWORD_MAX_LENGTH,
-    },
-    {
-      id: 'variety',
-      label: `Use at least 3 character types, or ${PASSWORD_PASSPHRASE_LENGTH}+ characters as a passphrase.`,
-      isMet: characterTypeCount >= 3 || hasPassphraseLength,
-    },
-    {
-      id: 'common',
-      label: 'Avoid common words, defaults, and product names.',
-      isMet: !hasCommonTerm,
-    },
-    {
-      id: 'personal',
-      label: 'Do not include your name or email.',
-      isMet: !hasContextTerm,
-    },
-    {
-      id: 'patterns',
-      label: 'Avoid repeated characters and keyboard or number runs.',
-      isMet: !hasRepeatedPasswordRun(password) && !hasPasswordSequence(password),
-    },
-  ];
-
-  const missingRequirements = requirements
-    .filter((requirement) => !requirement.isMet)
-    .map((requirement) => requirement.label);
-
-  return {
-    isValid: missingRequirements.length === 0,
-    missingRequirements,
-    requirements,
-  };
-};
-
-const formatPasswordSecurityMessage = (report: PasswordSecurityReport) =>
-  `Secure password missing: ${report.missingRequirements.join(' ')}`;
-
-const getSecureRandomIndex = (maxExclusive: number) => {
-  const cryptoApi = globalThis.crypto;
-
-  if (!cryptoApi?.getRandomValues) {
-    throw new Error('Secure password generation is unavailable in this browser.');
-  }
-
-  const randomValues = new Uint32Array(1);
-  const randomLimit = 0x100000000;
-  const maxUnbiased = randomLimit - (randomLimit % maxExclusive);
-
-  do {
-    cryptoApi.getRandomValues(randomValues);
-  } while (randomValues[0]! >= maxUnbiased);
-
-  return randomValues[0]! % maxExclusive;
-};
-
-const pickSecurePasswordCharacter = (characters: string) => characters[getSecureRandomIndex(characters.length)]!;
-
-const shuffleSecurePasswordCharacters = (characters: string[]) => {
-  for (let index = characters.length - 1; index > 0; index -= 1) {
-    const swapIndex = getSecureRandomIndex(index + 1);
-    [characters[index], characters[swapIndex]] = [characters[swapIndex]!, characters[index]!];
-  }
-
-  return characters;
-};
-
-const generateSecurePasswordCandidate = () => {
-  const passwordCharacters = PASSWORD_GENERATOR_GROUPS.map(pickSecurePasswordCharacter);
-
-  while (passwordCharacters.length < PASSWORD_GENERATOR_LENGTH) {
-    passwordCharacters.push(pickSecurePasswordCharacter(PASSWORD_GENERATOR_POOL));
-  }
-
-  return shuffleSecurePasswordCharacters(passwordCharacters).join('');
-};
-
-const generateSecurePassword = () => {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const password = generateSecurePasswordCandidate();
-
-    if (getPasswordSecurityReport(password, DEFAULT_AUTH_FORM_STATE).isValid) {
-      return password;
-    }
-  }
-
-  throw new Error('Secure password generation failed.');
-};
-
 const FEATURE_DIALOGS: Record<'alert' | 'replay', { title: string; eyebrow: string; body: string }> = {
   alert: {
     title: 'Never miss a trade again',
@@ -8540,24 +8318,32 @@ const WbAlertsEmptyIcon = () => (
   </svg>
 );
 
-const WB_RAIL_PAGES: Array<{ id: WidgetbarPageId; icon: string; label: string }> = [
-  { id: 'watchlist', icon: 'rail-watchlist', label: 'Watchlist, details, and news' },
-  { id: 'alerts', icon: 'rail-alerts', label: 'Alerts' },
-  { id: 'objectTree', icon: 'rail-object-tree', label: 'Object tree and data window' },
+// `authLabel` completes "Sign up to use …" when a signed-out visitor clicks the
+// rail. The whole widget bar sits outside the free tier.
+const WB_RAIL_PAGES: Array<{ id: WidgetbarPageId; icon: string; label: string; authLabel: string }> = [
+  { id: 'watchlist', icon: 'rail-watchlist', label: 'Watchlist, details, and news', authLabel: 'watchlists' },
+  { id: 'alerts', icon: 'rail-alerts', label: 'Alerts', authLabel: 'alerts' },
+  {
+    id: 'objectTree',
+    icon: 'rail-object-tree',
+    label: 'Object tree and data window',
+    authLabel: 'the object tree',
+  },
 ];
 
 const WB_RAIL_EXTRAS: Array<{
   icon: string;
   label: string;
+  authLabel: string;
   href?: string;
   action?: 'strategy';
 }> = [
-  { icon: 'rail-screener', label: 'Screeners', href: '/scanner' },
-  { icon: 'rail-pine', label: 'Strategy tester', action: 'strategy' },
-  { icon: 'rail-calendar', label: 'Calendars' },
-  { icon: 'rail-community', label: 'Community' },
-  { icon: 'rail-notifications', label: 'Notifications' },
-  { icon: 'rail-products', label: 'Products' },
+  { icon: 'rail-screener', label: 'Screeners', authLabel: 'the screener', href: '/scanner' },
+  { icon: 'rail-pine', label: 'Strategy tester', authLabel: 'the strategy tester', action: 'strategy' },
+  { icon: 'rail-calendar', label: 'Calendars', authLabel: 'calendars' },
+  { icon: 'rail-community', label: 'Community', authLabel: 'the community' },
+  { icon: 'rail-notifications', label: 'Notifications', authLabel: 'notifications' },
+  { icon: 'rail-products', label: 'Products', authLabel: 'products' },
 ];
 
 const focusMenuItem = (menuKey: MenuKey, index: number) => {
@@ -8569,6 +8355,18 @@ const focusMenuItem = (menuKey: MenuKey, index: number) => {
   });
 };
 
+/** Marks an account-only control for signed-out visitors. See DESIGN.md § Menus. */
+const LockGlyph = () => (
+  <svg className="menu-lock" viewBox="0 0 12 12" aria-hidden="true">
+    <path
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"
+    />
+  </svg>
+);
+
 interface ToolbarDropdownProps<T extends string> {
   menuKey: MenuKey;
   label: string;
@@ -8577,6 +8375,8 @@ interface ToolbarDropdownProps<T extends string> {
   openMenu: MenuKey | null;
   setOpenMenu: (menu: MenuKey | null) => void;
   onChange: (value: T) => void;
+  /** Called instead of onChange when a `locked` option is picked. */
+  onLockedSelect?: (value: T) => void;
   renderIcon?: (value: T) => ReactNode;
   align?: 'left' | 'right';
   className?: string;
@@ -8590,6 +8390,7 @@ function ToolbarDropdown<T extends string>({
   openMenu,
   setOpenMenu,
   onChange,
+  onLockedSelect,
   renderIcon,
   align = 'left',
   className = '',
@@ -8606,6 +8407,13 @@ function ToolbarDropdown<T extends string>({
   };
 
   const selectOption = (nextValue: T) => {
+    const option = options.find((candidate) => candidate.value === nextValue);
+    if (option?.locked) {
+      onLockedSelect?.(nextValue);
+      setOpenMenu(null);
+      return;
+    }
+
     onChange(nextValue);
     closeMenu();
   };
@@ -8690,6 +8498,7 @@ function ToolbarDropdown<T extends string>({
                 aria-checked={option.value === value}
                 className="toolbar-menu-item"
                 data-active={option.value === value}
+                data-locked={option.locked ? 'true' : undefined}
                 data-menu-key={menuKey}
                 data-menu-value={option.value}
                 onClick={() => selectOption(option.value)}
@@ -8701,6 +8510,7 @@ function ToolbarDropdown<T extends string>({
                   <strong>{option.label}</strong>
                   {option.description && <small>{option.description}</small>}
                 </span>
+                {option.locked && <LockGlyph />}
               </button>
             </Fragment>
           ))}
@@ -8723,6 +8533,9 @@ interface IndicatorsDropdownProps {
   onCreateIndicator: () => void;
   onAddProScriptIndicator: (script: SharedProScriptIndicator) => void;
   onRefreshProScriptIndicators: () => void;
+  /** Account-only for signed-out visitors: the trigger prompts instead of opening. */
+  locked?: boolean;
+  onLocked?: () => void;
 }
 
 type IndicatorPickerCategory = 'Favorites' | 'Community' | 'Technicals' | 'Fundamentals';
@@ -8740,6 +8553,8 @@ function IndicatorsDropdown({
   onCreateIndicator,
   onAddProScriptIndicator,
   onRefreshProScriptIndicators,
+  locked = false,
+  onLocked,
 }: IndicatorsDropdownProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -8863,19 +8678,25 @@ function IndicatorsDropdown({
         ref={triggerRef}
         type="button"
         className="toolbar-trigger"
-        aria-label={`Indicators, ${count} active`}
+        aria-label={locked ? 'Indicators, account required' : `Indicators, ${count} active`}
         aria-haspopup="dialog"
-        aria-expanded={isOpen}
+        aria-expanded={locked ? false : isOpen}
         aria-controls="indicators-menu"
+        data-locked={locked ? 'true' : undefined}
         onClick={() => {
+          if (locked) {
+            onLocked?.();
+            return;
+          }
+
           setOpenMenu(isOpen ? null : 'indicators');
           if (!isOpen) onRefreshProScriptIndicators();
         }}
-        onKeyDown={handleTriggerKeyDown}
+        onKeyDown={locked ? undefined : handleTriggerKeyDown}
       >
         <HeaderIcon name="indicators" />
         <span className="trigger-label">Indicators</span>
-        <span className="indicator-count">{count}</span>
+        {locked ? <LockGlyph /> : <span className="indicator-count">{count}</span>}
         <span className="trigger-caret" aria-hidden="true" />
       </button>
 
@@ -9842,8 +9663,6 @@ export default function Home() {
   const paneHoverStatesRef = useRef<PaneHoverState[]>([createPaneHoverState()]);
   const legendRenderFrameRef = useRef<number | undefined>(undefined);
   const authSessionRef = useRef<Session | null>(null);
-  const isAuthenticatedRef = useRef(false);
-  const wasAuthenticatedRef = useRef(false);
   const pendingAuthTrackingEventRef = useRef<UserTrackingEventType | null>(null);
   const trackedAuthEventsRef = useRef<Set<string>>(new Set());
   const drawingsStorageLoadedRef = useRef(false);
@@ -10520,10 +10339,11 @@ export default function Home() {
   const [legendMenu, setLegendMenu] = useState<{ paneIndex: number; x: number; y: number } | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
-  const [authForm, setAuthForm] = useState<AuthFormState>(DEFAULT_AUTH_FORM_STATE);
   const [authActionLabel, setAuthActionLabel] = useState('');
-  const [authMessage, setAuthMessage] = useState('');
-  const [authLoading, setAuthLoading] = useState(false);
+  // True once getSession() has settled. Guest-only state normalization (forcing
+  // 1D, closing the widget bar) must wait for it, or a signed-in reload would
+  // clobber the restored layout during the pre-session tick.
+  const [authResolved, setAuthResolved] = useState(false);
 
   useEffect(() => {
     if (legendMenu === null) return;
@@ -10852,16 +10672,13 @@ export default function Home() {
     });
     return () => window.cancelAnimationFrame(focusFrame);
   }, [priceScalePlusMenuTarget, priceScalePlusMenuPlacement]);
-  const [authPasswordVisible, setAuthPasswordVisible] = useState(false);
-
   if (supabaseRef.current === null) {
-    supabaseRef.current = createSupabaseBrowserClient();
+    supabaseRef.current = getSupabaseBrowserClient();
   }
 
   const supabase = supabaseRef.current;
   const isAuthenticated = authUser !== null;
   const authUserLabel = authUser?.email ?? 'Account';
-  isAuthenticatedRef.current = isAuthenticated;
   const trackAuthSessionEvent = (session: Session | null, eventType: UserTrackingEventType) => {
     if (!session?.access_token) return;
 
@@ -10871,10 +10688,6 @@ export default function Home() {
     trackedAuthEventsRef.current.add(eventKey);
     void sendUserTrackingEvent(session, eventType);
   };
-  const authPasswordSecurity = useMemo(
-    () => getPasswordSecurityReport(authForm.password, authForm),
-    [authForm]
-  );
   const palette = PALETTES[theme];
   const selectedLayout = getLayoutOptionById(selectedLayoutId);
   const selectedLayoutCells = selectedLayout.cells;
@@ -10883,6 +10696,15 @@ export default function Home() {
   const activePane = chartPanes[activePaneIndex] ?? chartPanes[0] ?? createChartPaneState();
   const activeSymbol = activePane.symbol;
   const activeTimeframe = activePane.timeframe;
+  // Signed out, every interval but the daily shows a lock and opens the sign-in
+  // dialog instead of switching — visitors can see what an account buys them.
+  const timeframeOptions = useMemo(
+    () =>
+      isAuthenticated
+        ? TIMEFRAME_OPTIONS
+        : TIMEFRAME_OPTIONS.map((option) => ({ ...option, locked: option.value !== GUEST_TIMEFRAME })),
+    [isAuthenticated]
+  );
   const activeFeedStatus = activePane.feedStatus;
 
   // The price line draws `latestCandle.close` straight off the kline socket, while
@@ -11627,7 +11449,7 @@ export default function Home() {
     }
 
     const cursorToolShowsCrosshair =
-      !isAuthenticated || activeDrawingTool !== null || !CURSOR_TOOLS_WITHOUT_CROSSHAIR.has(cursorTool);
+      activeDrawingTool !== null || !CURSOR_TOOLS_WITHOUT_CROSSHAIR.has(cursorTool);
     const crosshairInside =
       chartSettings.showCrosshair &&
       cursorToolShowsCrosshair &&
@@ -11910,7 +11732,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthResolved(true);
+      return;
+    }
 
     let isActive = true;
 
@@ -11918,6 +11743,7 @@ export default function Home() {
       if (isActive) {
         authSessionRef.current = data.session;
         setAuthUser(data.session?.user ?? null);
+        setAuthResolved(true);
         trackAuthSessionEvent(data.session, 'session_seen');
       }
     });
@@ -11927,6 +11753,7 @@ export default function Home() {
     } = supabase.auth.onAuthStateChange((event, session) => {
       authSessionRef.current = session;
       setAuthUser(session?.user ?? null);
+      setAuthResolved(true);
       if (session?.user) {
         const trackingEvent =
           event === 'SIGNED_IN'
@@ -11947,9 +11774,6 @@ export default function Home() {
 
         setAuthMode(null);
         setAuthActionLabel('');
-        setAuthMessage('');
-        setAuthForm(DEFAULT_AUTH_FORM_STATE);
-        setAuthPasswordVisible(false);
       } else if (event === 'SIGNED_OUT') {
         authSessionRef.current = null;
       }
@@ -11960,6 +11784,28 @@ export default function Home() {
       subscription.unsubscribe();
     };
   }, [supabase]);
+
+  // Bring the workspace back inside the free tier for a signed-out visitor: a
+  // saved layout can restore a non-daily interval and account-added indicators
+  // from localStorage, and the widget bar opens on the watchlist by default.
+  // Waits for `authResolved` so a signed-in reload is never clobbered during the
+  // pre-session tick. Everything here is view-only — none of it is persisted, so
+  // signing back in restores the saved layout untouched.
+  useEffect(() => {
+    if (!authResolved || isAuthenticated) return;
+
+    setChartPanes((current) =>
+      current.some((pane) => pane.timeframe !== GUEST_TIMEFRAME)
+        ? current.map((pane) =>
+            pane.timeframe === GUEST_TIMEFRAME
+              ? pane
+              : { ...pane, timeframe: GUEST_TIMEFRAME, loading: true, error: null }
+          )
+        : current
+    );
+    setActiveIndicators(createDefaultActiveIndicators());
+    setWidgetbarPage(null);
+  }, [authResolved, isAuthenticated]);
 
   useEffect(() => {
     if (headerPanel !== 'symbolSearch') return;
@@ -12329,14 +12175,14 @@ export default function Home() {
   };
 
   const getCursorToolCanvasCursor = () =>
-    CURSOR_TOOL_CANVAS_CURSORS[isAuthenticated ? cursorTool : 'cross'];
+    CURSOR_TOOL_CANVAS_CURSORS[cursorTool];
 
   const getCanvasCursorForState = (
     dragMode: ChartDragMode,
     pointerArea: ChartPointerArea,
     drawingHoverTarget: DrawingHoverTarget = null
   ) => {
-    const eraserActive = isAuthenticated && cursorTool === 'eraser';
+    const eraserActive = cursorTool === 'eraser';
 
     return dragMode === 'price-scale'
       ? 'ns-resize'
@@ -12467,6 +12313,13 @@ export default function Home() {
   };
 
   const addIndicator = (definitionId: string) => {
+    // Indicators are account-only; this also covers the keyboard and quick-action
+    // paths that bypass the dropdown's own gate.
+    if (!isAuthenticated) {
+      openAuthPanel('signup', 'indicators');
+      return;
+    }
+
     const definition = getIndicatorDefinition(definitionId);
 
     if (definition.singleton) {
@@ -12621,7 +12474,6 @@ export default function Home() {
         setQuickSearchQuery('');
         setSnapshotStatus('');
         setAuthActionLabel('');
-        setAuthMessage('');
         closeIndicatorSettingsRef.current(false);
         setMoreTarget(null);
         setActiveDrawingTool(null);
@@ -12646,7 +12498,6 @@ export default function Home() {
         !event.ctrlKey &&
         !event.metaKey &&
         !event.altKey &&
-        isAuthenticatedRef.current &&
         !editableTarget
       ) {
         event.preventDefault();
@@ -12694,7 +12545,6 @@ export default function Home() {
         event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&
-        isAuthenticatedRef.current &&
         !editableTarget
       ) {
         setOpenMenu(null);
@@ -12718,7 +12568,6 @@ export default function Home() {
       const drawingShortcutTool = DRAWING_TOOL_SHORTCUTS[event.key.toLowerCase()];
       if (
         drawingShortcutTool &&
-        isAuthenticatedRef.current &&
         !editableTarget &&
         !event.altKey &&
         !event.ctrlKey &&
@@ -12758,7 +12607,6 @@ export default function Home() {
 
       if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
-        isAuthenticatedRef.current &&
         selectedDrawingIdRef.current &&
         !editableTarget
       ) {
@@ -14904,11 +14752,11 @@ export default function Home() {
     const nextLegendIndex = getHoverLegendIndex(paneIndex, pane, nextMousePos);
     const activeDrawingDrag = drawingDragRef.current;
     const drawingHit =
-      isAuthenticated && !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none'
+      !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none'
         ? getDrawingHitResult(paneIndex, x, y)
         : null;
     const drawingHoverTarget =
-      isAuthenticated && area === 'plot'
+      area === 'plot'
         ? activeDrawingDrag.mode !== 'none' && activeDrawingDrag.paneIndex === paneIndex
           ? activeDrawingDrag.mode
           : drawingHit && !drawingHit.drawing.locked
@@ -14929,7 +14777,7 @@ export default function Home() {
       canvas.dataset.pointerArea = area;
       canvas.dataset.drawingHoverTarget = drawingHoverTarget ?? 'none';
       canvas.style.cursor =
-        isAuthenticated && activeDrawingTool
+        activeDrawingTool
           ? 'crosshair'
           : activeDrawingDrag.mode !== 'none' && activeDrawingDrag.paneIndex === paneIndex
             ? 'grabbing'
@@ -14967,11 +14815,11 @@ export default function Home() {
         : null;
     const activeDrawingDrag = drawingDragRef.current;
     const drawingHit =
-      isAuthenticated && !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none'
+      !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none'
         ? getDrawingHitResult(paneIndex, x, y, indicatorId)
         : null;
     const drawingHoverTarget =
-      isAuthenticated && area === 'plot'
+      area === 'plot'
         ? activeDrawingDrag.mode !== 'none' &&
           activeDrawingDrag.paneIndex === paneIndex &&
           activeDrawingDrag.indicatorId === indicatorId
@@ -14994,13 +14842,13 @@ export default function Home() {
       canvas.dataset.pointerArea = area;
       canvas.dataset.drawingHoverTarget = drawingHoverTarget ?? 'none';
       canvas.style.cursor =
-        isAuthenticated && activeDrawingTool
+        activeDrawingTool
           ? 'crosshair'
           : activeDrawingDrag.mode !== 'none' &&
               activeDrawingDrag.paneIndex === paneIndex &&
               activeDrawingDrag.indicatorId === indicatorId
             ? 'grabbing'
-            : isAuthenticated && drawingHoverTarget
+            : drawingHoverTarget
               ? getCanvasCursorForState('none', area, drawingHoverTarget)
               : getCursorToolCanvasCursor();
     }
@@ -15073,18 +14921,6 @@ export default function Home() {
     Math.hypot(first.x - second.x, first.y - second.y);
 
   const isChartNavigationArea = (area: ChartPointerArea) => area === 'plot' || area === 'time-scale';
-  const clearDrawingInteractionState = (paneIndex = activePaneIndex) => {
-    setActiveDrawingTool(null);
-    setActiveDrawingMenu(null);
-    setActiveDrawingToolbarMenu(null);
-    setDrawingToolbarStatus('');
-    setPendingDrawing(null);
-    setSelectedDrawingId(null);
-    setDrawingTextEditor(null);
-    freehandDrawingRef.current = null;
-    measureDrawingDragRef.current = null;
-    drawingDragRef.current = createDrawingDragState(paneIndex);
-  };
   const setStoredDrawingMagnetMode = (mode: DrawingMagnetMode) => {
     setDrawingMagnetMode(mode);
     try {
@@ -15094,11 +14930,6 @@ export default function Home() {
     }
   };
   const selectDrawingMagnetMode = (mode: DrawingMagnetMode) => {
-    if (!isAuthenticated) {
-      clearDrawingInteractionState();
-      return;
-    }
-
     setOpenMenu(null);
     setHeaderPanel(null);
     setSettingsTarget(null);
@@ -15109,11 +14940,6 @@ export default function Home() {
     setStoredDrawingMagnetMode(mode);
   };
   const toggleDrawingMenu = (menu: DrawingMenuId) => {
-    if (!isAuthenticated) {
-      clearDrawingInteractionState();
-      return;
-    }
-
     setOpenMenu(null);
     setHeaderPanel(null);
     setSettingsTarget(null);
@@ -15123,8 +14949,6 @@ export default function Home() {
     setActiveDrawingMenu((current) => (current === menu ? null : menu));
   };
   const selectCursorTool = (tool: CursorToolId) => {
-    if (!isAuthenticated) return;
-
     setCursorTool(tool);
     setActiveDrawingMenu(null);
     setActiveDrawingToolbarMenu(null);
@@ -15136,11 +14960,6 @@ export default function Home() {
     drawingDragRef.current = createDrawingDragState(activePaneIndex);
   };
   const selectDrawingTool = (tool: DrawingToolId, options?: { forceActive?: boolean }) => {
-    if (!isAuthenticated) {
-      clearDrawingInteractionState();
-      return;
-    }
-
     setOpenMenu(null);
     setHeaderPanel(null);
     setSettingsTarget(null);
@@ -15172,20 +14991,6 @@ export default function Home() {
     }
     setActiveDrawingTool((current) => (current === tool && options?.forceActive !== true ? null : tool));
   };
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      wasAuthenticatedRef.current = true;
-      return;
-    }
-
-    if (!wasAuthenticatedRef.current) return;
-
-    wasAuthenticatedRef.current = false;
-    clearDrawingInteractionState(activePaneIndex);
-    drawingToolbarDragRef.current = null;
-    setDrawingToolbarPosition(null);
-  }, [activePaneIndex, isAuthenticated]);
 
   const getDefaultTextToolTextColor = (kind: DrawingToolId) => {
     if (kind === 'text') return '#2962ff';
@@ -15421,7 +15226,7 @@ export default function Home() {
     reader.readAsDataURL(file);
   };
   const updateSelectedDrawing = (updater: (drawing: ChartDrawing) => ChartDrawing) => {
-    if (!isAuthenticated || !selectedDrawingId) return;
+    if (!selectedDrawingId) return;
 
     setDrawings((current) =>
       current.map((drawing) =>
@@ -15473,7 +15278,7 @@ export default function Home() {
     setDrawingToolbarStatus('Drawing style reset');
   };
   const toggleSelectedDrawingLock = () => {
-    if (!isAuthenticated || !selectedDrawingId) return;
+    if (!selectedDrawingId) return;
 
     setDrawings((current) =>
       current.map((drawing) =>
@@ -15484,7 +15289,7 @@ export default function Home() {
     );
   };
   const removeSelectedDrawing = () => {
-    if (!isAuthenticated || !selectedDrawingId) return;
+    if (!selectedDrawingId) return;
 
     const selectedDrawing = drawingsRef.current.find((drawing) => drawing.id === selectedDrawingId);
     if (selectedDrawing?.locked) {
@@ -15500,7 +15305,7 @@ export default function Home() {
     drawingDragRef.current = createDrawingDragState(activePaneIndex);
   };
   const duplicateSelectedDrawing = () => {
-    if (!isAuthenticated || !selectedDrawingId) return;
+    if (!selectedDrawingId) return;
 
     const sourceIndex = drawingsRef.current.findIndex((drawing) => drawing.id === selectedDrawingId);
     const sourceDrawing = drawingsRef.current[sourceIndex];
@@ -15541,7 +15346,7 @@ export default function Home() {
     setDrawingToolbarStatus('Drawing cloned');
   };
   const copySelectedDrawing = async () => {
-    if (!isAuthenticated || !selectedDrawingId) return;
+    if (!selectedDrawingId) return;
 
     const drawing = drawingsRef.current.find((currentDrawing) => currentDrawing.id === selectedDrawingId);
     if (!drawing) return;
@@ -15554,7 +15359,7 @@ export default function Home() {
     }
   };
   const moveSelectedDrawingVisualOrder = (direction: 'front' | 'back') => {
-    if (!isAuthenticated || !selectedDrawingId) return;
+    if (!selectedDrawingId) return;
 
     setDrawings((current) => {
       const drawing = current.find((candidate) => candidate.id === selectedDrawingId);
@@ -15807,7 +15612,7 @@ export default function Home() {
       return;
     }
 
-    if (area === 'plot' && isAuthenticated && activeDrawingTool) {
+    if (area === 'plot' && activeDrawingTool) {
       // Tools that depend on candle OHLCV stay on the price pane, like TradingView.
       if (surface && PRICE_PANE_ONLY_DRAWING_TOOLS.has(activeDrawingTool)) return;
 
@@ -16029,7 +15834,7 @@ export default function Home() {
       return;
     }
 
-    if (area === 'plot' && isAuthenticated && cursorTool === 'eraser') {
+    if (area === 'plot' && cursorTool === 'eraser') {
       const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit && !drawingHit.drawing.locked) {
         setDrawings((current) => current.filter((drawing) => drawing.id !== drawingHit.drawing.id));
@@ -16039,7 +15844,7 @@ export default function Home() {
         event.preventDefault();
         return;
       }
-    } else if (area === 'plot' && isAuthenticated) {
+    } else if (area === 'plot') {
       const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit) {
         setSelectedDrawingId(drawingHit.drawing.id);
@@ -16294,7 +16099,6 @@ export default function Home() {
 
     const freehandDrawing = freehandDrawingRef.current;
     if (
-      isAuthenticated &&
       freehandDrawing &&
       freehandDrawing.paneIndex === paneIndex &&
       freehandDrawing.indicatorId === surfaceId &&
@@ -16329,7 +16133,6 @@ export default function Home() {
 
     const measureDrawingDrag = measureDrawingDragRef.current;
     if (
-      isAuthenticated &&
       measureDrawingDrag &&
       measureDrawingDrag.paneIndex === paneIndex &&
       measureDrawingDrag.indicatorId === surfaceId
@@ -16360,7 +16163,6 @@ export default function Home() {
     }
 
     if (
-      isAuthenticated &&
       activeDrawingTool &&
       isMultiAnchorDrawingTool(activeDrawingTool) &&
       pendingDrawing?.tool === activeDrawingTool &&
@@ -16375,12 +16177,7 @@ export default function Home() {
     }
 
     const drawingDrag = drawingDragRef.current;
-    if (!isAuthenticated && drawingDrag.mode !== 'none') {
-      drawingDragRef.current = createDrawingDragState(paneIndex);
-    }
-
     if (
-      isAuthenticated &&
       drawingDrag.mode !== 'none' &&
       drawingDrag.paneIndex === paneIndex &&
       drawingDrag.indicatorId === surfaceId &&
@@ -18385,20 +18182,17 @@ export default function Home() {
       drawDrawingStats(drawing, primarySegment.start, primarySegment.end, selected);
     };
 
-    const visiblePaneDrawings = isAuthenticated
-      ? drawings.filter(
-          (drawing) =>
-            drawing.paneIndex === paneIndex &&
-            (drawing.indicatorId ?? null) === surfaceId &&
-            shouldRenderDrawingForTimeframe(drawing, timeframe)
-        )
-      : [];
+    const visiblePaneDrawings = drawings.filter(
+      (drawing) =>
+        drawing.paneIndex === paneIndex &&
+        (drawing.indicatorId ?? null) === surfaceId &&
+        shouldRenderDrawingForTimeframe(drawing, timeframe)
+    );
 
     visiblePaneDrawings
       .forEach((drawing) => drawDrawing(drawing, drawing.id === selectedDrawingId));
 
     if (
-      isAuthenticated &&
       pendingDrawing &&
       isMultiAnchorDrawingTool(pendingDrawing.tool) &&
       pendingDrawing.paneIndex === paneIndex &&
@@ -19999,9 +19793,7 @@ case 'line-break':
     }
 
     const cursorToolShowsCrosshair =
-      !isAuthenticated ||
-      activeDrawingTool !== null ||
-      !CURSOR_TOOLS_WITHOUT_CROSSHAIR.has(cursorTool);
+      activeDrawingTool !== null || !CURSOR_TOOLS_WITHOUT_CROSSHAIR.has(cursorTool);
     const activeHoverState = paneHoverStatesRef.current[paneIndex];
     const crosshairFromIndicatorPane =
       activeHoverState?.indicatorId !== null && activeHoverState?.indicatorId !== undefined;
@@ -20028,7 +19820,7 @@ case 'line-break':
     if (crosshairInside && crosshairPosition) {
       const crosshairLogicalIndex = crosshairPosition.logicalIndex;
 
-      if (isAuthenticated && cursorTool === 'demonstration' && !crosshairFromIndicatorPane) {
+      if (cursorTool === 'demonstration' && !crosshairFromIndicatorPane) {
         const hoverState = paneHoverStatesRef.current[paneIndex];
         if (
           hoverState &&
@@ -20153,8 +19945,8 @@ case 'line-break':
 
   const getCanvasCursor = (paneIndex: number, pane: ChartPaneState) => {
     if (railZoomActive) return 'crosshair';
-    if (isAuthenticated && activeDrawingTool) return 'crosshair';
-    if (isAuthenticated && drawingDragRef.current.mode !== 'none' && drawingDragRef.current.paneIndex === paneIndex) {
+    if (activeDrawingTool) return 'crosshair';
+    if (drawingDragRef.current.mode !== 'none' && drawingDragRef.current.paneIndex === paneIndex) {
       return 'grabbing';
     }
 
@@ -20162,7 +19954,7 @@ case 'line-break':
     return getCanvasCursorForState(
       pane.dragMode,
       hoverState.pointerArea,
-      isAuthenticated ? hoverState.drawingHoverTarget : null
+      hoverState.drawingHoverTarget
     );
   };
   const getPaneLegendSnapshot = (paneIndex: number) => {
@@ -20229,9 +20021,6 @@ case 'line-break':
     setLayoutSaveStatus('');
     setLayoutSaveTargetId(null);
     setAuthActionLabel('');
-    setAuthMessage('');
-    setAuthForm(DEFAULT_AUTH_FORM_STATE);
-    setAuthPasswordVisible(false);
     setSettingsTarget(null);
     setMoreTarget(null);
     setActiveDrawingToolbarMenu(null);
@@ -20246,21 +20035,12 @@ case 'line-break':
     setLayoutSaveTargetId(null);
     setSettingsTarget(null);
     setMoreTarget(null);
-    setAuthForm(DEFAULT_AUTH_FORM_STATE);
-    setAuthPasswordVisible(false);
     setAuthMode(mode);
     setAuthActionLabel(actionLabel);
-    setAuthMessage(
-      supabase ? '' : 'Accounts are not connected on this deployment yet.'
-    );
   };
   const addHorizontalLineFromPriceScale = (target: PriceScalePlusTarget) => {
     setActivePaneIndex(target.paneIndex);
     clearPriceScalePlusState();
-    if (!isAuthenticated) {
-      openAuthPanel('signup', 'drawing tools');
-      return;
-    }
 
     addCompletedDrawing(
       createChartDrawing(target.paneIndex, 'horizontal-line', [
@@ -20274,138 +20054,21 @@ case 'line-break':
     openAuthPanel('signup', AUTH_ACTION_LABELS[actionId] ?? 'account tools');
     return false;
   };
-  const switchAuthMode = (mode: AuthMode) => {
-    setAuthMode(mode);
-    setAuthForm((current) => ({
-      ...DEFAULT_AUTH_FORM_STATE,
-      email: current.email,
-    }));
-    setAuthPasswordVisible(false);
-    setAuthMessage(supabase ? '' : 'Accounts are not connected on this deployment yet.');
-  };
-  const handleGenerateSignupPassword = () => {
-    try {
-      setAuthForm((current) => ({ ...current, password: generateSecurePassword() }));
-      setAuthPasswordVisible(true);
-      setAuthMessage('');
-    } catch (error) {
-      setAuthMessage(error instanceof Error ? error.message : 'Secure password generation failed.');
-    }
-  };
-  const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!authMode) return;
-
-    const email = authForm.email.trim();
-    const password = authForm.password;
-    if (!email || !password) {
-      setAuthMessage('Enter your email and password.');
-      return;
-    }
-
-    const passwordSecurity = getPasswordSecurityReport(password, {
-      displayName: authForm.displayName,
-      email,
-    });
-
-    if (authMode === 'signup' && !passwordSecurity.isValid) {
-      setAuthMessage(formatPasswordSecurityMessage(passwordSecurity));
-      return;
-    }
-
-    if (!supabase) {
-      setAuthMessage('Accounts are not connected on this deployment yet.');
-      return;
-    }
-
-    setAuthLoading(true);
-    setAuthMessage('');
-
-    try {
-      pendingAuthTrackingEventRef.current = authMode === 'signup' ? 'sign_up' : 'sign_in';
-      const result =
-        authMode === 'signup'
-          ? await supabase.auth.signUp({
-              email,
-              password,
-              options: {
-                data: {
-                  display_name: authForm.displayName.trim() || undefined,
-                },
-              },
-            })
-          : await supabase.auth.signInWithPassword({ email, password });
-
-      if (result.error) {
-        pendingAuthTrackingEventRef.current = null;
-        setAuthMessage(result.error.message);
-        return;
-      }
-
-      if (authMode === 'signup' && !result.data.session) {
-        pendingAuthTrackingEventRef.current = null;
-        setAuthMessage('Check your email to confirm your account.');
-        return;
-      }
-
-      closeHeaderOverlays();
-    } catch (error) {
-      pendingAuthTrackingEventRef.current = null;
-      setAuthMessage(error instanceof Error ? error.message : 'Authentication failed.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-  const handleOAuthSignIn = async (provider: AuthOAuthProvider) => {
-    if (!supabase) {
-      setAuthMessage('Accounts are not connected on this deployment yet.');
-      return;
-    }
-
-    setAuthLoading(true);
-    setAuthMessage('');
-
-    try {
-      pendingAuthTrackingEventRef.current = 'sign_in';
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: window.location.origin,
-        },
-      });
-
-      if (error) {
-        pendingAuthTrackingEventRef.current = null;
-        setAuthMessage(error.message);
-      }
-    } catch (error) {
-      pendingAuthTrackingEventRef.current = null;
-      setAuthMessage(error instanceof Error ? error.message : 'Authentication failed.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
   const handleSignOut = async () => {
+    // Drawings stay on the chart after signing out — drawing is part of the free
+    // tier, so there is nothing here to tear down.
     closeHeaderOverlays();
-    clearDrawingInteractionState(activePaneIndex);
-    drawingToolbarDragRef.current = null;
-    setDrawingToolbarPosition(null);
 
     if (!supabase) {
       setAuthUser(null);
       return;
     }
 
-    setAuthLoading(true);
-    try {
-      const currentSession = authSessionRef.current ?? (await supabase.auth.getSession()).data.session;
-      await sendUserTrackingEvent(currentSession, 'sign_out');
-      await supabase.auth.signOut();
-      authSessionRef.current = null;
-      setAuthUser(null);
-    } finally {
-      setAuthLoading(false);
-    }
+    const currentSession = authSessionRef.current ?? (await supabase.auth.getSession()).data.session;
+    await sendUserTrackingEvent(currentSession, 'sign_out');
+    await supabase.auth.signOut();
+    authSessionRef.current = null;
+    setAuthUser(null);
   };
   const openSymbolSearch = () => {
     setOpenMenu(null);
@@ -20472,6 +20135,13 @@ case 'line-break':
     }
   };
   const updateActiveTimeframe = (nextTimeframe: string) => {
+    // Only the daily is free. Guards the keyboard and quick-action paths too,
+    // not just the dropdown.
+    if (!isAuthenticated && nextTimeframe !== GUEST_TIMEFRAME) {
+      openAuthPanel('signup', 'other timeframes');
+      return;
+    }
+
     resetPaneHoverStates((_pane, index) => layoutSync.interval || index === activePaneIndex);
     setChartPanes((current) =>
       current.map((pane, index) =>
@@ -20789,6 +20459,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     setChartSettings((current) => ({ ...current, [key]: checked }));
   };
   const openToolbarMenu = (menuKey: MenuKey) => {
+    if (menuKey === 'indicators' && !isAuthenticated) {
+      openAuthPanel('signup', 'indicators');
+      return;
+    }
+
     setHeaderPanel(null);
     setSettingsTarget(null);
     setMoreTarget(null);
@@ -22088,15 +21763,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     updatePaneState(paneIndex, (pane) => ({ ...pane, refreshNonce: pane.refreshNonce + 1 }));
   };
   const getPaneDrawingCount = (paneIndex: number) =>
-    isAuthenticated ? drawings.filter((drawing) => drawing.paneIndex === paneIndex).length : 0;
+    drawings.filter((drawing) => drawing.paneIndex === paneIndex).length;
   const getIndicatorPaneDrawingCount = (paneIndex: number, indicatorId: string) =>
-    isAuthenticated
-      ? drawings.filter((drawing) => drawing.paneIndex === paneIndex && drawing.indicatorId === indicatorId).length
-      : 0;
+    drawings.filter((drawing) => drawing.paneIndex === paneIndex && drawing.indicatorId === indicatorId).length;
   const getSelectedDrawingForPane = (paneIndex: number) =>
-    isAuthenticated
-      ? drawings.find((drawing) => drawing.id === selectedDrawingId && drawing.paneIndex === paneIndex) ?? null
-      : null;
+    drawings.find((drawing) => drawing.id === selectedDrawingId && drawing.paneIndex === paneIndex) ?? null;
   const getSelectedDrawingStateLabel = (paneIndex: number) => {
     const drawing = getSelectedDrawingForPane(paneIndex);
     if (!drawing) return '';
@@ -22224,7 +21895,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     return { left, top, width: metrics.toolbarWidth };
   };
   const handleDrawingToolbarDragStart = (paneIndex: number, event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!isAuthenticated) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
     const toolbarRect = selectedDrawingToolbarRef.current?.getBoundingClientRect();
@@ -22555,11 +22225,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     );
   };
   const handleCursorMainButtonClick = () => {
-    if (!isAuthenticated) {
-      clearDrawingInteractionState();
-      return;
-    }
-
     if (activeDrawingTool !== null) {
       selectCursorTool(cursorTool);
       return;
@@ -22568,8 +22233,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     toggleDrawingMenu('cursor');
   };
   const renderDrawingToolRail = () => {
-    if (!isAuthenticated) return null;
-
     const visibleLineTool =
       activeDrawingTool !== null && isClassicLineDrawingTool(activeDrawingTool)
         ? activeDrawingTool
@@ -22892,7 +22555,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const renderSelectedDrawingToolbar = (paneIndex: number) => {
     const drawing = getSelectedDrawingForPane(paneIndex);
     const style = getSelectedDrawingToolbarStyle(paneIndex);
-    if (!isAuthenticated || !drawing || !style) return null;
+    if (!drawing || !style) return null;
     const isTextToolDrawing = isTextDrawingTool(drawing.kind);
     // The plain Text tool has no shape fill — its toolbar color button edits the text color instead.
     const toolbarColorTargetsText = drawing.kind === 'text';
@@ -24247,7 +23910,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     );
   };
   const renderDrawingTextEditor = (paneIndex: number, surfaceId: string | null = null) => {
-    if (!isAuthenticated || !drawingTextEditor || drawingTextEditor.paneIndex !== paneIndex) return null;
+    if (!drawingTextEditor || drawingTextEditor.paneIndex !== paneIndex) return null;
     if ((drawingTextEditor.indicatorId ?? null) !== surfaceId) return null;
 
     const drawing = drawings.find((current) => current.id === drawingTextEditor.drawingId);
@@ -25169,7 +24832,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           className="wb-collapse-toggle"
           aria-label={widgetbarPage ? 'Hide widget bar' : 'Show widget bar'}
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => setWidgetbarPage((current) => (current ? null : 'watchlist'))}
+          onClick={() => {
+            if (!isAuthenticated) {
+              openAuthPanel('signup', 'watchlists');
+              return;
+            }
+
+            setWidgetbarPage((current) => (current ? null : 'watchlist'));
+          }}
         >
           <svg
             viewBox="0 0 8 8"
@@ -25200,7 +24870,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               data-active={widgetbarPage === entry.id ? 'true' : 'false'}
               aria-label={entry.label}
               title={entry.label}
-              onClick={() => setWidgetbarPage((current) => (current === entry.id ? null : entry.id))}
+              onClick={() => {
+                if (!isAuthenticated) {
+                  openAuthPanel('signup', entry.authLabel);
+                  return;
+                }
+
+                setWidgetbarPage((current) => (current === entry.id ? null : entry.id));
+              }}
             >
               <WbIcon name={entry.icon} size={44} />
             </button>
@@ -25218,6 +24895,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               aria-pressed={entry.action === 'strategy' ? strategyLabOpen : undefined}
               title={entry.label}
               onClick={() => {
+                if (!isAuthenticated) {
+                  openAuthPanel('signup', entry.authLabel);
+                  return;
+                }
+
                 if (entry.action === 'strategy') {
                   setStrategyLabOpen((current) => !current);
                   return;
@@ -25239,7 +24921,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   );
 
   const renderContentToolDialog = () => {
-    if (!isAuthenticated || !contentToolDialog) return null;
+    if (!contentToolDialog) return null;
 
     const kind = contentToolDialog.kind;
     return (
@@ -25487,11 +25169,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             menuKey="timeframe"
             label="Timeframe"
             className="timeframe-dropdown"
-            options={TIMEFRAME_OPTIONS}
+            options={timeframeOptions}
             value={activeTimeframe}
             openMenu={openMenu}
             setOpenMenu={setOpenMenu}
             onChange={updateActiveTimeframe}
+            onLockedSelect={() => openAuthPanel('signup', 'other timeframes')}
           />
 
           <ToolbarDropdown
@@ -25511,6 +25194,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             count={indicatorCount}
             openMenu={openMenu}
             setOpenMenu={setOpenMenu}
+            locked={!isAuthenticated}
+            onLocked={() => openAuthPanel('signup', 'indicators')}
             activeIndicators={activeIndicators}
             onAddIndicator={addIndicator}
             favoriteIndicatorIds={favoriteIndicatorIds}
@@ -26047,161 +25732,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {authMode && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <form
-                className="header-modal auth-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label={authMode === 'signup' ? 'Sign up' : 'Log in'}
-                onMouseDown={(event) => event.stopPropagation()}
-                onSubmit={handleAuthSubmit}
-              >
-                <div className="header-modal-title auth-dialog-title">
-                  <div className="auth-dialog-title-copy">
-                    <span>{authMode === 'signup' ? 'Start trading workspace' : 'Return to workspace'}</span>
-                    <strong>{authMode === 'signup' ? 'Create your account' : 'Log in'}</strong>
-                    <small>
-                      {authMode === 'signup'
-                        ? 'Save layouts, templates, alerts, and publishing tools.'
-                        : 'Open your saved layouts and account-only chart tools.'}
-                    </small>
-                  </div>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="auth-dialog-body">
-                  {authActionLabel && (
-                    <span className="auth-dialog-copy">
-                      {authMode === 'signup' ? 'Sign up' : 'Log in'} to use {authActionLabel}.
-                    </span>
-                  )}
-                  <div className="auth-provider-list" aria-label="Social sign in options">
-                    {AUTH_OAUTH_PROVIDERS.map((option) => (
-                      <button
-                        key={option.provider}
-                        type="button"
-                        className={`auth-provider-button ${option.provider}`}
-                        disabled={authLoading}
-                        onClick={() => void handleOAuthSignIn(option.provider)}
-                      >
-                        <span className="auth-provider-mark" aria-hidden="true">
-                          <img className="auth-provider-icon" src={option.iconSrc} alt="" />
-                        </span>
-                        <span>{option.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <span className="auth-dialog-divider" aria-hidden="true">
-                    <span />
-                    <small>Email</small>
-                    <span />
-                  </span>
-                  {authMode === 'signup' && (
-                    <label className="header-panel-field">
-                      <span>Name</span>
-                      <input
-                        autoComplete="name"
-                        placeholder="Jordan Lee"
-                        value={authForm.displayName}
-                        onChange={(event) => setAuthForm((current) => ({ ...current, displayName: event.target.value }))}
-                      />
-                    </label>
-                  )}
-                  <label className="header-panel-field">
-                    <span>Email</span>
-                    <input
-                      autoComplete="email"
-                      inputMode="email"
-                      placeholder="you@example.com"
-                      required
-                      type="email"
-                      value={authForm.email}
-                      onChange={(event) => setAuthForm((current) => ({ ...current, email: event.target.value }))}
-                    />
-                  </label>
-                  <div className="header-panel-field auth-password-field">
-                    <label htmlFor="auth-password-input">Password</label>
-                    <div className="auth-password-control">
-                      <input
-                        id="auth-password-input"
-                        aria-describedby={authMode === 'signup' ? 'auth-password-guidance auth-password-requirements' : undefined}
-                        aria-invalid={
-                          authMode === 'signup' && authForm.password.length > 0 && !authPasswordSecurity.isValid
-                            ? true
-                            : undefined
-                        }
-                        autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                        maxLength={authMode === 'signup' ? PASSWORD_MAX_LENGTH : undefined}
-                        minLength={authMode === 'signup' ? PASSWORD_MIN_LENGTH : undefined}
-                        placeholder={authMode === 'signup' ? '15+ unique characters' : 'Your password'}
-                        required
-                        type={authPasswordVisible ? 'text' : 'password'}
-                        value={authForm.password}
-                        onChange={(event) => setAuthForm((current) => ({ ...current, password: event.target.value }))}
-                      />
-                      <button
-                        type="button"
-                        className="auth-password-visibility"
-                        aria-label={authPasswordVisible ? 'Hide password' : 'Show password'}
-                        title={authPasswordVisible ? 'Hide password' : 'Show password'}
-                        onClick={() => setAuthPasswordVisible((current) => !current)}
-                      >
-                        {authPasswordVisible ? (
-                          <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                            <path d="M3 3l18 18" />
-                            <path d="M10.6 10.6A2 2 0 0 0 12 14a2 2 0 0 0 1.4-.6" />
-                            <path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c5.5 0 9 5.3 9 7a6.8 6.8 0 0 1-1.8 2.8" />
-                            <path d="M6.6 6.6C4.4 8 3 10.5 3 12c0 1.7 3.5 7 9 7 1.3 0 2.5-.3 3.5-.8" />
-                          </svg>
-                        ) : (
-                          <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                            <path d="M2.8 12s3.4-7 9.2-7 9.2 7 9.2 7-3.4 7-9.2 7-9.2-7-9.2-7Z" />
-                            <circle cx="12" cy="12" r="2.7" />
-                          </svg>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  {authMode === 'signup' && (
-                    <div className="auth-password-guidance" id="auth-password-guidance">
-                      <div className="auth-password-guidance-header">
-                        <strong>Secure password standard</strong>
-                        <button
-                          type="button"
-                          className="auth-generate-password-button"
-                          disabled={authLoading}
-                          onClick={handleGenerateSignupPassword}
-                        >
-                          Generate secure password
-                        </button>
-                      </div>
-                      <p>
-                        Use a unique password from a password manager or generate one here. ProCharting public tables
-                        never store your password.
-                      </p>
-                      <ul className="auth-password-requirements" id="auth-password-requirements" aria-live="polite">
-                        {authPasswordSecurity.requirements.map((requirement) => (
-                          <li key={requirement.id} className={requirement.isMet ? 'met' : 'missing'}>
-                            <span className="auth-password-requirement-dot" aria-hidden="true" />
-                            <span>{requirement.label}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {authMessage && <span className="auth-dialog-status">{authMessage}</span>}
-                </div>
-                <div className="settings-footer auth-dialog-footer">
-                  <button type="button" onClick={() => switchAuthMode(authMode === 'signup' ? 'login' : 'signup')}>
-                    {authMode === 'signup' ? 'Log in instead' : 'Create account'}
-                  </button>
-                  <button type="submit" className="settings-ok" disabled={authLoading}>
-                    {authLoading ? 'Working...' : authMode === 'signup' ? 'Sign up' : 'Log in'}
-                  </button>
-                </div>
-              </form>
-            </div>
+            <AuthDialog
+              mode={authMode}
+              actionLabel={authActionLabel}
+              onClose={closeHeaderOverlays}
+              onTrackingIntent={(event) => {
+                pendingAuthTrackingEventRef.current = event;
+              }}
+            />
           )}
           {watchlistNameDialog && (
             <div className="header-modal-backdrop" onMouseDown={() => setWatchlistNameDialog(null)}>
@@ -27068,7 +26606,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
 
       <section
         className="chart-stage"
-        data-has-drawing-rail={isAuthenticated ? 'true' : 'false'}
+        data-has-drawing-rail="true"
         data-layout-count={selectedLayout.count}
         data-layout-id={selectedLayout.id}
         data-legend-version={legendRenderVersion}
@@ -27107,8 +26645,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     ref={(node) => setIndicatorCanvasRef(paneIndex, indicator.id, node)}
                     className="chart-canvas chart-indicator-canvas"
                     aria-label={`${getIndicatorLegendName(indicator, pane.symbol)} indicator pane`}
-                    data-cursor-tool={isAuthenticated ? cursorTool : 'cross'}
-                    data-active-drawing-tool={isAuthenticated ? activeDrawingTool ?? '' : ''}
+                    data-cursor-tool={cursorTool}
+                    data-active-drawing-tool={activeDrawingTool ?? ''}
                     data-pointer-area={hoverState.indicatorId === indicator.id ? hoverState.pointerArea : 'outside'}
                     data-drawings-count={getIndicatorPaneDrawingCount(paneIndex, indicator.id)}
                     style={{ cursor: getCursorToolCanvasCursor() }}
@@ -27696,12 +27234,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 canvasProps={{
                   'aria-label': `${formatSymbol(pane.symbol, symbolSearchOptions)} ${pane.timeframe} chart pane ${paneIndex + 1}`,
                   'data-active-pane': activePaneIndex === paneIndex ? 'true' : 'false',
-                  'data-active-drawing-tool': isAuthenticated ? activeDrawingTool ?? '' : '',
-                  'data-cursor-tool': isAuthenticated ? cursorTool : 'cross',
+                  'data-active-drawing-tool': activeDrawingTool ?? '',
+                  'data-cursor-tool': cursorTool,
                   'data-drag-mode': pane.dragMode,
                   'data-drawing-drag-mode':
                     drawingDragRef.current.paneIndex === paneIndex ? drawingDragRef.current.mode : 'none',
-                  'data-drawing-hover-target': isAuthenticated ? hoverState.drawingHoverTarget ?? 'none' : 'none',
+                  'data-drawing-hover-target': hoverState.drawingHoverTarget ?? 'none',
                   'data-drawings-count': getPaneDrawingCount(paneIndex),
                   'data-price-scale-mode': pane.priceScaleMode,
                   'data-price-scale-position': pane.priceScaleAppearance.position,

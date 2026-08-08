@@ -1506,3 +1506,70 @@ and stopped/cancelled runs with partial data.
   successful preflight/download flow and filename, live-region feedback, no document
   overflow, and an empty console. Temporary services, downloads, render images, and
   QA artifacts were removed. `.env` and `AGENTS.md` were not modified.
+
+# Free tier: signed-out 1D chart + drawing, everything else behind sign-in
+
+## Checklist
+
+- [x] Design first: `.pc-menu-item.is-locked` + `.pc-btn-toolbar.is-locked` added to
+      `design/gallery/components/menus.html`, new `design/gallery/components/auth-gate.html`,
+      registered in `gallery/index.html`, specs promoted into `design/DESIGN.md`
+      (§ Menus → `menu-item -locked`, § Auth gate).
+- [x] Shared auth modules: `lib/auth/supabaseBrowserClient.ts` (singleton),
+      `lib/auth/authProviders.ts`, `lib/auth/useSupabaseAuthUser.ts`,
+      `components/auth/AuthDialog.tsx`, `components/auth/AuthGate.tsx`.
+- [x] Accounts are OAuth-only (Google + GitHub). Removed the email/password form, the
+      password-security module and its generator from the product.
+- [x] Drawing tools free for signed-out visitors: ~56 `isAuthenticated` guards removed from
+      `app/page.tsx` (rail, tool selection, keyboard shortcuts, pointer/hover, canvas
+      rendering, data attributes); `isAuthenticatedRef`/`wasAuthenticatedRef` and the
+      sign-out teardown effect deleted.
+- [x] Timeframe locked to `1d` for guests: `MenuOption.locked` + `onLockedSelect` on
+      `ToolbarDropdown`, guard inside `updateActiveTimeframe`, `authResolved`-gated
+      normalization effect.
+- [x] Indicators dropdown gated (`locked`/`onLocked` props, plus guards in `addIndicator`
+      and `openToolbarMenu`).
+- [x] Widget bar gated: all three rail pages, all six rail extras, the collapse toggle;
+      the bar is forced closed for guests.
+- [x] `/scanner` and `/backtester` wrapped in `AuthGate`; scanner's duplicate Supabase
+      factory replaced with the shared singleton.
+- [x] Docs: `ARCHITECTURE.md § Access Tiers`.
+- [x] Verified in the browser signed out and signed in; `next build`, `tsc`, unit suite,
+      colour grep gate.
+
+## Review
+
+Changed `TEST/binance-chart-test/app/page.tsx`, `app/globals.css`, `app/scanner/page.tsx`,
+`app/backtester/BacktesterClient.tsx`, five new files under `lib/auth/` and
+`components/auth/`, and the `design/` layer.
+
+The auth boundary was inverted relative to a public landing experience: drawing was the one
+thing hidden from signed-out visitors, while indicators, every timeframe, the whole widget
+bar and both secondary pages were wide open. It now reads: **the daily chart of any symbol
+plus drawing is free; an account unlocks everything else.**
+
+Three gate mechanisms, all ending at one OAuth dialog: `openAuthPanel(mode, label)` for
+imperative paths, a `locked` option/prop for controls that should stay visible (dimmed copy
++ lock glyph, still clickable — locked is deliberately *not* disabled, since the click is
+what opens the dialog), and `AuthGate` for whole routes. Route middleware could not be used
+because the Supabase session lives in `localStorage`, not cookies.
+
+The one subtle correctness point is `authResolved`. Presentation keys off `isAuthenticated`
+directly, but any *state normalization* (snapping panes back to 1D, resetting indicators to
+the defaults, closing the widget bar) waits for the session to resolve — otherwise a
+signed-in reload would clobber the restored layout during the pre-session tick. That
+normalization is view-only, so `procharting.chartLayouts` survives a sign-out untouched;
+verified by signing out with a 5m/3-indicator layout and confirming localStorage still held
+5m and 3 indicators while the screen showed 1D and 2.
+
+Verification: signed out — 1D chart renders, drawing rail present, a trendline drawn and
+still there after reload, locked intervals prompt "Sign up to use other timeframes",
+Indicators and all six widget-bar rail entries prompt with their own labels, `/scanner` and
+`/backtester` show the blurred wall and open the dialog in place. Signed in (local Supabase
+test user) — no locks, saved 5m/3-indicator layout restored, both pages render unwrapped.
+`next build`, `tsc --noEmit`, the unit suite and the no-new-hardcoded-colours grep gate all
+pass; console clean.
+
+Note: `next dev --turbopack` fails to resolve `lib/strategy.ts`'s
+`../../../packages/proscript/src/index.ts`. That is pre-existing and unrelated — the webpack
+dev server and `next build` both resolve it fine, and verification was done on webpack dev.

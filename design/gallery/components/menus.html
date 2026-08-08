@@ -43,6 +43,30 @@
     <p class="spec-note">Anchors 6px below trigger. Max-height min(360px, 100vh−112px), thin scrollbar. Shortcut hints right-aligned in price-mono.</p>
   </section>
 
+  <section class="spec-section">
+    <h2>menu-item -locked — account-only row (signed-out visitor)</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-menu" style="min-width: 208px;">
+          <button class="pc-menu-item is-locked" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">1 minute</span><svg class="pc-menu-lock" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"/></svg></button>
+          <button class="pc-menu-item is-locked is-hover" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">5 minutes</span><svg class="pc-menu-lock" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"/></svg></button>
+          <button class="pc-menu-item is-active" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">1 day</span></button>
+          <button class="pc-menu-item is-locked" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">1 week</span><svg class="pc-menu-lock" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"/></svg></button>
+        </div>
+        <span class="spec-tag">locked · locked+hover · the one free row (active) · locked</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="spec-row" style="gap: 12px;">
+          <button class="pc-btn-toolbar is-locked" type="button"><span class="pc-btn-label">Indicators</span><svg class="pc-lock" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"/></svg></button>
+          <button class="pc-btn-toolbar is-locked is-hover" type="button"><span class="pc-btn-label">Indicators</span><svg class="pc-lock" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"/></svg></button>
+        </div>
+        <span class="spec-tag">button-toolbar -locked: rest · hover (lock turns accent)</span>
+      </div>
+    </div>
+    <p class="spec-note">Locked ≠ disabled. The row keeps its hover surface and stays clickable because the click is what opens the sign-in dialog; only the copy drops to the 45% disabled ink level. Never use <code>.is-disabled</code> here — pointer-events:none would swallow the prompt.</p>
+  </section>
+
 <script src="../preview.js"></script>
 </body>
 </html>

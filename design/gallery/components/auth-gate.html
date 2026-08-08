@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Auth gate — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Auth gate</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>auth-gate — account-only page (Screener, Backtester)</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item" style="justify-items: stretch; width: min(680px, 100%);">
+        <div class="pc-authgate" style="height: 320px; width: 100%;">
+
+          <div class="pc-authgate-behind" aria-hidden="true">
+            <div style="background: var(--surface-0); display: grid; gap: 10px; height: 320px; padding: 14px;">
+              <div style="align-items: center; display: flex; gap: 10px;">
+                <span style="background: var(--accent); border-radius: var(--radius-sm); height: 22px; width: 22px;"></span>
+                <strong style="font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight);">Screener</strong>
+              </div>
+              <div style="background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); display: grid; gap: 1px; overflow: hidden;">
+                <div style="background: var(--surface-2); display: grid; font-size: var(--type-label-dense-size); gap: 8px; grid-template-columns: 2fr 1fr 1fr 1fr; padding: 8px 10px;"><span>Symbol</span><span>Last</span><span>Chg%</span><span>Vol</span></div>
+                <div style="display: grid; font-family: var(--font-mono); font-size: var(--type-label-dense-size); gap: 8px; grid-template-columns: 2fr 1fr 1fr 1fr; padding: 8px 10px;"><span>AAPL</span><span>228.14</span><span style="color: var(--positive);">+1.42</span><span>41.2M</span></div>
+                <div style="display: grid; font-family: var(--font-mono); font-size: var(--type-label-dense-size); gap: 8px; grid-template-columns: 2fr 1fr 1fr 1fr; padding: 8px 10px;"><span>NVDA</span><span>121.60</span><span style="color: var(--negative);">−0.86</span><span>238M</span></div>
+                <div style="display: grid; font-family: var(--font-mono); font-size: var(--type-label-dense-size); gap: 8px; grid-template-columns: 2fr 1fr 1fr 1fr; padding: 8px 10px;"><span>MSFT</span><span>410.05</span><span style="color: var(--positive);">+0.31</span><span>18.9M</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pc-authgate-veil" role="dialog" aria-modal="true" aria-label="Sign in required">
+            <div class="pc-authgate-card">
+              <span class="pc-authgate-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M8 10V7a4 4 0 0 1 8 0v3M6.5 10h11v9h-11z"/></svg>
+              </span>
+              <div class="pc-authgate-copy">
+                <h3>Sign in to use the Screener</h3>
+                <p>Free accounts unlock every timeframe, indicators, watchlists, the screener, and the backtester.</p>
+              </div>
+              <div class="pc-authgate-actions">
+                <button class="pc-btn-primary" type="button">Log in</button>
+                <button class="pc-btn-ghost" type="button">Sign up</button>
+              </div>
+              <a class="pc-authgate-back" href="#">← Back to chart</a>
+            </div>
+          </div>
+
+        </div>
+        <span class="spec-tag">page behind blurs 6px + desaturates; veil is 62% surface-0; card floats on shadow-modal</span>
+      </div>
+    </div>
+    <p class="spec-note">The page behind stays mounted (blurred, <code>inert</code>, <code>aria-hidden</code>) so the visitor can see what they are signing up for. Card is 380px max, centred, 24px padding, 14px stack gap. Primary is <strong>Log in</strong> (returning users are the common case on a gate); <strong>Sign up</strong> is the ghost sibling. Nothing renders at all until the Supabase session has resolved — a signed-in reload must never flash the wall. In the app both <code>/scanner</code> and <code>/backtester</code> mount the <strong>light</strong> theme of this card to match their chrome — use the toggle above to check it.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

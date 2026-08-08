@@ -32,6 +32,7 @@ import {
   type UniverseSecurity,
 } from './api';
 import { UniverseSelectorDialog } from './UniverseSelectorDialog';
+import { AuthGate } from '@/components/auth/AuthGate';
 import styles from './backtester.module.css';
 
 type MobileView = 'editor' | 'results';
@@ -349,7 +350,7 @@ const mergeRunSnapshot = (current: BacktesterRun | null, next: BacktesterRun): B
   summary: next.summary ?? current?.summary ?? null,
 });
 
-export function BacktesterClient() {
+function BacktesterWorkspace() {
   const titleId = useId();
   const sourceId = useId();
   const dateRangeHintId = useId();
@@ -2124,5 +2125,17 @@ function EmptyState({ title, body }: { title: string; body: string }) {
       <strong>{title}</strong>
       <span>{body}</span>
     </div>
+  );
+}
+
+/**
+ * The backtester sits outside the free tier — a signed-out visitor gets the
+ * daily chart and drawing tools on `/`, and this page behind an account wall.
+ */
+export function BacktesterClient() {
+  return (
+    <AuthGate feature="the Backtester">
+      <BacktesterWorkspace />
+    </AuthGate>
   );
 }
