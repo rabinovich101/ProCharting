@@ -19,6 +19,7 @@ import {
   createBacktesterRun,
   getBacktesterResults,
   getBacktesterRun,
+  getBacktesterTrades,
   searchBacktesterUniverse,
   type BacktesterResultRow,
   type BacktesterResultsPage,
@@ -26,6 +27,7 @@ import {
   type BacktesterSidePerformance,
   type BacktesterScope,
   type BacktesterSummary,
+  type BacktesterTradesPage,
   type UniverseResponse,
   type UniverseSecurity,
 } from './api';
@@ -33,7 +35,7 @@ import { UniverseSelectorDialog } from './UniverseSelectorDialog';
 import styles from './backtester.module.css';
 
 type MobileView = 'editor' | 'results';
-type ResultTab = 'overview' | 'symbols' | 'guide';
+type ResultTab = 'overview' | 'symbols' | 'trades' | 'guide';
 type ResultStatusFilter = 'all' | 'success' | 'error' | 'queued';
 
 const SOURCE_STORAGE_KEY = 'procharting.proscript.source.v1';
@@ -62,6 +64,15 @@ const EMPTY_RESULTS: BacktesterResultsPage = {
   offset: 0,
   limit: RESULT_PAGE_SIZE,
   summary: null,
+  nextOffset: null,
+};
+
+const EMPTY_TRADES: BacktesterTradesPage = {
+  items: [],
+  total: 0,
+  query: '',
+  offset: 0,
+  limit: RESULT_PAGE_SIZE,
   nextOffset: null,
 };
 
@@ -117,6 +128,16 @@ const DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
   year: 'numeric',
 });
+const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  day: '2-digit',
+  hour: '2-digit',
+  hour12: false,
+  minute: '2-digit',
+  month: 'short',
+  timeZone: 'UTC',
+  year: 'numeric',
+});
+const NUMBER_FORMATTER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const UTC_DAY_MS = 86_400_000;
 const UTC_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -235,6 +256,15 @@ const formatDate = (value: string | null) => {
   return Number.isNaN(date.getTime()) ? value : DATE_FORMATTER.format(date);
 };
 
+const formatTradeTimestamp = (value: number) => {
+  const epoch = Math.abs(value) < 10_000_000_000 ? value * 1_000 : value;
+  const date = new Date(epoch);
+  return Number.isNaN(date.getTime()) ? '—' : DATE_TIME_FORMATTER.format(date);
+};
+
+const formatNumber = (value: number) =>
+  Number.isFinite(value) ? NUMBER_FORMATTER.format(value) : '—';
+
 const formatDuration = (seconds: number) => {
   if (!Number.isFinite(seconds) || seconds <= 0) return '—';
   if (seconds < 60) return `${Math.ceil(seconds)}s`;
@@ -329,9 +359,11 @@ export function BacktesterClient() {
   const resultsPanelId = useId();
   const overviewTabId = useId();
   const symbolsTabId = useId();
+  const tradesTabId = useId();
   const guideTabId = useId();
   const overviewPanelId = useId();
   const symbolsPanelId = useId();
+  const tradesPanelId = useId();
   const guidePanelId = useId();
   const sourceStorageReadyRef = useRef(false);
 
@@ -360,6 +392,12 @@ export function BacktesterClient() {
   const [resultQueryInput, setResultQueryInput] = useState('');
   const [resultQuery, setResultQuery] = useState('');
   const [resultStatus, setResultStatus] = useState<ResultStatusFilter>('all');
+  const [trades, setTrades] = useState<BacktesterTradesPage>(EMPTY_TRADES);
+  const [tradesLoading, setTradesLoading] = useState(false);
+  const [tradesError, setTradesError] = useState('');
+  const [tradeOffset, setTradeOffset] = useState(0);
+  const [tradeQueryInput, setTradeQueryInput] = useState('');
+  const [tradeQuery, setTradeQuery] = useState('');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -416,9 +454,13 @@ export function BacktesterClient() {
   const clearCurrentRun = useCallback(() => {
     setRun(null);
     setResults(EMPTY_RESULTS);
+    setTrades(EMPTY_TRADES);
+    setTradesLoading(false);
     setActionError('');
     setResultsError('');
+    setTradesError('');
     setResultOffset(0);
+    setTradeOffset(0);
     persistCurrentRunId(null);
   }, []);
 
@@ -567,6 +609,39 @@ export function BacktesterClient() {
     return () => controller.abort();
   }, [resultOffset, resultQuery, resultStatus, run?.completed, run?.id, run?.state]);
 
+  useEffect(() => {
+    if (!run?.id) {
+      setTrades(EMPTY_TRADES);
+      setTradesLoading(false);
+      return;
+    }
+    if (activeTab !== 'trades') {
+      setTradesLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setTradesLoading(true);
+    setTradesError('');
+    void getBacktesterTrades(
+      run.id,
+      {
+        offset: tradeOffset,
+        limit: RESULT_PAGE_SIZE,
+        query: tradeQuery,
+      },
+      controller.signal,
+    )
+      .then(setTrades)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setTradesError(getErrorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTradesLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, run?.completed, run?.id, run?.state, tradeOffset, tradeQuery]);
+
   const handleScopeChange = (nextScope: BacktesterScope) => {
     if (activeRun || runRestorePending) return;
     if (nextScope === 'selected' && selectedSymbols.length === 0) setSelectorOpen(true);
@@ -611,6 +686,8 @@ export function BacktesterClient() {
     setResultQuery('');
     setResultQueryInput('');
     setResultStatus('all');
+    setTradeQuery('');
+    setTradeQueryInput('');
     setActiveTab('symbols');
     setMobileView('results');
     const requestId = window.crypto.randomUUID();
@@ -722,9 +799,16 @@ export function BacktesterClient() {
     setResultQuery(resultQueryInput.trim());
   };
 
+  const applyTradeSearch = (event: FormEvent) => {
+    event.preventDefault();
+    setTradeOffset(0);
+    setTradeQuery(tradeQueryInput.trim());
+  };
+
   const resultTabs: Array<{ id: ResultTab; label: string; tabId: string; panelId: string }> = [
     { id: 'overview', label: 'Overview', tabId: overviewTabId, panelId: overviewPanelId },
     { id: 'symbols', label: 'Symbols', tabId: symbolsTabId, panelId: symbolsPanelId },
+    { id: 'trades', label: 'Trades', tabId: tradesTabId, panelId: tradesPanelId },
     { id: 'guide', label: 'Language guide', tabId: guideTabId, panelId: guidePanelId },
   ];
 
@@ -1037,7 +1121,7 @@ export function BacktesterClient() {
             </section>
 
             <section
-              aria-busy={activeRun || resultsLoading}
+              aria-busy={activeRun || resultsLoading || tradesLoading}
               aria-labelledby={resultsMobileTabId}
               className={labStyles.results}
               id={resultsPanelId}
@@ -1072,6 +1156,13 @@ export function BacktesterClient() {
                   <div className={labStyles.errorBanner} role="alert">
                     <span className={labStyles.errorLabel}>Results unavailable</span>
                     <span>{resultsError}</span>
+                  </div>
+                ) : null}
+
+                {tradesError && activeTab === 'trades' ? (
+                  <div className={labStyles.errorBanner} role="alert">
+                    <span className={labStyles.errorLabel}>Trades unavailable</span>
+                    <span>{tradesError}</span>
                   </div>
                 ) : null}
 
@@ -1111,6 +1202,27 @@ export function BacktesterClient() {
                     run={run}
                     runTimeframe={run?.timeframe || timeframe}
                     tabId={symbolsTabId}
+                  />
+                ) : null}
+
+                {activeTab === 'trades' ? (
+                  <TradesPanel
+                    loading={tradesLoading}
+                    offset={tradeOffset}
+                    onNext={() =>
+                      setTradeOffset(
+                        trades.nextOffset ?? Math.min(trades.total, tradeOffset + RESULT_PAGE_SIZE),
+                      )
+                    }
+                    onPrevious={() => setTradeOffset(Math.max(0, tradeOffset - RESULT_PAGE_SIZE))}
+                    onQueryChange={setTradeQueryInput}
+                    onSearch={applyTradeSearch}
+                    panelId={tradesPanelId}
+                    query={tradeQueryInput}
+                    requestedQuery={tradeQuery}
+                    run={run}
+                    tabId={tradesTabId}
+                    trades={trades}
                   />
                 ) : null}
 
@@ -1640,6 +1752,162 @@ function SymbolsPanel({
         <span aria-live="polite">
           Showing {firstVisible.toLocaleString('en-US')}–{lastVisible.toLocaleString('en-US')} of{' '}
           {results.total.toLocaleString('en-US')} rows
+        </span>
+        <div>
+          <button disabled={loading || offset === 0} onClick={onPrevious} type="button">
+            Previous
+          </button>
+          <button disabled={loading || !hasNext} onClick={onNext} type="button">
+            Next
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function TradesPanel({
+  loading,
+  offset,
+  onNext,
+  onPrevious,
+  onQueryChange,
+  onSearch,
+  panelId,
+  query,
+  requestedQuery,
+  run,
+  tabId,
+  trades,
+}: {
+  loading: boolean;
+  offset: number;
+  onNext: () => void;
+  onPrevious: () => void;
+  onQueryChange: (query: string) => void;
+  onSearch: (event: FormEvent) => void;
+  panelId: string;
+  query: string;
+  requestedQuery: string;
+  run: BacktesterRun | null;
+  tabId: string;
+  trades: BacktesterTradesPage;
+}) {
+  const requestChanged =
+    trades.offset !== offset ||
+    trades.query.trim().toUpperCase() !== requestedQuery.trim().toUpperCase();
+  const hideStaleTrades = loading && requestChanged;
+  const firstVisible = trades.total === 0 ? 0 : trades.offset + 1;
+  const lastVisible = Math.min(trades.total, trades.offset + trades.items.length);
+  const hasNext = trades.nextOffset !== null || offset + trades.limit < trades.total;
+  const hasUnavailableTradeDetails =
+    !trades.query && !isActiveRun(run) && (run?.summary?.totalTrades ?? 0) > 0;
+  const emptyTitle = loading
+    ? 'Loading trades'
+    : isActiveRun(run)
+      ? 'Waiting for closed trades'
+      : trades.query
+        ? 'No matching trades'
+        : hasUnavailableTradeDetails
+          ? 'Trade details unavailable'
+          : 'No closed trades';
+  const emptyBody = loading
+    ? 'Loading the durable trade ledger.'
+    : isActiveRun(run)
+      ? 'Closed trades will appear here as symbols finish.'
+      : trades.query
+        ? 'Change the symbol search to inspect another part of the ledger.'
+        : hasUnavailableTradeDetails
+          ? 'This run reports closed trades, but its detailed trade ledger was not stored.'
+          : 'This run did not complete a round trip.';
+
+  return (
+    <div aria-labelledby={tabId} className={styles.symbolsPanel} id={panelId} role="tabpanel">
+      <div className={styles.resultsToolbar}>
+        <form className={styles.resultSearch} onSubmit={onSearch} role="search">
+          <label className={labStyles.srOnly} htmlFor={`${panelId}-search`}>
+            Search trade symbols
+          </label>
+          <input
+            id={`${panelId}-search`}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="Find symbol"
+            type="search"
+            value={query}
+          />
+          <button type="submit">Search</button>
+        </form>
+        <span className={styles.resultCount}>
+          {firstVisible.toLocaleString('en-US')}–{lastVisible.toLocaleString('en-US')} of{' '}
+          {trades.total.toLocaleString('en-US')} trades
+        </span>
+      </div>
+
+      {!run ? (
+        <EmptyState
+          body="Closed trades will appear here after a backtest starts."
+          title="No run yet"
+        />
+      ) : hideStaleTrades || trades.items.length === 0 ? (
+        <EmptyState body={emptyBody} title={emptyTitle} />
+      ) : (
+        <div className={styles.resultTableWrap}>
+          <table className={labStyles.tradesTable}>
+            <caption className={labStyles.srOnly}>
+              Completed simulated trades across backtest symbols
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Symbol</th>
+                <th scope="col">#</th>
+                <th scope="col">Side</th>
+                <th scope="col">Entry</th>
+                <th scope="col">Exit</th>
+                <th scope="col">Qty</th>
+                <th scope="col">Entry price</th>
+                <th scope="col">Exit price</th>
+                <th scope="col">Fees</th>
+                <th scope="col">Net P&amp;L</th>
+                <th scope="col">Exit reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trades.items.map((trade) => (
+                <tr key={`${trade.symbol}-${trade.tradeOrdinal}`}>
+                  <td>
+                    <strong>{trade.symbol}</strong>
+                  </td>
+                  <td>{trade.tradeOrdinal + 1}</td>
+                  <td>
+                    <span
+                      className={trade.side === 'long' ? labStyles.sideLong : labStyles.sideShort}
+                    >
+                      {trade.side.toUpperCase()}
+                    </span>
+                  </td>
+                  <td>{formatTradeTimestamp(trade.entryTime)}</td>
+                  <td>{formatTradeTimestamp(trade.exitTime)}</td>
+                  <td>{formatNumber(trade.quantity)}</td>
+                  <td>{formatNumber(trade.entryPrice)}</td>
+                  <td>{formatNumber(trade.exitPrice)}</td>
+                  <td>{formatMoney(trade.totalCommission)}</td>
+                  <td>
+                    <span className={trade.netPnl >= 0 ? labStyles.profit : labStyles.loss}>
+                      {formatMoney(trade.netPnl)}
+                    </span>
+                  </td>
+                  <td>{trade.exitReason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <footer className={styles.resultsPager}>
+        <span aria-live="polite">
+          Showing {firstVisible.toLocaleString('en-US')}–{lastVisible.toLocaleString('en-US')} of{' '}
+          {trades.total.toLocaleString('en-US')} trades
         </span>
         <div>
           <button disabled={loading || offset === 0} onClick={onPrevious} type="button">

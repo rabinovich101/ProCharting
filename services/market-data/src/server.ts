@@ -201,6 +201,7 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
  * - POST /backtests -> BacktestRunResource (202).
  * - GET /backtests/:id -> BacktestRunResource.
  * - GET /backtests/:id/results -> ordered compact BacktestResultsPage.
+ * - GET /backtests/:id/trades -> ordered, paginated BacktestTradesPage.
  * - POST /backtests/:id/cancel -> BacktestRunResource (202).
  * The worker is intentionally decoupled from request lifetime; cancelling an
  * HTTP request never cancels a persisted run.
@@ -303,6 +304,41 @@ const handleBacktestResults = async (
   }
 };
 
+const handleBacktestTrades = async (
+  backtests: BacktestApi,
+  id: string,
+  url: URL,
+  res: http.ServerResponse,
+) => {
+  try {
+    const offset = parsePageInteger(
+      url.searchParams.get('offset'),
+      'offset',
+      0,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    const limit = parsePageInteger(
+      url.searchParams.get('limit'),
+      'limit',
+      100,
+      1,
+      BACKTEST_MAX_PAGE_SIZE,
+    );
+    const query = (url.searchParams.get('query') ?? '').trim();
+    if (query.length > BACKTEST_QUERY_MAX_LENGTH) {
+      throw new BacktestValidationError(
+        `query is capped at ${BACKTEST_QUERY_MAX_LENGTH} characters.`,
+      );
+    }
+    return sendJson(res, 200, await backtests.trades(id, offset, limit, query), {
+      'cache-control': 'private, no-store',
+    });
+  } catch (error) {
+    return sendBacktestError(res, error);
+  }
+};
+
 const handleCancelBacktest = async (
   backtests: BacktestApi,
   id: string,
@@ -347,6 +383,10 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       const resultsMatch = /^\/backtests\/([^/]+)\/results$/.exec(url.pathname);
       if (resultsMatch && request.method === 'GET') {
         return await handleBacktestResults(backtests, resultsMatch[1]!, url, res);
+      }
+      const tradesMatch = /^\/backtests\/([^/]+)\/trades$/.exec(url.pathname);
+      if (tradesMatch && request.method === 'GET') {
+        return await handleBacktestTrades(backtests, tradesMatch[1]!, url, res);
       }
       const cancelMatch = /^\/backtests\/([^/]+)\/cancel$/.exec(url.pathname);
       if (cancelMatch && request.method === 'POST') {

@@ -39,6 +39,7 @@ test('backtest queue capacity is exposed as a retryable 429', async () => {
     },
     get: async () => assert.fail('not used'),
     results: async () => assert.fail('not used'),
+    trades: async () => assert.fail('not used'),
     cancel: async () => assert.fail('not used'),
   } as unknown as BacktestApi;
   const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
@@ -166,7 +167,7 @@ test('disconnecting a candles client aborts the in-flight upstream request', { t
   }
 });
 
-test('backtest HTTP routes expose the documented universe/job/results/cancel contract', async () => {
+test('backtest HTTP routes expose the documented universe/job/results/trades/cancel contract', async () => {
   const calls: Array<{ name: string; value: unknown }> = [];
   const run = backtestRun();
   const backtests: BacktestApi = {
@@ -215,6 +216,18 @@ test('backtest HTTP routes expose the documented universe/job/results/cancel con
         ],
       };
     },
+    trades: async (id, offset, limit, query) => {
+      calls.push({ name: 'trades', value: { id, offset, limit, query } });
+      return {
+        runId: id,
+        total: 0,
+        query: query ?? '',
+        offset,
+        limit,
+        nextOffset: null,
+        trades: [],
+      };
+    },
     cancel: async (id) => {
       calls.push({ name: 'cancel', value: id });
       return { ...run, cancellationRequested: true };
@@ -254,6 +267,29 @@ test('backtest HTTP routes expose the documented universe/job/results/cancel con
     assert.equal(resultsBody.query, 'ms');
     assert.equal(resultsBody.statusFilter, 'queued');
 
+    const tradesResponse = await fetch(
+      `${base}/backtests/${run.id}/trades?offset=25&limit=10&query=aa`,
+    );
+    assert.equal(tradesResponse.status, 200);
+    const tradesBody = (await tradesResponse.json()) as {
+      runId: string;
+      total: number;
+      query: string;
+      offset: number;
+      limit: number;
+      nextOffset: number | null;
+      trades: unknown[];
+    };
+    assert.deepEqual(tradesBody, {
+      runId: run.id,
+      total: 0,
+      query: 'aa',
+      offset: 25,
+      limit: 10,
+      nextOffset: null,
+      trades: [],
+    });
+
     const cancelResponse = await fetch(`${base}/backtests/${run.id}/cancel`, { method: 'POST' });
     assert.equal(cancelResponse.status, 202);
     assert.equal(
@@ -263,7 +299,7 @@ test('backtest HTTP routes expose the documented universe/job/results/cancel con
 
     assert.deepEqual(
       calls.map((call) => call.name),
-      ['universe', 'create', 'get', 'results', 'cancel'],
+      ['universe', 'create', 'get', 'results', 'trades', 'cancel'],
     );
     assert.deepEqual(calls[3]!.value, {
       id: run.id,
@@ -271,6 +307,12 @@ test('backtest HTTP routes expose the documented universe/job/results/cancel con
       limit: 50,
       query: 'ms',
       status: 'queued',
+    });
+    assert.deepEqual(calls[4]!.value, {
+      id: run.id,
+      offset: 25,
+      limit: 10,
+      query: 'aa',
     });
   } finally {
     await new Promise<void>((resolve, reject) => {
@@ -287,6 +329,7 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
     },
     get: async () => backtestRun(),
     results: async () => assert.fail('invalid filter must not reach the API'),
+    trades: async () => assert.fail('invalid filter must not reach the API'),
     cancel: async () => backtestRun(),
   } as unknown as BacktestApi;
   const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
@@ -301,6 +344,11 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
     assert.equal((await fetch(`${base}/backtests/universe?limit=999`)).status, 400);
     assert.equal(
       (await fetch(`${base}/backtests/${backtestRun().id}/results?status=done`)).status,
+      400,
+    );
+    assert.equal((await fetch(`${base}/backtests/${backtestRun().id}/trades?limit=0`)).status, 400);
+    assert.equal(
+      (await fetch(`${base}/backtests/${backtestRun().id}/trades?query=${'x'.repeat(65)}`)).status,
       400,
     );
     const conflict = await fetch(`${base}/backtests`, {

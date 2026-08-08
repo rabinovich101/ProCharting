@@ -62,11 +62,15 @@ counts and history bounds expose but cannot remove that comparison limitation.
 Intraday provider retention and cache depth can also be shorter than daily history.
 Bars remains the trailing per-symbol maximum inside a date window; no pre-window
 candles are passed to ProScript. The 1,000-bar cap, single active full-universe job,
-lease recovery, cancellation, and compact result persistence are unchanged. Migration
+lease recovery, and cancellation are unchanged. Each successful result now persists
+its normalized metrics and closed trades atomically; `GET /backtests/:id/trades`
+serves that ledger in target/trade order with bounded paging and optional symbol
+search. Migration
 `009_strategy_backtests_all_timeframes.sql` removes the original daily-only
 database constraint. Migration `010_strategy_backtest_date_windows.sql` adds the
-paired nullable boundaries, and `/health` fails until both columns exist and the
-daily-only constraint is absent.
+paired nullable boundaries. Migration `011_strategy_backtest_trades.sql` adds the
+cascading per-trade ledger, and `/health` fails until the durable relation/columns
+exist and the daily-only constraint is absent.
 
 The UI starts each interval with a practical recommendation instead of assuming
 1,000 bars are equally available everywhere: 500 for `30m`/`12h`, 900 for `8h`,

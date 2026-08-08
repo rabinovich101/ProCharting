@@ -26,10 +26,11 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
     // durable jobs that its worker cannot claim.
     await db.query(
       `select run.engine_version, run.start_time, run.end_before,
-              target.ordinal, result.status
+              target.ordinal, result.status, trade.trade_ordinal, trade.trade
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
+         cross join public.strategy_backtest_trades as trade
          cross join public.market_candles as candle
          cross join public.market_fetch_windows as fetch_window
          cross join public.market_ingestion_state as ingestion

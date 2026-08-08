@@ -6,6 +6,7 @@ import {
   STRATEGY_METRICS_SCHEMA_VERSION,
   type StrategyMetrics,
   type StrategySideStatistics,
+  type StrategyTrade,
   type StrategyTradeStatistics,
 } from '../../../packages/proscript/src/index.ts';
 import {
@@ -25,6 +26,7 @@ import {
   finalizeExpiredCancelledRuns,
   getBacktestRun,
   getBacktestResults,
+  getBacktestTrades,
   normalizeStrategyMetrics,
   parseCreateBacktestInput,
   recordBacktestResult,
@@ -133,6 +135,36 @@ const metrics = (overrides: Partial<StrategyMetrics> = {}): StrategyMetrics => (
   exposurePercent: 50,
   tradeStatistics: tradeStatistics(),
   ...overrides,
+});
+
+const strategyTrade = (overrides: Partial<StrategyTrade> = {}): StrategyTrade => ({
+  side: 'long',
+  entryTime: Date.UTC(2026, 0, 5),
+  exitTime: Date.UTC(2026, 0, 7),
+  entryIndex: 0,
+  exitIndex: 2,
+  entryPrice: 10,
+  exitPrice: 12,
+  quantity: 100,
+  entryCommission: 1,
+  exitCommission: 1.2,
+  totalCommission: 2.2,
+  grossPnl: 200,
+  netPnl: 197.8,
+  returnPercent: 19.78,
+  holdingBars: 2,
+  holdingMilliseconds: 2 * INTERVAL_MS['1d'],
+  initialRiskAmount: null,
+  rMultiple: null,
+  exitReason: 'rule',
+  entryRuleLine: 2,
+  exitRuleLine: 3,
+  ...overrides,
+});
+
+const execution = (strategyMetrics: StrategyMetrics = metrics(), trades: StrategyTrade[] = []) => ({
+  metrics: strategyMetrics,
+  trades,
 });
 
 const resource = (overrides: Partial<BacktestRunResource> = {}): BacktestRunResource => ({
@@ -704,7 +736,7 @@ test('mixed, malformed, and cross-field-inconsistent successful rows fail closed
   );
 });
 
-test('worker compiles once, resumes only missing targets, and writes compact cache results', async () => {
+test('worker compiles once, resumes only missing targets, and writes metrics with trades', async () => {
   let compileCalls = 0;
   let runCalls = 0;
   let claimCalls = 0;
@@ -738,7 +770,7 @@ test('worker compiles once, resumes only missing targets, and writes compact cac
       },
       run: () => {
         runCalls += 1;
-        return metrics({ profitFactor: Number.POSITIVE_INFINITY });
+        return execution(metrics({ profitFactor: Number.POSITIVE_INFINITY }), [strategyTrade()]);
       },
     },
   });
@@ -750,6 +782,7 @@ test('worker compiles once, resumes only missing targets, and writes compact cac
   assert.equal(writes[0]!.symbol, 'MSFT');
   assert.equal(writes[0]!.metrics?.profitFactor, null);
   assert.equal(writes[0]!.metrics?.profitFactorState, 'infinite');
+  assert.deepEqual(writes[0]!.trades, [strategyTrade()]);
   assert.deepEqual(finalized, { cancelled: false });
 });
 
@@ -791,7 +824,7 @@ test('worker loads two guard rows and still executes the requested completed agg
       compile: () => ({}) as never,
       run: (_program, candles) => {
         executedCloses = candles.map((candle) => candle.close);
-        return metrics();
+        return execution();
       },
     },
   });
@@ -842,7 +875,7 @@ test('worker queries through the historical window end instead of the later froz
       compile: () => ({}) as never,
       run: (_program, candles) => {
         executedCloses = candles.map((candle) => candle.close);
-        return metrics();
+        return execution();
       },
     },
   });
@@ -891,7 +924,7 @@ test('selected dated runs trust actual cached bars over the scheduled-session es
       compile: () => ({}) as never,
       run: () => {
         runCalls += 1;
-        return metrics();
+        return execution();
       },
     },
   });
@@ -927,7 +960,7 @@ test('worker honors persisted cancellation before loading the next symbol', asyn
       },
       fail: async () => {},
       compile: () => ({}) as never,
-      run: () => metrics(),
+      run: () => execution(),
     },
   });
 
@@ -956,7 +989,7 @@ test('worker leaves retryable cache-storage outages for lease recovery', async (
       finalize: async () => assert.fail('outage must not terminalize the run'),
       fail: async () => assert.fail('outage must not permanently fail the run'),
       compile: () => ({}) as never,
-      run: () => metrics(),
+      run: () => execution(),
     },
   });
 
@@ -1001,7 +1034,7 @@ test('full-universe intraday rows enforce the 90% coverage threshold exactly', a
       finalize: async () => {},
       fail: async () => assert.fail('coverage is a symbol error, not a run failure'),
       compile: () => ({}) as never,
-      run: () => metrics(),
+      run: () => execution(),
     },
   });
 
@@ -1013,6 +1046,7 @@ test('full-universe intraday rows enforce the 90% coverage threshold exactly', a
   assert.equal(writes[0]!.historyStart, candles(8)[0]!.time);
   assert.equal(writes[0]!.historyEnd, candles(8).at(-1)!.time);
   assert.equal(writes[0]!.metrics, null);
+  assert.deepEqual(writes[0]!.trades, []);
   assert.match(writes[0]!.error ?? '', /9 required \(90% coverage\)/);
   assert.equal(writes[1]!.status, 'success');
   assert.equal(writes[1]!.barsUsed, 9);
@@ -1063,7 +1097,7 @@ test('dated full-universe runs use expected window bars instead of the bars cap'
       finalize: async () => {},
       fail: async () => assert.fail('coverage is a symbol error, not a run failure'),
       compile: () => ({}) as never,
-      run: () => metrics(),
+      run: () => execution(),
     },
   });
 
@@ -1709,6 +1743,58 @@ test('result filtering includes queued targets and unknown runs fail before page
   assert.equal(missingCalls, 1);
 });
 
+test('trade ledger count and ordered page share one snapshot', async () => {
+  const calls: Array<{ text: string; values?: unknown[] }> = [];
+  const firstTrade = strategyTrade();
+  const secondTrade = strategyTrade({
+    side: 'short',
+    entryTime: Date.UTC(2026, 0, 8),
+    exitTime: Date.UTC(2026, 0, 9),
+    entryIndex: 3,
+    exitIndex: 4,
+    netPnl: -25,
+    exitReason: 'stop',
+  });
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      calls.push({ text, values });
+      if (text.includes('select * from public.strategy_backtest_runs')) {
+        return { rowCount: 1, rows: [storedRunRow()] };
+      }
+      assert.equal(calls.length, 2, 'trade count and page must use one database statement');
+      return {
+        rowCount: 2,
+        rows: [
+          { count: 4, symbol: 'MSFT', trade_ordinal: 0, trade: firstTrade },
+          { count: 4, symbol: 'MSFT', trade_ordinal: 1, trade: JSON.stringify(secondTrade) },
+        ],
+      };
+    },
+  } as unknown as Db;
+
+  const page = await getBacktestTrades(db, '11111111-1111-4111-8111-111111111111', 1, 2, ' ms ');
+
+  assert.equal(page.query, 'MS');
+  assert.equal(page.total, 4);
+  assert.equal(page.nextOffset, 3);
+  assert.deepEqual(page.trades, [
+    { ...firstTrade, symbol: 'MSFT', tradeOrdinal: 0 },
+    { ...secondTrade, symbol: 'MSFT', tradeOrdinal: 1 },
+  ]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]!.values, [page.runId, 'MS', 1, 2]);
+  assert.match(calls[1]!.text, /select count\(\*\)::int as count/);
+  assert.match(calls[1]!.text, /left join lateral/);
+  assert.match(calls[1]!.text, /left join public\.strategy_backtest_trades as payload/);
+  assert.match(calls[1]!.text, /order by target\.ordinal asc, trade\.trade_ordinal asc/);
+  assert.doesNotMatch(calls[1]!.text, /^\s*with\b/i);
+  assert.doesNotMatch(calls[1]!.text, /\bmaterialized\b/i);
+  const pagedSql = /left join lateral \(([\s\S]*?)\) as page on true/.exec(calls[1]!.text)?.[1];
+  assert.ok(pagedSql);
+  assert.match(pagedSql, /offset \$3 limit \$4/);
+  assert.doesNotMatch(pagedSql, /\btrade\.trade\b/);
+});
+
 test('legacy stored summaries normalize conservatively as schema v1', async () => {
   const db = {
     query: async () => ({
@@ -1924,9 +2010,11 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
     historyStart: null,
     historyEnd: null,
     metrics: null,
+    trades: [],
     error: 'missing cache',
   });
   assert.match(calls[2]!.text, /on conflict \(run_id, symbol\) do nothing/);
+  assert.match(calls[2]!.text, /insert into public\.strategy_backtest_trades/);
   assert.match(calls[2]!.text, /lease_owner = \$2/);
   assert.match(calls[2]!.text, /completed_count = completed_count \+/);
 });
