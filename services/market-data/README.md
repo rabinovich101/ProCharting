@@ -67,6 +67,59 @@ aggregates as complete. The worker filters all unsafe rows at the frozen `asOf`
 and reads two guard rows so this conservative cutoff does not reduce the requested
 completed-bar window.
 
+### Performance Overview contract
+
+The Overview pools closed trades from successful symbols only. Failed symbols
+remain visible in run progress but do not enter performance denominators;
+end-of-data exits do. Each successful symbol still starts with independent
+capital, so Net Profit is summed net trade P&L and its percentage is
+`sum(netPnl) / sum(initialCapital) * 100`, not a combined portfolio equity curve.
+The cross-symbol `Profitable symbols`, exact `Median symbol return`, and worst
+symbol drawdown remain separate from the trade-level scorecard.
+
+Trade metrics use the following definitions:
+
+| Metric                            | Formula / rule                                                                                                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Total, winning, losing            | Every closed trade is counted; `netPnl > 0` wins, `< 0` loses, and `= 0` is flat.                                                                           |
+| Win rate                          | `winningTrades / totalTrades * 100`; flats remain in Total trades and the denominator.                                                                      |
+| Average winner / loser            | Mean positive / negative net P&L. Their percentage details are mean trade returns over the same subsets.                                                    |
+| Largest winner / loser            | Greatest positive / most negative net P&L, paired with that same trade's return percentage.                                                                 |
+| Average / median return per trade | Arithmetic mean and pooled median of net trade-return percentages. The median is not a median of symbol medians.                                            |
+| Profit factor                     | Summed positive net P&L divided by the absolute sum of negative net P&L; no losses with positive profit is `∞`, while no profit and no loss is unavailable. |
+| Expectancy                        | `sum(netPnl) / totalTrades`, in account currency.                                                                                                           |
+| Average R                         | Mean `netPnl / initialRiskAmount` across only trades with finite, positive initial risk; the eligible count accompanies the value.                          |
+| Consecutive wins / losses         | Greatest streak within any one symbol. Flat trades reset both streaks; symbol timelines are never joined.                                                   |
+| Average holding period            | Trade-weighted mean `exitIndex - entryIndex` in bars, plus mean `exitTime - entryTime` as wall-clock context.                                               |
+| Long vs short                     | Disjoint ledger partitions showing trades, net P&L, win rate, mean return, and profit factor; their counts and P&L reconcile to the overall totals.         |
+
+Initial risk is frozen at entry as quantity times the adverse distance to the
+tightest effective protective stop available then. Stop and trailing-stop units
+use the closed signal bar under the engine's existing no-lookahead rule; later
+trail movement cannot change R. Missing, non-finite, zero, or non-adverse initial
+risk excludes that trade from Average R rather than treating it as zero.
+
+The pooled trade median is carried through a deterministic mergeable quantile
+sketch capped at 33 centroids. It is exact before compression; after any
+per-symbol or aggregate compression, the summary preserves an estimate flag and
+the UI marks the value with `≈`. Sketch centroids are internal only: result APIs
+always strip them, resumable rows may retain them until aggregation, and run
+finalization removes them from per-symbol metrics while persisting only the
+median and estimate flag in the summary.
+
+These additions are version 2 of the metrics/summary JSONB documents. Existing
+tables require no SQL migration, and `BACKTEST_ENGINE_VERSION` remains
+`proscript-v1` because execution behavior has not been versioned anew. Missing
+metrics-version markers identify legacy v1 rows. If any successful result in a
+run lacks the full v2 sufficient statistics, v2-dependent return distribution,
+extrema, R, streak, holding-period, and directional fields are `null` (shown as
+`—`) instead of zero or a partial aggregate. Net Profit, trade/win/loss counts,
+win rate, Profit Factor, average winner/loser money, and Expectancy remain
+derivable from v1 rows, alongside the older symbol-distribution fields. The UI
+also keeps progress/status counters in their existing strip and presents each
+performance metric once, so old capital-weighted, combined win-rate, and combined
+profit-factor cards are not duplicated.
+
 ## How gap-filling works
 
 For each request the lake reads its cache window, plans missing ranges

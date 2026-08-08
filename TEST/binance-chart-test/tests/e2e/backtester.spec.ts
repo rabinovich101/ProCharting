@@ -38,8 +38,10 @@ const makeResult = (index: number) => ({
 
 interface MockOptions {
   abortCreateResponse?: boolean;
+  averageHoldingMilliseconds?: number;
   completeOnCreate?: boolean;
   completeOnPoll?: boolean;
+  legacySummary?: boolean;
   resultTotal?: number;
   statusNotFoundCount?: number;
 }
@@ -73,15 +75,64 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     },
     summary:
       currentStatus === 'completed'
-        ? {
-            profitable: Math.max(0, currentSucceeded - 1),
-            capitalWeightedReturnPercent: 6.2,
-            medianReturnPercent: 5.1,
-            worstDrawdownPercent: 8.4,
-            totalTrades: currentSucceeded * 24,
-            winRatePercent: 58.3,
-            profitFactor: 1.42,
-          }
+        ? options.legacySummary
+          ? {
+              profitable: Math.max(0, currentSucceeded - 1),
+              capitalWeightedReturnPercent: 6.2,
+              medianReturnPercent: 5.1,
+              worstDrawdownPercent: 8.4,
+              totalTrades: currentSucceeded * 24,
+              winRatePercent: 58.3,
+              profitFactor: 1.42,
+            }
+          : {
+              schemaVersion: 2,
+              trade_statistics_complete: true,
+              netProfit: 12_345.67,
+              profitable: Math.max(0, currentSucceeded - 1),
+              capitalWeightedReturnPercent: 6.2,
+              medianReturnPercent: 5.1,
+              worstDrawdownPercent: 8.4,
+              totalTrades: 48,
+              winningTrades: 29,
+              losing_trades: 19,
+              winRatePercent: 60.42,
+              profitFactor: 1.82,
+              averageWinner: { netProfit: 420.5, returnPercent: 2.4 },
+              averageLoser: { net_profit: -180.25, return_percent: -1.1 },
+              largestWinner: { netProfit: 1_200, returnPercent: 7.5 },
+              largest_loser: { net_profit: -730, return_percent: -4.3 },
+              averageTradeReturnPercent: 0.42,
+              median_trade_return_percent: 0.31,
+              medianTradeReturnEstimated: true,
+              expectancy: 92.4,
+              average_r_multiple: 0.84,
+              rMultipleTrades: 32,
+              maxConsecutiveWins: 6,
+              max_consecutive_losses: 3,
+              averageHoldingBars: 8.5,
+              average_holding_milliseconds: options.averageHoldingMilliseconds ?? 86_400_000,
+              longPerformance: {
+                netProfit: 15_000,
+                totalTrades: 30,
+                winningTrades: 20,
+                losingTrades: 10,
+                winRatePercent: 66.67,
+                averageReturnPercent: 0.72,
+                profitFactor: null,
+                profitFactorState: 'infinite',
+              },
+              short_performance: {
+                net_profit: -2_654.33,
+                total_trades: 18,
+                winning_trades: 8,
+                losing_trades: 10,
+                win_rate_percent: 44.44,
+                average_return_percent: -0.18,
+                profit_factor: null,
+                profit_factor_state: 'undefined',
+              },
+            }
         : null,
   });
 
@@ -367,6 +418,129 @@ test.describe('advanced backtester', () => {
     );
   });
 
+  test('presents completed trade-quality metrics once with long and short context', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, { completeOnCreate: true });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'Complete' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+
+    const metricLabels = [
+      'Net Profit',
+      'Total trades',
+      'Winning trades',
+      'Losing trades',
+      'Win rate',
+      'Average winner',
+      'Average loser',
+      'Largest winner',
+      'Largest loser',
+      'Average return/trade',
+      'Median return/trade',
+      'Profit factor',
+      'Expectancy',
+      'Average R multiple',
+      'Consecutive wins',
+      'Consecutive losses',
+      'Average holding period',
+      'Long vs short performance',
+    ];
+    for (const label of metricLabels) {
+      await expect(page.getByText(label, { exact: true }), `${label} appears once`).toHaveCount(1);
+    }
+
+    const removedTileLabels = [
+      'Processed',
+      'Successful',
+      'Failed',
+      'Progress',
+      'Capital-wtd mean',
+      'Combined win rate',
+      'Combined PF',
+      'Profitable',
+      'Median return',
+    ];
+    for (const label of removedTileLabels) {
+      await expect(page.getByText(label, { exact: true }), `${label} tile is removed`).toHaveCount(
+        0,
+      );
+    }
+
+    const metric = (label: string) => page.getByText(label, { exact: true }).locator('..');
+    await expect(metric('Net Profit')).toContainText('$12,345.67');
+    await expect(metric('Net Profit')).toContainText('6.20%');
+    await expect(metric('Average loser')).toContainText('-$180.25');
+    await expect(metric('Average loser')).toContainText('-1.10%');
+    await expect(metric('Median return/trade')).toContainText('≈0.31%');
+    await expect(metric('Median return/trade')).toContainText('Estimated');
+    await expect(metric('Average R multiple')).toContainText('0.84R');
+    await expect(metric('Average R multiple')).toContainText('32 with risk');
+    await expect(metric('Average holding period')).toContainText('8.5 bars');
+    await expect(metric('Average holding period')).toContainText('1.0d');
+
+    const comparison = page.getByRole('table', { name: 'Long vs short performance' });
+    const longRow = comparison.getByRole('row', { name: /^Long/ });
+    const shortRow = comparison.getByRole('row', { name: /^Short/ });
+    await expect(longRow).toContainText('20W · 10L');
+    await expect(longRow).toContainText('+$15K');
+    await expect(longRow).toContainText('+0.72%');
+    await expect(longRow).toContainText('∞');
+    await expect(longRow.getByLabel('Infinite')).toBeVisible();
+    await expect(shortRow).toContainText('8W · 10L');
+    await expect(shortRow).toContainText('-$2.7K');
+    await expect(shortRow).toContainText('-0.18%');
+    await expect(shortRow.getByLabel('Not available')).toBeVisible();
+  });
+
+  test('marks expanded metrics unavailable for a legacy completed run without false zeroes', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, { completeOnCreate: true, legacySummary: true });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+
+    await expect(
+      page.getByText(
+        'Detailed trade statistics are unavailable for this legacy run. Run it again to populate them.',
+      ),
+    ).toBeVisible();
+
+    const unavailableLabels = [
+      'Net Profit',
+      'Winning trades',
+      'Losing trades',
+      'Average winner',
+      'Average loser',
+      'Largest winner',
+      'Largest loser',
+      'Average return/trade',
+      'Median return/trade',
+      'Expectancy',
+      'Average R multiple',
+      'Consecutive wins',
+      'Consecutive losses',
+      'Average holding period',
+    ];
+    for (const label of unavailableLabels) {
+      const metric = page.getByText(label, { exact: true }).locator('..');
+      await expect(metric, `${label} renders an em dash`).toContainText('—');
+      await expect(
+        metric.getByLabel('Not available').first(),
+        `${label} exposes the missing value to assistive technology`,
+      ).toBeVisible();
+      await expect(metric, `${label} does not invent a money zero`).not.toContainText('$0.00');
+      await expect(metric, `${label} does not invent an R zero`).not.toContainText('0.00R');
+    }
+
+    const comparison = page.getByRole('table', { name: 'Long vs short performance' });
+    await expect(comparison.getByRole('row', { name: /^Long Not available$/ })).toBeVisible();
+    await expect(comparison.getByRole('row', { name: /^Short Not available$/ })).toBeVisible();
+  });
+
   test('reconciles an ambiguous create response without creating a duplicate run', async ({
     page,
   }) => {
@@ -491,6 +665,104 @@ test.describe('advanced backtester', () => {
     await expect(page.getByRole('radio', { name: 'All 12,690' })).toBeChecked();
     await expect(page.getByLabel('Timeframe')).toHaveValue('1M');
     await expect(page.getByLabel('Bars')).toHaveValue('500');
+  });
+
+  test('keeps the completed trade-quality overview contained at 390px', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installBacktesterMocks(page, {
+      averageHoldingMilliseconds: 0,
+      completeOnCreate: true,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Long vs short performance' })).toBeVisible();
+    await expect(
+      page.getByText('Average holding period', { exact: true }).locator('..'),
+    ).toContainText('0m');
+
+    const performanceGrid = page
+      .getByRole('heading', { name: 'Performance' })
+      .locator('..')
+      .locator('dl');
+    const tradeGrid = page
+      .getByRole('heading', { name: 'Trade profile' })
+      .locator('..')
+      .locator('dl');
+    const universeGrid = page
+      .getByRole('heading', { name: 'Universe distribution' })
+      .locator('..')
+      .locator('dl');
+    const comparison = page.getByRole('table', { name: 'Long vs short performance' });
+
+    for (const region of [performanceGrid, tradeGrid, universeGrid, comparison]) {
+      const layout = await region.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          clientWidth: element.clientWidth,
+          left: bounds.left,
+          right: bounds.right,
+          scrollWidth: element.scrollWidth,
+        };
+      });
+      expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+      expect(layout.left).toBeGreaterThanOrEqual(0);
+      expect(layout.right).toBeLessThanOrEqual(390);
+    }
+
+    expect(
+      await performanceGrid.evaluate(
+        (element) => getComputedStyle(element).gridTemplateColumns.split(/\s+/).length,
+      ),
+    ).toBe(2);
+
+    const requiredLabels = [
+      'Net Profit',
+      'Total trades',
+      'Winning trades',
+      'Losing trades',
+      'Win rate',
+      'Average winner',
+      'Average loser',
+      'Largest winner',
+      'Largest loser',
+      'Average return/trade',
+      'Median return/trade',
+      'Profit factor',
+      'Expectancy',
+      'Average R multiple',
+      'Consecutive wins',
+      'Consecutive losses',
+      'Average holding period',
+    ];
+    const labelLayouts = await page.locator('dt').evaluateAll((elements, labels) => {
+      const expected = new Set(labels);
+      return elements
+        .filter((element) => expected.has(element.textContent?.trim() ?? ''))
+        .map((element) => ({
+          clientHeight: element.clientHeight,
+          clientWidth: element.clientWidth,
+          label: element.textContent?.trim() ?? '',
+          scrollHeight: element.scrollHeight,
+          scrollWidth: element.scrollWidth,
+        }));
+    }, requiredLabels);
+    expect(labelLayouts.map(({ label }) => label).sort()).toEqual([...requiredLabels].sort());
+    for (const label of labelLayouts) {
+      expect(label.scrollWidth, `${label.label} is not clipped horizontally`).toBeLessThanOrEqual(
+        label.clientWidth,
+      );
+      expect(label.scrollHeight, `${label.label} is not clipped vertically`).toBeLessThanOrEqual(
+        label.clientHeight,
+      );
+    }
+
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
   });
 
   test('cancels explicitly and keeps the mobile workspace contained', async ({ page }) => {

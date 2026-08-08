@@ -1004,3 +1004,119 @@ fetches thousands of symbols from upstream while a backtest is running.
   browser's unreachable Google Analytics request failed.
 - `.env` was not changed. Temporary browser state, servers, Playwright artifacts,
   and the one-off validation image were removed.
+
+---
+
+# Advanced backtester trade-quality Overview — Plan
+
+## Goal
+
+Turn the `/backtester` Overview into a complete, non-duplicated trading-performance
+scorecard. New runs must report Net Profit, trade counts/outcomes, winner/loser
+quality, per-trade return distribution, Profit Factor, Expectancy, Average R,
+streaks, holding period, and reconciled long-versus-short performance for selected
+or full-universe runs. Older completed runs must stay readable and show unavailable
+new statistics as `—`, never fabricated zeroes.
+
+## Design direction
+
+- **Subject / audience / job:** a dense research ledger for a quant or discretionary
+  trader whose single job is to judge strategy quality at a glance.
+- **Palette:** retain the route's existing paper system—canvas `#f8f5fb`, paper
+  `#ffffff`, accent `#422082`, positive `#0f6f5d`, negative `#ad285b`, and warning
+  `#7a5a00`—rather than introducing unrelated dashboard-card colors.
+- **Type:** retain the existing UI face for headings/labels and tabular monospace
+  face for values. Exact labels may wrap; values remain tabular and scannable.
+- **Layout:** keep the run-progress strip, remove its four duplicate ledger tiles,
+  then use separate Performance, Trade profile, Long vs short, and Universe
+  distribution ledgers. At 390 px, scalar metrics stay two columns and the semantic
+  direction table stays within the viewport.
+- **Signature:** a neutral two-row LONG/SHORT comparison tape that reconciles Net
+  P&L and trade counts instead of treating short trades as visually negative.
+- **Self-critique:** avoid a generic wall of KPI cards. Hairline ledger groups encode
+  the real statistical levels (run, pooled trades, direction, universe), with no
+  decorative motion or duplicate labels.
+
+## Quant / persistence contract
+
+- All pooled trade statistics include closed trades from successful symbols only;
+  failed symbols never enter a numerator or denominator. Independently allocated
+  initial capital remains in the run-level Net Profit percentage denominator.
+- Winners have `netPnl > 0`, losers `< 0`, and flat trades count in Total trades but
+  neither outcome count. Expectancy is total net P&L divided by all closed trades.
+- Average and holding metrics merge sufficient sums and counts, never averages of
+  per-symbol averages. Run streaks are the longest per-symbol streak because
+  independent symbol timelines have no meaningful combined order.
+- Average R uses net P&L divided by the valid frozen initial protective risk amount;
+  ineligible trades are excluded and the eligible count remains visible.
+- Persist a small deterministic centroid sketch for trade-return quantiles. The
+  run-wide median is exact while uncompressed and visibly estimated after
+  compression; never substitute a median of medians. Strip the internal sketch
+  from public result payloads and finalized per-symbol JSON.
+- Add metrics/summary schema versions inside existing JSONB. No SQL migration is
+  needed. Mixed legacy/new resumed runs fail closed for enhanced aggregates, while
+  legacy-derivable Net Profit/trade/win/loss/Expectancy values remain valid.
+
+## Checklist
+
+- [x] Extend the shared ProScript trade/metrics contract with holding duration,
+      frozen initial risk/R, compact return-quantile statistics, extrema, streaks,
+      return sums, and long/short sufficient statistics.
+- [x] Extend durable metric normalization and run summarization with every requested
+      field, nullable legacy handling, overall/directional Profit Factor states,
+      cross-field reconciliation, and internal-sketch removal on finalization/API
+      reads without changing the database schema or execution version.
+- [x] Expand the frontend summary parser for camel/snake payloads, nullable counts,
+      nested direction performance, finite/infinite/undefined ratios, and schema
+      compatibility.
+- [x] Rebuild Overview into non-duplicated Performance, Trade profile, Direction,
+      and Universe groups; add explicit unavailable/infinite accessibility labels
+      and quant disclosures.
+- [x] Add engine, serializer/aggregator, legacy/mixed-version, direction/R/median,
+      API-normalization-through-E2E, duplicate-label, and 390 px containment tests.
+- [x] Update `ARCHITECTURE.md` and market-data operator documentation with formulas,
+      approximation/eligibility rules, JSON schema evolution, and legacy behavior.
+- [x] Harden every terminal path to remove aggregation internals atomically, reject
+      corrupt v2 sufficient statistics, prove tighter/zero/non-adverse initial-risk
+      handling, and align legacy documentation with the derivable v1 metrics.
+- [x] Run service/app tests, TypeScript, lint, format, optimized builds, Docker,
+      migration/readiness checks, and `git diff --check`; fix root causes.
+- [x] Run Playwright plus live desktop/mobile DevTools QA, clean all artifacts and
+      temporary processes, complete the review, commit, push, deploy, and verify
+      production without changing `.env`.
+
+## Review
+
+- The Overview is now a non-duplicated research ledger with Performance, Trade
+  profile, Long vs short performance, and Universe distribution sections. It
+  reports every requested metric while the existing progress strip retains only
+  run state/counts. The old capital-weighted, combined win-rate, and combined-PF
+  tiles no longer duplicate the new scorecard.
+- ProScript metrics schema v2 carries pooled sufficient statistics rather than
+  averages of per-symbol averages. Flat trades remain in Total trades but not
+  wins/losses and reset streaks; failed symbols never enter pooled statistics;
+  Average R includes only trades with positive frozen entry risk; and long/short
+  trade counts and P&L reconcile with the overall result. The deterministic
+  33-centroid median sketch is marked `≈` after compression and is stripped from
+  every terminal result path and every public response.
+- Legacy and mixed-version runs retain v1-derivable Net Profit, counts, win rate,
+  Profit Factor, winner/loser money, and Expectancy. V2-dependent return
+  distribution, extrema, R, streak, holding-period, and directional values fail
+  closed as `—`. Corrupt v2 sketches, negative side gross totals, and inconsistent
+  cross-fields also fail closed instead of being normalized into plausible data.
+- Validation passed on the rebased release tree: 87 market-data tests (86 passed,
+  one expected macOS `flock` skip), affected app strategy suites, market-data and
+  app TypeScript, targeted frontend ESLint and Prettier, optimized Next and Docker
+  builds, the deployment harness, and `git diff --check`. All 11 backtester
+  Playwright scenarios passed, including API normalization, duplicate-label,
+  legacy, all-timeframe, accessibility, and 390 px containment coverage.
+- Deployment run `31247245358` published feature commit `17480a9` successfully.
+  Production serves universe `us-348ba01d570e8e70` with 12,690 symbols. Fresh AAPL
+  run `39f8521d-18b8-4222-875d-2b4bfe217c57` completed on 1,000 daily bars with
+  summary schema v2, 37 trades, reconciled long/short counts of 19/18, all requested
+  labels exactly once, and no internal sketch in either result API. Live 1280 px
+  and 390×844 QA showed the light theme, contained metric/table layouts, and an
+  empty warning/error log.
+- `.env` was not changed. The temporary production tab, viewport override, local
+  Playwright result marker, test servers, screenshots, and Docker QA images were
+  removed or reset.

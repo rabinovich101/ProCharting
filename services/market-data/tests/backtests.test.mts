@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 
-import type { StrategyMetrics } from '../../../packages/proscript/src/index.ts';
+import {
+  STRATEGY_METRICS_SCHEMA_VERSION,
+  type StrategyMetrics,
+  type StrategySideStatistics,
+  type StrategyTradeStatistics,
+} from '../../../packages/proscript/src/index.ts';
 import {
   BACKTEST_ENGINE_VERSION,
   BACKTEST_FULL_MIN_COVERAGE,
@@ -16,6 +21,8 @@ import {
   createBacktestApi,
   createBacktestRun,
   deleteExpiredBacktestRuns,
+  finalizeExpiredCancelledRuns,
+  getBacktestRun,
   getBacktestResults,
   normalizeStrategyMetrics,
   parseCreateBacktestInput,
@@ -31,7 +38,81 @@ import { INTERVAL_MS, INTERVALS } from '../src/intervals.ts';
 import { parseBacktestUniverse } from '../src/universe.ts';
 import { aggregateCandles } from '../src/upstream/stocks.ts';
 
+const sideStatistics = (
+  overrides: Partial<StrategySideStatistics> = {},
+): StrategySideStatistics => ({
+  totalTrades: 0,
+  winningTrades: 0,
+  losingTrades: 0,
+  netProfit: 0,
+  grossProfit: 0,
+  grossLoss: 0,
+  returnPercentSum: 0,
+  ...overrides,
+});
+
+const tradeStatistics = (
+  overrides: Partial<StrategyTradeStatistics> = {},
+): StrategyTradeStatistics => ({
+  returnPercentSum: 10,
+  winningReturnPercentSum: 15,
+  losingReturnPercentSum: -5,
+  largestWinner: { netProfit: 700, returnPercent: 7 },
+  largestLoser: { netProfit: -500, returnPercent: -5 },
+  returnQuantileSketch: {
+    count: 4,
+    estimated: false,
+    centroids: [
+      [-5, 1],
+      [3, 1],
+      [5, 1],
+      [7, 1],
+    ],
+  },
+  rMultipleSum: 5,
+  rMultipleTrades: 4,
+  maxConsecutiveWins: 3,
+  maxConsecutiveLosses: 1,
+  holdingBarsSum: 20,
+  holdingMillisecondsSum: 20_000,
+  long: sideStatistics({
+    totalTrades: 3,
+    winningTrades: 2,
+    losingTrades: 1,
+    netProfit: 700,
+    grossProfit: 1_200,
+    grossLoss: 500,
+    returnPercentSum: 6,
+  }),
+  short: sideStatistics({
+    totalTrades: 1,
+    winningTrades: 1,
+    netProfit: 300,
+    grossProfit: 300,
+    returnPercentSum: 4,
+  }),
+  ...overrides,
+});
+
+const emptyTradeStatistics = (): StrategyTradeStatistics => ({
+  returnPercentSum: 0,
+  winningReturnPercentSum: 0,
+  losingReturnPercentSum: 0,
+  largestWinner: null,
+  largestLoser: null,
+  returnQuantileSketch: { count: 0, estimated: false, centroids: [] },
+  rMultipleSum: 0,
+  rMultipleTrades: 0,
+  maxConsecutiveWins: 0,
+  maxConsecutiveLosses: 0,
+  holdingBarsSum: 0,
+  holdingMillisecondsSum: 0,
+  long: sideStatistics(),
+  short: sideStatistics(),
+});
+
 const metrics = (overrides: Partial<StrategyMetrics> = {}): StrategyMetrics => ({
+  metricsSchemaVersion: STRATEGY_METRICS_SCHEMA_VERSION,
   initialCapital: 10_000,
   finalEquity: 11_000,
   netProfit: 1_000,
@@ -49,6 +130,7 @@ const metrics = (overrides: Partial<StrategyMetrics> = {}): StrategyMetrics => (
   buyAndHoldReturn: 800,
   buyAndHoldReturnPercent: 8,
   exposurePercent: 50,
+  tradeStatistics: tradeStatistics(),
   ...overrides,
 });
 
@@ -257,6 +339,314 @@ test('profit-factor serialization distinguishes finite, infinite, and undefined 
   assert.equal(summary.medianReturnPercent, 2.5);
   assert.equal(summary.profitFactorState, 'finite');
   assert.equal(summary.profitFactor, 4);
+});
+
+test('v2 summaries merge per-trade, holding-period, R-multiple, and directional statistics', () => {
+  const first = normalizeStrategyMetrics(
+    metrics({
+      netProfit: 300,
+      netProfitPercent: 3,
+      finalEquity: 10_300,
+      maxDrawdownPercent: 4,
+      totalTrades: 3,
+      winningTrades: 2,
+      losingTrades: 1,
+      winRatePercent: 200 / 3,
+      grossProfit: 500,
+      grossLoss: 200,
+      profitFactor: 2.5,
+      tradeStatistics: tradeStatistics({
+        returnPercentSum: 4,
+        winningReturnPercentSum: 5,
+        losingReturnPercentSum: -1,
+        largestWinner: { netProfit: 300, returnPercent: 3 },
+        largestLoser: { netProfit: -200, returnPercent: -1 },
+        returnQuantileSketch: {
+          count: 3,
+          estimated: false,
+          centroids: [
+            [-1, 1],
+            [2, 1],
+            [3, 1],
+          ],
+        },
+        rMultipleSum: 3.5,
+        rMultipleTrades: 2,
+        maxConsecutiveWins: 2,
+        maxConsecutiveLosses: 1,
+        holdingBarsSum: 9,
+        holdingMillisecondsSum: 9_000,
+        long: sideStatistics({
+          totalTrades: 2,
+          winningTrades: 1,
+          losingTrades: 1,
+          netProfit: 100,
+          grossProfit: 300,
+          grossLoss: 200,
+          returnPercentSum: 1,
+        }),
+        short: sideStatistics({
+          totalTrades: 1,
+          winningTrades: 1,
+          netProfit: 200,
+          grossProfit: 200,
+          returnPercentSum: 3,
+        }),
+      }),
+    }),
+  );
+  const second = normalizeStrategyMetrics(
+    metrics({
+      initialCapital: 20_000,
+      finalEquity: 20_600,
+      netProfit: 600,
+      netProfitPercent: 3,
+      maxDrawdownPercent: 6,
+      totalTrades: 2,
+      winningTrades: 1,
+      losingTrades: 1,
+      winRatePercent: 50,
+      grossProfit: 900,
+      grossLoss: 300,
+      profitFactor: 3,
+      tradeStatistics: tradeStatistics({
+        returnPercentSum: 4,
+        winningReturnPercentSum: 6,
+        losingReturnPercentSum: -2,
+        largestWinner: { netProfit: 900, returnPercent: 6 },
+        largestLoser: { netProfit: -300, returnPercent: -2 },
+        returnQuantileSketch: {
+          count: 2,
+          estimated: true,
+          centroids: [
+            [-2, 1],
+            [6, 1],
+          ],
+        },
+        rMultipleSum: 1.5,
+        rMultipleTrades: 1,
+        maxConsecutiveWins: 1,
+        maxConsecutiveLosses: 1,
+        holdingBarsSum: 11,
+        holdingMillisecondsSum: 11_000,
+        long: sideStatistics({
+          totalTrades: 1,
+          winningTrades: 1,
+          netProfit: 900,
+          grossProfit: 900,
+          returnPercentSum: 6,
+        }),
+        short: sideStatistics({
+          totalTrades: 1,
+          losingTrades: 1,
+          netProfit: -300,
+          grossLoss: 300,
+          returnPercentSum: -2,
+        }),
+      }),
+    }),
+  );
+
+  const summary = summarizeBacktestResults(3, [
+    { status: 'success', metrics: first },
+    { status: 'success', metrics: second },
+    { status: 'error', metrics: null },
+  ]);
+
+  assert.equal(summary.summarySchemaVersion, 2);
+  assert.equal(summary.tradeStatisticsComplete, true);
+  assert.equal(summary.netProfit, 900);
+  assert.equal(summary.totalTrades, 5);
+  assert.equal(summary.winningTrades, 3);
+  assert.equal(summary.losingTrades, 2);
+  assert.equal(summary.profitFactor, 2.8);
+  assert.deepEqual(summary.averageWinner, { netProfit: 1_400 / 3, returnPercent: 11 / 3 });
+  assert.deepEqual(summary.averageLoser, { netProfit: -250, returnPercent: -1.5 });
+  assert.deepEqual(summary.largestWinner, { netProfit: 900, returnPercent: 6 });
+  assert.deepEqual(summary.largestLoser, { netProfit: -300, returnPercent: -2 });
+  assert.equal(summary.averageTradeReturnPercent, 1.6);
+  assert.equal(summary.medianTradeReturnPercent, 2);
+  assert.equal(summary.medianTradeReturnEstimated, true);
+  assert.equal(summary.expectancy, 180);
+  assert.equal(summary.averageRMultiple, 5 / 3);
+  assert.equal(summary.rMultipleTrades, 3);
+  assert.equal(summary.maxConsecutiveWins, 2);
+  assert.equal(summary.maxConsecutiveLosses, 1);
+  assert.equal(summary.averageHoldingBars, 4);
+  assert.equal(summary.averageHoldingMilliseconds, 4_000);
+  assert.deepEqual(summary.longPerformance, {
+    netProfit: 1_000,
+    totalTrades: 3,
+    winningTrades: 2,
+    losingTrades: 1,
+    winRatePercent: (2 / 3) * 100,
+    averageReturnPercent: 7 / 3,
+    profitFactor: 6,
+    profitFactorState: 'finite',
+  });
+  assert.deepEqual(summary.shortPerformance, {
+    netProfit: -100,
+    totalTrades: 2,
+    winningTrades: 1,
+    losingTrades: 1,
+    winRatePercent: 50,
+    averageReturnPercent: 0.5,
+    profitFactor: 2 / 3,
+    profitFactorState: 'finite',
+  });
+});
+
+test('aggregate and directional profit factors preserve finite, infinite, and undefined states', () => {
+  const finite = summarizeBacktestResults(1, [
+    { status: 'success', metrics: normalizeStrategyMetrics(metrics()) },
+  ]);
+  assert.deepEqual(
+    [
+      finite.profitFactorState,
+      finite.longPerformance?.profitFactorState,
+      finite.shortPerformance?.profitFactorState,
+    ],
+    ['finite', 'finite', 'infinite'],
+  );
+
+  const infinite = summarizeBacktestResults(1, [
+    {
+      status: 'success',
+      metrics: normalizeStrategyMetrics(
+        metrics({
+          netProfit: 500,
+          finalEquity: 10_500,
+          netProfitPercent: 5,
+          totalTrades: 1,
+          winningTrades: 1,
+          losingTrades: 0,
+          winRatePercent: 100,
+          grossProfit: 500,
+          grossLoss: 0,
+          profitFactor: Number.POSITIVE_INFINITY,
+          tradeStatistics: tradeStatistics({
+            returnPercentSum: 5,
+            winningReturnPercentSum: 5,
+            losingReturnPercentSum: 0,
+            largestWinner: { netProfit: 500, returnPercent: 5 },
+            largestLoser: null,
+            returnQuantileSketch: { count: 1, estimated: false, centroids: [[5, 1]] },
+            rMultipleSum: 1,
+            rMultipleTrades: 1,
+            maxConsecutiveWins: 1,
+            maxConsecutiveLosses: 0,
+            holdingBarsSum: 1,
+            holdingMillisecondsSum: 1_000,
+            long: sideStatistics({
+              totalTrades: 1,
+              winningTrades: 1,
+              netProfit: 500,
+              grossProfit: 500,
+              returnPercentSum: 5,
+            }),
+            short: sideStatistics(),
+          }),
+        }),
+      ),
+    },
+  ]);
+  assert.equal(infinite.profitFactorState, 'infinite');
+  assert.equal(infinite.longPerformance?.profitFactorState, 'infinite');
+  assert.equal(infinite.shortPerformance?.profitFactorState, 'undefined');
+
+  const undefinedFactor = summarizeBacktestResults(1, [
+    {
+      status: 'success',
+      metrics: normalizeStrategyMetrics(
+        metrics({
+          finalEquity: 10_000,
+          netProfit: 0,
+          netProfitPercent: 0,
+          totalTrades: 0,
+          winningTrades: 0,
+          losingTrades: 0,
+          winRatePercent: 0,
+          grossProfit: 0,
+          grossLoss: 0,
+          profitFactor: null,
+          tradeStatistics: emptyTradeStatistics(),
+        }),
+      ),
+    },
+  ]);
+  assert.equal(undefinedFactor.profitFactorState, 'undefined');
+  assert.equal(undefinedFactor.longPerformance?.profitFactorState, 'undefined');
+  assert.equal(undefinedFactor.shortPerformance?.profitFactorState, 'undefined');
+});
+
+test('mixed, malformed, and cross-field-inconsistent successful rows fail closed for v2 statistics', () => {
+  const current = normalizeStrategyMetrics(metrics());
+  const legacy = {
+    ...normalizeStrategyMetrics(
+      metrics({
+        finalEquity: 9_800,
+        netProfit: -200,
+        netProfitPercent: -2,
+        totalTrades: 2,
+        winningTrades: 1,
+        losingTrades: 1,
+        winRatePercent: 50,
+        grossProfit: 100,
+        grossLoss: 300,
+        profitFactor: 1 / 3,
+      }),
+    ),
+  } as Record<string, unknown>;
+  delete legacy.metricsSchemaVersion;
+  delete legacy.tradeStatistics;
+
+  const mixed = summarizeBacktestResults(2, [
+    { status: 'success', metrics: current },
+    { status: 'success', metrics: legacy },
+  ]);
+  assert.equal(mixed.tradeStatisticsComplete, false);
+  assert.equal(mixed.netProfit, 800);
+  assert.equal(mixed.totalTrades, 6);
+  assert.equal(mixed.profitFactor, 2);
+  assert.deepEqual(mixed.averageWinner, { netProfit: 400, returnPercent: null });
+  assert.deepEqual(mixed.averageLoser, { netProfit: -400, returnPercent: null });
+  assert.equal(mixed.expectancy, 800 / 6);
+  assert.equal(mixed.averageTradeReturnPercent, null);
+  assert.equal(mixed.medianTradeReturnPercent, null);
+  assert.equal(mixed.averageRMultiple, null);
+  assert.equal(mixed.longPerformance, null);
+  assert.equal(mixed.shortPerformance, null);
+
+  const malformed = summarizeBacktestResults(2, [
+    { status: 'success', metrics: current },
+    { status: 'success', metrics: { unexpected: true } },
+  ]);
+  assert.equal(malformed.succeeded, 1);
+  assert.equal(malformed.tradeStatisticsComplete, false);
+
+  const inconsistent = structuredClone(current);
+  inconsistent.tradeStatistics.long.netProfit += 1;
+  const reconciled = summarizeBacktestResults(1, [{ status: 'success', metrics: inconsistent }]);
+  assert.equal(reconciled.succeeded, 1);
+  assert.equal(reconciled.tradeStatisticsComplete, false);
+  assert.equal(reconciled.longPerformance, null);
+
+  const mismatchedSketchWeight = structuredClone(current);
+  mismatchedSketchWeight.tradeStatistics.returnQuantileSketch.centroids[0]![1] += 1;
+  assert.equal(
+    summarizeBacktestResults(1, [{ status: 'success', metrics: mismatchedSketchWeight }])
+      .tradeStatisticsComplete,
+    false,
+  );
+
+  const negativeSideGross = structuredClone(current);
+  negativeSideGross.tradeStatistics.long.grossProfit = -1;
+  negativeSideGross.tradeStatistics.short.grossProfit = current.grossProfit + 1;
+  assert.equal(
+    summarizeBacktestResults(1, [{ status: 'success', metrics: negativeSideGross }])
+      .tradeStatisticsComplete,
+    false,
+  );
 });
 
 test('worker compiles once, resumes only missing targets, and writes compact cache results', async () => {
@@ -754,6 +1144,102 @@ test('result filtering includes queued targets and unknown runs fail before page
   assert.equal(missingCalls, 1);
 });
 
+test('legacy stored summaries normalize conservatively as schema v1', async () => {
+  const db = {
+    query: async () => ({
+      rowCount: 1,
+      rows: [
+        storedRunRow({
+          status: 'completed',
+          completed_count: 2,
+          succeeded_count: 1,
+          failed_count: 1,
+          summary: JSON.stringify({
+            requested: 2,
+            succeeded: 1,
+            failed: 1,
+            profitable: 1,
+            capitalWeightedReturnPercent: 5,
+            medianReturnPercent: 5,
+            worstDrawdownPercent: 2,
+            totalTrades: 4,
+            winRatePercent: 75,
+            profitFactor: 3,
+            profitFactorState: 'finite',
+          }),
+          completed_at: new Date('2026-01-01T00:01:00.000Z'),
+        }),
+      ],
+    }),
+  } as unknown as Db;
+
+  const run = await getBacktestRun(db, resource().id);
+  assert.equal(run.summary?.summarySchemaVersion, 1);
+  assert.equal(run.summary?.tradeStatisticsComplete, false);
+  assert.equal(run.summary?.requested, 2);
+  assert.equal(run.summary?.profitFactor, 3);
+  assert.deepEqual(
+    {
+      netProfit: run.summary?.netProfit,
+      winningTrades: run.summary?.winningTrades,
+      losingTrades: run.summary?.losingTrades,
+      averageWinner: run.summary?.averageWinner,
+      medianTradeReturnPercent: run.summary?.medianTradeReturnPercent,
+      rMultipleTrades: run.summary?.rMultipleTrades,
+      longPerformance: run.summary?.longPerformance,
+    },
+    {
+      netProfit: null,
+      winningTrades: null,
+      losingTrades: null,
+      averageWinner: null,
+      medianTradeReturnPercent: null,
+      rMultipleTrades: null,
+      longPerformance: null,
+    },
+  );
+});
+
+test('public result pages never expose the internal return quantile sketch', async () => {
+  const persisted = normalizeStrategyMetrics(metrics());
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('select * from public.strategy_backtest_runs')) {
+        return { rowCount: 1, rows: [storedRunRow()] };
+      }
+      if (text.includes('count(*)')) return { rowCount: 1, rows: [{ count: 1 }] };
+      return {
+        rowCount: 1,
+        rows: [
+          {
+            ordinal: 0,
+            symbol: 'AAPL',
+            status: 'success',
+            bars_used: 100,
+            history_start: 1,
+            history_end: 2,
+            metrics: JSON.stringify(persisted),
+            error: null,
+          },
+        ],
+      };
+    },
+  } as unknown as Db;
+
+  const page = await getBacktestResults(db, resource().id, 0, 25);
+  const publicMetrics = page.results[0]!.metrics;
+  assert.ok(publicMetrics);
+  assert.equal(publicMetrics.tradeStatistics.largestWinner?.netProfit, 700);
+  assert.equal(
+    Object.hasOwn(
+      publicMetrics.tradeStatistics as unknown as Record<string, unknown>,
+      'returnQuantileSketch',
+    ),
+    false,
+  );
+  assert.doesNotMatch(JSON.stringify(publicMetrics), /returnQuantileSketch|centroids/);
+});
+
 test('terminal retention cleanup is bounded and worker cleanup is throttled', async () => {
   let cleanupSql = '';
   let cleanupValues: unknown[] | undefined;
@@ -861,4 +1347,112 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
   assert.match(calls[2]!.text, /on conflict \(run_id, symbol\) do nothing/);
   assert.match(calls[2]!.text, /lease_owner = \$2/);
   assert.match(calls[2]!.text, /completed_count = completed_count \+/);
+});
+
+test('finalization atomically stores the summary and strips internal sketches behind the lease fence', async () => {
+  let finalizationSql = '';
+  let finalizationValues: unknown[] | undefined;
+  const persisted = normalizeStrategyMetrics(metrics());
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      if (text.includes('select status, metrics from public.strategy_backtest_results')) {
+        return {
+          rowCount: 1,
+          rows: [{ status: 'success', metrics: persisted }],
+        };
+      }
+      if (text.includes('with finalized as')) {
+        finalizationSql = text;
+        finalizationValues = values;
+        return { rowCount: 1, rows: [] };
+      }
+      assert.fail(`Unexpected finalizer query: ${text}`);
+    },
+  } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    workerId: 'worker-finalizer',
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () => claimed({ progress: { total: 1, completed: 1, succeeded: 1, failed: 0 } }),
+      pendingTargets: async () => [],
+      renew: async () => ({ cancellationRequested: false }),
+      compile: () => ({}) as never,
+      fail: async () => assert.fail('valid finalization must not fail the run'),
+    },
+  });
+
+  assert.equal(await worker.runOnce(), true);
+  assert.match(finalizationSql, /with finalized as/);
+  assert.match(
+    finalizationSql,
+    /where id = \$1 and status = 'running' and lease_owner = \$2\s+returning id/,
+  );
+  assert.match(
+    finalizationSql,
+    /set metrics = result\.metrics #- '\{tradeStatistics,returnQuantileSketch\}'/,
+  );
+  assert.match(finalizationSql, /from finalized/);
+  assert.equal(finalizationValues?.[0], resource().id);
+  assert.equal(finalizationValues?.[1], 'worker-finalizer');
+  const summary = JSON.parse(String(finalizationValues?.[6])) as Record<string, unknown>;
+  assert.equal(summary.summarySchemaVersion, 2);
+  assert.equal(summary.tradeStatisticsComplete, true);
+  assert.doesNotMatch(JSON.stringify(summary), /returnQuantileSketch|centroids/);
+});
+
+test('expired cancellations and failed runs strip internal sketches behind their terminal fence', async () => {
+  let cancellationSql = '';
+  const cancellationDb = {
+    query: async (text: string) => {
+      cancellationSql = text;
+      return { rowCount: 1, rows: [] };
+    },
+  } as unknown as Db;
+
+  await finalizeExpiredCancelledRuns(cancellationDb);
+  assert.match(cancellationSql, /with finalized as/);
+  assert.match(cancellationSql, /status = 'running'/);
+  assert.match(cancellationSql, /returning id/);
+  assert.match(
+    cancellationSql,
+    /set metrics = result\.metrics #- '\{tradeStatistics,returnQuantileSketch\}'/,
+  );
+  assert.match(cancellationSql, /from finalized/);
+
+  let failureSql = '';
+  let failureValues: unknown[] | undefined;
+  const failureDb = {
+    query: async (text: string, values?: unknown[]) => {
+      failureSql = text;
+      failureValues = values;
+      return { rowCount: 1, rows: [] };
+    },
+  } as unknown as Db;
+  const worker = new BacktestWorker(failureDb, {
+    workerId: 'worker-failure-finalizer',
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () => claimed(),
+      compile: () => {
+        throw new Error('invalid strategy');
+      },
+    },
+  });
+
+  assert.equal(await worker.runOnce(), true);
+  assert.match(failureSql, /with finalized as/);
+  assert.match(
+    failureSql,
+    /where id = \$1 and status = 'running' and lease_owner = \$2\s+returning id/,
+  );
+  assert.match(
+    failureSql,
+    /set metrics = result\.metrics #- '\{tradeStatistics,returnQuantileSketch\}'/,
+  );
+  assert.match(failureSql, /from finalized/);
+  assert.equal(failureValues?.[0], resource().id);
+  assert.equal(failureValues?.[1], 'worker-failure-finalizer');
+  assert.equal(failureValues?.[2], 'invalid strategy');
 });

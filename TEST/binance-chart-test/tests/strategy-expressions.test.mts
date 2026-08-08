@@ -182,8 +182,7 @@ assert.throws(
 
 assert.throws(
   () => compileProScript('strategy "Bad"\natr = sma(close, 3)\nenter long when atr > 0'),
-  (error) =>
-    error instanceof ProScriptError && error.line === 2 && /reserved/.test(error.message),
+  (error) => error instanceof ProScriptError && error.line === 2 && /reserved/.test(error.message),
 );
 
 /* ------------------------------------------------------------------ *
@@ -218,6 +217,8 @@ assert.equal(stopped.trades[0].entryIndex, 2);
 assert.equal(stopped.trades[0].entryPrice, 101);
 assert.equal(stopped.trades[0].exitIndex, 3);
 assert.equal(stopped.trades[0].exitPrice, 99);
+approximately(stopped.trades[0].initialRiskAmount ?? Number.NaN, (10_000 / 101) * 2);
+approximately(stopped.trades[0].rMultiple ?? Number.NaN, -1);
 
 // A bar that gaps straight through the level cannot fill at the stop price.
 const gapCandles = [...stopCandles];
@@ -245,6 +246,31 @@ const trailed = runProScript(stopScript('trailing_stop = 1 * unit'), trailCandle
 assert.equal(trailed.trades[0].exitReason, 'stop');
 assert.equal(trailed.trades[0].exitIndex, 3);
 assert.equal(trailed.trades[0].exitPrice, 108);
+approximately(trailed.trades[0].initialRiskAmount ?? Number.NaN, (10_000 / 101) * 2);
+approximately(trailed.trades[0].rMultiple ?? Number.NaN, 3.5);
+
+// When both protections exist, Average R freezes the tighter entry-time level.
+// The 10% fixed stop is 10.1 points away, while the seeded trail is 2 points away.
+const tighterProtection = runProScript(
+  stopScript('stop_loss = 10%\ntrailing_stop = 1 * unit'),
+  stopCandles,
+);
+assert.equal(tighterProtection.trades.length, 1);
+approximately(tighterProtection.trades[0].initialRiskAmount ?? Number.NaN, (10_000 / 101) * 2);
+
+// A seeded trail at or beyond the fill is not adverse risk. Gap-down fills that
+// make the entry-time risk zero or negative therefore stay out of Average R.
+for (const entryOpen of [99, 98]) {
+  const nonAdverseRisk = runProScript(stopScript('trailing_stop = 1 * unit'), [
+    bar(0, 99, 100, 98, 99),
+    bar(1, 100, 102, 99, 101),
+    bar(2, entryOpen, 100, 97, 99),
+  ]);
+  assert.equal(nonAdverseRisk.trades.length, 1);
+  assert.equal(nonAdverseRisk.trades[0].initialRiskAmount, null);
+  assert.equal(nonAdverseRisk.trades[0].rMultiple, null);
+  assert.equal(nonAdverseRisk.metrics.tradeStatistics.rMultipleTrades, 0);
+}
 
 // Bar 3 still closes at 108, so the entry rule re-arms once the stop has flattened
 // the position and bar 4 opens a fresh trade. Bar 4 then trades straight back
@@ -329,6 +355,8 @@ assert.equal(shorted.trades[0].entryPrice, 99);
 assert.equal(shorted.trades[0].exitReason, 'stop');
 // 99 + 2 = 101, breached by bar 3's high of 103.
 assert.equal(shorted.trades[0].exitPrice, 101);
+approximately(shorted.trades[0].initialRiskAmount ?? Number.NaN, (10_000 / 99) * 2);
+approximately(shorted.trades[0].rMultiple ?? Number.NaN, -1);
 
 /* ------------------------------------------------------------------ *
  * Rule exits still win when no stop is armed                         *
