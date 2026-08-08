@@ -16,7 +16,7 @@ import {
   type StrategyTradeExtreme,
   type StrategyTradeStatistics,
 } from '../../../packages/proscript/src/index.ts';
-import { selectLatestCandles, type Db } from './db.ts';
+import { selectLatestCandles, selectRangeCandles, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import type { BacktestUniverseCatalog, BacktestUniversePage } from './universe.ts';
 
@@ -34,6 +34,7 @@ export const BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HOURLY_AGGREGATED_INTERVALS = new Set<Interval>(['4h', '8h', '12h']);
+const UTC_DAY_MS = INTERVAL_MS['1d'];
 const TERMINAL_STATUSES = new Set<BacktestRunStatus>([
   'completed',
   'partial',
@@ -124,6 +125,8 @@ export interface BacktestRunResource {
   engineVersion: string;
   timeframe: Interval;
   requestedBars: number;
+  startTime: number | null;
+  endTime: number | null;
   asOf: number;
   universeVersion: string;
   progress: {
@@ -170,6 +173,9 @@ export interface CreateBacktestInput {
   strategySource: string;
   timeframe: Interval;
   requestedBars: number;
+  startTime?: number | null;
+  /** Exclusive UTC midnight after the inclusive Through date. */
+  endTime?: number | null;
   asOf: number;
   /** Whether the caller supplied asOf instead of accepting the server cutoff. */
   asOfProvided?: boolean;
@@ -184,6 +190,8 @@ interface BacktestRunRow {
   engine_version: string;
   timeframe: Interval;
   requested_bars: number;
+  start_time: number | null;
+  end_before: number | null;
   as_of: number;
   universe_version: string;
   target_count: number;
@@ -369,6 +377,8 @@ const mapRun = (row: BacktestRunRow): BacktestRunResource => ({
   engineVersion: row.engine_version,
   timeframe: row.timeframe,
   requestedBars: row.requested_bars,
+  startTime: row.start_time ?? null,
+  endTime: row.end_before ?? null,
   asOf: row.as_of,
   universeVersion: row.universe_version,
   progress: {
@@ -414,6 +424,8 @@ const sameFrozenRequest = (
   row.strategy_hash === strategyHash &&
   row.timeframe === input.timeframe &&
   row.requested_bars === input.requestedBars &&
+  (row.start_time ?? null) === (input.startTime ?? null) &&
+  (row.end_before ?? null) === (input.endTime ?? null) &&
   (input.asOfProvided === false || row.as_of === input.asOf) &&
   row.universe_version === input.universeVersion &&
   row.targets.length === targets.length &&
@@ -425,6 +437,12 @@ const matchesExistingRawRequest = (row: BacktestRequestRow, value: unknown): boo
   if (value.strategySource !== row.strategy_source) return false;
   if (value.timeframe !== row.timeframe) return false;
   if (Number(value.requestedBars) !== row.requested_bars) return false;
+  const rawStartTime = value.startTime === undefined ? null : value.startTime;
+  const rawEndTime = value.endTime === undefined ? null : value.endTime;
+  if (rawStartTime !== null && Number(rawStartTime) !== row.start_time) return false;
+  if (rawStartTime === null && row.start_time !== null) return false;
+  if (rawEndTime !== null && Number(rawEndTime) !== row.end_before) return false;
+  if (rawEndTime === null && row.end_before !== null) return false;
   if (value.asOf !== undefined && Number(value.asOf) !== row.as_of) return false;
   if (
     row.scope === 'full'
@@ -523,6 +541,44 @@ export const parseCreateBacktestInput = (
   if (asOf > now) {
     throw new BacktestValidationError('asOf cannot be in the future.');
   }
+  const hasStartTime = value.startTime !== undefined && value.startTime !== null;
+  const hasEndTime = value.endTime !== undefined && value.endTime !== null;
+  if (hasStartTime !== hasEndTime) {
+    throw new BacktestValidationError('startTime and endTime must be provided together.');
+  }
+  let startTime: number | null = null;
+  let endTime: number | null = null;
+  if (hasStartTime && hasEndTime) {
+    startTime = Number(value.startTime);
+    endTime = Number(value.endTime);
+    if (!Number.isSafeInteger(startTime) || startTime <= 0 || startTime % UTC_DAY_MS !== 0) {
+      throw new BacktestValidationError(
+        'startTime must be a positive UTC-midnight epoch-millisecond integer.',
+      );
+    }
+    if (!Number.isSafeInteger(endTime) || endTime <= 0 || endTime % UTC_DAY_MS !== 0) {
+      throw new BacktestValidationError(
+        'endTime must be a positive UTC-midnight epoch-millisecond integer.',
+      );
+    }
+    if (startTime >= endTime) {
+      throw new BacktestValidationError('startTime must be earlier than endTime.');
+    }
+    if (startTime >= asOf) {
+      throw new BacktestValidationError('startTime must be earlier than the frozen cutoff.');
+    }
+    const asOfDate = new Date(asOf);
+    const nextUtcMidnight = Date.UTC(
+      asOfDate.getUTCFullYear(),
+      asOfDate.getUTCMonth(),
+      asOfDate.getUTCDate() + 1,
+    );
+    if (endTime > nextUtcMidnight) {
+      throw new BacktestValidationError(
+        "endTime cannot extend beyond the frozen cutoff's UTC date.",
+      );
+    }
+  }
   const requestId = value.requestId === undefined ? undefined : String(value.requestId).trim();
   if (requestId !== undefined && !UUID_PATTERN.test(requestId)) {
     throw new BacktestValidationError('requestId must be a UUID.');
@@ -555,6 +611,8 @@ export const parseCreateBacktestInput = (
       strategySource,
       timeframe,
       requestedBars,
+      startTime,
+      endTime,
       asOf,
       asOfProvided,
     },
@@ -573,14 +631,14 @@ const insertBacktestRows = async (
     `with inserted_run as (
        insert into public.strategy_backtest_runs
          (id, scope, strategy_source, strategy_hash, engine_version, timeframe,
-          requested_bars, as_of, universe_version, target_count)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          requested_bars, start_time, end_before, as_of, universe_version, target_count)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        returning *
      ), inserted_targets as (
        insert into public.strategy_backtest_targets (run_id, ordinal, symbol)
        select inserted_run.id, target.ordinality::int - 1, target.symbol
          from inserted_run
-         cross join unnest($11::text[]) with ordinality as target(symbol, ordinality)
+         cross join unnest($13::text[]) with ordinality as target(symbol, ordinality)
      )
      select * from inserted_run`,
     [
@@ -591,6 +649,8 @@ const insertBacktestRows = async (
       BACKTEST_ENGINE_VERSION,
       input.timeframe,
       input.requestedBars,
+      input.startTime ?? null,
+      input.endTime ?? null,
       input.asOf,
       input.universeVersion,
       targets.length,
@@ -1507,7 +1567,52 @@ const failBacktestRun = async (
   );
 };
 
-const candleCloseTime = (time: number, timeframe: Interval): number => {
+const nextUtcDate = (time: number): number => {
+  const date = new Date(time);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+};
+
+const canonicalPeriodOpen = (time: number, timeframe: '1w' | '1M'): number => {
+  const date = new Date(time);
+  if (timeframe === '1M') return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  return Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate() - ((date.getUTCDay() + 6) % 7),
+  );
+};
+
+const normalizeDateWindowPeriodCandles = (
+  candles: readonly StrategyCandle[],
+  timeframe: Interval,
+): readonly StrategyCandle[] => {
+  if (timeframe !== '1w' && timeframe !== '1M') return candles;
+  const byPeriod = new Map<number, { rawTime: number; candle: StrategyCandle }>();
+  for (const candle of candles) {
+    const periodOpen = canonicalPeriodOpen(candle.time, timeframe);
+    const current = byPeriod.get(periodOpen);
+    if (!current || candle.time < current.rawTime) {
+      byPeriod.set(periodOpen, {
+        rawTime: candle.time,
+        candle: { ...candle, time: periodOpen },
+      });
+    }
+  }
+  return [...byPeriod.values()].map(({ candle }) => candle);
+};
+
+const candleCloseTime = (time: number, timeframe: Interval, calendarWindow = false): number => {
+  if (calendarWindow && timeframe === '1d') return nextUtcDate(time);
+  if (calendarWindow && timeframe === '1w') {
+    const date = new Date(time);
+    const day = date.getUTCDay();
+    const daysUntilSaturday = day === 6 ? 7 : (6 - day + 7) % 7;
+    return Date.UTC(
+      date.getUTCFullYear(),
+      date.getUTCMonth(),
+      date.getUTCDate() + daysUntilSaturday,
+    );
+  }
   if (timeframe === '1M') {
     const date = new Date(time);
     return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
@@ -1520,13 +1625,205 @@ const candleCloseTime = (time: number, timeframe: Interval): number => {
   return time + INTERVAL_MS[timeframe] + aggregationLag;
 };
 
+const nthWeekdayOfMonth = (
+  year: number,
+  month: number,
+  weekday: number,
+  occurrence: number,
+): number => {
+  const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  return 1 + ((weekday - firstWeekday + 7) % 7) + (occurrence - 1) * 7;
+};
+
+const lastWeekdayOfMonth = (year: number, month: number, weekday: number): number => {
+  const lastDate = new Date(Date.UTC(year, month + 1, 0));
+  return lastDate.getUTCDate() - ((lastDate.getUTCDay() - weekday + 7) % 7);
+};
+
+const observedHoliday = (year: number, month: number, day: number): number => {
+  const actual = Date.UTC(year, month, day);
+  const weekday = new Date(actual).getUTCDay();
+  if (weekday === 6) return actual - UTC_DAY_MS;
+  if (weekday === 0) return actual + UTC_DAY_MS;
+  return actual;
+};
+
+// Gregorian computus. Good Friday is the only exchange holiday that cannot be
+// expressed as a fixed/nth weekday rule.
+const easterSunday = (year: number): number => {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31) - 1;
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return Date.UTC(year, month, day);
+};
+
+const marketHolidayCache = new Map<number, ReadonlySet<number>>();
+
+const marketHolidaysForEventYear = (year: number): ReadonlySet<number> => {
+  const cached = marketHolidayCache.get(year);
+  if (cached) return cached;
+  const holidays = new Set<number>([
+    observedHoliday(year, 0, 1),
+    Date.UTC(year, 0, nthWeekdayOfMonth(year, 0, 1, 3)),
+    Date.UTC(year, 1, nthWeekdayOfMonth(year, 1, 1, 3)),
+    easterSunday(year) - 2 * UTC_DAY_MS,
+    Date.UTC(year, 4, lastWeekdayOfMonth(year, 4, 1)),
+    observedHoliday(year, 6, 4),
+    Date.UTC(year, 8, nthWeekdayOfMonth(year, 8, 1, 1)),
+    Date.UTC(year, 10, nthWeekdayOfMonth(year, 10, 4, 4)),
+    observedHoliday(year, 11, 25),
+  ]);
+  if (year >= 2022) holidays.add(observedHoliday(year, 5, 19));
+  marketHolidayCache.set(year, holidays);
+  return holidays;
+};
+
+const isUsTradingDay = (utcMidnight: number): boolean => {
+  const date = new Date(utcMidnight);
+  const weekday = date.getUTCDay();
+  if (weekday === 0 || weekday === 6) return false;
+  const year = date.getUTCFullYear();
+  return ![year - 1, year, year + 1].some((eventYear) =>
+    marketHolidaysForEventYear(eventYear).has(utcMidnight),
+  );
+};
+
+const previousUsTradingDay = (utcMidnight: number): number => {
+  let cursor = utcMidnight - UTC_DAY_MS;
+  while (!isUsTradingDay(cursor)) cursor -= UTC_DAY_MS;
+  return cursor;
+};
+
+const isEarlyClose = (utcMidnight: number): boolean => {
+  const date = new Date(utcMidnight);
+  const year = date.getUTCFullYear();
+  const thanksgiving = Date.UTC(year, 10, nthWeekdayOfMonth(year, 10, 4, 4));
+  if (utcMidnight === thanksgiving + UTC_DAY_MS) return true;
+  return [observedHoliday(year, 6, 4), observedHoliday(year, 11, 25)].some(
+    (holiday) => utcMidnight === previousUsTradingDay(holiday),
+  );
+};
+
+const isEasternDaylightDate = (utcMidnight: number): boolean => {
+  const date = new Date(utcMidnight);
+  const year = date.getUTCFullYear();
+  if (year < 2007) return false;
+  const daylightStart = Date.UTC(year, 2, nthWeekdayOfMonth(year, 2, 0, 2));
+  const daylightEnd = Date.UTC(year, 10, nthWeekdayOfMonth(year, 10, 0, 1));
+  return utcMidnight >= daylightStart && utcMidnight < daylightEnd;
+};
+
+const usSessionBounds = (utcMidnight: number): { open: number; close: number } => {
+  const utcOffsetHours = isEasternDaylightDate(utcMidnight) ? 4 : 5;
+  return {
+    open: utcMidnight + (9.5 + utcOffsetHours) * INTERVAL_MS['1h'],
+    close:
+      utcMidnight +
+      (isEarlyClose(utcMidnight) ? 13 + utcOffsetHours : 16 + utcOffsetHours) * INTERVAL_MS['1h'],
+  };
+};
+
+/**
+ * Deterministic scheduled US regular-session bar-count heuristic used only to
+ * set a minimum total cached-row admission floor for a frozen UTC date window.
+ * It neither filters executed candles nor proves regular-session completeness;
+ * exceptional exchange closures are intentionally outside this compact calendar.
+ */
+export const estimateExpectedBacktestBars = (
+  timeframe: Interval,
+  requestedBars: number,
+  startTime: number,
+  endTime: number,
+  asOf: number,
+): number => {
+  const startDate = new Date(startTime);
+  let scanStart = startTime;
+  if (timeframe === '1w') {
+    scanStart -= ((startDate.getUTCDay() + 6) % 7) * UTC_DAY_MS;
+  } else if (timeframe === '1M') {
+    scanStart = Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), 1);
+  }
+  const completionCutoff = Math.min(asOf, endTime);
+  let previousPeriodKey = '';
+  let expected = 0;
+  const countCandidate = (candleOpen: number): boolean => {
+    if (
+      candleOpen >= startTime &&
+      candleOpen < endTime &&
+      candleCloseTime(candleOpen, timeframe, true) <= completionCutoff
+    ) {
+      expected += 1;
+    }
+    return expected >= requestedBars;
+  };
+
+  for (let day = scanStart; day < endTime; day += UTC_DAY_MS) {
+    if (!isUsTradingDay(day)) continue;
+    const { open, close } = usSessionBounds(day);
+    if (timeframe === '1d') {
+      if (countCandidate(open)) return requestedBars;
+      continue;
+    }
+    if (timeframe === '1w' || timeframe === '1M') {
+      const date = new Date(day);
+      const weekStart = day - ((date.getUTCDay() + 6) % 7) * UTC_DAY_MS;
+      const key =
+        timeframe === '1w' ? `w:${weekStart}` : `m:${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+      if (key !== previousPeriodKey) {
+        previousPeriodKey = key;
+        const periodOpen =
+          timeframe === '1w' ? weekStart : Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+        if (countCandidate(periodOpen)) return requestedBars;
+      }
+      continue;
+    }
+    if (HOURLY_AGGREGATED_INTERVALS.has(timeframe)) {
+      const buckets = new Set<number>();
+      for (let sourceOpen = open; sourceOpen < close; sourceOpen += INTERVAL_MS['1h']) {
+        buckets.add(Math.floor(sourceOpen / INTERVAL_MS[timeframe]) * INTERVAL_MS[timeframe]);
+      }
+      for (const candleOpen of buckets) {
+        if (countCandidate(candleOpen)) return requestedBars;
+      }
+      continue;
+    }
+    for (let candleOpen = open; candleOpen < close; candleOpen += INTERVAL_MS[timeframe]) {
+      if (countCandidate(candleOpen)) return requestedBars;
+    }
+  }
+  return expected;
+};
+
 export const selectCompletedBacktestCandles = (
   candles: readonly StrategyCandle[],
   timeframe: Interval,
   requestedBars: number,
   asOf: number,
+  startTime: number | null = null,
+  endTime: number | null = null,
 ): StrategyCandle[] => {
-  const completed = candles.filter((candle) => candleCloseTime(candle.time, timeframe) <= asOf);
+  const calendarWindow = startTime !== null && endTime !== null;
+  const completionCutoff = endTime === null ? asOf : Math.min(asOf, endTime);
+  const normalizedCandles = calendarWindow
+    ? normalizeDateWindowPeriodCandles(candles, timeframe)
+    : candles;
+  const completed = normalizedCandles.filter(
+    (candle) =>
+      (startTime === null || candle.time >= startTime) &&
+      (endTime === null || candle.time < endTime) &&
+      candleCloseTime(candle.time, timeframe, calendarWindow) <= completionCutoff,
+  );
   return completed.slice(-requestedBars).map((candle) => ({ ...candle }));
 };
 
@@ -1590,12 +1887,27 @@ export class BacktestWorker {
       pendingTargets: (id) => listPendingBacktestTargets(db, id),
       loadCandles: async (run, symbol) => {
         try {
+          const queryEnd = run.endTime === null ? run.asOf : Math.min(run.asOf, run.endTime - 1);
+          if (
+            run.startTime !== null &&
+            run.endTime !== null &&
+            (run.timeframe === '1w' || run.timeframe === '1M')
+          ) {
+            return await selectRangeCandles(
+              db,
+              'stocks',
+              symbol,
+              run.timeframe,
+              run.startTime,
+              queryEnd,
+            );
+          }
           return await selectLatestCandles(
             db,
             'stocks',
             symbol,
             run.timeframe,
-            run.asOf,
+            queryEnd,
             run.requestedBars + 2,
           );
         } catch (error) {
@@ -1675,6 +1987,17 @@ export class BacktestWorker {
     }
 
     const targets = await this.dependencies.pendingTargets(run.id);
+    const expectedBars =
+      run.startTime !== null && run.endTime !== null
+        ? estimateExpectedBacktestBars(
+            run.timeframe,
+            run.requestedBars,
+            run.startTime,
+            run.endTime,
+            run.asOf,
+          )
+        : run.requestedBars;
+    const fullMinimumBars = Math.max(2, Math.ceil(expectedBars * BACKTEST_FULL_MIN_COVERAGE));
     for (const target of targets) {
       if (this.controller?.signal.aborted) return;
       const control = await this.dependencies.renew(run.id, this.workerId, this.leaseMs);
@@ -1692,15 +2015,14 @@ export class BacktestWorker {
           run.timeframe,
           run.requestedBars,
           run.asOf,
+          run.startTime,
+          run.endTime,
         );
-        const minimumBars =
-          run.scope === 'full'
-            ? Math.max(2, Math.ceil(run.requestedBars * BACKTEST_FULL_MIN_COVERAGE))
-            : 2;
+        const minimumBars = run.scope === 'full' ? fullMinimumBars : 2;
         if (candles.length < minimumBars) {
           throw new Error(
             run.scope === 'full'
-              ? `Insufficient cached history: ${candles.length} completed bars; ${minimumBars} required (${Math.round(BACKTEST_FULL_MIN_COVERAGE * 100)}% coverage).`
+              ? `Insufficient cached history: ${candles.length} completed bars; ${minimumBars} required (${run.startTime === null ? `${Math.round(BACKTEST_FULL_MIN_COVERAGE * 100)}% coverage` : `${Math.round(BACKTEST_FULL_MIN_COVERAGE * 100)}% minimum total-row floor from a ${expectedBars}-bar scheduled-session estimate`}).`
               : 'Fewer than two completed cached candles were available.',
           );
         }

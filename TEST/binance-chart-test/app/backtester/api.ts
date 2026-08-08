@@ -88,6 +88,8 @@ export interface BacktesterRun {
   summary: BacktesterSummary | null;
   timeframe: string;
   requestedBars: number;
+  startTime: string | null;
+  endTime: string | null;
   asOf: string | null;
   universeVersion: string | null;
 }
@@ -100,7 +102,9 @@ export interface CreateBacktesterRunInput {
   bars: number;
   source: string;
   universeVersion?: string;
-  asOf: number;
+  startTime?: number;
+  endTime?: number;
+  asOf?: number;
 }
 
 export class BacktesterApiError extends Error {
@@ -448,6 +452,8 @@ const normalizeRun = (payload: unknown): BacktesterRun => {
     summary: normalizeSummary(summaryRecord),
     timeframe: readString(record, ['timeframe']),
     requestedBars: readCount(record, ['requestedBars', 'requested_bars', 'bars']),
+    startTime: readNullableDate(record, ['startTime', 'start_time']),
+    endTime: readNullableDate(record, ['endTime', 'end_time', 'endBefore', 'end_before']),
     asOf: readNullableDate(record, ['asOf', 'as_of']),
     universeVersion: readString(record, ['universeVersion', 'universe_version']) || null,
   };
@@ -647,7 +653,9 @@ export const createBacktesterRun = async (
         strategySource: input.source,
         timeframe: input.timeframe,
         requestedBars: input.bars,
-        asOf: input.asOf,
+        ...(input.startTime === undefined ? {} : { startTime: input.startTime }),
+        ...(input.endTime === undefined ? {} : { endTime: input.endTime }),
+        ...(input.asOf === undefined ? {} : { asOf: input.asOf }),
       }),
       signal,
     }),
@@ -658,7 +666,12 @@ export const createBacktesterRun = async (
     timeframe: run.timeframe || input.timeframe,
     requestedBars: run.requestedBars || input.bars,
     universeVersion: run.universeVersion || input.universeVersion || null,
-    asOf: run.asOf || new Date(input.asOf).toISOString(),
+    startTime:
+      run.startTime ||
+      (input.startTime === undefined ? null : new Date(input.startTime).toISOString()),
+    endTime:
+      run.endTime || (input.endTime === undefined ? null : new Date(input.endTime).toISOString()),
+    asOf: run.asOf || new Date(input.asOf ?? Date.now()).toISOString(),
   };
 };
 

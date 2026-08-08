@@ -21,6 +21,7 @@ import {
   createBacktestApi,
   createBacktestRun,
   deleteExpiredBacktestRuns,
+  estimateExpectedBacktestBars,
   finalizeExpiredCancelledRuns,
   getBacktestRun,
   getBacktestResults,
@@ -142,6 +143,8 @@ const resource = (overrides: Partial<BacktestRunResource> = {}): BacktestRunReso
   engineVersion: BACKTEST_ENGINE_VERSION,
   timeframe: '1d',
   requestedBars: 3,
+  startTime: null,
+  endTime: null,
   asOf: Date.UTC(2026, 0, 10),
   universeVersion: 'test-version',
   progress: { total: 2, completed: 1, succeeded: 1, failed: 0 },
@@ -171,6 +174,8 @@ const storedRunRow = (overrides: Record<string, unknown> = {}): Record<string, u
   engine_version: BACKTEST_ENGINE_VERSION,
   timeframe: '1d',
   requested_bars: 100,
+  start_time: null,
+  end_before: null,
   as_of: 123_456,
   universe_version: 'test-version',
   target_count: 1,
@@ -206,6 +211,8 @@ test('create validation freezes selected targets and accepts every interval for 
   );
   assert.deepEqual(selected.targets, ['AAPL', 'MSFT']);
   assert.equal(selected.input.asOf, 123_456);
+  assert.equal(selected.input.startTime, null);
+  assert.equal(selected.input.endTime, null);
 
   assert.deepEqual(INTERVALS, [
     '1m',
@@ -279,6 +286,54 @@ test('create validation freezes selected targets and accepts every interval for 
       ),
     (error) => error instanceof BacktestValidationError && /future/.test(error.message),
   );
+});
+
+test('create validation accepts paired UTC date windows and rejects malformed or future ranges', () => {
+  const universe = parseBacktestUniverse('# US-listed symbols (Yahoo-normalized), 1 total\nAAPL\n');
+  const now = Date.UTC(2026, 7, 8, 12);
+  const startTime = Date.UTC(2026, 7, 1);
+  const endTime = Date.UTC(2026, 7, 9);
+  const parsed = parseCreateBacktestInput(
+    {
+      scope: 'selected',
+      symbols: ['AAPL'],
+      strategySource: 'strategy "test"',
+      timeframe: '1h',
+      requestedBars: 100,
+      startTime,
+      endTime,
+    },
+    universe,
+    now,
+  );
+  assert.equal(parsed.input.startTime, startTime);
+  assert.equal(parsed.input.endTime, endTime);
+  assert.equal(parsed.input.asOf, now);
+
+  const base = {
+    scope: 'selected',
+    symbols: ['AAPL'],
+    strategySource: 'strategy "test"',
+    timeframe: '1d',
+    requestedBars: 100,
+  } as const;
+  for (const [overrides, message] of [
+    [{ startTime }, /provided together/],
+    [{ endTime }, /provided together/],
+    [{ startTime: startTime + 1, endTime }, /UTC-midnight/],
+    [{ startTime, endTime: endTime - 1 }, /UTC-midnight/],
+    [{ startTime, endTime: startTime }, /earlier than endTime/],
+    [
+      { startTime: Date.UTC(2026, 7, 8), endTime: Date.UTC(2026, 7, 10) },
+      /frozen cutoff's UTC date/,
+    ],
+    [{ startTime: Date.UTC(2026, 7, 9), endTime: Date.UTC(2026, 7, 10) }, /frozen cutoff/],
+  ] as const) {
+    assert.throws(
+      () => parseCreateBacktestInput({ ...base, ...overrides }, universe, now),
+      (error) => error instanceof BacktestValidationError && message.test(error.message),
+    );
+  }
 });
 
 test('invalid ProScript is rejected before a durable run is inserted', async () => {
@@ -746,6 +801,111 @@ test('worker loads two guard rows and still executes the requested completed agg
   assert.deepEqual(executedCloses, [1, 2, 3]);
 });
 
+test('worker queries through the historical window end instead of the later frozen cutoff', async () => {
+  const startTime = Date.UTC(2026, 7, 3);
+  const endTime = Date.UTC(2026, 7, 5);
+  let selectedEnd = 0;
+  let executedCloses: number[] = [];
+  const rows = [3, 4].map((day) => ({
+    time: Date.UTC(2026, 7, day, 13, 30),
+    open: day,
+    high: day,
+    low: day,
+    close: day,
+    volume: 1,
+  }));
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      assert.match(text, /from public\.market_candles/);
+      selectedEnd = Number(values?.[3] ?? 0);
+      return { rowCount: rows.length, rows: [...rows].reverse() };
+    },
+  } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          timeframe: '1d',
+          requestedBars: 2,
+          startTime,
+          endTime,
+          asOf: Date.UTC(2026, 7, 10),
+          progress: { total: 1, completed: 0, succeeded: 0, failed: 0 },
+        }),
+      pendingTargets: async () => [{ ordinal: 0, symbol: 'AAPL' }],
+      renew: async () => ({ cancellationRequested: false }),
+      record: async () => true,
+      finalize: async () => {},
+      fail: async () => assert.fail('the historical date window must remain executable'),
+      compile: () => ({}) as never,
+      run: (_program, candles) => {
+        executedCloses = candles.map((candle) => candle.close);
+        return metrics();
+      },
+    },
+  });
+
+  await worker.runOnce();
+  assert.equal(selectedEnd, endTime - 1);
+  assert.deepEqual(executedCloses, [3, 4]);
+});
+
+test('selected dated runs trust actual cached bars over the scheduled-session estimate', async () => {
+  const startTime = Date.UTC(1990, 0, 15);
+  const endTime = Date.UTC(1990, 0, 17);
+  const candles = [15, 16].map((day) => ({
+    time: Date.UTC(1990, 0, day, 14, 30),
+    open: day,
+    high: day,
+    low: day,
+    close: day,
+    volume: 1,
+  }));
+  const writes: BacktestResultWrite[] = [];
+  let runCalls = 0;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          timeframe: '1d',
+          requestedBars: 1_000,
+          startTime,
+          endTime,
+          asOf: Date.UTC(1990, 0, 18),
+          progress: { total: 1, completed: 0, succeeded: 0, failed: 0 },
+        }),
+      pendingTargets: async () => [{ ordinal: 0, symbol: 'AAPL' }],
+      renew: async () => ({ cancellationRequested: false }),
+      loadCandles: async () => candles,
+      record: async (_id, _worker, _lease, write) => {
+        writes.push(write);
+        return true;
+      },
+      finalize: async () => {},
+      fail: async () => assert.fail('actual cached candles must remain authoritative'),
+      compile: () => ({}) as never,
+      run: () => {
+        runCalls += 1;
+        return metrics();
+      },
+    },
+  });
+
+  assert.equal(
+    estimateExpectedBacktestBars('1d', 1_000, startTime, endTime, Date.UTC(1990, 0, 18)),
+    1,
+  );
+  await worker.runOnce();
+  assert.equal(runCalls, 1);
+  assert.equal(writes[0]!.status, 'success');
+  assert.equal(writes[0]!.barsUsed, 2);
+});
+
 test('worker honors persisted cancellation before loading the next symbol', async () => {
   let loaded = 0;
   let finalized = false;
@@ -859,6 +1019,89 @@ test('full-universe intraday rows enforce the 90% coverage threshold exactly', a
   assert.equal(writes[1]!.metrics?.netProfitPercent, 10);
 });
 
+test('dated full-universe runs use expected window bars instead of the bars cap', async () => {
+  const writes: BacktestResultWrite[] = [];
+  const start = Date.UTC(2026, 6, 1);
+  const end = Date.UTC(2026, 6, 2);
+  const opens = Array.from(
+    { length: 13 },
+    (_, index) => Date.UTC(2026, 6, 1, 13, 30) + index * INTERVAL_MS['30m'],
+  );
+  const candles = (count: number) =>
+    opens.slice(0, count).map((time) => ({
+      time,
+      open: 10,
+      high: 11,
+      low: 9,
+      close: 10,
+      volume: 100,
+    }));
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          scope: 'full',
+          timeframe: '30m',
+          requestedBars: 1_000,
+          startTime: start,
+          endTime: end,
+          asOf: Date.UTC(2026, 6, 3),
+          progress: { total: 2, completed: 0, succeeded: 0, failed: 0 },
+        }),
+      pendingTargets: async () => [
+        { ordinal: 0, symbol: 'ELEVEN' },
+        { ordinal: 1, symbol: 'TWELVE' },
+      ],
+      renew: async () => ({ cancellationRequested: false }),
+      loadCandles: async (_run, symbol) => candles(symbol === 'TWELVE' ? 12 : 11),
+      record: async (_id, _worker, _lease, write) => {
+        writes.push(write);
+        return true;
+      },
+      finalize: async () => {},
+      fail: async () => assert.fail('coverage is a symbol error, not a run failure'),
+      compile: () => ({}) as never,
+      run: () => metrics(),
+    },
+  });
+
+  await worker.runOnce();
+  assert.equal(writes[0]!.status, 'error');
+  assert.match(
+    writes[0]!.error ?? '',
+    /12 required \(90% minimum total-row floor from a 13-bar scheduled-session estimate\)/,
+  );
+  assert.equal(writes[1]!.status, 'success');
+});
+
+test('expected date-window bars cover all intervals, US holidays, and early closes', () => {
+  const start = Date.UTC(2026, 6, 1);
+  const end = Date.UTC(2026, 7, 1);
+  const asOf = Date.UTC(2026, 7, 2);
+  const expected = {
+    '1m': 8_400,
+    '5m': 1_680,
+    '15m': 560,
+    '30m': 280,
+    '1h': 151,
+    '4h': 44,
+    '8h': 43,
+    '12h': 21,
+    '1d': 22,
+    '1w': 4,
+    '1M': 1,
+  } as const;
+  for (const timeframe of INTERVALS) {
+    assert.equal(
+      estimateExpectedBacktestBars(timeframe, 10_000, start, end, asOf),
+      expected[timeframe],
+      timeframe,
+    );
+  }
+});
+
 test('unfinished intraday, daily, and monthly candles are excluded at the frozen asOf', () => {
   const asOf = Date.UTC(2026, 0, 3, 12);
   const candles = [
@@ -891,6 +1134,271 @@ test('unfinished intraday, daily, and monthly candles are excluded at the frozen
       (candle) => candle.close,
     ),
     [1],
+  );
+});
+
+test('UTC date windows include Yahoo-style daily timestamps on both selected dates', () => {
+  const candles = [5, 6, 7, 8].map((day) => ({
+    time: Date.UTC(2026, 7, day, 13, 30),
+    open: day,
+    high: day,
+    low: day,
+    close: day,
+    volume: 1,
+  }));
+  assert.deepEqual(
+    selectCompletedBacktestCandles(
+      candles,
+      '1d',
+      100,
+      Date.UTC(2026, 7, 9),
+      Date.UTC(2026, 7, 6),
+      Date.UTC(2026, 7, 8),
+    ).map((candle) => candle.close),
+    [6, 7],
+  );
+  assert.equal(
+    selectCompletedBacktestCandles(
+      candles,
+      '1d',
+      100,
+      Date.UTC(2026, 7, 7, 23, 59, 59, 999),
+      Date.UTC(2026, 7, 7),
+      Date.UTC(2026, 7, 8),
+    ).length,
+    0,
+  );
+  assert.equal(
+    selectCompletedBacktestCandles(candles.slice(2, 3), '1d', 100, Date.UTC(2026, 7, 8)).length,
+    0,
+    'legacy runs keep the original timestamp-plus-one-day completion rule',
+  );
+  assert.equal(
+    selectCompletedBacktestCandles(
+      candles.slice(2, 3),
+      '1d',
+      100,
+      Date.UTC(2026, 7, 8),
+      Date.UTC(2026, 7, 7),
+      Date.UTC(2026, 7, 8),
+    ).length,
+    1,
+    'date windows use their calendar-day completion boundary',
+  );
+});
+
+test('dated execution retains every completed cached provider row regardless of session', () => {
+  const start = Date.UTC(2026, 7, 3);
+  const end = Date.UTC(2026, 7, 4);
+  const candles = [2, 14, 22].map((hour) => ({
+    time: start + hour * INTERVAL_MS['1h'],
+    open: hour,
+    high: hour,
+    low: hour,
+    close: hour,
+    volume: 1,
+  }));
+
+  assert.deepEqual(
+    selectCompletedBacktestCandles(candles, '1h', 100, end, start, end).map(
+      (candle) => candle.close,
+    ),
+    [2, 14, 22],
+    'the scheduled-session estimator is an admission floor, not an execution filter',
+  );
+});
+
+test('legacy weekly runs keep their original timestamp-plus-seven-day close rule', () => {
+  const candle = {
+    time: Date.UTC(2026, 7, 3, 13, 30),
+    open: 1,
+    high: 1,
+    low: 1,
+    close: 1,
+    volume: 1,
+  };
+
+  assert.equal(selectCompletedBacktestCandles([candle], '1w', 100, Date.UTC(2026, 7, 8)).length, 0);
+  assert.equal(
+    selectCompletedBacktestCandles(
+      [candle],
+      '1w',
+      100,
+      Date.UTC(2026, 7, 20),
+      Date.UTC(2026, 7, 3),
+      Date.UTC(2026, 7, 8),
+    ).length,
+    1,
+    'date-window calendar completion must not alter legacy durable runs',
+  );
+});
+
+test('dated weekly and monthly candles cannot include data after Through', () => {
+  const weekly = [
+    {
+      time: Date.UTC(2026, 7, 3, 13, 30),
+      open: 1,
+      high: 1,
+      low: 1,
+      close: 1,
+      volume: 1,
+    },
+  ];
+  assert.equal(
+    selectCompletedBacktestCandles(
+      weekly,
+      '1w',
+      100,
+      Date.UTC(2026, 7, 20),
+      Date.UTC(2026, 7, 3),
+      Date.UTC(2026, 7, 6),
+    ).length,
+    0,
+  );
+  assert.equal(
+    selectCompletedBacktestCandles(
+      weekly,
+      '1w',
+      100,
+      Date.UTC(2026, 7, 20),
+      Date.UTC(2026, 7, 3),
+      Date.UTC(2026, 7, 8),
+    ).length,
+    1,
+  );
+  assert.equal(
+    estimateExpectedBacktestBars(
+      '1w',
+      100,
+      Date.UTC(2026, 7, 5),
+      Date.UTC(2026, 7, 15),
+      Date.UTC(2026, 7, 20),
+    ),
+    1,
+  );
+
+  const monthly = [
+    {
+      time: Date.UTC(2026, 7, 3, 13, 30),
+      open: 1,
+      high: 1,
+      low: 1,
+      close: 1,
+      volume: 1,
+    },
+  ];
+  assert.equal(
+    selectCompletedBacktestCandles(
+      monthly,
+      '1M',
+      100,
+      Date.UTC(2026, 9, 1),
+      Date.UTC(2026, 7, 1),
+      Date.UTC(2026, 7, 16),
+    ).length,
+    0,
+  );
+  assert.equal(
+    selectCompletedBacktestCandles(
+      monthly,
+      '1M',
+      100,
+      Date.UTC(2026, 9, 1),
+      Date.UTC(2026, 7, 1),
+      Date.UTC(2026, 8, 1),
+    ).length,
+    1,
+  );
+  assert.equal(
+    estimateExpectedBacktestBars(
+      '1M',
+      100,
+      Date.UTC(2026, 7, 2),
+      Date.UTC(2026, 9, 1),
+      Date.UTC(2026, 9, 2),
+    ),
+    1,
+    'an August period that starts before From is excluded; September remains',
+  );
+});
+
+test('dated weekly and monthly rows are canonicalized and deduplicated by period', () => {
+  const duplicateRows = [
+    {
+      time: Date.UTC(2026, 7, 3, 13, 30),
+      open: 1,
+      high: 2,
+      low: 1,
+      close: 2,
+      volume: 1,
+    },
+    {
+      time: Date.UTC(2026, 7, 7, 20),
+      open: 1,
+      high: 3,
+      low: 1,
+      close: 3,
+      volume: 2,
+    },
+  ];
+  const weekly = selectCompletedBacktestCandles(
+    duplicateRows,
+    '1w',
+    100,
+    Date.UTC(2026, 7, 20),
+    Date.UTC(2026, 7, 3),
+    Date.UTC(2026, 7, 8),
+  );
+  assert.equal(weekly.length, 1);
+  assert.equal(weekly[0]!.time, Date.UTC(2026, 7, 3));
+  assert.equal(weekly[0]!.close, 2);
+
+  const monthly = selectCompletedBacktestCandles(
+    [
+      { ...duplicateRows[0]!, time: Date.UTC(2026, 7, 1, 4) },
+      { ...duplicateRows[1]!, time: Date.UTC(2026, 7, 7, 20) },
+    ],
+    '1M',
+    100,
+    Date.UTC(2026, 9, 1),
+    Date.UTC(2026, 7, 1),
+    Date.UTC(2026, 8, 1),
+  );
+  assert.equal(monthly.length, 1);
+  assert.equal(monthly[0]!.time, Date.UTC(2026, 7, 1));
+  assert.equal(monthly[0]!.close, 2);
+});
+
+test('date-window estimation stops at the requested cap across decades', () => {
+  assert.equal(
+    estimateExpectedBacktestBars(
+      '1m',
+      1_000,
+      Date.UTC(1970, 0, 2),
+      Date.UTC(2026, 7, 9),
+      Date.UTC(2026, 7, 8, 12),
+    ),
+    1_000,
+  );
+  assert.equal(
+    estimateExpectedBacktestBars(
+      '1d',
+      1_000,
+      Date.UTC(2026, 6, 4),
+      Date.UTC(2026, 6, 6),
+      Date.UTC(2026, 6, 10),
+    ),
+    0,
+  );
+  assert.equal(
+    estimateExpectedBacktestBars(
+      '1M',
+      1_000,
+      Date.UTC(2026, 6, 1),
+      Date.UTC(2026, 7, 1),
+      Date.UTC(2026, 8, 1),
+    ),
+    1,
   );
 });
 
@@ -961,6 +1469,8 @@ test('requestId retries resolve frozen runs before current-universe admission', 
     scope: 'full',
     universe_version: 'us-previous-version',
     target_count: 1,
+    start_time: Date.UTC(2025, 0, 1),
+    end_before: Date.UTC(2026, 0, 1),
     targets: ['AAPL'],
   });
   const db = {
@@ -974,6 +1484,8 @@ test('requestId retries resolve frozen runs before current-universe admission', 
     strategySource: existing.strategy_source,
     timeframe: '1d',
     requestedBars: 100,
+    startTime: existing.start_time,
+    endTime: existing.end_before,
     asOf: 123_456,
   };
 
@@ -987,6 +1499,18 @@ test('requestId retries resolve frozen runs before current-universe admission', 
   );
   await assert.rejects(
     api.create({ ...payload, timeframe: '1h' }),
+    (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
+  );
+  await assert.rejects(
+    api.create({ ...payload, startTime: Date.UTC(2025, 0, 2) }),
+    (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
+  );
+  await assert.rejects(
+    api.create({ ...payload, endTime: Date.UTC(2025, 11, 31) }),
+    (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
+  );
+  await assert.rejects(
+    api.create({ ...payload, startTime: undefined, endTime: undefined }),
     (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
   );
 });
@@ -1032,6 +1556,47 @@ test('unique-constraint races return the same idempotent run even with server-ge
     assert.equal(retry.id, parsed.input.requestId);
     assert.equal(retry.asOf, 123_456);
   }
+});
+
+test('unique-constraint retry races reject changed frozen date boundaries', async () => {
+  const startTime = Date.UTC(2025, 0, 1);
+  const endTime = Date.UTC(2026, 0, 1);
+  let call = 0;
+  const db = {
+    query: async () => {
+      call += 1;
+      if (call === 1) throw { code: '23505', constraint: 'strategy_backtest_runs_pkey' };
+      return {
+        rowCount: 1,
+        rows: [
+          storedRunRow({
+            scope: 'full',
+            start_time: startTime,
+            end_before: endTime + INTERVAL_MS['1d'],
+          }),
+        ],
+      };
+    },
+  } as unknown as Db;
+
+  await assert.rejects(
+    createBacktestRun(
+      db,
+      {
+        requestId: '11111111-1111-4111-8111-111111111111',
+        scope: 'full',
+        universeVersion: 'test-version',
+        strategySource: 'strategy "test"\nenter long when close > 0',
+        timeframe: '1d',
+        requestedBars: 100,
+        startTime,
+        endTime,
+        asOf: Date.UTC(2026, 0, 2),
+      },
+      ['AAPL'],
+    ),
+    (error) => error instanceof BacktestConflictError && /different backtest/.test(error.message),
+  );
 });
 
 test('selected-run admission is transactional and preserves retries at capacity', async () => {
@@ -1293,9 +1858,11 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
               engine_version: values![4],
               timeframe: '1d',
               requested_bars: 100,
-              as_of: 123_456,
-              universe_version: 'v1',
-              target_count: 2,
+              start_time: values![7],
+              end_before: values![8],
+              as_of: values![9],
+              universe_version: values![10],
+              target_count: values![11],
               completed_count: 0,
               succeeded_count: 0,
               failed_count: 0,
@@ -1315,6 +1882,10 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
     },
   } as unknown as Db;
 
+  const startTime = Date.UTC(2025, 0, 1);
+  const endTime = Date.UTC(2026, 0, 1);
+  const asOf = Date.UTC(2026, 0, 2);
+
   await createBacktestRun(
     db,
     {
@@ -1323,13 +1894,24 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
       strategySource: 'strategy "test"\nenter long when close > 0',
       timeframe: '1d',
       requestedBars: 100,
-      asOf: 123_456,
+      startTime,
+      endTime,
+      asOf,
     },
     ['AAPL', 'MSFT'],
   );
   assert.match(calls[0]!.text, /with inserted_run as/);
   assert.match(calls[0]!.text, /insert into public\.strategy_backtest_targets/);
+  assert.match(calls[0]!.text, /requested_bars, start_time, end_before, as_of/);
   assert.equal(calls[0]!.values?.[4], BACKTEST_ENGINE_VERSION);
+  assert.deepEqual(calls[0]!.values?.slice(7), [
+    startTime,
+    endTime,
+    asOf,
+    'v1',
+    2,
+    ['AAPL', 'MSFT'],
+  ]);
 
   await claimBacktestRun(db, 'worker', 60_000);
   assert.match(calls[1]!.text, /for update skip locked/);

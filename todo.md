@@ -1120,3 +1120,108 @@ new statistics as `—`, never fabricated zeroes.
 - `.env` was not changed. The temporary production tab, viewport override, local
   Playwright result marker, test servers, screenshots, and Docker QA images were
   removed or reset.
+
+---
+
+# Advanced backtester date-window controls — Plan
+
+## Goal
+
+Let a trader choose an optional UTC **From** date and an inclusive UTC **Through**
+date for selected-symbol or full-universe `/backtester` runs. The durable run must
+freeze and restore that exact window, execute only completed cached candles inside
+it on all 11 intervals, preserve the 1,000-bar safety cap, and never admit a future
+or inverted range.
+
+## Design direction
+
+- **Subject / audience / job:** a quant research workbench for a trader who needs
+  to reproduce a strategy over a named historical regime without translating
+  calendar dates into epoch cutoffs.
+- **Palette:** preserve the route's paper ledger (`#f8f5fb`, `#ffffff`, `#422082`,
+  positive `#0f6f5d`, negative `#ad285b`, warning `#7a5a00`). Date selection is
+  execution context, not a new colored dashboard state.
+- **Type:** retain the UI face for labels and the tabular monospace face for date
+  values, matching timeframe, bars, and run metadata.
+- **Layout:** add one compact two-cell UTC date tape to the execution rail:
+  `[ From yyyy-mm-dd ][ Through yyyy-mm-dd ]`. On narrow screens the tape occupies
+  a complete row while the existing scope/timeframe/bar controls remain usable.
+- **Signature:** use an inclusive **Through** label and a visible `UTC` marker so
+  the control reads like a frozen research interval rather than two generic form
+  fields.
+- **Self-critique:** native date inputs are intentionally used for accessibility
+  and platform familiarity. The distinctive choice is the restrained paired
+  ledger treatment and precise inclusive/UTC language, not decorative calendar
+  chrome or motion that would compete with the dense terminal.
+
+## Architecture decisions
+
+- Preserve `as_of` as the exclusive completed-candle cutoff. A chosen Through date
+  maps to the next UTC midnight, clamped to the current instant for today; this
+  includes that calendar day without including an unfinished bar.
+- Add nullable `start_time bigint` through forward migration `010`. Null preserves
+  every legacy run's existing latest-N-bars behavior. Non-null start time is
+  inclusive on candle open time and must be positive and strictly earlier than
+  `as_of`.
+- Keep `requested_bars` as the maximum completed candles per symbol inside the
+  window. Long ranges use the latest N bars and disclose actual history bounds;
+  the UI calls this out rather than silently implying unbounded execution.
+- Full-universe coverage remains 90%, but for an explicit window its denominator
+  is the smaller of requested bars and a deterministic US-session/calendar bar
+  estimate for the interval. Short windows therefore do not incorrectly require
+  900 daily candles, while sparse/late-listed symbols still fail explicitly.
+- Date fields participate in request-id idempotency, durable resources, restore,
+  cancellation, lease recovery, and readiness. The cache-only/no-upstream rule and
+  `BACKTEST_ENGINE_VERSION` stay unchanged.
+
+## Checklist
+
+- [x] Trace the existing UI → proxy → durable request → worker flow and record the
+      date semantics/design decisions above before editing.
+- [x] Add idempotent migration `010` for nullable `start_time`, its cross-field
+      constraint, and readiness validation without rewriting older migrations.
+- [x] Extend service request/resource/row mapping, validation, SQL insertion, and
+      request-id equality so legacy null starts and frozen date windows are safe.
+- [x] Filter completed candles by inclusive start plus frozen cutoff; make
+      full-universe 90% coverage range-aware across all 11 intervals while keeping
+      the bars cap and cache-only execution.
+- [x] Add accessible From/Through UTC controls, client validation, restore and
+      request mapping, precise context copy, and visible period metadata without
+      regressing the light terminal or 390 px containment.
+- [x] Add service, idempotency, worker, interval-boundary, migration/readiness,
+      API-normalization, restore, request-payload, validation, and responsive
+      Playwright regressions.
+- [x] Update `ARCHITECTURE.md`, market-data operator docs, and this review with the
+      date-window, bars-cap, coverage, legacy, and completed-candle contracts.
+- [x] Run affected and full unit suites, TypeScript, targeted lint/format, migration
+      apply/reapply, optimized builds, Docker/deployment harness, and diff checks;
+      fix every task-related failure at its cause.
+- [ ] Run all backtester Playwright scenarios and live desktop/mobile DevTools QA,
+      clean artifacts, review/commit/push, deploy, verify a fresh production dated
+      AAPL run, and leave `.env` untouched and the worktree clean.
+
+## Review
+
+- The complete UI → proxy → durable queue → worker path now carries an optional
+  paired UTC window. Blank dates retain latest-N behavior; a Through date maps to
+  the following exclusive midnight; today remains bounded by the independently
+  frozen `as_of`; and request-id retries compare both persisted boundaries.
+- The worker executes only completed cached rows inside the window and then applies
+  the Bars cap. Daily, weekly, monthly, and derived-hour completion boundaries are
+  tested explicitly; dated weekly/monthly duplicates are canonicalized; legacy
+  null-window completion behavior is unchanged.
+- Full-universe admission uses the scheduled-session estimate only as a minimum
+  total-row floor. Every completed stored provider row still executes, including
+  off-session data, and the UI/Guide/docs disclose provider/session and present-day
+  universe limitations rather than implying normalized history.
+- Local validation is green: 98 market-data tests passed with one expected macOS
+  `flock` skip; the service TypeScript/Docker builds, full app tests, root typecheck,
+  targeted ESLint/format, optimized Next build, migration apply/reapply, database
+  constraint probes, and all 12 backtester Playwright scenarios passed.
+- Live desktop and 390×844 QA completed a real AAPL daily run over Jan 2–10, 2024.
+  It persisted the inclusive dates, reported seven exact cached bars, showed the
+  requested Overview metadata, stayed within the mobile viewport in the light
+  theme, and produced no new browser warning/error logs.
+- `.env` was not modified. Temporary servers, browser overrides, Playwright output,
+  QA containers, and disposable validation images were removed. Production
+  deployment and verification remain before final completion.

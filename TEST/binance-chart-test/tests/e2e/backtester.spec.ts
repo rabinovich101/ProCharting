@@ -66,6 +66,8 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     universeVersion: UNIVERSE_VERSION,
     timeframe: createBodies.at(-1)?.timeframe ?? '1d',
     requestedBars: createBodies.at(-1)?.requestedBars ?? 1_000,
+    startTime: createBodies.at(-1)?.startTime ?? null,
+    endTime: createBodies.at(-1)?.endTime ?? null,
     asOf: '2026-08-07T12:00:00.000Z',
     progress: {
       total: requestedTotal,
@@ -373,6 +375,8 @@ test.describe('advanced backtester', () => {
 
     await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
     await page.getByLabel('Bars').fill('700');
+    await page.getByLabel('From').fill('2024-01-02');
+    await page.getByLabel('Through').fill('2024-12-31');
     await page.getByRole('button', { name: 'Run backtest on 2 symbols' }).click();
     await expect(page.getByRole('progressbar', { name: 'Backtest progress' })).toBeVisible();
 
@@ -383,12 +387,14 @@ test.describe('advanced backtester', () => {
       universeVersion: UNIVERSE_VERSION,
       timeframe: '1w',
       requestedBars: 700,
+      startTime: Date.UTC(2024, 0, 2),
+      endTime: Date.UTC(2025, 0, 1),
     });
     expect(mocks.createBodies[0].requestId).toEqual(expect.any(String));
     expect(String(mocks.createBodies[0].requestId)).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
-    expect(mocks.createBodies[0].asOf).toEqual(expect.any(Number));
+    expect(mocks.createBodies[0]).not.toHaveProperty('asOf');
     expect(String(mocks.createBodies[0].strategySource)).toContain('strategy');
 
     await expect(page.getByRole('status').filter({ hasText: 'Complete' })).toBeVisible({
@@ -412,6 +418,14 @@ test.describe('advanced backtester', () => {
     await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
     await expect(page.getByLabel('Timeframe')).toHaveValue('1w');
     await expect(page.getByLabel('Bars')).toHaveValue('700');
+    await expect(page.getByLabel('From')).toHaveValue('2024-01-02');
+    await expect(page.getByLabel('Through')).toHaveValue('2024-12-31');
+    await expect(page.getByText('From (UTC)', { exact: true }).locator('..')).toContainText(
+      'Jan 02, 2024',
+    );
+    await expect(page.getByText('Through (UTC)', { exact: true }).locator('..')).toContainText(
+      'Dec 31, 2024',
+    );
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -427,6 +441,11 @@ test.describe('advanced backtester', () => {
 
     await expect(page.getByRole('status').filter({ hasText: 'Complete' })).toBeVisible();
     await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(page.getByText('Data window', { exact: true }).locator('..')).toContainText(
+      'Latest 1,000 bars',
+    );
+    await expect(page.getByText('From (UTC)', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Through (UTC)', { exact: true })).toHaveCount(0);
 
     const metricLabels = [
       'Net Profit',
@@ -596,6 +615,52 @@ test.describe('advanced backtester', () => {
     await expect(bars).toHaveValue('300');
   });
 
+  test('requires both inclusive UTC dates and allows a Through date of today', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL');
+
+    const from = page.getByLabel('From');
+    const through = page.getByLabel('Through');
+    const runButton = page.getByRole('button', { name: 'Run backtest on 1 symbol' });
+    const dateAlert = page
+      .getByRole('group', { name: 'UTC backtest date range' })
+      .getByRole('alert');
+
+    await from.fill('2025-01-03');
+    await expect(dateAlert).toHaveText('Choose both From and Through dates.');
+    await expect(runButton).toBeDisabled();
+    expect(mocks.createBodies).toHaveLength(0);
+
+    await from.fill('');
+    await through.fill('2025-01-02');
+    await expect(dateAlert).toHaveText('Choose both From and Through dates.');
+    await expect(runButton).toBeDisabled();
+
+    await from.fill('2025-01-03');
+    await expect(dateAlert).toHaveText('From must be on or before Through.');
+    await expect(runButton).toBeDisabled();
+
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    await through.fill(tomorrow);
+    await expect(dateAlert).toHaveText('Through cannot be in the future.');
+    await expect(runButton).toBeDisabled();
+
+    const today = new Date().toISOString().slice(0, 10);
+    const todayStart = Date.parse(`${today}T00:00:00.000Z`);
+    await from.fill(today);
+    await through.fill(today);
+    await expect(dateAlert).toHaveCount(0);
+    await expect(runButton).toBeEnabled();
+    await runButton.click();
+
+    await expect.poll(() => mocks.createBodies.length).toBe(1);
+    expect(mocks.createBodies[0]).toMatchObject({
+      startTime: todayStart,
+      endTime: todayStart + 86_400_000,
+    });
+    expect(mocks.createBodies[0]).not.toHaveProperty('asOf');
+  });
+
   test('runs the full universe on intraday and monthly data and pages no more than 100 rows', async ({
     page,
   }) => {
@@ -605,6 +670,14 @@ test.describe('advanced backtester', () => {
     });
     await page.goto('/backtester?symbol=AAPL&timeframe=1h');
     await page.getByRole('radio', { name: 'All 12,690' }).check();
+    await page.getByLabel('From').fill('2025-01-01');
+    await page.getByLabel('Through').fill('2025-12-31');
+    await expect(page.getByText(/minimum total-row floor/)).toBeVisible();
+    await expect(
+      page.getByText(/does not filter sessions or prove regular-session completeness/),
+    ).toBeVisible();
+    await page.getByLabel('From').fill('');
+    await page.getByLabel('Through').fill('');
 
     const timeframe = page.getByLabel('Timeframe');
     await expect(timeframe).toBeEnabled();
@@ -643,6 +716,9 @@ test.describe('advanced backtester', () => {
       requestedBars: 500,
     });
     expect(mocks.createBodies[0]).not.toHaveProperty('symbols');
+    expect(mocks.createBodies[0]).not.toHaveProperty('startTime');
+    expect(mocks.createBodies[0]).not.toHaveProperty('endTime');
+    expect(mocks.createBodies[0]).not.toHaveProperty('asOf');
 
     await expect(page.getByRole('row')).toHaveCount(101);
     expect(mocks.resultRequests.every((request) => request.limit <= 100)).toBe(true);
@@ -783,6 +859,14 @@ test.describe('advanced backtester', () => {
     await expect(mobileTimeframe).toBeEnabled();
     await mobileTimeframe.selectOption('30m');
 
+    const mobileDateRange = page.getByRole('group', { name: 'UTC backtest date range' });
+    const mobileFrom = page.getByLabel('From');
+    const mobileThrough = page.getByLabel('Through');
+    await mobileFrom.fill('2025-01-01');
+    await mobileThrough.fill('2025-12-31');
+    await expect(mobileDateRange.getByText('From', { exact: true })).toBeVisible();
+    await expect(mobileDateRange.getByText('Through', { exact: true })).toBeVisible();
+
     const mobileRegions = await page.evaluate(() => {
       const selectors = {
         content: 'main.chart-terminal > section > div:nth-of-type(2)',
@@ -807,6 +891,20 @@ test.describe('advanced backtester', () => {
       expect(region.right, `${region.name} ends inside the mobile viewport`).toBeLessThanOrEqual(
         390,
       );
+    }
+    for (const region of [mobileDateRange, mobileFrom, mobileThrough]) {
+      const layout = await region.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          clientWidth: element.clientWidth,
+          left: bounds.left,
+          right: bounds.right,
+          scrollWidth: element.scrollWidth,
+        };
+      });
+      expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+      expect(layout.left).toBeGreaterThanOrEqual(0);
+      expect(layout.right).toBeLessThanOrEqual(390);
     }
     const coverageLayout = await mobileTimeframe.evaluate((select) => {
       const noteId = select.getAttribute('aria-describedby');
