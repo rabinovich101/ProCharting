@@ -13,6 +13,8 @@ import {
   type ReactNode,
 } from 'react';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
+import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscriptDiagnostics';
+import { ProScriptEditor } from '@/components/strategy/ProScriptEditor';
 import labStyles from '@/components/strategy/StrategyLab.module.css';
 import {
   BacktesterApiError,
@@ -44,6 +46,7 @@ type ReportExportFormat = 'csv' | 'pdf';
 const SOURCE_STORAGE_KEY = 'procharting.proscript.source.v1';
 const RUN_STORAGE_KEY = 'procharting.backtester.current-run.v1';
 const POLL_INTERVAL_MS = 2_000;
+const DIAGNOSTIC_DEBOUNCE_MS = 220;
 const CREATE_RECOVERY_DELAYS_MS = [0, 250, 750, 1_500, 3_000] as const;
 const RESULT_PAGE_SIZE = 100;
 const MIN_BARS = 100;
@@ -368,9 +371,13 @@ function BacktesterWorkspace() {
   const symbolsPanelId = useId();
   const tradesPanelId = useId();
   const guidePanelId = useId();
-  const sourceStorageReadyRef = useRef(false);
-
   const [source, setSource] = useState(DEFAULT_PROSCRIPT_SOURCE);
+  /* State, not a ref: this gates the mirror-to-storage effect below, and a ref
+     set while restoring would already read `true` on the very same commit pass,
+     when `source` is still the default. It has to be a value that only turns
+     true in a render that already carries the restored source. */
+  const [sourceRestored, setSourceRestored] = useState(false);
+  const [diagnostic, setDiagnostic] = useState<ProScriptDiagnostic | null>(null);
   const [scope, setScope] = useState<BacktesterScope>('selected');
   const [selectedSymbols, setSelectedSymbols] = useState<UniverseSecurity[]>([]);
   const [selectorOpen, setSelectorOpen] = useState(false);
@@ -494,7 +501,7 @@ function BacktesterWorkspace() {
     } catch {
       // Persistence is optional; the editor and new runs remain usable when storage is blocked.
     } finally {
-      sourceStorageReadyRef.current = true;
+      setSourceRestored(true);
     }
 
     const params = new URLSearchParams(window.location.search);
@@ -544,14 +551,32 @@ function BacktesterWorkspace() {
     return () => controller.abort();
   }, []);
 
+  /* Runs for the first time on the render that the restore above produced, so
+     the default placeholder is never written over a saved script. */
   useEffect(() => {
-    if (!sourceStorageReadyRef.current) return;
+    if (!sourceRestored) return;
     try {
       window.localStorage.setItem(SOURCE_STORAGE_KEY, source);
     } catch {
       // The run never depends on browser storage.
     }
-  }, [source]);
+  }, [source, sourceRestored]);
+
+  /* Compile locally just to find where the source breaks, so a syntax error is
+     marked on its line as it is typed instead of coming back as a failed run.
+     Debounced: the compiler is cheap but not free, and a diagnostic that flickers
+     mid-word is noise. The source is frozen during a run, so is its diagnostic. */
+  useEffect(() => {
+    if (activeRun || runRestorePending) {
+      setDiagnostic(null);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setDiagnostic(readProScriptDiagnostic(source)),
+      DIAGNOSTIC_DEBOUNCE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [activeRun, runRestorePending, source]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -844,22 +869,12 @@ function BacktesterWorkspace() {
     clearCurrentRun();
   };
 
+  /* Tab-to-indent belongs to the editor; the run shortcut belongs to the page. */
   const handleSourceKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
       void startRun();
-      return;
     }
-    if (event.key !== 'Tab' || activeRun) return;
-    event.preventDefault();
-    const textarea = event.currentTarget;
-    const selectionStart = textarea.selectionStart;
-    const selectionEnd = textarea.selectionEnd;
-    updateSource(`${source.slice(0, selectionStart)}  ${source.slice(selectionEnd)}`);
-    window.requestAnimationFrame(() => {
-      textarea.selectionStart = selectionStart + 2;
-      textarea.selectionEnd = selectionStart + 2;
-    });
   };
 
   const applyResultSearch = (event: FormEvent) => {
@@ -1181,17 +1196,13 @@ function BacktesterWorkspace() {
                   Restore example
                 </button>
               </div>
-              <textarea
-                aria-describedby={`${sourceId}-hint`}
-                autoCapitalize="off"
-                autoComplete="off"
-                autoCorrect="off"
-                className={labStyles.source}
+              <ProScriptEditor
+                describedBy={`${sourceId}-hint`}
+                diagnostic={diagnostic}
                 disabled={activeRun || runRestorePending}
                 id={sourceId}
-                onChange={(event) => updateSource(event.target.value)}
+                onChange={updateSource}
                 onKeyDown={handleSourceKeyDown}
-                spellCheck={false}
                 value={source}
               />
               <div className={labStyles.editorFooter} id={`${sourceId}-hint`}>

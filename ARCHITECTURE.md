@@ -356,6 +356,24 @@ Membership is present-day; runs do not reconstruct index composition during the
 backtest window, which the dialog states. With no filter active the picker still
 uses the proxied `/api/backtester/universe` path unchanged.
 
+**Editor and local diagnostics.** The source field is
+`components/strategy/ProScriptEditor.tsx`, the design system's `code-editor`: a
+non-wrapping textarea on a fixed 21px row height, over a scroll-synced line-number
+gutter and a single positioned row wash. Both are moved by writing a `translateY`
+straight to the DOM on the textarea's `scroll` event — re-rendering 400 gutter rows
+per scroll frame is the one thing that would make it feel cheap — and the row height
+is an integer precisely because the gutter and the wash place rows by multiplying it.
+
+Syntax errors are found in the browser, not on the server: `lib/proscriptDiagnostics.ts`
+runs the same `compileProScript` the service does, catches the `ProScriptError` the
+compiler already carries a 1-based `line` on, and the editor marks that line and
+names it in a strip that jumps the caret there. The pass is debounced 220ms and
+suppressed while a run is in flight. It is a *diagnostic*, not a gate — the Run
+button stays live and the service remains the authority on what compiles, so a
+false clean or a false error can never block a run. The inline Strategy Lab on `/`
+still uses the plain textarea in `StrategyLab.tsx`; the editor reads its geometry
+from CSS custom properties so adopting it there is a swap, not a port.
+
 The browser stores the source and current durable run id, polls compact
 progress/results, and requests the separate closed-trade ledger only while the
 Trades tab is active. Trade pages are capped at 100 rows, support symbol search,
@@ -370,11 +388,13 @@ download.
 
 **Visual layer.** The route is the design system's first *page-level* surface, so
 `design/DESIGN.md § Workbench` (drawn in `design/gallery/components/workbench.html`,
-`data-table.html`, `metrics.html`) specifies the vocabulary it consumes: one 48px
+`data-table.html`, `metrics.html`, `code-editor.html`) specifies the vocabulary it
+consumes: one 48px
 `command-bar` carrying brand, page title and the single filled accent action; a
 `rail` whose controls are grouped into clusters split by `divider`; `data-table`
 with a sticky first column that casts its own hairline; `metric-tile` with exactly
-one `-primary` emphasis band per pane; and `empty-state` / `error-banner` / `pager`.
+one `-primary` emphasis band per pane; `code-editor` for the source pane; and
+`empty-state` / `error-banner` / `pager`.
 `app/backtester/backtester.module.css` implements that spec and overrides
 `components/strategy/StrategyLab.module.css` by import order — the shared module is
 never edited, because `/`'s inline Strategy Lab loads it too. Three token groups

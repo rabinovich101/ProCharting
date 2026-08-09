@@ -503,6 +503,59 @@ components:
     padding: "{spacing.s3} {spacing.s5}"
     buttonMinHeight: 28px
     buttonRounded: "{rounded.sm}"
+  code-editor:
+    backgroundColor: "{colors.surface-0}"
+    border: "1px solid {colors.border-subtle}"
+    rounded: "{rounded.md}"
+    lineHeight: 21px
+    wrap: "off — one logical line is one visual row"
+  code-editor-focused:
+    outline: "2px solid {colors.focus-ring}"
+    outlineOffset: -2px
+  code-editor-frozen:
+    sourceBackgroundColor: "{colors.surface-2}"
+    caretColor: transparent
+    textColor: "{colors.text-strong} — unchanged; you still have to read it"
+  code-editor-gutter:
+    width: 44px
+    backgroundColor: "{colors.surface-1}"
+    borderRight: "1px solid {colors.border-subtle}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.mono-cell}"
+    textAlign: right
+    numericVariant: tabular-nums
+    padding: "{spacing.s5} {spacing.s5} {spacing.s5} 0"
+  code-editor-gutter-caret:
+    textColor: "{colors.text-strong}"
+  code-editor-gutter-error:
+    textColor: "{colors.negative-dense}"
+    fontWeight: 600
+    marker: "● 8px, in the gutter's left slot"
+  code-editor-source:
+    textColor: "{colors.text-strong}"
+    typography: "{typography.mono-cell}"
+    caretColor: "{colors.accent}"
+    padding: "{spacing.s5} {spacing.s6}"
+  code-editor-error-row:
+    backgroundColor: "color-mix(in srgb, {colors.negative} 9%, transparent)"
+    height: "{components.code-editor.lineHeight}"
+  code-editor-diagnostic:
+    backgroundColor: "color-mix(in srgb, {colors.negative} 6%, transparent)"
+    textColor: "{colors.negative-dense}"
+    borderTop: "1px solid color-mix(in srgb, {colors.negative} 45%, {colors.border-subtle})"
+    typography: "{typography.body-dense}"
+    lineTypography: "{typography.mono-dense}"
+    minHeight: 28px
+    padding: "{spacing.s3} {spacing.s6}"
+  code-editor-diagnostic-hover:
+    backgroundColor: "color-mix(in srgb, {colors.negative} 10%, transparent)"
+  code-editor-footer:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 90%, {colors.surface-0})"
+    borderTop: "1px solid {colors.border-subtle}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.micro-cap} size, sentence case, {typography.mono-dense} family"
+    minHeight: 24px
+    padding: "0 {spacing.s5} 0 {spacing.s6}"
 ---
 
 # ProCharting Design System
@@ -1027,7 +1080,8 @@ Two rules keep it a pulse rather than a strobe:
 
 ## Workbench — full-page surfaces
 
-> Drawn in `gallery/components/workbench.html`, `data-table.html`, `metrics.html`.
+> Drawn in `gallery/components/workbench.html`, `data-table.html`, `metrics.html`,
+> `code-editor.html`.
 
 Everything above frames a *canvas*. A workbench frames a *page*: `/backtester`
 today, `/scanner` next. The chart's grammar carries over unchanged — same tokens,
@@ -1111,6 +1165,54 @@ number.
 
 `metric-tile-primary` raises the value to `{typography.heading-sm}`. Exactly one
 section per pane may carry it.
+
+### Code editor (`code-editor`, `code-editor-gutter`, `code-editor-diagnostic`)
+
+> Drawn in `gallery/components/code-editor.html`.
+
+Every other workbench element is for *reading* — a table, a tile, a rail. This is
+the one surface the user **writes** into (`/backtester`, and the Strategy Lab dock
+on `/`). It is deliberately the smallest honest editor: a gutter, the source, one
+diagnostic. No minimap, no icon column, no syntax colouring — ProScript is a
+twenty-line language and decoration would be the only thing added.
+
+**Row height is a hard 21px, never a ratio.** The gutter and the error wash place
+rows by multiplying that number, so a computed `13px × 1.62 = 21.06px` would drift
+a full pixel every seventeen rows and visibly desync the numbers from the code.
+Ratios are for prose; a gutter needs an integer.
+
+**The source does not wrap** (`white-space: pre`, `wrap="off"`). One logical line
+must be one visual row or the gutter is lying about where line 40 is. Long lines
+scroll horizontally underneath a gutter that does not move with them.
+
+**The gutter is chrome, not data.** Numbers sit at `{colors.text-muted}` against
+the code's `{colors.text-strong}` — the second voice in the box. Exactly two things
+brighten a number: the caret line (`{colors.text-strong}`, no fill — where you are
+is not a selection) and an error (`{colors.negative-dense}` at 600 plus a `●` in
+the gutter's left slot, so the digits stay right-aligned in one column whichever
+row is marked).
+
+**An error is marked twice.** The row wash says *where*, the diagnostic strip says
+*what*. A wash alone is a puzzle; a message alone makes the reader count rows. The
+strip is the `error-banner` construction turned bottom-up — border-**top**, because
+it sits under the code it is about — and it is a `<button>`: it puts the caret on
+the offending line. It is **absent**, not empty, when the source compiles. Errors
+the compiler cannot pin to a row label themselves `Source` and paint no wash; the
+strip never claims a line it does not have.
+
+Keyboard focus rings the **surface**, not the text field inside it — a ring drawn
+around the code but inside the gutter would cut the box in half. It is an `outline`
+rather than a `box-shadow`: per CSS paint order an outline is drawn *after* the
+element's descendants, so it survives over the gutter and source fills, where an
+inset shadow on the same box would be painted underneath them.
+
+**Frozen is the one sanctioned deviation from "disabled = 45% opacity."** While a
+run is in flight the source cannot be edited, but it still has to be *read* — 13px
+mono at 45% is not readable. The source fill goes inert at
+`{colors.surface-2}` — the one fill that stays distinct from both the resting well
+and the gutter in both polarities — and the caret goes; the ink stays
+`{colors.text-strong}`.
+45% opacity is for controls you might click, not for text you must read.
 
 ### States (`empty-state`, `error-banner`, `notice-warn`, `pager`)
 

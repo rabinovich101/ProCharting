@@ -1,0 +1,194 @@
+/* ProScript editor — the design system's `code-editor`
+   (design/DESIGN.md § Workbench → Code editor, drawn in
+   design/gallery/components/code-editor.html).
+
+   Docked inside a pane rather than floating, so it is square and flat: the
+   gallery's border and radius are presentation only. */
+
+.editor {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+
+  /* A hard row height, never a ratio. The gutter and the error wash place rows by
+     multiplying this number, so a computed 13px x 1.62 = 21.06px would drift a
+     full pixel every ~17 rows and desync the numbers from the code. */
+  --editor-line: 21px;
+  --editor-gutter: 44px;
+  --editor-pad-y: var(--space-5);
+  --editor-pad-x: var(--space-6);
+}
+
+.surface {
+  background: var(--surface-0);
+  display: grid;
+  grid-template-columns: var(--editor-gutter) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+/* An outline, not a box-shadow: per CSS paint order an outline is drawn after the
+   element's descendants, so the ring survives over the gutter and source fills.
+   An inset shadow on this same box would be painted underneath them. */
+.surface:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Gutter — chrome, not data. Scrolls by transform, never by re-render.
+ * ------------------------------------------------------------------------- */
+
+.gutter {
+  background: var(--surface-1);
+  border-right: 1px solid var(--border-subtle);
+  overflow: hidden;
+  user-select: none;
+}
+
+.gutterBody {
+  padding: var(--editor-pad-y) 0;
+}
+
+.number {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-cell-size);
+  font-variant-numeric: tabular-nums;
+  height: var(--editor-line);
+  line-height: var(--editor-line);
+  padding-right: var(--space-5);
+  text-align: right;
+}
+
+/* Where you are is not a selection: brighter ink, no fill. */
+.number[data-caret='true'] {
+  color: var(--text-strong);
+}
+
+/* The marker lives in the gutter's left slot so the digits stay right-aligned in
+   one column whichever row is marked. */
+.number[data-error='true'] {
+  color: var(--negative-dense);
+  font-weight: var(--type-body-dense-strong-weight);
+  position: relative;
+}
+
+.number[data-error='true']::before {
+  content: '●';
+  font-size: 8px;
+  left: var(--space-3);
+  position: absolute;
+  top: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Source well — textarea over a single positioned error row.
+ * ------------------------------------------------------------------------- */
+
+.well {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+
+.overlay {
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: absolute;
+}
+
+.errorRow {
+  background: color-mix(in srgb, var(--negative) 9%, transparent);
+  height: var(--editor-line);
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+
+.source {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  caret-color: var(--accent);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-cell-size);
+  grid-area: 1 / 1;
+  line-height: var(--editor-line);
+  min-height: 0;
+  min-width: 0;
+  outline: 0;
+  overflow: auto;
+  padding: var(--editor-pad-y) var(--editor-pad-x);
+  resize: none;
+  tab-size: 2;
+  /* One logical line must be one visual row or the gutter is lying about where
+     line 40 is. Long lines scroll sideways; the gutter does not move with them. */
+  white-space: pre;
+  width: 100%;
+}
+
+.source::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* Frozen while a run is in flight — the one sanctioned deviation from
+   "disabled = 45% opacity". The code still has to be read, and 13px mono at 45%
+   is not readable, so the fill goes inert and only the caret goes. */
+.source:disabled {
+  background: var(--surface-2);
+  caret-color: transparent;
+  color: var(--text-strong);
+  -webkit-text-fill-color: var(--text-strong);
+}
+
+/* ---------------------------------------------------------------------------
+ * Diagnostic — error-banner turned bottom-up: it sits under the code it is about.
+ * ------------------------------------------------------------------------- */
+
+.diagnostic {
+  align-items: center;
+  appearance: none;
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--negative) 45%, var(--border-subtle));
+  color: var(--negative-dense);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-4);
+  line-height: var(--type-body-dense-leading);
+  min-height: 28px;
+  outline: 0;
+  padding: var(--space-3) var(--space-6);
+  text-align: left;
+  transition: background var(--motion-fast);
+  width: 100%;
+}
+
+.diagnostic:hover {
+  background: color-mix(in srgb, var(--negative) 10%, transparent);
+}
+
+.diagnostic:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+.diagnosticLine {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+.diagnosticMessage {
+  flex: 1 1 auto;
+  min-width: 0;
+}
