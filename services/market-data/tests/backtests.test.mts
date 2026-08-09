@@ -12,6 +12,7 @@ import {
 import {
   BACKTEST_ENGINE_VERSION,
   BACKTEST_FULL_MIN_COVERAGE,
+  BACKTEST_TRADE_SORTS,
   BacktestCapacityError,
   BacktestConflictError,
   BacktestNotFoundError,
@@ -27,6 +28,7 @@ import {
   getBacktestRun,
   getBacktestResults,
   getBacktestTrades,
+  isBacktestTradeSort,
   normalizeStrategyMetrics,
   parseCreateBacktestInput,
   recordBacktestResult,
@@ -34,6 +36,7 @@ import {
   summarizeBacktestResults,
   type BacktestResultWrite,
   type BacktestRunResource,
+  type BacktestTradeSort,
   type ClaimedBacktestRun,
 } from '../src/backtests.ts';
 import type { Db } from '../src/db.ts';
@@ -1839,6 +1842,96 @@ test('trade ledger count and ordered page share one snapshot', async () => {
   assert.ok(pagedSql);
   assert.match(pagedSql, /offset \$3 limit \$4/);
   assert.doesNotMatch(pagedSql, /\btrade\.trade\b/);
+  assert.equal(page.sort, null);
+  assert.equal(page.direction, 'asc');
+});
+
+const PAGED_SUBQUERY = /left join lateral \(([\s\S]*?)\) as page on true/;
+
+test('sorting the trade ledger orders in the database, not in the page', async () => {
+  const calls: Array<{ text: string; values?: unknown[] }> = [];
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      calls.push({ text, values });
+      if (text.includes('select * from public.strategy_backtest_runs')) {
+        return { rowCount: 1, rows: [storedRunRow()] };
+      }
+      return {
+        rowCount: 1,
+        rows: [{ count: 9, symbol: 'MSFT', trade_ordinal: 4, trade: strategyTrade() }],
+      };
+    },
+  } as unknown as Db;
+
+  const page = await getBacktestTrades(
+    db,
+    '11111111-1111-4111-8111-111111111111',
+    0,
+    2,
+    '',
+    'netPnl',
+    'desc',
+  );
+
+  assert.equal(page.sort, 'netPnl');
+  assert.equal(page.direction, 'desc');
+  const sql = calls[1]!.text;
+  // The sort has to be applied where the page is cut, so page 2 of a sorted
+  // ledger is the next hundred of the sort — not the next hundred of run order
+  // with a sort laid over it.
+  const pagedSql = sql.match(PAGED_SUBQUERY)?.[1];
+  assert.ok(pagedSql);
+  assert.match(
+    pagedSql,
+    /order by \(trade\.trade->>'netPnl'\)::double precision desc nulls last, target\.ordinal asc, trade\.trade_ordinal asc/,
+  );
+  assert.match(pagedSql, /offset \$3 limit \$4/);
+  // Trades holding an equal value must still resolve to one stable position, or
+  // one of them shows up on two pages and another on none.
+  assert.match(pagedSql, /row_number\(\) over \(order by/);
+  assert.match(sql, /order by page\.sort_rank asc/);
+  assert.deepEqual(calls[1]!.values, [page.runId, '', 0, 2]);
+});
+
+test('every sortable trade column maps to a fixed expression and nothing else does', async () => {
+  const columns = Object.keys(BACKTEST_TRADE_SORTS) as BacktestTradeSort[];
+  assert.deepEqual(columns, [
+    'symbol',
+    'tradeOrdinal',
+    'side',
+    'entryTime',
+    'exitTime',
+    'quantity',
+    'entryPrice',
+    'exitPrice',
+    'totalCommission',
+    'netPnl',
+    'exitReason',
+  ]);
+  // This whitelist is the only thing between a query string and an `order by`,
+  // so nothing outside it may pass — including inherited object keys.
+  for (const candidate of ['', 'trade', 'netPnl desc, 1', 'NETPNL', 'toString', '__proto__']) {
+    assert.equal(isBacktestTradeSort(candidate), false, candidate);
+  }
+  for (const column of columns) assert.equal(isBacktestTradeSort(column), true);
+
+  const seen: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('select * from public.strategy_backtest_runs')) {
+        return { rowCount: 1, rows: [storedRunRow()] };
+      }
+      seen.push(text);
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+  for (const column of columns) {
+    await getBacktestTrades(db, '11111111-1111-4111-8111-111111111111', 0, 1, '', column, 'asc');
+  }
+  for (const [index, column] of columns.entries()) {
+    const pagedSql = seen[index]!.match(PAGED_SUBQUERY)?.[1];
+    assert.ok(pagedSql?.includes(`order by ${BACKTEST_TRADE_SORTS[column]} asc nulls last`), column);
+  }
 });
 
 test('legacy stored summaries normalize conservatively as schema v1', async () => {

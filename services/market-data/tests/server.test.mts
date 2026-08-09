@@ -217,12 +217,14 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
         ],
       };
     },
-    trades: async (id, offset, limit, query) => {
-      calls.push({ name: 'trades', value: { id, offset, limit, query } });
+    trades: async (id, offset, limit, query, sort, direction) => {
+      calls.push({ name: 'trades', value: { id, offset, limit, query, sort, direction } });
       return {
         runId: id,
         total: 0,
         query: query ?? '',
+        sort: sort ?? null,
+        direction: direction ?? 'asc',
         offset,
         limit,
         nextOffset: null,
@@ -282,13 +284,15 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
     assert.equal(resultsBody.statusFilter, 'queued');
 
     const tradesResponse = await fetch(
-      `${base}/backtests/${run.id}/trades?offset=25&limit=10&query=aa`,
+      `${base}/backtests/${run.id}/trades?offset=25&limit=10&query=aa&sort=netPnl&direction=desc`,
     );
     assert.equal(tradesResponse.status, 200);
     const tradesBody = (await tradesResponse.json()) as {
       runId: string;
       total: number;
       query: string;
+      sort: string | null;
+      direction: string;
       offset: number;
       limit: number;
       nextOffset: number | null;
@@ -298,11 +302,23 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       runId: run.id,
       total: 0,
       query: 'aa',
+      sort: 'netPnl',
+      direction: 'desc',
       offset: 25,
       limit: 10,
       nextOffset: null,
       trades: [],
     });
+
+    // An unsorted request stays unsorted: no implicit column, ascending default.
+    const unsortedResponse = await fetch(`${base}/backtests/${run.id}/trades`);
+    assert.equal(unsortedResponse.status, 200);
+    const unsortedBody = (await unsortedResponse.json()) as {
+      sort: string | null;
+      direction: string;
+    };
+    assert.equal(unsortedBody.sort, null);
+    assert.equal(unsortedBody.direction, 'asc');
 
     const preflightResponse = await fetch(`${base}/backtests/${run.id}/export/csv?preflight=1`);
     assert.equal(preflightResponse.status, 200);
@@ -328,7 +344,17 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
 
     assert.deepEqual(
       calls.map((call) => call.name),
-      ['universe', 'create', 'get', 'results', 'trades', 'validateExport', 'export', 'cancel'],
+      [
+        'universe',
+        'create',
+        'get',
+        'results',
+        'trades',
+        'trades',
+        'validateExport',
+        'export',
+        'cancel',
+      ],
     );
     assert.deepEqual(calls[3]!.value, {
       id: run.id,
@@ -342,9 +368,19 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       offset: 25,
       limit: 10,
       query: 'aa',
+      sort: 'netPnl',
+      direction: 'desc',
     });
-    assert.equal(calls[5]!.value, run.id);
-    assert.deepEqual(calls[6]!.value, {
+    assert.deepEqual(calls[5]!.value, {
+      id: run.id,
+      offset: 0,
+      limit: 100,
+      query: '',
+      sort: null,
+      direction: 'asc',
+    });
+    assert.equal(calls[6]!.value, run.id);
+    assert.deepEqual(calls[7]!.value, {
       format: 'csv',
       id: run.id,
     });
@@ -389,6 +425,16 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
     assert.equal((await fetch(`${base}/backtests/${backtestRun().id}/trades?limit=0`)).status, 400);
     assert.equal(
       (await fetch(`${base}/backtests/${backtestRun().id}/trades?query=${'x'.repeat(65)}`)).status,
+      400,
+    );
+    // A sort the service quietly dropped would page the caller through the
+    // ledger in an order it is not displaying, so unknown columns are refused.
+    assert.equal(
+      (await fetch(`${base}/backtests/${backtestRun().id}/trades?sort=grossPnl`)).status,
+      400,
+    );
+    assert.equal(
+      (await fetch(`${base}/backtests/${backtestRun().id}/trades?sort=netPnl&direction=up`)).status,
       400,
     );
     const unavailableExport = await fetch(

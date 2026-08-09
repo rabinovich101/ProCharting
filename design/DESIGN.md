@@ -446,6 +446,26 @@ components:
     textTransform: none
     borderBottom: "1px solid {colors.border-strong}"
     position: sticky
+  data-table-header-sortable:
+    hitTarget: whole header cell (button fills it; header padding moves to the button)
+    padding: "{spacing.s4} {spacing.s5}"
+    backgroundColor: transparent
+    textColor: "{colors.text-muted}"
+    caret: 7x4px CSS triangle, currentColor, {spacing.s3} after the label
+    caretLayout: "visibility (always reserved — sorting must not reflow the column)"
+    caretRest: hidden
+  data-table-header-sortable-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+    caretOpacity: 0.45
+  data-table-header-sortable-active:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    borderBottom: "inset 1px color-mix(in srgb, {colors.accent} 40%, transparent)"
+    caretColor: "{colors.accent}"
+    caretDirection: "down = descending, up = ascending"
+  data-table-header-sortable-focus:
+    shadow: "inset 0 0 0 2px {colors.focus-ring}"
   data-table-sticky-col:
     backgroundColor: "{colors.surface-1}"
     shadow: "1px 0 0 {colors.border-subtle}"
@@ -1154,6 +1174,34 @@ cells, 1px `{colors.border-subtle}` row rules. Three rules make it readable:
 
 Row hover is plain `{colors.surface-2}` — the universal grammar, not a partial mix.
 Tone cells use the `-dense` tokens (see § Dense/ledger tones).
+
+#### Sortable header (`data-table-header-sortable`)
+
+A header that sorts stops being a caption and becomes a control, so it is drawn as
+one: a `<button>` fills the whole cell and the cell's padding moves onto it. A
+label with a separate caret beside it is two hit targets pretending to be one, and
+the gap between them is where clicks get lost.
+
+The caret is a **7×4px CSS triangle in `currentColor`**, `{spacing.s3}` after the
+label — not a glyph, which at 11px would sit on a font's own baseline and blur.
+Its box is reserved with `visibility`, never `display`: a column must not change
+width when it becomes the sorted one. **Down means descending**, up ascending, and
+it tracks the column's text alignment (right in numeric columns, left in the
+frozen first one) so it never separates from the word it modifies.
+
+States are the universal grammar, nothing bespoke: hover fills `{colors.surface-2}`
+and previews the caret at 45% opacity — the column advertises what a click will do
+— sorted fills `{colors.accent-soft}` with a 40% `{colors.accent}` hairline laid
+inset over the header rule and colours the caret `{colors.accent}`, and keyboard
+focus is `inset 0 0 0 2px {colors.focus-ring}`.
+
+The sorted column does **not** also take `data-table-lead`. Lead marks the metric
+the table exists for and is fixed per table; sorting is transient. Two emphases
+competing in one row of headers flatten each other.
+
+Sorting a paginated table is a **server** concern. If the endpoint pages, the sort
+parameter goes to the endpoint — a header that reorders only the rows currently
+downloaded is a lie the design cannot signal its way out of.
 
 ### Metrics (`metric-tile`, `metric-band`)
 

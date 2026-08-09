@@ -1,265 +1,143 @@
-# Backtester code editor — line numbers + inline syntax diagnostics
+# Backtester Trades ledger — sort every column by clicking its header
 
-Route: `TEST/binance-chart-test/app/backtester/` (`/backtester`).
-Ask: *"there is an IDE where we write code — add numbers for each row, and if there
-is an error in the code it should auto-show on the exact line where the syntax
-error is."*
+Route: `TEST/binance-chart-test/app/backtester/` (`/backtester`), **Trades** tab.
+Ask: *"in /backtester page in Trades make option to sort each of fields in the
+table by clicking on the field"*.
 
 ## What exists today
 
-- The editor is a bare `<textarea class={labStyles.source}>` in
-  `app/backtester/BacktesterClient.tsx:1184`. No gutter, no validation.
-- Styles come from the **shared** `components/strategy/StrategyLab.module.css`,
-  which the inline Strategy Lab on `/` also loads — so `.source` must not be
-  edited in place.
-- `packages/proscript/src/index.ts` already throws `ProScriptError` with a
-  `readonly line: number | null` on every syntax failure (`compileProScript`).
-  Nothing on the client ever catches it: an invalid script is only discovered
-  after a server round trip, as a failed run.
+- `TradesPanel` (`app/backtester/BacktesterClient.tsx:1924`) renders a plain
+  `<thead>` of 11 static `<th scope="col">` labels: Symbol, #, Side, Entry, Exit,
+  Qty, Entry price, Exit price, Fees, Net P&L, Exit reason.
+- The table is **server-paginated** — 100 rows a page out of a ledger that can
+  hold thousands (`getBacktesterTrades` in `app/backtester/api.ts:852` →
+  `/api/backtester/runs/[id]/trades` → market-data `/backtests/:id/trades`).
+- Storage: `public.strategy_backtest_trades(run_id, symbol, trade_ordinal, trade
+  jsonb)`. Every sortable field except Symbol and `#` lives inside the `trade`
+  jsonb payload.
+- Page order is fixed: `target.ordinal asc, trade.trade_ordinal asc` (run order).
+- `services/market-data/tests/backtests.test.mts:1841` guards that the paging
+  subquery **never touches `trade.trade`** — the default page must stay cheap.
+- Neither this table nor the Symbols table has any sort affordance yet, and the
+  design system (`design/DESIGN.md` § Data table) does not specify one.
 
 ## Approach
 
-A textarea cannot own a gutter, so wrap it: a fixed-line-height, no-wrap
-textarea over a scroll-synced gutter column plus a single absolutely-positioned
-error row. One new self-contained component, `ProScriptEditor`, consumed by the
-backtester only — StrategyLab keeps its current editor (out of scope, and its
-density differs).
+**Sort server-side, not client-side.** Sorting only the 100 rows currently on
+screen would silently lie — "highest Net P&L" would mean "highest on page 3".
+So `sort` + `direction` become real query parameters, whitelisted at every layer,
+and changing a sort resets the page to offset 0.
 
-Only one diagnostic can exist at a time (the compiler throws on the first
-error), so the overlay is one `<div>`, not a per-line highlight layer.
+The payload guard is kept honest: the paging subquery reads `trade.trade` **only**
+when a payload column is the sort key. The default (unsorted) page emits exactly
+the SQL it emits today.
+
+Design-system flow is mandatory (`design/WORKFLOW.md`) — a sortable column header
+is a new visual element, so it is proposed, drawn in the gallery and promoted into
+`DESIGN.md` before any app code is touched.
 
 ## Checklist
 
-- [x] **0 · Investigate** — editor markup, shared CSS module, compiler error shape.
-- [x] **1 · Propose** — `design/proposals/code-editor.md`.
-- [x] **2 · Draw** — `design/gallery/components/code-editor.html` + `.pc-code-*`
-      recipes in `gallery/preview.css` + card in `gallery/index.html`.
-- [x] **3 · Review** — Playwright screenshots of the gallery page, dark + light.
-- [x] **4 · Promote** — `code-editor` / `code-editor-gutter` /
-      `code-editor-gutter-error` / `code-editor-error-row` / `code-editor-diagnostic`
-      entries in `DESIGN.md` frontmatter + `§ Code editor` prose. No new tokens.
-- [x] **5 · Implement**
-  - [x] `lib/proscriptDiagnostics.ts` — `readProScriptDiagnostic(source)` wrapping
-        `compileProScript` in try/catch, returning `{ line, message }`.
-  - [x] `components/strategy/ProScriptEditor.tsx` + `.module.css` — gutter,
-        no-wrap source, scroll sync, error row, diagnostic strip, caret line.
-  - [x] `BacktesterClient.tsx` — swap the `<textarea>` for `<ProScriptEditor>`,
-        debounced diagnostic state.
-- [x] **6 · Verify** — Playwright: gutter numbering, scroll sync, an error typed
-      on a known line lands on that row, both themes, mobile width. Grep gate for
-      hardcoded colors. `pnpm test`.
-- [x] **7 · Sync** — `ARCHITECTURE.md`, this review section, commit + push, clean
-      screenshots.
+### Design system (stages 1–4)
+- [x] 1. Proposal `design/proposals/data-table-sort.md` — anatomy, states, tokens.
+- [x] 2. Draw the sortable header in `design/gallery/components/data-table.html`
+      (rest / hover / asc / desc / focus, both themes) + `.pc-th-sort` recipe in
+      `design/gallery/preview.css`.
+- [x] 3. Review against the gallery in Playwright, both themes.
+- [x] 4. Promote: `data-table-header-sortable` (+ `-hover`, `-active`) into
+      `DESIGN.md` frontmatter and a prose spec in § Data table. Delete proposal.
+
+### Service (market-data)
+- [x] 5. `backtests.ts`: `BACKTEST_TRADE_SORTS` whitelist (key → SQL expression),
+      `BacktestTradeSort` / `BacktestSortDirection` types, `sort`/`direction` on
+      `BacktestTradesPage`.
+- [x] 6. `getBacktestTrades(db, id, offset, limit, query, sort, direction)` — stable
+      total order (sort key, then `target.ordinal`, then `trade_ordinal`), payload
+      column referenced only for payload sorts.
+- [x] 7. `BacktestApi.trades` signature + `createBacktestApi` wiring.
+- [x] 8. `server.ts`: parse/validate `sort` + `direction`, 400 on anything unknown.
+- [x] 9. Unit tests: default SQL unchanged (payload guard holds), payload sort
+      orders by the jsonb expression, invalid sort rejected, HTTP contract.
+
+### App
+- [x] 10. `api.ts`: `sort`/`direction` on `BacktesterTradesQuery`, sent as params,
+      echoed back on `BacktesterTradesPage`.
+- [x] 11. `BacktesterClient.tsx`: `tradeSort` state, offset reset on sort change,
+      `SortableHeader` cell with `aria-sort` + a real `<button>`, sensible default
+      direction per column type (text → asc, numbers/time → desc).
+- [x] 12. `backtester.module.css`: `.sortHeader` states consuming the promoted
+      tokens only. No new hex.
+- [x] 13. Reset sort when a new run starts / the run is cleared.
+
+### Verify
+- [x] 14. `pnpm --filter market-data test` (service unit + HTTP tests).
+- [x] 15. Playwright e2e: sort request contract, `aria-sort`, direction toggle,
+      offset reset — `tests/e2e/backtester.spec.ts`.
+- [x] 16. Playwright visual: app header vs gallery spec, both themes; grep gate for
+      hardcoded colors; clean screenshots.
+- [x] 17. `ARCHITECTURE.md` sync + review section below.
 
 ## Review
 
-### What shipped
+### What changed
 
-**`lib/proscriptDiagnostics.ts` (new).** One function, `readProScriptDiagnostic(source)`.
-It runs the same `compileProScript` the service does, catches `ProScriptError`, and
-returns `{ line, message }` — with the compiler's own `"Line N: "` prefix stripped,
-because the UI renders the line number as its own element beside the message. A blank
-source returns `null` rather than "Add a strategy declaration": an empty editor is not
-a mistake yet. No parser logic was duplicated.
+**Server-side sort, whitelisted end to end.** The Trades ledger pages at 100 rows
+on the server, so a client-only sort would have reordered the visible page and
+called it the ledger. Instead `sort`/`direction` travel as query parameters from
+the header click down to one `order by` in Postgres:
 
-**`components/strategy/ProScriptEditor.tsx` + `.module.css` (new).** A controlled
-editor taking `value` / `onChange` / `diagnostic`:
+- `services/market-data/src/backtests.ts` — `BACKTEST_TRADE_SORTS` maps the 11
+  column keys to fixed SQL expressions (`trade.symbol`, `trade.trade_ordinal`, and
+  nine `trade.trade->>'…'` casts). Nothing outside that map can reach an
+  `order by`. `getBacktestTrades` composes
+  `<key> <dir> nulls last, target.ordinal asc, trade.trade_ordinal asc` — the
+  trailing pair makes every ordering a *total* order, without which two trades
+  holding the same net P&L could appear on both page 1 and page 2.
+- The paging subquery still selects only the primary-key columns when no payload
+  sort is asked for, so the default page emits the SQL it emitted before and the
+  existing "no `trade.trade` in the paged subquery" guard still passes. When a
+  payload sort is requested, a `row_number()` computed under the sort carries the
+  order out to the outer payload join.
+- `server.ts` validates both parameters and answers 400 on anything unknown — a
+  sort the service quietly dropped would page the reader through the ledger in an
+  order the screen is not showing.
 
-```
-┌ gutter ┬ source ─────────────────────────┐
-│    1   │ strategy "EMA crossover"        │
-│    2   │ initial_capital = 10000         │
-│ ●  8   │ fast = ema(clse, 12)            │  ← gutter marker + row wash
-│   12   │ exit long when crossunder(…)    │  ← caret line, brighter number
-├────────┴─────────────────────────────────┤
-│ Line 8   Unknown series "clse". …        │  ← diagnostic strip (a button)
-└──────────────────────────────────────────┘
-```
+**The header.** `SortableHeader` renders each `<th>` with `aria-sort` and a real
+`<button>` filling the cell, so every column is operable by keyboard and announced
+correctly. First click takes the column's natural direction — text ascending
+(A→Z), numbers and timestamps descending, because nobody opens "Net P&L" looking
+for the smallest loss — and a second click flips it. Changing the sort resets
+`tradeOffset` to 0 (page 3 of "by date" is not page 3 of "by net P&L"), and
+starting a new run clears the sort entirely.
 
-Three decisions carry it:
-
-1. **A hard 21px row height, not `line-height: 1.62`.** The gutter and the wash place
-   rows by multiplying that number, so a computed 13 × 1.62 = 21.06px would drift a
-   full pixel every ~17 rows and visibly desync the numbers from the code.
-2. **The textarea does not wrap** (`white-space: pre`, `wrap="off"`). One logical line
-   must be one visual row or the gutter is lying. Long lines scroll sideways instead.
-3. **Scroll sync writes transforms through refs, not state.** `onScroll` sets
-   `translateY(-scrollTop)` on the gutter body and the overlay directly — re-rendering
-   400 gutter rows per scroll frame is the one thing that would make this feel cheap.
-
-The caret line marks its gutter number `--text-strong`; the error line marks it
-`--negative-dense` with a `●` in the gutter's left slot and paints a `--negative` 9%
-wash across the row. Clicking the strip focuses the textarea, selects the offending
-line and scrolls it into view. `aria-invalid` + `aria-errormessage` tie the strip to
-the field, and it is `role="status"` `aria-live="polite"` so the error is announced
-without stealing focus mid-typing. The focus ring is an `outline` on the surface, not
-a `box-shadow`: outlines paint after descendants, so the ring survives over the gutter
-and source fills.
-
-**`BacktesterClient.tsx`.** The `<textarea>` became a `<ProScriptEditor>`;
-`handleSourceKeyDown` kept `Ctrl/⌘ Enter` and gave up `Tab` (the editor owns
-tab-to-indent now). The diagnostic is computed in a 220ms debounced effect and
-suppressed while a run is in flight. The pane header and footer are untouched.
+**Design first.** The sortable header did not exist in the design system, so it
+was proposed, drawn in `design/gallery/components/data-table.html` and promoted
+into `design/DESIGN.md` as `data-table-header-sortable` before any app CSS was
+written. It follows the universal state grammar: hover `--surface-2`, sorted
+`--accent-soft` + `--text-strong` + a 40% accent hairline, focus `--focus-ring`.
+The caret is a CSS triangle in `currentColor` — crisp at this size, no icon font —
+laid out with `visibility` so sorting never reflows a column.
 
 ### Verification
 
-Playwright/CDP against `pnpm dev`, signed in. `/backtester` is a light-only page
-(`data-theme="light"` on its `<main>`), so there is no dark polarity to check in the
-app; the gallery page carries both.
-
-| Check | Result |
-|---|---|
-| Gutter renders 1…N, mono, right-aligned, `tabular-nums` | pass — 14 rows for 14 lines |
-| Gutter row 1 top == textarea top + padding-top; step == 21.000px | pass — 164.547 / 164.547, step 21 |
-| `clse` typo on line 8 → `data-error` on row 8, wash top == row 8 top | pass — both 311.547 |
-| Strip text, `aria-invalid`, `aria-errormessage` → strip id | pass — "Line 8 · Unknown series…" |
-| Fix the typo → wash, strip and `aria-invalid` all clear | pass |
-| Click strip → line selected, textarea focused, gutter caret moves to 8 | pass |
-| 105-line source scrolled to the bottom | pass — transform −1730px, row 104 == wash top, strip "Line 104" |
-| Long line: 933px content in a 320px well, `scrollLeft` 400 | pass — gutter x-offset 0, wash still aligned |
-| Caret marker follows click / arrow keys / typing | pass — 11, 1, 15 |
-| Frozen (run in flight) — `--surface-2` fill, caret transparent, ink `--text-strong` | pass |
-| Focus ring — `2px solid rgb(106,95,193)` = light `--focus-ring`, offset −2px | pass |
-| 1200 / 960 / 375 widths | pass |
-| `grep -nE "#hex\|rgba?\(" ProScriptEditor.module.css \| grep -v "var(--"` | no matches |
-| `npx tsc --noEmit`, `npx eslint` on changed files | clean |
-| `pnpm test` | green (7 suites, exit 0) |
-| `npx playwright test backtester.spec.ts strategy-lab.spec.ts` | 27 passed, 2 failed |
-
-**The 2 e2e failures are pre-existing and unrelated.** Both are in
-`strategy-lab.spec.ts` (the inline dock on `/`, which this work does not touch): the
-"Strategy tester" button no longer reveals the lab region. Confirmed by stashing the
-`BacktesterClient.tsx` change and re-running — the same two fail on the baseline.
-
-**One pre-existing bug found while testing, not fixed here.** The backtester's saved
-source does not survive a reload: the restore effect flips
-`sourceStorageReadyRef.current = true` before its `setSource(saved)` has been
-committed, so the persist effect — declared after it — writes `DEFAULT_PROSCRIPT_SOURCE`
-over the saved value on the same mount, and StrictMode's second mount then re-reads the
-default. Reproduced identically on the unmodified baseline, so it is not caused by this
-work; raised as a separate task rather than folded in.
+- `services/market-data`: `tsc --noEmit` clean, 116 tests pass (2 new SQL/whitelist
+  tests, HTTP contract extended for `sort`/`direction` and the two 400s).
+- App: `tsc --noEmit` and eslint clean; 29/29 `tests/e2e/backtester.spec.ts` pass,
+  including two new specs (server sort contract, offset reset, direction toggle,
+  all 11 columns, reset on new run).
+- Design parity: computed styles captured from the running app match the gallery
+  exactly in **both** themes — th padding 0, button `8px 10px`, gap 6px, rest
+  `--text-muted` with the caret hidden, hover `--surface-2` with the caret at
+  0.45, sorted `--accent-soft` + inset 40% accent hairline + accent caret, and
+  keyboard focus resolving to `#6a5fc1` (`--focus-ring`) with `:focus-visible`
+  matching after Tab. Rubik renders (not a fallback face). Grep gate: no new
+  hardcoded colors in `backtester.module.css` or `preview.css`. Screenshots
+  deleted.
 
 ### Notes
 
-- The Strategy Lab dock on `/` still uses the plain textarea. It is a different
-  density (12px vs 13px) and was not part of the ask; `ProScriptEditor` takes its
-  geometry from CSS custom properties, so adopting it there later is a swap.
-- The Run button is deliberately **not** disabled on a diagnostic. Showing the error
-  is the ask; blocking submission is a behavior change, and the server stays the
-  authority on what compiles — a false clean or false error must never gate a run.
-- Design flow: `design/proposals/code-editor.md` → `design/gallery/components/code-editor.html`
-  + `.pc-code-*` in `preview.css` + a gallery card → promoted as 11 `code-editor*`
-  entries and a `§ Code editor` prose section in `DESIGN.md`. No new tokens. The
-  proposal file was deleted on promotion, per `design/WORKFLOW.md`.
-
----
-
-# Bug — saved ProScript source lost on reload (mount-order race)
-
-Pre-existing on the unmodified baseline, unrelated to the editor work above; it is
-the bug raised at the end of that review, now fixed.
-
-## Root cause
-
-`BacktesterClient.tsx` restores the source in a mount effect and mirrors it back to
-`localStorage` in a later `useEffect(…, [source])`, gated on `sourceStorageReadyRef`.
-A ref written inside the restore effect already reads `true` when the persist effect
-runs **in the same commit pass**, where `source` is still `DEFAULT_PROSCRIPT_SOURCE`
-— so the mount pass writes the default over the saved script. Under StrictMode's dev
-double-mount the second setup then re-reads that just-overwritten default, and the
-user's script is gone for good.
-
-A ref cannot fix this. Refs survive the simulated remount, so a "skip the first run"
-ref still writes on the second setup — which also runs before any re-render. Gating on
-the *value* fails for the same reason: every mount-pass setup sees the stale `source`.
-The flag has to be **state**, because only a state change forces a new render, and the
-persist effect's first run is then guaranteed to carry the restored source.
-
-## Checklist
-
-- [x] **0 · Investigate** — confirm the ordering and the StrictMode amplification.
-- [x] **1 · Fix** — replace `sourceStorageReadyRef` with `sourceRestored` state, set
-      in the restore effect's `finally`; the persist effect returns until it is true.
-- [x] **2 · Audit `RUN_STORAGE_KEY`** — same mount path, different mechanism.
-- [x] **3 · Verify** — dev server: edit → reload survives; Restore example → reload
-      survives; baseline re-checked to prove the test can fail.
-
-## Review
-
-### The change
-
-Three lines, one file, `app/backtester/BacktesterClient.tsx`:
-
-```diff
--const sourceStorageReadyRef = useRef(false);
- const [source, setSource] = useState(DEFAULT_PROSCRIPT_SOURCE);
-+const [sourceRestored, setSourceRestored] = useState(false);
-
- // restore effect
--} finally { sourceStorageReadyRef.current = true; }
-+} finally { setSourceRestored(true); }
-
- // persist effect
--if (!sourceStorageReadyRef.current) return;
-+if (!sourceRestored) return;
--}, [source]);
-+}, [source, sourceRestored]);
-```
-
-`setSource(saved)` and `setSourceRestored(true)` are batched into the same render, so
-when the gate opens `source` is necessarily the restored value — the first write is a
-no-op rewrite of what storage already holds, and the default is never written over a
-saved script. Both effect declarations stay where they were; the ordering stops
-mattering. A comment on the state records *why it is state and not a ref*, since a ref
-is the obvious-looking simplification that silently reintroduces the bug.
-
-### `RUN_STORAGE_KEY` is not affected — and structurally cannot be
-
-The two keys use different persistence mechanisms:
-
-| | `…proscript.source.v1` | `…backtester.current-run.v1` |
-|---|---|---|
-| Written by | a mirror effect on `[source]` | `persistCurrentRunId(…)`, called inline |
-| When | after a render, from a possibly stale value | at the moment of the transition |
-| Mount-pass write? | yes — that was the bug | no |
-
-Every run-id write is event-driven: `startRun` (`:716`, `:730`, `:733`, `:742`, `:745`)
-and `clearCurrentRun` (`:481`), whose six call sites are all user actions each guarded by
-`if (activeRun || runRestorePending) return;`. The only mount-path write is the restore
-effect's own definite-failure branch (`:532`), which removes an id the server rejected —
-intended cleanup, not a stale mirror. There is no `useEffect(…, [run])`, so no window
-exists in which a stale render value can be written back. Confirmed live: a fresh mount
-with no saved run leaves the key absent rather than writing to it.
-
-### Verification
-
-Dev server (`pnpm dev`, StrictMode on — Next defaults `reactStrictMode: true`), signed in,
-`/backtester`. Edits driven through the native value setter + `input` event so React's
-value tracker sees a real user edit.
-
-| Check | Result |
-|---|---|
-| Edit → storage holds the edit | pass |
-| Edit → reload → editor **and** storage still hold the edit | pass |
-| Second consecutive reload (the StrictMode-permanent case) | pass — `initial_capital = 4242` intact |
-| "Restore example" → storage holds the default | pass |
-| "Restore example" → reload → default survives | pass |
-| Seeded run id → mount → cleared **only** via "Saved run could not be restored. Invalid backtest run id." | pass — intended branch, and the source key was untouched throughout |
-| Fresh mount, no saved run → run key stays absent | pass |
-| `npx tsc --noEmit` | clean |
-| Console | no React errors; only 503/DNS failures from the offline market-data upstreams ("Universe unavailable") |
-
-**Sensitivity check.** A passing test proves nothing if it cannot fail, so the file was
-reverted to its pre-fix version (`git checkout 4d971a2 -- BacktesterClient.tsx`) and the
-identical steps re-run: `# BASELINE PROBE …` was in storage before the reload and both
-storage and editor came back as `# ProScript v1 — EMA crossover` after it. The harness
-detects the bug; the fix is what makes it pass. File restored from `HEAD` afterwards and
-the full pass re-run green.
-
-### Note on the commit
-
-The fix was swept into `335aca2` ("feat(backtester): give the ProScript editor a gutter
-and inline diagnostics") by a concurrent commit in another session while the edits were
-in the working tree. The change is correct and committed, but it is filed under an
-unrelated message — worth a `git notes` or a mention in the PR body, since a later
-bisect for this bug will not find it by subject.
+- Sorting is per-run UI state, not persisted; a reload returns to run order.
+- While a re-sort is in flight the rows are withheld exactly as they are during
+  paging and search — the previous order is not a preview of the new one.
+- The Symbols table was deliberately left alone: separate endpoint, its own status
+  filter, and the ask was scoped to Trades.

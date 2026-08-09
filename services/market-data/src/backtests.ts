@@ -178,10 +178,42 @@ export interface BacktestTradeResource extends StrategyTrade {
   tradeOrdinal: number;
 }
 
+/**
+ * Sortable trade columns → the SQL expression that orders them. Only keys of this
+ * map ever reach the query, so no caller-supplied text is interpolated into SQL.
+ *
+ * `symbol` and `tradeOrdinal` are real columns; everything else lives in the
+ * `trade` jsonb payload and is cast out of it. Payload sorts are the only reason
+ * the paging subquery is allowed to read `trade.trade` at all — see
+ * `getBacktestTrades`.
+ */
+export const BACKTEST_TRADE_SORTS = {
+  symbol: 'trade.symbol',
+  tradeOrdinal: 'trade.trade_ordinal',
+  side: "trade.trade->>'side'",
+  entryTime: "(trade.trade->>'entryTime')::double precision",
+  exitTime: "(trade.trade->>'exitTime')::double precision",
+  quantity: "(trade.trade->>'quantity')::double precision",
+  entryPrice: "(trade.trade->>'entryPrice')::double precision",
+  exitPrice: "(trade.trade->>'exitPrice')::double precision",
+  totalCommission: "(trade.trade->>'totalCommission')::double precision",
+  netPnl: "(trade.trade->>'netPnl')::double precision",
+  exitReason: "trade.trade->>'exitReason'",
+} as const satisfies Record<string, string>;
+
+export type BacktestTradeSort = keyof typeof BACKTEST_TRADE_SORTS;
+export type BacktestSortDirection = 'asc' | 'desc';
+
+export const isBacktestTradeSort = (value: string): value is BacktestTradeSort =>
+  Object.hasOwn(BACKTEST_TRADE_SORTS, value);
+
 export interface BacktestTradesPage {
   runId: string;
   total: number;
   query: string;
+  /** null = the ledger's own order: run target order, then trade ordinal. */
+  sort: BacktestTradeSort | null;
+  direction: BacktestSortDirection;
   offset: number;
   limit: number;
   nextOffset: number | null;
@@ -877,10 +909,24 @@ export const getBacktestTrades = async (
   offset: number,
   limit: number,
   query = '',
+  sort: BacktestTradeSort | null = null,
+  direction: BacktestSortDirection = 'asc',
 ): Promise<BacktestTradesPage> => {
   assertRunId(id);
   await getBacktestRun(db, id);
   const normalizedQuery = query.trim().toUpperCase();
+  // The run's own order is the tiebreak of every sort, not just the default one:
+  // without a total order two trades holding the same net P&L could land on both
+  // page 1 and page 2, or on neither.
+  const runOrder = 'target.ordinal asc, trade.trade_ordinal asc';
+  const pageOrder = sort
+    ? `${BACKTEST_TRADE_SORTS[sort]} ${direction} nulls last, ${runOrder}`
+    : runOrder;
+  // The paging subquery reads only the primary-key columns unless a payload
+  // column is what we are sorting by — the default page must not pay to
+  // deserialize every trade in the run just to find the first hundred.
+  const pageRank = sort ? `, row_number() over (order by ${pageOrder}) as sort_rank` : '';
+  const outerOrder = sort ? 'page.sort_rank asc' : 'page.target_ordinal asc, page.trade_ordinal asc';
   const pageResult = await db.query(
     `select total.count, page.symbol, page.trade_ordinal, payload.trade
        from (
@@ -892,20 +938,20 @@ export const getBacktestTrades = async (
        left join lateral (
          select target.ordinal as target_ordinal,
                 trade.symbol,
-                trade.trade_ordinal
+                trade.trade_ordinal${pageRank}
            from public.strategy_backtest_trades as trade
            join public.strategy_backtest_targets as target
              on target.run_id = trade.run_id and target.symbol = trade.symbol
           where trade.run_id = $1
             and ($2 = '' or position($2 in trade.symbol) > 0)
-          order by target.ordinal asc, trade.trade_ordinal asc
+          order by ${pageOrder}
           offset $3 limit $4
        ) as page on true
        left join public.strategy_backtest_trades as payload
          on payload.run_id = $1
         and payload.symbol = page.symbol
         and payload.trade_ordinal = page.trade_ordinal
-      order by page.target_ordinal asc, page.trade_ordinal asc`,
+      order by ${outerOrder}`,
     [id, normalizedQuery, offset, limit],
   );
   const total = Number((pageResult.rows[0] as { count?: number } | undefined)?.count ?? 0);
@@ -928,6 +974,8 @@ export const getBacktestTrades = async (
     runId: id,
     total,
     query: normalizedQuery,
+    sort,
+    direction,
     offset,
     limit,
     nextOffset: offset + trades.length < total ? offset + trades.length : null,
@@ -963,7 +1011,14 @@ export interface BacktestApi {
     query?: string,
     status?: BacktestResultStatus | null,
   ): Promise<BacktestResultsPage>;
-  trades(id: string, offset: number, limit: number, query?: string): Promise<BacktestTradesPage>;
+  trades(
+    id: string,
+    offset: number,
+    limit: number,
+    query?: string,
+    sort?: BacktestTradeSort | null,
+    direction?: BacktestSortDirection,
+  ): Promise<BacktestTradesPage>;
   exportReport(
     id: string,
     format: BacktestExportFormat,
@@ -1014,7 +1069,8 @@ export const createBacktestApi = (
   get: (id) => getBacktestRun(db, id),
   results: (id, offset, limit, query, status) =>
     getBacktestResults(db, id, offset, limit, query, status),
-  trades: (id, offset, limit, query) => getBacktestTrades(db, id, offset, limit, query),
+  trades: (id, offset, limit, query, sort, direction) =>
+    getBacktestTrades(db, id, offset, limit, query, sort, direction),
   exportReport: async (id, format, signal) => {
     const run = await getExportableBacktestRun(db, id, signal);
     return createBacktestExportFromSource(

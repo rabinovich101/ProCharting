@@ -29,7 +29,9 @@ import {
   type BacktesterRun,
   type BacktesterSidePerformance,
   type BacktesterScope,
+  type BacktesterSortDirection,
   type BacktesterSummary,
+  type BacktesterTradeSort,
   type BacktesterTradesPage,
   type UniverseResponse,
   type UniverseSecurity,
@@ -77,10 +79,40 @@ const EMPTY_TRADES: BacktesterTradesPage = {
   items: [],
   total: 0,
   query: '',
+  sort: null,
+  direction: 'asc',
   offset: 0,
   limit: RESULT_PAGE_SIZE,
   nextOffset: null,
 };
+
+interface TradeSortState {
+  column: BacktesterTradeSort;
+  direction: BacktesterSortDirection;
+}
+
+/**
+ * The ledger columns, in render order, each with the direction its *first* click
+ * applies. Text reads naturally from A; a number or a timestamp is asked about
+ * from the top — nobody opens "Net P&L" to find the smallest loss first.
+ */
+const TRADE_COLUMNS: ReadonlyArray<{
+  sort: BacktesterTradeSort;
+  label: string;
+  first: BacktesterSortDirection;
+}> = [
+  { sort: 'symbol', label: 'Symbol', first: 'asc' },
+  { sort: 'tradeOrdinal', label: '#', first: 'asc' },
+  { sort: 'side', label: 'Side', first: 'asc' },
+  { sort: 'entryTime', label: 'Entry', first: 'desc' },
+  { sort: 'exitTime', label: 'Exit', first: 'desc' },
+  { sort: 'quantity', label: 'Qty', first: 'desc' },
+  { sort: 'entryPrice', label: 'Entry price', first: 'desc' },
+  { sort: 'exitPrice', label: 'Exit price', first: 'desc' },
+  { sort: 'totalCommission', label: 'Fees', first: 'desc' },
+  { sort: 'netPnl', label: 'Net P&L', first: 'desc' },
+  { sort: 'exitReason', label: 'Exit reason', first: 'asc' },
+];
 
 const TIMEFRAME_OPTIONS = [
   { value: '1m', label: '1 minute' },
@@ -408,6 +440,7 @@ function BacktesterWorkspace() {
   const [tradeOffset, setTradeOffset] = useState(0);
   const [tradeQueryInput, setTradeQueryInput] = useState('');
   const [tradeQuery, setTradeQuery] = useState('');
+  const [tradeSort, setTradeSort] = useState<TradeSortState | null>(null);
   const [exportFormat, setExportFormat] = useState<ReportExportFormat | null>(null);
   const [exportError, setExportError] = useState('');
   const [exportStatusMessage, setExportStatusMessage] = useState('');
@@ -478,6 +511,7 @@ function BacktesterWorkspace() {
     setTradesError('');
     setResultOffset(0);
     setTradeOffset(0);
+    setTradeSort(null);
     setExportFormat(null);
     setExportError('');
     setExportStatusMessage('');
@@ -673,6 +707,8 @@ function BacktesterWorkspace() {
         offset: tradeOffset,
         limit: RESULT_PAGE_SIZE,
         query: tradeQuery,
+        sort: tradeSort?.column ?? null,
+        direction: tradeSort?.direction ?? 'asc',
       },
       controller.signal,
     )
@@ -685,7 +721,31 @@ function BacktesterWorkspace() {
         if (!controller.signal.aborted) setTradesLoading(false);
       });
     return () => controller.abort();
-  }, [activeTab, run?.completed, run?.id, run?.state, tradeOffset, tradeQuery]);
+  }, [
+    activeTab,
+    run?.completed,
+    run?.id,
+    run?.state,
+    tradeOffset,
+    tradeQuery,
+    tradeSort?.column,
+    tradeSort?.direction,
+  ]);
+
+  // Sorting reorders the whole ledger server-side, so the reader is no longer on
+  // the page they were on — page 3 of "by date" has nothing to do with page 3 of
+  // "by net P&L". Send them back to the top of the new order.
+  const handleTradeSort = useCallback((column: BacktesterTradeSort) => {
+    setTradeOffset(0);
+    setTradeSort((current) =>
+      current?.column === column
+        ? { column, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+        : {
+            column,
+            direction: TRADE_COLUMNS.find((entry) => entry.sort === column)?.first ?? 'asc',
+          },
+    );
+  }, []);
 
   const handleScopeChange = (nextScope: BacktesterScope) => {
     if (activeRun || runRestorePending) return;
@@ -1356,10 +1416,12 @@ function BacktesterWorkspace() {
                     onPrevious={() => setTradeOffset(Math.max(0, tradeOffset - RESULT_PAGE_SIZE))}
                     onQueryChange={setTradeQueryInput}
                     onSearch={applyTradeSearch}
+                    onSort={handleTradeSort}
                     panelId={tradesPanelId}
                     query={tradeQueryInput}
                     requestedQuery={tradeQuery}
                     run={run}
+                    sort={tradeSort}
                     tabId={tradesTabId}
                     trades={trades}
                   />
@@ -1921,6 +1983,37 @@ function SymbolsPanel({
   );
 }
 
+/**
+ * One header cell that is entirely a button: the label and its caret must never
+ * be two hit targets (see DESIGN.md § Data table → Sortable header).
+ */
+function SortableHeader({
+  active,
+  direction,
+  label,
+  onSort,
+  sort,
+}: {
+  active: boolean;
+  direction: BacktesterSortDirection;
+  label: string;
+  onSort: (column: BacktesterTradeSort) => void;
+  sort: BacktesterTradeSort;
+}) {
+  return (
+    <th aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'} scope="col">
+      <button
+        className={`${styles.sortHeader}${active ? ` ${styles.sortHeaderActive}` : ''}`}
+        data-direction={active ? direction : undefined}
+        onClick={() => onSort(sort)}
+        type="button"
+      >
+        {label}
+      </button>
+    </th>
+  );
+}
+
 function TradesPanel({
   loading,
   offset,
@@ -1928,10 +2021,12 @@ function TradesPanel({
   onPrevious,
   onQueryChange,
   onSearch,
+  onSort,
   panelId,
   query,
   requestedQuery,
   run,
+  sort,
   tabId,
   trades,
 }: {
@@ -1941,16 +2036,22 @@ function TradesPanel({
   onPrevious: () => void;
   onQueryChange: (query: string) => void;
   onSearch: (event: FormEvent) => void;
+  onSort: (column: BacktesterTradeSort) => void;
   panelId: string;
   query: string;
   requestedQuery: string;
   run: BacktesterRun | null;
+  sort: TradeSortState | null;
   tabId: string;
   trades: BacktesterTradesPage;
 }) {
   const requestChanged =
     trades.offset !== offset ||
-    trades.query.trim().toUpperCase() !== requestedQuery.trim().toUpperCase();
+    trades.query.trim().toUpperCase() !== requestedQuery.trim().toUpperCase() ||
+    // A re-sort replaces every row, so the old page is not a preview of the new
+    // one — hold it back rather than show the wrong order under the new caret.
+    trades.sort !== (sort?.column ?? null) ||
+    trades.direction !== (sort?.direction ?? 'asc');
   const hideStaleTrades = loading && requestChanged;
   const firstVisible = trades.total === 0 ? 0 : trades.offset + 1;
   const lastVisible = Math.min(trades.total, trades.offset + trades.items.length);
@@ -2013,17 +2114,16 @@ function TradesPanel({
             </caption>
             <thead>
               <tr>
-                <th scope="col">Symbol</th>
-                <th scope="col">#</th>
-                <th scope="col">Side</th>
-                <th scope="col">Entry</th>
-                <th scope="col">Exit</th>
-                <th scope="col">Qty</th>
-                <th scope="col">Entry price</th>
-                <th scope="col">Exit price</th>
-                <th scope="col">Fees</th>
-                <th scope="col">Net P&amp;L</th>
-                <th scope="col">Exit reason</th>
+                {TRADE_COLUMNS.map((column) => (
+                  <SortableHeader
+                    active={sort?.column === column.sort}
+                    direction={sort?.direction ?? column.first}
+                    key={column.sort}
+                    label={column.label}
+                    onSort={onSort}
+                    sort={column.sort}
+                  />
+                ))}
               </tr>
             </thead>
             <tbody>

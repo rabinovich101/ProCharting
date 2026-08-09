@@ -494,7 +494,17 @@ or stale-running jobs, compiles the frozen strategy once, resumes by skipping
 idempotently persisted `(run_id, symbol)` rows, and writes each result plus all of
 its trades in the same lease-fenced SQL statement before updating progress. The
 service exposes those rows through bounded `GET /backtests/:id/trades` pages; the
-Next app forwards them at `/api/backtester/runs/:id/trades`. Cancellation stops
+Next app forwards them at `/api/backtester/runs/:id/trades`. Those pages accept
+`sort` + `direction`, so clicking a Trades column header reorders the **whole**
+ledger rather than the hundred rows already downloaded. `sort` must name one of
+the eleven columns in `BACKTEST_TRADE_SORTS`, which maps each to a fixed SQL
+expression (`symbol`/`trade_ordinal` are columns; the other nine are cast out of
+the `trade` JSONB) — nothing else reaches an `order by`, and an unknown column is
+a 400 rather than a silently unsorted page. Every ordering ends in
+`target.ordinal, trade_ordinal`, making it a total order so equal values cannot
+appear on two pages. The paging subquery still reads only the primary-key columns
+unless a JSONB column is the sort key, so the default page costs what it always
+did. Cancellation stops
 scheduling after the active symbol and preserves completed rows. A partial unique
 index permits only one queued/running full-US job
 across service replicas. Redis is not used because production Redis persistence is

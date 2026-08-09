@@ -125,6 +125,58 @@
   </section>
 
   <section class="spec-section">
+    <h2>data-table-header-sortable — the header becomes a control</h2>
+    <div class="pc-table-wrap pc-density-wb" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); max-width: 620px;">
+      <table class="pc-table" style="min-width: 620px;">
+        <thead>
+          <tr>
+            <th scope="col" aria-sort="none"><button class="pc-th-sort" type="button">Symbol</button></th>
+            <th scope="col" aria-sort="none"><button class="pc-th-sort is-hover" type="button">Entry</button></th>
+            <th scope="col" aria-sort="descending"><button class="pc-th-sort is-active" data-direction="desc" type="button">Net P&amp;L</button></th>
+            <th scope="col" aria-sort="none"><button class="pc-th-sort is-focus" type="button">Fees</button></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">NVDA</th><td>2026‑03‑14 15:30</td><td class="lead" data-tone="positive">+1,284.60</td><td>4.12</td></tr>
+          <tr><th scope="row">AAPL</th><td>2026‑02‑02 14:45</td><td class="lead" data-tone="positive">+318.04</td><td>2.90</td></tr>
+          <tr><th scope="row">TSLA</th><td>2026‑01‑28 16:00</td><td class="lead" data-tone="negative">−742.18</td><td>3.55</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="spec-row" style="margin-top: var(--space-5);">
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 132px;"><thead><tr><th><button class="pc-th-sort" type="button">Fees</button></th></tr></thead></table>
+        <span class="spec-tag">rest · caret hidden</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 132px;"><thead><tr><th><button class="pc-th-sort is-hover" type="button">Fees</button></th></tr></thead></table>
+        <span class="spec-tag">hover · --surface-2 · caret 45%</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 132px;"><thead><tr><th><button class="pc-th-sort is-active" data-direction="asc" type="button">Fees</button></th></tr></thead></table>
+        <span class="spec-tag">active asc · --accent-soft</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 132px;"><thead><tr><th><button class="pc-th-sort is-active" data-direction="desc" type="button">Fees</button></th></tr></thead></table>
+        <span class="spec-tag">active desc</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 132px;"><thead><tr><th><button class="pc-th-sort is-focus" type="button">Fees</button></th></tr></thead></table>
+        <span class="spec-tag">keyboard focus · --focus-ring</span>
+      </div>
+    </div>
+    <p class="spec-note">The <strong>whole cell</strong> is the button — a label and a caret that can be
+      missed between them is two hit targets pretending to be one. The caret is a CSS triangle in
+      <code>currentColor</code>, laid out permanently with <code>visibility</code> so activating a sort never
+      reflows the column; it points <strong>down for descending</strong>, up for ascending, and previews at 45%
+      on hover so a column advertises what the click will do. State grammar is the universal one:
+      hover <code>--surface-2</code>, sorted <code>--accent-soft</code> with a 40% accent hairline over the
+      header rule, focus <code>--focus-ring</code>. The sorted column does <em>not</em> also take
+      <code>data-table-lead</code> — lead marks what the table is for and is fixed; sorting is transient, and
+      two emphases flatten both.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>data-table-sticky-col — separation, not smear</h2>
     <div class="spec-row" style="align-items: flex-start;">
       <div class="spec-item" style="flex: 1 1 300px; min-width: 0;">
