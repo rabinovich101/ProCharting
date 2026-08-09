@@ -56,6 +56,43 @@
     </div>
   </section>
 
+  <section class="spec-section">
+    <h2>filter row — chip groups under the search band (universe pickers)</h2>
+    <div class="pc-modal" style="width: min(560px, 100%);">
+      <div class="pc-modal-header"><h3>Choose US-listed symbols</h3><button class="pc-icon-btn" type="button" aria-label="Close">✕</button></div>
+      <div class="pc-search-band"><input class="pc-input" placeholder="Ticker symbol" /></div>
+      <div class="pc-filter-row">
+        <div class="pc-filter-group">
+          <span>Index</span>
+          <div class="pc-filter-chips">
+            <button class="pc-chip is-selected" type="button">S&amp;P 500</button>
+            <button class="pc-chip is-hover" type="button">Nasdaq 100</button>
+            <button class="pc-chip" type="button">Nasdaq</button>
+            <button class="pc-chip is-focus" type="button">Russell 2000</button>
+            <button class="pc-chip" type="button">Russell 3000</button>
+          </div>
+        </div>
+        <div class="pc-filter-group">
+          <span>Market cap</span>
+          <div class="pc-filter-chips">
+            <button class="pc-chip" type="button">Mega</button>
+            <button class="pc-chip is-selected" type="button">Large</button>
+            <button class="pc-chip" type="button">Mid</button>
+            <button class="pc-chip" type="button">Small</button>
+            <button class="pc-chip" type="button">Micro</button>
+            <button class="pc-chip is-disabled" type="button">Nano</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="pc-panel-row is-selected"><span>NVDA · NVIDIA Corporation</span><span class="num">$5.42T</span></div>
+        <div class="pc-panel-row is-hover"><span>AAPL · Apple Inc.</span><span class="num">$4.57T</span></div>
+        <div class="pc-panel-row"><span>GOOG · Alphabet Inc. Class C</span><span class="num">$4.33T</span></div>
+      </div>
+    </div>
+    <p class="spec-note">One labelled chip group per filter axis, stacked, 8px apart; the 74px micro-cap label column keeps both groups' chips on a shared left edge. Chips are single-select toggles within a group and compose across groups. Selected = the standard chip-selected fill; there is no separate "all" chip — cleared is the rest state of every chip in the group.</p>
+  </section>
+
 <script src="../preview.js"></script>
 </body>
 </html>

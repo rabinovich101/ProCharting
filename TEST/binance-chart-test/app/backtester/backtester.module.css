@@ -1122,7 +1122,7 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
   display: grid;
-  grid-template-rows: auto auto auto minmax(150px, 1fr) auto auto;
+  grid-template-rows: auto auto auto auto minmax(150px, 1fr) auto auto;
   max-height: calc(100dvh - 40px);
   overflow: hidden;
 }
@@ -1201,14 +1201,89 @@
   color: var(--text-strong);
 }
 
-.selectorStatus {
+.selectorFilters {
+  align-items: center;
   border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: max-content minmax(0, 1fr);
+  padding: var(--space-4) var(--space-7);
+}
+
+/* Both groups join the parent grid so their labels share one column sized to
+   the longest of them. A fixed width would clip here: the workbench runs
+   micro-cap two rungs up from the chart (see the density block at the top). */
+.filterGroup {
+  display: contents;
+}
+
+.filterGroup > span {
   color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+
+.filterChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.selectorSurface .filterChip {
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 24px;
+  padding: 0 var(--space-5);
+  white-space: nowrap;
+}
+
+.selectorSurface .filterChip:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+
+.selectorSurface .filterChip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+
+.selectorStatusRow {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-7);
+}
+
+.selectorStatus {
+  color: var(--text-muted);
+  flex: 1 1 auto;
   font-family: var(--font-mono);
   font-size: var(--type-mono-dense-size);
   margin: 0;
-  min-height: 30px;
-  padding: var(--space-4) var(--space-7);
+  min-height: 22px;
+}
+
+.selectorStatusRow .addAllButton {
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 28px;
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+
+.selectorStatusRow .addAllButton:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 
 .selectorResults {
@@ -1228,7 +1303,7 @@
   cursor: pointer;
   display: grid;
   gap: var(--space-1) var(--space-4);
-  grid-template-columns: 18px minmax(62px, auto) minmax(0, 1fr);
+  grid-template-columns: 18px minmax(62px, auto) minmax(0, 1fr) auto;
   min-height: 44px;
   padding: var(--space-3) var(--space-4);
 }
@@ -1268,6 +1343,33 @@
   color: var(--text-muted);
   font-size: var(--type-label-dense-size);
   grid-column: 3;
+}
+
+.symbolCap {
+  align-self: center;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  justify-self: end;
+}
+
+.showMoreButton {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  grid-column: 1 / -1;
+  margin: var(--space-3) var(--space-4) var(--space-2);
+  min-height: 30px;
+}
+
+.showMoreButton:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 
 .selectorEmpty {
@@ -1527,6 +1629,20 @@
 
   .selectorToolbar input {
     grid-column: 1 / -1;
+  }
+
+  /* The shared label column costs more than it buys once the chips wrap over
+     several lines — stack each label above its own group instead. */
+  .selectorFilters {
+    align-items: start;
+    gap: var(--space-2);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .selectorStatusRow {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-2);
   }
 
   .selectorResults {

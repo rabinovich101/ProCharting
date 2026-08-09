@@ -335,7 +335,28 @@ dedicated route, uses mobile Editor/Results tabs below 680px, and reaches the
 service only through `/api/backtester/*` proxy routes. Universe search accepts
 one-character tickers, opens with the first 50 symbols already visible, and
 renders at most 50 browse/search matches; result pages request and render at most
-100 rows. The browser stores the source and current durable run id, polls compact
+100 rows.
+
+**Universe screening.** The picker also filters by index membership (S&P 500,
+Nasdaq 100, Nasdaq, Russell 2000, Russell 3000) and market-cap band. The service
+catalog is symbols-only, so this path bypasses the proxy: `/api/backtester/screen`
+(`lib/backtesterScreen.ts`) queries the same TradingView scanner `/scanner`
+already depends on — a `symbolset` per index, an exchange filter for Nasdaq, and
+a `market_cap_basic` range for the band, which compose in one request. Bands are
+the screener's own, shared through `lib/universeFilters.ts` so the two pages
+agree. Results are cached per index × band (10 min, in-process map in front of
+Redis, stale-on-error) and sorted by market cap descending; the query filters
+them in memory over symbol and company name. TradingView writes class shares
+with a dot (`BRK.B`) while the catalog and the upstream candle provider are
+Yahoo-normalized, so symbols are rewritten to `BRK-B` on the way out. Screened
+sets are returned whole rather than paged — the picker renders 100 at a time so
+"Add all" can act on every match — and bulk-add stops at the 500-symbol run cap,
+which sorted-by-cap results make the largest 500 rather than an arbitrary slice.
+Membership is present-day; runs do not reconstruct index composition during the
+backtest window, which the dialog states. With no filter active the picker still
+uses the proxied `/api/backtester/universe` path unchanged.
+
+The browser stores the source and current durable run id, polls compact
 progress/results, and requests the separate closed-trade ledger only while the
 Trades tab is active. Trade pages are capped at 100 rows, support symbol search,
 and preserve target order plus each symbol's execution order. The browser never
@@ -1527,11 +1548,26 @@ device/context fields are still unset.
 
 The standalone `TEST/binance-chart-test` app owns its own Playwright e2e
 harness under `tests/e2e`. The harness runs the Next dev server on
-`127.0.0.1:3100`, forces Supabase public env vars empty for deterministic
-signed-out auth coverage, mocks `/api/binance` candle responses, and replaces
+`127.0.0.1:3100`, mocks `/api/binance` candle responses, and replaces
 the browser Binance WebSocket with a local no-op socket before the app boots.
 This keeps signup/login entry tests and public chart-control tests independent
-from live Binance and external Supabase projects. The Playwright web server
+from live Binance and external Supabase projects.
+
+Auth in the harness is per-spec rather than per-deployment. The dev server sets
+`NEXT_PUBLIC_SUPABASE_URL` to the app's own origin with a dummy publishable key,
+so `getSupabaseBrowserClient()` returns a real GoTrue client whose every request
+is same-origin and interceptable; the server-side `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY` stay empty, so `/api/*` and `/admin` continue to
+report Supabase as unconfigured. `tests/e2e/support/session.ts` exports
+`signInAsTestUser(page)`, which writes a session into the GoTrue storage key
+before the page loads and route-mocks `**/auth/v1/**`. Specs that drive
+account-only surfaces — `/backtester` and `/scanner` behind `AuthGate`, and the
+chart page's non-daily timeframes and indicators — call it; specs that cover the
+guest tier simply do not, and get a signed-out visitor with no network calls.
+Accounts are OAuth-only, so there is no form to drive and seeding storage is the
+only way to reach the signed-in state from a test.
+
+The Playwright web server
 starts plain `next dev` directly rather than the app's Turbopack `npm run dev`
 script because local Turbopack startup can fail before tests with transient
 `.next` manifest files missing.

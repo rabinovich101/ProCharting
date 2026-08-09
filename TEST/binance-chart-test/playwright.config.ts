@@ -1,8 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
 
-const PORT = 3100;
-const baseURL = `http://127.0.0.1:${PORT}`;
+import { E2E_BASE_URL, E2E_SUPABASE_PUBLISHABLE_KEY, E2E_SUPABASE_URL } from './tests/e2e/support/session';
+
+// The origin lives in the session helper because it doubles as the Supabase URL,
+// and the helper derives the GoTrue storage key from it.
+const baseURL = E2E_BASE_URL;
+const PORT = Number(new URL(baseURL).port);
 const adminCredentialsFile = path.join(process.cwd(), 'test-results', 'admin-credentials.json');
 
 process.env.PROCHARTS_ADMIN_CREDENTIALS_FILE = adminCredentialsFile;
@@ -20,8 +24,14 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       NEXT_PUBLIC_SUPABASE_ANON_KEY: '',
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '',
-      NEXT_PUBLIC_SUPABASE_URL: '',
+      // Give the browser a real GoTrue client so specs can hand it a session and
+      // clear the account walls (`AuthGate`, the guest timeframe/indicator locks).
+      // The URL is the app's own origin, so every Supabase call is same-origin and
+      // `signInAsTestUser()` can intercept it — nothing reaches a real project.
+      // The server-side keys below stay empty, so `/api/*` and `/admin` keep
+      // reporting Supabase as unconfigured exactly as they did before.
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: E2E_SUPABASE_PUBLISHABLE_KEY,
+      NEXT_PUBLIC_SUPABASE_URL: E2E_SUPABASE_URL,
       NEXT_TELEMETRY_DISABLED: '1',
       PROCHARTS_ADMIN_CREDENTIALS_FILE: adminCredentialsFile,
       PROCHARTS_ADMIN_PASSWORD: 'test-password',

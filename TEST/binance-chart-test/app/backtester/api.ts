@@ -1,3 +1,5 @@
+import type { MarketCapBandId, UniverseIndexId } from '@/lib/universeFilters';
+
 export type BacktesterScope = 'selected' | 'all';
 
 export type BacktesterRunState =
@@ -15,6 +17,7 @@ export interface UniverseSecurity {
   name: string;
   exchange: string;
   type?: string;
+  marketCap?: number;
 }
 
 export interface UniverseResponse {
@@ -498,11 +501,13 @@ const normalizeUniverseSecurity = (value: unknown): UniverseSecurity | null => {
   const symbol = readString(record, ['symbol', 'ticker']).toUpperCase();
   if (!symbol) return null;
   const type = readString(record, ['type', 'securityType', 'security_type']);
+  const marketCap = readNumber(record, ['marketCap', 'market_cap', 'market_cap_basic']);
   return {
     symbol,
     name: readString(record, ['name', 'companyName', 'company_name', 'description'], symbol),
     exchange: readString(record, ['exchange', 'market', 'venue'], 'US'),
     ...(type ? { type } : {}),
+    ...(marketCap !== null && marketCap > 0 ? { marketCap } : {}),
   };
 };
 
@@ -673,7 +678,13 @@ const requestJson = async (url: string, init?: RequestInit) => {
       ...init?.headers,
     },
   });
-  const payload: unknown = await response.json().catch(() => null);
+  // Aborting mid-body rejects `json()`; swallowing that would hand callers a
+  // null payload they report as a failed request rather than a cancelled one.
+  const payload: unknown = await response.json().catch((error: unknown) => {
+    init?.signal?.throwIfAborted();
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    return null;
+  });
   if (!response.ok) {
     throw new BacktesterApiError(
       errorMessageFromPayload(payload, `Backtester request failed (${response.status}).`),
@@ -709,6 +720,46 @@ export const searchBacktesterUniverse = async (
     offset: readCount(record, ['offset']),
     limit: readCount(record, ['limit']) || Math.min(50, Math.max(1, Math.floor(limit))),
     nextOffset: readNumber(record, ['nextOffset', 'next_offset']),
+  };
+};
+
+export interface ScreenUniverseInput {
+  index: UniverseIndexId | null;
+  cap: MarketCapBandId | null;
+  query: string;
+}
+
+export interface ScreenUniverseResponse {
+  items: UniverseSecurity[];
+  total: number;
+  filteredTotal: number;
+}
+
+/**
+ * Index/market-cap screening. Unlike `searchBacktesterUniverse` this returns the
+ * whole filtered set — the picker pages it client-side so "Add all" can act on
+ * every match rather than the first page.
+ */
+export const screenBacktesterUniverse = async (
+  { index, cap, query }: ScreenUniverseInput,
+  signal?: AbortSignal,
+): Promise<ScreenUniverseResponse> => {
+  const params = new URLSearchParams();
+  if (index) params.set('index', index);
+  if (cap) params.set('cap', cap);
+  const trimmedQuery = query.trim();
+  if (trimmedQuery) params.set('q', trimmedQuery);
+
+  const payload = await requestJson(`/api/backtester/screen?${params}`, { signal });
+  const record = asRecord(payload);
+  if (!record) throw new Error('The screening endpoint returned an invalid payload.');
+  const items = firstArray(record, ['items', 'rows', 'symbols'])
+    .map(normalizeUniverseSecurity)
+    .filter((item): item is UniverseSecurity => item !== null);
+  return {
+    items,
+    total: readCount(record, ['total', 'count']),
+    filteredTotal: readCount(record, ['filteredTotal', 'filtered_total']) || items.length,
   };
 };
 

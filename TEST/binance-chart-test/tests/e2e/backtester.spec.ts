@@ -1,6 +1,8 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+import { signInAsTestUser } from './support/session';
+
 const UNIVERSE_TOTAL = 12_690;
 const UNIVERSE_VERSION = '2026-08-07-v1';
 
@@ -18,6 +20,16 @@ const universeSymbols = [
     type: 'Common stock',
   })),
 ];
+
+// The screen fixture is deliberately larger than the picker's 100-row page and
+// than the 500-symbol selection cap, so paging and truncation are exercised.
+const screenSymbols = Array.from({ length: 620 }, (_, index) => ({
+  symbol: `S${String(index).padStart(3, '0')}`,
+  name: `Screened Company ${index}`,
+  exchange: index % 2 === 0 ? 'NASDAQ' : 'NYSE',
+  type: 'Common stock',
+  marketCap: (620 - index) * 1_000_000_000,
+}));
 
 const makeResult = (index: number) => ({
   ordinal: index,
@@ -121,6 +133,10 @@ interface MockOptions {
 }
 
 const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => {
+  // `/backtester` sits behind `AuthGate`, which renders the workspace `inert` for
+  // a signed-out visitor and hides it from every role query.
+  await signInAsTestUser(page);
+
   const createBodies: Array<Record<string, unknown>> = [];
   const exportRequests: Array<{
     format: 'csv' | 'pdf';
@@ -298,6 +314,29 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
           limit,
           nextOffset: offset + limit < filtered.length ? offset + limit : null,
           symbols: filtered.slice(offset, offset + limit),
+        }),
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/backtester/screen') {
+      const query = (url.searchParams.get('q') ?? '').trim().toUpperCase();
+      const cap = url.searchParams.get('cap');
+      // Cap bands narrow the fixture the same way the real screener does.
+      const banded = cap === 'mega' ? screenSymbols.slice(0, 40) : screenSymbols;
+      const filtered = query
+        ? banded.filter(
+            (stock) =>
+              stock.symbol.includes(query) || stock.name.toUpperCase().includes(query),
+          )
+        : banded;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: filtered,
+          total: banded.length,
+          filteredTotal: filtered.length,
         }),
       });
       return;
@@ -561,6 +600,57 @@ test.describe('advanced backtester', () => {
     await dialog.getByRole('button', { name: 'Apply 2' }).click();
 
     await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
+  });
+
+  test('screens the universe by index and market cap, then bulk-adds the matches', async ({
+    page,
+  }) => {
+    const mocks = await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL');
+
+    await page.getByRole('button', { name: 'Choose symbols' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Choose US-listed symbols' });
+    const status = dialog.getByRole('status');
+
+    // Default path is unchanged: plain ticker search over the service universe.
+    await expect(status).toContainText('Showing the first 50 of 12,690 symbols');
+
+    await dialog.getByRole('button', { name: 'S&P 500' }).click();
+    await expect(status).toContainText('620 matches in S&P 500');
+    await expect(status).toContainText('Showing the first 100');
+    await expect(dialog.getByRole('checkbox')).toHaveCount(100);
+    await expect(dialog.getByRole('checkbox', { name: /S000/ })).toBeVisible();
+    await expect(dialog.getByText('$620B').first()).toBeVisible();
+
+    await dialog.getByRole('button', { name: /Show 100 more/ }).click();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(200);
+
+    // Filters compose: index stays selected while the cap band narrows it.
+    await dialog.getByRole('button', { name: 'Mega' }).click();
+    await expect(dialog.getByRole('button', { name: 'S&P 500' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(status).toContainText('40 matches in S&P 500 · Mega cap');
+    await expect(dialog.getByRole('checkbox')).toHaveCount(40);
+
+    // Clicking the selected chip clears that axis.
+    await dialog.getByRole('button', { name: 'Mega' }).click();
+    await expect(status).toContainText('620 matches in S&P 500');
+
+    // 620 matches against a 500 cap, with AAPL already seeded from the URL.
+    await dialog.getByRole('button', { name: 'Add all 620' }).click();
+    await expect(status).toContainText('Added 499 of 620 matches, largest by market cap');
+    await expect(status).toContainText('capped at 500');
+
+    await dialog.getByRole('button', { name: 'Apply 500' }).click();
+    await expect(page.getByRole('radio', { name: 'Selected 500' })).toBeChecked();
+
+    await page.getByRole('button', { name: 'Run backtest on 500 symbols' }).click();
+    await expect.poll(() => mocks.createBodies.length).toBe(1);
+    const symbols = mocks.createBodies[0].symbols as string[];
+    expect(symbols).toHaveLength(500);
+    expect(symbols.slice(0, 3)).toEqual(['AAPL', 'S000', 'S001']);
   });
 
   test('searches a capped universe, runs selected symbols, and polls to completion', async ({
@@ -1132,16 +1222,20 @@ test.describe('advanced backtester', () => {
       'Exit reason',
     ]);
 
+    // Direction and P&L share one tone scale — long/profit read up, short/loss
+    // read down — and Net P&L carries the extra `tradePnl` emphasis.
     const profitableLong = table.getByRole('row').filter({ hasText: 'AAPL' });
     await expect(profitableLong).toContainText('Take profit');
-    await expect(profitableLong.getByText('LONG', { exact: true })).toHaveClass(/sideLong/);
-    await expect(profitableLong.getByText('$420.50', { exact: true })).toHaveClass(/profit/);
+    await expect(profitableLong.getByText('LONG', { exact: true })).toHaveClass(/toneUp/);
+    await expect(profitableLong.getByText('$420.50', { exact: true })).toHaveClass(/tradePnl/);
+    await expect(profitableLong.getByText('$420.50', { exact: true })).toHaveClass(/toneUp/);
 
     const losingShort = table.getByRole('row').filter({ hasText: 'MSFT' });
     await expect(losingShort).toContainText('Stop loss');
     await expect(losingShort).toContainText('9.25');
-    await expect(losingShort.getByText('SHORT', { exact: true })).toHaveClass(/sideShort/);
-    await expect(losingShort.getByText('-$180.25', { exact: true })).toHaveClass(/loss/);
+    await expect(losingShort.getByText('SHORT', { exact: true })).toHaveClass(/toneDown/);
+    await expect(losingShort.getByText('-$180.25', { exact: true })).toHaveClass(/tradePnl/);
+    await expect(losingShort.getByText('-$180.25', { exact: true })).toHaveClass(/toneDown/);
   });
 
   test('pages trades in batches of at most 100 and searches symbols server-side', async ({
@@ -1515,12 +1609,13 @@ test.describe('advanced backtester', () => {
     await expect(mobileDateRange.getByText('Through', { exact: true })).toBeVisible();
 
     const mobileRegions = await page.evaluate(() => {
+      // The page's one command bar is `header`, inside the workbench section —
+      // there is no header directly under `main`.
       const selectors = {
         content: 'main.chart-terminal > section > div:nth-of-type(2)',
         executionRail: 'main.chart-terminal > section > div:nth-of-type(1)',
         header: 'main.chart-terminal > section > header',
         page: 'main.chart-terminal',
-        topbar: 'main.chart-terminal > header',
         workbench: 'main.chart-terminal > section',
         workspace: '[data-mobile-view]',
       };
@@ -1553,19 +1648,30 @@ test.describe('advanced backtester', () => {
       expect(layout.left).toBeGreaterThanOrEqual(0);
       expect(layout.right).toBeLessThanOrEqual(390);
     }
+    // The coverage note is a deliberate one-line ellipsised strip, so "healthy"
+    // means it shows its whole line — not that it grows past some fixed height.
+    // Measuring against the line box keeps this honest when the type scale moves.
     const coverageLayout = await mobileTimeframe.evaluate((select) => {
       const noteId = select.getAttribute('aria-describedby');
       const noteContainer = noteId ? document.getElementById(noteId)?.parentElement : null;
+      if (!noteContainer) return null;
+
+      const { fontSize, lineHeight } = getComputedStyle(noteContainer);
+      const parsedLineHeight = Number.parseFloat(lineHeight);
+
       return {
-        clientHeight: noteContainer?.clientHeight ?? 0,
-        clientWidth: noteContainer?.clientWidth ?? 0,
-        scrollHeight: noteContainer?.scrollHeight ?? 0,
-        scrollWidth: noteContainer?.scrollWidth ?? 0,
+        clientHeight: noteContainer.clientHeight,
+        clientWidth: noteContainer.clientWidth,
+        lineBox: Number.isFinite(parsedLineHeight) ? parsedLineHeight : Number.parseFloat(fontSize),
+        scrollHeight: noteContainer.scrollHeight,
+        scrollWidth: noteContainer.scrollWidth,
       };
     });
-    expect(coverageLayout.scrollWidth).toBeLessThanOrEqual(coverageLayout.clientWidth);
-    expect(coverageLayout.scrollHeight).toBeLessThanOrEqual(coverageLayout.clientHeight);
-    expect(coverageLayout.clientHeight).toBeGreaterThan(20);
+    expect(coverageLayout, 'timeframe coverage note should render').not.toBeNull();
+    expect(coverageLayout!.scrollWidth).toBeLessThanOrEqual(coverageLayout!.clientWidth);
+    expect(coverageLayout!.scrollHeight).toBeLessThanOrEqual(coverageLayout!.clientHeight);
+    expect(coverageLayout!.lineBox).toBeGreaterThan(0);
+    expect(coverageLayout!.clientHeight).toBeGreaterThanOrEqual(coverageLayout!.lineBox);
     await expect(page.getByRole('button', { name: 'Restore example' })).toBeInViewport();
     await expect(
       page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }),

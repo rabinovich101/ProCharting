@@ -108,6 +108,99 @@ and is the origin of the skewed brand mark; systematising it is a separate job.
 
 ---
 
+## Task: give the e2e suite a signed-in session
+
+`AuthGate` (added in `7e04e7c`) walls `/backtester` and `/scanner`, and the chart page
+locks timeframes and indicators for guests. `playwright.config.ts` runs the dev server
+with empty `NEXT_PUBLIC_SUPABASE_*`, so `getSupabaseBrowserClient()` returns `null`, every
+visitor is a guest, and the gated specs time out on their first interaction.
+
+### Approach
+
+Hand the browser a real Supabase session rather than adding a bypass to product code. A
+genuine session satisfies every gate uniformly — `AuthGate`, the timeframe lock, the
+indicator lock — with zero changes under `app/`, `components/` or `lib/`.
+
+- [x] 1. `playwright.config.ts`: point `NEXT_PUBLIC_SUPABASE_URL` at the app's own origin
+      (`http://127.0.0.1:3100`) with a dummy publishable key, so a browser client exists
+      and all of its traffic is same-origin and interceptable. Leave `SUPABASE_URL` and
+      `SUPABASE_SERVICE_ROLE_KEY` empty so every server route stays unconfigured as today.
+- [x] 2. Add `tests/e2e/support/session.ts` — `signInAsTestUser(page)` seeds the GoTrue
+      storage key via `addInitScript` and route-mocks `**/auth/v1/**`, so nothing leaves
+      the browser.
+- [x] 3. Call it from the mock installers in `backtester.spec.ts`, `scanner.spec.ts` and
+      `custom-indicators.spec.ts`.
+- [x] 4. `admin-users.spec.ts:81`: drop the `NEXT_PUBLIC_SUPABASE_URL` missing-key
+      assertion. The test is named for the service-role config and line 82 already
+      asserts `SUPABASE_SERVICE_ROLE_KEY` is reported missing, which is what still holds.
+- [x] 5. Verify `backtester.spec.ts` green, including the `-dense` token assertion that
+      has never been able to run.
+- [x] 6. Verify `scanner.spec.ts`, `custom-indicators.spec.ts` and `admin-users.spec.ts`.
+
+### Review
+
+`backtester.spec.ts` 26/26, `scanner.spec.ts` 25/25, `custom-indicators.spec.ts` 3/3,
+`admin-users.spec.ts` 6/6. No product code was touched — the fix is entirely in the
+harness.
+
+**The session.** `tests/e2e/support/session.ts` writes a GoTrue session into
+`localStorage` before the page loads. `getSession()` returns a stored session as long as
+it carries `access_token`, `refresh_token` and an unexpired `expires_at` — there is no
+signature check and no network call — so a stub is enough, and dating it a year out keeps
+the auto-refresh ticker asleep. `**/auth/v1/**` is route-mocked anyway so a stray call
+cannot fall through to the app's Supabase rewrite and hang.
+
+The harness now sets `NEXT_PUBLIC_SUPABASE_URL` to the app's own origin, which is what
+makes `getSupabaseBrowserClient()` return a client at all. The server-side `SUPABASE_URL`
+and `SUPABASE_SERVICE_ROLE_KEY` stay empty, so `/api/*` and `/admin` still report Supabase
+as unconfigured — the one visible consequence is that `/admin` no longer lists
+`NEXT_PUBLIC_SUPABASE_URL` among its missing keys, so that assertion was dropped from
+`admin-users.spec.ts`. The test is named for the service-role config and its
+`SUPABASE_SERVICE_ROLE_KEY` assertion still carries the intent.
+
+**Three stale assertions surfaced once the gate stopped masking them.** All three had been
+unreachable, so none of them had ever run against the current markup:
+
+- The trade ledger asserted `sideLong`/`sideShort`/`profit`/`loss`. Those classes do not
+  exist; direction and P&L share one `toneUp`/`toneDown` scale, with `tradePnl` for the
+  Net P&L emphasis. Asserted against the real classes.
+- The mobile-containment loop checked `main.chart-terminal > header`. `<main>` has exactly
+  one child, the workbench `<section>`, and the page's one command bar is already covered
+  by the `header` entry. Removed the dead selector.
+- The timeframe coverage note asserted `clientHeight > 20`. `.runContext` is a deliberate
+  one-line `white-space: nowrap` ellipsised strip, so at the 11px dense label size it is
+  15px tall and always will be — confirmed against the trace screenshot at 390px, where
+  the note reads "Cache only—every completed cached provider bar is executed. The dat…".
+  Now measured against the line box, so it tracks the type scale instead of a magic number.
+
+`custom-indicators.spec.ts` needed one behavioural update. Its publish test opened the
+picker as a guest and expected "Publish new indicator" to raise the sign-up dialog, but
+the whole picker is account-only now — a guest gets a locked trigger and never reaches
+publish. The test now asserts the wall where it actually stands (locked trigger → "Sign up
+to use indicators.", no picker, no publish, contained at 390px) and stays signed out;
+`openApp` takes a `signedIn` flag for it.
+
+### Still red — same commit, not addressed here
+
+`signed-out-auth.spec.ts` (11), `stock-symbols.spec.ts` (6) and `strategy-lab.spec.ts` (2)
+fail. Verified **not** caused by this pass: the identical 19 tests fail against a baseline
+config with the Supabase env forced empty, so the failure sets before and after are
+byte-identical. They are `7e04e7c` fallout of a different kind — the product changed under
+them:
+
+- `signed-out-auth.spec.ts` asserts the email/password signup form ("Secure password
+  standard", "Generate secure password", the Name field) that the commit removed, expects
+  drawing tools to be *hidden* from guests when drawing is now the free tier, and switches
+  to 1m/4h timeframes that are now locked. It needs rewriting against the new free tier,
+  not a session.
+- `stock-symbols.spec.ts` and `strategy-lab.spec.ts` need the opposite: a session.
+  `stock-symbols` selects the 30m timeframe; `strategy-lab` clicks "Strategy tester",
+  which now opens the sign-up panel for guests. `strategy-lab`'s `openApp` also asserts the
+  signed-out header, so it needs the same `signedIn` treatment `custom-indicators` got —
+  a judgement call about what those specs should cover, left for a separate pass.
+
+---
+
 # Backtester type — raise `/backtester` to TradingView's reading tier
 
 Route: `TEST/binance-chart-test/app/backtester/` (`/backtester`).
@@ -186,3 +279,87 @@ it gets the same treatment.
 :3000 corrupted the shared `.next` (both Next dev servers write the same build dir,
 even on different ports) — the :3000 server now 500s on every route and needs a
 restart. Clearing `.next` alone does not recover a running server.
+
+---
+
+# Backtester picker — index and market-cap filters
+
+Filter the `/backtester` "Choose symbols" picker by index membership (S&P 500,
+Nasdaq 100, Nasdaq, Russell 2000, Russell 3000) and by market-cap band, so a
+comparison set can be built from a universe instead of typed one ticker at a time.
+
+## The constraint that shaped it
+
+The market-data catalog is symbols-only — every entry is literally
+`{ symbol, name: symbol, exchange: 'US' }` (`services/market-data/src/universe.ts`).
+There is no membership or cap metadata to filter on, and no point-in-time
+constituent history anywhere in the repo. Rather than build a catalog pipeline,
+the filters go through the same TradingView scanner `/scanner` already depends on.
+Verified live before committing to it: `SYML:SP;SPX`→503, `SYML:NASDAQ;NDX`→102,
+`SYML:TVC;RUT`→1,951, `SYML:TVC;RUA`→2,572, Nasdaq-listed→3,321, and
+`market_cap_basic` composes with `symbolset` in a single request.
+
+Two decisions were the user's, not mine: membership stays **live from TradingView**
+(auto-current, same dependency the screener carries) rather than checked-in lists,
+and the **500-symbol run cap stays** — "Add all" on Russell 2000 takes the largest
+500 by market cap rather than lifting a cap that would multiply run length.
+
+## Checklist
+
+- [x] **1–4 · Design** — no proposal needed: `chip`/`chip-selected` and `segmented`
+      were already promoted. Drew the composed *filter row* in
+      `design/gallery/components/dialogs.html`, added `.pc-filter-row` to
+      `gallery/preview.css`, promoted the prose into `DESIGN.md § Modal`.
+- [x] **5 · Implement** — `lib/universeFilters.ts` (shared vocabulary),
+      `lib/backtesterScreen.ts` (TradingView query + cache),
+      `app/api/backtester/screen/route.ts`, plus the dialog, its API layer, and CSS.
+- [x] **6 · Verify** — see below.
+- [x] **7 · Sync** — `ARCHITECTURE.md § Dedicated advanced backtester`; this file.
+
+## Review
+
+**The default path is untouched.** With no chip selected the picker still calls the
+proxied `/api/backtester/universe` exactly as before — the screen route is only
+reached once a filter is on. That kept the regression surface at zero, and all 26
+pre-existing backtester specs pass unmodified.
+
+**Two bugs found by verifying against live data rather than fixtures.**
+
+1. `requestJson` (`app/backtester/api.ts`) swallowed an abort raised *during body
+   read* — `response.json().catch(() => null)` turned a cancellation into a null
+   payload, which callers then reported as "Search failed. …invalid payload." It
+   was latent: 50-row search responses close too fast to hit the window. A 60KB
+   S&P 500 body made it reproducible on every fast filter switch. Fixed at the
+   source so aborts propagate and the existing `AbortError` guard works.
+2. Switching filters left the previous index's rows on screen under the new chip's
+   label while the next set loaded, misreporting what "Add all" was about to do.
+   Results now clear on a filter change (typing still keeps rows during debounce).
+
+**One design-system back-port.** The drawn spec used a fixed 74px label column,
+correct at the gallery's 10px micro-cap. The workbench deliberately runs micro-cap
+two rungs up, where "MARKET CAP" wrapped to two lines. Replaced the magic number
+with a shared `max-content` column — both groups join the parent grid via
+`display: contents`, so labels align at any density — then back-ported that to
+`preview.css` and `DESIGN.md` before shipping it.
+
+**Verification.**
+- `backtester.spec.ts` — 27/27 pass, including a new spec covering chip toggling,
+  filter composition, paging, the 500-cap truncation notice, and the run payload.
+- Live through the running app: 503 / 102 / 3,321 / 1,951 / 2,572 for the five
+  indexes, 56 for S&P 500 + Mega, 91 for Mega with no index, 400 on a bad filter id.
+- Class-share normalization end-to-end: TradingView `BRK.B`/`MOG.A` → `BRK-B`/`MOG-A`,
+  and all of `BRK-B MOG-A BF-B HEI-A NVDA` return candles from the upstream Yahoo
+  chart endpoint the engine reads.
+- Gallery vs app screenshots compared until identical; forced-dark confirms the row
+  is token-pure. Grep gate on the changed CSS: clean.
+
+**Not verified.** A real end-to-end backtest run on a screened selection — this host
+has no `MARKET_DATA_URL`, so run creation is 503 locally. The symbol contract was
+verified instead at both ends: the service only pattern-checks selected symbols
+(`backtests.ts:511`, no catalog membership check), and every normalized ticker
+resolves upstream.
+
+**Environment note (again).** The e2e suite's own dev server and a live preview
+server share `.next` and corrupt it when run concurrently — this bit twice. Also:
+`git stash push -- <pathspec>` silently deletes untracked files matching the
+pathspec. It ate the three new files; they were rewritten from scratch.
