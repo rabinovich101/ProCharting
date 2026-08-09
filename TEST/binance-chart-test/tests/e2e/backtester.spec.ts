@@ -87,6 +87,24 @@ const makeTrade = (index: number) => {
       };
 };
 
+/**
+ * `makeTrade` alternates camelCase and snake_case keys (and a couple of aliases)
+ * on purpose, to prove the client normalizes both shapes. The mock's sort has to
+ * read through the same aliases or half the rows would compare as undefined.
+ */
+const TRADE_SORT_ALIASES: Record<string, string> = {
+  symbol: 'ticker',
+  tradeOrdinal: 'trade_ordinal',
+  entryTime: 'entry_time',
+  exitTime: 'exit_time',
+  quantity: 'qty',
+  entryPrice: 'entry_price',
+  exitPrice: 'exit_price',
+  totalCommission: 'total_commission',
+  netPnl: 'net_pnl',
+  exitReason: 'exit_reason',
+};
+
 const installRoutedDownloadShim = (page: Page) =>
   page.addInitScript(() => {
     const nativeClick = HTMLAnchorElement.prototype.click;
@@ -146,7 +164,13 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     url: string;
   }> = [];
   const resultRequests: Array<{ offset: number; limit: number }> = [];
-  const tradeRequests: Array<{ offset: number; limit: number; query: string }> = [];
+  const tradeRequests: Array<{
+    offset: number;
+    limit: number;
+    query: string;
+    sort: string | null;
+    direction: string | null;
+  }> = [];
   let cancelCalls = 0;
   let statusCalls = 0;
   let statusNotFoundRemaining = options.statusNotFoundCount ?? 0;
@@ -437,7 +461,9 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
       const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0));
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 100)));
       const query = (url.searchParams.get('query') ?? '').trim();
-      tradeRequests.push({ offset, limit, query });
+      const sort = url.searchParams.get('sort');
+      const direction = url.searchParams.get('direction');
+      tradeRequests.push({ offset, limit, query, sort, direction });
 
       const availableTotal =
         options.tradesFollowProgress && currentStatus === 'running'
@@ -452,6 +478,22 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
               .includes(normalizedQuery),
           )
         : rows;
+      // The service sorts before it pages, so the mock must too — a page sorted
+      // after slicing would hide exactly the bug this contract exists to prevent.
+      const ordered = sort
+        ? [...filtered].sort((left, right) => {
+            const read = (row: (typeof filtered)[number]) =>
+              (row as Record<string, unknown>)[sort] ??
+              (row as Record<string, unknown>)[TRADE_SORT_ALIASES[sort] ?? sort];
+            const a = read(left);
+            const b = read(right);
+            const compared =
+              typeof a === 'number' && typeof b === 'number'
+                ? a - b
+                : String(a ?? '').localeCompare(String(b ?? ''));
+            return direction === 'desc' ? -compared : compared;
+          })
+        : filtered;
 
       if (tradeResponseDelayMs) {
         await new Promise((resolve) => setTimeout(resolve, tradeResponseDelayMs));
@@ -462,12 +504,14 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
         contentType: 'application/json',
         body: JSON.stringify({
           run_id: currentRunId,
-          total: filtered.length,
+          total: ordered.length,
           query,
+          sort,
+          direction: direction ?? 'asc',
           offset,
           limit,
-          next_offset: offset + limit < filtered.length ? offset + limit : null,
-          trades: filtered.slice(offset, offset + limit),
+          next_offset: offset + limit < ordered.length ? offset + limit : null,
+          trades: ordered.slice(offset, offset + limit),
         }),
       });
       return;
@@ -1296,7 +1340,117 @@ test.describe('advanced backtester', () => {
     await expect(table.getByRole('row').filter({ hasText: 'MSFT' })).toBeVisible();
     await expect
       .poll(() => mocks.tradeRequests.at(-1))
-      .toEqual({ offset: 0, limit: 100, query: 'msft' });
+      .toEqual({ offset: 0, limit: 100, query: 'msft', sort: null, direction: null });
+  });
+
+  test('sorts the whole ledger on the server when a column header is clicked', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      tradeTotal: 205,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    const table = tradesPanel.getByRole('table', {
+      name: 'Completed simulated trades across backtest symbols',
+    });
+    await expect(table.getByRole('row')).toHaveCount(101);
+    // Nothing is sorted until the reader asks: the ledger opens in run order.
+    for (const header of await table.getByRole('columnheader').all()) {
+      await expect(header).toHaveAttribute('aria-sort', 'none');
+    }
+
+    // Move off page 1 first — a re-sort must take the reader back to the top of
+    // the new order, since page 3 of "by date" is not page 3 of "by net P&L".
+    await tradesPanel.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(tradesPanel.getByText('Showing 101–200 of 205 trades')).toBeVisible();
+
+    const netPnl = table.getByRole('columnheader', { name: 'Net P&L' });
+    await netPnl.getByRole('button').click();
+    // A money column is asked about from the top, so the first click is descending.
+    await expect(netPnl).toHaveAttribute('aria-sort', 'descending');
+    await expect(tradesPanel.getByText('Showing 1–100 of 205 trades')).toBeVisible();
+    await expect
+      .poll(() => mocks.tradeRequests.at(-1))
+      .toEqual({ offset: 0, limit: 100, query: '', sort: 'netPnl', direction: 'desc' });
+
+    // The order came from the server, so the visible page is the top of the whole
+    // ledger — not the previous page rearranged.
+    const firstPnl = await table.getByRole('row').nth(1).getByRole('cell').nth(9).textContent();
+    expect(firstPnl).toBe('$624.50');
+
+    // Clicking the same column again flips it; the caret follows.
+    await netPnl.getByRole('button').click();
+    await expect(netPnl).toHaveAttribute('aria-sort', 'ascending');
+    await expect
+      .poll(() => mocks.tradeRequests.at(-1))
+      .toEqual({ offset: 0, limit: 100, query: '', sort: 'netPnl', direction: 'asc' });
+    await expect(table.getByRole('row').nth(1).getByRole('cell').nth(9)).toHaveText('-$382.25');
+
+    // A different column takes its own natural first direction — text reads from A —
+    // and only one column may claim the sort at a time.
+    const symbol = table.getByRole('columnheader', { name: 'Symbol' });
+    await symbol.getByRole('button').click();
+    await expect(symbol).toHaveAttribute('aria-sort', 'ascending');
+    await expect(netPnl).toHaveAttribute('aria-sort', 'none');
+    await expect
+      .poll(() => mocks.tradeRequests.at(-1))
+      .toEqual({ offset: 0, limit: 100, query: '', sort: 'symbol', direction: 'asc' });
+
+    // Sorting survives a symbol search rather than being silently dropped.
+    await tradesPanel.getByRole('searchbox', { name: 'Search trade symbols' }).fill('msft');
+    await tradesPanel.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect
+      .poll(() => mocks.tradeRequests.at(-1))
+      .toEqual({ offset: 0, limit: 100, query: 'msft', sort: 'symbol', direction: 'asc' });
+  });
+
+  test('every trade column is sortable and the sort resets with a new run', async ({ page }) => {
+    const mocks = await installBacktesterMocks(page, { completeOnCreate: true, tradeTotal: 4 });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+
+    const tradesPanel = page.getByRole('tabpanel', { name: 'Trades' });
+    const table = tradesPanel.getByRole('table', {
+      name: 'Completed simulated trades across backtest symbols',
+    });
+    const columns = [
+      ['Symbol', 'symbol', 'ascending'],
+      ['#', 'tradeOrdinal', 'ascending'],
+      ['Side', 'side', 'ascending'],
+      ['Entry', 'entryTime', 'descending'],
+      ['Exit', 'exitTime', 'descending'],
+      ['Qty', 'quantity', 'descending'],
+      ['Entry price', 'entryPrice', 'descending'],
+      ['Exit price', 'exitPrice', 'descending'],
+      ['Fees', 'totalCommission', 'descending'],
+      ['Net P&L', 'netPnl', 'descending'],
+      ['Exit reason', 'exitReason', 'ascending'],
+    ] as const;
+
+    for (const [label, sort, expected] of columns) {
+      const header = table.getByRole('columnheader', { name: label, exact: true });
+      await header.getByRole('button').click();
+      await expect(header).toHaveAttribute('aria-sort', expected);
+      await expect
+        .poll(() => mocks.tradeRequests.at(-1)?.sort)
+        .toBe(sort);
+      await expect
+        .poll(() => mocks.tradeRequests.at(-1)?.direction)
+        .toBe(expected === 'ascending' ? 'asc' : 'desc');
+    }
+
+    // A new run is a new ledger; carrying the old sort into it would order rows
+    // by a column the reader chose for different data.
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Trades', exact: true }).click();
+    for (const header of await table.getByRole('columnheader').all()) {
+      await expect(header).toHaveAttribute('aria-sort', 'none');
+    }
+    await expect.poll(() => mocks.tradeRequests.at(-1)?.sort).toBe(null);
   });
 
   test('does not relabel stale trade rows during slow pagination and search', async ({ page }) => {

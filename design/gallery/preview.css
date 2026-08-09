@@ -1091,6 +1091,73 @@ html, body {
   font-weight: var(--type-label-dense-weight);
   margin-top: var(--space-1);
 }
+/* Sortable header: the whole cell is one button, so the label and its caret are
+   never two separate hit targets. Padding lives on the button, not the th, or the
+   fill would stop short of the cell edges on hover. */
+.pc-table thead th:has(.pc-th-sort) { padding: 0; }
+.pc-th-sort {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: var(--space-3);
+  justify-content: flex-end;
+  letter-spacing: inherit;
+  padding: var(--space-4) var(--space-5);
+  width: 100%;
+}
+.pc-table th:first-child .pc-th-sort { justify-content: flex-start; }
+/* Caret is a CSS triangle in currentColor — crisp at 11px, no icon font, and it
+   inverts with the theme for free. The box is always laid out (visibility, not
+   display) so sorting a column never reflows its width. */
+.pc-th-sort::after {
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  content: "";
+  flex: none;
+  height: 0;
+  visibility: hidden;
+  width: 0;
+}
+.pc-th-sort:hover,
+.pc-th-sort.is-hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+/* Hover previews the direction the click would apply, at low contrast — the
+   committed state is the only one that gets the accent. */
+.pc-th-sort:hover::after,
+.pc-th-sort.is-hover::after { opacity: 0.45; visibility: visible; }
+.pc-th-sort.is-active,
+.pc-th-sort.is-active:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+.pc-th-sort.is-active::after {
+  border-top-color: var(--accent);
+  opacity: 1;
+  visibility: visible;
+}
+.pc-th-sort.is-active[data-direction="asc"]::after {
+  border-bottom: 4px solid var(--accent);
+  border-top: 0;
+}
+.pc-th-sort:focus-visible,
+.pc-th-sort.is-focus {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+.pc-th-sort.is-active.is-focus {
+  box-shadow:
+    inset 0 0 0 2px var(--focus-ring),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
 /* The column the reader came for leads at 600; every other numeric stays 500. */
 .pc-table .lead { font-weight: var(--type-body-dense-strong-weight); }
 .pc-table [data-tone="positive"] { color: var(--positive-dense); }

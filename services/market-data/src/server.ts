@@ -7,8 +7,11 @@ import {
   BacktestNotFoundError,
   BacktestValidationError,
   createBacktestApi,
+  isBacktestTradeSort,
   type BacktestApi,
   type BacktestResultStatus,
+  type BacktestSortDirection,
+  type BacktestTradeSort,
 } from './backtests.ts';
 import type { BacktestExportFormat } from './backtest-export.ts';
 import { clearSeriesUnavailable, healthCheck, upsertCandles, type Db } from './db.ts';
@@ -334,7 +337,20 @@ const handleBacktestTrades = async (
         `query is capped at ${BACKTEST_QUERY_MAX_LENGTH} characters.`,
       );
     }
-    return sendJson(res, 200, await backtests.trades(id, offset, limit, query), {
+    // Rejected here rather than silently ignored: a sort the service quietly
+    // dropped would page the client through the ledger in an order it is not
+    // showing.
+    const rawSort = url.searchParams.get('sort');
+    if (rawSort !== null && !isBacktestTradeSort(rawSort)) {
+      throw new BacktestValidationError('sort is not a sortable trade column.');
+    }
+    const sort = rawSort as BacktestTradeSort | null;
+    const rawDirection = url.searchParams.get('direction');
+    if (rawDirection !== null && rawDirection !== 'asc' && rawDirection !== 'desc') {
+      throw new BacktestValidationError('direction must be asc or desc.');
+    }
+    const direction = (rawDirection ?? 'asc') as BacktestSortDirection;
+    return sendJson(res, 200, await backtests.trades(id, offset, limit, query, sort, direction), {
       'cache-control': 'private, no-store',
     });
   } catch (error) {

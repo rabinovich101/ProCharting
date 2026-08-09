@@ -169,10 +169,35 @@ export interface BacktesterTradeRow {
   exitReason: string;
 }
 
+/**
+ * Columns the ledger can be ordered by. The names match the service whitelist
+ * exactly — a sort the service does not recognise is a 400, never a silently
+ * unsorted page.
+ */
+export const BACKTESTER_TRADE_SORTS = [
+  'symbol',
+  'tradeOrdinal',
+  'side',
+  'entryTime',
+  'exitTime',
+  'quantity',
+  'entryPrice',
+  'exitPrice',
+  'totalCommission',
+  'netPnl',
+  'exitReason',
+] as const;
+
+export type BacktesterTradeSort = (typeof BACKTESTER_TRADE_SORTS)[number];
+export type BacktesterSortDirection = 'asc' | 'desc';
+
 export interface BacktesterTradesPage {
   items: BacktesterTradeRow[];
   total: number;
   query: string;
+  /** null = the ledger's own order: run target order, then trade ordinal. */
+  sort: BacktesterTradeSort | null;
+  direction: BacktesterSortDirection;
   offset: number;
   limit: number;
   nextOffset: number | null;
@@ -182,6 +207,8 @@ export interface BacktesterTradesQuery {
   offset: number;
   limit: number;
   query?: string;
+  sort?: BacktesterTradeSort | null;
+  direction?: BacktesterSortDirection;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -617,6 +644,11 @@ const normalizeResultRow = (value: unknown): BacktesterResultRow | null => {
   };
 };
 
+const normalizeTradeSort = (value: unknown): BacktesterTradeSort | null =>
+  typeof value === 'string' && (BACKTESTER_TRADE_SORTS as readonly string[]).includes(value)
+    ? (value as BacktesterTradeSort)
+    : null;
+
 const normalizeTradeRow = (value: unknown): BacktesterTradeRow | null => {
   const record = asRecord(value);
   if (!record) return null;
@@ -860,6 +892,10 @@ export const getBacktesterTrades = async (
     limit: String(limit),
   });
   if (query.query?.trim()) params.set('query', query.query.trim());
+  if (query.sort) {
+    params.set('sort', query.sort);
+    params.set('direction', query.direction ?? 'asc');
+  }
 
   const payload = await requestJson(
     `/api/backtester/runs/${encodeURIComponent(runId)}/trades?${params}`,
@@ -876,6 +912,10 @@ export const getBacktesterTrades = async (
     items,
     total: readCount(record, ['total', 'count']),
     query: readString(record, ['query']),
+    // Echo what was asked for when the service omits it, so a page never claims
+    // to be in an order the caller did not request.
+    sort: normalizeTradeSort(record.sort) ?? query.sort ?? null,
+    direction: record.direction === 'desc' ? 'desc' : (query.direction ?? 'asc'),
     offset: readCount(record, ['offset']),
     limit: readCount(record, ['limit']) || limit,
     nextOffset: readNumber(record, ['nextOffset', 'next_offset']),
