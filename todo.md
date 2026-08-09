@@ -51,36 +51,6 @@ error), so the overlay is one `<div>`, not a per-line highlight layer.
 - [x] **7 · Sync** — `ARCHITECTURE.md`, this review section, commit + push, clean
       screenshots.
 
----
-
-# Bug — saved ProScript source lost on reload (mount-order race)
-
-Pre-existing on the unmodified baseline, unrelated to the editor work above.
-
-## Root cause
-
-`BacktesterClient.tsx` restores the source in a mount effect (`:491`) and mirrors
-it back to `localStorage` in a later `useEffect(…, [source])` (`:551`), gated on
-`sourceStorageReadyRef`. A ref written inside the restore effect is already
-`true` when the persist effect runs **in the same commit pass**, where `source`
-is still `DEFAULT_PROSCRIPT_SOURCE` — so the mount pass writes the default over
-the saved script. Under StrictMode's dev double-mount the second setup then
-re-reads that just-overwritten default, and the user's script is gone for good.
-
-A ref cannot fix this: refs survive the simulated remount, so a "skip the first
-run" ref still writes on the second setup, which also runs before any re-render.
-The flag has to be **state**, so the persist effect's first run is guaranteed to
-be a render that already carries the restored source.
-
-## Checklist
-
-- [x] **0 · Investigate** — confirm the ordering and the StrictMode amplification.
-- [x] **1 · Fix** — replace `sourceStorageReadyRef` with `sourceRestored` state,
-      set in the restore effect's `finally`; persist effect returns until true.
-- [x] **2 · Audit `RUN_STORAGE_KEY`** — same mount path, different mechanism.
-- [x] **3 · Verify** — dev server: edit → reload survives; Restore example →
-      reload survives; StrictMode on.
-
 ## Review
 
 ### What shipped
@@ -181,3 +151,115 @@ work; raised as a separate task rather than folded in.
   + `.pc-code-*` in `preview.css` + a gallery card → promoted as 11 `code-editor*`
   entries and a `§ Code editor` prose section in `DESIGN.md`. No new tokens. The
   proposal file was deleted on promotion, per `design/WORKFLOW.md`.
+
+---
+
+# Bug — saved ProScript source lost on reload (mount-order race)
+
+Pre-existing on the unmodified baseline, unrelated to the editor work above; it is
+the bug raised at the end of that review, now fixed.
+
+## Root cause
+
+`BacktesterClient.tsx` restores the source in a mount effect and mirrors it back to
+`localStorage` in a later `useEffect(…, [source])`, gated on `sourceStorageReadyRef`.
+A ref written inside the restore effect already reads `true` when the persist effect
+runs **in the same commit pass**, where `source` is still `DEFAULT_PROSCRIPT_SOURCE`
+— so the mount pass writes the default over the saved script. Under StrictMode's dev
+double-mount the second setup then re-reads that just-overwritten default, and the
+user's script is gone for good.
+
+A ref cannot fix this. Refs survive the simulated remount, so a "skip the first run"
+ref still writes on the second setup — which also runs before any re-render. Gating on
+the *value* fails for the same reason: every mount-pass setup sees the stale `source`.
+The flag has to be **state**, because only a state change forces a new render, and the
+persist effect's first run is then guaranteed to carry the restored source.
+
+## Checklist
+
+- [x] **0 · Investigate** — confirm the ordering and the StrictMode amplification.
+- [x] **1 · Fix** — replace `sourceStorageReadyRef` with `sourceRestored` state, set
+      in the restore effect's `finally`; the persist effect returns until it is true.
+- [x] **2 · Audit `RUN_STORAGE_KEY`** — same mount path, different mechanism.
+- [x] **3 · Verify** — dev server: edit → reload survives; Restore example → reload
+      survives; baseline re-checked to prove the test can fail.
+
+## Review
+
+### The change
+
+Three lines, one file, `app/backtester/BacktesterClient.tsx`:
+
+```diff
+-const sourceStorageReadyRef = useRef(false);
+ const [source, setSource] = useState(DEFAULT_PROSCRIPT_SOURCE);
++const [sourceRestored, setSourceRestored] = useState(false);
+
+ // restore effect
+-} finally { sourceStorageReadyRef.current = true; }
++} finally { setSourceRestored(true); }
+
+ // persist effect
+-if (!sourceStorageReadyRef.current) return;
++if (!sourceRestored) return;
+-}, [source]);
++}, [source, sourceRestored]);
+```
+
+`setSource(saved)` and `setSourceRestored(true)` are batched into the same render, so
+when the gate opens `source` is necessarily the restored value — the first write is a
+no-op rewrite of what storage already holds, and the default is never written over a
+saved script. Both effect declarations stay where they were; the ordering stops
+mattering. A comment on the state records *why it is state and not a ref*, since a ref
+is the obvious-looking simplification that silently reintroduces the bug.
+
+### `RUN_STORAGE_KEY` is not affected — and structurally cannot be
+
+The two keys use different persistence mechanisms:
+
+| | `…proscript.source.v1` | `…backtester.current-run.v1` |
+|---|---|---|
+| Written by | a mirror effect on `[source]` | `persistCurrentRunId(…)`, called inline |
+| When | after a render, from a possibly stale value | at the moment of the transition |
+| Mount-pass write? | yes — that was the bug | no |
+
+Every run-id write is event-driven: `startRun` (`:716`, `:730`, `:733`, `:742`, `:745`)
+and `clearCurrentRun` (`:481`), whose six call sites are all user actions each guarded by
+`if (activeRun || runRestorePending) return;`. The only mount-path write is the restore
+effect's own definite-failure branch (`:532`), which removes an id the server rejected —
+intended cleanup, not a stale mirror. There is no `useEffect(…, [run])`, so no window
+exists in which a stale render value can be written back. Confirmed live: a fresh mount
+with no saved run leaves the key absent rather than writing to it.
+
+### Verification
+
+Dev server (`pnpm dev`, StrictMode on — Next defaults `reactStrictMode: true`), signed in,
+`/backtester`. Edits driven through the native value setter + `input` event so React's
+value tracker sees a real user edit.
+
+| Check | Result |
+|---|---|
+| Edit → storage holds the edit | pass |
+| Edit → reload → editor **and** storage still hold the edit | pass |
+| Second consecutive reload (the StrictMode-permanent case) | pass — `initial_capital = 4242` intact |
+| "Restore example" → storage holds the default | pass |
+| "Restore example" → reload → default survives | pass |
+| Seeded run id → mount → cleared **only** via "Saved run could not be restored. Invalid backtest run id." | pass — intended branch, and the source key was untouched throughout |
+| Fresh mount, no saved run → run key stays absent | pass |
+| `npx tsc --noEmit` | clean |
+| Console | no React errors; only 503/DNS failures from the offline market-data upstreams ("Universe unavailable") |
+
+**Sensitivity check.** A passing test proves nothing if it cannot fail, so the file was
+reverted to its pre-fix version (`git checkout 4d971a2 -- BacktesterClient.tsx`) and the
+identical steps re-run: `# BASELINE PROBE …` was in storage before the reload and both
+storage and editor came back as `# ProScript v1 — EMA crossover` after it. The harness
+detects the bug; the fix is what makes it pass. File restored from `HEAD` afterwards and
+the full pass re-run green.
+
+### Note on the commit
+
+The fix was swept into `335aca2` ("feat(backtester): give the ProScript editor a gutter
+and inline diagnostics") by a concurrent commit in another session while the edits were
+in the working tree. The change is correct and committed, but it is filed under an
+unrelated message — worth a `git notes` or a mention in the PR body, since a later
+bisect for this bug will not find it by subject.
