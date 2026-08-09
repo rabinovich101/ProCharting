@@ -878,12 +878,25 @@ Dialog shell for pickers, settings, auth.
 - **Filter row** — the band under a picker's search input when its list can be
   scoped (the Backtester universe selector). One labelled group per filter axis,
   stacked, `{spacing.s5}` apart, each `{typography.micro-cap}` label in a shared
-  `max-content` column so every group's chips align on one left edge at any type
-  density (the workbench runs micro-cap two rungs up). The controls are
-  plain `chip` / `chip-selected` toggles: single-select inside a group,
-  composing across groups, and clicking the selected chip clears the axis — so
-  there is no separate "All" chip, cleared *is* the rest state. Seam below is
+  `max-content` column so every group's controls align on one left edge at any
+  type density (the workbench runs micro-cap two rungs up). Seam below is
   `{colors.border-subtle}`, same as the search band above it.
+- **Axis whose answer is a choice** — plain `chip` / `chip-selected` toggles:
+  single-select inside a group, composing across groups, and clicking the
+  selected chip clears the axis, so there is no separate "All" chip; cleared
+  *is* the rest state.
+- **Axis whose answer is a number** — the screener's Manual setup anatomy, so
+  the two surfaces read alike: one bordered `editor-field` per part
+  (`{colors.border-subtle}` hairline, `{rounded.sm}`, 3px 8px 4px), each
+  stacking a `{typography.micro-cap}` label over a chrome-less control that
+  inherits the field's type. A **Condition** select carries the comparison
+  wording verbatim — Greater than · Greater than or equal · Less than · Less
+  than or equal · Equal to · Between — and **Value** takes the number; Between
+  relabels it **From** and reveals a **To** sibling. Focus tints the field
+  border to 55% `{colors.accent}` rather than drawing a ring, because the parts
+  sit shoulder to shoulder. A muted `{typography.label-dense}` hint under the
+  row states the K/M/B/T grammar, and a `chip` clears the axis once it holds a
+  value.
 
 ### Auth gate (`auth-gate`)
 

@@ -74,15 +74,26 @@
         </div>
         <div class="pc-filter-group">
           <span>Market cap</span>
-          <div class="pc-filter-chips">
-            <button class="pc-chip" type="button">Mega</button>
-            <button class="pc-chip is-selected" type="button">Large</button>
-            <button class="pc-chip" type="button">Mid</button>
-            <button class="pc-chip" type="button">Small</button>
-            <button class="pc-chip" type="button">Micro</button>
-            <button class="pc-chip is-disabled" type="button">Nano</button>
+          <div class="pc-filter-fields">
+            <label class="pc-editor-field">
+              <span>Condition</span>
+              <select>
+                <option>Greater than</option>
+                <option selected>Greater than or equal</option>
+                <option>Less than</option>
+                <option>Less than or equal</option>
+                <option>Equal to</option>
+                <option>Between</option>
+              </select>
+            </label>
+            <label class="pc-editor-field is-focus">
+              <span>Value</span>
+              <input placeholder="0, 1M, 1B…" value="200B" />
+            </label>
+            <button class="pc-chip" type="button">Clear cap</button>
           </div>
         </div>
+        <p class="pc-filter-hint">Use K, M, B, or T for thousands, millions, billions, or trillions.</p>
       </div>
       <div>
         <div class="pc-panel-row is-selected"><span>NVDA · NVIDIA Corporation</span><span class="num">$5.42T</span></div>

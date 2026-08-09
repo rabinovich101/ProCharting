@@ -453,6 +453,53 @@ html, body {
   opacity: 0.45;
   pointer-events: none;
 }
+/* An axis whose answer is a number, not a choice: a boxed field per part with
+   the micro-cap label stacked over the control (the screener's Manual setup). */
+.pc-filter-fields {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pc-editor-field {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: text;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 8px 4px;
+}
+.pc-editor-field > span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-editor-field select,
+.pc-editor-field input {
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  height: 20px;
+  min-width: 0;
+  outline: 0;
+  padding: 0;
+}
+.pc-editor-field input { width: 116px; }
+.pc-editor-field:focus-within,
+.pc-editor-field.is-focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.pc-filter-hint {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  grid-column: 2;
+  margin: 0;
+}
 .pc-check-row {
   align-items: center;
   color: var(--text-strong);
