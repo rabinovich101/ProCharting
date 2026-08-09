@@ -469,6 +469,12 @@ interface ChartDrawing {
   id: string;
   kind: DrawingToolId;
   paneIndex: number;
+  // Instrument the drawing belongs to, exactly as stored in `ChartPaneState.symbol`.
+  // Drawings are per-symbol like TradingView's: switching a pane to another symbol hides
+  // them rather than re-anchoring them onto unrelated candles. `syncGlobally` opts a single
+  // drawing back into showing on every symbol. Empty string = pre-scoping record awaiting
+  // the `procharting.migrations.drawingSymbolScope` migration.
+  symbol: string;
   // Sub-pane the drawing lives on: undefined = price pane, otherwise the id of an
   // oscillator indicator whose separate pane hosts the drawing. Anchor `price` is
   // then expressed in that indicator's value scale (e.g. 0-100 for RSI), which is
@@ -3683,6 +3689,10 @@ const isDrawingAlertCondition = (value: unknown): value is DrawingAlertCondition
 const isDrawingAlertFrequency = (value: unknown): value is DrawingAlertFrequency =>
   value === 'only-once' || value === 'once-per-bar' || value === 'once-per-bar-close';
 const isDailyPlusTimeframe = (timeframe: string) => timeframe === '1d' || timeframe === '1w' || timeframe === '1M';
+// Pre-scoping records carry an empty symbol until the one-shot migration stamps them; keep
+// them visible in the meantime so nothing silently disappears before it runs.
+const shouldRenderDrawingForSymbol = (drawing: ChartDrawing, symbol: string) =>
+  drawing.syncGlobally || drawing.symbol === '' || drawing.symbol === symbol;
 const shouldRenderDrawingForTimeframe = (drawing: ChartDrawing, timeframe: string) => {
   if (!drawing.visible) return false;
   if (drawing.timeframeVisibility[timeframe] === false) return false;
@@ -3806,6 +3816,7 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
         id: typeof drawing.id === 'string' && drawing.id.length > 0 ? drawing.id : `${drawing.kind}-${timestamp}-${index}`,
         kind: drawing.kind,
         paneIndex: drawing.paneIndex,
+        symbol: typeof drawing.symbol === 'string' ? drawing.symbol : '',
         ...(typeof drawing.indicatorId === 'string' && drawing.indicatorId.length > 0
           ? { indicatorId: drawing.indicatorId }
           : {}),
@@ -4694,7 +4705,7 @@ const getDrawingRenderedSegments = (
 
   if (drawing.kind === 'flat-top-bottom') {
     const third = points[2];
-    if (!third) return [];
+    if (!third) return [{ start, end: second }];
 
     const leftX = clamp(Math.min(start.x, second.x), chartArea.left, right);
     const rightX = clamp(Math.max(start.x, second.x), chartArea.left, right);
@@ -4712,7 +4723,7 @@ const getDrawingRenderedSegments = (
   if (drawing.kind === 'disjoint-channel') {
     const third = points[2];
     const fourth = points[3];
-    if (!third || !fourth) return [];
+    if (!third || !fourth) return [{ start, end: second }];
 
     return [
       { start, end: second },
@@ -4723,7 +4734,9 @@ const getDrawingRenderedSegments = (
   }
 
   const third = points[2];
-  if (!third) return [];
+  // Before the width click lands there is only a base line to show; returning it keeps the
+  // in-progress channel visible instead of blanking the preview.
+  if (!third) return [{ start, end: second }];
 
   const offset = getProjectedChannelOffset(start, second, third);
   const upperStart = { x: start.x + offset.x, y: start.y + offset.y };
@@ -14243,16 +14256,27 @@ export default function Home() {
       let changed = false;
       const nextDrawings = current.map((drawing) => {
         const pane = paneStatesRef.current[drawing.paneIndex];
-        if (!pane?.candles.length || drawing.anchors.every((anchor) => Number.isFinite(anchor.time))) {
-          return drawing;
-        }
+        // Candles only exist once the pane has fetched data for its settled symbol, so this
+        // is also the earliest point at which a pre-scoping drawing can be attributed to the
+        // right instrument. Waiting matters: the drawings hydrate effect runs before the
+        // layout/?symbol= restore, where pane.symbol is still the initial default.
+        if (!pane?.candles.length) return drawing;
+
+        const needsSymbol = drawing.symbol.length === 0 && pane.symbol.length > 0;
+        const needsAnchorTimes = !drawing.anchors.every((anchor) => Number.isFinite(anchor.time));
+        if (!needsSymbol && !needsAnchorTimes) return drawing;
 
         changed = true;
         return {
           ...drawing,
-          anchors: drawing.anchors.map((anchor) =>
-            Number.isFinite(anchor.time) ? anchor : attachAnchorTime(drawing.paneIndex, anchor)
-          ),
+          ...(needsSymbol ? { symbol: pane.symbol } : {}),
+          ...(needsAnchorTimes
+            ? {
+                anchors: drawing.anchors.map((anchor) =>
+                  Number.isFinite(anchor.time) ? anchor : attachAnchorTime(drawing.paneIndex, anchor)
+                ),
+              }
+            : {}),
         };
       });
 
@@ -14629,10 +14653,16 @@ export default function Home() {
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
     if (chartArea.width <= 0 || chartArea.height <= 0) return null;
 
+    const pane = paneStatesRef.current[paneIndex];
     const matchesSurface = (drawing: ChartDrawing) => (drawing.indicatorId ?? null) === indicatorId;
+    const matchesSymbol = (drawing: ChartDrawing) =>
+      pane !== undefined && shouldRenderDrawingForSymbol(drawing, pane.symbol);
     const selectedDrawing = drawingsRef.current.find(
       (drawing) =>
-        drawing.id === selectedDrawingIdRef.current && drawing.paneIndex === paneIndex && matchesSurface(drawing)
+        drawing.id === selectedDrawingIdRef.current &&
+        drawing.paneIndex === paneIndex &&
+        matchesSurface(drawing) &&
+        matchesSymbol(drawing)
     );
     if (selectedDrawing) {
       const selectedPoints = selectedDrawing.anchors
@@ -14647,12 +14677,12 @@ export default function Home() {
       }
     }
 
-    const pane = paneStatesRef.current[paneIndex];
     const drawingsForPane = drawingsRef.current
       .filter(
         (drawing) =>
           drawing.paneIndex === paneIndex &&
           matchesSurface(drawing) &&
+          matchesSymbol(drawing) &&
           pane !== undefined &&
           shouldRenderDrawingForTimeframe(drawing, pane.timeframe)
       )
@@ -15024,6 +15054,7 @@ export default function Home() {
       id: createDrawingId(kind),
       kind,
       paneIndex,
+      symbol: paneStatesRef.current[paneIndex]?.symbol ?? '',
       ...(indicatorId ? { indicatorId } : {}),
       anchors: cloneDrawingAnchors(anchors).map((anchor) => attachAnchorTime(paneIndex, anchor)),
       locked: false,
@@ -18109,7 +18140,12 @@ export default function Home() {
         return;
       }
 
-      if (points.length < getRequiredDrawingAnchorCount(drawing.kind)) return;
+      // Channels preview their base line from the second click, the same staged way the
+      // shape and forecast tools above do.
+      const minimumDrawingPoints = isChannelDrawingTool(drawing.kind)
+        ? Math.min(2, getRequiredDrawingAnchorCount(drawing.kind))
+        : getRequiredDrawingAnchorCount(drawing.kind);
+      if (points.length < minimumDrawingPoints) return;
 
       if (isMeasureDrawingTool(drawing.kind)) {
         drawMeasureDrawing(drawing, points, selected);
@@ -18182,10 +18218,14 @@ export default function Home() {
       drawDrawingStats(drawing, primarySegment.start, primarySegment.end, selected);
     };
 
+    // Each pane is filtered against its own symbol, so a layout showing different
+    // instruments side by side keeps every drawing on the chart it was drawn on.
+    const paneSymbol = paneStatesRef.current[paneIndex]?.symbol ?? '';
     const visiblePaneDrawings = drawings.filter(
       (drawing) =>
         drawing.paneIndex === paneIndex &&
         (drawing.indicatorId ?? null) === surfaceId &&
+        shouldRenderDrawingForSymbol(drawing, paneSymbol) &&
         shouldRenderDrawingForTimeframe(drawing, timeframe)
     );
 
@@ -18203,6 +18243,7 @@ export default function Home() {
           id: `pending-${pendingDrawing.tool}`,
           kind: pendingDrawing.tool,
           paneIndex,
+          symbol: paneSymbol,
           anchors: [...pendingDrawing.anchors, pendingDrawing.preview],
           locked: false,
           visible: true,
@@ -20122,6 +20163,10 @@ case 'line-break':
         : pane
       )
     );
+    // Drawings are symbol-scoped, so anything selected or half-drawn belongs to the symbol
+    // we are leaving; keeping either would leave the toolbar acting on a hidden drawing.
+    setSelectedDrawingId(null);
+    setPendingDrawing(null);
     setSymbolSearchQuery(resolvedSymbol);
     setOpenMenu(null);
     setHeaderPanel(null);
@@ -21762,12 +21807,26 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const retryPane = (paneIndex: number) => {
     updatePaneState(paneIndex, (pane) => ({ ...pane, refreshNonce: pane.refreshNonce + 1 }));
   };
+  const isDrawingOnPaneSymbol = (drawing: ChartDrawing, paneIndex: number) => {
+    const pane = paneStatesRef.current[paneIndex];
+    return pane !== undefined && shouldRenderDrawingForSymbol(drawing, pane.symbol);
+  };
   const getPaneDrawingCount = (paneIndex: number) =>
-    drawings.filter((drawing) => drawing.paneIndex === paneIndex).length;
+    drawings.filter((drawing) => drawing.paneIndex === paneIndex && isDrawingOnPaneSymbol(drawing, paneIndex)).length;
   const getIndicatorPaneDrawingCount = (paneIndex: number, indicatorId: string) =>
-    drawings.filter((drawing) => drawing.paneIndex === paneIndex && drawing.indicatorId === indicatorId).length;
+    drawings.filter(
+      (drawing) =>
+        drawing.paneIndex === paneIndex &&
+        drawing.indicatorId === indicatorId &&
+        isDrawingOnPaneSymbol(drawing, paneIndex)
+    ).length;
   const getSelectedDrawingForPane = (paneIndex: number) =>
-    drawings.find((drawing) => drawing.id === selectedDrawingId && drawing.paneIndex === paneIndex) ?? null;
+    drawings.find(
+      (drawing) =>
+        drawing.id === selectedDrawingId &&
+        drawing.paneIndex === paneIndex &&
+        isDrawingOnPaneSymbol(drawing, paneIndex)
+    ) ?? null;
   const getSelectedDrawingStateLabel = (paneIndex: number) => {
     const drawing = getSelectedDrawingForPane(paneIndex);
     if (!drawing) return '';
@@ -22773,7 +22832,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     </option>
                   ))}
                 </select>
-                {(isClassicLineDrawingTool(drawing.kind) || drawing.kind === 'arrow') && (
+                {/* Channels never paint arrow ends (the painter skips them), so offering the
+                    toggles here would be a dead control. */}
+                {((isClassicLineDrawingTool(drawing.kind) && !isChannelDrawingTool(drawing.kind)) ||
+                  drawing.kind === 'arrow') && (
                   <>
                     <button
                       type="button"
@@ -23396,7 +23458,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   onChange={(event) => patchSelectedDrawing({ opacity: clamp(Number(event.target.value) / 100, 0.1, 1) })}
                 />
               </label>
-              {(isClassicLineDrawingTool(drawing.kind) || drawing.kind === 'arrow') && (
+              {((isClassicLineDrawingTool(drawing.kind) && !isChannelDrawingTool(drawing.kind)) ||
+                drawing.kind === 'arrow') && (
                 <>
                   <label>
                     <span>Left end</span>
@@ -23731,6 +23794,19 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   </div>
                 </div>
               </div>
+              <button
+                type="button"
+                className="drawing-more-menu-row"
+                role="menuitemcheckbox"
+                aria-checked={drawing.syncGlobally}
+                data-active={drawing.syncGlobally}
+                onClick={() => patchSelectedDrawing({ syncGlobally: !drawing.syncGlobally })}
+              >
+                <span className="drawing-more-menu-icon" aria-hidden="true">
+                  {drawing.syncGlobally && <Check size={16} strokeWidth={1.8} />}
+                </span>
+                <span>Show on all symbols</span>
+              </button>
               <span className="drawing-more-menu-separator" role="presentation" />
               <button type="button" className="drawing-more-menu-row" role="menuitem" onClick={duplicateSelectedDrawing}>
                 <Copy className="drawing-more-menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -24557,7 +24633,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
 
   const renderObjectTreeRows = () => {
     const paneDrawings = drawings.filter(
-      (drawing) => drawing.paneIndex === activePaneIndex && !drawing.indicatorId
+      (drawing) =>
+        drawing.paneIndex === activePaneIndex &&
+        !drawing.indicatorId &&
+        isDrawingOnPaneSymbol(drawing, activePaneIndex)
     );
     const paneIndicators = getIndicatorsForPane(activePaneIndex);
 

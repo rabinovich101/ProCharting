@@ -1261,6 +1261,28 @@ Canvas drawings in the standalone app are browser-local chart annotations, not
 saved-layout state. `app/page.tsx` persists the `ChartDrawing[]` collection under
 the standalone `procharting.drawings` localStorage key, hydrates it on page load,
 and flushes the latest state during normal edits and browser refresh/pagehide.
+
+Every drawing carries the `symbol` it was drawn on, copied from that pane's
+`ChartPaneState.symbol` at creation. `shouldRenderDrawingForSymbol()` gates rendering,
+hit-testing, the object tree, and the pane drawing counts, each against *its own* pane's
+symbol, so a multi-pane layout showing different instruments keeps every drawing on the
+chart it belongs to. Switching a pane's symbol therefore hides its drawings instead of
+re-anchoring them onto unrelated candles, and also clears `selectedDrawingId` and any
+half-placed `pendingDrawing`. The per-drawing `syncGlobally` flag — surfaced as
+"Show on all symbols" in the drawing's ⋯ menu, default off — opts a single drawing back
+into rendering on every symbol; the anchors stay in raw price, so a globally synced
+drawing can sit outside another instrument's visible range. A single storage key is kept
+rather than namespacing per symbol: the debounced whole-array autosave picks its
+destination at flush time, so a namespaced key would misfile writes that land within
+250ms of a symbol change.
+
+Drawings saved before symbol scoping have no `symbol`. They are treated as a wildcard
+(visible on every symbol) so nothing disappears, and are stamped lazily by the same
+`[chartPanes]` effect that back-fills anchor timestamps. That effect waits for
+`pane.candles.length`, which is the earliest point the pane's symbol is known to be
+settled — the drawings hydrate effect runs *before* the layout and `?symbol=` restore,
+where `pane.symbol` is still the initial default. The `symbol === ''` test is
+self-limiting, so no migration flag is needed.
 Drawing anchors store price plus a market timestamp when candle data is
 available; rendering and hit-testing remap that timestamp into the active
 timeframe's candle index so annotations stay on the same levels when switching
