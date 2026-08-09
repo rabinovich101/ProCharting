@@ -321,9 +321,20 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
 
     if (url.pathname === '/api/backtester/screen') {
       const query = (url.searchParams.get('q') ?? '').trim().toUpperCase();
-      const cap = url.searchParams.get('cap');
-      // Cap bands narrow the fixture the same way the real screener does.
-      const banded = cap === 'mega' ? screenSymbols.slice(0, 40) : screenSymbols;
+      const capOp = url.searchParams.get('capOp');
+      const capValue = Number(url.searchParams.get('capValue') ?? Number.NaN);
+      const capValueTo = Number(url.searchParams.get('capValueTo') ?? Number.NaN);
+      // Same comparisons the real screener asks TradingView for.
+      const banded = Number.isFinite(capValue)
+        ? screenSymbols.filter((stock) => {
+            if (capOp === 'gt') return stock.marketCap > capValue;
+            if (capOp === 'gte') return stock.marketCap >= capValue;
+            if (capOp === 'lt') return stock.marketCap < capValue;
+            if (capOp === 'lte') return stock.marketCap <= capValue;
+            if (capOp === 'eq') return stock.marketCap === capValue;
+            return stock.marketCap >= capValue && stock.marketCap <= capValueTo;
+          })
+        : screenSymbols;
       const filtered = query
         ? banded.filter(
             (stock) =>
@@ -625,17 +636,31 @@ test.describe('advanced backtester', () => {
     await dialog.getByRole('button', { name: /Show 100 more/ }).click();
     await expect(dialog.getByRole('checkbox')).toHaveCount(200);
 
-    // Filters compose: index stays selected while the cap band narrows it.
-    await dialog.getByRole('button', { name: 'Mega' }).click();
+    // Filters compose: the index chip stays on while a typed cap condition
+    // narrows it. Fixture caps run 620B down to 1B, so >= 500B keeps 121.
+    const capValue = dialog.getByLabel('Value', { exact: true });
+    await capValue.fill('500B');
     await expect(dialog.getByRole('button', { name: 'S&P 500' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(status).toContainText('40 matches in S&P 500 · Mega cap');
-    await expect(dialog.getByRole('checkbox')).toHaveCount(40);
+    await expect(status).toContainText(
+      '121 matches in S&P 500 · cap greater than or equal $500B',
+    );
+    await expect(dialog.getByRole('checkbox')).toHaveCount(100);
 
-    // Clicking the selected chip clears that axis.
-    await dialog.getByRole('button', { name: 'Mega' }).click();
+    // Every condition from the screener's Manual setup is offered here.
+    await dialog.getByLabel('Condition').selectOption('lt');
+    await expect(status).toContainText('499 matches in S&P 500 · cap less than $500B');
+
+    // Between reveals the second bound and reads as a range.
+    await dialog.getByLabel('Condition').selectOption('between');
+    await dialog.getByLabel('From', { exact: true }).fill('100B');
+    await dialog.getByLabel('To', { exact: true }).fill('300B');
+    await expect(status).toContainText('201 matches in S&P 500 · cap $100B–$300B');
+
+    // Clearing the value drops the cap axis and leaves the index alone.
+    await dialog.getByRole('button', { name: 'Clear cap' }).click();
     await expect(status).toContainText('620 matches in S&P 500');
 
     // 620 matches against a 500 cap, with AAPL already seeded from the URL.

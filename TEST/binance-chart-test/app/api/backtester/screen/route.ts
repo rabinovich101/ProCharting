@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 
 import { screenUniverse } from '@/lib/backtesterScreen';
-import { isMarketCapBandId, isUniverseIndexId } from '@/lib/universeFilters';
+import { parseScannerNumber } from '@/lib/scanner';
+import {
+  isMarketCapOperator,
+  isMarketCapRangeOperator,
+  isUniverseIndexId,
+  type MarketCapFilter,
+} from '@/lib/universeFilters';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,18 +17,52 @@ const QUERY_MAX_LENGTH = 64;
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const rawIndex = (params.get('index') ?? '').trim();
-  const rawCap = (params.get('cap') ?? '').trim();
+  const rawCapOp = (params.get('capOp') ?? '').trim();
+  const rawCapValue = (params.get('capValue') ?? '').trim();
+  const rawCapValueTo = (params.get('capValueTo') ?? '').trim();
   const query = (params.get('q') ?? '').trim().slice(0, QUERY_MAX_LENGTH).toUpperCase();
 
   if (rawIndex && !isUniverseIndexId(rawIndex)) {
     return NextResponse.json({ error: `Unknown index filter: ${rawIndex}.` }, { status: 400 });
   }
-  if (rawCap && !isMarketCapBandId(rawCap)) {
-    return NextResponse.json({ error: `Unknown market cap band: ${rawCap}.` }, { status: 400 });
+
+  let cap: MarketCapFilter | null = null;
+  if (rawCapOp || rawCapValue) {
+    if (!isMarketCapOperator(rawCapOp)) {
+      return NextResponse.json(
+        { error: `Unknown market cap condition: ${rawCapOp}.` },
+        { status: 400 },
+      );
+    }
+    // Same K/M/B/T grammar the screener accepts, from the same parser.
+    const value = parseScannerNumber(rawCapValue);
+    if (value === null) {
+      return NextResponse.json(
+        { error: `Market cap value is not a number: ${rawCapValue}.` },
+        { status: 400 },
+      );
+    }
+    cap = { operator: rawCapOp, value };
+    if (isMarketCapRangeOperator(rawCapOp)) {
+      const valueTo = parseScannerNumber(rawCapValueTo);
+      if (valueTo === null) {
+        return NextResponse.json(
+          { error: 'Between needs both a From and a To market cap.' },
+          { status: 400 },
+        );
+      }
+      // Tolerate reversed bounds rather than returning a silently empty set.
+      cap = {
+        operator: 'between',
+        value: Math.min(value, valueTo),
+        valueTo: Math.max(value, valueTo),
+      };
+    }
   }
-  if (!rawIndex && !rawCap) {
+
+  if (!rawIndex && !cap) {
     return NextResponse.json(
-      { error: 'Provide an index or a market cap band to screen the universe.' },
+      { error: 'Provide an index or a market cap condition to screen the universe.' },
       { status: 400 },
     );
   }
@@ -30,10 +70,7 @@ export async function GET(request: Request) {
   let rows;
   try {
     rows = await screenUniverse(
-      {
-        cap: isMarketCapBandId(rawCap) ? rawCap : null,
-        index: isUniverseIndexId(rawIndex) ? rawIndex : null,
-      },
+      { cap, index: isUniverseIndexId(rawIndex) ? rawIndex : null },
       request.signal,
     );
   } catch {

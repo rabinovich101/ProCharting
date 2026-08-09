@@ -1252,6 +1252,64 @@
   color: var(--text-strong);
 }
 
+/* Market cap reads like the screener's Manual setup: a boxed field per part,
+   micro-cap label stacked over the control. Same anatomy as
+   `app/scanner/scanner.module.css .editorField`, on this page's tokens. */
+.capFields {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.selectorSurface .editorField {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: text;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px var(--space-4) 4px;
+}
+
+.selectorSurface .editorField > span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+
+.selectorSurface .editorField select,
+.selectorSurface .editorField input {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  height: 20px;
+  min-width: 0;
+  outline: 0;
+  padding: 0;
+  width: 100%;
+}
+
+.selectorSurface .editorField input {
+  width: 116px;
+}
+
+.selectorSurface .editorField:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.capHint {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  grid-column: 2;
+  margin: 0;
+}
+
 .selectorStatusRow {
   align-items: center;
   border-bottom: 1px solid var(--border-subtle);

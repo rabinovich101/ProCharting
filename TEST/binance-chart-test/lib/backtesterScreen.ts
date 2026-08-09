@@ -1,11 +1,22 @@
 import 'server-only';
 
 import { redisJsonCache } from '@/lib/redis-cache';
-import { findMarketCapBand, type MarketCapBandId, type UniverseIndexId } from '@/lib/universeFilters';
+import type { MarketCapFilter, MarketCapOperator, UniverseIndexId } from '@/lib/universeFilters';
 
 const TRADINGVIEW_SCAN_URL = 'https://scanner.tradingview.com/america/scan';
 const SCREEN_CACHE_MS = 10 * 60_000;
 const SCREEN_MAX_ROWS = 4_000;
+/** The value side of the cap filter is free text, so bound the in-process map. */
+const SCREEN_CACHE_MAX_ENTRIES = 64;
+
+/** Scanner condition -> TradingView scanner operation. */
+const TRADINGVIEW_CAP_OPERATIONS: Record<Exclude<MarketCapOperator, 'between'>, string> = {
+  gt: 'greater',
+  gte: 'egreater',
+  lt: 'less',
+  lte: 'eless',
+  eq: 'equal',
+};
 
 /**
  * The service catalog validates symbols against this pattern
@@ -31,7 +42,7 @@ export interface ScreenedSecurity {
 
 interface ScreenRequest {
   index: UniverseIndexId | null;
-  cap: MarketCapBandId | null;
+  cap: MarketCapFilter | null;
 }
 
 interface CachedScreen {
@@ -61,12 +72,20 @@ const buildScanBody = ({ index, cap }: ScreenRequest) => {
     if (index === 'nasdaq') filter.push({ left: 'exchange', operation: 'equal', right: 'NASDAQ' });
   }
 
-  const band = cap ? findMarketCapBand(cap) : undefined;
-  if (band?.min !== undefined) {
-    filter.push({ left: 'market_cap_basic', operation: 'egreater', right: band.min });
-  }
-  if (band?.max !== undefined) {
-    filter.push({ left: 'market_cap_basic', operation: 'less', right: band.max });
+  if (cap) {
+    filter.push(
+      cap.operator === 'between'
+        ? {
+            left: 'market_cap_basic',
+            operation: 'in_range',
+            right: [cap.value, cap.valueTo ?? cap.value],
+          }
+        : {
+            left: 'market_cap_basic',
+            operation: TRADINGVIEW_CAP_OPERATIONS[cap.operator],
+            right: cap.value,
+          },
+    );
   }
 
   return {
@@ -104,6 +123,17 @@ const normalizeScanRows = (payload: unknown): ScreenedSecurity[] => {
   return rows;
 };
 
+/** Insertion-ordered eviction — the value side of a cap filter is free text. */
+const rememberScreen = (key: string, rows: ScreenedSecurity[], now: number) => {
+  memoryCache.delete(key);
+  memoryCache.set(key, { expiresAt: now + SCREEN_CACHE_MS, rows });
+  while (memoryCache.size > SCREEN_CACHE_MAX_ENTRIES) {
+    const oldest = memoryCache.keys().next();
+    if (oldest.done) break;
+    memoryCache.delete(oldest.value);
+  }
+};
+
 const fetchScreen = async (request: ScreenRequest, signal?: AbortSignal) => {
   const response = await fetch(TRADINGVIEW_SCAN_URL, {
     body: JSON.stringify(buildScanBody(request)),
@@ -125,20 +155,22 @@ export const screenUniverse = async (
   request: ScreenRequest,
   signal?: AbortSignal,
 ): Promise<ScreenedSecurity[]> => {
-  const key = `backtester:screen:${request.index ?? 'all'}:${request.cap ?? 'all'}`;
+  const cap = request.cap;
+  const capKey = cap ? `${cap.operator}:${cap.value}:${cap.valueTo ?? ''}` : 'all';
+  const key = `backtester:screen:${request.index ?? 'all'}:${capKey}`;
   const now = Date.now();
   const cached = memoryCache.get(key);
   if (cached && cached.expiresAt > now) return cached.rows;
 
   const redisCached = await redisJsonCache.get<ScreenedSecurity[]>(key);
   if (redisCached) {
-    memoryCache.set(key, { expiresAt: now + SCREEN_CACHE_MS, rows: redisCached });
+    rememberScreen(key, redisCached, now);
     return redisCached;
   }
 
   try {
     const rows = await fetchScreen(request, signal);
-    memoryCache.set(key, { expiresAt: now + SCREEN_CACHE_MS, rows });
+    rememberScreen(key, rows, now);
     await redisJsonCache.set(key, rows, SCREEN_CACHE_MS);
     return rows;
   } catch (error) {

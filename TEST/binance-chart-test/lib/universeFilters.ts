@@ -6,20 +6,28 @@
 
 export type UniverseIndexId = 'sp500' | 'nasdaq100' | 'nasdaq' | 'russell2000' | 'russell3000';
 
-export type MarketCapBandId = 'mega' | 'large' | 'mid' | 'small' | 'micro' | 'nano';
+/**
+ * The screener's own comparable-field conditions, in its order and wording
+ * (`OPERATOR_LABELS` in `app/scanner/page.tsx`), so the market-cap control here
+ * reads exactly like the screener's Manual setup.
+ */
+export type MarketCapOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between';
 
 export interface UniverseIndexFilter {
   id: UniverseIndexId;
   label: string;
 }
 
-export interface MarketCapBand {
-  id: MarketCapBandId;
+export interface MarketCapCondition {
+  id: MarketCapOperator;
   label: string;
-  /** Inclusive lower bound in USD, when the band has one. */
-  min?: number;
-  /** Exclusive upper bound in USD, when the band has one. */
-  max?: number;
+}
+
+export interface MarketCapFilter {
+  operator: MarketCapOperator;
+  value: number;
+  /** Upper bound, only for `between`. */
+  valueTo?: number;
 }
 
 export const UNIVERSE_INDEX_FILTERS: readonly UniverseIndexFilter[] = [
@@ -30,24 +38,27 @@ export const UNIVERSE_INDEX_FILTERS: readonly UniverseIndexFilter[] = [
   { id: 'russell3000', label: 'Russell 3000' },
 ];
 
-/** Same bands the screener uses (`app/scanner/page.tsx`), so the two pages agree. */
-export const MARKET_CAP_BANDS: readonly MarketCapBand[] = [
-  { id: 'mega', label: 'Mega', min: 200_000_000_000 },
-  { id: 'large', label: 'Large', min: 10_000_000_000, max: 200_000_000_000 },
-  { id: 'mid', label: 'Mid', min: 2_000_000_000, max: 10_000_000_000 },
-  { id: 'small', label: 'Small', min: 300_000_000, max: 2_000_000_000 },
-  { id: 'micro', label: 'Micro', min: 50_000_000, max: 300_000_000 },
-  { id: 'nano', label: 'Nano', max: 50_000_000 },
+export const MARKET_CAP_CONDITIONS: readonly MarketCapCondition[] = [
+  { id: 'gt', label: 'Greater than' },
+  { id: 'gte', label: 'Greater than or equal' },
+  { id: 'lt', label: 'Less than' },
+  { id: 'lte', label: 'Less than or equal' },
+  { id: 'eq', label: 'Equal to' },
+  { id: 'between', label: 'Between' },
 ];
+
+export const MARKET_CAP_VALUE_PLACEHOLDER = '0, 1M, 1B…';
+
+export const MARKET_CAP_VALUE_HINT =
+  'Use K, M, B, or T for thousands, millions, billions, or trillions.';
 
 export const isUniverseIndexId = (value: string): value is UniverseIndexId =>
   UNIVERSE_INDEX_FILTERS.some((entry) => entry.id === value);
 
-export const isMarketCapBandId = (value: string): value is MarketCapBandId =>
-  MARKET_CAP_BANDS.some((entry) => entry.id === value);
+export const isMarketCapOperator = (value: string): value is MarketCapOperator =>
+  MARKET_CAP_CONDITIONS.some((entry) => entry.id === value);
 
-export const findMarketCapBand = (id: MarketCapBandId) =>
-  MARKET_CAP_BANDS.find((entry) => entry.id === id);
+export const isMarketCapRangeOperator = (operator: MarketCapOperator) => operator === 'between';
 
 const CAP_UNITS = [
   { suffix: 'T', size: 1_000_000_000_000 },
@@ -55,11 +66,19 @@ const CAP_UNITS = [
   { suffix: 'M', size: 1_000_000 },
 ] as const;
 
-/** Compact market cap for dense rows: 5_419_832_162_476 -> "$5.42T". */
+/**
+ * Compact market cap for dense rows: 5_419_832_162_476 -> "$5.42T". Trailing
+ * zeros are dropped so a typed-back bound reads "$10B", not "$10.00B".
+ */
 export const formatMarketCap = (value: number) => {
   if (!Number.isFinite(value) || value <= 0) return '';
   const unit = CAP_UNITS.find((entry) => value >= entry.size);
   if (!unit) return `$${Math.round(value).toLocaleString('en-US')}`;
   const scaled = value / unit.size;
-  return `$${scaled.toFixed(scaled >= 100 ? 0 : 2)}${unit.suffix}`;
+  const fixed = scaled.toFixed(scaled >= 100 ? 0 : 2);
+  // Only touch digits after a decimal point — "500" must not become "5".
+  const trimmed = fixed.includes('.')
+    ? fixed.replace(/0+$/, '').replace(/\.$/, '')
+    : fixed;
+  return `$${trimmed}${unit.suffix}`;
 };

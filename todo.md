@@ -363,3 +363,35 @@ resolves upstream.
 server share `.next` and corrupt it when run concurrently — this bit twice. Also:
 `git stash push -- <pathspec>` silently deletes untracked files matching the
 pathspec. It ate the three new files; they were rewritten from scratch.
+
+## Follow-up — market cap became a typed condition
+
+The band chips (Mega/Large/…) were replaced with the screener's **Manual setup**
+control on the user's request: a **Condition** select (Greater than · Greater
+than or equal · Less than · Less than or equal · Equal to · Between) and a
+**Value** input, with Between relabelling it **From** and revealing **To**.
+
+Wording, order, placeholder (`0, 1M, 1B…`) and the K/M/B/T hint are lifted from
+`app/scanner/page.tsx`, and the value is parsed by that page's own
+`parseScannerNumber` — imported, not copied, so the two surfaces accept exactly
+the same grammar. `lib/scanner.ts` has no top-level side effects, so pulling it
+into the picker's client bundle tree-shakes to the one function.
+
+Server side, `capOp`/`capValue`/`capValueTo` replace the band id and map onto
+TradingView's `greater`/`egreater`/`less`/`eless`/`equal`/`in_range`. Reversed
+Between bounds are swapped rather than returning an empty set. Because the value
+is now free text the screen cache is keyed on it, so the in-process map gained
+insertion-ordered eviction at 64 entries.
+
+**Verified live:** ≥200B → 56, >1T → 11, <10B → 10, between 10B–200B → 437,
+reversed 200B–10B → 437, no index ≥500B → 25, Russell 2000 <300M → 273,
+`abc` → 400. The first and fourth tie out exactly with the old Mega and Large
+bands, which is the check that the operator mapping is right.
+
+**One bug caught pre-ship.** Trimming trailing zeros with `/\.?0+$/` turned
+`$500B` into `$5B`, because `toFixed(0)` output has no decimal point to anchor
+on. The trim now only runs when the string contains `.`, and the formatter is
+unit-checked across T/B/M boundaries and the sub-million fallback.
+
+`Equal to` is offered for parity with the screener but market caps are
+continuous, so it returns zero rows in practice.

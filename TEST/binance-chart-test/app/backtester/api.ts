@@ -1,4 +1,4 @@
-import type { MarketCapBandId, UniverseIndexId } from '@/lib/universeFilters';
+import type { MarketCapFilter, UniverseIndexId } from '@/lib/universeFilters';
 
 export type BacktesterScope = 'selected' | 'all';
 
@@ -725,7 +725,7 @@ export const searchBacktesterUniverse = async (
 
 export interface ScreenUniverseInput {
   index: UniverseIndexId | null;
-  cap: MarketCapBandId | null;
+  cap: MarketCapFilter | null;
   query: string;
 }
 
@@ -746,7 +746,11 @@ export const screenBacktesterUniverse = async (
 ): Promise<ScreenUniverseResponse> => {
   const params = new URLSearchParams();
   if (index) params.set('index', index);
-  if (cap) params.set('cap', cap);
+  if (cap) {
+    params.set('capOp', cap.operator);
+    params.set('capValue', String(cap.value));
+    if (cap.valueTo !== undefined) params.set('capValueTo', String(cap.valueTo));
+  }
   const trimmedQuery = query.trim();
   if (trimmedQuery) params.set('q', trimmedQuery);
 

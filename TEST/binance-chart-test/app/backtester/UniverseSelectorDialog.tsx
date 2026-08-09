@@ -13,11 +13,16 @@ import {
   searchBacktesterUniverse,
   type UniverseSecurity,
 } from './api';
+import { parseScannerNumber } from '@/lib/scanner';
 import {
   formatMarketCap,
-  MARKET_CAP_BANDS,
+  isMarketCapRangeOperator,
+  MARKET_CAP_CONDITIONS,
+  MARKET_CAP_VALUE_HINT,
+  MARKET_CAP_VALUE_PLACEHOLDER,
   UNIVERSE_INDEX_FILTERS,
-  type MarketCapBandId,
+  type MarketCapFilter,
+  type MarketCapOperator,
   type UniverseIndexId,
 } from '@/lib/universeFilters';
 import styles from './backtester.module.css';
@@ -40,8 +45,31 @@ const getErrorMessage = (error: unknown) =>
 const indexLabel = (id: UniverseIndexId) =>
   UNIVERSE_INDEX_FILTERS.find((entry) => entry.id === id)?.label ?? id;
 
-const capLabel = (id: MarketCapBandId) =>
-  MARKET_CAP_BANDS.find((entry) => entry.id === id)?.label ?? id;
+const conditionLabel = (id: MarketCapOperator) =>
+  MARKET_CAP_CONDITIONS.find((entry) => entry.id === id)?.label ?? id;
+
+/** The typed condition, or null while it is still incomplete. */
+const readCapFilter = (
+  operator: MarketCapOperator,
+  value: string,
+  valueTo: string,
+): MarketCapFilter | null => {
+  const parsed = parseScannerNumber(value);
+  if (parsed === null) return null;
+  if (!isMarketCapRangeOperator(operator)) return { operator, value: parsed };
+  const parsedTo = parseScannerNumber(valueTo);
+  if (parsedTo === null) return null;
+  return {
+    operator,
+    value: Math.min(parsed, parsedTo),
+    valueTo: Math.max(parsed, parsedTo),
+  };
+};
+
+const capSummary = (cap: MarketCapFilter) =>
+  cap.operator === 'between'
+    ? `cap ${formatMarketCap(cap.value)}–${formatMarketCap(cap.valueTo ?? cap.value)}`
+    : `cap ${conditionLabel(cap.operator).toLocaleLowerCase()} ${formatMarketCap(cap.value)}`;
 
 export function UniverseSelectorDialog({
   open,
@@ -63,7 +91,9 @@ export function UniverseSelectorDialog({
   const onCancelRef = useRef(onCancel);
   const [query, setQuery] = useState('');
   const [indexFilter, setIndexFilter] = useState<UniverseIndexId | null>(null);
-  const [capFilter, setCapFilter] = useState<MarketCapBandId | null>(null);
+  const [capOperator, setCapOperator] = useState<MarketCapOperator>('gte');
+  const [capValue, setCapValue] = useState('');
+  const [capValueTo, setCapValueTo] = useState('');
   const [draft, setDraft] = useState<UniverseSecurity[]>([]);
   const [results, setResults] = useState<UniverseSecurity[]>([]);
   const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
@@ -72,6 +102,11 @@ export function UniverseSelectorDialog({
   const [error, setError] = useState('');
   const [showSelected, setShowSelected] = useState(false);
 
+  // Memoized so a re-render with the same typed condition does not refetch.
+  const capFilter = useMemo(
+    () => readCapFilter(capOperator, capValue, capValueTo),
+    [capOperator, capValue, capValueTo],
+  );
   const screening = indexFilter !== null || capFilter !== null;
 
   useEffect(() => {
@@ -85,7 +120,9 @@ export function UniverseSelectorDialog({
     if (open) {
       setQuery('');
       setIndexFilter(null);
-      setCapFilter(null);
+      setCapOperator('gte');
+      setCapValue('');
+      setCapValueTo('');
       setDraft([...selected]);
       setResults([]);
       setVisibleCount(RESULT_PAGE_SIZE);
@@ -135,14 +172,15 @@ export function UniverseSelectorDialog({
             if (!controller.signal.aborted) setLoading(false);
           });
       },
-      normalizedQuery ? 250 : 0,
+      // Anything typed debounces; picking a chip or a condition fires at once.
+      normalizedQuery || capValue.trim() || capValueTo.trim() ? 250 : 0,
     );
 
     return () => {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [capFilter, indexFilter, open, query, screening, showSelected]);
+  }, [capFilter, capValue, capValueTo, indexFilter, open, query, screening, showSelected]);
 
   useEffect(() => {
     setVisibleCount(RESULT_PAGE_SIZE);
@@ -228,8 +266,8 @@ export function UniverseSelectorDialog({
   const selectionAtLimit = draft.length >= MAX_SELECTED_SYMBOLS;
   const hasQuery = Boolean(query.trim());
   const scopeLabel = [
-    indexFilter ? indexLabel(indexFilter) : '',
-    capFilter ? `${capLabel(capFilter)} cap` : '',
+    indexFilter ? indexLabel(indexFilter) : 'the US market',
+    capFilter ? capSummary(capFilter) : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -337,21 +375,63 @@ export function UniverseSelectorDialog({
           </div>
           <div className={styles.filterGroup}>
             <span id={capGroupId}>Market cap</span>
-            <div aria-labelledby={capGroupId} className={styles.filterChips} role="group">
-              {MARKET_CAP_BANDS.map((entry) => (
+            <div aria-labelledby={capGroupId} className={styles.capFields} role="group">
+              <label className={styles.editorField}>
+                <span>Condition</span>
+                <select
+                  disabled={showSelected}
+                  onChange={(event) => setCapOperator(event.target.value as MarketCapOperator)}
+                  value={capOperator}
+                >
+                  {MARKET_CAP_CONDITIONS.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={styles.editorField}>
+                <span>{isMarketCapRangeOperator(capOperator) ? 'From' : 'Value'}</span>
+                <input
+                  autoComplete="off"
+                  disabled={showSelected}
+                  inputMode="decimal"
+                  onChange={(event) => setCapValue(event.target.value)}
+                  placeholder={MARKET_CAP_VALUE_PLACEHOLDER}
+                  type="text"
+                  value={capValue}
+                />
+              </label>
+              {isMarketCapRangeOperator(capOperator) ? (
+                <label className={styles.editorField}>
+                  <span>To</span>
+                  <input
+                    autoComplete="off"
+                    disabled={showSelected}
+                    inputMode="decimal"
+                    onChange={(event) => setCapValueTo(event.target.value)}
+                    placeholder={MARKET_CAP_VALUE_PLACEHOLDER}
+                    type="text"
+                    value={capValueTo}
+                  />
+                </label>
+              ) : null}
+              {capValue.trim() ? (
                 <button
-                  aria-pressed={capFilter === entry.id}
                   className={styles.filterChip}
                   disabled={showSelected}
-                  key={entry.id}
-                  onClick={() => setCapFilter((current) => (current === entry.id ? null : entry.id))}
+                  onClick={() => {
+                    setCapValue('');
+                    setCapValueTo('');
+                  }}
                   type="button"
                 >
-                  {entry.label}
+                  Clear cap
                 </button>
-              ))}
+              ) : null}
             </div>
           </div>
+          <p className={styles.capHint}>{MARKET_CAP_VALUE_HINT}</p>
         </div>
 
         <div className={styles.selectorStatusRow}>
