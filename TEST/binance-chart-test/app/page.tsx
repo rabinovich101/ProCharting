@@ -7478,7 +7478,7 @@ const drawIndicatorSeriesLine = (
     }
     const pointColor = line.colors?.[index] ?? line.color;
 
-    if (pathColor !== null && pointColor !== pathColor) {
+    if (pathColor !== null && (pointColor !== pathColor || line.breakBefore?.[index])) {
       flushPath();
     }
 
@@ -7632,6 +7632,49 @@ const drawIndicatorMarkers = (
 
     const text = marker.text ?? formatPrice(marker.price);
     ctx.font = getCanvasFont(Math.max(11, fontSize - 3));
+
+    // A marker that names its text colour is a filled badge, the way Pine draws
+    // shape.labelup / shape.labeldown.
+    if (marker.textColor) {
+      ctx.save();
+      const paddingX = 4;
+      const paddingY = 3;
+      const badgeWidth = ctx.measureText(text).width + paddingX * 2;
+      const badgeHeight = Math.max(11, fontSize - 3) + paddingY * 2;
+      const badgeX = x - badgeWidth / 2;
+      const badgeY = marker.position === 'above' ? baseY - 6 - badgeHeight : baseY + 6;
+
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, 3);
+      } else {
+        ctx.rect(badgeX, badgeY, badgeWidth, badgeHeight);
+      }
+      ctx.fillStyle = marker.color;
+      ctx.fill();
+
+      // The pointer that ties the badge to its bar.
+      ctx.beginPath();
+      if (marker.position === 'above') {
+        ctx.moveTo(x - 3.5, badgeY + badgeHeight);
+        ctx.lineTo(x + 3.5, badgeY + badgeHeight);
+        ctx.lineTo(x, badgeY + badgeHeight + 4);
+      } else {
+        ctx.moveTo(x - 3.5, badgeY);
+        ctx.lineTo(x + 3.5, badgeY);
+        ctx.lineTo(x, badgeY - 4);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = marker.textColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x, badgeY + badgeHeight / 2);
+      ctx.restore();
+      return;
+    }
+
     ctx.textAlign = 'center';
     ctx.fillText(text, x, marker.position === 'above' ? baseY - 7 : baseY + 15);
   });
@@ -20875,6 +20918,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const canEditSigma = defaults.sigma !== undefined;
     const canEditPsar = defaults.startValue !== undefined;
     const canEditSmoothingType = defaults.smoothingType !== undefined;
+    const canEditShowBreaks = defaults.showBreaks !== undefined;
     const canEditMacd = definition.formula === 'macd';
     const canEditMaType = defaults.oscillatorMaType !== undefined;
     const canEditSignal = defaults.signalPeriod !== undefined;
@@ -21230,6 +21274,18 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
 
     return (
       <>
+        {canEditShowBreaks && (
+          <label className="indicator-settings-checkbox-row">
+            <input
+              type="checkbox"
+              checked={settings.showBreaks ?? defaults.showBreaks ?? true}
+              onChange={(event) =>
+                updateIndicatorSettings(indicator.id, { showBreaks: event.target.checked })
+              }
+            />
+            <span>{settingLabel('showBreaks')}</span>
+          </label>
+        )}
         {canEditPeriod && (
           <label>
             <span>{settingLabel('period')}</span>

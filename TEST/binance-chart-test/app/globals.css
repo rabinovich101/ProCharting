@@ -3535,7 +3535,7 @@ button.watchlist-advanced-row:hover {
   gap: 8px;
 }
 
-.indicator-settings-panel > label,
+.indicator-settings-panel > label:not(.indicator-settings-checkbox-row),
 .indicator-settings-section > label:not(.indicator-settings-checkbox-row) {
   align-items: center;
   display: grid;
@@ -3544,7 +3544,7 @@ button.watchlist-advanced-row:hover {
   min-height: 42px;
 }
 
-.indicator-settings-panel > label > span,
+.indicator-settings-panel > label:not(.indicator-settings-checkbox-row) > span,
 .indicator-settings-section > label:not(.indicator-settings-checkbox-row) > span {
   color: var(--text-strong);
   font-size: var(--type-input-size);
