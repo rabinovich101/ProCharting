@@ -84,3 +84,65 @@ first flush it would mark the migration complete having migrated nothing; the
 Parallel channel: two divergences were fixable without TradingView (missing preview, dead
 arrow controls). The rest genuinely depend on TV's behaviour, which is now behind a
 signup wall — left unimplemented rather than guessed.
+
+---
+
+# Fix: drawings shift levels when the timeframe changes
+
+Reported: "i draw a line in 1D VST chart then i switch to 4H chart and i see the line
+[not] touch same levels on the graph. i need it will be touch in any time frame same
+levels anytime."
+
+## Root cause (measured, not inferred)
+
+Anchors are already time-based (`ChartDrawingAnchor.time`) and `price` is absolute, so the
+vertical anchor was never wrong. The horizontal one was. The x axis is a logical bar index,
+so closed sessions never become slots — which means a bar advances far more wall clock than
+its nominal interval. Measured on the live VST series:
+
+| timeframe | bar times | nominal | real | error |
+|---|---|---|---|---|
+| 1d | 13:30Z daily, 72h over weekends | 24.00h | 34.76h | x1.448 |
+| 4h | 12:00Z + 16:00Z only, 2/session | 4.00h | 17.15h | x4.288 |
+
+Inside the loaded range `getTimeAtVirtualIndex`/`getLogicalIndexAtTime` interpolate real bar
+times and are exact. Outside it they extrapolated at the nominal interval, so the two
+timeframes disagreed by x2.96. A right anchor 50 bars past the last 1d bar re-projected to
+147 sessions on 4h instead of 50; the line read 162.83 on 1d against 177.84 on 4h at the
+same date — a 15-point, 9% error. Crypto was never affected (Binance opens are exact
+interval multiples).
+
+## Change
+
+- [x] `getEffectiveBarSpacingMs(candles, intervalMs)` — trailing-window mean bar spacing,
+      O(1), falls back to `intervalMs` below 2 bars. Returns exactly `intervalMs` for a
+      continuous market.
+- [x] `getTimeAtVirtualIndex`: use it for `index < 0`, the `candles[i + 1]?.time ?? …`
+      last-bar fallback (the boundary into the future region), and the past-the-end return.
+- [x] `getLogicalIndexAtTime`: use it for the before-first and after-last branches.
+- [x] Both derive it from the same call so they stay exact inverses — drag and duplicate
+      round-trip index -> time -> index through `attachAnchorTime`.
+- [x] New `tests/e2e/drawing-timeframe-anchors.spec.ts` with a session-gapped fixture.
+- [x] Repaired `signed-out-auth.spec.ts:1283` — it switched timeframe as a guest, which
+      `updateActiveTimeframe` has refused since 7e04e7c, so it could not pass.
+- [x] ARCHITECTURE.md.
+
+## Review
+
+Verified three ways. A node harness over the real VST bar times: cross-timeframe session
+offsets went from x2.94 overshoot to agreement, line error 15.01 -> 0.34, round-trip
+lossless to 1e-12, crypto spacing unchanged at x1.000. The new e2e test asserts 1d and 4h
+agree within half a session and fails without the fix (it put the anchor at +41.7 sessions
+against +13.9). Screenshots of the same drawing on 1d and 4h show the same start level, the
+same path through the candles, and the same slope.
+
+Ten tests in `signed-out-auth.spec.ts` fail, all pre-existing: an A/B run on the same tree
+with only this change toggled produced an identical failure set. Most are stale assertions
+left by 7e04e7c, which freed drawing tools for guests without updating the spec.
+
+Two consequences worth knowing. Anchors that already sat outside the loaded range
+re-position once, because their stored timestamp encodes a calendar instant that was never
+where the user put it; the creating timeframe is not recorded, so there is nothing to
+migrate from. And the 4h/8h/12h stock series, aggregated from Yahoo 60m bars, undershoot
+the daily extremes by ~1 point, so a line drawn onto a 1d high still sits marginally off
+that candle on those intervals — upstream data, not anchoring.

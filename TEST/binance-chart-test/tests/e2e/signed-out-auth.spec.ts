@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { signInAsTestUser } from './support/session';
 
 const createMockKlines = () => {
   const start = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -1281,6 +1282,10 @@ test.describe('signed-out chart access', () => {
 
   test('adds stable candle timestamps to persisted drawing anchors across timeframe changes', async ({ page }) => {
     await installMarketMocks(page);
+    // Drawing is free for guests but the timeframe menu is not — `updateActiveTimeframe`
+    // sends a signed-out visitor to the signup panel for anything but GUEST_TIMEFRAME, so
+    // the switch this test depends on needs a session.
+    await signInAsTestUser(page);
     await page.addInitScript(() => {
       window.localStorage.setItem(
         'procharting.drawings',
