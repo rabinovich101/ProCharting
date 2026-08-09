@@ -420,6 +420,39 @@ html, body {
   display: grid;
   padding: 10px 12px;
 }
+.pc-filter-row {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  padding: 10px 12px;
+}
+/* Groups join the parent grid so their labels share one column sized to the
+   longest label — surfaces that run micro-cap denser or looser stay aligned. */
+.pc-filter-group {
+  display: contents;
+}
+.pc-filter-group > span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pc-filter-chips .pc-chip:focus-visible,
+.pc-filter-chips .pc-chip.is-focus {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.pc-filter-chips .pc-chip.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
 .pc-check-row {
   align-items: center;
   color: var(--text-strong);

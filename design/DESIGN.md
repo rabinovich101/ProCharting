@@ -875,6 +875,15 @@ Dialog shell for pickers, settings, auth.
   `button-ghost` + `button-primary` pair.
 - Backdrop: `{colors.scrim}` (`rgba(0,0,0,0.5)`, identical in both polarities —
   tinting it with a surface token washes light dialogs out); dialog centers, `min(520px, calc(100vw−32px))`.
+- **Filter row** — the band under a picker's search input when its list can be
+  scoped (the Backtester universe selector). One labelled group per filter axis,
+  stacked, `{spacing.s5}` apart, each `{typography.micro-cap}` label in a shared
+  `max-content` column so every group's chips align on one left edge at any type
+  density (the workbench runs micro-cap two rungs up). The controls are
+  plain `chip` / `chip-selected` toggles: single-select inside a group,
+  composing across groups, and clicking the selected chip clears the axis — so
+  there is no separate "All" chip, cleared *is* the rest state. Seam below is
+  `{colors.border-subtle}`, same as the search band above it.
 
 ### Auth gate (`auth-gate`)
 
