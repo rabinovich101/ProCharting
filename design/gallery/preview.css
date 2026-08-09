@@ -1271,3 +1271,150 @@ html, body {
   margin: 0;
   padding: var(--space-4) var(--space-6);
 }
+
+/* ---------- code-editor ----------------------------------------------------
+   The system's one *writing* surface. Three rules make it work:
+   1. Row height is a fixed 21px, never a ratio — the gutter positions numbers by
+      multiplication, and 13px x 1.62 = 21.06px drifts a whole pixel every ~17 rows.
+   2. The source never wraps. One logical line = one visual row, or the gutter lies.
+   3. An error is marked twice — a wash on the row (where) and a strip (what).     */
+
+.pc-code {
+  --code-line: 21px;
+  --code-gutter: 44px;
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+/* Outline, not box-shadow: per CSS paint order an outline is drawn after the
+   element's descendants, so the ring stays visible over the gutter and source
+   fills. An inset shadow on the same box would be painted underneath them. */
+.pc-code-surface.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.pc-code-surface {
+  display: grid;
+  grid-template-columns: var(--code-gutter) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.pc-code-gutter {
+  background: var(--surface-1);
+  border-right: 1px solid var(--border-subtle);
+  overflow: hidden;
+  padding: var(--space-5) 0;
+  user-select: none;
+}
+.pc-code-num {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-cell-size);
+  font-variant-numeric: tabular-nums;
+  height: var(--code-line);
+  line-height: var(--code-line);
+  padding-right: var(--space-5);
+  text-align: right;
+}
+/* Caret line: brighter ink, no fill. Where you are is not a selection. */
+.pc-code-num.is-caret { color: var(--text-strong); }
+/* Error line: the gutter's left slot carries the marker so the number stays
+   right-aligned with every other number in the column. */
+.pc-code-num.is-error {
+  color: var(--negative-dense);
+  font-weight: var(--type-body-dense-strong-weight);
+  position: relative;
+}
+.pc-code-num.is-error::before {
+  content: '\25CF';
+  font-size: 8px;
+  left: var(--space-3);
+  position: absolute;
+  top: 0;
+}
+
+.pc-code-source {
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-5) var(--space-6);
+  position: relative;
+}
+.pc-code-source pre {
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-cell-size);
+  line-height: var(--code-line);
+  margin: 0;
+  white-space: pre;
+}
+/* Frozen while a run is in flight. The fill steps up one surface — the code
+   stays at full strength because you still have to read it. */
+.pc-code.is-frozen .pc-code-source { background: var(--surface-2); }
+.pc-code-caret {
+  background: var(--accent);
+  display: inline-block;
+  height: 15px;
+  margin-bottom: -3px;
+  width: 1px;
+}
+/* The row wash spans the full pane width, under the code, above the fill. */
+.pc-code-errorrow {
+  background: color-mix(in srgb, var(--negative) 9%, transparent);
+  height: var(--code-line);
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+}
+
+/* error-banner turned bottom-up: it sits *under* the code it is about. */
+.pc-code-diag {
+  align-items: center;
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--negative) 45%, var(--border-subtle));
+  color: var(--negative-dense);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-4);
+  line-height: var(--type-body-dense-leading);
+  min-height: 28px;
+  outline: 0;
+  padding: var(--space-3) var(--space-6);
+  text-align: left;
+  transition: background var(--motion-fast);
+  width: 100%;
+}
+.pc-code-diag:hover,
+.pc-code-diag.is-hover { background: color-mix(in srgb, var(--negative) 10%, transparent); }
+.pc-code-diag:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.pc-code-diag .line {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  font-variant-numeric: tabular-nums;
+}
+.pc-code-diag .msg { flex: 1 1 auto; min-width: 0; }
+
+.pc-code-foot {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 90%, var(--surface-0));
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro-cap-size);
+  gap: var(--space-5);
+  justify-content: space-between;
+  min-height: 24px;
+  padding: 0 var(--space-5) 0 var(--space-6);
+}

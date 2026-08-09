@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Code editor — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Code editor</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>code-editor — gutter · source · diagnostic · footer</h2>
+    <div class="pc-density-wb" style="max-width: 520px;">
+      <div class="pc-code">
+        <div class="pc-code-surface">
+          <div class="pc-code-gutter">
+            <div class="pc-code-num">1</div>
+            <div class="pc-code-num">2</div>
+            <div class="pc-code-num">3</div>
+            <div class="pc-code-num">4</div>
+            <div class="pc-code-num">5</div>
+            <div class="pc-code-num is-error">6</div>
+            <div class="pc-code-num">7</div>
+            <div class="pc-code-num is-caret">8</div>
+            <div class="pc-code-num">9</div>
+          </div>
+          <div class="pc-code-source">
+            <span class="pc-code-errorrow" style="top: calc(var(--space-5) + 5 * var(--code-line));"></span>
+            <pre># ProScript v1 — EMA crossover
+strategy "EMA crossover"
+initial_capital = 10000
+position_size = 25%
+
+fast = ema(clse, 12)
+slow = ema(close, 26)
+enter long when fast > slow<span class="pc-code-caret"></span>
+exit long when fast &lt; slow</pre>
+          </div>
+        </div>
+        <button class="pc-code-diag" type="button">
+          <span class="line">Line 6</span>
+          <span class="msg">Unknown series "clse". Define it above this rule.</span>
+        </button>
+        <div class="pc-code-foot"><span>Saved in this browser</span><span>9 lines · ⌘ ↵ to run</span></div>
+      </div>
+    </div>
+    <p class="spec-note">Two marks, never one. The <strong>wash</strong> says <em>where</em>, the
+      <strong>strip</strong> says <em>what</em> — a wash alone is a puzzle, a message alone makes the reader
+      count rows. The strip is a <code>&lt;button&gt;</code>: it puts the caret on the offending line.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>clean — no diagnostic, no strip</h2>
+    <div class="pc-density-wb" style="max-width: 520px;">
+      <div class="pc-code">
+        <div class="pc-code-surface">
+          <div class="pc-code-gutter">
+            <div class="pc-code-num">1</div>
+            <div class="pc-code-num">2</div>
+            <div class="pc-code-num is-caret">3</div>
+            <div class="pc-code-num">4</div>
+            <div class="pc-code-num">5</div>
+          </div>
+          <div class="pc-code-source">
+            <pre>strategy "EMA crossover"
+initial_capital = 10000
+fast = ema(close, 12)<span class="pc-code-caret"></span>
+slow = ema(close, 26)
+enter long when fast > slow</pre>
+          </div>
+        </div>
+        <div class="pc-code-foot"><span>Saved in this browser</span><span>5 lines · ⌘ ↵ to run</span></div>
+      </div>
+    </div>
+    <p class="spec-note">The strip is not a reserved slot that sits empty — it is absent when the source
+      compiles, so a clean editor is a clean box. Nothing in the chrome hints that something is missing.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>gutter — states</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code" style="width: 132px;"><div class="pc-code-surface">
+          <div class="pc-code-gutter"><div class="pc-code-num">7</div><div class="pc-code-num">8</div></div>
+          <div class="pc-code-source"><pre>rest
+rest</pre></div>
+        </div></div></div>
+        <span class="spec-tag">rest · --text-muted</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code" style="width: 132px;"><div class="pc-code-surface">
+          <div class="pc-code-gutter"><div class="pc-code-num is-caret">7</div><div class="pc-code-num">8</div></div>
+          <div class="pc-code-source"><pre>caret
+rest</pre></div>
+        </div></div></div>
+        <span class="spec-tag">caret line · --text-strong</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code" style="width: 132px;"><div class="pc-code-surface">
+          <div class="pc-code-gutter"><div class="pc-code-num is-error">7</div><div class="pc-code-num">8</div></div>
+          <div class="pc-code-source"><span class="pc-code-errorrow" style="top: var(--space-5);"></span><pre>error
+rest</pre></div>
+        </div></div></div>
+        <span class="spec-tag">error line · --negative-dense + ●</span>
+      </div>
+    </div>
+    <p class="spec-note">The gutter is <strong>chrome, not data</strong> — its numbers sit at
+      <code>--text-muted</code> against the code's <code>--text-strong</code>, so they read as the second
+      voice in the box and never compete with what you wrote. Only two things brighten a
+      number: your caret, and an error. The <code>●</code> marker lives in the gutter's left slot so the digits
+      stay right-aligned in one column no matter which row is marked.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>surface &amp; diagnostic — states</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 300px;"><div class="pc-code"><div class="pc-code-surface is-focus">
+          <div class="pc-code-gutter"><div class="pc-code-num is-caret">1</div></div>
+          <div class="pc-code-source"><pre>strategy "Focused"<span class="pc-code-caret"></span></pre></div>
+        </div></div></div>
+        <span class="spec-tag">focus · ring on the surface</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 300px;"><div class="pc-code is-frozen"><div class="pc-code-surface">
+          <div class="pc-code-gutter"><div class="pc-code-num">1</div></div>
+          <div class="pc-code-source"><pre>strategy "Run in flight"</pre></div>
+        </div></div></div>
+        <span class="spec-tag">frozen · --surface-2, no caret</span>
+      </div>
+    </div>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 340px;"><button class="pc-code-diag" type="button"><span class="line">Line 6</span><span class="msg">Unknown series "clse".</span></button></div>
+        <span class="spec-tag">rest · --negative 6%</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 340px;"><button class="pc-code-diag is-hover" type="button"><span class="line">Line 6</span><span class="msg">Unknown series "clse".</span></button></div>
+        <span class="spec-tag">hover · --negative 10%</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 340px;"><button class="pc-code-diag" style="box-shadow: inset 0 0 0 2px var(--focus-ring);" type="button"><span class="line">Line 6</span><span class="msg">Unknown series "clse".</span></button></div>
+        <span class="spec-tag">focus · --focus-ring</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 340px;"><button class="pc-code-diag" type="button"><span class="line">Source</span><span class="msg">Add a strategy "Name" declaration.</span></button></div>
+        <span class="spec-tag">no line · file-level error</span>
+      </div>
+    </div>
+    <p class="spec-note">The focus ring goes on the <strong>surface</strong>, not the text field inside it —
+      a ring drawn around the code but inside the gutter would cut the box in half. It is an
+      <code>outline</code> rather than a <code>box-shadow</code> because outlines paint <em>after</em>
+      descendants; an inset shadow on the same box would be hidden under the gutter and source fills.</p>
+    <p class="spec-note"><strong>Frozen is the one documented deviation from "disabled = 45%".</strong> While a
+      backtest is in flight the source cannot be edited, but you still have to <em>read</em> it — 13px mono at
+      45% is not readable. So the fill goes inert at <code>--surface-2</code> and the caret goes, while the ink stays at
+      <code>--text-strong</code>. 45% opacity is for controls you might click, not for text you must read.</p>
+    <p class="spec-note">Errors the compiler cannot pin to a row (source too long, no strategy declaration)
+      label themselves <code>Source</code> and paint no wash; the strip never claims a line it does not have.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>geometry — why 21px and why no wrap</h2>
+    <div class="pc-density-wb" style="max-width: 520px;">
+      <div class="pc-code">
+        <div class="pc-code-surface">
+          <div class="pc-code-gutter">
+            <div class="pc-code-num">1</div>
+            <div class="pc-code-num">2</div>
+            <div class="pc-code-num">3</div>
+          </div>
+          <div class="pc-code-source">
+            <pre>enter long when fast > slow and rsi(close, 14) < 30 and volume > sma(volume, 20)
+exit long when fast &lt; slow
+stop_loss = 2% </pre>
+          </div>
+        </div>
+        <div class="pc-code-foot"><span>Saved in this browser</span><span>3 lines · ⌘ ↵ to run</span></div>
+      </div>
+    </div>
+    <p class="spec-note">The long first line <strong>scrolls horizontally</strong>; it does not wrap into a
+      second visual row. Wrapping would push row 2's code below row 2's number and the gutter would be wrong
+      from there down. For the same reason the row height is a hard <code>21px</code>, not
+      <code>line-height: 1.62</code> — the gutter and the error wash position rows by multiplying that number,
+      and 13 × 1.62 = 21.06px accumulates a full pixel of drift every seventeen rows.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>
