@@ -279,6 +279,46 @@ last visit carries `R 9` / `S 6`. Because two levels can legitimately rate the s
 the chart legend keys its value spans by position rather than by line label — the previous
 label key collided and produced duplicate-key warnings.
 
+## Support and Resistance Levels with Breaks
+
+The `sr-breaks` catalog entry (formula `srbreaks`, same file) is a faithful port of LuxAlgo's
+Pine v4 script of that name, and sits **beside** `sr-volume` rather than replacing it: one
+ranks levels by traded value, the other tracks the latest swing and flags the bars that break
+it. Both reuse `calculatePivotPointsHighLow`, whose `>=`-left / `>`-right asymmetry is already
+Pine's.
+
+Three Pine behaviours drive the shape of the port, and getting any of them wrong looks
+plausible on a chart while being wrong:
+
+- **`fixnan(pivothigh(L, R)[1])` is deliberately lagged.** A pivot at bar `p` is not knowable
+  until `p + R`, and the `[1]` delays it one bar further, so the value at bar `i` is the most
+  recent pivot with `p + R + 1 <= i`. Break detection runs against *this* series, which is why
+  it is causal — a break can never be judged against a level the chart could not have drawn yet.
+- **`offset = -(rightBars + 1)` drags the level back onto the bar that formed it.** The drawn
+  value at bar `j` is therefore the most recent pivot at or before `j`. The same shift is why
+  the lines stop `rightBars + 1` bars short of the last candle; that right-edge gap is the
+  script's own behaviour, verified at 16.14 bars against a 16-bar setting, not a bug to close.
+- **`color = change(x) ? na : c` hides only the segment joining two levels.** The old run keeps
+  its last bar and the new one still starts on its pivot. Nulling a value cannot express that —
+  it costs a bar on each side — so `IndicatorLineSeries` gained `breakBefore?: boolean[]`, and
+  `drawIndicatorSeriesLine` flushes the path on it exactly as it already does on a colour
+  change. Every existing line leaves the field undefined and is unaffected.
+
+Breaks are four `plotshape` branches, and the two wick variants carry **no** volume filter
+while the two plain `B` branches require `osc > Volume Threshold`, where
+`osc = 100 * (ema(volume, 5) - ema(volume, 10)) / ema(volume, 10)`. Markers anchor to the bar's
+`high`/`low`, matching `location.abovebar` / `location.belowbar` — anchoring to the close
+produces a chart that looks reasonable and is wrong. `IndicatorMarker` gained `textColor?`,
+which turns a `label` marker into the filled badge Pine's `shape.labelup` / `shape.labeldown`
+draws; markers without it keep the previous bare-text rendering.
+
+`Show Breaks` is the first boolean in `IndicatorSettings`. It must be read with `??` and never
+`||`, because `resetIndicatorSettings` wipes settings to `{}` and `||` would silently re-enable
+a toggle the user turned off. It needed no persistence work — saved layouts shallow-spread
+settings into JSON with no key whitelist — but it did expose that
+`.indicator-settings-panel > label` applied the two-column label grid unconditionally while
+only the `.indicator-settings-section` variant excluded `.indicator-settings-checkbox-row`,
+which parked the label 220px from its checkbox.
 
 ## Custom ProScript Indicators
 

@@ -49,6 +49,7 @@ export type IndicatorFormula =
   | 'pivots-std'
   | 'pivots-hl'
   | 'vwsr'
+  | 'srbreaks'
   | 'zigzag'
   | 'fractals'
   | 'alligator'
@@ -126,6 +127,7 @@ export interface IndicatorSettings {
   startValue?: number;
   increment?: number;
   maxValue?: number;
+  showBreaks?: boolean;
   smoothingType?: IndicatorSmoothingType;
   source?: IndicatorSource;
   oscillatorMaType?: IndicatorMaType;
@@ -178,6 +180,8 @@ export interface IndicatorLineSeries {
   lineWidth?: number;
   colors?: Array<string | null>;
   connectNulls?: boolean;
+  /** Break the stroke before this index, so no segment joins it to the previous point. */
+  breakBefore?: boolean[];
 }
 
 export interface IndicatorMarker {
@@ -187,6 +191,8 @@ export interface IndicatorMarker {
   color: string;
   text?: string;
   position: 'above' | 'below';
+  /** Set on a 'label' marker to draw it as a filled badge with the text in this colour. */
+  textColor?: string;
 }
 
 export interface IndicatorFill {
@@ -2194,6 +2200,127 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
       return { lines, markers };
     }
 
+    // Faithful port of LuxAlgo "Support and Resistance Levels with Breaks" (Pine v4).
+    case 'srbreaks': {
+      const leftBars = period;
+      const rightBars = period2;
+      const volumeThreshold = percent;
+      const showBreaks = settings.showBreaks ?? defaults.showBreaks ?? true;
+      const { highs: pivotHighs, lows: pivotLows } = calculatePivotPointsHighLow(candles, leftBars, rightBars);
+
+      // fixnan(pivothigh(left, right)[1]): a pivot at bar p is only knowable at p + right, and
+      // the [1] delays it one bar further. So at bar i this holds the most recent pivot p with
+      // p + right + 1 <= i. Breaks are judged against this lagged value, never against the plot.
+      const levelKnownAt = (pivots: Array<{ index: number; price: number }>): Series => {
+        const series = emptySeries(candles.length);
+        let cursor = 0;
+        let current: number | null = null;
+
+        for (let index = 0; index < candles.length; index += 1) {
+          while (cursor < pivots.length && pivots[cursor].index + rightBars + 1 <= index) {
+            current = pivots[cursor].price;
+            cursor += 1;
+          }
+          series[index] = current;
+        }
+
+        return series;
+      };
+
+      const pineHigh = levelKnownAt(pivotHighs);
+      const pineLow = levelKnownAt(pivotLows);
+
+      // plot(..., offset=-(rightBars + 1)) drags each level back onto the bar that formed it, so
+      // the drawn value at bar j is the most recent pivot at or before j. The same shift is why
+      // the lines stop rightBars + 1 bars short of the last candle.
+      const drawLevel = (known: Series) => {
+        const shift = rightBars + 1;
+        const values = emptySeries(candles.length);
+        const breakBefore = new Array<boolean>(candles.length).fill(false);
+
+        for (let index = 0; index + shift < candles.length; index += 1) {
+          values[index] = known[index + shift];
+        }
+
+        // color = change(x) ? na : c drops only the segment that would join two levels, so the
+        // run keeps its last bar and the next one still starts on the pivot that formed it.
+        for (let index = 1; index < candles.length; index += 1) {
+          const value = values[index];
+          const previous = values[index - 1];
+          breakBefore[index] = value !== null && previous !== null && value !== previous;
+        }
+
+        return { values, breakBefore };
+      };
+
+      const resistance = drawLevel(pineHigh);
+      const support = drawLevel(pineLow);
+      const lines: IndicatorLineSeries[] = [
+        {
+          label: 'Resistance',
+          color,
+          values: resistance.values,
+          lineWidth: 3,
+          breakBefore: resistance.breakBefore,
+        },
+        {
+          label: 'Support',
+          color: secondaryColor,
+          values: support.values,
+          lineWidth: 3,
+          breakBefore: support.breakBefore,
+        },
+      ];
+
+      if (!showBreaks) return { lines };
+
+      const fastVolume = exponentialMovingAverageValues(volumes, 5);
+      const slowVolume = exponentialMovingAverageValues(volumes, 10);
+      const markers: IndicatorMarker[] = [];
+
+      for (let index = 1; index < candles.length; index += 1) {
+        const candle = candles[index];
+        const previousClose = candles[index - 1].close;
+        // Pine comparisons against na are false, so a level nobody knows yet breaks nothing.
+        const crossedOver =
+          pineHigh[index] !== null &&
+          pineHigh[index - 1] !== null &&
+          previousClose <= (pineHigh[index - 1] as number) &&
+          candle.close > (pineHigh[index] as number);
+        const crossedUnder =
+          pineLow[index] !== null &&
+          pineLow[index - 1] !== null &&
+          previousClose >= (pineLow[index - 1] as number) &&
+          candle.close < (pineLow[index] as number);
+        if (!crossedOver && !crossedUnder) continue;
+
+        const fast = fastVolume[index];
+        const slow = slowVolume[index];
+        const oscillator = fast === null || slow === null || slow === 0 ? null : (100 * (fast - slow)) / slow;
+        const volumeConfirmed = oscillator !== null && oscillator > volumeThreshold;
+        const bearWick = candle.open - candle.close < candle.high - candle.open;
+        const bullWick = candle.open - candle.low > candle.close - candle.open;
+        const badge = (text: string, bullish: boolean): IndicatorMarker => ({
+          index,
+          // location.abovebar / location.belowbar anchor to the bar's extreme, not its close.
+          price: bullish ? candle.low : candle.high,
+          shape: 'label',
+          color: bullish ? tertiaryColor : quaternaryColor,
+          text,
+          position: bullish ? 'below' : 'above',
+          textColor: '#FFFFFF',
+        });
+
+        if (crossedUnder && !bearWick && volumeConfirmed) markers.push(badge('B', false));
+        if (crossedOver && !bullWick && volumeConfirmed) markers.push(badge('B', true));
+        // The wick variants deliberately carry no volume filter in the original script.
+        if (crossedOver && bullWick) markers.push(badge('Bull Wick', true));
+        if (crossedUnder && bearWick) markers.push(badge('Bear Wick', false));
+      }
+
+      return { lines, markers };
+    }
+
     case 'zigzag':
       return {
         lines: [
@@ -4123,6 +4250,25 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     },
   },
   {
+    id: 'sr-breaks',
+    name: 'Support and Resistance Levels with Breaks',
+    shortName: 'S/R Breaks',
+    description: 'Pivot support and resistance levels with volume-confirmed break and wick labels',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'srbreaks',
+    defaults: {
+      period: 15,
+      period2: 15,
+      percent: 20,
+      showBreaks: true,
+      color: '#FF0000',
+      secondaryColor: '#233DEE',
+      tertiaryColor: '#4CAF50',
+      quaternaryColor: '#FF5252',
+    },
+  },
+  {
     id: 'stochastic',
     name: 'Stochastic',
     shortName: 'Stoch',
@@ -4523,6 +4669,8 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${trim(percent)}% ${period}`;
     case 'vwsr':
       return `${period4} ${period} ${trim(percent)}%`;
+    case 'srbreaks':
+      return `${period} ${period2} ${trim(percent)}`;
     case 'fractals':
       return `${period}`;
     case 'alligator':
@@ -4594,6 +4742,7 @@ const GENERIC_SETTING_LABELS: Record<string, string> = {
   startValue: 'Start',
   increment: 'Increment',
   maxValue: 'Max value',
+  showBreaks: 'Show Breaks',
 };
 
 const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, string>>> = {
@@ -4642,6 +4791,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
     percent: 'Merge distance %',
     multiplier: 'Fib confirmation %',
   },
+  srbreaks: { period: 'Left Bars', period2: 'Right Bars', percent: 'Volume Threshold' },
   zigzag: { percent: 'Deviation %', period: 'Depth' },
   'linreg-channel': { period: 'Length', multiplier: 'Deviation' },
   env: { percent: 'Percent' },
@@ -4710,6 +4860,12 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   'pivots-std': { color: 'P color', secondaryColor: 'R color', tertiaryColor: 'S color' },
   'pivots-hl': { color: 'High color', secondaryColor: 'Low color' },
   vwsr: { color: 'Resistance color', secondaryColor: 'Support color' },
+  srbreaks: {
+    color: 'Resistance',
+    secondaryColor: 'Support',
+    tertiaryColor: 'Bullish break',
+    quaternaryColor: 'Bearish break',
+  },
   fractals: { color: 'Up fractal', secondaryColor: 'Down fractal' },
   'woodies-cci': { secondaryColor: 'Turbo color' },
 };

@@ -1133,6 +1133,319 @@ console.log('Volume-scored support & resistance');
   assert(tight.lines.length === 2, `max levels honoured through settings, got ${tight.lines.length}`);
 }
 
+// ---------- Support and Resistance Levels with Breaks (LuxAlgo) ----------
+
+console.log('Support and Resistance Levels with Breaks');
+
+type RefBreakMarker = { index: number; text: string; position: 'above' | 'below'; price: number };
+
+// Naive transcription of the Pine v4 source, written from the script rather than from
+// lib/indicators.ts.
+const refSrBreaks = (
+  bars: Candle[],
+  leftBars: number,
+  rightBars: number,
+  volumeThresh: number,
+  showBreaks = true
+) => {
+  const n = bars.length;
+
+  // pivothigh(left, right) is non-na at bar p + right when bar p is a pivot high.
+  const pivotHigh: S = new Array(n).fill(null);
+  const pivotLow: S = new Array(n).fill(null);
+  for (let p = leftBars; p < n - rightBars; p += 1) {
+    let isHigh = true;
+    let isLow = true;
+    for (let k = 1; k <= leftBars; k += 1) {
+      if (bars[p - k].high >= bars[p].high) isHigh = false;
+      if (bars[p - k].low <= bars[p].low) isLow = false;
+    }
+    for (let k = 1; k <= rightBars; k += 1) {
+      if (bars[p + k].high > bars[p].high) isHigh = false;
+      if (bars[p + k].low < bars[p].low) isLow = false;
+    }
+    if (isHigh) pivotHigh[p + rightBars] = bars[p].high;
+    if (isLow) pivotLow[p + rightBars] = bars[p].low;
+  }
+
+  // fixnan(series[1])
+  const fixnanShifted = (series: S): S => {
+    const out: S = new Array(n).fill(null);
+    let carried: number | null = null;
+    for (let i = 0; i < n; i += 1) {
+      const previous = i > 0 ? series[i - 1] : null;
+      if (previous !== null) carried = previous;
+      out[i] = carried;
+    }
+    return out;
+  };
+
+  // plot(..., offset = -(rightBars + 1))
+  const shiftLeft = (series: S): S => {
+    const out: S = new Array(n).fill(null);
+    for (let i = 0; i < n; i += 1) {
+      const from = i + rightBars + 1;
+      out[i] = from < n ? series[from] : null;
+    }
+    return out;
+  };
+
+  const highUsePivot = fixnanShifted(pivotHigh);
+  const lowUsePivot = fixnanShifted(pivotLow);
+
+  const shortVol = refEMA(
+    bars.map((bar) => bar.volume),
+    5
+  );
+  const longVol = refEMA(
+    bars.map((bar) => bar.volume),
+    10
+  );
+
+  const markers: RefBreakMarker[] = [];
+  if (showBreaks) {
+    for (let i = 1; i < n; i += 1) {
+      const bar = bars[i];
+      const previousClose = bars[i - 1].close;
+      const high = highUsePivot[i];
+      const highPrev = highUsePivot[i - 1];
+      const low = lowUsePivot[i];
+      const lowPrev = lowUsePivot[i - 1];
+      const crossover = high !== null && highPrev !== null && previousClose <= highPrev && bar.close > high;
+      const crossunder = low !== null && lowPrev !== null && previousClose >= lowPrev && bar.close < low;
+      const short = shortVol[i];
+      const long = longVol[i];
+      const osc = short === null || long === null || long === 0 ? null : (100 * (short - long)) / long;
+      const oscOk = osc !== null && osc > volumeThresh;
+
+      if (crossunder && !(bar.open - bar.close < bar.high - bar.open) && oscOk) {
+        markers.push({ index: i, text: 'B', position: 'above', price: bar.high });
+      }
+      if (crossover && !(bar.open - bar.low > bar.close - bar.open) && oscOk) {
+        markers.push({ index: i, text: 'B', position: 'below', price: bar.low });
+      }
+      if (crossover && bar.open - bar.low > bar.close - bar.open) {
+        markers.push({ index: i, text: 'Bull Wick', position: 'below', price: bar.low });
+      }
+      if (crossunder && bar.open - bar.close < bar.high - bar.open) {
+        markers.push({ index: i, text: 'Bear Wick', position: 'above', price: bar.high });
+      }
+    }
+  }
+
+  return { resistance: shiftLeft(highUsePivot), support: shiftLeft(lowUsePivot), markers };
+};
+
+{
+  const definition = getIndicatorDefinition('sr-breaks');
+  const leftBars = definition.defaults.period as number;
+  const rightBars = definition.defaults.period2 as number;
+  const volumeThresh = definition.defaults.percent as number;
+  const computed = computeById('sr-breaks');
+  const reference = refSrBreaks(candles, leftBars, rightBars, volumeThresh);
+  const n = candles.length;
+
+  assert(computed.lines.length === 2, `sr-breaks plots two lines, got ${computed.lines.length}`);
+  assert(computed.lines[0].label === 'Resistance', `line 1 labelled Resistance, got ${computed.lines[0].label}`);
+  assert(computed.lines[1].label === 'Support', `line 2 labelled Support, got ${computed.lines[1].label}`);
+  assert(computed.lines[0].color === definition.defaults.color, 'resistance takes the resistance colour');
+  assert(computed.lines[1].color === definition.defaults.secondaryColor, 'support takes the support colour');
+  assert(
+    computed.lines[0].lineWidth === 3 && computed.lines[1].lineWidth === 3,
+    'both levels draw at linewidth 3'
+  );
+
+  assertSeriesEqual(computed.lines[0].values, reference.resistance, 'sr-breaks resistance level');
+  assertSeriesEqual(computed.lines[1].values, reference.support, 'sr-breaks support level');
+
+  // Independently of the reference: the drawn value at bar j is the last pivot at or before j.
+  const { highs: pivotHighs, lows: pivotLows } = calculatePivotPointsHighLow(candles, leftBars, rightBars);
+  const lastPivotAtOrBefore = (pivots: Array<{ index: number; price: number }>, bar: number) => {
+    let found: number | null = null;
+    for (const pivot of pivots) {
+      if (pivot.index > bar) break;
+      found = pivot.price;
+    }
+    return found;
+  };
+  let anchorMismatches = 0;
+  for (let j = 0; j <= n - 2 - rightBars; j += 1) {
+    if (!close(computed.lines[0].values[j], lastPivotAtOrBefore(pivotHighs, j))) anchorMismatches += 1;
+    if (!close(computed.lines[1].values[j], lastPivotAtOrBefore(pivotLows, j))) anchorMismatches += 1;
+  }
+  assert(anchorMismatches === 0, `levels anchor to the pivot that formed them (${anchorMismatches} mismatches)`);
+
+  // The negative plot offset truncates the right edge by rightBars + 1 bars.
+  let tailDrawn = 0;
+  for (let j = n - 1 - rightBars; j < n; j += 1) {
+    if (computed.lines[0].values[j] !== null || computed.lines[1].values[j] !== null) tailDrawn += 1;
+  }
+  assert(tailDrawn === 0, `levels stop ${rightBars + 1} bars before the last candle, got ${tailDrawn} drawn`);
+  assert(computed.lines[0].values[n - 2 - rightBars] !== null, 'the last drawable bar still carries a level');
+
+  // change(level) ? na : colour — the stroke breaks where the level changes, and only there.
+  computed.lines.forEach((line) => {
+    let wrong = 0;
+    for (let j = 1; j < n; j += 1) {
+      const current = line.values[j];
+      const previous = line.values[j - 1];
+      const shouldBreak = current !== null && previous !== null && current !== previous;
+      if ((line.breakBefore?.[j] ?? false) !== shouldBreak) wrong += 1;
+    }
+    assert(wrong === 0, `${line.label} breaks the stroke only where the level changes (${wrong} wrong)`);
+  });
+
+  const markers = computed.markers ?? [];
+  assert(markers.length > 0, 'sr-breaks emits break markers on the fixture');
+  assert(
+    markers.length === reference.markers.length,
+    `marker count matches Pine, got ${markers.length} expected ${reference.markers.length}`
+  );
+  let markerMismatches = 0;
+  markers.forEach((marker, index) => {
+    const expected = reference.markers[index];
+    if (
+      !expected ||
+      marker.index !== expected.index ||
+      marker.text !== expected.text ||
+      marker.position !== expected.position ||
+      !close(marker.price, expected.price)
+    ) {
+      markerMismatches += 1;
+    }
+  });
+  assert(markerMismatches === 0, `markers match the Pine reference (${markerMismatches} mismatches)`);
+  assert(
+    markers.every((marker) => marker.shape === 'label' && marker.textColor === '#FFFFFF'),
+    'break markers render as white-on-colour badges'
+  );
+  assert(
+    markers.every((marker) =>
+      marker.position === 'above'
+        ? close(marker.price, candles[marker.index].high)
+        : close(marker.price, candles[marker.index].low)
+    ),
+    'break markers anchor to the bar extreme, not its close'
+  );
+  assert(
+    markers.every(
+      (marker) =>
+        marker.color ===
+        (marker.position === 'below' ? definition.defaults.tertiaryColor : definition.defaults.quaternaryColor)
+    ),
+    'break markers take the bullish / bearish colours'
+  );
+
+  // Show Breaks hides the labels and nothing else.
+  const hidden = computeById('sr-breaks', { showBreaks: false });
+  assert(!hidden.markers || hidden.markers.length === 0, 'showBreaks false hides every break label');
+  assertSeriesEqual(hidden.lines[0].values, computed.lines[0].values, 'showBreaks false leaves resistance alone');
+  assertSeriesEqual(hidden.lines[1].values, computed.lines[1].values, 'showBreaks false leaves support alone');
+
+  // Shorter pivot arms mean more levels, and the truncation follows Right Bars.
+  const countBreaks = (line: { breakBefore?: boolean[] }) => (line.breakBefore ?? []).filter(Boolean).length;
+  const tight = computeById('sr-breaks', { period: 5, period2: 5 });
+  assert(
+    countBreaks(tight.lines[0]) > countBreaks(computed.lines[0]),
+    'a shorter pivot lookback yields more resistance segments'
+  );
+  assert(
+    tight.lines[0].values[n - 2 - 5] !== null && tight.lines[0].values[n - 1 - 5] === null,
+    'truncation follows the Right Bars setting'
+  );
+
+  // The volume threshold gates the plain breaks only — the wick variants ignore it.
+  const countText = (series: typeof computed, text: string) =>
+    (series.markers ?? []).filter((marker) => marker.text === text).length;
+  const loose = computeById('sr-breaks', { percent: 0.01 });
+  const strict = computeById('sr-breaks', { percent: 100 });
+  assert(countText(strict, 'B') < countText(loose, 'B'), 'a higher volume threshold drops plain breaks');
+  assert(
+    countText(strict, 'Bull Wick') === countText(loose, 'Bull Wick') &&
+      countText(strict, 'Bear Wick') === countText(loose, 'Bear Wick'),
+    'wick breaks ignore the volume threshold'
+  );
+}
+
+{
+  // A hand-built fixture, because the random walk does not reliably produce all four label
+  // branches. One pivot high at bar 3 (known from bar 6), then a clean break at bar 12 and a
+  // long-lower-wick break at bar 16. Volume steps up at bar 10 so the oscillator clears 5.
+  const bullBars: Array<[number, number, number, number, number]> = [
+    [100, 100, 98, 99, 100],
+    [100, 101, 98, 100, 100],
+    [101, 102, 99, 101, 100],
+    [102, 110, 101, 109, 100],
+    [103, 103.5, 100, 102, 100],
+    [102, 104, 99, 103, 100],
+    [103, 105, 101, 104, 100],
+    [104, 106, 102, 105, 100],
+    [105, 107, 103, 106, 100],
+    [106, 108, 104, 107, 100],
+    [107, 109, 105, 108, 400],
+    [108, 109.5, 106, 109, 400],
+    [109, 115, 109, 112, 400],
+    [112, 116, 105, 108, 400],
+    [108, 117, 104, 109, 400],
+    [109, 118, 106, 110, 400],
+    [111, 119, 104, 114, 400],
+    [114, 120, 112, 115, 400],
+    [115, 121, 113, 116, 400],
+    [116, 122, 114, 117, 400],
+    [117, 123, 115, 118, 400],
+    [118, 124, 116, 119, 400],
+  ];
+  const start = Date.UTC(2024, 0, 1);
+  const bullFixture: Candle[] = bullBars.map(([open, high, low, closeValue, volume], index) => ({
+    time: start + index * 3_600_000,
+    open,
+    high,
+    low,
+    close: closeValue,
+    volume,
+  }));
+  // Pivot highs and pivot lows are exact mirror images of each other, so reflecting the fixture
+  // about a price turns the bullish break into the bearish one.
+  const MIRROR = 220;
+  const bearFixture: Candle[] = bullFixture.map((bar) => ({
+    ...bar,
+    open: MIRROR - bar.open,
+    high: MIRROR - bar.low,
+    low: MIRROR - bar.high,
+    close: MIRROR - bar.close,
+  }));
+
+  const computeOn = (bars: Candle[]) =>
+    computeIndicatorSeries(
+      {
+        id: 'sr-breaks-fixture',
+        definitionId: 'sr-breaks',
+        visible: true,
+        settings: { ...getIndicatorDefinition('sr-breaks').defaults, period: 2, period2: 2, percent: 5 },
+      },
+      bars
+    );
+
+  const describe = (series: ReturnType<typeof computeOn>) =>
+    (series.markers ?? []).map((marker) => `${marker.index}:${marker.text}:${marker.position}`).join(', ');
+
+  const bull = computeOn(bullFixture);
+  assert(describe(bull) === '12:B:below, 16:Bull Wick:below', `bullish breaks, got "${describe(bull)}"`);
+  assertSeriesEqual(
+    bull.lines[0].values,
+    refSrBreaks(bullFixture, 2, 2, 5).resistance,
+    'hand-built fixture resistance matches Pine'
+  );
+
+  const bear = computeOn(bearFixture);
+  assert(describe(bear) === '12:B:above, 16:Bear Wick:above', `bearish breaks, got "${describe(bear)}"`);
+  assertSeriesEqual(
+    bear.lines[1].values,
+    refSrBreaks(bearFixture, 2, 2, 5).support,
+    'hand-built fixture support matches Pine'
+  );
+}
+
 // ---------- full registry smoke test ----------
 
 console.log('Registry smoke test (every definition computes cleanly)');
