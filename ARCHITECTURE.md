@@ -1328,6 +1328,24 @@ available; rendering and hit-testing remap that timestamp into the active
 timeframe's candle index so annotations stay on the same levels when switching
 intervals. Legacy anchors without timestamps still fall back to their saved
 logical index and are upgraded once pane candles load.
+Inside the loaded candle range that remap interpolates real bar times, but past
+either end it has to extrapolate, and there the nominal interval is the wrong
+rate: closed sessions never become slots on the logical-index axis, so a US
+equity `1d` bar really advances ~34.8h and a `4h` bar ~17.2h, not 24h/4h.
+Extrapolating at the nominal rate stretched the projection by a different factor
+per timeframe (x1.45 on `1d` against x4.29 on `4h`), which pulled a drawing's
+future anchor off its levels — a trend line read 15 points apart between the two.
+`getEffectiveBarSpacingMs` therefore measures the rate off a trailing window of
+the loaded bars, and `getTimeAtVirtualIndex`/`getLogicalIndexAtTime` share that
+one value so they stay exact inverses across the drag and duplicate round-trip.
+A continuous 24/7 market returns exactly the nominal interval, so crypto is
+unaffected. Anchors that already sat outside the loaded range re-position once
+under the corrected rate; the creating timeframe is not recorded on a drawing,
+so there is nothing to migrate them from.
+The `4h`/`8h`/`12h` stock series are aggregated from Yahoo 60m bars, which lack
+the exact extreme tick, so they undershoot the daily high/low by roughly a
+point. A line drawn to touch a `1d` extreme sits marginally off the same candle
+on those intervals — an upstream data limit, not an anchoring one.
 Magnet mode is browser-local drawing interaction preference under
 `procharting.drawingMagnetMode`. It does not create drawing records; it
 snaps newly placed or edited anchors to visible candle OHLC values before
