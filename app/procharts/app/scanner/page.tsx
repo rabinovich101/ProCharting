@@ -28,9 +28,11 @@ import {
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_NUMERIC_FILTER_FIELDS,
+  SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
   SCANNER_FILTER_TARGETS,
   SCANNER_TARGET_LENGTHS,
@@ -40,6 +42,8 @@ import {
   isScannerFieldFilterActive,
   isScannerFilterState,
   isScannerIndicatorField,
+  isScannerLevelField,
+  isScannerLevelFilterActive,
   isScannerMovingAverageField,
   isScannerPercentOperator,
   isScannerRangeOperator,
@@ -47,8 +51,10 @@ import {
   isScannerSlopeFilterActive,
   isScannerTableView,
   parseScannerNumber,
+  parseScannerPivotBars,
   parseScannerPresetDefinition,
   parseScannerSlopeLookback,
+  resolveScannerLevelValue,
   scannerFilterIdentity,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
@@ -61,6 +67,7 @@ import {
   type ScannerFilterTarget,
   type ScannerIndicatorField,
   type ScannerIndicatorTimeframe,
+  type ScannerLevelField,
   type ScannerMovingAverageField,
   type ScannerPreset,
   type ScannerResponse,
@@ -166,6 +173,8 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   macdSignal: 'Moving Average Convergence Divergence Signal (MACD Signal)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
+  srResistanceDistance: 'Distance to resistance (S/R Breaks) %',
+  srSupportDistance: 'Distance to support (S/R Breaks) %',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -229,6 +238,8 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'rsi',
       'sma',
       'smaCross',
+      'srResistanceDistance',
+      'srSupportDistance',
       'vwap',
       'vwma',
     ],
@@ -300,6 +311,8 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'emaCross',
   'smaCross',
   'atrPercent',
+  'srResistanceDistance',
+  'srSupportDistance',
 ];
 
 const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
@@ -324,6 +337,8 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   smaCross: 'SMA Cross',
   atr: 'ATR',
   atrPercent: 'ATR %',
+  srResistanceDistance: '% to R',
+  srSupportDistance: '% to S',
 };
 
 const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
@@ -349,14 +364,24 @@ type TableValueFormat =
   | 'text';
 
 interface ScannerTableColumn {
-  key: keyof ScannerRow;
+  key: keyof ScannerRow | ScannerLevelField;
   label: string;
   sublabel?: string;
   format: TableValueFormat;
   numeric?: boolean;
   sort?: ScannerSortKey;
   tone?: 'analyst' | 'change';
+  /**
+   * Reads a value that is not a row prop — the S/R distances live under parameterized
+   * `technicals` keys, so the column carries the filter that knows which one to read.
+   */
+  resolve?: (row: ScannerRow) => number | undefined;
 }
+
+const columnValue = (row: ScannerRow, column: ScannerTableColumn) => {
+  if (column.resolve) return column.resolve(row);
+  return column.key in row ? row[column.key as keyof ScannerRow] : undefined;
+};
 
 const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
   custom: [
@@ -535,9 +560,12 @@ const filterInputPlaceholder = (field: ScannerFilterField) =>
     ? undefined
     : isScannerIndicatorField(field)
       ? 'Enter value'
-      : NUMERIC_FILTERS.has(field)
-        ? '0, 1M, 1B…'
-        : 'Enter value';
+      : // The S/R distances are already percentages, so the K/M/B hint would only mislead.
+        isScannerLevelField(field)
+        ? '0, 2, -1…'
+        : NUMERIC_FILTERS.has(field)
+          ? '0, 1M, 1B…'
+          : 'Enter value';
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   gt: 'Greater than',
@@ -1121,6 +1149,10 @@ const targetSummary = (filter: ScannerFieldFilter): string => {
 const percentSummary = (filter: ScannerFieldFilter) =>
   filter.valueTo ? `${filter.value}%–${filter.valueTo}%` : `${filter.value}% or more`;
 
+/** "15/15" — the pivot geometry an S/R level was built with. */
+const pivotBarsSummary = (filter: ScannerFieldFilter) =>
+  `${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}/${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`;
+
 /** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
 const slopeSummary = (filter: ScannerFieldFilter): string => {
   if (!isScannerSlopeFilterActive(filter)) return '';
@@ -1303,7 +1335,7 @@ const formatAnalystRating = (value: number) => {
 };
 
 const formatTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = row[column.key];
+  const value = columnValue(row, column);
   if (column.key === 'assetGroup') return ASSET_LABELS[row.assetGroup];
   if (value === undefined || value === null || value === '') return '—';
   if (column.format === 'text') return String(value);
@@ -1322,7 +1354,7 @@ const formatTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
 };
 
 const tableValueTone = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = row[column.key];
+  const value = columnValue(row, column);
   if (typeof value !== 'number' || !column.tone) return undefined;
   if (column.tone === 'analyst') {
     return value <= 2.5 ? 'positive' : value >= 3.5 ? 'negative' : 'flat';
@@ -1740,6 +1772,11 @@ function ScannerWorkspace() {
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
+    } else if (isScannerLevelField(field)) {
+      // The pivot geometry: Left Bars and Right Bars, on the indicator's own defaults.
+      setEditingLength(existing?.length ?? SCANNER_PIVOT_BARS_DEFAULT);
+      setEditingLength2(existing?.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
+      setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     } else {
       setEditingLength('');
       setEditingLength2('');
@@ -1821,6 +1858,12 @@ function ScannerWorkspace() {
     // A slope can carry the chip on its own, so the main condition may stay empty.
     if (needsValue && !value && !slope) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
+    if (
+      isScannerLevelField(editingField) &&
+      (parseScannerPivotBars(editingLength) === null ||
+        parseScannerPivotBars(editingLength2) === null)
+    )
+      return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
       field: editingField,
@@ -1832,6 +1875,11 @@ function ScannerWorkspace() {
             ...(isScannerCrossField(editingField) && editingLength2 ? { length2: editingLength2 } : {}),
             timeframe: editingTimeframe,
           }
+        : {}),
+      // The pivot bars ride in the same slots, but carry no timeframe: daily bars are the
+      // only history the levels are rebuilt from.
+      ...(isScannerLevelField(editingField)
+        ? { length: editingLength, length2: editingLength2 }
         : {}),
       ...(comparesSeries
         ? {
@@ -1965,6 +2013,9 @@ function ScannerWorkspace() {
         .filter(Boolean)
         .join(' ');
     }
+    if (isScannerLevelField(filter.field)) {
+      return [label, pivotBarsSummary(filter), 'D', suffix].filter(Boolean).join(' ');
+    }
     return `${label} ${suffix}`;
   };
 
@@ -1976,7 +2027,25 @@ function ScannerWorkspace() {
   );
 
   const activePresetName = presets.find((preset) => preset.id === activePresetId)?.name;
-  const tableColumns = TABLE_COLUMNS[tableView];
+  /**
+   * A scan for "close to breaking out" is worth little without the distance next to the
+   * symbol, and the value is parameterized by the chip's pivot bars, so each active S/R
+   * filter contributes its own column to the custom view.
+   */
+  const levelColumns: ScannerTableColumn[] = activeFieldFilters
+    .filter(isScannerLevelFilterActive)
+    .map((filter) => ({
+      key: filter.field as ScannerLevelField,
+      label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
+      sublabel: pivotBarsSummary(filter),
+      format: 'percent' as const,
+      numeric: true,
+      resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
+    }));
+  const tableColumns =
+    tableView === 'custom' && levelColumns.length > 0
+      ? [...TABLE_COLUMNS.custom, ...levelColumns]
+      : TABLE_COLUMNS[tableView];
 
   const movingAverageField: ScannerMovingAverageField | null =
     editingField && isScannerMovingAverageField(editingField) ? editingField : null;
@@ -2015,6 +2084,13 @@ function ScannerWorkspace() {
   const editingSlopeFilter = editingField ? editingSlope(editingField) : null;
   /** A condition is chosen but its lookback or band is not typed in yet. */
   const editingSlopeIncomplete = Boolean(editingSlopeOperator) && editingSlopeFilter === null;
+  /** An S/R level is being edited but one of its pivot bars is not a usable whole number. */
+  const editingPivotBarsIncomplete = Boolean(
+    editingField &&
+      isScannerLevelField(editingField) &&
+      (parseScannerPivotBars(editingLength) === null ||
+        parseScannerPivotBars(editingLength2) === null),
+  );
 
   return (
     <main className={styles.shell}>
@@ -2396,6 +2472,30 @@ function ScannerWorkspace() {
                           </label>
                         </div>
                       )}
+                      {isScannerLevelField(editingField) && (
+                        <div className={styles.indicatorParameters} aria-label="Pivot parameters">
+                          <label className={styles.parameterField}>
+                            <span>Left bars</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Left bars"
+                              value={editingLength}
+                              onChange={(event) => setEditingLength(event.target.value)}
+                            />
+                          </label>
+                          <label className={styles.parameterField}>
+                            <span>Right bars</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Right bars"
+                              value={editingLength2}
+                              onChange={(event) => setEditingLength2(event.target.value)}
+                            />
+                          </label>
+                        </div>
+                      )}
                       {showingPresetList ? (
                         <>
                           <label className={styles.catalogSearch}>
@@ -2709,8 +2809,25 @@ function ScannerWorkspace() {
                           Fast and slow lengths must be different.
                         </p>
                       )}
+                      {isScannerLevelField(editingField) &&
+                        (editingPivotBarsIncomplete ? (
+                          <p className={styles.numericHint}>
+                            Left and right bars must be whole bars, 1–{SCANNER_MAX_PIVOT_BARS}.
+                          </p>
+                        ) : (
+                          <p className={styles.numericHint}>
+                            Distance from the last price to the most recent confirmed pivot{' '}
+                            {editingField === 'srResistanceDistance' ? 'high' : 'low'}, with{' '}
+                            {editingLength} bars left and {editingLength2} right, rebuilt from daily
+                            bars exactly as the S/R Breaks indicator draws it. Positive means the
+                            level is still{' '}
+                            {editingField === 'srResistanceDistance' ? 'above' : 'below'} price;
+                            negative means price already broke it.
+                          </p>
+                        ))}
                       {NUMERIC_FILTERS.has(editingField) &&
-                        !isScannerIndicatorField(editingField) && (
+                        !isScannerIndicatorField(editingField) &&
+                        !isScannerLevelField(editingField) && (
                           <p className={styles.numericHint}>
                             Use K, M, B, or T for thousands, millions, billions, or trillions.
                           </p>
@@ -2737,6 +2854,7 @@ function ScannerWorkspace() {
                               !editingValue.trim() &&
                               editingSlopeFilter === null) ||
                             editingSlopeIncomplete ||
+                            editingPivotBarsIncomplete ||
                             (isScannerCrossField(editingField) && editingLength === editingLength2) ||
                             (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
                           }
@@ -2838,7 +2956,10 @@ function ScannerWorkspace() {
                         numeric={column.numeric}
                       />
                     ) : (
-                      <th className={column.numeric ? styles.numeric : undefined} key={column.key}>
+                      <th
+                        className={column.numeric ? styles.numeric : undefined}
+                        key={`${column.key}:${column.sublabel ?? ''}`}
+                      >
                         <span>{column.label}</span>
                         {column.sublabel && <small>{column.sublabel}</small>}
                       </th>
@@ -2901,7 +3022,7 @@ function ScannerWorkspace() {
                             <td
                               className={column.numeric ? styles.numeric : undefined}
                               data-tone={tableValueTone(row, column)}
-                              key={column.key}
+                              key={`${column.key}:${column.sublabel ?? ''}`}
                             >
                               {formatTableValue(row, column)}
                             </td>

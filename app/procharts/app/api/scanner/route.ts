@@ -6,7 +6,7 @@ import {
   hasActiveScannerIndicatorFilters,
   parseScannerSearchParams,
 } from '@/lib/scanner';
-import { resolveScannerSlopes } from '@/lib/scannerBars';
+import { resolveScannerLocalSeries } from '@/lib/scannerBars';
 import { loadScannerAssetGroup } from '@/lib/scannerProviders';
 
 export const runtime = 'nodejs';
@@ -35,26 +35,27 @@ export async function GET(request: Request) {
     );
   }
 
-  let slopes: { rows: typeof rows; warnings: string[] };
+  let local: { rows: typeof rows; warnings: string[] };
   try {
-    slopes = await resolveScannerSlopes(rows, query);
+    local = await resolveScannerLocalSeries(rows, query);
   } catch (error) {
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : 'Slope conditions are unavailable.',
+        error:
+          error instanceof Error ? error.message : 'Slope and S/R conditions are unavailable.',
         warnings,
       },
       { status: 502 },
     );
   }
 
-  const result = applyScannerQuery(slopes.rows, query);
+  const result = applyScannerQuery(local.rows, query);
   return NextResponse.json({
     ...result,
     offset: query.offset,
     limit: query.limit,
     updatedAt: Date.now(),
-    warnings: [...warnings, ...slopes.warnings],
+    warnings: [...warnings, ...local.warnings],
   }, {
     headers: {
       'Cache-Control': 'private, no-store',

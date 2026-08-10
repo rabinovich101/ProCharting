@@ -1,89 +1,77 @@
-# Expose the `/backtester` through the ProCharting MCP server
+# S/R Breaks levels as a scanner filter
 
-Request: "what we can add to our MCP server for this project from a new page /backtester".
+Bring the chart's LuxAlgo *Support and Resistance Levels with Breaks* levels into the scanner,
+so a scan can find stocks whose price is within N% of the break point — above (resistance) or
+below (support).
 
-## Problem
+Two new numeric fields, both stocks-only and daily-only, both carrying the indicator's pivot
+inputs as Left/Right bars (default 15/15):
 
-The MCP server exposes 3 tools. `backtest_proscript` is in-process and **single-symbol**: it returns
-metrics + trades + an equity curve in one call, so a universe sweep is impossible in a transcript
-(`ARCHITECTURE.md`, "Batch sweeps over the stdio transport" — the reason
-`scripts/mcp-backtest-sweep.mjs` exists).
+| Field | Value | Reading |
+|---|---|---|
+| `srResistanceDistance` | `((resistance − price) / price) × 100` | % price must rise to break out |
+| `srSupportDistance` | `((price − support) / price) × 100` | % price must fall to break down |
 
-The `/backtester` page already solves that server-side: `services/market-data/src/backtests.ts` runs
-durable multi-symbol jobs over the US-stock candle lake, stores every per-symbol result and trade in
-Postgres, and returns a compact portfolio summary. None of it was reachable over MCP.
-
-## Decisions
-
-1. Write tools register only under `PROCHARTING_MCP_ENABLE_RUNS=1`; `scope:'full'` additionally needs
-   `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`. The hosted `/api/mcp` is public and unauthenticated, and
-   enqueueing a run is the first *write* on it.
-2. No default host. Durable tools need `MARKET_DATA_URL` or `PROCHARTING_API_URL` and error naming
-   both — a durable run necessarily sends `strategySource` to a server, so the README's stdio privacy
-   promise stays a deliberate opt-out.
-3. All 7 tools: `screen_us_stocks`, `start_us_backtest`, `get_us_backtest`,
-   `list_us_backtest_results`, `list_us_backtest_trades`, `cancel_us_backtest`,
-   `get_us_backtest_guide`.
-4. `scope:'full'` is refused below `1d` (migration 009 allows it; a chat message should not start
-   "1m across every US ticker" by accident). Selected scope keeps every timeframe.
+Positive = not broken yet, negative = already through the level.
 
 ## Checklist
 
-- [x] 1. Service: `BACKTEST_RESULT_SORTS` + `isBacktestResultSort`; `getBacktestResults` sort/direction;
-      `BacktestResultsPage` fields; `BacktestApi` threading.
-- [x] 2. Service: `handleBacktestResults` sort/direction validation.
-- [x] 3. Service tests green; `/backtester` page unaffected.
-- [x] 4. `app/procharts/lib/mcp/backtester.ts` — base resolution, path map, fetch + error mapping.
-- [x] 5. `app/procharts/lib/backtesterGuide.ts`; repoint `GuidePanel`.
-- [x] 6. `parseMarketCapFilter` in `lib/universeFilters.ts`; repoint `screen/route.ts`.
-- [x] 7. Tools: helpers, 7 handlers, 7 definitions, gated `listMcpTools()`, dispatcher, routing
-      description prefix on `backtest_proscript`.
-- [x] 8. `app/procharts/tests/mcp-backtester.test.mts` + package.json wiring.
-- [x] 9. Typecheck and lint clean, app and service.
-- [x] 10. `node packages/mcp/build.mjs`; bundle starts and lists tools.
-- [x] 11. Protocol smoke over stdio, flags on and off; live run against the hosted deployment.
-- [x] 12. Docs: README tool table, configuration table, transport amendment, troubleshooting rows;
-      ARCHITECTURE "Durable multi-symbol runs over MCP" + sweep-script amendment.
-- [x] 13. Commit, push, clean.
+- [x] 1. `lib/indicators.ts` — extract `calculatePivotPointsFromSeries(highs, lows, left, right)`,
+      leave `calculatePivotPointsHighLow` as a delegate.
+- [x] 2. `lib/scannerLevels.ts` — new pure module: `requiredLevelBars`, `scannerLevelValues`.
+- [x] 3. `lib/scanner.ts` — field ids, `SCANNER_LEVEL_FIELDS`, `parseScannerPivotBars`,
+      `scannerLevelColumn`, `collectScannerLevelRequests`, `resolveScannerLevelValue`,
+      matcher + validator arms, `stripScannerLocalFilters`.
+- [x] 4. `lib/scannerBars.ts` — cache highs/lows/closes; `resolveScannerSlopes` →
+      `resolveScannerLocalSeries` serving both slope and level requests in one fetch.
+- [x] 5. `app/scanner/page.tsx` — labels, catalog, rail chips, Left/Right bars editor arm,
+      chip summary, explainer, `% to R` / `% to S` results column.
+- [x] 6. `lib/mcp/tools.ts` — swap the resolve call, describe the pivot bars, emit the distance.
+- [x] 7. Tests — `tests/scanner.test.mts` cases + new `tests/scanner-levels.test.mts` parity
+      test against `computeIndicatorSeries('sr-breaks')`; register the script.
+- [x] 8. `ARCHITECTURE.md` — document the locally computed level family.
+- [x] 9. Verify — unit tests, tsc, lint, Playwright on `/scanner`, chart parity check, MCP call.
 
 ## Review
 
-**What was added.** Seven MCP tools covering the `/backtester` lifecycle —
-`screen_us_stocks`, `start_us_backtest`, `get_us_backtest`,
-`list_us_backtest_results`, `list_us_backtest_trades`, `cancel_us_backtest`,
-`get_us_backtest_guide` — plus the service-side result ranking that makes them
-usable. The server goes from 3 tools to 10 (5 with nothing configured).
+### What changed
 
-**Files.** New: `lib/mcp/backtester.ts` (HTTP client), `lib/mcp/backtesterVocabulary.ts`
-(the service's whitelists, restated where a test can guard them),
-`lib/backtesterGuide.ts` (guide copy shared with the page), and two test files.
-Changed: `services/market-data/src/backtests.ts` + `src/server.ts` (result sort),
-`lib/mcp/tools.ts` (+7 tools, trimming, gating), `lib/mcp/server.ts`
-(`listMcpTools()`), `lib/universeFilters.ts` (`parseMarketCapFilter`, lifted out
-of the screen route), `BacktesterClient.tsx` (GuidePanel reads the shared copy),
-`README.md`, `ARCHITECTURE.md`.
+Two numeric scanner fields, `srResistanceDistance` and `srSupportDistance`, each the signed
+percentage gap between the last price and the corresponding S/R Breaks level.
 
-**Two things worth remembering.**
+The scanner is normally a bulk-column screener over TradingView columns, and TradingView has
+no pivot column. Rather than invent a second data path, the work followed the precedent
+already in the codebase: **slope filters**, which rebuild SMA/EMA locally from Alpaca daily
+bars for the same reason. The bar store now keeps highs and lows alongside closes, and the
+single resolve pass — renamed `resolveScannerSlopes` → `resolveScannerLocalSeries` — serves
+both kinds from one fetch, sized by whichever needs deeper history. Two separate passes would
+have double-fetched and fought over the cache's `length >= bars` check.
 
-1. `profitFactor` could not be a plain jsonb cast. `normalizeStrategyMetrics`
-   stores `null` for an *infinite* factor and records that only in
-   `profitFactorState`, so sorting on the number alone buries the best symbols.
-   The clause is a `case` mapping `'infinite'` to `'Infinity'::double precision`
-   and `'undefined'` (no trades) to null, with `nulls last` in **both**
-   directions so queued and errored symbols never lead a page.
-2. The live smoke test caught a real bug: production runs the unpatched service,
-   which ignores the new sort parameter and answers in symbol order — while the
-   tool cheerfully echoed the sort it had asked for. It now echoes what the
-   service actually did and warns when they differ, because a model reads the
-   first row as the best symbol.
+The levels themselves come from `calculatePivotPointsFromSeries`, extracted out of
+`calculatePivotPointsHighLow` so the scanner and the chart provably share one pivot rule, and
+the one-bar Pine lag (`fixnan(pivothigh(…)[1])`) is reproduced so the scanner quotes the level
+the chart actually draws.
 
-**Verification.** 18 app tests + 122 service tests green; typecheck and lint
-clean on both; all 22 generated order clauses executed against the local
-Postgres; the 29-test backtester Playwright suite passes and the Language guide
-tab renders word-for-word as before; the stdio bundle lists 5/8/10 tools as the
-environment allows; and a real 3-symbol run against the hosted deployment
-completed and paged back through the MCP tools.
+### Verification
 
-**Deliberately out of scope.** The CSV/PDF export endpoints (streamed binary
-does not fit a JSON tool result), and wiring the new sort into the page's
-Symbols tab headers — the service now supports it, which is a good follow-up.
+- 107,223 indicator checks, all scanner unit tests, and 21 scanner e2e tests (one new) pass;
+  `tsc` and `lint` clean.
+- `tests/scanner-levels.test.mts` cross-checks `scannerLevelValues` against
+  `computeIndicatorSeries('sr-breaks')` over four geometries and three histories.
+- Live: 146 US stocks within 0–2% of resistance, 86 within 1% of support, every returned
+  distance inside its band. **Cross-provider parity** — for ANET the scanner's Alpaca levels
+  (189.82 / 135.13) matched the levels computed from the chart's own Yahoo history
+  (189.817 / 135.130).
+- MCP `scan_market` returns the distance per row (ANET `srResistanceDistance: 0.6079`).
+- A crypto-only scan carrying the filter returns nothing (stocks-only, as slopes behave); a
+  plain scan is unchanged — no warnings, no Alpaca, 2.9s.
+
+### Notes / follow-ups
+
+- Stocks and daily bars only, dictated by the Alpaca bar store. Crypto would need a separate
+  klines path.
+- Cache entries now hold three arrays instead of one. Typical scans request a few hundred
+  bars so the LRU stays modest; `DAILY_BAR_CACHE_MAX_SYMBOLS` is the knob if it ever bites.
+- Deliberately out of scope (confirmed with the user): detecting breaks that already fired —
+  the indicator's volume-confirmed `B` and wick badges. That would need volume in the bar
+  cache plus the EMA-5/10 volume oscillator, and a second field family.

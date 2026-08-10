@@ -45,6 +45,11 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 179,
       'EMA26[1]|60': 180,
+      // S/R Breaks levels: resistance 1% above the 210 close, support 5% below it. A tighter
+      // pivot geometry puts resistance further away, so the bars change the answer.
+      'SRR@15:15': 212.1,
+      'SRS@15:15': 199.5,
+      'SRR@5:5': 220.5,
     },
     earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
@@ -86,6 +91,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 181,
       'EMA26[1]|60': 180,
+      // Already 1% through its resistance, and 10% clear of support.
+      'SRR@15:15': 178.2,
+      'SRS@15:15': 162,
     },
     earningsNextDate: Date.parse('2026-08-20'),
     color: '#76b900',
@@ -1181,6 +1189,92 @@ test('screens an SMA that sits under price and is rising over a typed lookback',
   ).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('screens how close price is to its S/R Breaks levels, in percent', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  // The distance to the break above is a rail chip, since finding a setup before it fires is
+  // the whole point of bringing the indicator here.
+  await page.getByRole('button', { name: '% to R', exact: true }).click();
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Breaks) % filter',
+  });
+  // The pivot geometry opens on the indicator's own defaults.
+  await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveValue('15');
+  await expect(editor.getByRole('textbox', { name: 'Right bars' })).toHaveValue('15');
+  await expect(
+    editor.getByText('rebuilt from daily bars exactly as the S/R Breaks indicator draws it'),
+  ).toBeVisible();
+
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('2');
+
+  const request = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'srResistanceDistance');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  expect(JSON.parse(new URL((await request).url()).searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'srResistanceDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '2',
+      length: '15',
+      length2: '15',
+    },
+  ]);
+
+  // Apple is 1% under its resistance; NVIDIA is already 1% through its own, so a band that
+  // starts at zero drops it.
+  await expect(page.getByRole('button', { name: '% to R 15/15 D 0–2' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+  // And the hit shows how close it actually is, next to the symbol.
+  await expect(page.getByRole('columnheader', { name: '% to R 15/15' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+1.00%' })).toBeVisible();
+
+  // Negative bounds are how "already broke out" is asked for, and they swap the two.
+  await page.getByRole('button', { name: '% to R 15/15 D 0–2' }).click();
+  const broken = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Breaks) % filter',
+  });
+  await broken.getByRole('textbox', { name: 'From', exact: true }).fill('-2');
+  await broken.getByRole('textbox', { name: 'To', exact: true }).fill('0');
+  await broken.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  // The pivot bars are part of the question: on a 5/5 geometry Apple's resistance is 5% away,
+  // so the same band that caught it before no longer does.
+  await page.getByRole('button', { name: '% to R 15/15 D -2–0' }).click();
+  const tighter = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Breaks) % filter',
+  });
+  await tighter.getByRole('textbox', { name: 'Left bars' }).fill('5');
+  await tighter.getByRole('textbox', { name: 'Right bars' }).fill('5');
+  await tighter.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await tighter.getByRole('textbox', { name: 'To', exact: true }).fill('2');
+  await tighter.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: '% to R 5/5 D 0–2' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // Pivot bars have to be whole bars, and the editor says so rather than applying nonsense.
+  await page.getByRole('button', { name: '% to R 5/5 D 0–2' }).click();
+  const invalid = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Breaks) % filter',
+  });
+  await invalid.getByRole('textbox', { name: 'Left bars' }).fill('0');
+  await expect(invalid.getByText('Left and right bars must be whole bars, 1–100.')).toBeVisible();
+  await expect(invalid.getByRole('button', { name: 'Apply' })).toBeDisabled();
 });
 
 test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {

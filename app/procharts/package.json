@@ -13,6 +13,7 @@
     "test:backtester-service": "node --experimental-strip-types tests/backtester-service.test.mts",
     "test:mcp-backtester": "node --experimental-strip-types tests/mcp-backtester.test.mts",
     "test:scanner": "node --experimental-strip-types tests/scanner.test.mts",
+    "test:scanner-levels": "npx -y tsx tests/scanner-levels.test.mts",
     "test:scanner-slope": "npx -y tsx tests/scanner-slope.test.mts",
     "test:stock-provider": "node --experimental-strip-types tests/stock-provider.test.mts",
     "test:strategy-expressions": "node --experimental-strip-types tests/strategy-expressions.test.mts",

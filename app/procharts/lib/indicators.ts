@@ -1067,31 +1067,48 @@ export const calculateDmiSeries = (candles: Candle[], diPeriod: number, adxPerio
   return { plusDi, minusDi, adx };
 };
 
-export const calculatePivotPointsHighLow = (candles: Candle[], leftBars: number, rightBars: number) => {
-  const highs: Array<{ index: number; price: number }> = [];
-  const lows: Array<{ index: number; price: number }> = [];
+/**
+ * Pine's `pivothigh`/`pivotlow` over bare high and low series, so a caller that holds no
+ * candles — the scanner rebuilding levels from daily bars — runs the very rule the chart draws.
+ */
+export const calculatePivotPointsFromSeries = (
+  highs: readonly number[],
+  lows: readonly number[],
+  leftBars: number,
+  rightBars: number,
+) => {
+  const pivotHighs: Array<{ index: number; price: number }> = [];
+  const pivotLows: Array<{ index: number; price: number }> = [];
 
-  for (let index = leftBars; index < candles.length - rightBars; index += 1) {
-    const high = candles[index].high;
-    const low = candles[index].low;
+  for (let index = leftBars; index < highs.length - rightBars; index += 1) {
+    const high = highs[index];
+    const low = lows[index];
     let isPivotHigh = true;
     let isPivotLow = true;
 
     for (let offset = 1; offset <= leftBars && (isPivotHigh || isPivotLow); offset += 1) {
-      if (candles[index - offset].high >= high) isPivotHigh = false;
-      if (candles[index - offset].low <= low) isPivotLow = false;
+      if (highs[index - offset] >= high) isPivotHigh = false;
+      if (lows[index - offset] <= low) isPivotLow = false;
     }
     for (let offset = 1; offset <= rightBars && (isPivotHigh || isPivotLow); offset += 1) {
-      if (candles[index + offset].high > high) isPivotHigh = false;
-      if (candles[index + offset].low < low) isPivotLow = false;
+      if (highs[index + offset] > high) isPivotHigh = false;
+      if (lows[index + offset] < low) isPivotLow = false;
     }
 
-    if (isPivotHigh) highs.push({ index, price: high });
-    if (isPivotLow) lows.push({ index, price: low });
+    if (isPivotHigh) pivotHighs.push({ index, price: high });
+    if (isPivotLow) pivotLows.push({ index, price: low });
   }
 
-  return { highs, lows };
+  return { highs: pivotHighs, lows: pivotLows };
 };
+
+export const calculatePivotPointsHighLow = (candles: Candle[], leftBars: number, rightBars: number) =>
+  calculatePivotPointsFromSeries(
+    candles.map((candle) => candle.high),
+    candles.map((candle) => candle.low),
+    leftBars,
+    rightBars,
+  );
 
 export interface VolumeSupportResistanceLevel {
   price: number;

@@ -111,6 +111,8 @@ export const SCANNER_FILTER_FIELDS = [
   'macdSignal',
   'atr',
   'atrPercent',
+  'srResistanceDistance',
+  'srSupportDistance',
   'analystRating',
   'earningsNextDate',
   'earningsDate',
@@ -639,6 +641,43 @@ export const SCANNER_SLOPE_OPERATORS: readonly ScannerFilterOperator[] = [
 /** Keeps the daily-close history one slope scan needs bounded. */
 export const SCANNER_MAX_SLOPE_LOOKBACK = 400;
 
+/**
+ * The S/R Breaks levels, measured against the last price. TradingView serves no pivot column,
+ * so both are rebuilt locally from daily bars with the very pivot rule the chart draws, and
+ * the filter reads the gap to the level as a signed percentage: positive while the level is
+ * still ahead of price, negative once price has broken through it.
+ */
+export const SCANNER_LEVEL_FIELDS = ['srResistanceDistance', 'srSupportDistance'] as const;
+export type ScannerLevelField = (typeof SCANNER_LEVEL_FIELDS)[number];
+
+export const isScannerLevelField = (value: ScannerFilterField): value is ScannerLevelField =>
+  SCANNER_LEVEL_FIELDS.includes(value as ScannerLevelField);
+
+/** The indicator's own Left Bars / Right Bars defaults, and the cap one scan may ask for. */
+export const SCANNER_PIVOT_BARS_DEFAULT = '15';
+export const SCANNER_MAX_PIVOT_BARS = 100;
+
+/** Pivot bars are typed, so they are whole bars inside the cap or nothing. */
+export const parseScannerPivotBars = (value: string | undefined): number | null => {
+  const normalized = (value ?? '').trim();
+  if (!/^\d{1,3}$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return parsed >= 1 && parsed <= SCANNER_MAX_PIVOT_BARS ? parsed : null;
+};
+
+/**
+ * Synthetic `row.technicals` key for a locally rebuilt S/R level. Like the slope keys, the
+ * `@` never appears in a TradingView column, so these cannot collide with a fetched one.
+ */
+export const scannerLevelColumn = (
+  field: ScannerLevelField,
+  leftBars: string | number = SCANNER_PIVOT_BARS_DEFAULT,
+  rightBars: string | number = SCANNER_PIVOT_BARS_DEFAULT,
+): string =>
+  `${field === 'srResistanceDistance' ? 'SRR' : 'SRS'}@${leftBars || SCANNER_PIVOT_BARS_DEFAULT}:${
+    rightBars || SCANNER_PIVOT_BARS_DEFAULT
+  }`;
+
 /** The lookback is typed, so it is whole bars inside the cap or nothing. */
 export const parseScannerSlopeLookback = (value: string | undefined): number | null => {
   const normalized = (value ?? '').trim();
@@ -732,6 +771,8 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'macdSignal',
   'atr',
   'atrPercent',
+  'srResistanceDistance',
+  'srSupportDistance',
   'analystRating',
 ];
 export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
@@ -784,6 +825,12 @@ export interface ScannerSlopeRequest {
   field: ScannerSlopeField;
   length: string;
   lookback: number;
+}
+
+/** One pivot geometry a scan has to rebuild. Both levels come out of the same pass. */
+export interface ScannerLevelRequest {
+  leftBars: number;
+  rightBars: number;
 }
 
 export interface ScannerRow {
@@ -1011,6 +1058,58 @@ export const stripScannerSlopes = (
     return stripped;
   });
 
+/**
+ * Whether the filter screens an S/R level. The pivot bars fall back to the indicator's own
+ * defaults, so a chip that types neither still means something.
+ */
+export const isScannerLevelFilterActive = (filter: ScannerFieldFilter): boolean =>
+  isScannerLevelField(filter.field) && isScannerFieldFilterActive(filter);
+
+/** The pivot geometries a query has to rebuild, one entry per left/right pair. */
+export const collectScannerLevelRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerLevelRequest[] => {
+  const requests = new Map<string, ScannerLevelRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerLevelFilterActive(filter)) continue;
+    const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
+    const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
+    if (leftBars === null || rightBars === null) continue;
+    requests.set(`${leftBars}:${rightBars}`, { leftBars, rightBars });
+  }
+  return Array.from(requests.values());
+};
+
+/**
+ * The gap between the last price and the level, as a signed percentage of price. Positive
+ * while the break is still ahead — resistance above, support below — and negative once price
+ * has already crossed it.
+ */
+export const resolveScannerLevelValue = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  if (!isScannerLevelField(filter.field)) return undefined;
+  const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
+  const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
+  if (leftBars === null || rightBars === null) return undefined;
+  const level = row.technicals?.[scannerLevelColumn(filter.field, leftBars, rightBars)];
+  if (typeof level !== 'number' || !Number.isFinite(level)) return undefined;
+  if (!Number.isFinite(row.price) || row.price <= 0) return undefined;
+  const distance = filter.field === 'srResistanceDistance' ? level - row.price : row.price - level;
+  return (distance / row.price) * 100;
+};
+
+/**
+ * The same filters without the halves that need locally rebuilt values, for the pass that
+ * picks which rows are worth fetching bars for. Slopes lose their extra condition; a level
+ * filter has nothing left once its value is gone, so it drops out entirely.
+ */
+export const stripScannerLocalFilters = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerFieldFilter[] =>
+  stripScannerSlopes(fieldFilters).filter((filter) => !isScannerLevelField(filter.field));
+
 /** Evaluates the average against its own value `slopeLookback` bars back. */
 const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   const field = filter.field as ScannerSlopeField;
@@ -1084,6 +1183,14 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
     )
       return false;
+  } else if (isScannerLevelField(field)) {
+    // The pivot bars are ours to compute, so they are typed rather than picked off a served
+    // grid. Daily bars are the only history behind them, so no timeframe rides along.
+    if (candidate.length !== undefined && parseScannerPivotBars(candidate.length) === null)
+      return false;
+    if (candidate.length2 !== undefined && parseScannerPivotBars(candidate.length2) === null)
+      return false;
+    if (candidate.timeframe !== undefined) return false;
   } else if (
     candidate.length !== undefined ||
     candidate.length2 !== undefined ||
@@ -1274,9 +1381,11 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   }
   if ((filter.target ?? 'value') !== 'value') return matchesScannerTargetFilter(row, filter);
 
-  const rowValue = isScannerIndicatorField(filter.field)
-    ? resolveScannerIndicatorValue(row, filter)
-    : row[filter.field];
+  const rowValue = isScannerLevelField(filter.field)
+    ? resolveScannerLevelValue(row, filter)
+    : isScannerIndicatorField(filter.field)
+      ? resolveScannerIndicatorValue(row, filter)
+      : row[filter.field];
   if (filter.operator === 'missing') return rowValue === undefined || rowValue === null;
   if (rowValue === undefined || rowValue === null) return false;
   if (typeof rowValue !== 'number') {

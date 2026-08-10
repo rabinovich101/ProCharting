@@ -2,12 +2,14 @@ import 'server-only';
 
 import { getAlpacaHeaders } from '@/app/api/stocks/_lib';
 import {
+  collectScannerLevelRequests,
   collectScannerSlopeRequests,
   filterScannerRows,
-  stripScannerSlopes,
+  stripScannerLocalFilters,
   type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
+import { requiredLevelBars, scannerLevelValues } from '@/lib/scannerLevels';
 import {
   requiredDailyBars,
   scannerSlopeValues,
@@ -15,10 +17,10 @@ import {
 } from '@/lib/scannerSlope';
 
 /**
- * Daily closes for the slope conditions. TradingView's scanner serves an average only at
- * the current bar and at `[1]`/`[2]`, so "the same average N bars back" has to be rebuilt
- * from our own bars. Both ends of a slope come from this store, never mixed with a
- * TradingView column, so a source skew can never decide the comparison.
+ * Daily bars for the conditions TradingView cannot serve as a column: the slope of an average
+ * against its own past, because its columns stop at `[2]`, and the S/R Breaks levels, because
+ * it has no pivot column at all. Every value a condition compares comes out of this one store,
+ * never mixed with a TradingView column, so a source skew can never decide the comparison.
  */
 const ALPACA_BARS_URL = 'https://data.alpaca.markets/v2/stocks/bars';
 /** Alpaca answers with at most this many bars per page, counted across every symbol asked for. */
@@ -36,13 +38,16 @@ export const SCANNER_MAX_SLOPE_SYMBOLS = 600;
 const SLOPE_WARM_SYMBOLS = 2_400;
 const STOCK_SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
-interface CachedCloses {
+interface CachedBars {
   expiresAt: number;
+  /** Index-aligned with `closes`; only the pivot levels read them. */
+  highs: number[];
+  lows: number[];
   /** Empty means the provider has no history for the symbol — cached so it is not re-asked. */
   closes: number[];
 }
 
-const closesCache = new Map<string, CachedCloses>();
+const barsCache = new Map<string, CachedBars>();
 /** SIP is the full tape; accounts without it fall back to IEX for the rest of the process. */
 let alpacaFeed: 'sip' | 'iex' = 'sip';
 let warmInFlight = false;
@@ -50,17 +55,26 @@ let warmInFlight = false;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const readCachedCloses = (
+/** The three series a symbol contributes, index-aligned bar for bar. */
+interface DailyBars {
+  highs: number[];
+  lows: number[];
+  closes: number[];
+}
+
+const emptyBars = (): DailyBars => ({ highs: [], lows: [], closes: [] });
+
+const readCachedBars = (
   symbols: readonly string[],
   bars: number,
-): { cached: Map<string, number[]>; missing: string[] } => {
+): { cached: Map<string, DailyBars>; missing: string[] } => {
   const now = Date.now();
-  const cached = new Map<string, number[]>();
+  const cached = new Map<string, DailyBars>();
   const missing: string[] = [];
   for (const symbol of symbols) {
-    const entry = closesCache.get(symbol);
+    const entry = barsCache.get(symbol);
     if (entry && entry.expiresAt > now && (entry.closes.length === 0 || entry.closes.length >= bars)) {
-      cached.set(symbol, entry.closes);
+      cached.set(symbol, { highs: entry.highs, lows: entry.lows, closes: entry.closes });
       continue;
     }
     missing.push(symbol);
@@ -68,42 +82,51 @@ const readCachedCloses = (
   return { cached, missing };
 };
 
-const writeCachedCloses = (symbol: string, closes: number[]) => {
-  closesCache.delete(symbol);
-  closesCache.set(symbol, { expiresAt: Date.now() + DAILY_BAR_CACHE_MS, closes });
-  while (closesCache.size > DAILY_BAR_CACHE_MAX_SYMBOLS) {
-    const oldest = closesCache.keys().next().value;
+const writeCachedBars = (symbol: string, bars: DailyBars) => {
+  barsCache.delete(symbol);
+  barsCache.set(symbol, { expiresAt: Date.now() + DAILY_BAR_CACHE_MS, ...bars });
+  while (barsCache.size > DAILY_BAR_CACHE_MAX_SYMBOLS) {
+    const oldest = barsCache.keys().next().value;
     if (!oldest) break;
-    closesCache.delete(oldest);
+    barsCache.delete(oldest);
   }
 };
 
-const parseAlpacaCloses = (payload: unknown): { closes: Map<string, number[]>; nextPageToken: string | null } => {
-  const closes = new Map<string, number[]>();
-  if (!isRecord(payload)) return { closes, nextPageToken: null };
+const parseAlpacaBars = (
+  payload: unknown,
+): { bars: Map<string, DailyBars>; nextPageToken: string | null } => {
+  const parsed = new Map<string, DailyBars>();
+  if (!isRecord(payload)) return { bars: parsed, nextPageToken: null };
   const nextPageToken =
     typeof payload.next_page_token === 'string' ? payload.next_page_token : null;
-  if (!isRecord(payload.bars)) return { closes, nextPageToken };
+  if (!isRecord(payload.bars)) return { bars: parsed, nextPageToken };
 
   for (const [symbol, bars] of Object.entries(payload.bars)) {
     if (!Array.isArray(bars)) continue;
-    const values = bars.flatMap((bar) => {
-      if (!isRecord(bar)) return [];
-      const close = typeof bar.c === 'number' ? bar.c : Number(bar.c);
-      return Number.isFinite(close) && close > 0 ? [close] : [];
-    });
-    if (values.length > 0) closes.set(symbol.toUpperCase(), values);
+    const values = emptyBars();
+    for (const bar of bars) {
+      if (!isRecord(bar)) continue;
+      const high = Number(bar.h);
+      const low = Number(bar.l);
+      const close = Number(bar.c);
+      // A bar missing any leg is dropped whole, so the three series stay index-aligned.
+      if (!(high > 0) || !(low > 0) || !(close > 0)) continue;
+      values.highs.push(high);
+      values.lows.push(low);
+      values.closes.push(close);
+    }
+    if (values.closes.length > 0) parsed.set(symbol.toUpperCase(), values);
   }
-  return { closes, nextPageToken };
+  return { bars: parsed, nextPageToken };
 };
 
 /** One Alpaca request per chunk, following its pages until the chunk is complete. */
-const fetchAlpacaCloses = async (
+const fetchAlpacaBars = async (
   symbols: readonly string[],
   bars: number,
   headers: Record<string, string>,
-): Promise<Map<string, number[]>> => {
-  const closes = new Map<string, number[]>();
+): Promise<Map<string, DailyBars>> => {
+  const fetched = new Map<string, DailyBars>();
   const start = new Date(
     Date.now() - (Math.ceil(bars * CALENDAR_DAYS_PER_BAR) + 7) * 24 * 60 * 60 * 1000,
   ).toISOString();
@@ -124,19 +147,23 @@ const fetchAlpacaCloses = async (
     if (!response.ok) {
       if (response.status === 403 && alpacaFeed === 'sip') {
         alpacaFeed = 'iex';
-        return fetchAlpacaCloses(symbols, bars, headers);
+        return fetchAlpacaBars(symbols, bars, headers);
       }
       throw new Error(`Alpaca daily bars returned HTTP ${response.status}.`);
     }
-    const parsed = parseAlpacaCloses((await response.json()) as unknown);
-    for (const [symbol, values] of parsed.closes) {
-      closes.set(symbol, [...(closes.get(symbol) ?? []), ...values]);
+    const parsed = parseAlpacaBars((await response.json()) as unknown);
+    for (const [symbol, values] of parsed.bars) {
+      const existing = fetched.get(symbol) ?? emptyBars();
+      existing.highs.push(...values.highs);
+      existing.lows.push(...values.lows);
+      existing.closes.push(...values.closes);
+      fetched.set(symbol, existing);
     }
     nextPageToken = parsed.nextPageToken;
     if (!nextPageToken) break;
   }
 
-  return closes;
+  return fetched;
 };
 
 const chunk = <Value>(values: readonly Value[], size: number): Value[][] => {
@@ -151,13 +178,13 @@ const chunk = <Value>(values: readonly Value[], size: number): Value[][] => {
  * Fetches the symbols that are not cached yet and caches everything it learns, including
  * the symbols the provider has no history for.
  */
-const loadDailyCloses = async (
+const loadDailyBars = async (
   symbols: readonly string[],
   bars: number,
   concurrency: number,
 ): Promise<void> => {
   const headers = getAlpacaHeaders();
-  if (!headers) throw new Error('Slope conditions need Alpaca credentials for daily bars.');
+  if (!headers) throw new Error('These conditions need Alpaca credentials for daily bars.');
   const chunkSize = Math.max(
     1,
     Math.min(ALPACA_MAX_SYMBOLS_PER_REQUEST, Math.floor(ALPACA_PAGE_BARS / Math.max(bars, 1))),
@@ -166,22 +193,27 @@ const loadDailyCloses = async (
 
   for (const batch of chunk(chunks, concurrency)) {
     const results = await Promise.all(
-      batch.map((symbolChunk) => fetchAlpacaCloses(symbolChunk, bars, headers)),
+      batch.map((symbolChunk) => fetchAlpacaBars(symbolChunk, bars, headers)),
     );
     batch.forEach((symbolChunk, index) => {
-      const closes = results[index]!;
+      const fetched = results[index]!;
       for (const symbol of symbolChunk) {
-        writeCachedCloses(symbol, (closes.get(symbol) ?? []).slice(-SCANNER_MAX_DAILY_BARS));
+        const values = fetched.get(symbol) ?? emptyBars();
+        writeCachedBars(symbol, {
+          highs: values.highs.slice(-SCANNER_MAX_DAILY_BARS),
+          lows: values.lows.slice(-SCANNER_MAX_DAILY_BARS),
+          closes: values.closes.slice(-SCANNER_MAX_DAILY_BARS),
+        });
       }
     });
   }
 };
 
 /** Keeps filling the cache after a truncated scan, so the next one covers more. */
-const warmDailyCloses = (symbols: readonly string[], bars: number) => {
+const warmDailyBars = (symbols: readonly string[], bars: number) => {
   if (warmInFlight || symbols.length === 0) return;
   warmInFlight = true;
-  void loadDailyCloses(symbols.slice(0, SLOPE_WARM_SYMBOLS), bars, 2)
+  void loadDailyBars(symbols.slice(0, SLOPE_WARM_SYMBOLS), bars, 2)
     .catch(() => {
       // A warm is best effort: the next scan simply covers whatever did land.
     })
@@ -191,40 +223,47 @@ const warmDailyCloses = (symbols: readonly string[], bars: number) => {
 };
 
 /**
- * Attaches every slope value a query needs to the rows that can carry it. Only the rows the
- * rest of the query already keeps are resolved, most-traded first, so the cost follows what
- * the scan is actually about to show.
+ * Attaches every locally rebuilt value a query needs — slopes, S/R levels, or both — to the
+ * rows that can carry it. Only the rows the rest of the query already keeps are resolved,
+ * most-traded first, so the cost follows what the scan is actually about to show. Both kinds
+ * share one candidate pass and one fetch, sized by whichever needs the deeper history.
  */
-export const resolveScannerSlopes = async (
+export const resolveScannerLocalSeries = async (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
-  const requests = collectScannerSlopeRequests(query.fieldFilters);
-  if (requests.length === 0) return { rows: [...rows], warnings: [] };
+  const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
+  const levelRequests = collectScannerLevelRequests(query.fieldFilters);
+  if (slopeRequests.length === 0 && levelRequests.length === 0) {
+    return { rows: [...rows], warnings: [] };
+  }
 
   const candidates = filterScannerRows(rows, {
     ...query,
-    fieldFilters: stripScannerSlopes(query.fieldFilters),
+    fieldFilters: stripScannerLocalFilters(query.fieldFilters),
   })
     .filter((row) => row.assetGroup === 'stocks' && STOCK_SYMBOL_PATTERN.test(row.symbol))
     .sort((left, right) => right.quoteVolume - left.quoteVolume);
 
-  const bars = requiredDailyBars(requests);
+  const bars = Math.max(requiredDailyBars(slopeRequests), requiredLevelBars(levelRequests));
   const symbols = candidates.map((row) => row.symbol);
-  const { missing } = readCachedCloses(symbols, bars);
+  const { missing } = readCachedBars(symbols, bars);
   const fetched = missing.slice(0, SCANNER_MAX_SLOPE_SYMBOLS);
-  if (fetched.length > 0) await loadDailyCloses(fetched, bars, 6);
+  if (fetched.length > 0) await loadDailyBars(fetched, bars, 6);
   const deferred = missing.slice(fetched.length);
-  if (deferred.length > 0) warmDailyCloses(deferred, bars);
+  if (deferred.length > 0) warmDailyBars(deferred, bars);
 
-  const { cached } = readCachedCloses(symbols, bars);
+  const { cached } = readCachedBars(symbols, bars);
   const resolved = candidates.flatMap((row) => {
-    const closes = cached.get(row.symbol);
-    if (!closes || closes.length === 0) return [];
-    const values = requests.reduce<Record<string, number>>(
-      (technicals, request) => Object.assign(technicals, scannerSlopeValues(closes, request)),
-      {},
-    );
+    const daily = cached.get(row.symbol);
+    if (!daily || daily.closes.length === 0) return [];
+    const values: Record<string, number> = {};
+    for (const request of slopeRequests) {
+      Object.assign(values, scannerSlopeValues(daily.closes, request));
+    }
+    for (const request of levelRequests) {
+      Object.assign(values, scannerLevelValues(daily.highs, daily.lows, request));
+    }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
 
@@ -233,7 +272,7 @@ export const resolveScannerSlopes = async (
     warnings:
       deferred.length > 0
         ? [
-            `Slope conditions cover the ${resolved.length} most-traded matches so far. ${deferred.length} more are loading in the background — run the scan again shortly.`,
+            `Slope and S/R conditions cover the ${resolved.length} most-traded matches so far. ${deferred.length} more are loading in the background — run the scan again shortly.`,
           ]
         : [],
   };
