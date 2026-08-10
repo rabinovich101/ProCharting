@@ -486,6 +486,10 @@
   font-weight: var(--type-body-dense-strong-weight);
   text-transform: uppercase;
 }
+/* Typed parameters (the S/R pivot bars) sit beside picked ones and match them exactly. The
+   width is what keeps the row inside the popover: an input left to its intrinsic size holds
+   the flex row open past the 340px card, and `overflow: hidden` then slices the labels. */
+.parameterField input,
 .parameterField select {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -494,9 +498,11 @@
   font: inherit;
   font-size: var(--type-body-dense-size);
   height: 34px;
+  min-width: 0;
   padding: 0 8px;
   width: 100%;
 }
+.parameterField input:focus-visible,
 .parameterField select:focus-visible {
   border-color: var(--blue);
   outline: 2px solid rgba(41, 98, 255, 0.16);

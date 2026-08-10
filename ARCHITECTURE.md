@@ -1065,9 +1065,11 @@ SMA needs `length + lookback` closes, an EMA three lengths more because it has n
 window, capped at 1300. `resolveScannerLocalSeries` runs after the rest of the query has
 already chosen its rows: it re-filters with the locally rebuilt conditions stripped, ranks
 the survivors by traded value, waits for at most `SCANNER_MAX_SLOPE_SYMBOLS` (600) uncached
-symbols, and warms the remainder in the background so the next scan covers more, reporting
-the shortfall as a scanner warning rather than silently narrowing the result. A slope filter
-counts as an indicator filter, so it keeps the stocks-only guard.
+symbols, and warms the remainder in the background so the next scan covers more. That warming
+is deliberately silent — it used to raise a coverage banner, which fired on essentially every
+large scan and read as an error; provider outages still surface through the asset-group
+warnings the route raises. A slope filter counts as an indicator filter, so it keeps the
+stocks-only guard.
 
 ### S/R Breaks levels: how far price is from the break point
 
@@ -1110,8 +1112,8 @@ entry records the bar count its fetch **asked for**: a shorter answer is the pro
 history, not a partial one, and without that the store would re-ask forever and never serve
 1M at all (Alpaca's tape starts in 2016, so a 196-bar monthly request cannot be filled). And
 a rate-limited request is retried with backoff, honouring `Retry-After`; a chunk that still
-will not answer narrows this scan through the same shortfall warning an unwarmed symbol does,
-rather than failing the whole query — only a group where *nothing* came back throws.
+will not answer is simply left unfilled for a later scan to retry, rather than failing the
+whole query — only a group where *nothing* came back throws.
 
 `tests/scanner-levels.test.mts` runs the same bars through `scannerLevelValues` and through
 `computeIndicatorSeries('sr-breaks')` across four geometries and three histories and asserts

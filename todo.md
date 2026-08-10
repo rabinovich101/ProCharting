@@ -21,6 +21,18 @@ restrict the field.
       by it when chips disagree.
 - [x] E. Tests + docs, then verify every timeframe live.
 
+### Editor layout + the coverage banner
+
+- `.parameterField` styled `select` but never `input`, so the typed pivot-bar fields kept their
+  intrinsic width, held the three-field row open past the 340px popover, and `overflow: hidden`
+  sliced the labels and the hint. One shared rule for both controls; the row now measures the
+  same width and inset as the EMA Cross editor it sits beside, verified by an e2e test that
+  compares the two and asserts nothing reaches past the popover's clipped edges.
+- The yellow coverage banner ("…covers the N most-traded matches so far") is gone at the user's
+  request: it fired on essentially every large scan and read as an error. Background warming is
+  unchanged, just silent. Genuine provider outages still surface through the route's
+  asset-group warnings.
+
 ### Two bugs the sweep across timeframes turned up
 
 Both were found by actually running all ten, not by the unit tests:
@@ -28,8 +40,8 @@ Both were found by actually running all ten, not by the unit tests:
 1. **A rate limit killed the whole scan.** Asking for several timeframes multiplies the
    requests, and Alpaca answered 429; the only retry in the code was 403 → IEX, so the query
    502'd. Now retried with backoff (honouring `Retry-After`), and a chunk that still will not
-   answer narrows the scan through the existing shortfall warning instead of failing it. Only
-   a group where nothing at all came back throws.
+   answer is left unfilled for a later scan to retry instead of failing this one. Only a group
+   where nothing at all came back throws.
 2. **1M resolved nothing.** The store only counted an entry complete at `closes.length >= bars`,
    and Alpaca's tape starts in 2016, so a 196-bar monthly request could never be satisfied —
    every symbol looked missing forever. Entries now record the bar count their fetch asked for,
