@@ -46,10 +46,12 @@ const rows = [
       'EMA12[1]|60': 179,
       'EMA26[1]|60': 180,
       // S/R Breaks levels: resistance 1% above the 210 close, support 5% below it. A tighter
-      // pivot geometry puts resistance further away, so the bars change the answer.
+      // pivot geometry puts resistance further away, and the weekly series is its own answer
+      // again, so both the bars and the timeframe change what the filter reads.
       'SRR@15:15': 212.1,
       'SRS@15:15': 199.5,
       'SRR@5:5': 220.5,
+      'SRR@15:15|1W': 214.2,
     },
     earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
@@ -1205,7 +1207,7 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
   await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveValue('15');
   await expect(editor.getByRole('textbox', { name: 'Right bars' })).toHaveValue('15');
   await expect(
-    editor.getByText('rebuilt from daily bars exactly as the S/R Breaks indicator draws it'),
+    editor.getByText('rebuilt from 1D bars exactly as the S/R Breaks indicator draws it'),
   ).toBeVisible();
 
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
@@ -1229,20 +1231,21 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
       valueTo: '2',
       length: '15',
       length2: '15',
+      timeframe: '1D',
     },
   ]);
 
   // Apple is 1% under its resistance; NVIDIA is already 1% through its own, so a band that
   // starts at zero drops it.
-  await expect(page.getByRole('button', { name: '% to R 15/15 D 0–2' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '% to R 15/15 1D 0–2' })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
   // And the hit shows how close it actually is, next to the symbol.
-  await expect(page.getByRole('columnheader', { name: '% to R 15/15' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: '% to R 15/15 1D' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '+1.00%' })).toBeVisible();
 
   // Negative bounds are how "already broke out" is asked for, and they swap the two.
-  await page.getByRole('button', { name: '% to R 15/15 D 0–2' }).click();
+  await page.getByRole('button', { name: '% to R 15/15 1D 0–2' }).click();
   const broken = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Breaks) % filter',
   });
@@ -1254,7 +1257,7 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
 
   // The pivot bars are part of the question: on a 5/5 geometry Apple's resistance is 5% away,
   // so the same band that caught it before no longer does.
-  await page.getByRole('button', { name: '% to R 15/15 D -2–0' }).click();
+  await page.getByRole('button', { name: '% to R 15/15 1D -2–0' }).click();
   const tighter = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Breaks) % filter',
   });
@@ -1263,18 +1266,71 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
   await tighter.getByRole('textbox', { name: 'From', exact: true }).fill('0');
   await tighter.getByRole('textbox', { name: 'To', exact: true }).fill('2');
   await tighter.getByRole('button', { name: 'Apply' }).click();
-  await expect(page.getByRole('button', { name: '% to R 5/5 D 0–2' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '% to R 5/5 1D 0–2' })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 
   // Pivot bars have to be whole bars, and the editor says so rather than applying nonsense.
-  await page.getByRole('button', { name: '% to R 5/5 D 0–2' }).click();
+  await page.getByRole('button', { name: '% to R 5/5 1D 0–2' }).click();
   const invalid = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Breaks) % filter',
   });
   await invalid.getByRole('textbox', { name: 'Left bars' }).fill('0');
   await expect(invalid.getByText('Left and right bars must be whole bars, 1–100.')).toBeVisible();
   await expect(invalid.getByRole('button', { name: 'Apply' })).toBeDisabled();
+});
+
+test('rebuilds the S/R levels on the chosen timeframe', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: '% to R', exact: true }).click();
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Breaks) % filter',
+  });
+  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
+  await expect(timeframe).toHaveValue('1D');
+  await timeframe.selectOption('1W');
+  await expect(editor.getByText('rebuilt from 1W bars')).toBeVisible();
+
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('2');
+
+  const request = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+      timeframe?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'srResistanceDistance' && filter.timeframe === '1W');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  await request;
+
+  // Apple's weekly resistance is 2% above price where its daily one is 1%, so the weekly chip
+  // reads the weekly series and not the daily one that shares its geometry.
+  await expect(page.getByRole('button', { name: '% to R 15/15 1W 0–2' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: '% to R 15/15 1W' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+2.00%' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  // Reopening restores the timeframe rather than snapping back to daily.
+  await page.getByRole('button', { name: '% to R 15/15 1W 0–2' }).click();
+  const reopened = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Breaks) % filter',
+  });
+  await expect(reopened.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1W');
+
+  // Dropping back to daily re-reads the daily series on the same chip: 1% rather than 2%, so
+  // a band that stops at 1.5% keeps the name on the weekly and loses it on the daily.
+  await reopened.getByRole('combobox', { name: 'Timeframe' }).selectOption('1D');
+  await reopened.getByRole('textbox', { name: 'To', exact: true }).fill('1.5');
+  await reopened.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: '% to R 15/15 1D 0–1.5' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '% to R 15/15 1W 0–2' })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: '+1.00%' })).toBeVisible();
 });
 
 test('filters the latest EMA cross by direction and restores both lengths', async ({ page }) => {

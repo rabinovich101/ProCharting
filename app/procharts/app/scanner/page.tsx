@@ -56,6 +56,7 @@ import {
   parseScannerSlopeLookback,
   resolveScannerLevelValue,
   scannerFilterIdentity,
+  scannerLevelTimeframe,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
   serializeScannerPresetDefinition,
@@ -1776,7 +1777,10 @@ function ScannerWorkspace() {
       // The pivot geometry: Left Bars and Right Bars, on the indicator's own defaults.
       setEditingLength(existing?.length ?? SCANNER_PIVOT_BARS_DEFAULT);
       setEditingLength2(existing?.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
-      setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
+      setEditingTimeframe(
+        (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
+          SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
     } else {
       setEditingLength('');
       setEditingLength2('');
@@ -1876,10 +1880,10 @@ function ScannerWorkspace() {
             timeframe: editingTimeframe,
           }
         : {}),
-      // The pivot bars ride in the same slots, but carry no timeframe: daily bars are the
-      // only history the levels are rebuilt from.
+      // The pivot bars ride in the same slots as an indicator's lengths, and the levels are
+      // rebuilt on whichever timeframe the chip asks for.
       ...(isScannerLevelField(editingField)
-        ? { length: editingLength, length2: editingLength2 }
+        ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
         : {}),
       ...(comparesSeries
         ? {
@@ -2014,7 +2018,14 @@ function ScannerWorkspace() {
         .join(' ');
     }
     if (isScannerLevelField(filter.field)) {
-      return [label, pivotBarsSummary(filter), 'D', suffix].filter(Boolean).join(' ');
+      return [
+        label,
+        pivotBarsSummary(filter),
+        INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
+        suffix,
+      ]
+        .filter(Boolean)
+        .join(' ');
     }
     return `${label} ${suffix}`;
   };
@@ -2037,7 +2048,7 @@ function ScannerWorkspace() {
     .map((filter) => ({
       key: filter.field as ScannerLevelField,
       label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
-      sublabel: pivotBarsSummary(filter),
+      sublabel: `${pivotBarsSummary(filter)} ${INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)]}`,
       format: 'percent' as const,
       numeric: true,
       resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
@@ -2494,6 +2505,22 @@ function ScannerWorkspace() {
                               onChange={(event) => setEditingLength2(event.target.value)}
                             />
                           </label>
+                          <label className={styles.parameterField}>
+                            <span>Timeframe</span>
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                              }
+                            >
+                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                         </div>
                       )}
                       {showingPresetList ? (
@@ -2818,9 +2845,9 @@ function ScannerWorkspace() {
                           <p className={styles.numericHint}>
                             Distance from the last price to the most recent confirmed pivot{' '}
                             {editingField === 'srResistanceDistance' ? 'high' : 'low'}, with{' '}
-                            {editingLength} bars left and {editingLength2} right, rebuilt from daily
-                            bars exactly as the S/R Breaks indicator draws it. Positive means the
-                            level is still{' '}
+                            {editingLength} bars left and {editingLength2} right, rebuilt from{' '}
+                            {INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]} bars exactly as the
+                            S/R Breaks indicator draws it. Positive means the level is still{' '}
                             {editingField === 'srResistanceDistance' ? 'above' : 'below'} price;
                             negative means price already broke it.
                           </p>

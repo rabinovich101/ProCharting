@@ -79,7 +79,7 @@ for (const [leftBars, rightBars] of [
     const candles = makeCandles(count, 42 + count);
     const highs = candles.map((candle) => candle.high);
     const lows = candles.map((candle) => candle.low);
-    const scanner = scannerLevelValues(highs, lows, { leftBars, rightBars });
+    const scanner = scannerLevelValues(highs, lows, { leftBars, rightBars, timeframe: '1D' });
     const chart = chartLevels(candles, leftBars, rightBars);
     const where = `${leftBars}/${rightBars} over ${count} bars`;
 
@@ -108,7 +108,7 @@ const spike = (length: number, peakIndex: number) => {
 
 const tooEarly = spike(8, 5);
 assert.equal(
-  scannerLevelValues(tooEarly.highs, tooEarly.lows, { leftBars: 2, rightBars: 2 })[
+  scannerLevelValues(tooEarly.highs, tooEarly.lows, { leftBars: 2, rightBars: 2, timeframe: '1D' })[
     scannerLevelColumn('srResistanceDistance', 2, 2)
   ],
   undefined,
@@ -117,7 +117,7 @@ assert.equal(
 
 const justInTime = spike(9, 5);
 assert.equal(
-  scannerLevelValues(justInTime.highs, justInTime.lows, { leftBars: 2, rightBars: 2 })[
+  scannerLevelValues(justInTime.highs, justInTime.lows, { leftBars: 2, rightBars: 2, timeframe: '1D' })[
     scannerLevelColumn('srResistanceDistance', 2, 2)
   ],
   200,
@@ -126,7 +126,7 @@ assert.equal(
 
 // Nothing at all to work with: the filter gets no value rather than a level off a short window.
 assert.deepEqual(
-  scannerLevelValues([100, 101, 102], [90, 91, 92], { leftBars: 15, rightBars: 15 }),
+  scannerLevelValues([100, 101, 102], [90, 91, 92], { leftBars: 15, rightBars: 15, timeframe: '1D' }),
   {},
   'a history shorter than one pivot window yields nothing',
 );
@@ -136,7 +136,7 @@ assert.deepEqual(
 const rampHighs = Array.from({ length: 60 }, (_, index) => 100 + index);
 const rampLows = rampHighs.map((value) => value - 5);
 assert.deepEqual(
-  scannerLevelValues(rampHighs, rampLows, { leftBars: 3, rightBars: 3 }),
+  scannerLevelValues(rampHighs, rampLows, { leftBars: 3, rightBars: 3, timeframe: '1D' }),
   {},
   'a series that only rises confirms neither level',
 );
@@ -145,7 +145,7 @@ assert.deepEqual(
 // apart: support is the trough, resistance never confirms.
 const vHighs = Array.from({ length: 60 }, (_, index) => 100 + Math.abs(index - 29));
 const vLows = vHighs.map((value) => value - 5);
-const vLevels = scannerLevelValues(vHighs, vLows, { leftBars: 3, rightBars: 3 });
+const vLevels = scannerLevelValues(vHighs, vLows, { leftBars: 3, rightBars: 3, timeframe: '1D' });
 assert.equal(
   vLevels[scannerLevelColumn('srSupportDistance', 3, 3)],
   95,
@@ -157,20 +157,29 @@ assert.equal(
   'and a V never confirms a resistance',
 );
 
+// --- The timeframe is part of the answer -----------------------------------------------------
+
+// The same series read as weekly bars is a different question from the same series read as
+// daily ones, so the values have to land under keys that cannot be confused.
+const weekly = scannerLevelValues(vHighs, vLows, { leftBars: 3, rightBars: 3, timeframe: '1W' });
+assert.deepEqual(Object.keys(weekly), ['SRS@3:3|1W']);
+assert.equal(weekly['SRS@3:3|1W'], 95);
+assert.equal(weekly['SRS@3:3'], undefined, 'a weekly level never answers to the daily key');
+
 // --- The bar budget ------------------------------------------------------------------------
 
 assert.equal(requiredLevelBars([]), 0);
-assert.equal(requiredLevelBars([{ leftBars: 15, rightBars: 15 }]), 196);
+assert.equal(requiredLevelBars([{ leftBars: 15, rightBars: 15, timeframe: '1D' }]), 196);
 assert.equal(
   requiredLevelBars([
-    { leftBars: 5, rightBars: 5 },
-    { leftBars: 15, rightBars: 15 },
+    { leftBars: 5, rightBars: 5, timeframe: '1D' },
+    { leftBars: 15, rightBars: 15, timeframe: '1D' },
   ]),
   196,
   'the widest geometry sizes the fetch',
 );
 assert.equal(
-  requiredLevelBars([{ leftBars: 100, rightBars: 100 }]),
+  requiredLevelBars([{ leftBars: 100, rightBars: 100, timeframe: '1D' }]),
   1_216,
   'and the widest geometry the scanner offers still fits under the store ceiling',
 );

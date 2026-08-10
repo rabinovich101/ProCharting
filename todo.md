@@ -1,5 +1,42 @@
 # S/R Breaks levels as a scanner filter
 
+## Follow-up: a timeframe to choose
+
+The first cut locked both fields to daily because the bar store only held daily bars, so the
+editor showed no Timeframe select while every other indicator filter has one. Alpaca's
+multi-symbol bars endpoint serves every timeframe the scanner offers (`1Min`…`4Hour`,
+`1Day`, `1Week`, `1Month`), so the fix is to key the bar store by timeframe rather than
+restrict the field.
+
+- [x] A. `lib/scanner.ts` — `ScannerLevelRequest.timeframe`; `scannerLevelColumn` suffixes
+      non-daily keys (`SRR@15:15|1W`) the way `scannerIndicatorColumn` already does; validation
+      accepts any `SCANNER_INDICATOR_TIMEFRAMES` value on a level field; `scannerFilterIdentity`
+      now includes the geometry and timeframe so editing one chip cannot reopen another.
+- [x] B. `lib/scannerBars.ts` — cache keyed `symbol|timeframe`; per-timeframe Alpaca timeframe
+      and fetch-window maps; `resolveScannerLocalSeries` groups its requests by timeframe and
+      fetches once per group (slopes stay daily).
+- [x] C. `app/scanner/page.tsx` — Timeframe select in the level editor arm, timeframe in the
+      chip summary, the explainer and the results column sublabel.
+- [x] D. `lib/mcp/tools.ts` — document the timeframe for these fields; key the emitted distance
+      by it when chips disagree.
+- [x] E. Tests + docs, then verify every timeframe live.
+
+### Two bugs the sweep across timeframes turned up
+
+Both were found by actually running all ten, not by the unit tests:
+
+1. **A rate limit killed the whole scan.** Asking for several timeframes multiplies the
+   requests, and Alpaca answered 429; the only retry in the code was 403 → IEX, so the query
+   502'd. Now retried with backoff (honouring `Retry-After`), and a chunk that still will not
+   answer narrows the scan through the existing shortfall warning instead of failing it. Only
+   a group where nothing at all came back throws.
+2. **1M resolved nothing.** The store only counted an entry complete at `closes.length >= bars`,
+   and Alpaca's tape starts in 2016, so a 196-bar monthly request could never be satisfied —
+   every symbol looked missing forever. Entries now record the bar count their fetch asked for,
+   so a short answer is understood as the provider's whole history. This also fixes young
+   listings on any timeframe.
+
+
 Bring the chart's LuxAlgo *Support and Resistance Levels with Breaks* levels into the scanner,
 so a scan can find stocks whose price is within N% of the break point — above (resistance) or
 below (support).
@@ -68,8 +105,11 @@ the chart actually draws.
 
 ### Notes / follow-ups
 
-- Stocks and daily bars only, dictated by the Alpaca bar store. Crypto would need a separate
-  klines path.
+- US stocks only, dictated by the Alpaca bar store. Crypto would need a separate klines path.
+  Every timeframe from 1m to 1M is served (see the follow-up section above).
+- At 1M the scanner sees further back than the chart does: Alpaca's monthly history reaches
+  ~2016 while the chart's Yahoo feed starts ~5 years back, so the scanner can confirm a
+  monthly pivot the monthly chart has no room to draw.
 - Cache entries now hold three arrays instead of one. Typical scans request a few hundred
   bars so the LRU stays modest; `DAILY_BAR_CACHE_MAX_SYMBOLS` is the knob if it ever bites.
 - Deliberately out of scope (confirmed with the user): detecting breaks that already fired —

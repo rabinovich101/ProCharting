@@ -50,12 +50,9 @@ export const scannerLevelValues = (
   const values: Record<string, number> = {};
   const resistance = knownNow(pivots.highs);
   const support = knownNow(pivots.lows);
-  if (resistance !== undefined) {
-    values[scannerLevelColumn('srResistanceDistance', request.leftBars, request.rightBars)] =
-      resistance;
-  }
-  if (support !== undefined) {
-    values[scannerLevelColumn('srSupportDistance', request.leftBars, request.rightBars)] = support;
-  }
+  const column = (field: 'srResistanceDistance' | 'srSupportDistance') =>
+    scannerLevelColumn(field, request.leftBars, request.rightBars, request.timeframe);
+  if (resistance !== undefined) values[column('srResistanceDistance')] = resistance;
+  if (support !== undefined) values[column('srSupportDistance')] = support;
   return values;
 };
