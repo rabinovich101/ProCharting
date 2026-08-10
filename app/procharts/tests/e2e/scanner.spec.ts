@@ -1280,6 +1280,84 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
   await expect(invalid.getByRole('button', { name: 'Apply' })).toBeDisabled();
 });
 
+test('lays the S/R editor out like every other three-parameter filter', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  /** The row's size and its inset inside its own popover — the two chips anchor at different x. */
+  const parameterRow = async (dialog: string, row: string) => {
+    const box = await page.getByRole('dialog', { name: dialog }).locator(row).boundingBox();
+    const shell = await page.getByRole('dialog', { name: dialog }).boundingBox();
+    return { width: Math.round(box!.width), inset: Math.round(box!.x - shell!.x) };
+  };
+
+  // The reference: EMA Cross carries the same three parameters and has always fitted.
+  await page.getByRole('button', { name: 'EMA Cross', exact: true }).click();
+  const reference = await parameterRow('EMA Cross filter', '[aria-label="Indicator parameters"]');
+  await page.getByRole('button', { name: 'Close filters' }).click();
+
+  await page.getByRole('button', { name: '% to S', exact: true }).click();
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to support (S/R Breaks) % filter',
+  });
+  const parameters = editor.locator('[aria-label="Pivot parameters"]');
+  await expect(parameters).toBeVisible();
+
+  // Left bars / Right bars / Timeframe occupy the same row the reference does, rather than
+  // pushing it wider than the popover can show.
+  expect(
+    await parameterRow('Distance to support (S/R Breaks) % filter', '[aria-label="Pivot parameters"]'),
+  ).toEqual(reference);
+
+  // Nothing inside the popover may reach past its clipped edges — the symptom of an
+  // overflowing row is a hint or a label sliced off rather than an obviously broken box.
+  const overflow = await editor.evaluate((node) => {
+    const shell = node.getBoundingClientRect();
+    return [...node.querySelectorAll('*')]
+      .map((child) => {
+        const rect = child.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) return null;
+        const left = Math.round(shell.left - rect.left);
+        const right = Math.round(rect.right - shell.right);
+        return left > 1 || right > 1
+          ? { text: (child.textContent ?? '').trim().slice(0, 28), left, right }
+          : null;
+      })
+      .filter(Boolean);
+  });
+  expect(overflow).toEqual([]);
+
+  // The three fields share the row evenly and line up, the way the reference ones do.
+  const fields = await parameters.evaluate((node) =>
+    [...node.querySelectorAll('label')].map((label) => {
+      const rect = label.getBoundingClientRect();
+      const control = label.querySelector('input, select')!.getBoundingClientRect();
+      return {
+        width: Math.round(rect.width),
+        controlTop: Math.round(control.top),
+        controlHeight: Math.round(control.height),
+        controlWidth: Math.round(control.width),
+      };
+    }),
+  );
+  expect(fields).toHaveLength(3);
+  expect(new Set(fields.map((field) => field.width)).size).toBe(1);
+  expect(new Set(fields.map((field) => field.controlTop)).size).toBe(1);
+  expect(new Set(fields.map((field) => field.controlHeight)).size).toBe(1);
+  // Each control fills its own field: an unstyled input keeps its intrinsic width instead.
+  fields.forEach((field) => expect(field.controlWidth).toBe(field.width));
+
+  // The popover narrows with the viewport, so the row has to keep shrinking with it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrow = await editor.evaluate((node) => {
+    const shell = node.getBoundingClientRect();
+    const row = node.querySelector('[aria-label="Pivot parameters"]')!.getBoundingClientRect();
+    return { fits: row.width <= shell.width, shell: Math.round(shell.width) };
+  });
+  expect(narrow.shell).toBeLessThan(390);
+  expect(narrow.fits).toBe(true);
+});
+
 test('rebuilds the S/R levels on the chosen timeframe', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');

@@ -265,16 +265,16 @@ const chunk = <Value>(values: readonly Value[], size: number): Value[][] => {
 };
 
 /**
- * Fetches the symbols that are not cached yet and caches everything it learns, including
- * the symbols the provider has no history for.
+ * Fetches the symbols that are not cached yet and caches everything it learns, including the
+ * symbols the provider has no history for. A chunk the provider refuses simply goes unfilled
+ * and is retried by a later scan; only a total failure is raised.
  */
-/** Fills the cache, returning how many symbols the provider would not answer for. */
 const loadBars = async (
   symbols: readonly string[],
   bars: number,
   timeframe: ScannerIndicatorTimeframe,
   concurrency: number,
-): Promise<number> => {
+): Promise<void> => {
   const headers = getAlpacaHeaders();
   if (!headers) throw new Error('These conditions need Alpaca credentials for historical bars.');
   const chunkSize = Math.max(
@@ -323,7 +323,6 @@ const loadBars = async (
       ? lastFailure
       : new Error('Alpaca bars are temporarily unavailable.');
   }
-  return unresolved;
 };
 
 /** Keeps filling the cache after a truncated scan, so the next one covers more. */
@@ -380,16 +379,13 @@ export const resolveScannerLocalSeries = async (
   }
 
   const series = new Map<ScannerIndicatorTimeframe, Map<string, DailyBars>>();
-  let deferred = 0;
   for (const [timeframe, bars] of timeframes) {
     const { missing } = readCachedBars(symbols, bars, timeframe);
     const fetching = missing.slice(0, SCANNER_MAX_SLOPE_SYMBOLS);
-    const unresolved = fetching.length > 0 ? await loadBars(fetching, bars, timeframe, 6) : 0;
+    if (fetching.length > 0) await loadBars(fetching, bars, timeframe, 6);
     const outstanding = missing.slice(fetching.length);
+    // Whatever this scan could not wait for is warmed for the next one, quietly.
     if (outstanding.length > 0) warmBars(outstanding, bars, timeframe);
-    // A rate-limited chunk narrows this scan the same way an unwarmed symbol does, and is
-    // reported the same way rather than passing for a complete answer.
-    deferred = Math.max(deferred, outstanding.length + unresolved);
     series.set(timeframe, readCachedBars(symbols, bars, timeframe).cached);
   }
 
@@ -413,13 +409,8 @@ export const resolveScannerLocalSeries = async (
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
 
-  return {
-    rows: resolved,
-    warnings:
-      deferred > 0
-        ? [
-            `Slope and S/R conditions cover the ${resolved.length} most-traded matches so far. ${deferred} more are loading in the background — run the scan again shortly.`,
-          ]
-        : [],
-  };
+  // Coverage is not reported: a scan that is still warming simply shows what it has, and the
+  // banner it used to raise was noise on every large scan. Provider outages still surface,
+  // through the asset-group warnings the route raises.
+  return { rows: resolved, warnings: [] };
 };
