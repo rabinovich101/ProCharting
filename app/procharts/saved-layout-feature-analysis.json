@@ -13,8 +13,8 @@
     ]
   },
   "currentProjectFindings": {
-    "app": "TEST/binance-chart-test",
-    "mainFile": "TEST/binance-chart-test/app/page.tsx",
+    "app": "app/procharts",
+    "mainFile": "app/procharts/app/page.tsx",
     "currentSaveSurface": "The command bar already has a Save button and manage-layout caret menu.",
     "currentGap": "Save opens a placeholder feature dialog. Manage-layout rows do not persist or restore layout state.",
     "existingPersistencePattern": "Indicator templates already use localStorage under procharting.indicatorTemplates."
@@ -73,7 +73,7 @@
     "Document the persistence model in ARCHITECTURE.md and verify in browser devtools."
   ],
   "qaPlan": [
-    "Run TypeScript checks for TEST/binance-chart-test.",
+    "Run TypeScript checks for app/procharts.",
     "Use Browser/Playwright to open the app, create a multi-pane modified layout, save it, mutate the chart, restore the saved layout, and inspect localStorage.",
     "Check console errors and horizontal overflow after restore.",
     "Confirm candles reload through existing market-data flow rather than being read from storage."

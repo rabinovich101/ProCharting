@@ -581,7 +581,7 @@ components:
 # ProCharting Design System
 
 > Source of truth for every visual decision in ProCharting. The app
-> (`TEST/binance-chart-test`) may only ship what exists here first —
+> (`app/procharts`) may only ship what exists here first —
 > see `design/WORKFLOW.md` for the flow and `design/gallery/index.html`
 > for the drawn components.
 

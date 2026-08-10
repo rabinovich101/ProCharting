@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER_ENTRY = resolve(REPO_ROOT, 'packages/mcp/dist/index.js');
-const OUT_DIR = resolve(REPO_ROOT, 'TEST/mcp-backtest-2026-07');
+const OUT_DIR = resolve(REPO_ROOT, 'app/mcp-backtest-2026-07');
 
 const SAMPLE = ['MSFT', 'AAPL', 'NVDA', 'PYPL', 'BE', 'JPM', 'XOM'];
 const EVAL_START_MS = Date.parse('2026-07-01T00:00:00Z');

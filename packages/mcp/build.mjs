@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const appRoot = path.resolve(here, '../../TEST/binance-chart-test');
+const appRoot = path.resolve(here, '../../app/procharts');
 const shim = (name) => path.join(here, 'src/shims', name);
 
-// Resolve the Next app's '@/' imports into TEST/binance-chart-test, replacing
+// Resolve the Next app's '@/' imports into app/procharts, replacing
 // Next-only modules ('server-only', Redis cache) with standalone shims.
 const appAliasPlugin = {
   name: 'app-alias',
@@ -36,7 +36,7 @@ await build({
   outfile,
   banner: { js: '#!/usr/bin/env node' },
   plugins: [appAliasPlugin],
-  // Shared sources under TEST/binance-chart-test import '@modelcontextprotocol/sdk'.
+  // Shared sources under app/procharts import '@modelcontextprotocol/sdk'.
   // Resolve those from this package's own node_modules so the bundle also builds
   // where the Next app's dependencies are not installed (CI root pnpm install).
   nodePaths: [path.join(here, 'node_modules'), path.join(here, '../../node_modules')],

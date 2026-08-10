@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER_ENTRY = resolve(REPO_ROOT, 'packages/mcp/dist/index.js');
-const OUTPUT_DIR = resolve(REPO_ROOT, 'TEST/mcp-backtest-2026-07');
+const OUTPUT_DIR = resolve(REPO_ROOT, 'app/mcp-backtest-2026-07');
 
 // Data starts before the evaluation window so ema(8)/rsi(5) are already warm on
 // the first evaluated bar. Warm-up inside the window would blind the strategies

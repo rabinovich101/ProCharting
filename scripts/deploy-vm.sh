@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_DIR="${PROCHARTS_APP_DIR:-TEST/binance-chart-test}"
+APP_DIR="${PROCHARTS_APP_DIR:-app/procharts}"
 APP_NAME="${PROCHARTS_APP_NAME:-procharts-app}"
 LEGACY_APP_NAME="procharts-demo"
 HOST="${PROCHARTS_HOST:-127.0.0.1}"

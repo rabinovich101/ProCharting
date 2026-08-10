@@ -1,11 +1,11 @@
 # Chart Browser QA Checklist
 
-Use this checklist when changing `TEST/binance-chart-test/app/page.tsx` or chart
+Use this checklist when changing `app/procharts/app/page.tsx` or chart
 styling.
 
 ## Local Run
 
-- Start the app from `TEST/binance-chart-test`:
+- Start the app from `app/procharts`:
   `npm run dev -- --hostname 0.0.0.0 --port 3001`
 - Open `http://host.docker.internal:3001` from Playwright MCP, or
   `http://localhost:3001` in a local browser.

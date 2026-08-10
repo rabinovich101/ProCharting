@@ -1,17 +1,17 @@
 FROM node:22-bookworm-slim AS deps
 
-WORKDIR /app/TEST/binance-chart-test
+WORKDIR /app/app/procharts
 
-COPY TEST/binance-chart-test/package.json TEST/binance-chart-test/package-lock.json ./
+COPY app/procharts/package.json app/procharts/package-lock.json ./
 RUN npm ci
 
 FROM node:22-bookworm-slim AS build
 
-WORKDIR /app/TEST/binance-chart-test
+WORKDIR /app/app/procharts
 ENV NEXT_TELEMETRY_DISABLED=1
 
-COPY --from=deps /app/TEST/binance-chart-test/node_modules ./node_modules
-COPY TEST/binance-chart-test ./
+COPY --from=deps /app/app/procharts/node_modules ./node_modules
+COPY app/procharts ./
 COPY packages/proscript /app/packages/proscript
 RUN npm run build
 
@@ -23,11 +23,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 ENV PORT=3000
 
-COPY --from=build /app/TEST/binance-chart-test/.next ./.next
-COPY --from=build /app/TEST/binance-chart-test/node_modules ./node_modules
-COPY --from=build /app/TEST/binance-chart-test/next.config.ts ./next.config.ts
-COPY --from=build /app/TEST/binance-chart-test/package.json ./package.json
-COPY --from=build /app/TEST/binance-chart-test/public ./public
+COPY --from=build /app/app/procharts/.next ./.next
+COPY --from=build /app/app/procharts/node_modules ./node_modules
+COPY --from=build /app/app/procharts/next.config.ts ./next.config.ts
+COPY --from=build /app/app/procharts/package.json ./package.json
+COPY --from=build /app/app/procharts/public ./public
 
 EXPOSE 3000
 

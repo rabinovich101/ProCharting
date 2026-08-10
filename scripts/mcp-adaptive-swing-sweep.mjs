@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER_ENTRY = resolve(REPO_ROOT, 'packages/mcp/dist/index.js');
-const OUTPUT_DIR = resolve(REPO_ROOT, 'TEST/mcp-adaptive-swing-2026');
+const OUTPUT_DIR = resolve(REPO_ROOT, 'app/mcp-adaptive-swing-2026');
 const STRATEGY_PATH = resolve(OUTPUT_DIR, 'adaptive-swing-v6.proscript');
 
 const MARKET = 'yahoo';

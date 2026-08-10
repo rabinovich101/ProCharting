@@ -8,6 +8,7 @@ import {
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../../lib/scanner';
+import { signInAsTestUser } from './support/session';
 
 const rows = [
   {
@@ -232,6 +233,10 @@ const fulfillApi = async (route: Route) => {
 };
 
 const installMocks = async (page: Page) => {
+  // `/scanner` sits behind `AuthGate`, and the chart page reached from it keeps
+  // timeframes and indicators behind an account.
+  await signInAsTestUser(page);
+
   await page.route('https://www.googletagmanager.com/gtag/js**', (route) =>
     route.fulfill({ status: 200, body: '' }),
   );

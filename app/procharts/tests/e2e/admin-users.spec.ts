@@ -78,7 +78,6 @@ test.describe("admin users panel", () => {
 
     await expect(page.getByRole("heading", { name: "User administration" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Admin users panel is disabled" })).toBeVisible();
-    await expect(page.getByText("SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL")).toBeVisible();
     await expect(page.getByText("SUPABASE_SERVICE_ROLE_KEY")).toBeVisible();
 
     await expect

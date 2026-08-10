@@ -1,7 +1,7 @@
 # ProCharting Design Flow — design first, implement second
 
 **The rule:** no UI element ships in the app until it has been drawn and approved
-in this design system. The app (`TEST/binance-chart-test`) renders only what
+in this design system. The app (`app/procharts`) renders only what
 `design/DESIGN.md` already specifies.
 
 ```mermaid
