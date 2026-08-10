@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
+import { BACKTESTER_GUIDE_INTRO, BACKTESTER_GUIDE_SECTIONS } from '@/lib/backtesterGuide';
 import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscriptDiagnostics';
 import { ProScriptEditor } from '@/components/strategy/ProScriptEditor';
 import labStyles from '@/components/strategy/StrategyLab.module.css';
@@ -2180,36 +2181,13 @@ function TradesPanel({
 function GuidePanel({ panelId, tabId }: { panelId: string; tabId: string }) {
   return (
     <div aria-labelledby={tabId} className={labStyles.guide} id={panelId} role="tabpanel">
-      <p className={labStyles.guideIntro}>
-        Advanced runs freeze one ProScript source, universe version, cutoff, timeframe, and bar
-        limit so every symbol is evaluated on the same request definition.
-      </p>
-      <section className={labStyles.guideSection}>
-        <h3>Selected</h3>
-        <p>
-          Search the current US-listed universe and choose a focused symbol set. Selected runs may
-          use any supported timeframe.
-        </p>
-      </section>
-      <section className={labStyles.guideSection}>
-        <h3>All US-listed</h3>
-        <p>
-          Full-universe runs use the exact displayed universe version and any supported timeframe.
-          The listing set is present-day and does not reconstruct historical membership.
-        </p>
-      </section>
-      <section className={labStyles.guideSection}>
-        <h3>Execution</h3>
-        <p>
-          Jobs execute every completed provider bar already in the market-data cache and never fetch
-          during a run. Signals are evaluated at bar close and fill at the next bar open.
-          Full-universe latest-data runs require 90% of Bars. For a dated run, a scheduled
-          US-session estimate sets only the minimum total cached-row count; it does not filter
-          sessions, normalize providers, or prove regular-session completeness. Provider/session
-          composition can differ by symbol, especially intraday. Insufficient symbols stay visible
-          as failed rows and are excluded from summary ratios.
-        </p>
-      </section>
+      <p className={labStyles.guideIntro}>{BACKTESTER_GUIDE_INTRO}</p>
+      {BACKTESTER_GUIDE_SECTIONS.map((section) => (
+        <section className={labStyles.guideSection} key={section.id}>
+          <h3>{section.heading}</h3>
+          <p>{section.body}</p>
+        </section>
+      ))}
       <section className={labStyles.guideSection}>
         <h3>Working example</h3>
         <pre>{DEFAULT_PROSCRIPT_SOURCE}</pre>

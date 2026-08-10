@@ -4,7 +4,7 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { callMcpTool, MCP_TOOL_DEFINITIONS } from './tools';
+import { callMcpTool, listMcpTools } from './tools';
 
 export const MCP_SERVER_NAME = 'procharting-mcp';
 export const MCP_SERVER_VERSION = '0.1.0';
@@ -17,8 +17,10 @@ export const createProChartingMcpServer = (): Server => {
     { capabilities: { tools: {} } },
   );
 
+  // Resolved per request, not per process: the durable-backtester tools depend
+  // on environment that a long-lived stdio process may gain between calls.
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: MCP_TOOL_DEFINITIONS,
+    tools: listMcpTools(),
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {

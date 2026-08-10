@@ -129,7 +129,7 @@ historical archive over time.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 
-The MCP server exposes three tools to LLM clients — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+The MCP server exposes ten tools to LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks) — and seven front the durable `/backtester` (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
 
 ### Candle windowing
 
@@ -174,6 +174,11 @@ context long before the data was assembled. `scripts/verify-backtest-sweep.mjs`
 re-runs a sample and recomputes the figures with independent arithmetic to
 check the emitted CSVs.
 
+For US stocks the durable tools below supersede this: the sweep happens inside
+the market-data service, and the transcript sees only paged, trimmed rows. The
+scripts stay useful for crypto and Yahoo symbols, which the durable service does
+not cover, and for producing CSVs offline.
+
 Two properties of the engine shape any such sweep. Indicator warm-up is
 consumed *inside* the tested window (`ema(n)` first resolves at bar `n-1`,
 `rsi(n)` at bar `n`), so a short window must load extra leading history or the
@@ -183,6 +188,76 @@ the top-level metrics — `downsampleEquity` only thins above
 `MAX_EQUITY_POINTS` (500), so shorter runs return one exact point per bar, and
 baselining on the close *before* the window attributes a position carried in
 from warm-up to the correct period.
+
+### Durable multi-symbol runs over MCP
+
+Seven tools front the `/backtester` service: `screen_us_stocks`,
+`start_us_backtest`, `get_us_backtest`, `list_us_backtest_results`,
+`list_us_backtest_trades`, `cancel_us_backtest`, and `get_us_backtest_guide`.
+They are the answer to the paragraph above — the sweep runs and is stored
+server-side, so a transcript reads a summary and a ranked page instead of
+hundreds of equity curves.
+
+`app/procharts/lib/mcp/backtester.ts` is the client. It is deliberately not
+`lib/backtester-service.ts` (a `Response`-in/`Response`-out Next proxy that
+reads its environment at module load): plain `fetch`, no `server-only`, no
+`next/*`, so `build.mjs` bundles it unchanged, and the environment is read per
+call because a stdio process outlives any one configuration. It resolves
+`MARKET_DATA_URL` first, then `PROCHARTING_API_URL`, and **defaults to
+neither** — a durable run necessarily ships `strategySource` to whichever host
+answers, so the stdio transport's "code stays on your machine" promise is opted
+out of explicitly rather than silently. The two bases need a path *map*, not a
+prefix: the service serves `/backtests/:id/results` while the app proxies it at
+`/api/backtester/runs/:id/results`.
+
+Four details carry the design:
+
+- **Nothing the model cannot know is a parameter.** `start_us_backtest` fetches
+  `universeVersion` itself before a `scope: "full"` create (a stale one is a
+  409), and generates the `requestId`. The service uses `requestId` as the run's
+  primary key, so the returned `runId` *is* the idempotency key — which is why
+  it is also an optional input, making `resolveExistingBacktestRetry` reachable
+  after a timeout instead of starting a duplicate.
+- **Dates.** The service demands exact UTC-midnight epoch milliseconds, so
+  `parseUtcMidnight` calls the existing `parseDateInput` with the `start` edge
+  for *both* bounds — the `end` edge returns midnight + a day − 1 ms and fails
+  the modulo check — then adds one day to turn the inclusive Through date into
+  the exclusive bound, exactly as `BacktesterClient` does.
+- **Trimming.** A 500-symbol run cannot return `PublicSerializableStrategyMetrics`
+  per symbol. `trimBacktestResultRow` projects eleven scalars in the same spirit
+  as `trimScannerRow`, deriving `excessReturnPercent` and emitting
+  `profitFactorState` in place of a `profitFactor` that would otherwise read as
+  zero when it is really infinite. `verbose` returns the full objects and clamps
+  the page to ten rows, since `server.ts` pretty-prints every response.
+- **Gating.** `listMcpTools()` advertises the read tools only when a host is
+  configured and the write tools only under `PROCHARTING_MCP_ENABLE_RUNS=1`
+  (`scope: "full"` additionally under `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`, and
+  never below a `1d` bar). The hosted `/api/mcp` endpoint is public and
+  unauthenticated like `/api/scanner`, and enqueueing a run is the first *write*
+  on it: one full-universe run may be active cluster-wide and eight selected
+  ones. A tool that is guaranteed to error is worse than an absent one.
+
+Ranking the per-symbol results needed a service change.
+`getBacktestResults` ordered by `target.ordinal` alone, so "which symbols did
+this work on" meant paging the whole run. `BACKTEST_RESULT_SORTS` mirrors
+`BACKTEST_TRADE_SORTS` — a fixed map from column name to SQL expression, so no
+caller text is interpolated — casting the metrics out of jsonb. Two rules are
+load-bearing. `profitFactor` is a `case` on `profitFactorState`, because
+`normalizeStrategyMetrics` stores `null` for an infinite factor and a plain cast
+would bury the best symbols; `'Infinity'::double precision` sorts them where
+they belong and `'undefined'` (no trades) stays null. And `nulls last` applies
+in *both* directions, because queued targets have no result row and error rows
+are constrained to `metrics is null` — without it, `maxDrawdownPercent asc`
+returns a page of unfinished symbols instead of the safest ones. The sort is a
+full sort of the run's target set with no usable index; that is fine at 500 to
+13 000 rows, and the fix if it ever gets hot is a materialized numeric column.
+Because an older deployment ignores the parameter and silently answers in target
+order, the tool echoes the *service's* `sort`/`direction` and attaches a warning
+when they do not match what was asked — claiming an order that was never applied
+would have a model read the first row as the best symbol.
+
+The CSV and PDF export endpoints are deliberately not exposed: streamed binary
+does not fit a JSON tool result, and the paged tools cover the analytical need.
 
 ## Volume-Scored Support and Resistance
 

@@ -167,6 +167,9 @@ export interface BacktestResultsPage {
   total: number;
   query: string;
   statusFilter: BacktestResultStatus | null;
+  /** null = the run's own target order. */
+  sort: BacktestResultSort | null;
+  direction: BacktestSortDirection;
   offset: number;
   limit: number;
   nextOffset: number | null;
@@ -206,6 +209,41 @@ export type BacktestSortDirection = 'asc' | 'desc';
 
 export const isBacktestTradeSort = (value: string): value is BacktestTradeSort =>
   Object.hasOwn(BACKTEST_TRADE_SORTS, value);
+
+/**
+ * Sortable per-symbol result columns → the SQL expression that orders them, in
+ * the same shape as `BACKTEST_TRADE_SORTS`: only keys of this map reach the
+ * query, so no caller-supplied text is interpolated into SQL.
+ *
+ * `profitFactor` cannot be a plain cast. `normalizeStrategyMetrics` stores
+ * `profitFactor: null` whenever the factor is infinite and records that fact
+ * only in `profitFactorState`, so casting the number alone would bury the best
+ * symbols (all wins, zero gross loss) underneath every finite one. `'Infinity'`
+ * is a valid float8 literal and sorts above them all; `'undefined'` (no trades)
+ * stays null, because "no trades" is not "a profit factor of zero".
+ */
+export const BACKTEST_RESULT_SORTS = {
+  ordinal: 'target.ordinal',
+  symbol: 'target.symbol',
+  barsUsed: 'result.bars_used',
+  netProfit: "(result.metrics->>'netProfit')::double precision",
+  netReturnPercent: "(result.metrics->>'netProfitPercent')::double precision",
+  buyAndHoldReturnPercent: "(result.metrics->>'buyAndHoldReturnPercent')::double precision",
+  maxDrawdownPercent: "(result.metrics->>'maxDrawdownPercent')::double precision",
+  totalTrades: "(result.metrics->>'totalTrades')::double precision",
+  winRatePercent: "(result.metrics->>'winRatePercent')::double precision",
+  exposurePercent: "(result.metrics->>'exposurePercent')::double precision",
+  profitFactor:
+    "(case result.metrics->>'profitFactorState'" +
+    " when 'infinite' then 'Infinity'::double precision" +
+    " when 'undefined' then null" +
+    " else (result.metrics->>'profitFactor')::double precision end)",
+} as const satisfies Record<string, string>;
+
+export type BacktestResultSort = keyof typeof BACKTEST_RESULT_SORTS;
+
+export const isBacktestResultSort = (value: string): value is BacktestResultSort =>
+  Object.hasOwn(BACKTEST_RESULT_SORTS, value);
 
 export interface BacktestTradesPage {
   runId: string;
@@ -823,10 +861,24 @@ export const getBacktestResults = async (
   limit: number,
   query = '',
   status: BacktestResultStatus | null = null,
+  sort: BacktestResultSort | null = null,
+  direction: BacktestSortDirection = 'asc',
 ): Promise<BacktestResultsPage> => {
   assertRunId(id);
   await getBacktestRun(db, id);
   const normalizedQuery = query.trim().toUpperCase();
+  // Target order is the tiebreak of every sort, not just the default one: without
+  // a total order two symbols holding the same metric could land on both page 1
+  // and page 2, or on neither.
+  //
+  // `nulls last` in *both* directions. A queued target has no result row at all
+  // (this is a left join) and an error row is constrained to `metrics is null`,
+  // so every metric expression yields SQL NULL for them. Unfinished and failed
+  // symbols must sink whichever way the caller sorts, or `direction: 'asc'` on
+  // maxDrawdownPercent returns a page of queued rows instead of the safest ones.
+  const pageOrder = sort
+    ? `${BACKTEST_RESULT_SORTS[sort]} ${direction} nulls last, target.ordinal asc`
+    : 'target.ordinal asc';
   const [countResult, pageResult] = await Promise.all([
     db.query(
       `select count(*)::int as count
@@ -855,7 +907,7 @@ export const getBacktestResults = async (
             or ($3 = 'queued' and result.symbol is null)
             or result.status = $3
           )
-        order by target.ordinal asc
+        order by ${pageOrder}
         offset $4 limit $5`,
       [id, normalizedQuery, status, offset, limit],
     ),
@@ -888,6 +940,8 @@ export const getBacktestResults = async (
     total,
     query: normalizedQuery,
     statusFilter: status,
+    sort,
+    direction,
     offset,
     limit,
     nextOffset: offset + results.length < total ? offset + results.length : null,
@@ -1010,6 +1064,8 @@ export interface BacktestApi {
     limit: number,
     query?: string,
     status?: BacktestResultStatus | null,
+    sort?: BacktestResultSort | null,
+    direction?: BacktestSortDirection,
   ): Promise<BacktestResultsPage>;
   trades(
     id: string,
@@ -1067,8 +1123,8 @@ export const createBacktestApi = (
     );
   },
   get: (id) => getBacktestRun(db, id),
-  results: (id, offset, limit, query, status) =>
-    getBacktestResults(db, id, offset, limit, query, status),
+  results: (id, offset, limit, query, status, sort, direction) =>
+    getBacktestResults(db, id, offset, limit, query, status, sort, direction),
   trades: (id, offset, limit, query, sort, direction) =>
     getBacktestTrades(db, id, offset, limit, query, sort, direction),
   exportReport: async (id, format, signal) => {
