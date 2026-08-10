@@ -13,7 +13,7 @@ coverage
 *.log
 *.tsbuildinfo
 .tsbuildinfo
-TEST/binance-chart-test/.next
-TEST/binance-chart-test/test-results
-TEST/binance-chart-test/playwright-report
+app/procharts/.next
+app/procharts/test-results
+app/procharts/playwright-report
 infra/supabase/runtime

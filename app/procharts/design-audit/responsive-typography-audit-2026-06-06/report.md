@@ -5,8 +5,8 @@ Date: 2026-06-06
 Target audited: local standalone Next.js app at `http://127.0.0.1:3100/`
 
 Evidence:
-- Screenshots: `TEST/binance-chart-test/design-audit/responsive-typography-audit-2026-06-06/screenshots`
-- Raw computed-style evidence: `TEST/binance-chart-test/design-audit/responsive-typography-audit-2026-06-06/typography-evidence.json`
+- Screenshots: `app/procharts/design-audit/responsive-typography-audit-2026-06-06/screenshots`
+- Raw computed-style evidence: `app/procharts/design-audit/responsive-typography-audit-2026-06-06/typography-evidence.json`
 - States captured per viewport: default chart shell, Log in modal, Sign up modal, symbol search dialog, indicator picker.
 
 Authentication note:

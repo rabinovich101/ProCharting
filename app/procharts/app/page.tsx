@@ -499,6 +499,12 @@ interface ChartDrawing {
   textAlignment: DrawingTextAlignment;
   textVerticalAlignment: DrawingTextVerticalAlignment;
   showMiddlePoint: boolean;
+  // Channel tools only, mirroring TradingView's `linetoolparallelchannel` properties:
+  // showMidline defaults false (we used to always draw it), fillBackground defaults true,
+  // and backgroundTransparency is TV's 0-100 scale where its default is 50.
+  showMidline: boolean;
+  fillBackground: boolean;
+  backgroundTransparency: number;
   showPriceLabels: boolean;
   fibLevels: DrawingFibLevel[];
   fibShowLevelLabels: boolean;
@@ -1173,6 +1179,11 @@ const MEASURE_UP_COLOR = '#2962ff';
 const MEASURE_DOWN_COLOR = '#f7525f';
 const DRAWING_DEFAULT_LINE_STYLE: DrawingLineStyle = 'solid';
 const DRAWING_DEFAULT_TEXT_COLOR = '#ffffff';
+// TradingView's `linetoolparallelchannel.transparency` default. Its fill is also a tint of
+// the line colour rather than the raw colour, so the channel painter mixes toward white by
+// DRAWING_CHANNEL_FILL_TINT before applying this.
+const DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY = 50;
+const DRAWING_CHANNEL_FILL_TINT = 0.55;
 const DRAWING_DEFAULT_OPACITY = 1;
 const DRAWING_HANDLE_RADIUS = 4.5;
 const DRAWING_HIT_TOLERANCE = 8;
@@ -2896,6 +2907,19 @@ const hexToRgba = (hex: string, alpha: number) => {
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };
+// TradingView fills a channel with a lightened tint of the line colour, not the raw colour
+// (its default line rgb(119,52,153) pairs with fill rgb(180,167,214)), then applies
+// `transparency`. Deriving the tint keeps that weight for any line colour the user picks.
+const getChannelFillColor = (drawing: ChartDrawing) => {
+  const input = colorToInputValue(drawing.color);
+  const tint = (channel: number) => Math.round(channel + (255 - channel) * DRAWING_CHANNEL_FILL_TINT);
+  const red = tint(parseInt(input.slice(1, 3), 16));
+  const green = tint(parseInt(input.slice(3, 5), 16));
+  const blue = tint(parseInt(input.slice(5, 7), 16));
+  const alpha = clamp(1 - drawing.backgroundTransparency / 100, 0, 1) * drawing.opacity;
+
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+};
 // Axis labels are painted on canvas, so they can't use var(--font-ui) directly.
 // next/font self-hosts Rubik under a generated family name, so the literal
 // "Rubik" would not match either — read the resolved stack back off :root once.
@@ -3849,6 +3873,11 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
           ? drawing.textVerticalAlignment
           : 'top',
         showMiddlePoint: drawing.showMiddlePoint === true,
+        showMidline: drawing.showMidline === true,
+        fillBackground: drawing.fillBackground !== false,
+        backgroundTransparency: Number.isFinite(drawing.backgroundTransparency)
+          ? clamp(drawing.backgroundTransparency!, 0, 100)
+          : DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
         showPriceLabels: drawing.showPriceLabels === true,
         fibLevels: sanitizeFibLevels(drawing.fibLevels, drawing.kind),
         fibShowLevelLabels: drawing.fibShowLevelLabels !== false,
@@ -4334,6 +4363,14 @@ const getProjectedChannelOffset = (
     y: control.y - projectedPoint.y,
   };
 };
+// The two segments bounding a channel's filled interior. Shared by the painter and the hit
+// test so the clickable area is exactly the area that gets filled.
+const getChannelFillSegments = (drawing: ChartDrawing, segments: DrawingRenderedSegment[]) =>
+  drawing.kind === 'regression-trend' && segments[1] && segments[2]
+    ? [segments[1], segments[2]]
+    : segments[0] && segments[1]
+      ? [segments[0], segments[1]]
+      : null;
 const getPolylineHit = (
   points: Array<{ x: number; y: number }>,
   x: number,
@@ -4738,25 +4775,46 @@ const getDrawingRenderedSegments = (
   // in-progress channel visible instead of blanking the preview.
   if (!third) return [{ start, end: second }];
 
+  // The offset comes from the raw anchors, before any extension: it is the perpendicular
+  // component, which is invariant along the base line, so extending first would not change
+  // it. Both lines are then extended by the same amount or the channel stops looking
+  // parallel at the pane edges.
   const offset = getProjectedChannelOffset(start, second, third);
-  const upperStart = { x: start.x + offset.x, y: start.y + offset.y };
-  const upperEnd = { x: second.x + offset.x, y: second.y + offset.y };
+  const baseStart =
+    drawing.extend === 'left' || drawing.extend === 'both'
+      ? getRayBoundaryPoint(second, start, chartArea)
+      : start;
+  const baseEnd =
+    drawing.extend === 'right' || drawing.extend === 'both'
+      ? getRayBoundaryPoint(start, second, chartArea)
+      : second;
+  const upperStart = { x: baseStart.x + offset.x, y: baseStart.y + offset.y };
+  const upperEnd = { x: baseEnd.x + offset.x, y: baseEnd.y + offset.y };
 
   if (drawing.kind === 'regression-trend') {
-    const lowerStart = { x: start.x - offset.x, y: start.y - offset.y };
-    const lowerEnd = { x: second.x - offset.x, y: second.y - offset.y };
+    const lowerStart = { x: baseStart.x - offset.x, y: baseStart.y - offset.y };
+    const lowerEnd = { x: baseEnd.x - offset.x, y: baseEnd.y - offset.y };
 
     return [
-      { start, end: second },
+      { start: baseStart, end: baseEnd },
       { start: upperStart, end: upperEnd },
       { start: lowerStart, end: lowerEnd },
     ];
   }
 
   return [
-    { start, end: second },
+    { start: baseStart, end: baseEnd },
     { start: upperStart, end: upperEnd },
-    { start: { x: (start.x + upperStart.x) / 2, y: (start.y + upperStart.y) / 2 }, end: { x: (second.x + upperEnd.x) / 2, y: (second.y + upperEnd.y) / 2 }, muted: true },
+    // TradingView's `showMidline` defaults to false; we used to draw this unconditionally.
+    ...(drawing.showMidline
+      ? [
+          {
+            start: { x: (baseStart.x + upperStart.x) / 2, y: (baseStart.y + upperStart.y) / 2 },
+            end: { x: (baseEnd.x + upperEnd.x) / 2, y: (baseEnd.y + upperEnd.y) / 2 },
+            muted: true,
+          },
+        ]
+      : []),
   ];
 };
 const createPaneHoverState = (): PaneHoverState => ({
@@ -14815,6 +14873,21 @@ export default function Home() {
       }
 
       const renderedSegments = getDrawingRenderedSegments(drawing, points, chartArea);
+      // A filled channel is grabbable anywhere inside the band, not just on its lines.
+      if (isChannelDrawingTool(drawing.kind) && drawing.fillBackground) {
+        const fillSegments = getChannelFillSegments(drawing, renderedSegments);
+        if (
+          fillSegments &&
+          hitTestPolygonBody(
+            [fillSegments[0].start, fillSegments[0].end, fillSegments[1].end, fillSegments[1].start],
+            x,
+            y,
+            DRAWING_HIT_TOLERANCE
+          )
+        ) {
+          return { drawing, target: 'body' };
+        }
+      }
       if (
         renderedSegments.some(
           (segment) => getDistanceToSegment(x, y, segment.start, segment.end) <= DRAWING_HIT_TOLERANCE
@@ -15147,6 +15220,9 @@ export default function Home() {
       textAlignment: 'center',
       textVerticalAlignment: 'top',
       showMiddlePoint: kind === 'parallel-channel' || kind === 'regression-trend',
+      showMidline: false,
+      fillBackground: true,
+      backgroundTransparency: DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
       showPriceLabels: kind === 'horizontal-line' || kind === 'horizontal-ray' || kind === 'cross-line',
       fibLevels: createDefaultFibLevels(kind),
       fibShowLevelLabels: true,
@@ -18228,16 +18304,11 @@ export default function Home() {
       const primarySegment = renderedSegments[0];
       if (!primarySegment) return;
 
-      if (isChannelDrawingTool(drawing.kind)) {
-        const fillSegments =
-          drawing.kind === 'regression-trend' && renderedSegments[1] && renderedSegments[2]
-            ? [renderedSegments[1], renderedSegments[2]]
-            : renderedSegments[0] && renderedSegments[1]
-              ? [renderedSegments[0], renderedSegments[1]]
-              : null;
+      if (isChannelDrawingTool(drawing.kind) && drawing.fillBackground) {
+        const fillSegments = getChannelFillSegments(drawing, renderedSegments);
         if (fillSegments) {
           ctx.save();
-          ctx.fillStyle = hexToRgba(drawing.color, drawing.opacity * 0.12);
+          ctx.fillStyle = getChannelFillColor(drawing);
           ctx.beginPath();
           ctx.moveTo(fillSegments[0].start.x, fillSegments[0].start.y);
           ctx.lineTo(fillSegments[0].end.x, fillSegments[0].end.y);
@@ -18330,6 +18401,9 @@ export default function Home() {
           textAlignment: 'center',
           textVerticalAlignment: 'top',
           showMiddlePoint: false,
+          showMidline: false,
+          fillBackground: true,
+          backgroundTransparency: DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
           showPriceLabels: false,
           fibLevels: createDefaultFibLevels(pendingDrawing.tool),
           fibShowLevelLabels: true,
@@ -22939,7 +23013,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 )}
               </div>
             </div>
-            {(drawing.kind === 'trend-line' || isFibExtendableDrawingTool(drawing.kind)) && (
+            {/* Channels honour extend too, matching TradingView's Extend Left/Right Line
+                checkboxes. flat-top-bottom and disjoint-channel ignore it, so they stay out. */}
+            {(drawing.kind === 'trend-line' ||
+              drawing.kind === 'parallel-channel' ||
+              drawing.kind === 'regression-trend' ||
+              isFibExtendableDrawingTool(drawing.kind)) && (
               <label className="drawing-settings-row">
                 <span>Extend</span>
                 <select
@@ -23087,6 +23166,42 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 />
                 <span>Middle point</span>
               </label>
+            )}
+            {isChannelDrawingTool(drawing.kind) && drawing.kind !== 'regression-trend' && (
+              <label className="drawing-settings-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={drawing.showMidline}
+                  onChange={(event) => patchSelectedDrawing({ showMidline: event.target.checked })}
+                />
+                <span>Middle line</span>
+              </label>
+            )}
+            {isChannelDrawingTool(drawing.kind) && (
+              <>
+                <label className="drawing-settings-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={drawing.fillBackground}
+                    onChange={(event) => patchSelectedDrawing({ fillBackground: event.target.checked })}
+                  />
+                  <span>Background</span>
+                </label>
+                {drawing.fillBackground && (
+                  <label className="drawing-settings-row">
+                    <span>Transparency</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={drawing.backgroundTransparency}
+                      onChange={(event) =>
+                        patchSelectedDrawing({ backgroundTransparency: clamp(Number(event.target.value), 0, 100) })
+                      }
+                    />
+                  </label>
+                )}
+              </>
             )}
             <label className="drawing-settings-checkbox-row">
               <input

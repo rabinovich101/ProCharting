@@ -5,7 +5,7 @@ Date: 2026-06-06
 ## Audit Scope
 
 Reviewed the recent Sentry-inspired chart shell and production auth-modal work
-in the standalone `TEST/binance-chart-test` app.
+in the standalone `app/procharts` app.
 
 Primary user goal: a signed-out visitor can inspect the chart, open discovery
 surfaces, and enter signup/login flows without the UI feeling unfinished or

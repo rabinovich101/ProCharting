@@ -2,7 +2,7 @@
  * ProCharting Design Tokens — canonical source: design/DESIGN.md
  * ----------------------------------------------------------------------------
  * These are the SAME custom-property names the app consumes
- * (TEST/binance-chart-test/app/globals.css → .chart-terminal).
+ * (app/procharts/app/globals.css → .chart-terminal).
  * Gallery previews and app code share this vocabulary; never fork it.
  *
  * Governance: a color/size may only be used in the app if it exists here AND

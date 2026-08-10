@@ -6,7 +6,7 @@
     "sourceType": "module",
     "project": [
       "./packages/*/tsconfig.json",
-      "./TEST/binance-chart-test/tsconfig.json"
+      "./app/procharts/tsconfig.json"
     ]
   },
   "plugins": ["@typescript-eslint"],

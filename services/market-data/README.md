@@ -21,7 +21,7 @@ NASDAQ Trader ─► normalized symbol file ─► backfill CLI ─► Supabase 
 The lake answers with the exact contract the app's candle routes already use:
 `GET ?symbol&interval&limit&endTime` → oldest-first `[ms, open, high, low, close, volume]`
 tuples. App integration is a few lines in `app/api/stocks/route.ts` and
-`lib/mcp/candles.ts` (`TEST/binance-chart-test/lib/market-data.ts`); every caller
+`lib/mcp/candles.ts` (`app/procharts/lib/market-data.ts`); every caller
 falls back to the direct upstream path when the lake is down or unconfigured.
 
 ## API
@@ -194,7 +194,7 @@ cd services/market-data && npm install && npm run dev
 The service listens on `127.0.0.1:8080`. Point the app at it:
 
 ```sh
-# TEST/binance-chart-test/.env.local
+# app/procharts/.env.local
 MARKET_DATA_URL=http://127.0.0.1:8080
 ```
 

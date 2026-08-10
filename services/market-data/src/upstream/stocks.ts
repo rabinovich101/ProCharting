@@ -1,5 +1,5 @@
 // Upstream candle sources for stocks and indices. Ported from the app's proven
-// provider code (TEST/binance-chart-test/app/api/stocks/_lib.ts) — the lake is
+// provider code (app/procharts/app/api/stocks/_lib.ts) — the lake is
 // an independent service, so this duplication is deliberate and bounded here.
 
 import { setTimeout as delay } from 'node:timers/promises';

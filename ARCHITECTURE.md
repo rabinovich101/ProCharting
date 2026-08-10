@@ -54,7 +54,7 @@ historical archive over time.
   attempts. The duplication is deliberate: the lake must stay independently
   deployable.
 - **App integration** is lake-first with silent fallback. New client
-  `TEST/binance-chart-test/lib/market-data.ts` (`fetchLakeCandles` returns `null`
+  `app/procharts/lib/market-data.ts` (`fetchLakeCandles` returns `null`
   on any error/timeout — default 14s via `MARKET_DATA_TIMEOUT_MS`;
   `lakeVenueForSymbol`: `^`-prefixed → `indices`, else `stocks`; enabled only
   when `MARKET_DATA_URL` is set). `app/api/stocks/route.ts` tries the lake right
@@ -129,7 +129,7 @@ historical archive over time.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 
-The MCP server exposes three tools to LLM clients — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks). All tool logic lives once in `TEST/binance-chart-test/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+The MCP server exposes three tools to LLM clients — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
 
 ### Candle windowing
 
@@ -160,7 +160,7 @@ set, the opposite of Yahoo, so `resolveCryptoRange` narrows the window from the
 left to hold at most `bars` candles first; crypto trades 24/7, so that
 conversion is exact and needs no session padding.
 
-Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `TEST/binance-chart-test` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `TEST/binance-chart-test/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. The ProScript sandbox boundary is unchanged — the server only calls the existing compile/run functions.
+Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `app/procharts` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `app/procharts/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. The ProScript sandbox boundary is unchanged — the server only calls the existing compile/run functions.
 
 ### Batch sweeps over the stdio transport
 
@@ -186,7 +186,7 @@ from warm-up to the correct period.
 
 ## Volume-Scored Support and Resistance
 
-`calculateVolumeSupportResistance` in `TEST/binance-chart-test/lib/indicators.ts` backs the
+`calculateVolumeSupportResistance` in `app/procharts/lib/indicators.ts` backs the
 `sr-volume` catalog entry (formula `vwsr`). Candidates come from two sources that cover each
 other's blind spots, and using only the first is a design error worth not repeating:
 
@@ -322,11 +322,11 @@ which parked the label 220px from its checkbox.
 
 ## Custom ProScript Indicators
 
-The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `TEST/binance-chart-test/components/indicators/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.
+The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/components/indicators/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.
 
-`TEST/binance-chart-test/lib/strategy.ts` remains the single safe ProScript runtime. In addition to strategy programs, ProScript v1 now accepts a dedicated indicator program: one `indicator "Name"` declaration, optional `overlay = true|false`, bounded named-series assignments over the same expression grammar strategies use, and one to five ordered `plot <series>` statements. Indicator and strategy programs share source, line, series, lookback, bar, candle-validation, warm-up, and numeric-series behavior, while their compilers reject each other's statements. Indicator programs produce numeric plots only and retain the same no-`eval` security boundary: scripts cannot access JavaScript, DOM, network, storage, wall clock, randomness, or mutable application state.
+`app/procharts/lib/strategy.ts` remains the single safe ProScript runtime. In addition to strategy programs, ProScript v1 now accepts a dedicated indicator program: one `indicator "Name"` declaration, optional `overlay = true|false`, bounded named-series assignments over the same expression grammar strategies use, and one to five ordered `plot <series>` statements. Indicator and strategy programs share source, line, series, lookback, bar, candle-validation, warm-up, and numeric-series behavior, while their compilers reject each other's statements. Indicator programs produce numeric plots only and retain the same no-`eval` security boundary: scripts cannot access JavaScript, DOM, network, storage, wall clock, randomness, or mutable application state.
 
-`TEST/binance-chart-test/lib/indicators.ts` exposes one internal `proscript` definition as the rendering adapter without adding it to the built-in `INDICATOR_DEFINITIONS` catalog. Each active custom instance stores an immutable script id, title, source, and resolved price/oscillator pane beside its normal colors and visibility. Series computation recompiles and evaluates that snapshot against the pane's current candles, then maps up to five plots into the existing line renderer and color settings. `getIndicatorPane` is the shared placement boundary for autoscale, renderer selection, oscillator sizing, and legend portals; `overlay = true` uses the price pane and `overlay = false` uses an oscillator pane. A defensive evaluation failure returns no data instead of taking down the chart.
+`app/procharts/lib/indicators.ts` exposes one internal `proscript` definition as the rendering adapter without adding it to the built-in `INDICATOR_DEFINITIONS` catalog. Each active custom instance stores an immutable script id, title, source, and resolved price/oscillator pane beside its normal colors and visibility. Series computation recompiles and evaluates that snapshot against the pane's current candles, then maps up to five plots into the existing line renderer and color settings. `getIndicatorPane` is the shared placement boundary for autoscale, renderer selection, oscillator sizing, and legend portals; `overlay = true` uses the price pane and `overlay = false` uses an oscillator pane. A defensive evaluation failure returns no data instead of taking down the chart.
 
 Reusable scripts are stored in `public.proscript_indicators`, created by `infra/supabase/migrations/005_proscript_indicators.sql`. Direct `anon` and `authenticated` table access is revoked: public `GET /api/indicators` reads through the server-only Supabase service role, while `POST /api/indicators` first validates a Supabase bearer token and recompiles the submitted source with the same bounded ProScript runtime. The server derives title, pane, and schema version rather than trusting client metadata. A database-generated SHA-256 source hash suppresses identical publications, each account is limited to 50 unique publications, and the API returns at most the newest 100 valid entries. The client recompiles every response and skips malformed records defensively.
 
@@ -337,7 +337,7 @@ Active chart instances continue carrying the full source snapshot through the ex
 The standalone chart owns a docked Strategy Lab opened by the Pine-shaped right-rail control. The control is labeled `Strategy tester`; the product surface and language deliberately do not claim Pine Script compatibility. TradingView does not publish an embeddable Pine compiler/runtime and explicitly excludes Pine from its own Advanced Charts / Trading Platform libraries, so exact Pine import remains a separate licensing and conformance project rather than an implicit app feature.
 
 `packages/proscript/src/index.ts` is the shared, deterministic strategy boundary;
-`TEST/binance-chart-test/lib/strategy.ts` is a compatibility re-export for the
+`app/procharts/lib/strategy.ts` is a compatibility re-export for the
 chart app and MCP callers. The core parses versioned, line-oriented ProScript v1
 source into a typed AST and evaluates only enumerated market series, indicators,
 conditions, and order actions. It never evaluates JavaScript or grants script
@@ -357,7 +357,7 @@ The broker model accepts validated, strictly ascending, unique OHLCV candles. In
 
 `stop_loss` and `trailing_stop` add resting protective exits, written as `<multiple> * <series>` or `<percent>%`. Unlike rules, they trigger inside the bar rather than at the next open, and a bar that gaps through the level fills at the open instead of the unreachable stop price, which is reported as a `stop` exit. `stop_loss` measures from the fill price and `trailing_stop` from the best close since entry; when both are declared the tighter level governs, so the trail takes over once it passes the initial stop. The unit series is sampled once, at the bar *before* the fill — the signal bar — because the order is placed at the fill bar's open and that bar's own value is not yet knowable; reading it would be lookahead. Results contain the equity/drawdown series, completed trade ledger, direction-neutral performance metrics, buy-and-hold comparison, exposure, tested bar count, and the exact strategy properties needed to interpret the run.
 
-`TEST/binance-chart-test/components/strategy/StrategyLab.tsx` is deliberately a
+`app/procharts/components/strategy/StrategyLab.tsx` is deliberately a
 single-symbol chart boundary again. It receives the active `ChartPaneState`
 symbol, timeframe, and loaded candles; removes an unelapsed newest candle; and
 auto-runs only when the completed-candle snapshot changes, so live ticks do not
@@ -369,7 +369,7 @@ universe selection or batch state.
 
 ### Dedicated advanced backtester
 
-`TEST/binance-chart-test/app/backtester/` is the selected/full-universe product
+`app/procharts/app/backtester/` is the selected/full-universe product
 surface. It keeps the ProScript editor and a bounded comparison workspace on a
 dedicated route, uses mobile Editor/Results tabs below 680px, and reaches the
 service only through `/api/backtester/*` proxy routes. Universe search accepts
@@ -693,7 +693,7 @@ The Plus control follows the crosshair price at the active axis and is also expo
 ## Time-Axis Label Hierarchy
 
 The standalone chart app creates its timeline ticks in
-`TEST/binance-chart-test/app/page.tsx` and renders them onto the main price
+`app/procharts/app/page.tsx` and renders them onto the main price
 canvas or the final indicator pane's shared bottom axis. Each tick carries a
 calendar-aware emphasis level: year labels at annual/January boundaries and
 month labels at the first displayed day of a month. Both canvas paths render
@@ -711,13 +711,13 @@ Ratio expression parsing accepts user-friendly mixed legs such as `BTC/AAPL` by 
 
 ## Recent Ratio Expression Chart Note
 
-Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `TEST/binance-chart-test/app/page.tsx` backed by pure helpers in `TEST/binance-chart-test/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
+Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `app/procharts/app/page.tsx` backed by pure helpers in `app/procharts/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
 
 ## Asset Detail Standards
 
 The standalone chart app models right-widget instrument metadata with the
 typed stock, crypto spot, and futures standards in
-`TEST/binance-chart-test/lib/assetDetails.ts`. That module owns asset-type
+`app/procharts/lib/assetDetails.ts`. That module owns asset-type
 classification, the ordered fields promised for each type, display labels,
 and value formats. Venue is authoritative: Yahoo-backed symbols are stocks,
 Binance/Bybit spot symbols are crypto, and Binance USD-M/Coin-M plus Bybit
@@ -725,9 +725,9 @@ linear/inverse symbols are futures. Crypto futures remain searchable under
 both the Futures and Crypto tabs, but their details are contract details and
 are never labeled as spot.
 
-`TEST/binance-chart-test/app/api/asset-details/route.ts` is the same-origin
+`app/procharts/app/api/asset-details/route.ts` is the same-origin
 provider boundary and owns upstream requests plus response caching. Its
-testable normalizers live in `TEST/binance-chart-test/lib/assetDetailsProviders.ts`;
+testable normalizers live in `app/procharts/lib/assetDetailsProviders.ts`;
 they convert Finnhub stock profile/basic
 metrics (including Finnhub's million-unit market cap and share counts),
 CoinGecko market/tokenomics data, and Binance/Bybit derivative ticker and
@@ -800,7 +800,7 @@ key when stock fundamentals are requested.
 
 ## Shared API Cache
 
-`TEST/binance-chart-test/lib/redis-cache.ts` owns the app's optional shared
+`app/procharts/lib/redis-cache.ts` owns the app's optional shared
 Redis JSON-cache boundary. It reads only the server-side `REDIS_URL`, prefixes
 keys with `procharting:v1:`, and gives each key a Redis expiry. Connection,
 read, serialization, and write failures are treated as cache misses, so Redis
@@ -830,7 +830,7 @@ the existing internal symbol id in the `symbol` query parameter, and the chart
 applies that symbol to the first pane after saved-layout hydration. Provider
 prefixes therefore remain owned by the chart's established routing model.
 
-`TEST/binance-chart-test/app/api/scanner/route.ts` is the browser's only scanner
+`app/procharts/app/api/scanner/route.ts` is the browser's only scanner
 data boundary. It parses the legacy price, daily/24-hour change, and traded-value
 ranges plus a validated structured filter list, server-side sort, and pagination,
 loads only the selected asset groups, and returns normalized `ScannerRow` values. Provider loading and
@@ -1095,7 +1095,7 @@ local copy or blocks market scanning.
 
 ## Recent Stock Symbol Note
 
-Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `TEST/binance-chart-test/app/page.tsx`. The sibling endpoints under `TEST/binance-chart-test/app/api/stocks` keep Yahoo Finance as the symbol-search, daily-history, snapshot, and SSE-polling provider. Intraday history for Alpaca-compatible US equity symbols uses Alpaca's authenticated IEX bars so the existing `endTime` pagination can continue past Yahoo's roughly 60-day intraday boundary to the IEX history floor (July 2020); missing credentials or a failed Alpaca request falls back to Yahoo, while indices and international symbols always remain on Yahoo. The browser candle payload and routing contract do not change. Yahoo 4H/8H/12H aggregation remains available on the fallback path, and the stock SSE relay continues polling Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
+Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `app/procharts/app/page.tsx`. The sibling endpoints under `app/procharts/app/api/stocks` keep Yahoo Finance as the symbol-search, daily-history, snapshot, and SSE-polling provider. Intraday history for Alpaca-compatible US equity symbols uses Alpaca's authenticated IEX bars so the existing `endTime` pagination can continue past Yahoo's roughly 60-day intraday boundary to the IEX history floor (July 2020); missing credentials or a failed Alpaca request falls back to Yahoo, while indices and international symbols always remain on Yahoo. The browser candle payload and routing contract do not change. Yahoo 4H/8H/12H aggregation remains available on the fallback path, and the stock SSE relay continues polling Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
 
 The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
 
@@ -1184,7 +1184,7 @@ layout, credentials, auth, Redis schema, or renderer-package boundary changes.
 
 ## Recent Volume Footprint Note
 
-The standalone chart app now includes a `volume-footprint` chart style in `TEST/binance-chart-test/app/page.tsx`. Rendering remains app-local on the main price canvas: `TEST/binance-chart-test/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/app/page.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 
 ## Recent Chart Interaction Note
@@ -1201,7 +1201,7 @@ TradingView-style name/value/action label pinned to the top-left of the
 indicator pane instead of floating inside the price pane legend layer.
 
 Status/OHLC and indicator legend left alignment is owned by
-`TEST/binance-chart-test/app/globals.css`; both overlays use a tight
+`app/procharts/app/globals.css`; both overlays use a tight
 pane-edge inset to mirror TradingView's chart-relative legend placement.
 
 Indicator gear actions keep only the target indicator id and pane index in
@@ -1222,7 +1222,7 @@ handle, so price and oscillator canvases stay separate rows with visible
 TradingView-style divider instead canvas-drawn whitespace.
 
 Initial chart loads, symbol/timeframe changes, and the Reset action share the
-same app-local view-range initializer in `TEST/binance-chart-test/app/page.tsx`.
+same app-local view-range initializer in `app/procharts/app/page.tsx`.
 That initializer fits the full loaded candle set plus the existing right-side
 future-bar offset. While this fit-all range remains active, the history
 backfill effect keeps requesting older pages and expands the same range until
@@ -1250,10 +1250,19 @@ ProCharting/
 │   ├── data/          # Data management and streaming
 │   ├── types/         # TypeScript type definitions
 │   └── utils/         # Shared utilities
-├── TEST/              # Standalone chart application and QA harnesses
+├── app/
+│   ├── procharts/     # The Next.js chart application (App Router)
+│   ├── mcp-adaptive-swing-2026/   # MCP sweep output
+│   └── mcp-backtest-2026-07/      # MCP sweep output
+├── services/
+│   └── market-data/   # OHLCV cache service (node:http + Postgres)
 └── benchmarks/        # Performance tests
 ```
 
+The application directory was `TEST/binance-chart-test` until 2026-08-10; it is now
+`app/procharts`. The nesting depth is unchanged, so relative escapes out of the app
+(`../../../packages/proscript`, `packages/mcp`'s `@/*` alias, and `next.config.ts`'s
+pinned `turbopack.root`) resolve exactly as before.
 
 
 
@@ -1269,7 +1278,8 @@ ProCharting/
 
 
 
-The runnable product app is `TEST/binance-chart-test`, a standalone Next.js
+
+The runnable product app is `app/procharts`, a standalone Next.js
 live-market chart application outside the pnpm workspace. It owns the browser
 UI used for local QA and for the public VM deployment. The old
 Vite package demo has been removed so it cannot be mistaken for the product
@@ -1368,7 +1378,7 @@ active layout immediately.
 ### 1.1 VM Deployment
 
 The public app deployment for `procharts.thefiscalwire.com` serves the
-standalone `TEST/binance-chart-test` Next.js app from the VM on
+standalone `app/procharts` Next.js app from the VM on
 `127.0.0.1:3000`. Cloudflare Tunnel publishes that local service to the
 subdomain without requiring inbound VM ports.
 
@@ -1379,7 +1389,7 @@ The VM checkout uses `clean: false` because the production PM2 app serves from
 the same worktree; deleting untracked runtime files such as `node_modules`
 before the deploy script stops PM2 can break live requests mid-deploy.
 The deploy script runs `npm ci` and `npm run build` inside
-`TEST/binance-chart-test`, then restarts the `procharts-app` pm2 process with
+`app/procharts`, then restarts the `procharts-app` pm2 process with
 `npm start -- -H 127.0.0.1 -p 3000`.
 On the VM, `scripts/deploy-vm.sh` optionally sources
 `/etc/procharts/app.env` before the build and PM2 restart. That file is
@@ -1409,7 +1419,7 @@ starting PM2 so runner cleanup does not terminate the production app it just
 launched.
 
 The repository also has a root Docker packaging boundary for the standalone
-Next.js chart app. `Dockerfile` builds `TEST/binance-chart-test` with the app's
+Next.js chart app. `Dockerfile` builds `app/procharts` with the app's
 existing package scripts and runs the production Next server on container port
 `3000`; `docker-compose.yml` maps that service to host port `3000` for local
 evaluation or self-hosted deployment. The container boundary is app-only: it
@@ -1477,7 +1487,7 @@ It stores request IP/user-agent metadata, limited browser context, session
 timestamps, and a HMAC fingerprint hash derived from a clearable browser device
 marker instead of storing the raw marker.
 
-The standalone `TEST/binance-chart-test` app now has a narrow browser auth
+The standalone `app/procharts` app now has a narrow browser auth
 entry boundary for this Supabase-owned identity model. The header creates a
 Supabase browser client only when `NEXT_PUBLIC_SUPABASE_URL` and either
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` are
@@ -1486,7 +1496,7 @@ signed-out and the auth dialogs report that accounts are not connected on that
 deployment.
 
 For the public VM deployment, the app domain also acts as the browser-facing
-Supabase gateway. `TEST/binance-chart-test/next.config.ts` rewrites
+Supabase gateway. `app/procharts/next.config.ts` rewrites
 `/auth/v1/*`, `/rest/v1/*`, `/storage/v1/*`, `/functions/v1/*`, and
 `/realtime/v1/*` to the local Supabase Kong service at
 `PROCHARTS_SUPABASE_PROXY_TARGET`, defaulting to `http://127.0.0.1:8000`.
@@ -1555,7 +1565,7 @@ admin credentials, `SUPABASE_SERVICE_ROLE_KEY`, and either `SUPABASE_URL` or
 `NEXT_PUBLIC_SUPABASE_URL`. The privileged key remains server runtime state; it
 must not be copied into `NEXT_PUBLIC_*` variables or exposed to browser code.
 The admin panel presentation now uses a shared server-component shell in
-`TEST/binance-chart-test/app/admin/admin-shell.tsx`. Authenticated admin pages
+`app/procharts/app/admin/admin-shell.tsx`. Authenticated admin pages
 compose that shell with a reusable top navigation and page hero, while the
 login page reuses the same visual design tokens without rendering protected
 navigation. This keeps future admin sections aligned to the same chrome without
@@ -1572,7 +1582,7 @@ For the local Docker Supabase runtime, the browser app reads
 container through the matching `GOTRUE_EXTERNAL_*` Docker Compose environment
 entries.
 Provider brand icons for those auth buttons are static public app assets under
-`TEST/binance-chart-test/public/auth`, served by Next.js as `/auth/*.svg`.
+`app/procharts/public/auth`, served by Next.js as `/auth/*.svg`.
 They are presentation-only assets and do not change the Supabase auth boundary
 or provider configuration.
 
@@ -1613,7 +1623,7 @@ paid license from Oleg Rabinovich.
 The root TypeScript config is a solution-style project that references the package
 projects and does not include generated outputs as root source files. Root verification
 uses package-level TypeScript configs for library packages, the standalone Next test app
-config for `TEST/binance-chart-test`, and typed ESLint only over package `src` folders
+config for `app/procharts`, and typed ESLint only over package `src` folders
 plus the test app `app` folder.
 
 GitHub Actions pins pnpm to the repository package-manager version. Install, build, and
@@ -1656,7 +1666,7 @@ renderer to the render loop until their async `initialize(canvas)` call
 completes, so explicit GPU renderers cannot be called while their
 device/context fields are still unset.
 
-The standalone `TEST/binance-chart-test` app owns its own Playwright e2e
+The standalone `app/procharts` app owns its own Playwright e2e
 harness under `tests/e2e`. The harness runs the Next dev server on
 `127.0.0.1:3100`, mocks `/api/binance` candle responses, and replaces
 the browser Binance WebSocket with a local no-op socket before the app boots.
@@ -1835,11 +1845,11 @@ stale package contents even after `npm pack` produced a correct tarball.
 
 ### 6. Chart Test App
 
-`TEST/binance-chart-test` is a standalone Next.js app used for visual browser
+`app/procharts` is a standalone Next.js app used for visual browser
 verification of a live Binance market chart. Its main chart route lives in
-`TEST/binance-chart-test/app/page.tsx`, the Binance REST candle proxy lives in
-`TEST/binance-chart-test/app/api/binance/route.ts`, and the live spot ticker
-universe is exposed through `TEST/binance-chart-test/app/api/binance/tickers/route.ts`.
+`app/procharts/app/page.tsx`, the Binance REST candle proxy lives in
+`app/procharts/app/api/binance/route.ts`, and the live spot ticker
+universe is exposed through `app/procharts/app/api/binance/tickers/route.ts`.
 
 As of May 31, 2026, this app draws its chart directly with Canvas 2D inside the
 client component. It does not instantiate `@procharting/core` or the WebGPU/WebGL
@@ -2174,10 +2184,10 @@ Binance websocket with `SUBSCRIBE` and `UNSUBSCRIBE` messages so changing symbol
 or timeframes does not churn browser websocket connections.
 
 The reusable browser QA checklist for this app is
-`TEST/binance-chart-test/CHART_QA.md`.
+`app/procharts/CHART_QA.md`.
 
 The test app owns a local ESLint config so `next build` resolves its TypeScript
-project from `TEST/binance-chart-test` instead of inheriting root workspace
+project from `app/procharts` instead of inheriting root workspace
 parser paths relative to the wrong working directory.
 
 ### 7. Multi-Threading Strategy
@@ -2327,9 +2337,9 @@ Current performance vs TradingView lightweight-charts:
 
 ## Canvas Rasterization Note
 
-`TEST/binance-chart-test/app/page.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
+`app/procharts/app/page.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
 ## Recent Time Price Opportunity Note
-standalone chart app now includes `time-price-opportunity` chart style in `TEST/binance-chart-test/app/page.tsx`. Rendering remains app-local on main price canvas: `TEST/binance-chart-test/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+standalone chart app now includes `time-price-opportunity` chart style in `app/procharts/app/page.tsx`. Rendering remains app-local on main price canvas: `app/procharts/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 ## Design System Layer (design/)
 
@@ -2342,7 +2352,7 @@ UI work is **design-first**: every visual element is drawn and approved in the r
   elevation levels (flat docked chrome; `--shadow-menu`/`--shadow-modal` only on floating
   layers), the universal state grammar, do's/don'ts, and responsive rules.
 - `design/tokens.css` — canonical CSS custom properties, **same variable names the app
-  defines on `.chart-terminal` in `TEST/binance-chart-test/app/globals.css`**
+  defines on `.chart-terminal` in `app/procharts/app/globals.css`**
   (`--surface-0…3`, `--text-strong/-muted`, `--accent`, `--accent-soft`, `--positive`,
   `--negative`, `--warn`, `--focus-ring`, …) plus scale tokens (`--radius-*`, `--space-*`,
   `--shadow-*`). Dark is default, `[data-theme="light"]` overrides. The two files must
@@ -2366,7 +2376,7 @@ reference, both themes) plus a no-hardcoded-colors grep gate on changed CSS.
 
 Type is a **token system**, not literals. 24 roles × 4 properties are declared as
 `--type-<role>-{size,weight,leading,tracking}` in `design/tokens.css` and mirrored in
-`TEST/binance-chart-test/app/globals.css`. The scale is the Sentry design analysis
+`app/procharts/app/globals.css`. The scale is the Sentry design analysis
 (`getdesign.md/sentry`); `design/DESIGN.md § Typography` holds the hierarchy tables and
 the three documented deviations (an added 11/12/13px dense tier, `body-lg` leading 1.6
 instead of 2.0, a clamped `display-hero`).

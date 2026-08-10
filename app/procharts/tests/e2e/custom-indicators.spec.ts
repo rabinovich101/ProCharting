@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { signInAsTestUser } from './support/session';
+
 const MOMENTUM_SOURCE = `indicator "Community momentum"
 overlay = false
 value = ema(close, 3)
@@ -143,9 +145,22 @@ const captureRuntimeErrors = (page: Page) => {
   return errors;
 };
 
-const openApp = async (page: Page, catalog: MockSharedCatalog) => {
+/**
+ * Indicators are account-only — a guest gets a locked trigger labelled
+ * "Indicators, account required" instead of the picker — so these tests run
+ * signed in unless they are specifically about the guest wall.
+ */
+const openApp = async (page: Page, catalog: MockSharedCatalog, { signedIn = true } = {}) => {
   await installAppMocks(page, catalog);
+  if (signedIn) await signInAsTestUser(page);
   await page.goto('/');
+
+  if (signedIn) {
+    // `exact` so this does not also match "Share your idea with the trade community".
+    await expect(page.getByRole('button', { name: 'Trade', exact: true })).toBeVisible();
+    return;
+  }
+
   await expect(page.getByRole('button', { name: 'Sign up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 };
@@ -266,20 +281,22 @@ test.describe('shared ProScript indicators', () => {
     expect(runtimeErrors, runtimeErrors.join('\n')).toEqual([]);
   });
 
-  test('requires sign-up before publishing and keeps the auth dialog inside mobile bounds', async ({
+  // The whole picker is account-only now, so the guest wall lands one step
+  // earlier than it used to — a guest never reaches "Publish new indicator".
+  test('requires an account before the indicator picker and keeps the auth dialog inside mobile bounds', async ({
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
     const catalog: MockSharedCatalog = { indicators: [], postCount: 0 };
     await page.setViewportSize({ width: 390, height: 844 });
-    await openApp(page, catalog);
+    await openApp(page, catalog, { signedIn: false });
 
-    const picker = await openIndicatorPicker(page, 2);
-    await picker.getByRole('button', { name: 'Publish new indicator' }).click();
+    await page.getByRole('button', { name: 'Indicators, account required' }).click();
 
     const authDialog = page.getByRole('dialog', { name: 'Sign up' });
     await expect(authDialog).toBeVisible();
-    await expect(authDialog).toContainText('Sign up to use publish community indicators.');
+    await expect(authDialog).toContainText('Sign up to use indicators.');
+    await expect(page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' })).toHaveCount(0);
     await expect(page.getByRole('dialog', { name: 'Publish indicator' })).toHaveCount(0);
     await expectInsideViewport(page, authDialog);
     await expect
