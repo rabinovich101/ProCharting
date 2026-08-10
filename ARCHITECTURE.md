@@ -359,7 +359,9 @@ label key collided and produced duplicate-key warnings.
 The `sr-breaks` catalog entry (formula `srbreaks`, same file) is a faithful port of LuxAlgo's
 Pine v4 script of that name, and sits **beside** `sr-volume` rather than replacing it: one
 ranks levels by traded value, the other tracks the latest swing and flags the bars that break
-it. Both reuse `calculatePivotPointsHighLow`, whose `>=`-left / `>`-right asymmetry is already
+it. The scanner screens these same levels by distance — see *S/R Breaks levels: how far price
+is from the break point*. Both reuse `calculatePivotPointsHighLow`, whose `>=`-left /
+`>`-right asymmetry is already
 Pine's.
 
 Three Pine behaviours drive the shape of the port, and getting any of them wrong looks
@@ -1055,16 +1057,47 @@ come from the same series** and are never mixed with a fetched column. The value
 `row.technicals` under synthetic `SMA150@0` / `SMA150@10` keys, which cannot collide with a
 TradingView column, and cost no column budget.
 
-`lib/scannerBars.ts` is the bar store: a process-local LRU of daily closes per symbol
-(one hour, 8k symbols, negative results cached so symbols without history are not re-asked),
-filled through Alpaca's multi-symbol bars endpoint in chunks sized to one 10k-bar page. An
+`lib/scannerBars.ts` is the bar store: a process-local LRU of daily highs, lows and closes
+per symbol (one hour, 8k symbols, negative results cached so symbols without history are not
+re-asked), filled through Alpaca's multi-symbol bars endpoint in chunks sized to one 10k-bar
+page. A bar missing any leg is dropped whole so the three series stay index-aligned. An
 SMA needs `length + lookback` closes, an EMA three lengths more because it has no finite
-window, capped at 1300. `resolveScannerSlopes` runs after the rest of the query has already
-chosen its rows: it re-filters with the slopes stripped, ranks the survivors by traded
-value, waits for at most `SCANNER_MAX_SLOPE_SYMBOLS` (600) uncached symbols, and warms the
-remainder in the background so the next scan covers more, reporting the shortfall as a
-scanner warning rather than silently narrowing the result. A slope filter counts as an
-indicator filter, so it keeps the stocks-only guard.
+window, capped at 1300. `resolveScannerLocalSeries` runs after the rest of the query has
+already chosen its rows: it re-filters with the locally rebuilt conditions stripped, ranks
+the survivors by traded value, waits for at most `SCANNER_MAX_SLOPE_SYMBOLS` (600) uncached
+symbols, and warms the remainder in the background so the next scan covers more, reporting
+the shortfall as a scanner warning rather than silently narrowing the result. A slope filter
+counts as an indicator filter, so it keeps the stocks-only guard.
+
+### S/R Breaks levels: how far price is from the break point
+
+`srResistanceDistance` and `srSupportDistance` bring the `sr-breaks` levels into the
+scanner, so a setup can be found **before** it fires rather than only seen on a chart already
+open. Each is the gap between the last price and the level, as a signed percentage of price —
+`(resistance − price) / price` and `(price − support) / price`. Positive means the break is
+still ahead, negative that price has already crossed it, so "within 2% of breaking out" is
+`between 0 and 2` and "just broke out" is `between -1 and 0`. Both carry the indicator's
+pivot inputs as Left/Right bars in the existing `length` / `length2` slots, typed rather than
+picked off a served grid (1–`SCANNER_MAX_PIVOT_BARS`, default 15/15), because the numbers are
+ours to compute. They take the plain numeric operators only: no target, no timeframe, no
+percentage bands — the value already *is* a percentage.
+
+TradingView has no pivot column at all, so the levels are rebuilt in `lib/scannerLevels.ts`
+from the same daily bars the slopes use, through the very
+`calculatePivotPointsFromSeries` the chart's `sr-breaks` draws with — which is why
+`calculatePivotPointsHighLow` now delegates to it rather than owning the loop. The level in
+force is the most recent pivot with `index + rightBars + 1 <= last`, matching Pine's
+`fixnan(pivothigh(…)[1])` lag, so the scanner quotes the level the chart actually draws and
+not the newest pivot the search can still find. `requiredLevelBars` asks for six pivot
+windows of history (196 daily bars at 15/15). The levels ride in `row.technicals` under
+synthetic `SRR@15:15` / `SRS@15:15` keys and cost no column budget; the percentage itself is
+derived at match time, against the live scanner price, in `resolveScannerLevelValue`.
+
+`tests/scanner-levels.test.mts` runs the same bars through `scannerLevelValues` and through
+`computeIndicatorSeries('sr-breaks')` across four geometries and three histories and asserts
+they agree — the claim the whole filter rests on. Verified live on 2026-08-10: for ANET the
+scanner's Alpaca-derived levels (189.82 / 135.13) matched the levels computed from the
+chart's own Yahoo history (189.817 / 135.130).
 
 Exact duplicate calculations are collapsed, inactive filters do not request
 data, and each query/provider request is capped to sixteen distinct non-base

@@ -3,13 +3,17 @@ import {
   collectScannerIndicatorColumns,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
+  isScannerLevelFilterActive,
   normalizeScannerFieldFilters,
+  resolveScannerLevelValue,
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
   SCANNER_FILTER_TARGETS,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
+  SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
   SCANNER_SORT_KEYS,
   type ScannerAssetGroup,
@@ -17,7 +21,7 @@ import {
   type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
-import { resolveScannerSlopes } from '@/lib/scannerBars';
+import { resolveScannerLocalSeries } from '@/lib/scannerBars';
 import { loadScannerAssetGroup } from '@/lib/scannerProviders';
 import { screenUniverse } from '@/lib/backtesterScreen';
 import {
@@ -110,6 +114,31 @@ const trimScannerRow = (
   return trimmed;
 };
 
+/**
+ * The S/R distances a scan screened on. They live under synthetic `technicals` keys rather
+ * than row props, so `trimScannerRow` cannot find them, and a caller that asked "how close to
+ * breaking out" should see the answer next to the symbol. Two chips on the same field only
+ * differ by their pivot bars, so the bars only enter the key when they actually disagree.
+ */
+const scannerLevelSummary = (
+  row: ScannerRow,
+  fieldFilters: readonly ScannerFieldFilter[],
+): Record<string, number> => {
+  const active = fieldFilters.filter(isScannerLevelFilterActive);
+  const summary: Record<string, number> = {};
+  for (const filter of active) {
+    const value = resolveScannerLevelValue(row, filter);
+    if (value === undefined) continue;
+    const sameField = active.filter((other) => other.field === filter.field);
+    const key =
+      sameField.length > 1
+        ? `${filter.field}:${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}:${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`
+        : filter.field;
+    summary[key] = Number(value.toFixed(4));
+  }
+  return summary;
+};
+
 const asStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
@@ -199,16 +228,19 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     throw new Error('Scanner data is temporarily unavailable for the requested asset groups.');
   }
 
-  const slopes = await resolveScannerSlopes(rows, query);
-  const { rows: matched, total } = applyScannerQuery(slopes.rows, query);
+  const local = await resolveScannerLocalSeries(rows, query);
+  const { rows: matched, total } = applyScannerQuery(local.rows, query);
   const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
   return {
     total,
     offset: query.offset,
     limit: query.limit,
     updatedAt: Date.now(),
-    warnings: [...warnings, ...slopes.warnings],
-    rows: matched.map((row) => trimScannerRow(row, extraFields)),
+    warnings: [...warnings, ...local.warnings],
+    rows: matched.map((row) => ({
+      ...trimScannerRow(row, extraFields),
+      ...scannerLevelSummary(row, fieldFilters),
+    })),
   };
 };
 
@@ -861,6 +893,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Moving averages (sma, ema, hma, vwma, vwap) additionally accept outside, crosses, ' +
       'crossesUp, crossesDown, abovePercent and belowPercent, and can be compared against a ' +
       'target series instead of a number. ' +
+      'srResistanceDistance and srSupportDistance screen how far the last price is from the ' +
+      'S/R Breaks levels, as a signed percentage of price: positive while the break is still ' +
+      'ahead, negative once price has crossed it. Their length/length2 are the pivot Left/Right ' +
+      'bars (default 15/15), they are US stocks on daily bars only, and "within 2% of breaking ' +
+      'out" is {field: "srResistanceDistance", operator: "between", value: "0", valueTo: "2"}. ' +
       'Technical indicator filters support length/timeframe parameters and stock assets. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
     inputSchema: {
@@ -886,11 +923,15 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               },
               length: {
                 type: 'string',
-                description: 'Optional supported calculation length, or fast length for SMA/EMA Cross.',
+                description:
+                  'Optional supported calculation length, fast length for SMA/EMA Cross, or pivot ' +
+                  `Left Bars for srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}).`,
               },
               length2: {
                 type: 'string',
-                description: 'Optional slow length for SMA/EMA Cross.',
+                description:
+                  'Optional slow length for SMA/EMA Cross, or pivot Right Bars for ' +
+                  `srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}).`,
               },
               timeframe: {
                 type: 'string',

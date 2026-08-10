@@ -1,0 +1,178 @@
+// The S/R level maths behind the scanner's srResistanceDistance / srSupportDistance filters:
+// the most recent confirmed pivot high and low of a series of daily bars.
+//
+// The decisive check is parity — the same bars are run through lib/scannerLevels.ts and
+// through the chart's own `sr-breaks` indicator, and the scanner's level has to be the level
+// the chart says is in force at the last bar. A scanner that quotes a different level from
+// the chart the user then opens would be worse than no scanner at all.
+//
+// Separate from tests/scanner.test.mts because it reaches into lib/indicators.ts, whose
+// extensionless imports are beyond Node's bare type stripping.
+//
+// Run: npx -y tsx tests/scanner-levels.test.mts
+
+import assert from 'node:assert/strict';
+
+import { computeIndicatorSeries, type Candle } from '../lib/indicators';
+import { scannerLevelColumn } from '../lib/scanner';
+import { requiredLevelBars, scannerLevelValues } from '../lib/scannerLevels';
+
+/** The same seeded walk the indicator tests use, so both suites argue over the same shapes. */
+const makeCandles = (count: number, seed = 42): Candle[] => {
+  let state = seed >>> 0;
+  const rand = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 0xffffffff;
+  };
+
+  const candles: Candle[] = [];
+  let price = 1000;
+  const start = Date.UTC(2024, 0, 1);
+
+  for (let i = 0; i < count; i += 1) {
+    const open = price;
+    const drift = (rand() - 0.5) * 24;
+    const closeValue = Math.max(50, open + drift);
+    const high = Math.max(open, closeValue) + rand() * 9;
+    const low = Math.max(10, Math.min(open, closeValue) - rand() * 9);
+    const volume = 100 + rand() * 950;
+    candles.push({ time: start + i * 86_400_000, open, high, low, close: closeValue, volume });
+    price = closeValue;
+  }
+
+  return candles;
+};
+
+const chartLevels = (candles: Candle[], leftBars: number, rightBars: number) => {
+  const computed = computeIndicatorSeries(
+    {
+      id: 'sr-breaks-parity',
+      definitionId: 'sr-breaks',
+      visible: true,
+      settings: { period: leftBars, period2: rightBars, percent: 20, showBreaks: false },
+    },
+    candles,
+  );
+  // The drawn series is dragged back by rightBars + 1, so the level in force at the last bar
+  // is the last one the chart actually draws.
+  const lastDrawn = (values: Array<number | null>) => {
+    for (let index = values.length - 1; index >= 0; index -= 1) {
+      if (values[index] !== null) return values[index] as number;
+    }
+    return undefined;
+  };
+  return {
+    resistance: lastDrawn(computed.lines[0].values),
+    support: lastDrawn(computed.lines[1].values),
+  };
+};
+
+// --- Parity with the chart, across several geometries and several histories -----------------
+
+for (const [leftBars, rightBars] of [
+  [15, 15],
+  [5, 5],
+  [3, 8],
+  [20, 4],
+] as const) {
+  for (const count of [200, 350, 700]) {
+    const candles = makeCandles(count, 42 + count);
+    const highs = candles.map((candle) => candle.high);
+    const lows = candles.map((candle) => candle.low);
+    const scanner = scannerLevelValues(highs, lows, { leftBars, rightBars });
+    const chart = chartLevels(candles, leftBars, rightBars);
+    const where = `${leftBars}/${rightBars} over ${count} bars`;
+
+    assert.equal(
+      scanner[scannerLevelColumn('srResistanceDistance', leftBars, rightBars)],
+      chart.resistance,
+      `resistance matches the chart at ${where}`,
+    );
+    assert.equal(
+      scanner[scannerLevelColumn('srSupportDistance', leftBars, rightBars)],
+      chart.support,
+      `support matches the chart at ${where}`,
+    );
+  }
+}
+
+// --- The lag, spelled out on a hand-built series --------------------------------------------
+
+// A single spike at index 5, with 2 bars either side. The pivot is knowable at bar 7 and the
+// [1] delays it to bar 8, so a series ending at bar 7 must still report nothing.
+const spike = (length: number, peakIndex: number) => {
+  const highs = Array.from({ length }, (_, index) => (index === peakIndex ? 200 : 100));
+  const lows = Array.from({ length }, (_, index) => (index === peakIndex ? 190 : 90 + index * 0.01));
+  return { highs, lows };
+};
+
+const tooEarly = spike(8, 5);
+assert.equal(
+  scannerLevelValues(tooEarly.highs, tooEarly.lows, { leftBars: 2, rightBars: 2 })[
+    scannerLevelColumn('srResistanceDistance', 2, 2)
+  ],
+  undefined,
+  'a pivot the chart cannot draw yet is not a level',
+);
+
+const justInTime = spike(9, 5);
+assert.equal(
+  scannerLevelValues(justInTime.highs, justInTime.lows, { leftBars: 2, rightBars: 2 })[
+    scannerLevelColumn('srResistanceDistance', 2, 2)
+  ],
+  200,
+  'one bar later the same pivot is the level in force',
+);
+
+// Nothing at all to work with: the filter gets no value rather than a level off a short window.
+assert.deepEqual(
+  scannerLevelValues([100, 101, 102], [90, 91, 92], { leftBars: 15, rightBars: 15 }),
+  {},
+  'a history shorter than one pivot window yields nothing',
+);
+
+// A monotonic ramp confirms nothing at all: a pivot needs to be the extreme of its whole
+// window, and on a straight line the bars on one side always beat it.
+const rampHighs = Array.from({ length: 60 }, (_, index) => 100 + index);
+const rampLows = rampHighs.map((value) => value - 5);
+assert.deepEqual(
+  scannerLevelValues(rampHighs, rampLows, { leftBars: 3, rightBars: 3 }),
+  {},
+  'a series that only rises confirms neither level',
+);
+
+// A V turns once, which is a pivot low and nothing else — so the two sides genuinely come
+// apart: support is the trough, resistance never confirms.
+const vHighs = Array.from({ length: 60 }, (_, index) => 100 + Math.abs(index - 29));
+const vLows = vHighs.map((value) => value - 5);
+const vLevels = scannerLevelValues(vHighs, vLows, { leftBars: 3, rightBars: 3 });
+assert.equal(
+  vLevels[scannerLevelColumn('srSupportDistance', 3, 3)],
+  95,
+  'the trough of a V is the support in force',
+);
+assert.equal(
+  vLevels[scannerLevelColumn('srResistanceDistance', 3, 3)],
+  undefined,
+  'and a V never confirms a resistance',
+);
+
+// --- The bar budget ------------------------------------------------------------------------
+
+assert.equal(requiredLevelBars([]), 0);
+assert.equal(requiredLevelBars([{ leftBars: 15, rightBars: 15 }]), 196);
+assert.equal(
+  requiredLevelBars([
+    { leftBars: 5, rightBars: 5 },
+    { leftBars: 15, rightBars: 15 },
+  ]),
+  196,
+  'the widest geometry sizes the fetch',
+);
+assert.equal(
+  requiredLevelBars([{ leftBars: 100, rightBars: 100 }]),
+  1_216,
+  'and the widest geometry the scanner offers still fits under the store ceiling',
+);
+
+console.log('Scanner S/R level maths passed');

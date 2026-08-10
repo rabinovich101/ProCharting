@@ -6,18 +6,23 @@ import {
   SCANNER_MAX_SLOPE_LOOKBACK,
   applyScannerQuery,
   collectScannerIndicatorColumns,
+  collectScannerLevelRequests,
   collectScannerSlopeRequests,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
+  isScannerLevelFilterActive,
   isScannerSlopeFilterActive,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
   parseScannerNumber,
   parseScannerSearchParams,
+  resolveScannerLevelValue,
   scannerFilterIdentity,
   scannerIndicatorColumn,
+  scannerLevelColumn,
   scannerSlopeColumn,
+  stripScannerLocalFilters,
   stripScannerSlopes,
   type ScannerRow,
 } from '../lib/scanner.ts';
@@ -1140,6 +1145,137 @@ assert.deepEqual(
     new URLSearchParams({ filters: JSON.stringify([slopedBand]) }),
   ).fieldFilters,
   [slopedBand],
+);
+
+// --- S/R Breaks levels: how far price is from the break point ---------------------------
+// TradingView serves no pivot column, so both levels are rebuilt locally from daily bars and
+// carried under synthetic `@left:right` keys. Apple at 210 has resistance at 220.5 (+5%) and
+// support at 199.5 (-5%); NVIDIA at 180 has already broken its 178.2 resistance (-1%) and
+// sits 10% above a 162 support.
+const levelRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: { 'SRR@15:15': 220.5, 'SRS@15:15': 199.5, 'SRR@5:5': 212.1 },
+  },
+  { ...rows[2]!, technicals: { 'SRR@15:15': 178.2, 'SRS@15:15': 162 } },
+];
+assert.equal(scannerLevelColumn('srResistanceDistance', 15, 15), 'SRR@15:15');
+assert.equal(scannerLevelColumn('srSupportDistance', '3', '8'), 'SRS@3:8');
+// Left at the defaults, a chip still names the geometry the indicator ships with.
+assert.equal(scannerLevelColumn('srSupportDistance'), 'SRS@15:15');
+
+const nearResistance = {
+  field: 'srResistanceDistance',
+  operator: 'between',
+  value: '0',
+  valueTo: '2',
+} as const;
+assert.equal(isScannerLevelFilterActive(nearResistance), true);
+
+/** The distance is a full-precision ratio, so it is compared to the percent it means. */
+const assertDistance = (actual: number | undefined, expected: number, what: string) =>
+  assert.ok(
+    actual !== undefined && Math.abs(actual - expected) < 1e-9,
+    `${what}: expected ${expected}, got ${actual}`,
+  );
+
+// The signed distance itself: positive while the break is ahead, negative once through it.
+assertDistance(resolveScannerLevelValue(levelRows[0]!, nearResistance), 5, 'AAPL to resistance');
+assertDistance(resolveScannerLevelValue(levelRows[1]!, nearResistance), -1, 'NVDA past resistance');
+assertDistance(
+  resolveScannerLevelValue(levelRows[0]!, { ...nearResistance, field: 'srSupportDistance' }),
+  5,
+  'AAPL to support',
+);
+assertDistance(
+  resolveScannerLevelValue(levelRows[1]!, { ...nearResistance, field: 'srSupportDistance' }),
+  10,
+  'NVDA to support',
+);
+// The pivot bars pick the level, so the same row reads differently under a tighter geometry.
+assertDistance(
+  resolveScannerLevelValue(levelRows[0]!, { ...nearResistance, length: '5', length2: '5' }),
+  1,
+  'AAPL to its 5/5 resistance',
+);
+// A geometry nobody resolved, and a row with no history at all, both read as no value.
+assert.equal(
+  resolveScannerLevelValue(levelRows[1]!, { ...nearResistance, length: '5', length2: '5' }),
+  undefined,
+);
+assert.equal(resolveScannerLevelValue(rows[0]!, nearResistance), undefined);
+
+// "Within 2% of breaking out" catches the tight geometry, not the wide one.
+assert.deepEqual(
+  applyScannerQuery(levelRows, {
+    ...defaults,
+    fieldFilters: [{ ...nearResistance, length: '5', length2: '5' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+// A row whose level never arrived cannot pass a level condition.
+assert.equal(
+  applyScannerQuery(rows, { ...defaults, fieldFilters: [nearResistance] }).total,
+  0,
+);
+// Negative bounds are how "just broke out" is asked for, and they exclude the ones that have not.
+assert.deepEqual(
+  applyScannerQuery(levelRows, {
+    ...defaults,
+    fieldFilters: [{ ...nearResistance, value: '-2', valueTo: '0' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// Plain comparisons work the same way: everything closer than 6% to its support.
+assert.deepEqual(
+  applyScannerQuery(levelRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'srSupportDistance', operator: 'lt', value: '6' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+
+// The candidate pass runs before any level exists, so a level filter drops out of it whole
+// while a slope only loses its extra condition.
+assert.deepEqual(stripScannerLocalFilters([nearResistance]), []);
+assert.deepEqual(stripScannerLocalFilters([slopedBand, nearResistance]), stripScannerSlopes([slopedBand]));
+
+// One pass per geometry, however many chips ask for it, and both sides share it.
+assert.deepEqual(
+  collectScannerLevelRequests([
+    nearResistance,
+    { ...nearResistance, field: 'srSupportDistance' },
+    { ...nearResistance, length: '3', length2: '8' },
+  ]),
+  [
+    { leftBars: 15, rightBars: 15 },
+    { leftBars: 3, rightBars: 8 },
+  ],
+);
+// A chip with no condition typed in yet buys no fetch.
+assert.deepEqual(collectScannerLevelRequests([{ ...nearResistance, value: '' }]), []);
+
+// Validation: the pivot bars are whole bars inside the cap, and nothing else rides along.
+assert.equal(isScannerFieldFilter(nearResistance), true);
+assert.equal(isScannerFieldFilter({ ...nearResistance, length: '1', length2: '100' }), true);
+assert.equal(isScannerFieldFilter({ ...nearResistance, length: '0' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, length: '2.5' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, length2: '101' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, timeframe: '1D' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, target: 'price' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, operator: 'abovePercent' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, operator: 'crossesUp' }), false);
+assert.equal(isScannerFieldFilter({ ...nearResistance, operator: 'missing' }), false);
+// The levels are ours, not TradingView's, so they buy no scan column and trigger no
+// technicals fetch — only the daily-bar pass they share with the slopes.
+assert.deepEqual(collectScannerIndicatorColumns([nearResistance]), []);
+assert.equal(hasActiveScannerIndicatorFilters([nearResistance]), false);
+// And it survives the URL round trip the browser uses.
+assert.deepEqual(
+  parseScannerSearchParams(
+    new URLSearchParams({ filters: JSON.stringify([nearResistance]) }),
+  ).fieldFilters,
+  [nearResistance],
 );
 
 // Outside is the complement of between, on plain values.
