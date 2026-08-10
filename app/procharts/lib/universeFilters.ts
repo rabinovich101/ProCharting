@@ -4,6 +4,8 @@
  * sides agree on ids and labels without duplicating them.
  */
 
+import { parseScannerNumber } from '@/lib/scanner';
+
 export type UniverseIndexId = 'sp500' | 'nasdaq100' | 'nasdaq' | 'russell2000' | 'russell3000';
 
 /**
@@ -59,6 +61,41 @@ export const isMarketCapOperator = (value: string): value is MarketCapOperator =
   MARKET_CAP_CONDITIONS.some((entry) => entry.id === value);
 
 export const isMarketCapRangeOperator = (operator: MarketCapOperator) => operator === 'between';
+
+/**
+ * The one place a typed market-cap condition becomes a filter, shared by the
+ * `/api/backtester/screen` route and the `screen_us_stocks` MCP tool so both
+ * accept the same grammar and refuse the same input with the same wording.
+ */
+export const parseMarketCapFilter = (
+  operator: string,
+  value: string,
+  valueTo: string,
+): { filter: MarketCapFilter } | { error: string } => {
+  if (!isMarketCapOperator(operator)) {
+    return { error: `Unknown market cap condition: ${operator}.` };
+  }
+  // Same K/M/B/T grammar the screener accepts, from the same parser.
+  const parsed = parseScannerNumber(value);
+  if (parsed === null) {
+    return { error: `Market cap value is not a number: ${value}.` };
+  }
+  if (!isMarketCapRangeOperator(operator)) {
+    return { filter: { operator, value: parsed } };
+  }
+  const parsedTo = parseScannerNumber(valueTo);
+  if (parsedTo === null) {
+    return { error: 'Between needs both a From and a To market cap.' };
+  }
+  // Tolerate reversed bounds rather than returning a silently empty set.
+  return {
+    filter: {
+      operator: 'between',
+      value: Math.min(parsed, parsedTo),
+      valueTo: Math.max(parsed, parsedTo),
+    },
+  };
+};
 
 const CAP_UNITS = [
   { suffix: 'T', size: 1_000_000_000_000 },

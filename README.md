@@ -157,15 +157,66 @@ chart application.
 | `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                               |
 | `backtest_proscript` | Fetch candles from Binance, Bybit, or Yahoo Finance and return backtest metrics, trades, and an equity curve. |
 
+The tools below drive the durable multi-symbol backtester behind `/backtester`
+and need a configured host — see [Durable Backtester Tools](#durable-backtester-tools).
+
+| Tool                       | Purpose                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list.                              |
+| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id.   |
+| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                        |
+| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.      |
+| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                        |
+| `cancel_us_backtest`       | Request cancellation of a run.                                                                               |
+| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                         |
+
+`backtest_proscript` is synchronous and tests one symbol, returning full detail
+including an equity curve. `start_us_backtest` is asynchronous and tests up to
+500 symbols — or every US listing — returning compact per-symbol rows you page
+through afterwards. Reach for the first to iterate on a strategy, the second to
+find where it works.
+
 The server does not place trades or connect to brokerage accounts. Market data
 comes from public, keyless provider endpoints, and ProScript runs inside the
 existing sandboxed, no-`eval` execution boundary.
+
+### Durable Backtester Tools
+
+The seven `*_us_*` tools talk to a market-data service over HTTP, so they are
+advertised only where they can actually run:
+
+| Environment                                                     | Tools listed                                          |
+| ----------------------------------------------------------------- | -------------------------------------------------------- |
+| Nothing set                                                     | The three core tools, plus `screen_us_stocks` and the guide |
+| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL`                  | …plus the three read-only run tools                      |
+| …and `PROCHARTING_MCP_ENABLE_RUNS=1`                            | …plus `start_us_backtest` and `cancel_us_backtest`        |
+| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`                      | …and `start_us_backtest` accepts `scope: "full"`          |
+
+| Variable                          | Meaning                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `PROCHARTING_API_URL`             | A ProCharting deployment, for example `https://procharts.thefiscalwire.com`.                    |
+| `MARKET_DATA_URL`                 | A self-hosted market-data service. Takes precedence when both are set.                          |
+| `PROCHARTING_MCP_ENABLE_RUNS`     | `1` allows starting and cancelling runs. Starting a run is the only write these tools perform.  |
+| `PROCHARTING_MCP_ENABLE_FULL_SCOPE` | `1` allows whole-universe runs. Only one may be active across a deployment, and 1d is the finest timeframe. |
+| `PROCHARTING_MCP_TIMEOUT_MS`      | Per-request timeout. Defaults to 20000.                                                         |
+
+**A durable run sends the strategy source to the configured host.** That is
+inherent — the run is executed and stored there. The other tools keep the local
+stdio guarantee below. Point `MARKET_DATA_URL` at your own service if the source
+must not leave your infrastructure.
+
+```bash
+claude mcp add procharting \
+  --env PROCHARTING_API_URL=https://procharts.thefiscalwire.com \
+  --env PROCHARTING_MCP_ENABLE_RUNS=1 \
+  -- node /absolute/path/to/ProCharting/packages/mcp/dist/index.js
+```
 
 ### Choose a Transport
 
 | Transport   | Best for                                             | Requirements                                       | Data path                                                                                            |
 | ----------- | ---------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Local stdio | Development, privacy, and self-hosted workflows      | Repository checkout, Node.js, and a one-time build | Strategy code and computation stay on your machine; market requests go directly to public providers. |
+| Local stdio | Development, privacy, and self-hosted workflows      | Repository checkout, Node.js, and a one-time build | Strategy code and computation stay on your machine; market requests go directly to public providers. The durable backtester tools are the exception — see [Durable Backtester Tools](#durable-backtester-tools). |
 | Hosted HTTP | Fast setup and clients without local process support | A client that supports streamable HTTP MCP         | Tool arguments are sent to the configured ProCharting host.                                          |
 
 Do not configure both transports under the same server name. Use local stdio
@@ -345,7 +396,8 @@ claude mcp get procharting
 ```
 
 For a protocol-level local check, open the server with the official MCP
-Inspector and confirm that the three tools are listed:
+Inspector and confirm that the tools are listed — five with no environment set,
+and up to ten with a durable backtester configured:
 
 ```bash
 npx -y @modelcontextprotocol/inspector \
@@ -357,6 +409,7 @@ Then try prompts such as:
 - `Use ProCharting to scan crypto spot markets for RSI below 30.`
 - `Validate this ProScript strategy and explain every compiler error: ...`
 - `Backtest this ProScript strategy on BTCUSDT using Binance daily candles: ...`
+- `Take the Nasdaq 100 above $200B, backtest this strategy on daily bars, and show me the ten best symbols: ...`
 
 For the safest strategy workflow, call `validate_proscript` before
 `backtest_proscript`.
@@ -403,6 +456,10 @@ restart the client.
 | Market data requests fail                              | Confirm internet access and retry later; upstream public providers can rate-limit requests or experience outages.               |
 | A client rejects the hosted URL                        | Confirm that the client supports streamable HTTP MCP. Otherwise use the local stdio transport.                                  |
 | JSON configuration does not load                       | Validate the JSON, escape Windows backslashes, and merge the entry without replacing the client's existing `mcpServers` object. |
+| `The durable US-stock backtester is not configured`    | Set `PROCHARTING_API_URL` or `MARKET_DATA_URL` in the server's environment. See [Durable Backtester Tools](#durable-backtester-tools).                                     |
+| `start_us_backtest` is missing or refuses to run       | Set `PROCHARTING_MCP_ENABLE_RUNS=1`, and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1` for whole-universe runs. Both are off by default because starting a run is a write.        |
+| A durable run reports many failed symbols              | The cache holds less than 90% of the requested bars for those symbols. Lower `bars`, or call `list_us_backtest_results` with `status: "error"` to see which ones.         |
+| Results come back with a `warning` about ranking       | The market-data service predates result sorting and answered in symbol order. Upgrade it, or page through the run.                                                        |
 
 Using the MCP server does not grant additional ProCharting license rights.
 

@@ -193,13 +193,15 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       calls.push({ name: 'get', value: id });
       return run;
     },
-    results: async (id, offset, limit, query, status) => {
-      calls.push({ name: 'results', value: { id, offset, limit, query, status } });
+    results: async (id, offset, limit, query, status, sort, direction) => {
+      calls.push({ name: 'results', value: { id, offset, limit, query, status, sort, direction } });
       return {
         runId: id,
         total: 1,
         query: query ?? '',
         statusFilter: status ?? null,
+        sort: sort ?? null,
+        direction: direction ?? 'asc',
         offset,
         limit,
         nextOffset: null,
@@ -283,6 +285,23 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
     assert.equal(resultsBody.query, 'ms');
     assert.equal(resultsBody.statusFilter, 'queued');
 
+    const sortedResults = await fetch(
+      `${base}/backtests/${run.id}/results?sort=netReturnPercent&direction=desc`,
+    );
+    assert.equal(sortedResults.status, 200);
+    const sortedBody = (await sortedResults.json()) as { sort: string; direction: string };
+    assert.equal(sortedBody.sort, 'netReturnPercent');
+    assert.equal(sortedBody.direction, 'desc');
+    assert.deepEqual(calls.at(-1)!.value, {
+      id: run.id,
+      offset: 0,
+      limit: 100,
+      query: '',
+      status: null,
+      sort: 'netReturnPercent',
+      direction: 'desc',
+    });
+
     const tradesResponse = await fetch(
       `${base}/backtests/${run.id}/trades?offset=25&limit=10&query=aa&sort=netPnl&direction=desc`,
     );
@@ -349,6 +368,7 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
         'create',
         'get',
         'results',
+        'results',
         'trades',
         'trades',
         'validateExport',
@@ -362,8 +382,10 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       limit: 50,
       query: 'ms',
       status: 'queued',
+      sort: null,
+      direction: 'asc',
     });
-    assert.deepEqual(calls[4]!.value, {
+    assert.deepEqual(calls[5]!.value, {
       id: run.id,
       offset: 25,
       limit: 10,
@@ -371,7 +393,7 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       sort: 'netPnl',
       direction: 'desc',
     });
-    assert.deepEqual(calls[5]!.value, {
+    assert.deepEqual(calls[6]!.value, {
       id: run.id,
       offset: 0,
       limit: 100,
@@ -379,8 +401,8 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       sort: null,
       direction: 'asc',
     });
-    assert.equal(calls[6]!.value, run.id);
-    assert.deepEqual(calls[7]!.value, {
+    assert.equal(calls[7]!.value, run.id);
+    assert.deepEqual(calls[8]!.value, {
       format: 'csv',
       id: run.id,
     });
@@ -420,6 +442,18 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
     assert.equal((await fetch(`${base}/backtests/universe?limit=999`)).status, 400);
     assert.equal(
       (await fetch(`${base}/backtests/${backtestRun().id}/results?status=done`)).status,
+      400,
+    );
+    assert.equal(
+      (await fetch(`${base}/backtests/${backtestRun().id}/results?sort=netProfitPercent`)).status,
+      400,
+    );
+    assert.equal(
+      (
+        await fetch(
+          `${base}/backtests/${backtestRun().id}/results?sort=netReturnPercent&direction=sideways`,
+        )
+      ).status,
       400,
     );
     assert.equal((await fetch(`${base}/backtests/${backtestRun().id}/trades?limit=0`)).status, 400);

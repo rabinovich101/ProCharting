@@ -7,8 +7,10 @@ import {
   BacktestNotFoundError,
   BacktestValidationError,
   createBacktestApi,
+  isBacktestResultSort,
   isBacktestTradeSort,
   type BacktestApi,
+  type BacktestResultSort,
   type BacktestResultStatus,
   type BacktestSortDirection,
   type BacktestTradeSort,
@@ -205,7 +207,8 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
  * - GET /backtests/universe -> versioned, hashed, filtered symbol page.
  * - POST /backtests -> BacktestRunResource (202).
  * - GET /backtests/:id -> BacktestRunResource.
- * - GET /backtests/:id/results -> ordered compact BacktestResultsPage.
+ * - GET /backtests/:id/results -> ordered compact BacktestResultsPage, sortable
+ *   by symbol metric.
  * - GET /backtests/:id/trades -> ordered, paginated BacktestTradesPage.
  * - GET /backtests/:id/export/:format -> streamed CSV or PDF report.
  * - POST /backtests/:id/cancel -> BacktestRunResource (202).
@@ -302,9 +305,25 @@ const handleBacktestResults = async (
       throw new BacktestValidationError('status must be success, error, or queued.');
     }
     const status = rawStatus as BacktestResultStatus | null;
-    return sendJson(res, 200, await backtests.results(id, offset, limit, query, status), {
-      'cache-control': 'private, no-store',
-    });
+    // Rejected here rather than silently ignored, for the same reason the trade
+    // ledger rejects it: a sort the service quietly dropped would page the
+    // client through the run in an order it is not showing.
+    const rawSort = url.searchParams.get('sort');
+    if (rawSort !== null && !isBacktestResultSort(rawSort)) {
+      throw new BacktestValidationError('sort is not a sortable result column.');
+    }
+    const sort = rawSort as BacktestResultSort | null;
+    const rawDirection = url.searchParams.get('direction');
+    if (rawDirection !== null && rawDirection !== 'asc' && rawDirection !== 'desc') {
+      throw new BacktestValidationError('direction must be asc or desc.');
+    }
+    const direction = (rawDirection ?? 'asc') as BacktestSortDirection;
+    return sendJson(
+      res,
+      200,
+      await backtests.results(id, offset, limit, query, status, sort, direction),
+      { 'cache-control': 'private, no-store' },
+    );
   } catch (error) {
     return sendBacktestError(res, error);
   }
