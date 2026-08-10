@@ -6,6 +6,7 @@ import {
   collectScannerSlopeRequests,
   filterScannerRows,
   stripScannerLocalFilters,
+  type ScannerIndicatorTimeframe,
   type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
@@ -30,8 +31,52 @@ const ALPACA_MAX_PAGES = 4;
 const ALPACA_MAX_SYMBOLS_PER_REQUEST = 50;
 const DAILY_BAR_CACHE_MS = 60 * 60 * 1000;
 const DAILY_BAR_CACHE_MAX_SYMBOLS = 8_000;
-/** Trading days are ~5 of every 7, plus a week of holiday slack. */
-const CALENDAR_DAYS_PER_BAR = 1.45;
+
+/** What Alpaca calls each timeframe the scanner offers. */
+const ALPACA_TIMEFRAMES: Record<ScannerIndicatorTimeframe, string> = {
+  '1': '1Min',
+  '5': '5Min',
+  '15': '15Min',
+  '30': '30Min',
+  '60': '1Hour',
+  '120': '2Hour',
+  '240': '4Hour',
+  '1D': '1Day',
+  '1W': '1Week',
+  '1M': '1Month',
+};
+
+/**
+ * How much wall-clock a bar covers, used only to pick how far back to ask. Every intraday
+ * figure is derived from the 6.5-hour regular session even though Alpaca also returns
+ * extended-hours bars, so the window is deliberately generous: asking for more history than
+ * needed costs a little bandwidth, asking for less would quietly compute a pivot off a short
+ * series. Daily is 1.45 because trading days are ~5 of every 7, plus holiday slack.
+ */
+const CALENDAR_DAYS_PER_BAR: Record<ScannerIndicatorTimeframe, number> = {
+  '1': 1.45 / 390,
+  '5': 1.45 / 78,
+  '15': 1.45 / 26,
+  '30': 1.45 / 13,
+  '60': 1.45 / 6.5,
+  '120': 1.45 / 3.25,
+  '240': 1.45 / 1.625,
+  '1D': 1.45,
+  '1W': 7.5,
+  '1M': 31,
+};
+
+/**
+ * Alpaca counts its page budget across every symbol in the request, and an intraday window
+ * sized off the regular session comes back fuller than that because of extended-hours bars.
+ * Sizing the chunk on this rather than on the bars actually wanted keeps a chunk inside its
+ * pages instead of truncating the tail of the symbol list.
+ */
+const PAGE_HEADROOM = 3;
+
+/** A rate limit is a "come back", so it is waited out rather than failed on. */
+const ALPACA_MAX_RETRIES = 3;
+const ALPACA_RETRY_BASE_MS = 1_000;
 /** Symbols one scan waits for. Anything past it is warmed in the background for the next scan. */
 export const SCANNER_MAX_SLOPE_SYMBOLS = 600;
 /** How far a background warm walks past a truncated scan. */
@@ -45,6 +90,13 @@ interface CachedBars {
   lows: number[];
   /** Empty means the provider has no history for the symbol — cached so it is not re-asked. */
   closes: number[];
+  /**
+   * How many bars the fetch that filled this entry asked for. A shorter answer than that is
+   * the provider's whole history, not a partial one — Alpaca's tape starts in 2016, so a
+   * monthly request can never come back with the hundreds of bars a wide pivot would like.
+   * Without this the store would re-ask for those symbols on every scan and never serve them.
+   */
+  fetchedFor: number;
 }
 
 const barsCache = new Map<string, CachedBars>();
@@ -64,16 +116,23 @@ interface DailyBars {
 
 const emptyBars = (): DailyBars => ({ highs: [], lows: [], closes: [] });
 
+/** One symbol's series at one timeframe. A 1H pivot must never read a 1D bar. */
+const cacheKey = (symbol: string, timeframe: ScannerIndicatorTimeframe) => `${symbol}|${timeframe}`;
+
 const readCachedBars = (
   symbols: readonly string[],
   bars: number,
+  timeframe: ScannerIndicatorTimeframe,
 ): { cached: Map<string, DailyBars>; missing: string[] } => {
   const now = Date.now();
   const cached = new Map<string, DailyBars>();
   const missing: string[] = [];
   for (const symbol of symbols) {
-    const entry = barsCache.get(symbol);
-    if (entry && entry.expiresAt > now && (entry.closes.length === 0 || entry.closes.length >= bars)) {
+    const entry = barsCache.get(cacheKey(symbol, timeframe));
+    const complete =
+      entry !== undefined &&
+      (entry.closes.length === 0 || entry.closes.length >= bars || entry.fetchedFor >= bars);
+    if (entry && entry.expiresAt > now && complete) {
       cached.set(symbol, { highs: entry.highs, lows: entry.lows, closes: entry.closes });
       continue;
     }
@@ -82,9 +141,15 @@ const readCachedBars = (
   return { cached, missing };
 };
 
-const writeCachedBars = (symbol: string, bars: DailyBars) => {
-  barsCache.delete(symbol);
-  barsCache.set(symbol, { expiresAt: Date.now() + DAILY_BAR_CACHE_MS, ...bars });
+const writeCachedBars = (
+  symbol: string,
+  timeframe: ScannerIndicatorTimeframe,
+  bars: DailyBars,
+  fetchedFor: number,
+) => {
+  const key = cacheKey(symbol, timeframe);
+  barsCache.delete(key);
+  barsCache.set(key, { expiresAt: Date.now() + DAILY_BAR_CACHE_MS, fetchedFor, ...bars });
   while (barsCache.size > DAILY_BAR_CACHE_MAX_SYMBOLS) {
     const oldest = barsCache.keys().next().value;
     if (!oldest) break;
@@ -120,22 +185,47 @@ const parseAlpacaBars = (
   return { bars: parsed, nextPageToken };
 };
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * One request, retried when Alpaca says to come back later. Asking for several timeframes in
+ * a scan multiplies the requests, and a rate limit is a "wait", not a "no" — spending a few
+ * seconds here is far better than losing the condition for the whole scan.
+ */
+const fetchWithBackoff = async (
+  url: URL,
+  headers: Record<string, string>,
+): Promise<Response> => {
+  let wait = ALPACA_RETRY_BASE_MS;
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await fetch(url, { headers, cache: 'no-store' });
+    const retryable = response.status === 429 || response.status >= 500;
+    if (!retryable || attempt >= ALPACA_MAX_RETRIES) return response;
+    // Alpaca sends Retry-After on some limits; where it does, it knows better than we do.
+    const retryAfter = Number(response.headers.get('retry-after'));
+    await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : wait);
+    wait *= 2;
+  }
+};
+
 /** One Alpaca request per chunk, following its pages until the chunk is complete. */
 const fetchAlpacaBars = async (
   symbols: readonly string[],
   bars: number,
+  timeframe: ScannerIndicatorTimeframe,
   headers: Record<string, string>,
 ): Promise<Map<string, DailyBars>> => {
   const fetched = new Map<string, DailyBars>();
   const start = new Date(
-    Date.now() - (Math.ceil(bars * CALENDAR_DAYS_PER_BAR) + 7) * 24 * 60 * 60 * 1000,
+    Date.now() -
+      (Math.ceil(bars * CALENDAR_DAYS_PER_BAR[timeframe]) + 7) * 24 * 60 * 60 * 1000,
   ).toISOString();
   let nextPageToken: string | null = null;
 
   for (let page = 0; page < ALPACA_MAX_PAGES; page += 1) {
     const url = new URL(ALPACA_BARS_URL);
     url.searchParams.set('symbols', symbols.join(','));
-    url.searchParams.set('timeframe', '1Day');
+    url.searchParams.set('timeframe', ALPACA_TIMEFRAMES[timeframe]);
     // Split-adjusted only: this is what TradingView's own SMA/EMA columns are built on.
     url.searchParams.set('adjustment', 'split');
     url.searchParams.set('feed', alpacaFeed);
@@ -143,13 +233,13 @@ const fetchAlpacaBars = async (
     url.searchParams.set('start', start);
     if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
 
-    const response = await fetch(url, { headers, cache: 'no-store' });
+    const response = await fetchWithBackoff(url, headers);
     if (!response.ok) {
       if (response.status === 403 && alpacaFeed === 'sip') {
         alpacaFeed = 'iex';
-        return fetchAlpacaBars(symbols, bars, headers);
+        return fetchAlpacaBars(symbols, bars, timeframe, headers);
       }
-      throw new Error(`Alpaca daily bars returned HTTP ${response.status}.`);
+      throw new Error(`Alpaca bars returned HTTP ${response.status}.`);
     }
     const parsed = parseAlpacaBars((await response.json()) as unknown);
     for (const [symbol, values] of parsed.bars) {
@@ -178,42 +268,73 @@ const chunk = <Value>(values: readonly Value[], size: number): Value[][] => {
  * Fetches the symbols that are not cached yet and caches everything it learns, including
  * the symbols the provider has no history for.
  */
-const loadDailyBars = async (
+/** Fills the cache, returning how many symbols the provider would not answer for. */
+const loadBars = async (
   symbols: readonly string[],
   bars: number,
+  timeframe: ScannerIndicatorTimeframe,
   concurrency: number,
-): Promise<void> => {
+): Promise<number> => {
   const headers = getAlpacaHeaders();
-  if (!headers) throw new Error('These conditions need Alpaca credentials for daily bars.');
+  if (!headers) throw new Error('These conditions need Alpaca credentials for historical bars.');
   const chunkSize = Math.max(
     1,
-    Math.min(ALPACA_MAX_SYMBOLS_PER_REQUEST, Math.floor(ALPACA_PAGE_BARS / Math.max(bars, 1))),
+    Math.min(
+      ALPACA_MAX_SYMBOLS_PER_REQUEST,
+      Math.floor(ALPACA_PAGE_BARS / Math.max(bars * PAGE_HEADROOM, 1)),
+    ),
   );
   const chunks = chunk(symbols, chunkSize);
+  let unresolved = 0;
+  let lastFailure: unknown = null;
 
   for (const batch of chunk(chunks, concurrency)) {
-    const results = await Promise.all(
-      batch.map((symbolChunk) => fetchAlpacaBars(symbolChunk, bars, headers)),
+    const results = await Promise.allSettled(
+      batch.map((symbolChunk) => fetchAlpacaBars(symbolChunk, bars, timeframe, headers)),
     );
     batch.forEach((symbolChunk, index) => {
-      const fetched = results[index]!;
+      const result = results[index]!;
+      // A chunk that never answered is left out of the cache entirely: writing its symbols as
+      // empty would cache "this symbol has no history" and keep them out of the next scan too.
+      if (result.status === 'rejected') {
+        unresolved += symbolChunk.length;
+        lastFailure = result.reason;
+        return;
+      }
       for (const symbol of symbolChunk) {
-        const values = fetched.get(symbol) ?? emptyBars();
-        writeCachedBars(symbol, {
-          highs: values.highs.slice(-SCANNER_MAX_DAILY_BARS),
-          lows: values.lows.slice(-SCANNER_MAX_DAILY_BARS),
-          closes: values.closes.slice(-SCANNER_MAX_DAILY_BARS),
-        });
+        const values = result.value.get(symbol) ?? emptyBars();
+        writeCachedBars(
+          symbol,
+          timeframe,
+          {
+            highs: values.highs.slice(-SCANNER_MAX_DAILY_BARS),
+            lows: values.lows.slice(-SCANNER_MAX_DAILY_BARS),
+            closes: values.closes.slice(-SCANNER_MAX_DAILY_BARS),
+          },
+          bars,
+        );
       }
     });
   }
+
+  // Nothing at all came back — that is an outage to report, not a thin scan to serve quietly.
+  if (unresolved === symbols.length && symbols.length > 0) {
+    throw lastFailure instanceof Error
+      ? lastFailure
+      : new Error('Alpaca bars are temporarily unavailable.');
+  }
+  return unresolved;
 };
 
 /** Keeps filling the cache after a truncated scan, so the next one covers more. */
-const warmDailyBars = (symbols: readonly string[], bars: number) => {
+const warmBars = (
+  symbols: readonly string[],
+  bars: number,
+  timeframe: ScannerIndicatorTimeframe,
+) => {
   if (warmInFlight || symbols.length === 0) return;
   warmInFlight = true;
-  void loadDailyBars(symbols.slice(0, SLOPE_WARM_SYMBOLS), bars, 2)
+  void loadBars(symbols.slice(0, SLOPE_WARM_SYMBOLS), bars, timeframe, 2)
     .catch(() => {
       // A warm is best effort: the next scan simply covers whatever did land.
     })
@@ -225,8 +346,11 @@ const warmDailyBars = (symbols: readonly string[], bars: number) => {
 /**
  * Attaches every locally rebuilt value a query needs — slopes, S/R levels, or both — to the
  * rows that can carry it. Only the rows the rest of the query already keeps are resolved,
- * most-traded first, so the cost follows what the scan is actually about to show. Both kinds
- * share one candidate pass and one fetch, sized by whichever needs the deeper history.
+ * most-traded first, so the cost follows what the scan is actually about to show.
+ *
+ * The work is grouped by timeframe, because a series is only comparable with itself: slopes
+ * are daily by their own validation, and each S/R geometry reads the timeframe its chip asked
+ * for. One fetch per timeframe, sized by whichever request on it needs the deeper history.
  */
 export const resolveScannerLocalSeries = async (
   rows: readonly ScannerRow[],
@@ -244,25 +368,47 @@ export const resolveScannerLocalSeries = async (
   })
     .filter((row) => row.assetGroup === 'stocks' && STOCK_SYMBOL_PATTERN.test(row.symbol))
     .sort((left, right) => right.quoteVolume - left.quoteVolume);
-
-  const bars = Math.max(requiredDailyBars(slopeRequests), requiredLevelBars(levelRequests));
   const symbols = candidates.map((row) => row.symbol);
-  const { missing } = readCachedBars(symbols, bars);
-  const fetched = missing.slice(0, SCANNER_MAX_SLOPE_SYMBOLS);
-  if (fetched.length > 0) await loadDailyBars(fetched, bars, 6);
-  const deferred = missing.slice(fetched.length);
-  if (deferred.length > 0) warmDailyBars(deferred, bars);
 
-  const { cached } = readCachedBars(symbols, bars);
+  const timeframes = new Map<ScannerIndicatorTimeframe, number>();
+  const need = (timeframe: ScannerIndicatorTimeframe, bars: number) =>
+    timeframes.set(timeframe, Math.max(timeframes.get(timeframe) ?? 0, bars));
+  // Slopes are defined on daily closes alone; that is why they carry no timeframe of their own.
+  if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
+  for (const request of levelRequests) {
+    need(request.timeframe, requiredLevelBars([request]));
+  }
+
+  const series = new Map<ScannerIndicatorTimeframe, Map<string, DailyBars>>();
+  let deferred = 0;
+  for (const [timeframe, bars] of timeframes) {
+    const { missing } = readCachedBars(symbols, bars, timeframe);
+    const fetching = missing.slice(0, SCANNER_MAX_SLOPE_SYMBOLS);
+    const unresolved = fetching.length > 0 ? await loadBars(fetching, bars, timeframe, 6) : 0;
+    const outstanding = missing.slice(fetching.length);
+    if (outstanding.length > 0) warmBars(outstanding, bars, timeframe);
+    // A rate-limited chunk narrows this scan the same way an unwarmed symbol does, and is
+    // reported the same way rather than passing for a complete answer.
+    deferred = Math.max(deferred, outstanding.length + unresolved);
+    series.set(timeframe, readCachedBars(symbols, bars, timeframe).cached);
+  }
+
   const resolved = candidates.flatMap((row) => {
-    const daily = cached.get(row.symbol);
-    if (!daily || daily.closes.length === 0) return [];
     const values: Record<string, number> = {};
-    for (const request of slopeRequests) {
-      Object.assign(values, scannerSlopeValues(daily.closes, request));
-    }
-    for (const request of levelRequests) {
-      Object.assign(values, scannerLevelValues(daily.highs, daily.lows, request));
+    // A row has to carry every series its filters read, or a chip would silently pass on a
+    // timeframe that never loaded.
+    for (const timeframe of timeframes.keys()) {
+      const bars = series.get(timeframe)?.get(row.symbol);
+      if (!bars || bars.closes.length === 0) return [];
+      if (timeframe === '1D') {
+        for (const request of slopeRequests) {
+          Object.assign(values, scannerSlopeValues(bars.closes, request));
+        }
+      }
+      for (const request of levelRequests) {
+        if (request.timeframe !== timeframe) continue;
+        Object.assign(values, scannerLevelValues(bars.highs, bars.lows, request));
+      }
     }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
@@ -270,9 +416,9 @@ export const resolveScannerLocalSeries = async (
   return {
     rows: resolved,
     warnings:
-      deferred.length > 0
+      deferred > 0
         ? [
-            `Slope and S/R conditions cover the ${resolved.length} most-traded matches so far. ${deferred.length} more are loading in the background — run the scan again shortly.`,
+            `Slope and S/R conditions cover the ${resolved.length} most-traded matches so far. ${deferred} more are loading in the background — run the scan again shortly.`,
           ]
         : [],
   };

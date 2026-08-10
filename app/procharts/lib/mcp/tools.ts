@@ -6,6 +6,7 @@ import {
   isScannerLevelFilterActive,
   normalizeScannerFieldFilters,
   resolveScannerLevelValue,
+  scannerLevelTimeframe,
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
@@ -132,7 +133,7 @@ const scannerLevelSummary = (
     const sameField = active.filter((other) => other.field === filter.field);
     const key =
       sameField.length > 1
-        ? `${filter.field}:${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}:${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`
+        ? `${filter.field}:${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}:${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}:${scannerLevelTimeframe(filter)}`
         : filter.field;
     summary[key] = Number(value.toFixed(4));
   }
@@ -896,8 +897,9 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'srResistanceDistance and srSupportDistance screen how far the last price is from the ' +
       'S/R Breaks levels, as a signed percentage of price: positive while the break is still ' +
       'ahead, negative once price has crossed it. Their length/length2 are the pivot Left/Right ' +
-      'bars (default 15/15), they are US stocks on daily bars only, and "within 2% of breaking ' +
-      'out" is {field: "srResistanceDistance", operator: "between", value: "0", valueTo: "2"}. ' +
+      'bars (default 15/15), timeframe picks the bars the levels are rebuilt on (default 1D), ' +
+      'they are US stocks only, and "within 2% of breaking out on the weekly" is ' +
+      '{field: "srResistanceDistance", operator: "between", value: "0", valueTo: "2", timeframe: "1W"}. ' +
       'Technical indicator filters support length/timeframe parameters and stock assets. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
     inputSchema: {
@@ -936,7 +938,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               timeframe: {
                 type: 'string',
                 enum: [...SCANNER_INDICATOR_TIMEFRAMES],
-                description: 'Optional indicator timeframe. Defaults to 1D.',
+                description:
+                  'Optional indicator timeframe, and the bars the S/R levels are rebuilt on. Defaults to 1D.',
               },
               target: {
                 type: 'string',

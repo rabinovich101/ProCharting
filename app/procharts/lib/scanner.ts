@@ -667,16 +667,19 @@ export const parseScannerPivotBars = (value: string | undefined): number | null 
 
 /**
  * Synthetic `row.technicals` key for a locally rebuilt S/R level. Like the slope keys, the
- * `@` never appears in a TradingView column, so these cannot collide with a fetched one.
+ * `@` never appears in a TradingView column, so these cannot collide with a fetched one. The
+ * timeframe rides in the same `|1W` suffix `scannerIndicatorColumn` uses, and is left off the
+ * daily default for the same reason it is there.
  */
 export const scannerLevelColumn = (
   field: ScannerLevelField,
   leftBars: string | number = SCANNER_PIVOT_BARS_DEFAULT,
   rightBars: string | number = SCANNER_PIVOT_BARS_DEFAULT,
+  timeframe?: string,
 ): string =>
   `${field === 'srResistanceDistance' ? 'SRR' : 'SRS'}@${leftBars || SCANNER_PIVOT_BARS_DEFAULT}:${
     rightBars || SCANNER_PIVOT_BARS_DEFAULT
-  }`;
+  }${indicatorTimeframeSuffix(timeframe)}`;
 
 /** The lookback is typed, so it is whole bars inside the cap or nothing. */
 export const parseScannerSlopeLookback = (value: string | undefined): number | null => {
@@ -831,6 +834,7 @@ export interface ScannerSlopeRequest {
 export interface ScannerLevelRequest {
   leftBars: number;
   rightBars: number;
+  timeframe: ScannerIndicatorTimeframe;
 }
 
 export interface ScannerRow {
@@ -1065,7 +1069,7 @@ export const stripScannerSlopes = (
 export const isScannerLevelFilterActive = (filter: ScannerFieldFilter): boolean =>
   isScannerLevelField(filter.field) && isScannerFieldFilterActive(filter);
 
-/** The pivot geometries a query has to rebuild, one entry per left/right pair. */
+/** The pivot geometries a query has to rebuild, one entry per left/right/timeframe triple. */
 export const collectScannerLevelRequests = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ScannerLevelRequest[] => {
@@ -1075,10 +1079,17 @@ export const collectScannerLevelRequests = (
     const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
     const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
     if (leftBars === null || rightBars === null) continue;
-    requests.set(`${leftBars}:${rightBars}`, { leftBars, rightBars });
+    const timeframe = scannerLevelTimeframe(filter);
+    requests.set(`${leftBars}:${rightBars}:${timeframe}`, { leftBars, rightBars, timeframe });
   }
   return Array.from(requests.values());
 };
+
+/** The timeframe a level filter reads, defaulting the way every indicator filter does. */
+export const scannerLevelTimeframe = (filter: ScannerFieldFilter): ScannerIndicatorTimeframe =>
+  SCANNER_INDICATOR_TIMEFRAMES.includes(filter.timeframe as ScannerIndicatorTimeframe)
+    ? (filter.timeframe as ScannerIndicatorTimeframe)
+    : SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
 
 /**
  * The gap between the last price and the level, as a signed percentage of price. Positive
@@ -1093,7 +1104,10 @@ export const resolveScannerLevelValue = (
   const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
   const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
   if (leftBars === null || rightBars === null) return undefined;
-  const level = row.technicals?.[scannerLevelColumn(filter.field, leftBars, rightBars)];
+  const level =
+    row.technicals?.[
+      scannerLevelColumn(filter.field, leftBars, rightBars, scannerLevelTimeframe(filter))
+    ];
   if (typeof level !== 'number' || !Number.isFinite(level)) return undefined;
   if (!Number.isFinite(row.price) || row.price <= 0) return undefined;
   const distance = filter.field === 'srResistanceDistance' ? level - row.price : row.price - level;
@@ -1134,6 +1148,16 @@ const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilte
 };
 
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
+  if (isScannerLevelField(filter.field)) {
+    // Two S/R chips differ only by their geometry and timeframe, so both belong to the
+    // identity or editing one would reopen — and removing one would delete — the other.
+    return [
+      filter.field,
+      filter.length ?? SCANNER_PIVOT_BARS_DEFAULT,
+      filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT,
+      scannerLevelTimeframe(filter),
+    ].join(':');
+  }
   if (!isScannerIndicatorField(filter.field)) return filter.field;
   if (isScannerCrossField(filter.field)) {
     const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
@@ -1185,12 +1209,16 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       return false;
   } else if (isScannerLevelField(field)) {
     // The pivot bars are ours to compute, so they are typed rather than picked off a served
-    // grid. Daily bars are the only history behind them, so no timeframe rides along.
+    // grid — every whole number inside the cap is a geometry the levels can be rebuilt at.
     if (candidate.length !== undefined && parseScannerPivotBars(candidate.length) === null)
       return false;
     if (candidate.length2 !== undefined && parseScannerPivotBars(candidate.length2) === null)
       return false;
-    if (candidate.timeframe !== undefined) return false;
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
   } else if (
     candidate.length !== undefined ||
     candidate.length2 !== undefined ||

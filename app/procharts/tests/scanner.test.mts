@@ -1163,6 +1163,11 @@ assert.equal(scannerLevelColumn('srResistanceDistance', 15, 15), 'SRR@15:15');
 assert.equal(scannerLevelColumn('srSupportDistance', '3', '8'), 'SRS@3:8');
 // Left at the defaults, a chip still names the geometry the indicator ships with.
 assert.equal(scannerLevelColumn('srSupportDistance'), 'SRS@15:15');
+// The timeframe rides in the same suffix an indicator column uses, and the daily default
+// stays bare, so a weekly level can never be read out of the daily series.
+assert.equal(scannerLevelColumn('srResistanceDistance', 15, 15, '1W'), 'SRR@15:15|1W');
+assert.equal(scannerLevelColumn('srResistanceDistance', 15, 15, '60'), 'SRR@15:15|60');
+assert.equal(scannerLevelColumn('srResistanceDistance', 15, 15, '1D'), 'SRR@15:15');
 
 const nearResistance = {
   field: 'srResistanceDistance',
@@ -1240,28 +1245,73 @@ assert.deepEqual(
 assert.deepEqual(stripScannerLocalFilters([nearResistance]), []);
 assert.deepEqual(stripScannerLocalFilters([slopedBand, nearResistance]), stripScannerSlopes([slopedBand]));
 
-// One pass per geometry, however many chips ask for it, and both sides share it.
+// One pass per geometry and timeframe, however many chips ask for it, and both sides of the
+// same pass share it.
 assert.deepEqual(
   collectScannerLevelRequests([
     nearResistance,
     { ...nearResistance, field: 'srSupportDistance' },
     { ...nearResistance, length: '3', length2: '8' },
+    { ...nearResistance, timeframe: '1W' },
   ]),
   [
-    { leftBars: 15, rightBars: 15 },
-    { leftBars: 3, rightBars: 8 },
+    { leftBars: 15, rightBars: 15, timeframe: '1D' },
+    { leftBars: 3, rightBars: 8, timeframe: '1D' },
+    { leftBars: 15, rightBars: 15, timeframe: '1W' },
   ],
 );
 // A chip with no condition typed in yet buys no fetch.
 assert.deepEqual(collectScannerLevelRequests([{ ...nearResistance, value: '' }]), []);
 
-// Validation: the pivot bars are whole bars inside the cap, and nothing else rides along.
+// A weekly chip reads the weekly series, and never the daily one that shares its geometry.
+const weeklyRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { 'SRR@15:15': 220.5, 'SRR@15:15|1W': 214.2 } },
+];
+assertDistance(
+  resolveScannerLevelValue(weeklyRows[0]!, { ...nearResistance, timeframe: '1W' }),
+  2,
+  'AAPL to its weekly resistance',
+);
+assertDistance(resolveScannerLevelValue(weeklyRows[0]!, nearResistance), 5, 'and its daily one');
+// A timeframe nobody resolved reads as no value rather than falling back to another series.
+assert.equal(
+  resolveScannerLevelValue(weeklyRows[0]!, { ...nearResistance, timeframe: '60' }),
+  undefined,
+);
+assert.deepEqual(
+  applyScannerQuery(weeklyRows, {
+    ...defaults,
+    fieldFilters: [{ ...nearResistance, timeframe: '1W', value: '0', valueTo: '3' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+
+// Two chips on one field differ only by geometry and timeframe, so both belong to the
+// identity — otherwise editing one would reopen the other.
+assert.notEqual(
+  scannerFilterIdentity(nearResistance),
+  scannerFilterIdentity({ ...nearResistance, timeframe: '1W' }),
+);
+assert.notEqual(
+  scannerFilterIdentity(nearResistance),
+  scannerFilterIdentity({ ...nearResistance, length: '5', length2: '5' }),
+);
+assert.equal(
+  scannerFilterIdentity(nearResistance),
+  scannerFilterIdentity({ ...nearResistance, value: '1', valueTo: '4' }),
+);
+
+// Validation: the pivot bars are whole bars inside the cap, the timeframe is one the scanner
+// serves, and nothing else rides along.
 assert.equal(isScannerFieldFilter(nearResistance), true);
 assert.equal(isScannerFieldFilter({ ...nearResistance, length: '1', length2: '100' }), true);
 assert.equal(isScannerFieldFilter({ ...nearResistance, length: '0' }), false);
 assert.equal(isScannerFieldFilter({ ...nearResistance, length: '2.5' }), false);
 assert.equal(isScannerFieldFilter({ ...nearResistance, length2: '101' }), false);
-assert.equal(isScannerFieldFilter({ ...nearResistance, timeframe: '1D' }), false);
+for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
+  assert.equal(isScannerFieldFilter({ ...nearResistance, timeframe }), true);
+}
+assert.equal(isScannerFieldFilter({ ...nearResistance, timeframe: '3' }), false);
 assert.equal(isScannerFieldFilter({ ...nearResistance, target: 'price' }), false);
 assert.equal(isScannerFieldFilter({ ...nearResistance, operator: 'abovePercent' }), false);
 assert.equal(isScannerFieldFilter({ ...nearResistance, operator: 'crossesUp' }), false);

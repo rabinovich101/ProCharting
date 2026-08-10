@@ -1079,8 +1079,10 @@ still ahead, negative that price has already crossed it, so "within 2% of breaki
 `between 0 and 2` and "just broke out" is `between -1 and 0`. Both carry the indicator's
 pivot inputs as Left/Right bars in the existing `length` / `length2` slots, typed rather than
 picked off a served grid (1–`SCANNER_MAX_PIVOT_BARS`, default 15/15), because the numbers are
-ours to compute. They take the plain numeric operators only: no target, no timeframe, no
-percentage bands — the value already *is* a percentage.
+ours to compute, and `timeframe` picks the bars the levels are rebuilt on — the full
+`SCANNER_INDICATOR_TIMEFRAMES` list, 1m through 1M, defaulting to 1D. They take the plain
+numeric operators only: no target and no percentage bands — the value already *is* a
+percentage.
 
 TradingView has no pivot column at all, so the levels are rebuilt in `lib/scannerLevels.ts`
 from the same daily bars the slopes use, through the very
@@ -1089,15 +1091,36 @@ from the same daily bars the slopes use, through the very
 force is the most recent pivot with `index + rightBars + 1 <= last`, matching Pine's
 `fixnan(pivothigh(…)[1])` lag, so the scanner quotes the level the chart actually draws and
 not the newest pivot the search can still find. `requiredLevelBars` asks for six pivot
-windows of history (196 daily bars at 15/15). The levels ride in `row.technicals` under
-synthetic `SRR@15:15` / `SRS@15:15` keys and cost no column budget; the percentage itself is
-derived at match time, against the live scanner price, in `resolveScannerLevelValue`.
+windows of history (196 bars at 15/15). The levels ride in `row.technicals` under synthetic
+`SRR@15:15` / `SRS@15:15` keys — with the same `|1W` timeframe suffix `scannerIndicatorColumn`
+uses, left off the daily default — and cost no column budget; the percentage itself is derived
+at match time, against the live scanner price, in `resolveScannerLevelValue`.
+
+Every timeframe is fetched natively (`ALPACA_TIMEFRAMES` maps the scanner's list onto
+Alpaca's `1Min`…`4Hour`, `1Day`, `1Week`, `1Month`) and cached under `symbol|timeframe`, so a
+weekly pivot can never read a daily bar. `resolveScannerLocalSeries` groups its requests by
+timeframe and fetches once per group; slopes stay daily because they are defined on daily
+closes alone. `CALENDAR_DAYS_PER_BAR` sizes each fetch window from the 6.5-hour regular
+session even though Alpaca also returns extended-hours bars, so intraday windows are
+deliberately generous — over-fetching costs bandwidth, under-fetching would quietly compute a
+pivot off a short series — and `PAGE_HEADROOM` shrinks the symbols-per-request accordingly.
+
+Two robustness properties the bar store needs once several timeframes are in play. A cached
+entry records the bar count its fetch **asked for**: a shorter answer is the provider's whole
+history, not a partial one, and without that the store would re-ask forever and never serve
+1M at all (Alpaca's tape starts in 2016, so a 196-bar monthly request cannot be filled). And
+a rate-limited request is retried with backoff, honouring `Retry-After`; a chunk that still
+will not answer narrows this scan through the same shortfall warning an unwarmed symbol does,
+rather than failing the whole query — only a group where *nothing* came back throws.
 
 `tests/scanner-levels.test.mts` runs the same bars through `scannerLevelValues` and through
 `computeIndicatorSeries('sr-breaks')` across four geometries and three histories and asserts
-they agree — the claim the whole filter rests on. Verified live on 2026-08-10: for ANET the
-scanner's Alpaca-derived levels (189.82 / 135.13) matched the levels computed from the
-chart's own Yahoo history (189.817 / 135.130).
+they agree — the claim the whole filter rests on. Verified live on 2026-08-10 against the
+chart's own Yahoo history: ANET daily 189.82 / 135.13 vs 189.817 / 135.130, and AAPL weekly
+288.62 / 243.42 exactly. **One caveat at 1M**: Alpaca's monthly history reaches back further
+than the chart's Yahoo feed (which starts ~5 years back), so the scanner can confirm a monthly
+pivot the monthly chart has no room to draw — AAPL's 182.94 is a real bar high in both, but
+only Alpaca carries the 15 months to its left that confirm it.
 
 Exact duplicate calculations are collapsed, inactive filters do not request
 data, and each query/provider request is capped to sixteen distinct non-base
