@@ -451,10 +451,15 @@
   display: flex;
   font: inherit;
   font-size: var(--type-body-dense-size);
-  height: 36px;
+  gap: 8px;
   justify-content: space-between;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  text-align: left;
   width: 100%;
+}
+.filterCatalog section > button > span {
+  min-width: 0;
 }
 .filterCatalog section > button:hover {
   background: var(--surface-soft);
