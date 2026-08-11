@@ -1,3 +1,29 @@
+# Main Chart Logo Letter Backplate
+
+Goal: make the transparent ProCharts artwork remain clearly separated from the chart by adding a CSS-only contour that follows every opaque SVG shape, without replacing or modifying the supplied vector asset.
+
+## Follow-up checklist
+
+- [x] Confirm the supplied SVG is transparent vector artwork and identify the smallest theme-safe styling change.
+- [x] Add a restrained navy alpha-following contour and cyan edge highlight to the logo.
+- [x] Add focused browser coverage for the computed logo treatment.
+- [x] Update the chart-overlay styling contract in `ARCHITECTURE.md`.
+- [x] Run focused Playwright/build checks and verify desktop/mobile light/dark rendering in browser DevTools.
+- [x] Record the review, remove generated browser artifacts, commit, push, and confirm only unrelated user changes remain.
+
+## Follow-up review
+
+Completed on 2026-08-11.
+
+- Kept the supplied 2100×520 transparent vector unchanged; no replacement SVG is required.
+- Added three small CSS `drop-shadow()` layers to the rendered image: two navy layers form the letter/icon backing and one low-opacity cyan layer provides the polished edge.
+- Extended the focused stock Playwright contract to verify that multiple alpha-following layers reach the browser. The full stock suite passes 7/7 and the production Next.js build passes.
+- Browser/DevTools QA passed at 1440×900, 390×844, and 360×800 in light and dark themes. The badge remains 140×34px on desktop and 132×32px on mobile, stays inside every viewport, preserves the chart canvas, and introduces no horizontal overflow.
+- The SVG loaded successfully with HTTP 200/304 responses. No application console or runtime errors appeared; the sole console error was the isolated environment's inability to resolve the optional Google Tag Manager host.
+- The browser session and local development server were closed, and no generated Playwright artifacts remain in the worktree.
+
+---
+
 # Main Chart Logo Polish
 
 Goal: replace the main chart's Buy/Sell controls with the supplied ProCharts vector logo, keep the instrument legend compact, and give the brand mark a polished gloss treatment that stays legible, responsive, and accessible across chart themes.
