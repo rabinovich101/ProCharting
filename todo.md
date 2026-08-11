@@ -1,88 +1,92 @@
-# Bar replay — TradingView parity
+# Persist and account-sync indicator pane sizes
 
-Reference: a 96-second screen recording of TradingView's Bar Replay on `BINANCE:BTCUSDT`,
-frame-extracted to read every control, tooltip, menu, dialog and state. Live inspection of
-tradingview.com was attempted and confirmed only one thing before hitting a wall: logged
-out, TV serves the same "Unlock Bar Replay" paywall the app already shipped, and no
-signed-in Chrome session was connected to this machine.
+Problem: dragging the RSI/MACD pane divider resizes the panes, but the sizes lived only in
+ephemeral React state (`indicatorPaneSizesByPane`), so every refresh reset them. And no
+chart layout had ever been synced to the account, so nothing followed the user to another
+session or PC.
 
-Scope decisions taken by the user: full intrabar "Update interval" exactly as TradingView,
-and replay stays signed-in only. TradingView's Replay Trading strip is out of scope.
+## Part 1 - persist pane sizes in the saved layout (fixes refresh)
+- [x] Add `paneStackPercents?: number[]` to `SavedChartPaneSnapshot`
+- [x] Write percents positionally in `buildSavedChartLayout`
+- [x] Restore percents in `restoreSavedChartLayout` (positional, id-churn safe)
+- [x] Persist on resize end via a commit token + effect (avoids stale drag closure)
+- [x] Add `indicatorPaneSizesByPane` to the autosave effect deps
 
-## Plan
+## Part 2 - sync all saved layouts to the account (fixes other session / PC)
+- [x] Migration `012_chart_layouts_client_sync.sql`: `client_id`, `deleted_at`, unique index
+- [x] New pure module `lib/chartLayoutSync.ts` (row mapping + last-write-wins merge)
+- [x] Pull effect on sign-in (merge, apply tombstones, re-apply active layout once)
+- [x] Debounced push effect for changed layouts
+- [x] Active-layout pointer via `is_autosave` (two-step flip)
+- [x] Tombstone on delete
+- [x] Admin dashboard: exclude tombstoned rows
 
-**1 · Design (design/WORKFLOW.md stages 1–4)**
-- [x] `design/proposals/bar-replay.md` from the template
-- [x] `design/gallery/components/bar-replay.html` — toolbar (rest/hover/active/disabled),
-      all three menus, Select-date modal, Leave dialog, start-point badge, veil, watermark
-- [x] `.pc-replay-*` recipes + `.pc-menu-eyebrow` / `.pc-menu-glyph` in `preview.css`,
-      card in `gallery/index.html`
-- [x] Reviewed in both themes against the extracted frames; fixed the watermark glyph
-      (filled disc, knocked-out chevrons) and a calendar grid overflow
-- [x] Promoted into `DESIGN.md`; proposal deleted
-
-**2 · State and truncation**
-- [x] `lib/replay.ts` — `ReplayState`, speeds, cursor lookup, forming candle, advance
-- [x] `displayPanes` memo wired into all six read seams; writers untouched
-- [x] `shouldFollowLatestCandle` guard so live bars cannot scroll the chart during replay
-- [x] View repositions and refits on every start-point change
-
-**3 · Intrabar update interval**
-- [x] Sub-bar fetch via the existing `fetchMarketCandles` (`endTime` + `limit`), cached and
-      prefetched one bar ahead, evicted outside the cursor window
-- [x] Playback timer honouring the nine reference speeds; auto-stop at the live edge
-
-**4 · Chrome**
-- [x] Floating toolbar, three menus, Select-date modal, Leave dialog with save/resume
-- [x] `Shift+→` step and `Shift+↓` play/pause
-- [x] Header button drives replay; the guest gate is unchanged
-
-**5 · Canvas**
-- [x] Picker line, future veil, `Re: Sat 27 Sep '25` axis badge, centred watermark
-- [x] Drawings confirmed still visible past the cutoff
-
-**6 · Verify**
-- [x] `tests/replay.test.mts` — 40 assertions, wired into `pnpm test`
-- [x] `tests/e2e/bar-replay.spec.ts` — 6 specs, all green
-- [x] Colour gate, `tsc`, `next lint` clean; full unit suite green
-- [x] Browser-verified in both themes on real Binance data
+## Verification
+- [x] Unit tests `tests/chart-layout-sync.test.mts` + package.json wiring
+- [x] Playwright: resize -> reload keeps sizes
+- [x] Playwright: resize -> clear localStorage, keep session -> reload restores from server
+- [x] Playwright: first-run seed does not overwrite the account
+- [x] Legacy layouts without `paneStackPercents` still load
+- [x] `pnpm test`, `next build`, `next lint`, console clean
+- [x] ARCHITECTURE.md updated
 
 ## Review
 
-**The one idea the feature rests on.** `pane.candles` is read in ~200 places and written in
-~9. Replay truncates from the *right*, which leaves index space untouched — bar 1 stays at
-index 1, so every view range, drawing anchor and indicator series keeps its meaning and
-only `candles.length` changes. That made it possible to leave every writer alone and insert
-a single derived `displayPanes` layer between state and renderer. Six read seams point at
-it; nothing below them knows replay exists. The alternative — threading a cursor through
-every consumer — would have touched hundreds of call sites.
+### What changed
 
-The cursor is stored as a **timestamp**, never an index, because history backfill prepends
-pages and shifts every index underneath it.
+**The refresh bug.** `indicatorPaneSizesByPane` had exactly three references in the
+codebase: its declaration, one read, one write. Nothing ever persisted it. Pane heights now
+ride in the saved layout as `SavedChartPaneSnapshot.paneStackPercents`.
 
-**What live data proved.** Stepping a 1D BTCUSDT chart at a 1h update interval produced
-open pinned at 30,466.93 across four steps while the low extended 30,372.48 → 30,278.08 and
-the close moved independently — a real candle forming hour by hour. A replay cursor placed
-on 2023-03-15 rendered O 24,670.41 H 25,196.97 L 23,896.95 C 24,285.66, matching Binance's
-own bar for that date exactly.
+They are stored **positionally** (`[price, oscillator0, oscillator1]`) rather than keyed by
+`ActiveIndicator.id`, because `restoreSavedChartLayout` regenerates every indicator id on
+restore — an id-keyed map would have silently fallen back to defaults on every reload. This
+was confirmed in the browser: after a reload the ids went from `rsi-1786453195659-3` to
+`rsi-1786453263260-3` while the sizes held.
 
-**Two fixes the browser found that review would not have.**
-- `focusReplayCursor` kept the trader's zoom, which on a fit-to-all chart meant a view range
-  wider than the history behind the cursor — a screenful of dead space to its left. Now
-  clamped to what actually exists.
-- The toolbar docked 12px from the bottom of the chart cell, covering the canvas time-axis
-  labels. It now clears the 38px axis first.
+Saving happens through a commit token plus an effect rather than from inside the drag's
+`stopResize`, because that pointer closure still holds the *pre-drag* sizes (the drag
+updates state functionally) and would have written stale percentages.
 
-**One spec change back-ported.** The gallery drew the future veil as `--scrim`. On the light
-canvas that reads as a selection, not as absent data — and the reference washes the future
-*out*, toward the background. The implementation fades toward `--surface-0` at 62%, and
-`DESIGN.md` plus the gallery page were updated to match rather than left to drift.
+**The cross-device half.** `public.chart_layouts` existed with RLS since migration 001 but
+had zero client code — the admin dashboard was reading a permanently empty table. Layouts
+now sync automatically whenever a session exists, using the browser client under the
+existing owner-scoped policies (same shape as the scanner-preset sync, no API route).
+Pure mapping/merge logic went into `lib/chartLayoutSync.ts` so the conflict rules are
+unit-testable; `page.tsx` (~28k lines) only gained effects.
 
-**Two things worth knowing for later.** Synthetic `mouseleave` does not reach React's
-delegated handler, so the pane hover ref survives it — a legend read after a scripted
-mousemove shows the hovered bar, not the cursor bar, and that cost a false alarm during
-verification. And Playwright's default substring name matching makes `{ name: 'Play' }`
-collide with "Replay speed" and "Close replay"; the transport locators need `exact: true`.
+Two extractions kept the diff honest: `lib/paneStackSizes.ts` now owns the stack-size
+maths that was inline in `page.tsx`, so its merge semantics have real tests.
 
-**Not built, deliberately.** TradingView's Replay Trading strip (paper trades placed inside
-a replay) is a separate feature and was excluded up front.
+### Three problems found and fixed during verification
+
+1. **Partial unique index broke the upsert.** `ON CONFLICT (user_id, client_id)` returned
+   `42P10`. Postgres can only infer a *partial* unique index when the statement carries a
+   matching `WHERE`, which PostgREST does not emit. Made the index non-partial — NULLs are
+   already distinct in Postgres, so rows predating the migration still do not collide.
+2. **A first-run seed clobbered the account.** On a machine with empty browser storage the
+   app seeds a default layout stamped `updatedAt = now`, which outranked every real layout
+   on the server; the first sync overwrote the user's layouts with an empty default. This
+   actually happened during testing. The seed is now excluded from the merge.
+3. **A dangling active-layout id.** When the merge drops the layout a browser had active,
+   the active id now falls back to the newest merged layout instead of pointing at nothing.
+
+### Deliberate choices
+
+- **Merge on the snapshot's `updatedAt`, not the row's `updated_at` column.** The
+  `set_chart_layouts_updated_at` trigger rewrites that column on every UPDATE, so it is
+  server write time; using it would rank a mechanical re-push above a newer edit made
+  elsewhere. (The scanner-preset sync merges on the column and has this latent bug — not
+  copied, and not fixed here since it is outside this task.)
+- **Tombstones instead of hard deletes**, or a layout deleted on one machine is resurrected
+  by the next push from another.
+- **The account layout is re-applied only on the first sync of a page session**, and only
+  when strictly newer, so a background sync can never yank a chart mid-use.
+- Sync failures degrade silently to the previous localStorage-only behavior.
+
+### Not done
+
+- The existing `Autosave` toggle stays localStorage-only and untouched; account sync is
+  separate and always on when signed in.
+- Signed-out users still get the guest-tier indicator reset on reload, so they have no
+  oscillator pane to restore. The sizes are written either way; nothing regressed.
