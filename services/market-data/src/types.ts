@@ -13,6 +13,47 @@ export interface Candle {
   volume: number;
 }
 
+export const validateCandle = (candle: Candle): string | null => {
+  if (!Number.isSafeInteger(candle.time) || candle.time <= 0) {
+    return 'time must be a safe integer greater than 0';
+  }
+  for (const field of ['open', 'high', 'low', 'close'] as const) {
+    if (!Number.isFinite(candle[field]) || candle[field] <= 0) {
+      return `${field} must be finite and greater than 0`;
+    }
+  }
+  if (!Number.isFinite(candle.volume) || candle.volume < 0) {
+    return 'volume must be finite and greater than or equal to 0';
+  }
+  if (candle.high < Math.max(candle.open, candle.close)) {
+    return 'high must be greater than or equal to open and close';
+  }
+  if (candle.low > Math.min(candle.open, candle.close)) {
+    return 'low must be less than or equal to open and close';
+  }
+  return null;
+};
+
+export interface ProviderCandleContext {
+  venue: Venue;
+  symbol: string;
+  interval: string;
+  provider: string;
+}
+
+export const filterValidProviderCandles = (
+  candles: readonly Candle[],
+  context: ProviderCandleContext,
+): Candle[] =>
+  candles.filter((candle) => {
+    const reason = validateCandle(candle);
+    if (reason === null) return true;
+    console.warn(
+      `[market-data] invalid provider candle omitted venue=${context.venue} symbol=${context.symbol} interval=${context.interval} time=${String(candle.time)} provider=${context.provider} reason=${reason}`,
+    );
+    return false;
+  });
+
 export type CandleTuple = [number, number, number, number, number, number];
 
 export const toTuple = (candle: Candle): CandleTuple => [

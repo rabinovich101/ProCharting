@@ -20,7 +20,7 @@ import { clearSeriesUnavailable, healthCheck, upsertCandles, type Db } from './d
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval } from './intervals.ts';
 import { config } from './config.ts';
-import { dedupeAndSort, isVenue, toTuple, type Candle } from './types.ts';
+import { dedupeAndSort, isVenue, toTuple, validateCandle, type Candle } from './types.ts';
 import { loadBacktestUniverse } from './universe.ts';
 import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
 
@@ -105,16 +105,17 @@ const parseCandleRows = (value: unknown): Candle[] => {
   if (!Array.isArray(value)) throw new Error('candles must be an array of [time, open, high, low, close, volume] rows.');
   if (value.length > MAX_INGEST_ROWS) throw new Error(`candles is capped at ${MAX_INGEST_ROWS} rows per call.`);
 
-  return value.flatMap((row): Candle[] => {
-    if (!Array.isArray(row) || row.length < 6) return [];
-    const [time, open, high, low, close, volume] = row.map(Number);
-    if (
-      ![time, open, high, low, close, volume].every(Number.isFinite) ||
-      time <= 0
-    ) {
-      return [];
+  return value.map((row, index): Candle => {
+    if (!Array.isArray(row) || row.length < 6) {
+      throw new Error(`candles[${index}] must be a [time, open, high, low, close, volume] row.`);
     }
-    return [{ time, open, high, low, close, volume }];
+    const [time, open, high, low, close, volume] = row;
+    const candle = { time, open, high, low, close, volume } as Candle;
+    const reason = validateCandle(candle);
+    if (reason !== null) {
+      throw new Error(`candles[${index}] is invalid: ${reason}.`);
+    }
+    return candle;
   });
 };
 

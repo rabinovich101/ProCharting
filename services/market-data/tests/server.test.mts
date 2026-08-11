@@ -87,7 +87,7 @@ test('nonempty external ingest clears unavailability without changing certified 
         venue: 'stocks',
         symbol: 'aapl',
         interval: '1d',
-        candles: [[1_700_000_000_000, 100, 102, 99, 101, 1_000]],
+        candles: [[1_700_000_000_000, 100, 102, 99, 101, 0]],
       }),
     });
 
@@ -100,6 +100,60 @@ test('nonempty external ingest clears unavailability without changing certified 
     assert.doesNotMatch(queries[1]!.text, /oldest_time\s*=/);
     assert.doesNotMatch(queries[1]!.text, /newest_time\s*=/);
     assert.doesNotMatch(queries[1]!.text, /tail_cursor\s*=/);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('external ingest rejects an invalid row instead of silently storing a partial batch', async () => {
+  let queryCount = 0;
+  const db = {
+    query: async () => {
+      queryCount += 1;
+      return { rowCount: 1, rows: [] };
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const base = `http://127.0.0.1:${address.port}/ingest`;
+    const request = (candles: unknown[]) =>
+      fetch(base, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ venue: 'stocks', symbol: 'AAPL', interval: '1d', candles }),
+      });
+
+    const mixedResponse = await request([
+      [1_700_000_000_000, 100, 102, 99, 101, 0],
+      [1_700_086_400_000, 100, 102, 99, 101, -1],
+    ]);
+    assert.equal(mixedResponse.status, 400);
+    assert.match(
+      ((await mixedResponse.json()) as { error: string }).error,
+      /candles\[1\].*volume must be finite/,
+    );
+
+    const envelopeResponse = await request([[1_700_000_000_000, 100, 100, 99, 101, 0]]);
+    assert.equal(envelopeResponse.status, 400);
+    assert.match(
+      ((await envelopeResponse.json()) as { error: string }).error,
+      /high must be greater than or equal/,
+    );
+
+    const coercedResponse = await request([['1700000000000', 100, 102, 99, 101, 0]]);
+    assert.equal(coercedResponse.status, 400);
+    assert.match(
+      ((await coercedResponse.json()) as { error: string }).error,
+      /time must be a safe integer greater than 0/,
+    );
+    assert.equal(queryCount, 0);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

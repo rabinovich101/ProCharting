@@ -13,6 +13,7 @@
     "start": "node dist/services/market-data/src/index.js",
     "dev": "node --experimental-strip-types src/index.ts",
     "backfill": "node --experimental-strip-types src/backfill.ts",
+    "repair-quarantined": "node --experimental-strip-types src/repair-quarantined-candles.ts",
     "test": "node --experimental-strip-types --test tests/*.test.mts"
   },
   "dependencies": {

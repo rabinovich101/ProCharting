@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Response } from '@playwright/test';
+
+import { signInAsTestUser } from './support/session';
 
 const createMockCandles = () => {
   const start = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -11,6 +13,46 @@ const createMockCandles = () => {
     const volume = 950_000 + index * 1_500;
 
     return [start + index * 86_400_000, open, high, low, close, volume];
+  });
+};
+
+const expectValidOhlcvResponse = async (response: Response) => {
+  expect(response.ok(), 'stock candle response is successful').toBe(true);
+
+  const payload: unknown = await response.json();
+  expect(Array.isArray(payload), 'stock candle response is an array').toBe(true);
+
+  const candles = payload as unknown[];
+  expect(candles.length, 'stock candle response is non-empty').toBeGreaterThan(0);
+
+  let previousTime = Number.NEGATIVE_INFINITY;
+  candles.forEach((candle, index) => {
+    expect(Array.isArray(candle), `candle ${index} is an array`).toBe(true);
+
+    const fields = candle as unknown[];
+    expect(fields, `candle ${index} has [time, open, high, low, close, volume]`).toHaveLength(6);
+    expect(
+      fields.every((field) => typeof field === 'number' && Number.isFinite(field)),
+      `candle ${index} contains six finite numbers`,
+    ).toBe(true);
+
+    const [time, open, high, low, close, volume] = fields as number[];
+    expect(time, `candle ${index} is strictly newer than the previous candle`).toBeGreaterThan(
+      previousTime,
+    );
+    expect(
+      [open, high, low, close].every((price) => price > 0),
+      `candle ${index} has positive OHLC prices`,
+    ).toBe(true);
+    expect(volume, `candle ${index} has non-negative volume`).toBeGreaterThanOrEqual(0);
+    expect(high, `candle ${index} high contains its OHLC envelope`).toBeGreaterThanOrEqual(
+      Math.max(open, close, low),
+    );
+    expect(low, `candle ${index} low contains its OHLC envelope`).toBeLessThanOrEqual(
+      Math.min(open, close, high),
+    );
+
+    previousTime = time;
   });
 };
 
@@ -323,21 +365,45 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await installMarketMocks(page);
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sign up' })).toBeVisible();
-  await expect(page.getByText('BTC/USDT 1D')).toBeVisible();
+  await expect(page.getByLabel('BTC/USDT 1D OHLC legend pane 1')).toBeVisible();
   await expect(page.getByText('Loading market data')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Stocks' }).click();
+  await page.getByLabel('Search symbols').fill('AAPL');
+  const stockResponsePromise = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/stocks',
+  );
+  await page.getByRole('option', { name: /AAPL.*Apple Inc/i }).click();
+  await expectValidOhlcvResponse(await stockResponsePromise);
+
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
+  await expect(page.getByText('STOCK:AAPL')).toHaveCount(0);
+  await expect(page.getByText('NASDAQ').first()).toBeVisible();
+  await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
+  await expect(page.getByText('AAPL/ 1D')).toHaveCount(0);
+  await expect(page.getByText('Vol · AAPL', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sell AAPL at 296.60' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Buy AAPL at 296.60' })).toBeVisible();
+  await expect(page.getByText('Crypto · Spot')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Indicators, account required' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Watchlist, details, and news' }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign up' })).toBeVisible();
+  await expect(page.getByText('Sign up to use watchlists.')).toBeVisible();
+});
+
+test('authenticated stock details use stock-specific key stats', async ({ page }) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page);
+  await page.goto('/');
 
   await page.getByRole('button', { name: 'Symbol search' }).click();
   await page.getByRole('tab', { name: 'Stocks' }).click();
   await page.getByLabel('Search symbols').fill('AAPL');
   await page.getByRole('option', { name: /AAPL.*Apple Inc/i }).click();
 
-  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
-  await expect(page.getByText('STOCK:AAPL')).toHaveCount(0);
-  await expect(page.getByText('NASDAQ').first()).toBeVisible();
-  await expect(page.getByText('AAPL 1D')).toBeVisible();
-  await expect(page.getByText('AAPL/ 1D')).toHaveCount(0);
   await expect(page.getByText('Stocks · Equity')).toBeVisible();
-  await expect(page.getByText('Crypto · Spot')).toHaveCount(0);
   await expect(page.getByText('Stock key stats')).toBeVisible();
   await expect(page.getByText('Market capitalization')).toBeVisible();
   await expect(page.getByText('4.64 T USD')).toBeVisible();
@@ -358,6 +424,7 @@ test('loads complete paginated 30-minute stock history beyond Yahoo intraday ran
   });
   const historyRequests: Array<{ count: number; endTime: string | null }> = [];
 
+  await signInAsTestUser(page);
   await installMarketMocks(page, (requestUrl) => {
     if (requestUrl.searchParams.get('interval') !== '30m') return createMockCandles();
 
@@ -451,10 +518,11 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   await searchInput.press('Enter');
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
-  await expect(page.getByText('AAPL 1D')).toBeVisible();
+  await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
 });
 
 test('indices tab exposes Yahoo benchmarks and selects an index through the Yahoo route', async ({ page }) => {
+  await signInAsTestUser(page);
   await installMarketMocks(page);
   await page.goto('/');
 
@@ -476,12 +544,13 @@ test('indices tab exposes Yahoo benchmarks and selects an index through the Yaho
   await indexOption.click();
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('^GSPC');
-  await expect(page.getByText('^GSPC 1D')).toBeVisible();
+  await expect(page.getByLabel('^GSPC 1D OHLC legend pane 1')).toBeVisible();
   await expect(page.getByText('Indices · Yahoo Finance')).toBeVisible();
   await expect(page.getByText('INDEX:^GSPC')).toHaveCount(0);
 });
 
 test('crypto spot details use market and tokenomics stats', async ({ page }) => {
+  await signInAsTestUser(page);
   await installMarketMocks(page);
   await page.goto('/');
 
@@ -496,6 +565,7 @@ test('crypto spot details use market and tokenomics stats', async ({ page }) => 
 });
 
 test('futures details use contract and derivatives stats', async ({ page }) => {
+  await signInAsTestUser(page);
   await installMarketMocks(page);
   await page.goto('/');
   await expect(page.getByText('Loading market data')).toHaveCount(0);

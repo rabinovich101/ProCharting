@@ -1,3 +1,70 @@
+# Production OHLCV Repairs
+
+Goal: close the production-audit findings without fabricating market data: reject malformed upstream candles, preserve and remove existing invalid rows before enforcing database invariants, re-fetch only trustworthy replacements, reconcile affected metadata, and reduce the server's root-disk/runtime risk.
+
+## Repair checklist
+
+- [x] Re-read the completed audit evidence and confirm the local worktree is clean.
+- [x] Trace the provider, gap-fill, backfill, external-ingest, and PostgreSQL write paths.
+- [x] Add one shared strict candle validator for finite values, positive OHLC, non-negative volume, and valid high/low envelopes.
+- [x] Make provider fetch paths omit and log invalid bars with venue, symbol, interval, time, provider, and reason; make external ingest reject invalid input.
+- [x] Keep a final invariant assertion inside `upsertCandles` so no caller can bypass validation.
+- [x] Add focused unit/integration tests for valid zero-volume bars and every invalid-candle category.
+- [x] Add an idempotent migration that quarantines invalid rows, removes them from the serving table, and installs equivalent PostgreSQL `CHECK` constraints.
+- [x] Add a targeted repair command that re-fetches quarantined keys and restores only exact, valid provider bars, leaving unresolved keys as chart gaps.
+- [x] Add a market-data container healthcheck and bounded Docker JSON-log retention.
+- [x] Update the stale stock/index Playwright expectations for the current guest-tier UI and add an explicit six-field OHLCV contract assertion.
+- [x] Connect to production through the configured SSH path without printing secrets or modifying `.env`.
+- [x] Back up/count the affected rows, deploy the migration and service, run the targeted re-fetch, and prove the serving table has zero invalid rows.
+- [x] Recompute VSH `30m` bounds, create/reconcile LMT `1w` state if needed, and diagnose AAPL `1d` cursor provenance before changing it.
+- [x] Inspect root-disk consumers and reclaim only unused Docker/cache/log data; configure durable retention and re-check free space.
+- [x] Inspect the pooler listener/firewall and remote `TEST/` ownership; change them only when the safe intended state is provable.
+- [x] Evaluate the guarded multi-interval backfill after the repair; intentionally defer it as separate archive-capacity work and record why it is unsafe to start in this rollout.
+- [x] Run the market-data tests/build, relevant app checks, Playwright, and browser DevTools verification.
+- [x] Update `ARCHITECTURE.md` with the validated write boundary, quarantine/repair flow, and runtime safeguards.
+- [x] Complete the review below, commit, push, remove generated test artifacts, and confirm no task-owned worktree changes remain.
+
+## Repair review
+
+Repair date: 2026-08-11.
+
+### Verdict
+
+The production OHLCV integrity repair passes. The serving table now contains zero malformed candles, all four database invariants are validated, every tested lake/app response follows the strict oldest-first `[time, open, high, low, close, volume]` contract, and the production AAPL and S&P 500 charts render matching OHLC and Volume legends. No additional integrity fix is needed for this rollout.
+
+The 59 provider-invalid or unavailable quarantined timestamps intentionally remain chart gaps. Inventing or interpolating replacement market data would violate the repair goal.
+
+### Production migration and targeted repair
+
+- Migration `013_market_candles_integrity.sql` completed in one transaction. It copied all 61 pre-existing invalid rows to `market_candles_quarantine`, removed them from `market_candles`, and installed the finite-OHLCV, positive-OHLC, non-negative-volume, and high/low-envelope checks.
+- The targeted exact-timestamp Yahoo repair processed all 61 audit rows: two AEMD daily candles were restored, 59 remained unresolved, and none were skipped. Both repaired keys are present in `market_candles`; zero unresolved keys are present there.
+- A full serving-table predicate check returned `invalid_serving=0`. All four constraints exist with `convalidated=true`.
+- The quarantine audit trail remains complete: 61 total rows, two with `repaired_at`, and 59 unresolved rows with the provider reason and attempt metadata retained.
+- VSH `30m` bounds were reconciled to `1595856600000` through `1786116600000`. LMT `1w` state was created with bounds `18000000` through `1786046668000`. AAPL `1d` was correctly left unchanged because its newer served bound and older contiguous backfill cursor have different documented meanings.
+
+### Runtime and storage
+
+- The deployed market-data container is `running` and `healthy`, has zero restarts, returns HTTP 200 with `{"ok":true,"db":"up"}`, and is localhost-bound on port 8080. Its Docker JSON logs are limited to three 10 MB files.
+- The app returns HTTP 200 on localhost:3000, PostgreSQL accepts connections, and the Supabase pooler is healthy with zero restarts. Pooler ports 5432 and 6543 are localhost-only and its logs use the same three-by-10 MB retention.
+- Root usage fell from the audited 92% to 77%; after the final build-cache cleanup it has 6.8 GB free. PostgreSQL remains bind-mounted at `/home/ooo/procharts-supabase/runtime/volumes/db/data` on the dedicated 1.6 TB disk, which is 1% used with about 1.6 TB free.
+- The untracked remote `TEST/` directory was moved recoverably to `/home/ooo/procharts-supabase/runtime/quarantine/runner-TEST-20260811T152200Z`. The pre-hardening runtime Compose backup remains at `/home/ooo/procharts-supabase/runtime/quarantine/supabase-docker-compose.pre-pooler-hardening-20260811T152200Z.yml`.
+
+### Data and end-to-end verification
+
+- Market-data verification passed: 132 tests passed, one macOS-only test skipped, zero failed; TypeScript and Docker builds passed; the deployment harness passed; and the migration was applied twice to disposable PostgreSQL with one valid row retained, four malformed rows quarantined, and all constraints validated.
+- The updated stock/index Playwright suite passed 7/7 locally. `git diff --check`, Compose validation, and the market-data deployment health gates passed.
+- Production app requests for AAPL `1d`, S&P 500 `1d`, VSH `30m`, and LMT `1w` each returned HTTP 200 with 1,000 strictly valid tuples. The direct lake reported AAPL, S&P 500, and LMT from `db`; VSH was `mixed` after a valid current-tail fill. Valid zero-volume S&P 500 and VSH bars remained present.
+- Stored latest-row samples matched the served tuple order and invariants. Examples included AAPL `[1786455000000,307.75,309.970001220703,305.670013427734,306.234985351562,7448060]` and VSH `[1786463950000,33.3619003295898,33.3619003295898,33.3619003295898,33.3619003295898,0]`.
+- The production Playwright/CDP smoke passed for AAPL and `^GSPC`: both returned 1,000 valid tuples, rendered OHLC and Volume legends, and produced no application console or page errors. The test environment could not resolve optional Google Tag Manager and Cloudflare analytics hosts; both same-origin chart/data paths were unaffected and HTTP 200.
+
+### Backfill decision and cleanup
+
+- No full-market backfill or deployment process is running. The universe-wide 12,690-symbol by 11-interval archive expansion was deliberately not started: it is separate coverage work, is expected to run for days, can add tens of gigabytes even in Yahoo-only mode, and the runner has no continuous disk stop while Docker root has only 6.8 GB free.
+- Current stock ingestion-state coverage remains 12,494 daily states, four `30m`, two `1h`, two `4h`, one `12h`, and four weekly states; missing intervals should be scheduled only after adding stronger root/data-disk capacity controls. This deferral does not weaken the completed write-time or database integrity guarantees.
+- The deployment bundle, SSH askpass helper, audit helper, temporary runtime Compose copy, Playwright/browser sessions, and unused Docker build cache were removed. `.env` was not modified or printed. The unrelated user-owned `app/procharts/public/procharts_logo_transparent_vector.svg` remains untouched and untracked.
+
+---
+
 # Production OHLCV Storage Audit
 
 Goal: verify, without manually changing production data, that the deployed market-data lake follows the documented plan: PostgreSQL is on the dedicated data volume, every stored candle has time/open/high/low/close/volume, ingestion progress is coherent, and the service and application paths are healthy.
