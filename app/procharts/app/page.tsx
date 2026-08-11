@@ -901,7 +901,7 @@ interface ChartSettingsState {
   showBarChangeValues: boolean;
   showVolumeValue: boolean;
   showLastDayChange: boolean;
-  showBuySellButtons: boolean;
+  showChartLogo: boolean;
   showIndicatorLegendTitles: boolean;
   showIndicatorLegendInputs: boolean;
 }
@@ -1093,9 +1093,20 @@ const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   showBarChangeValues: true,
   showVolumeValue: false,
   showLastDayChange: false,
-  showBuySellButtons: true,
+  showChartLogo: true,
   showIndicatorLegendTitles: true,
   showIndicatorLegendInputs: true,
+};
+const normalizePersistedChartSettings = (
+  settings?: Partial<ChartSettingsState> & { showBuySellButtons?: boolean }
+): ChartSettingsState => {
+  const { showBuySellButtons, ...currentSettings } = settings ?? {};
+
+  return {
+    ...DEFAULT_CHART_SETTINGS,
+    ...currentSettings,
+    showChartLogo: settings?.showChartLogo ?? showBuySellButtons ?? DEFAULT_CHART_SETTINGS.showChartLogo,
+  };
 };
 const DEFAULT_PRICE_SCALE_MODE: PriceScaleMode = 'regular';
 const PRICE_SCALE_MODE_OPTIONS: ReadonlyArray<{
@@ -21251,7 +21262,7 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     setLayoutSync({ ...DEFAULT_LAYOUT_SYNC, ...layout.layoutSync });
     setChartStyle(layout.chartStyle);
     setTheme(layout.theme);
-    setChartSettings({ ...DEFAULT_CHART_SETTINGS, ...layout.chartSettings });
+    setChartSettings(normalizePersistedChartSettings(layout.chartSettings));
     const restoredIndicators = copyIndicatorsForSnapshot(layout.indicators).map((indicator, index) => ({
       ...indicator,
       id: `${indicator.definitionId}-${restoreNonce}-${index}`,
@@ -21669,10 +21680,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       showBarChangeValues,
       showVolumeValue,
       showLastDayChange,
-      showBuySellButtons,
+      showChartLogo,
     } = chartSettings;
     const showLegendLine = showSymbolTitle || showStatusLine || showVolumeValue || showLastDayChange;
-    if (!showLegendLine && !showBuySellButtons) return null;
+    const showPrimaryChartLogo = paneIndex === 0 && showChartLogo;
+    if (!showLegendLine && !showPrimaryChartLogo) return null;
 
     const timeframeLabel = formatTimeframeLabel(pane.timeframe);
     const symbolLabel = formatSymbol(pane.symbol, symbolSearchOptions);
@@ -21770,33 +21782,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             )}
           </div>
         )}
-        {showBuySellButtons && (
-          <div className="buy-sell-buttons">
-            <button
-              type="button"
-              className="buy-sell-button sell"
-              aria-label={`Sell ${symbolLabel} at ${formatPrice(latestCandle.close, legendPriceDecimals)}`}
-              onClick={() => {
-                setActivePaneIndex(paneIndex);
-                setHeaderPanel('trade');
-              }}
-            >
-              <strong>{formatPrice(latestCandle.close, legendPriceDecimals)}</strong>
-              <span>SELL</span>
-            </button>
-            <span className="buy-sell-spread">0.00</span>
-            <button
-              type="button"
-              className="buy-sell-button buy"
-              aria-label={`Buy ${symbolLabel} at ${formatPrice(latestCandle.close, legendPriceDecimals)}`}
-              onClick={() => {
-                setActivePaneIndex(paneIndex);
-                setHeaderPanel('trade');
-              }}
-            >
-              <strong>{formatPrice(latestCandle.close, legendPriceDecimals)}</strong>
-              <span>BUY</span>
-            </button>
+        {showPrimaryChartLogo && (
+          <div className="chart-brand-badge" aria-hidden="true">
+            <img
+              className="chart-brand-logo"
+              src="/procharts_logo_transparent_vector.svg"
+              alt=""
+              draggable={false}
+            />
           </div>
         )}
       </div>
@@ -21851,7 +21844,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       >
         {toggleItems.map((item) => renderToggleItem(item.key, item.label))}
         <div className="legend-context-menu-separator" role="separator" />
-        {renderToggleItem('showBuySellButtons', 'Show Buy/Sell buttons')}
+        {renderToggleItem('showChartLogo', 'Show chart logo')}
         <div className="legend-context-menu-separator" role="separator" />
         {indicatorItems.map((item) => renderToggleItem(item.key, item.label))}
         <div className="legend-context-menu-separator" role="separator" />
@@ -22804,19 +22797,13 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     : null;
 
   // Keep the price-pane indicator legend just below whatever the instrument
-  // legend occupies: OHLC line (~24px) plus optional Buy/Sell buttons (~36px).
+  // legend occupies: OHLC line (~24px) plus the optional primary-pane logo (~36px).
   const instrumentLegendLineVisible =
     chartSettings.showSymbolTitle ||
     chartSettings.showStatusLine ||
     chartSettings.showVolumeValue ||
     chartSettings.showLastDayChange;
-  const priceIndicatorLegendTop = instrumentLegendLineVisible
-    ? chartSettings.showBuySellButtons
-      ? 64
-      : 28
-    : chartSettings.showBuySellButtons
-      ? 44
-      : 8;
+  const primaryChartLogoVisible = paneIndex === 0 && chartSettings.showChartLogo;
 
   return (
     <div
@@ -22828,8 +22815,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           <div
             className="indicator-legend-overlay indicator-legend-overlay-price"
             data-visual-pane="price"
+            data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
+            data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
             aria-label={`Price indicators pane ${paneIndex + 1}`}
-            style={{ top: priceIndicatorLegendTop }}
         >
           {priceIndicators.map((indicator) => renderLegendRow(indicator, 'below', priceIndicatorIds))}
         </div>
@@ -27944,10 +27932,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         <label className="setting-row">
                           <input
                             type="checkbox"
-                            checked={chartSettings.showBuySellButtons}
-                            onChange={(event) => updateChartSetting('showBuySellButtons', event.target.checked)}
+                            checked={chartSettings.showChartLogo}
+                            onChange={(event) => updateChartSetting('showChartLogo', event.target.checked)}
                           />
-                          <span>Show Buy/Sell buttons</span>
+                          <span>Show chart logo</span>
                         </label>
                         <label className="setting-row">
                           <input

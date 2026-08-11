@@ -3048,63 +3048,86 @@ button.watchlist-advanced-row:hover {
   font-style: normal;
 }
 
-.buy-sell-buttons {
-  align-items: stretch;
-  display: flex;
-  gap: 3px;
-}
-
-.buy-sell-button {
-  align-items: center;
-  background: transparent;
-  border: 1px solid;
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  font-family: inherit;
+.chart-brand-badge {
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+  backdrop-filter: blur(8px) saturate(125%);
+  background:
+    radial-gradient(circle at 18% -40%, rgba(37, 99, 235, 0.42), transparent 58%),
+    linear-gradient(135deg, #1f1633 0%, #0b1830 54%, #061426 100%);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.5),
+    0 5px 16px rgba(2, 8, 23, 0.24),
+    0 0 14px rgba(14, 165, 233, 0.1);
+  box-sizing: border-box;
   height: 34px;
-  justify-content: center;
-  line-height: 1.15;
-  padding: 0;
-  width: 65px;
+  isolation: isolate;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 7px;
+  pointer-events: none;
+  position: relative;
+  width: 140px;
 }
 
-.buy-sell-button strong {
-  font-size: var(--type-body-dense-size);
-  font-weight: var(--type-body-dense-weight);
+.chart-brand-badge::before,
+.chart-brand-badge::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
 }
 
-.buy-sell-button span {
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-body-dense-strong-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
+.chart-brand-badge::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.05) 46%,
+    transparent 58%
+  );
+  inset: 0;
+  z-index: 2;
 }
 
-.buy-sell-button.sell {
-  border-color: #f23645;
-  color: #f23645;
+.chart-brand-badge::after {
+  animation: chart-brand-gloss-sweep 1100ms cubic-bezier(0.22, 1, 0.36, 1) 450ms both;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.04) 28%,
+    rgba(255, 255, 255, 0.32) 50%,
+    rgba(255, 255, 255, 0.04) 72%,
+    transparent 100%
+  );
+  bottom: -45%;
+  left: -70%;
+  top: -45%;
+  transform: translateX(0) skewX(-18deg);
+  width: 48%;
+  z-index: 3;
 }
 
-.buy-sell-button.sell:hover {
-  background: rgba(242, 54, 69, 0.08);
+.chart-brand-logo {
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  position: relative;
+  width: 100%;
+  z-index: 1;
 }
 
-.buy-sell-button.buy {
-  border-color: #2962ff;
-  color: #2962ff;
+@keyframes chart-brand-gloss-sweep {
+  to {
+    transform: translateX(440%) skewX(-18deg);
+  }
 }
 
-.buy-sell-button.buy:hover {
-  background: rgba(41, 98, 255, 0.08);
-}
-
-.buy-sell-spread {
-  align-items: center;
-  color: var(--text-muted);
-  display: flex;
-  font-size: var(--type-micro-cap-size);
-  padding: 0 1px;
+@media (prefers-reduced-motion: reduce) {
+  .chart-brand-badge::after {
+    animation: none;
+    display: none;
+  }
 }
 
 .legend-context-menu {
@@ -3190,6 +3213,19 @@ button.watchlist-advanced-row:hover {
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: thin;
+  top: 8px;
+}
+
+.indicator-legend-overlay-price[data-instrument-legend-line='visible'] {
+  top: 28px;
+}
+
+.indicator-legend-overlay-price[data-chart-logo='visible'] {
+  top: 44px;
+}
+
+.indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
+  top: 66px;
 }
 
 .indicator-legend-row {
@@ -5938,6 +5974,21 @@ button.watchlist-advanced-row:hover {
 }
 
 @media (max-width: 520px) {
+  .chart-brand-badge {
+    border-radius: 5px;
+    height: 32px;
+    padding: 2px 6px;
+    width: 132px;
+  }
+
+  .indicator-legend-overlay-price[data-instrument-legend-line='visible'] {
+    top: 52px;
+  }
+
+  .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
+    top: 88px;
+  }
+
   .chart-scale-settings {
     right: 3px;
   }
@@ -6454,6 +6505,10 @@ button.watchlist-advanced-row:hover {
 }
 
 @media (max-width: 380px) {
+  .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
+    top: 112px;
+  }
+
   .toolbar-menu,
   .align-right .toolbar-menu {
     top: 88px;

@@ -1266,6 +1266,28 @@ client enriches existing seed rows that lack an image while preserving any stron
 Finnhub/provider logo, so an already-curated ticker such as `AAPL` gains its logo as
 soon as search returns rather than only after selection.
 
+## Main Chart Brand Overlay
+
+The primary price pane's instrument legend owns the chart brand mark. In
+`renderInstrumentLegend`, the supplied
+`public/procharts_logo_transparent_vector.svg` replaces the former Buy/Sell
+action row with a non-interactive, accessibility-hidden image; split-layout
+secondary panes keep their instrument legends but do not repeat the logo. The
+`showChartLogo` chart setting controls this row in both the legend context menu
+and chart settings. Restoring an older saved layout maps its legacy
+`showBuySellButtons` preference to `showChartLogo` and removes the retired key,
+so existing visibility choices survive without restoring trading actions.
+
+`.chart-brand-badge` keeps the former control row's 34px footprint (32px on
+small screens), providing a theme-independent midnight backing for the SVG's
+white wordmark, a static top-surface highlight, and one compositor-friendly
+sheen sweep. Reduced-motion mode removes the sweep while retaining the static
+polish. Price-indicator legend clearance reserves the extra row only in pane
+zero; mobile breakpoints add clearance when the full OHLC/change line wraps to
+two or three rows. This prevents duplicate branding, empty vertical gaps in
+split layouts, and collisions at 360px without hiding chart data. The overlay
+change does not alter renderer, candle, or trading-panel boundaries.
+
 ## Market Session and Extended-Hours Quote
 
 Yahoo-backed instruments carry a trading session. `app/api/stocks/_lib.ts` parses
@@ -2114,22 +2136,23 @@ The chart app supports:
   symbol/timeframe title, and
   muted O/H/L/C letters with values colored by bar direction from the active
   candle palette. Optional inline items (bar change, compact `Vol`, last-day
-  change vs the previous UTC day's close) and TradingView-style SELL/BUY outline
-  buttons (last close price, opening the broker dialog) sit beneath the title;
-  all of them are toggleable.
+  change vs the previous UTC day's close) remain toggleable. The primary pane's
+  optional ProCharts logo sits beneath the title in the former action-row
+  footprint; it is non-interactive and secondary split panes do not repeat it.
 - Right-clicking the instrument legend opens a TradingView-parity context menu
   (portal at the cursor, 32px rows, left check cell, separators, gear-icon
   `Settings…` item that opens the chart settings dialog on the Status line tab).
   Every toggle applies immediately and closes the menu. The toggles live in
   `ChartSettingsState` (`showSymbolTitle`, `showStatusLine` = Chart values,
   `showBarChangeValues`, `showVolumeValue`, `showLastDayChange`,
-  `showBuySellButtons`, `showIndicatorLegendTitles`,
+  `showChartLogo`, `showIndicatorLegendTitles`,
   `showIndicatorLegendInputs`, `showIndicatorLegend` = Indicator values) and are
-  merged over `DEFAULT_CHART_SETTINGS` when saved layouts apply, so older
-  layouts keep working. Indicator legend rows honor the titles/inputs/values
-  toggles independently (title-only, values-only, or hidden), and the price-pane
-  indicator legend reflows its top offset based on legend line and Buy/Sell
-  button visibility.
+  normalized over `DEFAULT_CHART_SETTINGS` when saved layouts apply, including
+  migration of the former Buy/Sell visibility preference, so older layouts keep
+  working. Indicator legend rows honor the titles/inputs/values toggles
+  independently (title-only, values-only, or hidden), and the price-pane
+  indicator legend reflows its top offset based on legend-line and primary-logo
+  visibility.
 - Chart canvas layout keeps an internal left plot gutter inside the chart layer
   so moving candle, grid, drawing, volume, indicator, and crosshair lines start
   away from the drawing-tool rail boundary, matching TradingView's visual
