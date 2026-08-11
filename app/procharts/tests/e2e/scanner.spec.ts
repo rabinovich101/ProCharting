@@ -843,7 +843,7 @@ test('discovers canonical indicator names and restores indicator parameters', as
     'Exponential Moving Average (EMA)',
     'EMA Cross',
     'Relative Strength Index (RSI)',
-    'Moving Average Convergence Divergence (MACD)',
+    'MACD Level (MACD)',
     'Average True Range (ATR)',
     'Average True Range Percent (ATR %)',
     'Relative volume',
