@@ -394,6 +394,20 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
       ),
     )
     .toBe(true);
+  await expect(chartBadge).toHaveCSS('background-image', 'none');
+  await expect(chartBadge).toHaveCSS('border-top-style', 'none');
+  await expect(chartBadge).toHaveCSS('box-shadow', 'none');
+  await expect
+    .poll(() =>
+      chartBadge.evaluate((badge) => {
+        const glossStyle = getComputedStyle(badge, '::after');
+        const maskImage =
+          glossStyle.getPropertyValue('mask-image') ||
+          glossStyle.getPropertyValue('-webkit-mask-image');
+        return maskImage !== '' && maskImage !== 'none';
+      }),
+    )
+    .toBe(true);
   await expect
     .poll(() =>
       chartLogo.evaluate(

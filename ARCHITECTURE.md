@@ -1279,14 +1279,13 @@ and chart settings. Restoring an older saved layout maps its legacy
 so existing visibility choices survive without restoring trading actions.
 
 `.chart-brand-badge` keeps the former control row's 34px footprint (32px on
-small screens), providing a theme-independent midnight backing for the SVG's
-white wordmark, a static top-surface highlight, and one compositor-friendly
-sheen sweep. The image itself adds a compact navy alpha-following contour and
-cyan edge highlight, so the backing traces every SVG letter and icon instead
-of depending only on the rectangular plate. Reduced-motion mode removes the
-sweep while retaining the static polish. Price-indicator legend clearance
-reserves the extra row only in pane zero; mobile breakpoints add clearance when
-the full OHLC/change line wraps to
+small screens) but is visually transparent: it has no background, border,
+radius, backdrop blur, or card shadow. The image adds a compact navy
+alpha-following contour and cyan edge highlight, while the one-shot gloss uses
+the same SVG as a CSS mask so the sheen is painted only inside the letters and
+icon. Reduced-motion mode removes the masked sweep while retaining the static
+contour. Price-indicator legend clearance reserves the extra row only in pane
+zero; mobile breakpoints add clearance when the full OHLC/change line wraps to
 two or three rows. This prevents duplicate branding, empty vertical gaps in
 split layouts, and collisions at 360px without hiding chart data. The overlay
 change does not alter renderer, candle, or trading-panel boundaries.

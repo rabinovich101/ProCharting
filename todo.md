@@ -1,3 +1,30 @@
+# Transparent Main Chart Logo Correction
+
+Goal: remove the visible rounded background from the chart logo while preserving its responsive footprint, alpha-following contour, and polished gloss directly on the transparent SVG artwork.
+
+## Correction checklist
+
+- [x] Confirm from the supplied screenshot and CSS that the unwanted rectangle comes from the badge wrapper, not the SVG.
+- [x] Remove the wrapper background, border, radius, backdrop blur, and card shadow without changing chart spacing.
+- [x] Clip the gloss sweep to the SVG silhouette so it appears only inside the logo artwork.
+- [x] Strengthen focused Playwright coverage for a transparent wrapper and masked gloss.
+- [x] Update `ARCHITECTURE.md` to document the transparent overlay contract.
+- [x] Run focused Playwright/build checks and browser/DevTools QA against the supplied light-theme case at desktop/mobile layouts.
+- [x] Record the review, clean generated artifacts, commit, push, and confirm a clean worktree.
+
+## Correction review
+
+Completed on 2026-08-11.
+
+- Confirmed from the supplied production screenshot that the unwanted navy capsule was produced by `.chart-brand-badge`; the SVG itself remains transparent and unchanged.
+- Removed the wrapper's background, border, radius, backdrop blur, and box shadow. The wrapper retains only its existing responsive dimensions so chart and indicator spacing do not move.
+- Rebuilt the one-shot gloss as an SVG-masked highlight. It can paint only inside the logo's letters and icon, while the existing navy/cyan `drop-shadow()` contour continues to follow the artwork's alpha channel.
+- Added Playwright assertions for `background-image: none`, no border, no box shadow, a present SVG mask, and multiple contour layers. The focused stock suite passes 7/7 and the production Next.js build passes.
+- In-app browser/DevTools QA passed at 1440×900, 390×844, and 360×800 in the screenshot's light theme. At every size the wrapper computed to a transparent background, 0px border, and no shadow; the logo stayed within the viewport with zero horizontal overflow.
+- Browser screenshots showed only the logo artwork over the chart. No console warning/error appeared, and the temporary browser tab, viewport override, development server, and generated Playwright artifacts were cleaned up.
+
+---
+
 # Main Chart Logo Letter Backplate
 
 Goal: make the transparent ProCharts artwork remain clearly separated from the chart by adding a CSS-only contour that follows every opaque SVG shape, without replacing or modifying the supplied vector asset.
