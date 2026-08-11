@@ -394,6 +394,13 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
       ),
     )
     .toBe(true);
+  await expect
+    .poll(() =>
+      chartLogo.evaluate(
+        (logo) => (getComputedStyle(logo).filter.match(/drop-shadow\(/g) ?? []).length,
+      ),
+    )
+    .toBeGreaterThanOrEqual(2);
   await expect(page.getByRole('button', { name: /^(?:Buy|Sell) AAPL at/ })).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
