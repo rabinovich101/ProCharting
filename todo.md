@@ -1,3 +1,38 @@
+# TradingView Right Price-Scale Typography Parity
+
+Goal: make the right-side price scale and live-price badge use the same deliberate color and typographic weight as TradingView, while preserving ProCharting's existing scale geometry, up/down colors, responsiveness, and saved settings.
+
+## Design direction
+
+- **Color:** retain the established TradingView bull/bear fills (`#089981` / `#f23645`) and calibrate the ordinary scale text plus live-price text against the current TradingView reference in both light and dark themes.
+- **Type:** keep the existing canvas-safe Rubik/system UI stack and current 14px desktop / 13px compact sizing; change only the measured weight/foreground treatment needed for parity.
+- **Layout:** keep the current dynamic axis width, 8px outer inset, right alignment, label heights, countdown hierarchy, and overlap rules unchanged.
+- **Signature:** the live market price should read as the scale's clearest value through TradingView-like contrast and emphasis, without adding decoration.
+
+## Checklist
+
+- [x] Trace the main-canvas price-scale and live-price rendering path, current palette, prior TradingView benchmark, and existing browser coverage.
+- [x] Inspect the current TradingView right price scale and live-price badge at desktop size, recording color and font-weight evidence.
+- [x] Compare ProCharting in light and dark themes and isolate the smallest styling mismatch.
+- [x] Implement the price-scale typography adjustment without changing chart geometry or behavior.
+- [x] Add focused Playwright/devtools-visible assertions for the right-axis text color and weight contract.
+- [x] Update `ARCHITECTURE.md` with the confirmed canvas typography contract.
+- [x] Run focused static/build checks and Playwright coverage.
+- [x] Verify the finished chart in browser DevTools at desktop and compact widths in light and dark themes.
+- [x] Complete the review below, remove generated browser artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+
+Completed on 2026-08-11.
+
+- Live TradingView canvas inspection measured ordinary right-axis prices at regular `400` weight with `#0F0F0F` in light mode and `#B8B8B8` in dark mode. Its last-price value stays white/`400` on the shared `#089981` up or `#F23645` down fill in both themes.
+- ProCharting now uses those foreground tokens for the main and indicator price scales and keeps the last-price text white in dark mode instead of the previous near-black purple. The existing 14px desktop / 13px compact sizing, axis width, alignment, label geometry, and price-line behavior are unchanged.
+- Added `data-price-scale-*` renderer diagnostics and a focused two-theme Playwright assertion for tick color/weight, last-price color/weight, and the unchanged semantic fill.
+- The production Next.js build, focused page lint, and two focused Chromium price-scale tests pass. Standalone lint of the entire pre-existing `signed-out-auth.spec.ts` still reports its unrelated unused `priceScaleLabelCountBeforeIndicators` variable at line 815; linting the test with that existing rule violation excluded passes.
+- Browser/DevTools QA passed at 1440×900 and 390×844 in light and dark themes: the expected tokens reached the live canvas, the price badge remained legible and visually regular, horizontal overflow stayed at zero, and fresh sessions reported no page errors.
+
+---
+
 # Transparent Main Chart Logo Correction
 
 Goal: remove the visible rounded background from the chart logo while preserving its responsive footprint, alpha-following contour, and polished gloss directly on the transparent SVG artwork.

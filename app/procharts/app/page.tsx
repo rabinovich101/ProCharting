@@ -2941,6 +2941,14 @@ const getUiFontStack = () => {
 };
 const getCanvasFont = (fontSize: number, fontFamily = getUiFontStack(), fontWeight = '400') =>
   `${fontWeight} ${fontSize}px ${fontFamily}`;
+// TradingView keeps price-scale values regular-weight. Only their foreground
+// changes with the chart theme; the live-price badge stays white in both.
+const PRICE_SCALE_FONT_WEIGHT = '400';
+const LAST_PRICE_TEXT_COLOR = '#FFFFFF';
+const PRICE_SCALE_TEXT_COLORS: Record<ThemeName, string> = {
+  dark: '#B8B8B8',
+  light: '#0F0F0F',
+};
 const fitCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) => {
   if (ctx.measureText(text).width <= maxWidth) return text;
 
@@ -11575,6 +11583,8 @@ export default function Home() {
         ? priceAxisMetrics.labelX(rightAxisWidth)
         : canvasWidth - (priceAxisMetrics.labelX(rightAxisWidth) + rightAxisWidth)
     ).toString();
+    canvas.dataset.priceScaleTickTextColor = PRICE_SCALE_TEXT_COLORS[theme];
+    canvas.dataset.priceScaleTickFontWeight = PRICE_SCALE_FONT_WEIGHT;
 
     if (!computed || candles.length === 0 || chartArea.width <= 0 || chartArea.height <= 0) return;
 
@@ -11762,10 +11772,10 @@ export default function Home() {
     ctx.lineTo(priceAxisMetrics.boundaryX, chartArea.top + chartArea.height);
     ctx.stroke();
 
-    ctx.font = getCanvasFont(axisFontSize);
+    ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), PRICE_SCALE_FONT_WEIGHT);
     ctx.textAlign = priceAxisMetrics.tickTextAlign;
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = palette.text;
+    ctx.fillStyle = PRICE_SCALE_TEXT_COLORS[theme];
     ctx.fillText(
       formatIndicatorNumber(rawMax),
       priceAxisMetrics.tickTextX,
@@ -19374,6 +19384,10 @@ export default function Home() {
         ? priceAxisMetrics.labelX(rightAxisWidth)
         : canvasWidth - (priceAxisMetrics.labelX(rightAxisWidth) + rightAxisWidth)
     ).toString();
+    canvas.dataset.priceScaleTickTextColor = PRICE_SCALE_TEXT_COLORS[theme];
+    canvas.dataset.priceScaleTickFontWeight = PRICE_SCALE_FONT_WEIGHT;
+    canvas.dataset.priceScaleLastPriceTextColor = LAST_PRICE_TEXT_COLOR;
+    canvas.dataset.priceScaleLastPriceFontWeight = PRICE_SCALE_FONT_WEIGHT;
     canvas.dataset.priceScaleLastLabel = priceScaleAppearance.showLastPriceLabel ? 'true' : 'false';
     canvas.dataset.priceScaleLastLine = priceScaleAppearance.showLastPriceLine ? 'true' : 'false';
     canvas.dataset.priceScalePlusButton = priceScaleAppearance.showPlusButton ? 'true' : 'false';
@@ -20174,6 +20188,7 @@ case 'line-break':
     canvas.dataset.priceScaleCurrentValue = currentPriceScaleValue.toString();
     canvas.dataset.priceScaleCurrentLabel = currentPriceScaleLabel;
     const currentPriceColor = latestCandle!.close >= latestCandle!.open ? palette.green : palette.red;
+    canvas.dataset.priceScaleLastPriceFillColor = currentPriceColor;
     const currentPriceInside =
       currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
     const previousSessionClose = getPreviousSessionClose(candles, timeframe);
@@ -20249,6 +20264,7 @@ case 'line-break':
       subtext?: string;
       color: string;
       textColor: string;
+      fontWeight?: string;
       opacity?: number;
       priority?: number;
     }> = drawingPriceLabels
@@ -20279,7 +20295,8 @@ case 'line-break':
         text: currentPriceScaleLabel,
         ...(countdown ? { subtext: countdown } : {}),
         color: currentPriceColor,
-        textColor: theme === 'dark' ? '#150f23' : '#ffffff',
+        textColor: LAST_PRICE_TEXT_COLOR,
+        fontWeight: PRICE_SCALE_FONT_WEIGHT,
         priority: 100,
       });
     }
@@ -20373,7 +20390,11 @@ case 'line-break':
       ctx.fillRect(priceAxisMetrics.labelX(axisLabelWidth), label.top, axisLabelWidth, label.height);
       ctx.globalAlpha = 1;
       ctx.fillStyle = label.textColor;
-      ctx.font = getCanvasFont(axisFontSize);
+      ctx.font = getCanvasFont(
+        axisFontSize,
+        getUiFontStack(),
+        label.fontWeight ?? PRICE_SCALE_FONT_WEIGHT
+      );
       ctx.textAlign = priceAxisMetrics.labelTextAlign;
       ctx.fillText(
         fitCanvasText(ctx, label.text, axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2),
@@ -20580,9 +20601,9 @@ case 'line-break':
     ctx.lineTo(chartArea.left, chartArea.top + chartArea.height);
     ctx.stroke();
 
-    ctx.font = getCanvasFont(axisFontSize);
+    ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), PRICE_SCALE_FONT_WEIGHT);
     ctx.textAlign = priceAxisMetrics.tickTextAlign;
-    ctx.fillStyle = palette.text;
+    ctx.fillStyle = PRICE_SCALE_TEXT_COLORS[theme];
     for (const scaleValue of priceTickInfo.ticks) {
       const y = scaleValueToY(scaleValue);
       if (y < chartArea.top + 8 || y > chartArea.top + chartArea.height - 8) continue;

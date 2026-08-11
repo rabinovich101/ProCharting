@@ -379,6 +379,53 @@ test.describe('signed-out chart access', () => {
       });
   });
 
+  test('matches TradingView right-axis color and regular weight in both themes', async ({ page }) => {
+    await openApp(page);
+
+    const canvas = page.locator('canvas.chart-canvas').first();
+    const readPriceScaleTypography = () =>
+      canvas.evaluate((node) => ({
+        lastPriceFillColor: node.dataset.priceScaleLastPriceFillColor,
+        lastPriceFontWeight: node.dataset.priceScaleLastPriceFontWeight,
+        lastPriceTextColor: node.dataset.priceScaleLastPriceTextColor,
+        tickFontWeight: node.dataset.priceScaleTickFontWeight,
+        tickTextColor: node.dataset.priceScaleTickTextColor,
+      }));
+
+    await expect.poll(readPriceScaleTypography).toMatchObject({
+      lastPriceFontWeight: '400',
+      lastPriceTextColor: '#FFFFFF',
+      tickFontWeight: '400',
+      tickTextColor: '#0F0F0F',
+    });
+    const lightTypography = await readPriceScaleTypography();
+    expect(['#089981', '#f23645']).toContain(lightTypography.lastPriceFillColor);
+
+    await page.evaluate(() => {
+      const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
+      const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
+      const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+      const layout = Array.isArray(layouts)
+        ? layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0]
+        : null;
+      if (!layout) throw new Error('Expected a seeded chart layout.');
+
+      layout.theme = 'dark';
+      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+      window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
+    });
+
+    await page.reload();
+    await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(readPriceScaleTypography).toEqual({
+      lastPriceFillColor: lightTypography.lastPriceFillColor,
+      lastPriceFontWeight: '400',
+      lastPriceTextColor: '#FFFFFF',
+      tickFontWeight: '400',
+      tickTextColor: '#B8B8B8',
+    });
+  });
+
   test('navigates the active chart pane with TradingView-style controls', async ({ page }) => {
     await openApp(page);
 
