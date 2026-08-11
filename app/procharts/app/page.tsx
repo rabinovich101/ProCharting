@@ -55,6 +55,22 @@ import {
   type KagiPoint,
   type PFColumn,
 } from '@/lib/chartTypes';
+import {
+  advanceReplay,
+  createReplayState,
+  findReplayCursorIndex,
+  getReplayCandles,
+  getReplaySpeedLabel,
+  getReplaySubBarKey,
+  getReplaySubStepCount,
+  isSavedReplay,
+  REPLAY_SPEEDS,
+  REPLAY_START_POINT_LABELS,
+  REPLAY_STORAGE_KEY,
+  type ReplayStartPointMode,
+  type ReplayState,
+  type SavedReplay,
+} from '@/lib/replay';
 import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 import { buildRatioCandles, parseSymbolExpression } from '@/lib/symbolExpressions';
@@ -2502,16 +2518,11 @@ const AUTH_ACTION_LABELS: Partial<Record<HeaderPanelKey | QuickActionId, string>
   trade: 'broker trading',
   publish: 'publishing',
 };
-const FEATURE_DIALOGS: Record<'alert' | 'replay', { title: string; eyebrow: string; body: string }> = {
+const FEATURE_DIALOGS: Record<'alert', { title: string; eyebrow: string; body: string }> = {
   alert: {
     title: 'Never miss a trade again',
     eyebrow: 'Create alert',
     body: 'Get notified when price, indicators, or drawing levels meet the condition you care about.',
-  },
-  replay: {
-    title: 'Unlock Bar Replay',
-    eyebrow: 'Bar replay',
-    body: 'Step through historical candles and practice decisions with the chart paused at any point in time.',
   },
 };
 const BROKER_OPTIONS = [
@@ -2554,6 +2565,21 @@ const TIMEFRAME_OPTIONS: Array<MenuOption<string>> = [
 ];
 const formatTimeframeLabel = (timeframe: string) =>
   TIMEFRAME_OPTIONS.find((option) => option.value === timeframe)?.label ?? timeframe;
+/**
+ * `YYYY-MM-DD` in UTC for the replay date picker. Candle times are UTC, so building the
+ * string from local getters would shift the picked bar by the viewer's offset.
+ */
+const formatReplayDateInput = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
+/** The reference's start-point badge format: `Re: Sat 27 Sep '25`. */
+const formatReplayBadgeDate = (timestamp: number) => {
+  const date = new Date(timestamp);
+  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  // en-GB renders September as the four-letter "Sept"; the reference badge is always
+  // three letters, and a wider month would jitter the badge width.
+  const month = date.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }).slice(0, 3);
+
+  return `${weekday} ${date.getUTCDate()} ${month} '${String(date.getUTCFullYear()).slice(-2)}`;
+};
 const DRAWING_TIMEFRAME_VALUES = TIMEFRAME_OPTIONS.map((option) => option.value);
 const createDefaultDrawingStats = (): DrawingStatsState => ({
   priceRange: false,
@@ -9182,6 +9208,106 @@ function HeaderIcon({ name }: { name: HeaderIconName }) {
   );
 }
 
+// Replay transport glyphs. Drawn here rather than taken from lucide so the app matches
+// the shapes approved in design/gallery/components/bar-replay.html exactly.
+type ReplayIconName = 'play' | 'pause' | 'forward' | 'realtime';
+
+const REPLAY_ICON_PATHS: Record<ReplayIconName, ReactNode> = {
+  play: <path d="M4.6 2.8 12.8 8l-8.2 5.2z" strokeLinejoin="round" />,
+  pause: <path d="M5.6 3v10M10.4 3v10" />,
+  forward: (
+    <>
+      <path d="M3 2.8 10.4 8 3 13.2z" strokeLinejoin="round" />
+      <path d="M13 3v10" strokeLinecap="round" />
+    </>
+  ),
+  realtime: (
+    <>
+      <path d="M2 2.8 9.4 8 2 13.2z" strokeLinejoin="round" />
+      <path d="M11.6 3v10M14.4 3v10" strokeLinecap="round" />
+    </>
+  ),
+};
+
+function ReplayIcon({ name }: { name: ReplayIconName }) {
+  return (
+    <svg
+      className="replay-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {REPLAY_ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+type ReplayGlyphProps = { className?: string; size?: number; strokeWidth?: number };
+
+const createReplayGlyph = (paths: ReactNode) =>
+  function ReplayGlyph({ className, size = 16, strokeWidth = 1.5 }: ReplayGlyphProps) {
+    return (
+      <svg
+        className={className}
+        viewBox="0 0 16 16"
+        width={size}
+        height={size}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {paths}
+      </svg>
+    );
+  };
+
+// One glyph per start-point mode: a bar with an arrow into it, a calendar, a flag for the
+// first available date, and a die for the random pick.
+const REPLAY_START_POINT_ICONS: Record<ReplayStartPointMode, ReturnType<typeof createReplayGlyph>> = {
+  bar: createReplayGlyph(
+    <>
+      <rect x="2.2" y="3" width="3" height="10" rx="1" />
+      <path d="M14 8H8M8 8l2.4-2.4M8 8l2.4 2.4" />
+    </>
+  ),
+  date: createReplayGlyph(
+    <>
+      <rect x="2.2" y="3.4" width="11.6" height="10.4" rx="1.6" />
+      <path d="M5.2 2v2.6M10.8 2v2.6M11.2 9H5.8m0 0 1.8-1.8M5.8 9l1.8 1.8" />
+    </>
+  ),
+  first: createReplayGlyph(
+    <>
+      <path d="M4.6 13.4V3.2M4.6 3.2h7.2l-1.7 2.4 1.7 2.4H4.6" />
+      <circle cx="4.6" cy="13.4" r="1.1" />
+    </>
+  ),
+  random: createReplayGlyph(
+    <>
+      <rect x="2.2" y="4.6" width="9.2" height="9.2" rx="1.8" />
+      <circle cx="5" cy="7.4" r=".75" fill="currentColor" stroke="none" />
+      <circle cx="8.6" cy="11" r=".75" fill="currentColor" stroke="none" />
+      <path d="M12.4 1.6l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z" />
+    </>
+  ),
+};
+
+const REPLAY_START_POINT_ORDER: ReplayStartPointMode[] = ['bar', 'date', 'first', 'random'];
+const REPLAY_START_POINT_MENU_LABELS: Record<ReplayStartPointMode, string> = {
+  bar: 'Bar',
+  date: 'Date…',
+  first: 'First available date',
+  random: 'Random bar',
+};
+const REPLAY_WEEKDAY_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+
 type LayoutIconElement =
   | { tag: 'path'; d: string; fillRule?: 'evenodd'; opacity?: string }
   | { tag: 'rect'; x: string; y: string; width: string; height: string; rx: string };
@@ -9775,6 +9901,16 @@ export default function Home() {
   const bybitFuturesActiveStreamsRef = useRef<Set<string>>(new Set());
   const bybitInverseActiveStreamsRef = useRef<Set<string>>(new Set());
   const paneStatesRef = useRef<ChartPaneState[]>([]);
+  /** Untruncated panes, for the few callers that must see past the replay cursor. */
+  const livePaneStatesRef = useRef<ChartPaneState[]>([]);
+  const replayActiveRef = useRef(false);
+  /**
+   * Whether an arriving live bar should scroll the view to keep the newest candle in
+   * frame. During replay the view is pinned to the replay cursor instead, so a bar
+   * closing in the real market must not drag the chart forward under the trader.
+   */
+  const shouldFollowLatestCandle = (viewRange: ViewRange, candleCount: number) =>
+    !replayActiveRef.current && isLatestCandleVisible(viewRange, candleCount);
   const historyBackfillRef = useRef<Map<string, { loading: boolean; exhausted: boolean }>>(new Map());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
   const priceAxisWidthRefs = useRef<number[]>([]);
@@ -9808,6 +9944,45 @@ export default function Home() {
   const [chartPanes, setChartPanes] = useState<ChartPaneState[]>(() => [
     createChartPaneState(DEFAULT_ACCOUNT_LAYOUT_SYMBOL, DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME),
   ]);
+  // Bar replay. `null` = off. Replay never writes to `chartPanes`: the live array stays
+  // whole and a truncated copy is derived for the renderer, so the live feed, the history
+  // backfill and every drawing anchor keep working untouched. See lib/replay.ts.
+  const [replay, setReplay] = useState<ReplayState | null>(null);
+  const replayRef = useRef<ReplayState | null>(null);
+  replayRef.current = replay;
+  replayActiveRef.current = replay !== null;
+  /** Sub-bars of the forming chart bar, keyed by getReplaySubBarKey. */
+  const [replaySubBars, setReplaySubBars] = useState<Record<string, Candle[]>>({});
+  const replaySubBarsRef = useRef<Record<string, Candle[]>>({});
+  replaySubBarsRef.current = replaySubBars;
+  const replayPendingSubBarsRef = useRef<Set<string>>(new Set());
+  const [replayLeaveOpen, setReplayLeaveOpen] = useState(false);
+  const [replaySaveOnLeave, setReplaySaveOnLeave] = useState(true);
+  const [replayMenu, setReplayMenu] = useState<'start' | 'speed' | 'interval' | null>(null);
+  const [replayDateDraft, setReplayDateDraft] = useState<{ date: string; time: string; month: number } | null>(null);
+
+  // The single seam between live state and everything that draws. Truncating from the
+  // right preserves index space, so view ranges, drawing anchors and indicator series all
+  // stay valid — no consumer below this line needs to know replay exists.
+  const displayPanes = useMemo(() => {
+    // While a start point is being picked the whole series is shown again — the reference
+    // veils the future rather than hiding it, so any bar stays pickable.
+    if (!replay || replay.cursorTime === null || replay.picking) return chartPanes;
+
+    return chartPanes.map((pane) => {
+      const subBarKey = replay.updateInterval
+        ? getReplaySubBarKey(pane.symbol, pane.timeframe, replay.updateInterval, replay.cursorTime!)
+        : null;
+      const candles = getReplayCandles(
+        pane.candles,
+        replay,
+        subBarKey ? replaySubBars[subBarKey] : undefined
+      );
+
+      return candles === pane.candles ? pane : { ...pane, candles };
+    });
+  }, [chartPanes, replay, replaySubBars]);
+
   const [legendRenderVersion, setLegendRenderVersion] = useState(0);
   const [activePaneIndex, setActivePaneIndex] = useState(0);
   const [chartStyle, setChartStyle] = useState<ChartStyle>('candles');
@@ -10831,7 +11006,9 @@ export default function Home() {
   const selectedLayoutCells = selectedLayout.cells;
   const paneCount = selectedLayoutCells.length;
   const activeSavedLayout = savedChartLayouts.find((layout) => layout.id === activeSavedLayoutId) ?? null;
-  const activePane = chartPanes[activePaneIndex] ?? chartPanes[0] ?? createChartPaneState();
+  // Replay-truncated view of the active pane: legends, the status line and the symbol
+  // header all read OHLC off this, so they show the replay bar rather than the live one.
+  const activePane = displayPanes[activePaneIndex] ?? displayPanes[0] ?? createChartPaneState();
   const activeSymbol = activePane.symbol;
   const activeTimeframe = activePane.timeframe;
   // Signed out, every interval but the daily shows a lock and opens the sign-in
@@ -11198,7 +11375,7 @@ export default function Home() {
     window.addEventListener('pointercancel', stopResize, { once: true });
   };
   const paneIndicatorSeries = useMemo(() => {
-    const nextCache = chartPanes.map((pane, paneIndex) => {
+    const nextCache = displayPanes.map((pane, paneIndex) => {
       const paneIndicators = paneIndicatorsByPane[paneIndex] ?? [];
       const cached = indicatorSeriesCacheRef.current[paneIndex];
       if (cached?.candles === pane.candles && cached.indicators === paneIndicators) {
@@ -11217,8 +11394,11 @@ export default function Home() {
 
     indicatorSeriesCacheRef.current = nextCache;
     return nextCache.map((cache) => cache.seriesById);
-  }, [chartPanes, paneIndicatorsByPane]);
-  paneStatesRef.current = chartPanes;
+  }, [displayPanes, paneIndicatorsByPane]);
+  // Everything reading through this ref — drawChart, hit-testing, the legends — sees the
+  // replay-truncated series. Writers keep using setChartPanes on the untruncated state.
+  paneStatesRef.current = displayPanes;
+  livePaneStatesRef.current = chartPanes;
   drawingsRef.current = drawings;
   pendingDrawingRef.current = pendingDrawing;
   selectedDrawingIdRef.current = selectedDrawingId;
@@ -12349,6 +12529,410 @@ export default function Home() {
     }));
   };
 
+  // ---------- bar replay ----------
+
+  /** Intervals a chart bar can be replayed in: its own, then every shorter one that divides it. */
+  const getReplayIntervalOptions = (timeframe: string) => {
+    const chartIntervalMs = timeframeToMilliseconds(timeframe);
+
+    return TIMEFRAME_OPTIONS.map((option) => option.value)
+      .filter((value) => {
+        const intervalMs = timeframeToMilliseconds(value);
+        if (intervalMs > chartIntervalMs) return false;
+        if (intervalMs === chartIntervalMs) return true;
+        // Only exact divisors: a partial sub-bar cannot close the chart bar cleanly.
+        return chartIntervalMs % intervalMs === 0;
+      })
+      .sort((left, right) => timeframeToMilliseconds(right) - timeframeToMilliseconds(left));
+  };
+
+  const getReplayUpdateIntervalLabel = (timeframe: string) =>
+    replay?.updateInterval ?? formatTimeframeLabel(timeframe);
+
+  /**
+   * Scroll and refit so the replay bar sits where the newest bar normally would. The
+   * reference does this on every start-point change, which is what makes "random bar"
+   * feel like a jump rather than a silent truncation.
+   */
+  const focusReplayCursor = (cursorTime: number) => {
+    setChartPanes((current) =>
+      current.map((pane, paneIndex) => {
+        if (pane.candles.length === 0) return pane;
+
+        const cursor = findReplayCursorIndex(pane.candles, cursorTime);
+        if (cursor < 0) return pane;
+
+        const chartWidth = getEstimatedChartWidth(paneIndex);
+        const futureBars = getRightOffsetBars(chartWidth);
+        const endIndex = cursor + 1 + futureBars;
+        // Keep the trader's zoom, but never wider than the history behind the cursor —
+        // a fit-to-all range would otherwise leave a screen of dead space to its left.
+        const candlesPerView = Math.min(pane.viewRange.candlesPerView, endIndex);
+
+        return {
+          ...pane,
+          lockedPriceToBarRatio: null,
+          manualPriceRange: null,
+          viewRange: normalizeViewRange(
+            endIndex - candlesPerView,
+            candlesPerView,
+            pane.candles.length,
+            futureBars
+          ),
+        };
+      })
+    );
+  };
+
+  const setReplayCursor = (cursorTime: number) => {
+    setReplay((current) => {
+      const base = current ?? createReplayState();
+      const subStepCount = getReplaySubStepCount(
+        timeframeToMilliseconds(paneStatesRef.current[activePaneIndexRef.current]?.timeframe ?? '1d'),
+        base.updateInterval ? timeframeToMilliseconds(base.updateInterval) : null
+      );
+
+      return {
+        ...base,
+        cursorTime,
+        // A freshly picked bar is shown complete — stepping forward is what starts
+        // revealing the next one.
+        subStep: Math.max(0, subStepCount - 1),
+        picking: false,
+        playing: false,
+      };
+    });
+    focusReplayCursor(cursorTime);
+  };
+
+  /** Newest bar every pane can currently show, so replay never starts past a pane's data. */
+  const getReplayCandleSource = () =>
+    livePaneStatesRef.current[activePaneIndexRef.current] ?? livePaneStatesRef.current[0] ?? null;
+
+  const startReplayAtFirstAvailableDate = () => {
+    const pane = getReplayCandleSource();
+    if (!pane?.candles.length) return;
+    setReplayCursor(pane.candles[0]!.time);
+  };
+
+  const startReplayAtRandomBar = () => {
+    const pane = getReplayCandleSource();
+    if (!pane?.candles.length) return;
+
+    // Keep the pick clear of both ends: a start point with no history behind it or no
+    // bars ahead of it has nothing to replay.
+    const lowest = Math.min(20, pane.candles.length - 1);
+    const highest = Math.max(lowest, pane.candles.length - 2);
+    const index = lowest + Math.floor(Math.random() * Math.max(1, highest - lowest + 1));
+    setReplayCursor(pane.candles[Math.min(index, pane.candles.length - 1)]!.time);
+  };
+
+  const startReplayAtDate = (timestamp: number) => {
+    const pane = getReplayCandleSource();
+    if (!pane?.candles.length) return;
+
+    const cursor = findReplayCursorIndex(pane.candles, timestamp);
+    setReplayCursor(pane.candles[Math.max(0, cursor)]!.time);
+  };
+
+  const setReplayStartPointMode = (mode: ReplayStartPointMode) => {
+    setReplayMenu(null);
+    setReplay((current) => ({ ...(current ?? createReplayState()), startPointMode: mode, playing: false }));
+
+    if (mode === 'first') {
+      startReplayAtFirstAvailableDate();
+      return;
+    }
+    if (mode === 'random') {
+      startReplayAtRandomBar();
+      return;
+    }
+    if (mode === 'date') {
+      const pane = getReplayCandleSource();
+      const seed = pane?.candles[pane.candles.length - 1]?.time ?? Date.now();
+      const seedDate = new Date(seed);
+      setReplayDateDraft({
+        date: formatReplayDateInput(seed),
+        time: '00:00',
+        month: Date.UTC(seedDate.getUTCFullYear(), seedDate.getUTCMonth(), 1),
+      });
+      return;
+    }
+
+    // 'bar' — arm the chart so the next click on the plot picks the start point.
+    setReplay((current) => ({ ...(current ?? createReplayState()), startPointMode: 'bar', picking: true }));
+  };
+
+  /** Re-arm the current mode without opening the picker — what the label button does. */
+  const rearmReplayStartPoint = () => {
+    const mode = replayRef.current?.startPointMode ?? 'bar';
+    setReplayStartPointMode(mode);
+  };
+
+  const stepReplayForward = () => {
+    const current = replayRef.current;
+    const pane = getReplayCandleSource();
+    if (!current || current.cursorTime === null || !pane?.candles.length) return;
+
+    const subStepCount = getReplaySubStepCount(
+      timeframeToMilliseconds(pane.timeframe),
+      current.updateInterval ? timeframeToMilliseconds(current.updateInterval) : null
+    );
+    const next = advanceReplay(pane.candles, current, subStepCount);
+    if (!next) return;
+
+    if (next.atLiveEdge && next.cursorTime === current.cursorTime && next.subStep === current.subStep) {
+      // Nothing left to reveal — stop rather than spin the timer against the live edge.
+      setReplay((state) => (state ? { ...state, playing: false } : state));
+      return;
+    }
+
+    setReplay((state) =>
+      state ? { ...state, cursorTime: next.cursorTime, subStep: next.subStep } : state
+    );
+
+    // Keep the newest revealed bar in frame, exactly as the live feed would.
+    if (next.cursorTime !== current.cursorTime) {
+      setChartPanes((panes) =>
+        panes.map((candidate) => {
+          const cursor = findReplayCursorIndex(candidate.candles, next.cursorTime);
+          const range = candidate.viewRange;
+          // Only follow when the cursor is about to leave the right edge, so a trader who
+          // has scrolled back to study something keeps their place.
+          if (cursor < range.endIndex - 1) return candidate;
+
+          return {
+            ...candidate,
+            viewRange: {
+              ...range,
+              startIndex: range.startIndex + 1,
+              endIndex: range.endIndex + 1,
+            },
+          };
+        })
+      );
+    }
+  };
+
+  const toggleReplayPlaying = () => {
+    setReplay((current) => {
+      if (!current || current.cursorTime === null) return current;
+      return { ...current, playing: !current.playing };
+    });
+  };
+
+  const setReplaySpeed = (speedMs: number) => {
+    setReplayMenu(null);
+    setReplay((current) => (current ? { ...current, speedMs } : current));
+  };
+
+  const setReplayUpdateInterval = (paneTimeframe: string, interval: string) => {
+    setReplayMenu(null);
+    setReplay((current) => {
+      if (!current) return current;
+
+      const updateInterval = interval === paneTimeframe ? null : interval;
+      const subStepCount = getReplaySubStepCount(
+        timeframeToMilliseconds(paneTimeframe),
+        updateInterval ? timeframeToMilliseconds(updateInterval) : null
+      );
+
+      // Changing granularity mid-bar leaves the current bar complete; the finer steps
+      // start with the next one.
+      return { ...current, updateInterval, subStep: Math.max(0, subStepCount - 1), playing: false };
+    });
+  };
+
+  const persistSavedReplay = (state: ReplayState | null) => {
+    const pane = getReplayCandleSource();
+    if (!state || state.cursorTime === null || !pane) {
+      window.localStorage.removeItem(REPLAY_STORAGE_KEY);
+      return;
+    }
+
+    const saved: SavedReplay = {
+      symbol: pane.symbol,
+      timeframe: pane.timeframe,
+      cursorTime: state.cursorTime,
+      subStep: state.subStep,
+      speedMs: state.speedMs,
+      updateInterval: state.updateInterval,
+      savedAt: Date.now(),
+    };
+    window.localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(saved));
+  };
+
+  const readSavedReplay = (): SavedReplay | null => {
+    try {
+      const raw = window.localStorage.getItem(REPLAY_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      return isSavedReplay(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const openReplay = () => {
+    if (!requireAuthenticatedAction('replay')) return;
+
+    setHeaderPanel(null);
+    setOpenMenu(null);
+    setReplayMenu(null);
+    setReplayLeaveOpen(false);
+
+    const pane = getReplayCandleSource();
+    const saved = readSavedReplay();
+
+    // Resume only when the saved replay belongs to what is on screen — a cursor from a
+    // different symbol or interval would land on an unrelated bar.
+    if (saved && pane && saved.symbol === pane.symbol && saved.timeframe === pane.timeframe) {
+      setReplay({
+        ...createReplayState(),
+        cursorTime: saved.cursorTime,
+        subStep: saved.subStep,
+        speedMs: saved.speedMs,
+        updateInterval: saved.updateInterval,
+        picking: false,
+      });
+      focusReplayCursor(saved.cursorTime);
+      return;
+    }
+
+    setReplay(createReplayState());
+  };
+
+  const closeReplay = (save: boolean) => {
+    if (save) {
+      persistSavedReplay(replayRef.current);
+    } else {
+      window.localStorage.removeItem(REPLAY_STORAGE_KEY);
+    }
+
+    setReplay(null);
+    setReplayMenu(null);
+    setReplayLeaveOpen(false);
+    setReplayDateDraft(null);
+    setReplaySubBars({});
+    replayPendingSubBarsRef.current = new Set();
+    // Back to the live edge, the way "Jump to real-time chart" reads.
+    setChartPanes((current) =>
+      current.map((pane, paneIndex) => ({
+        ...pane,
+        lockedPriceToBarRatio: null,
+        manualPriceRange: null,
+        viewRange: createResetViewRange(paneIndex, pane.candles),
+      }))
+    );
+  };
+
+  const requestCloseReplay = () => {
+    if (replayRef.current?.cursorTime === null) {
+      // Nothing has been replayed yet, so there is nothing to lose or to save.
+      closeReplay(false);
+      return;
+    }
+    setReplaySaveOnLeave(true);
+    setReplayLeaveOpen(true);
+  };
+
+  // Playback clock. Each tick is one step, so the speed menu's "N upd per 1 sec" is
+  // literally the interval — no frame-rate coupling, and pausing is just clearing it.
+  useEffect(() => {
+    if (!replay?.playing || replay.cursorTime === null) return;
+
+    const timer = window.setInterval(() => {
+      stepReplayForward();
+    }, Math.max(50, replay.speedMs));
+
+    return () => window.clearInterval(timer);
+  }, [replay?.playing, replay?.speedMs, replay?.cursorTime, replay?.subStep, replay?.updateInterval]);
+
+  /**
+   * Sub-bars for the forming bar, and a prefetch of the one after it so playback does not
+   * stall at each bar boundary. Bars already cached or already in flight are skipped, so
+   * this settles after two requests per bar regardless of how often it re-runs.
+   */
+  useEffect(() => {
+    const updateInterval = replay?.updateInterval;
+    if (!replay || !updateInterval || replay.cursorTime === null) return;
+
+    const pane = livePaneStatesRef.current[activePaneIndexRef.current] ?? livePaneStatesRef.current[0];
+    if (!pane?.candles.length) return;
+
+    const chartIntervalMs = timeframeToMilliseconds(pane.timeframe);
+    const updateIntervalMs = timeframeToMilliseconds(updateInterval);
+    if (updateIntervalMs <= 0 || updateIntervalMs >= chartIntervalMs) return;
+
+    const cursor = findReplayCursorIndex(pane.candles, replay.cursorTime);
+    if (cursor < 0) return;
+
+    const controller = new AbortController();
+    const wanted = [pane.candles[cursor], pane.candles[cursor + 1]].filter(
+      (candle): candle is Candle => candle !== undefined
+    );
+
+    wanted.forEach((bar) => {
+      const key = getReplaySubBarKey(pane.symbol, pane.timeframe, updateInterval, bar.time);
+      if (replaySubBarsRef.current[key] || replayPendingSubBarsRef.current.has(key)) return;
+
+      replayPendingSubBarsRef.current.add(key);
+
+      const loadSubBars = async () => {
+        try {
+          const subBars = await fetchMarketCandles(pane.symbol, updateInterval, {
+            // `endTime` is inclusive on these feeds, so stop one ms inside the bar.
+            endTime: bar.time + chartIntervalMs - 1,
+            limit: Math.min(1000, Math.ceil(chartIntervalMs / updateIntervalMs)),
+            signal: controller.signal,
+          });
+          const withinBar = subBars.filter(
+            (candle) => candle.time >= bar.time && candle.time < bar.time + chartIntervalMs
+          );
+          if (withinBar.length === 0) return;
+
+          setReplaySubBars((current) => ({ ...current, [key]: withinBar }));
+        } catch (subBarError) {
+          if (subBarError instanceof DOMException && subBarError.name === 'AbortError') return;
+          // A feed that cannot serve the finer interval just replays whole bars —
+          // buildFormingCandle falls back to the finished candle.
+        } finally {
+          replayPendingSubBarsRef.current.delete(key);
+        }
+      };
+
+      void loadSubBars();
+    });
+
+    return () => controller.abort();
+  }, [replay?.cursorTime, replay?.updateInterval, chartPanes]);
+
+  // Sub-bars are only ever needed around the cursor, so drop the rest rather than let the
+  // cache grow for the whole session.
+  useEffect(() => {
+    if (!replay?.updateInterval || replay.cursorTime === null) return;
+
+    const pane = livePaneStatesRef.current[activePaneIndexRef.current] ?? livePaneStatesRef.current[0];
+    if (!pane?.candles.length) return;
+
+    const cursor = findReplayCursorIndex(pane.candles, replay.cursorTime);
+    const keep = new Set(
+      [pane.candles[cursor], pane.candles[cursor + 1]]
+        .filter((candle): candle is Candle => candle !== undefined)
+        .map((bar) => getReplaySubBarKey(pane.symbol, pane.timeframe, replay.updateInterval!, bar.time))
+    );
+
+    setReplaySubBars((current) => {
+      const keys = Object.keys(current);
+      if (keys.every((key) => keep.has(key))) return current;
+
+      return keys.reduce<Record<string, Candle[]>>((next, key) => {
+        if (keep.has(key)) next[key] = current[key]!;
+        return next;
+      }, {});
+    });
+  }, [replay?.cursorTime, replay?.updateInterval]);
+
   const zoomPaneView = (paneIndex: number, factor: number) => {
     setActivePaneIndex(paneIndex);
     clearPriceScalePlusState();
@@ -12628,6 +13212,20 @@ export default function Home() {
         setWatchlistMenuOpen(false);
         setWatchlistNameDialog(null);
         setWatchlistOpenPickerOpen(false);
+      }
+
+      // Replay transport, matching the reference's own shortcuts.
+      if (replayRef.current && event.shiftKey && !event.ctrlKey && !event.metaKey && !editableTarget) {
+        if (event.code === 'ArrowRight') {
+          event.preventDefault();
+          stepReplayForward();
+          return;
+        }
+        if (event.code === 'ArrowDown') {
+          event.preventDefault();
+          toggleReplayPlaying();
+          return;
+        }
       }
 
       if (
@@ -13029,7 +13627,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13189,7 +13787,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13349,7 +13947,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13516,7 +14114,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13676,7 +14274,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -13831,7 +14429,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -14034,7 +14632,7 @@ export default function Home() {
           const updated = [...pane.candles];
           const lastCandle = updated[updated.length - 1];
           const currentRange = pane.viewRange;
-          const wasPinnedToLatest = isLatestCandleVisible(currentRange, pane.candles.length);
+          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
           let nextViewRange = currentRange;
 
@@ -15765,6 +16363,16 @@ export default function Home() {
       : getPointerArea(paneIndex, x, y);
 
     if (area === 'outside') return;
+
+    // Replay start-point pick. Takes priority over every tool: while the bar picker is
+    // armed the only thing a click on the plot can mean is "start here".
+    if (replayRef.current?.picking && area === 'plot' && !surface) {
+      const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, 'off');
+      if (!anchor?.time) return;
+      event.preventDefault();
+      startReplayAtDate(anchor.time);
+      return;
+    }
 
     // Zoom tool (marquee drag-to-zoom) takes priority and needs no auth — it is chart
     // navigation, not a drawing. Drag a box; on release the chart zooms into it.
@@ -20071,6 +20679,90 @@ case 'line-break':
       }
     }
 
+    // ---------- replay marks ----------
+    // Spec: DESIGN.md § Bar replay. Painted last so they sit over candles and drawings.
+    const activeReplay = replayRef.current;
+    if (activeReplay) {
+      const replayAccent = palette.gridStrong.replace(/[\d.]+\)$/, '1)');
+
+      // Start-point picker: veil the future, mark the bar under the pointer.
+      if (activeReplay.picking && crosshairPosition && crosshairPosition.x >= chartArea.left) {
+        const lineX = Math.round(crosshairPosition.x) + 0.5;
+        const veilLeft = Math.min(lineX, chartArea.left + chartArea.width);
+
+        ctx.save();
+        ctx.fillStyle = palette.canvasBottom;
+        ctx.globalAlpha = 0.62;
+        ctx.fillRect(veilLeft, chartArea.top, chartArea.left + chartArea.width - veilLeft, chartArea.height);
+        if (paneShowVolume && volumeArea.height > 0) {
+          ctx.fillRect(veilLeft, volumeArea.top, chartArea.left + chartArea.width - veilLeft, volumeArea.height);
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = replayAccent;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lineX, chartArea.top);
+        ctx.lineTo(lineX, timeScaleArea.top);
+        ctx.stroke();
+        ctx.restore();
+
+        if (!hasExternalIndicatorPanes && timeScaleArea.height > 0) {
+          const badgeText = `Re: ${formatReplayBadgeDate(timeForIndex(crosshairPosition.logicalIndex))}`;
+          ctx.font = getCanvasFont(axisFontSize);
+          const badgeWidth = ctx.measureText(badgeText).width + 18;
+          const badgeX = clamp(
+            crosshairPosition.x - badgeWidth / 2,
+            chartArea.left,
+            chartArea.left + chartArea.width - badgeWidth
+          );
+          ctx.fillStyle = replayAccent;
+          ctx.fillRect(badgeX, timeScaleArea.top + 4, badgeWidth, 22);
+          ctx.fillStyle = palette.canvasBottom;
+          ctx.textAlign = 'center';
+          ctx.fillText(badgeText, badgeX + badgeWidth / 2, timeScaleArea.top + 19);
+        }
+      }
+
+      // Watermark: a filled disc with the chevrons knocked out, then the word.
+      const watermarkSize = Math.min(64, Math.max(28, chartArea.height * 0.16));
+      if (chartArea.width > 220 && chartArea.height > 120) {
+        const label = 'Replay';
+        ctx.save();
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = palette.text;
+        ctx.font = getCanvasFont(Math.round(watermarkSize), getUiFontStack(), '500');
+        const labelWidth = ctx.measureText(label).width;
+        const discRadius = watermarkSize * 0.37;
+        const totalWidth = discRadius * 2 + watermarkSize * 0.22 + labelWidth;
+        const centerX = chartArea.left + chartArea.width / 2;
+        const centerY = chartArea.top + chartArea.height / 2;
+        const discX = centerX - totalWidth / 2 + discRadius;
+
+        ctx.beginPath();
+        ctx.arc(discX, centerY, discRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = palette.canvasBottom;
+        ctx.lineWidth = Math.max(1.5, discRadius * 0.16);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        [-0.26, 0.26].forEach((offset) => {
+          const chevronX = discX + discRadius * offset + discRadius * 0.13;
+          ctx.beginPath();
+          ctx.moveTo(chevronX + discRadius * 0.2, centerY - discRadius * 0.34);
+          ctx.lineTo(chevronX - discRadius * 0.18, centerY);
+          ctx.lineTo(chevronX + discRadius * 0.2, centerY + discRadius * 0.34);
+          ctx.stroke();
+        });
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, discX + discRadius + watermarkSize * 0.22, centerY);
+        ctx.restore();
+      }
+    }
   };
 
   useEffect(() => {
@@ -20140,7 +20832,8 @@ case 'line-break':
     );
   };
   const getPaneLegendSnapshot = (paneIndex: number) => {
-    const pane = chartPanes[paneIndex];
+    // Replay-truncated, so the legend's OHLC is the replay bar's, not the live one's.
+    const pane = displayPanes[paneIndex];
     if (!pane || pane.candles.length === 0) {
       return {
         pane,
@@ -20743,6 +21436,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       return;
     }
 
+    if (actionId === 'replay') {
+      setOpenMenu(null);
+      openReplay();
+      return;
+    }
+
     if (actionId === 'save') {
       openSaveLayoutDialog();
       return;
@@ -20754,7 +21453,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       actionId === 'settings' ||
       actionId === 'snapshot' ||
       actionId === 'alert' ||
-      actionId === 'replay' ||
       actionId === 'trade' ||
       actionId === 'publish'
     ) {
@@ -25194,6 +25892,379 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     </aside>
   );
 
+  const renderReplayToolbar = () => {
+    if (!replay) return null;
+
+    const pane = displayPanes[activePaneIndex] ?? activePane;
+    const hasStartPoint = replay.cursorTime !== null;
+    const intervalOptions = getReplayIntervalOptions(pane.timeframe);
+    const StartPointIcon = REPLAY_START_POINT_ICONS[replay.startPointMode];
+
+    return (
+      <div className="replay-bar" role="toolbar" aria-label="Bar replay">
+        <button
+          type="button"
+          className="replay-btn replay-mode"
+          data-active={replay.picking ? 'true' : 'false'}
+          onClick={rearmReplayStartPoint}
+        >
+          <StartPointIcon size={16} strokeWidth={1.5} />
+          <span>{REPLAY_START_POINT_LABELS[replay.startPointMode]}</span>
+        </button>
+        <button
+          type="button"
+          className="replay-btn replay-caret"
+          aria-label="Select starting point"
+          title="Select starting point"
+          aria-haspopup="menu"
+          aria-expanded={replayMenu === 'start'}
+          onClick={() => setReplayMenu((current) => (current === 'start' ? null : 'start'))}
+        >
+          <ChevronDown aria-hidden="true" size={16} strokeWidth={1.6} />
+        </button>
+
+        <span className="replay-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="replay-btn"
+          aria-label={replay.playing ? 'Pause' : 'Play'}
+          title={replay.playing ? 'Pause — Shift + ↓' : 'Play — Shift + ↓'}
+          data-active={replay.playing ? 'true' : 'false'}
+          disabled={!hasStartPoint}
+          onClick={toggleReplayPlaying}
+        >
+          <ReplayIcon name={replay.playing ? 'pause' : 'play'} />
+        </button>
+        <button
+          type="button"
+          className="replay-btn"
+          aria-label="Forward"
+          title="Forward — Shift + →"
+          disabled={!hasStartPoint}
+          onClick={stepReplayForward}
+        >
+          <ReplayIcon name="forward" />
+        </button>
+        <button
+          type="button"
+          className="replay-btn replay-value"
+          aria-label="Replay speed"
+          title="Replay speed"
+          aria-haspopup="menu"
+          aria-expanded={replayMenu === 'speed'}
+          disabled={!hasStartPoint}
+          onClick={() => setReplayMenu((current) => (current === 'speed' ? null : 'speed'))}
+        >
+          {getReplaySpeedLabel(replay.speedMs)}
+        </button>
+        <button
+          type="button"
+          className="replay-btn replay-value"
+          aria-label="Update interval"
+          title="Update interval"
+          aria-haspopup="menu"
+          aria-expanded={replayMenu === 'interval'}
+          disabled={!hasStartPoint || intervalOptions.length <= 1}
+          onClick={() => setReplayMenu((current) => (current === 'interval' ? null : 'interval'))}
+        >
+          {getReplayUpdateIntervalLabel(pane.timeframe)}
+        </button>
+
+        <span className="replay-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="replay-btn"
+          aria-label="Jump to real-time chart"
+          title="Jump to real-time chart"
+          disabled={!hasStartPoint}
+          onClick={() => closeReplay(false)}
+        >
+          <ReplayIcon name="realtime" />
+        </button>
+        <button
+          type="button"
+          className="replay-btn"
+          aria-label="Close replay"
+          title="Close replay"
+          onClick={requestCloseReplay}
+        >
+          <X aria-hidden="true" size={16} strokeWidth={1.6} />
+        </button>
+
+        {replayMenu === 'start' && (
+          <div className="replay-menu replay-menu-start" role="menu" aria-label="Select starting point">
+            <div className="replay-menu-eyebrow">Select starting point</div>
+            {REPLAY_START_POINT_ORDER.map((mode) => {
+              const Icon = REPLAY_START_POINT_ICONS[mode];
+
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className="replay-menu-item"
+                  role="menuitemradio"
+                  aria-checked={replay.startPointMode === mode}
+                  data-active={replay.startPointMode === mode ? 'true' : 'false'}
+                  onClick={() => setReplayStartPointMode(mode)}
+                >
+                  <Icon className="replay-menu-glyph" size={16} strokeWidth={1.5} />
+                  <span className="replay-menu-label">{REPLAY_START_POINT_MENU_LABELS[mode]}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {replayMenu === 'speed' && (
+          <div className="replay-menu replay-menu-speed" role="menu" aria-label="Replay speed">
+            <div className="replay-menu-eyebrow">Replay speed</div>
+            {REPLAY_SPEEDS.map((speed) => (
+              <button
+                key={speed.label}
+                type="button"
+                className="replay-menu-item"
+                role="menuitemradio"
+                aria-checked={replay.speedMs === speed.ms}
+                data-active={replay.speedMs === speed.ms ? 'true' : 'false'}
+                onClick={() => setReplaySpeed(speed.ms)}
+              >
+                <span className="replay-menu-label">{speed.label}</span>
+                <span className="replay-menu-hint">{speed.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {replayMenu === 'interval' && (
+          <div className="replay-menu replay-menu-interval" role="menu" aria-label="Update interval">
+            <div className="replay-menu-eyebrow">Update interval</div>
+            {intervalOptions.map((interval) => {
+              const selected =
+                interval === pane.timeframe
+                  ? replay.updateInterval === null
+                  : replay.updateInterval === interval;
+
+              return (
+                <button
+                  key={interval}
+                  type="button"
+                  className="replay-menu-item"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  data-active={selected ? 'true' : 'false'}
+                  onClick={() => setReplayUpdateInterval(pane.timeframe, interval)}
+                >
+                  <span className="replay-menu-label">
+                    {TIMEFRAME_OPTIONS.find((option) => option.value === interval)?.description ?? interval}
+                  </span>
+                  <span className="replay-menu-hint">{formatTimeframeLabel(interval)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderReplayDialogs = () => {
+    if (!replay) return null;
+
+    return (
+      <>
+        {replayDateDraft && renderReplayDatePicker(replayDateDraft)}
+        {replayLeaveOpen && (
+          <div className="header-modal-backdrop" onMouseDown={() => setReplayLeaveOpen(false)}>
+            <div
+              className="header-modal replay-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Leave current replay?"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <div className="header-modal-title">
+                <strong>Leave current replay?</strong>
+                <button type="button" aria-label="Close menu" onClick={() => setReplayLeaveOpen(false)}>
+                  ×
+                </button>
+              </div>
+              <div className="replay-dialog-body">
+                <span>You can continue this replay later by saving it.</span>
+                <label className="replay-check" data-checked={replaySaveOnLeave ? 'true' : 'false'}>
+                  <input
+                    type="checkbox"
+                    checked={replaySaveOnLeave}
+                    onChange={(event) => setReplaySaveOnLeave(event.target.checked)}
+                  />
+                  <span className="replay-check-box" aria-hidden="true">
+                    {replaySaveOnLeave && <Check size={11} strokeWidth={2.6} />}
+                  </span>
+                  Save this replay
+                </label>
+              </div>
+              <div className="replay-dialog-actions">
+                <button type="button" onClick={() => setReplayLeaveOpen(false)}>
+                  Stay
+                </button>
+                <button type="button" className="settings-ok" onClick={() => closeReplay(replaySaveOnLeave)}>
+                  Leave
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const renderReplayDatePicker = (draft: { date: string; time: string; month: number }) => {
+    const pane = livePaneStatesRef.current[activePaneIndex] ?? livePaneStatesRef.current[0];
+    const firstAvailable = pane?.candles[0]?.time ?? null;
+    const lastAvailable = pane?.candles[pane.candles.length - 1]?.time ?? null;
+    const monthDate = new Date(draft.month);
+    const year = monthDate.getUTCFullYear();
+    const month = monthDate.getUTCMonth();
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    // Monday-first, matching the reference's Mo–Su header.
+    const leadingBlanks = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+    const shiftMonth = (delta: number) =>
+      setReplayDateDraft((current) =>
+        current ? { ...current, month: Date.UTC(year, month + delta, 1) } : current
+      );
+    const commit = (timestamp: number) => {
+      setReplayDateDraft(null);
+      startReplayAtDate(timestamp);
+    };
+    const parseDraft = () => {
+      const [hours, minutes] = draft.time.split(':').map((part) => Number.parseInt(part, 10));
+      const parsed = Date.parse(`${draft.date}T00:00:00Z`);
+      if (!Number.isFinite(parsed)) return null;
+
+      return (
+        parsed +
+        (Number.isFinite(hours) ? hours * HOUR_MS : 0) +
+        (Number.isFinite(minutes) ? minutes * MINUTE_MS : 0)
+      );
+    };
+
+    return (
+      <div className="header-modal-backdrop" onMouseDown={() => setReplayDateDraft(null)}>
+        <div
+          className="header-modal replay-date-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select date"
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <div className="header-modal-title">
+            <strong>Select date</strong>
+            <button type="button" aria-label="Close menu" onClick={() => setReplayDateDraft(null)}>
+              ×
+            </button>
+          </div>
+          <div className="replay-calendar">
+            <div className="replay-calendar-fields">
+              <input
+                className="replay-calendar-date"
+                type="text"
+                inputMode="numeric"
+                aria-label="Date"
+                value={draft.date}
+                onChange={(event) =>
+                  setReplayDateDraft((current) => (current ? { ...current, date: event.target.value } : current))
+                }
+              />
+              <input
+                className="replay-calendar-time"
+                type="text"
+                inputMode="numeric"
+                aria-label="Time"
+                value={draft.time}
+                onChange={(event) =>
+                  setReplayDateDraft((current) => (current ? { ...current, time: event.target.value } : current))
+                }
+              />
+            </div>
+            <div className="replay-calendar-nav">
+              <button type="button" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
+                <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
+              </button>
+              <strong>
+                {monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+              </strong>
+              <button type="button" aria-label="Next month" onClick={() => shiftMonth(1)}>
+                <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="replay-calendar-grid">
+              {REPLAY_WEEKDAY_LABELS.map((label) => (
+                <span key={label} className="replay-calendar-dow">
+                  {label}
+                </span>
+              ))}
+              {Array.from({ length: leadingBlanks }, (_unused, index) => (
+                <span key={`blank-${index}`} />
+              ))}
+              {Array.from({ length: daysInMonth }, (_unused, index) => {
+                const day = index + 1;
+                const timestamp = Date.UTC(year, month, day);
+                // Only days the feed actually covers can start a replay.
+                const unavailable =
+                  firstAvailable === null ||
+                  lastAvailable === null ||
+                  timestamp < firstAvailable - DAY_MS ||
+                  timestamp > lastAvailable;
+                const selected = draft.date === formatReplayDateInput(timestamp);
+
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    className="replay-calendar-day"
+                    data-active={selected ? 'true' : 'false'}
+                    disabled={unavailable}
+                    onClick={() =>
+                      setReplayDateDraft((current) =>
+                        current ? { ...current, date: formatReplayDateInput(timestamp) } : current
+                      )
+                    }
+                  >
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="replay-calendar-firstday"
+              disabled={firstAvailable === null}
+              onClick={() => firstAvailable !== null && commit(firstAvailable)}
+            >
+              Select the first available day
+            </button>
+          </div>
+          <div className="replay-dialog-actions">
+            <button type="button" onClick={() => setReplayDateDraft(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="settings-ok"
+              onClick={() => {
+                const timestamp = parseDraft();
+                if (timestamp !== null) commit(timestamp);
+              }}
+            >
+              Select
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderContentToolDialog = () => {
     if (!contentToolDialog) return null;
 
@@ -25252,7 +26323,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     );
   };
   const renderPaneOverlays = (paneIndex: number, attachLegendRef: boolean) => {
-    const pane = chartPanes[paneIndex];
+    // Overlays sit on top of the drawn chart, so they read the same truncated series.
+    const pane = displayPanes[paneIndex];
     if (!pane) return null;
     const visiblePlusTarget =
       priceScalePlusMenuTarget?.paneIndex === paneIndex
@@ -25407,10 +26479,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       </>
     );
   };
-  const featureDialog =
-    headerPanel === 'alert' || headerPanel === 'replay'
-      ? FEATURE_DIALOGS[headerPanel]
-      : null;
+  const featureDialog = headerPanel === 'alert' ? FEATURE_DIALOGS[headerPanel] : null;
 
   return (
     <main className="chart-terminal" data-theme={theme}>
@@ -25549,8 +26618,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 className="tool-toggle tv-command-with-text desktop-header-command"
                 aria-label="Bar replay"
                 title="Bar replay"
-                data-active={headerPanel === 'replay'}
-                onClick={() => toggleHeaderPanel('replay')}
+                data-active={replay !== null}
+                data-replay-toggle="true"
+                onClick={() => (replay ? requestCloseReplay() : openReplay())}
               >
                 <HeaderIcon name="replay" />
                 <span>Replay</span>
@@ -26894,7 +27964,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           }}
         >
             {selectedLayoutCells.map((cellSpec, paneIndex) => {
-              const pane = chartPanes[paneIndex] ?? activePane;
+              const pane = displayPanes[paneIndex] ?? activePane;
               const hoverState = getPaneHoverState(paneIndex);
               const paneStackSizes = getPaneStackSizes(paneIndex);
               const visiblePaneOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
@@ -27554,7 +28624,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         </div>
         {renderWidgetbar()}
         {renderContentToolDialog()}
+        {renderReplayToolbar()}
       </section>
+      {renderReplayDialogs()}
       <IndicatorEditorDialog
         open={indicatorEditorOpen}
         onClose={closeIndicatorEditor}

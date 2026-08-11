@@ -1365,6 +1365,49 @@ narrower range that backfills during leftward panning still shifts forward so
 the user's visible dates do not jump. Saved custom ranges and subsequent
 manual zoom/pan state otherwise remain independent of default/reset behavior.
 
+## Bar Replay
+
+Bar replay rewinds the chart to a chosen bar and steps forward through history.
+Pure logic lives in `app/procharts/lib/replay.ts` (unit-tested by
+`app/procharts/tests/replay.test.mts`); state, chrome and canvas marks live in
+`app/procharts/app/page.tsx`.
+
+**Truncate on read, never on write.** `pane.candles` is read by roughly two hundred
+call sites and written by a bounded set — the initial fetch, the history backfill, and
+the seven live-feed socket handlers. Replay leaves every writer alone and inserts one
+derived layer instead: a `displayPanes` memo feeds `paneStatesRef`, `paneIndicatorSeries`,
+`activePane`, the legend snapshot, the pane overlays and the layout map. Because replay
+truncates from the **right**, index space is preserved — a view range, a drawing's
+`logicalIndex` anchor and an indicator series all keep their meaning, and only
+`candles.length` changes. Nothing below that seam knows replay exists.
+
+The cursor is a **timestamp**, not an index: history backfill prepends older pages and
+shifts every index, and the user can change timeframe mid-replay. `findReplayCursorIndex`
+resolves the timestamp to the last bar at or before it.
+
+Live socket bars keep arriving and keep appending to the untruncated array, which is
+invisible behind the cursor. The one thing they must not do is scroll the chart, so all
+seven feeds route their "is the newest candle in frame" check through
+`shouldFollowLatestCandle`, which returns false while replay is active.
+
+**Intrabar update interval.** Selecting an interval shorter than the chart's own replays
+each bar as it forms. For chart interval `I`, update interval `u` and a bar opening at
+`T`, the sub-bars are fetched through the existing `fetchMarketCandles` with
+`endTime = T + I - 1` and `limit = I / u`, cached per `symbol|timeframe|interval|barTime`,
+and the next bar is prefetched so playback does not stall at bar boundaries. Each step
+folds one more sub-bar into a partial candle: the open stays pinned, high and low are
+running extremes, the close is the latest sub-bar's, volume accumulates. The final
+sub-step returns the real bar rather than a re-aggregation, so no rounding drift is
+introduced against the feed's own OHLC. With no sub-interval the sub-step count is 1 and
+the same code path yields whole bars, so there is no second branch to keep in sync. A feed
+that cannot serve the finer interval falls back to whole bars rather than blanking.
+
+While a start point is being picked, truncation is suspended and the whole series is shown
+with the future veiled — matching the reference, and making any bar pickable.
+
+Replay is account-only. The header cluster that carries the button renders only for a
+signed-in user, so for a guest the entry point is absent rather than inert.
+
 ## Overview
 
 ProCharting is a next-generation financial charting library built for extreme performance. It leverages WebGPU compute shaders, multi-threading, and GPU-accelerated data processing to achieve 10x better performance than existing solutions.

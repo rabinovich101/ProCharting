@@ -281,6 +281,27 @@ html, body {
   height: 1px;
   margin: 4px 2px;
 }
+/* Section heading inside a menu. Not a row — it has no hit target and never
+   takes a state. */
+.pc-menu-eyebrow {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  padding: 6px 8px 2px;
+  text-transform: uppercase;
+}
+/* Leading glyph on a row that identifies a mode rather than toggling one, so it
+   replaces the check column instead of sitting beside it. */
+.pc-menu-glyph {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  height: 16px;
+  width: 16px;
+}
+.pc-menu-item.is-active > .pc-menu-glyph,
+.pc-menu-item:hover > .pc-menu-glyph,
+.pc-menu-item.is-hover > .pc-menu-glyph { color: var(--text-strong); }
 
 /* ---------- modal ---------- */
 
@@ -1485,3 +1506,225 @@ html, body {
   min-height: 24px;
   padding: 0 var(--space-5) 0 var(--space-6);
 }
+
+/* ---------- bar replay ---------- */
+
+/* Floating chrome, so it rounds and casts a shadow — docked chrome stays square
+   and flat (DESIGN.md, "Shape & elevation"). Sits bottom-centre of the chart stage. */
+.pc-replay-bar {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: inline-flex;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  width: max-content;
+}
+
+.pc-replay-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--text-muted) 84%, var(--text-strong));
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  gap: var(--space-3);
+  justify-content: center;
+  min-height: 28px;
+  min-width: 28px;
+  outline: 0;
+  padding: 0 var(--space-2);
+  transition: background var(--motion-ui), color var(--motion-ui),
+    border-color var(--motion-ui), box-shadow var(--motion-ui);
+  white-space: nowrap;
+}
+.pc-replay-btn:hover,
+.pc-replay-btn.is-hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+.pc-replay-btn.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+.pc-replay-btn:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+.pc-replay-btn > svg { flex: 0 0 auto; height: 16px; width: 16px; }
+
+/* The mode button carries a label; the caret next to it is its own hit target so
+   re-arming the current mode never opens the menu. */
+.pc-replay-mode { padding: 0 var(--space-3); }
+.pc-replay-caret { min-width: 20px; padding: 0; }
+
+/* Speed and update interval are numbers that change, so they read as mono. */
+.pc-replay-value {
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+}
+
+.pc-replay-sep {
+  background: var(--border-subtle);
+  flex: 0 0 auto;
+  height: 18px;
+  margin: 0 var(--space-2);
+  width: 1px;
+}
+
+/* Time-axis mark for the chosen start point. Canvas paints this in the app; the
+   recipe exists so the gallery and the canvas colours stay in one place. */
+.pc-replay-badge {
+  align-items: center;
+  background: var(--accent);
+  border-radius: var(--radius-xs);
+  color: var(--accent-contrast);
+  display: inline-flex;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  height: 22px;
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+.pc-replay-line {
+  background: var(--accent);
+  height: 44px;
+  margin: 0 auto;
+  width: 1px;
+}
+/* Everything after the start point fades toward the canvas colour, not to black:
+   the reference washes the future out rather than shading it, which keeps the axis
+   readable and reads the same way in both themes. */
+.pc-replay-veil { background: color-mix(in srgb, var(--surface-0) 62%, transparent); }
+
+.pc-replay-watermark {
+  color: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--type-display-large-size);
+  font-weight: var(--type-display-large-weight);
+  letter-spacing: var(--type-display-large-tracking);
+  line-height: 1;
+  user-select: none;
+}
+/* Filled disc with the chevrons knocked out in the canvas colour — matching the
+   reference, where the glyph reads as a hole rather than a stroked outline. */
+.pc-replay-watermark > svg { height: 0.74em; width: 0.74em; }
+
+/* ---------- replay date picker ---------- */
+
+/* minmax(0, 1fr) rather than the implicit column: a bare `display: grid` sizes its
+   column to max-content, and the date input's intrinsic width would then push the
+   whole calendar past the modal padding. */
+.pc-replay-calendar {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.pc-replay-calendar-fields { display: flex; gap: var(--space-4); }
+.pc-replay-calendar-fields .pc-input { min-width: 0; }
+.pc-replay-calendar-fields .pc-input.date { flex: 1 1 auto; }
+.pc-replay-calendar-fields .pc-input.time { flex: 0 0 96px; }
+
+.pc-replay-calendar-nav {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+.pc-replay-calendar-nav > strong {
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+/* Fixed 30px cells rather than 1fr: a date grid must never reflow as the month
+   changes, and fixed tracks keep it clear of the modal's min-content sizing. */
+.pc-replay-grid {
+  display: grid;
+  gap: var(--space-1);
+  grid-template-columns: repeat(7, 30px);
+  justify-content: space-between;
+  text-align: center;
+}
+.pc-replay-grid > .dow {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 22px;
+  text-transform: uppercase;
+}
+.pc-replay-day {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+  outline: 0;
+  padding: 0;
+}
+.pc-replay-day:hover,
+.pc-replay-day.is-hover { background: var(--surface-2); }
+.pc-replay-day.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.pc-replay-day:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+/* Days with no data (weekends, future) are out of reach, not merely quiet. */
+.pc-replay-day.is-disabled { opacity: 0.45; pointer-events: none; }
+
+.pc-replay-firstday {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 28px;
+  outline: 0;
+  width: 100%;
+}
+.pc-replay-firstday:hover,
+.pc-replay-firstday.is-hover { background: var(--surface-2); color: var(--text-strong); }
+
+.pc-replay-check {
+  align-items: center;
+  color: var(--text-strong);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-4);
+}
+.pc-replay-check > .box {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 16px;
+  justify-content: center;
+  width: 16px;
+}
+.pc-replay-check.is-checked > .box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.pc-replay-check > .box > svg { height: 11px; width: 11px; }
