@@ -156,6 +156,78 @@ test('backfill CLI uses status 2 for fatal argument and infrastructure setup err
   assert.match(result.stderr, /\[backfill\] fatal: Unknown or malformed option/);
 });
 
+test('backfill omits invalid provider bars, warns with context, and preserves valid neighbors', async () => {
+  const to = Date.UTC(2026, 7, 7, 12);
+  const validTime = to - 2 * MINUTE_MS;
+  const invalidTime = to - MINUTE_MS;
+  const persisted: Array<{ time: number; volume: number }> = [];
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  const dependencies = {
+    getIngestionState: async () => ({
+      oldestTime: null,
+      newestTime: null,
+      tailCursor: null,
+      tailProvider: null,
+      tailContiguous: true,
+      unavailableUntil: null,
+    }),
+    getStockProviderMode: () => 'yahoo' as const,
+    findRecentEmptyWindowCoveringEnd: async () => null,
+    fetchStockCandlesWithProvider: async (_symbol, _interval, start, end) => ({
+      candles: [
+        { time: validTime, open: 100, high: 102, low: 99, close: 101, volume: 0 },
+        { time: invalidTime, open: 100, high: 102, low: 99, close: 101, volume: -1 },
+      ],
+      provider: 'yahoo' as const,
+      coverageStart: start,
+      coverageEnd: end,
+    }),
+    upsertCandles: async (_db, _venue, _symbol, _interval, candles) => {
+      persisted.push(...candles);
+      return candles.length;
+    },
+    updateIngestionState: async () => true,
+    sleep: async () => {},
+  } satisfies BackfillDependencyOverrides;
+
+  console.warn = (...values: unknown[]) => warnings.push(values.map(String).join(' '));
+  try {
+    await backfillSeries(
+      {} as Parameters<typeof backfillSeries>[0],
+      {
+        venue: 'stocks',
+        symbols: ['AAPL'],
+        intervals: ['1d'],
+        from: 0,
+        to,
+        sleepMs: 0,
+        maxWindows: 1,
+      },
+      'AAPL',
+      '1d',
+      dependencies,
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.deepEqual(persisted, [
+    { time: validTime, open: 100, high: 102, low: 99, close: 101, volume: 0 },
+  ]);
+  assert.equal(warnings.length, 1);
+  for (const field of [
+    'venue=stocks',
+    'symbol=AAPL',
+    'interval=1d',
+    `time=${invalidTime}`,
+    'provider=yahoo',
+    'reason=volume must be finite',
+  ]) {
+    assert.match(warnings[0]!, new RegExp(field));
+  }
+});
+
 test('max-windows=1 tail cursor advances across an empty page and resumes the next run', async () => {
   const to = Date.UTC(2026, 7, 7, 12);
   const storedNewest = to - 20 * DAY_MS;

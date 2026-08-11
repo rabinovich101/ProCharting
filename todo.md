@@ -1,3 +1,35 @@
+# Production OHLCV Repairs
+
+Goal: close the production-audit findings without fabricating market data: reject malformed upstream candles, preserve and remove existing invalid rows before enforcing database invariants, re-fetch only trustworthy replacements, reconcile affected metadata, and reduce the server's root-disk/runtime risk.
+
+## Repair checklist
+
+- [x] Re-read the completed audit evidence and confirm the local worktree is clean.
+- [x] Trace the provider, gap-fill, backfill, external-ingest, and PostgreSQL write paths.
+- [x] Add one shared strict candle validator for finite values, positive OHLC, non-negative volume, and valid high/low envelopes.
+- [x] Make provider fetch paths omit and log invalid bars with venue, symbol, interval, time, provider, and reason; make external ingest reject invalid input.
+- [x] Keep a final invariant assertion inside `upsertCandles` so no caller can bypass validation.
+- [x] Add focused unit/integration tests for valid zero-volume bars and every invalid-candle category.
+- [x] Add an idempotent migration that quarantines invalid rows, removes them from the serving table, and installs equivalent PostgreSQL `CHECK` constraints.
+- [x] Add a targeted repair command that re-fetches quarantined keys and restores only exact, valid provider bars, leaving unresolved keys as chart gaps.
+- [x] Add a market-data container healthcheck and bounded Docker JSON-log retention.
+- [x] Update the stale stock/index Playwright expectations for the current guest-tier UI and add an explicit six-field OHLCV contract assertion.
+- [x] Connect to production through the configured SSH path without printing secrets or modifying `.env`.
+- [ ] Back up/count the affected rows, deploy the migration and service, run the targeted re-fetch, and prove the serving table has zero invalid rows.
+- [x] Recompute VSH `30m` bounds, create/reconcile LMT `1w` state if needed, and diagnose AAPL `1d` cursor provenance before changing it.
+- [x] Inspect root-disk consumers and reclaim only unused Docker/cache/log data; configure durable retention and re-check free space.
+- [x] Inspect the pooler listener/firewall and remote `TEST/` ownership; change them only when the safe intended state is provable.
+- [ ] Resume the documented guarded multi-interval backfill only after integrity and disk safeguards pass, and record its durable status.
+- [ ] Run the market-data tests/build, relevant app checks, Playwright, and browser DevTools verification.
+- [x] Update `ARCHITECTURE.md` with the validated write boundary, quarantine/repair flow, and runtime safeguards.
+- [ ] Complete the review below, commit, push, remove generated test artifacts, and confirm a clean worktree.
+
+## Repair review
+
+In progress.
+
+---
+
 # Production OHLCV Storage Audit
 
 Goal: verify, without manually changing production data, that the deployed market-data lake follows the documented plan: PostgreSQL is on the dedicated data volume, every stored candle has time/open/high/low/close/volume, ingestion progress is coherent, and the service and application paths are healthy.

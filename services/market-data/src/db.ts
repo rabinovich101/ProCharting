@@ -1,5 +1,5 @@
 import pg from 'pg';
-import type { Candle, Venue } from './types.ts';
+import { validateCandle, type Candle, type Venue } from './types.ts';
 import type { Interval } from './intervals.ts';
 
 const { Pool } = pg;
@@ -80,6 +80,10 @@ export const upsertCandles = async (
   const closes: number[] = [];
   const volumes: number[] = [];
   for (const candle of candles) {
+    const reason = validateCandle(candle);
+    if (reason !== null) {
+      throw new Error(`Invalid candle at time ${String(candle.time)}: ${reason}.`);
+    }
     times.push(candle.time);
     opens.push(candle.open);
     highs.push(candle.high);

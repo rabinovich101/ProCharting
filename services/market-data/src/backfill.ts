@@ -29,7 +29,7 @@ import {
   type StockProviderMode,
   YAHOO_SYMBOL_PATTERN,
 } from './upstream/stocks.ts';
-import { dedupeAndSort, isVenue, type Venue } from './types.ts';
+import { dedupeAndSort, filterValidProviderCandles, isVenue, type Venue } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HISTORY_WINDOW_MS = 5 * 365 * DAY_MS;
@@ -224,7 +224,7 @@ export const backfillSeries = async (
 
   const fetchSeriesWindow = async (start: number, end: number) => {
     try {
-      return await dependencies.fetchStockCandlesWithProvider(
+      const result = await dependencies.fetchStockCandlesWithProvider(
         symbol,
         interval,
         start,
@@ -232,6 +232,15 @@ export const backfillSeries = async (
         10_000,
         config.fetchTimeoutMs,
       );
+      return {
+        ...result,
+        candles: filterValidProviderCandles(result.candles, {
+          venue: args.venue,
+          symbol,
+          interval,
+          provider: result.provider,
+        }),
+      };
     } catch (error) {
       throw new SeriesBackfillError(error instanceof Error ? error.message : String(error), {
         cause: error,

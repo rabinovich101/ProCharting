@@ -100,11 +100,13 @@ test('never produces inverted ranges', () => {
 test('gap-fill isolates provider evidence and caches disjoint fallback bars without widening the anchor', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
+  const originalWarn = console.warn;
   const originalKey = process.env.ALPACA_API_KEY;
   const originalSecret = process.env.ALPACA_SECRET_KEY;
   const now = Date.UTC(2026, 7, 7, 15);
   const start = now - HOUR;
   const candleTime = now - 30 * 60 * 1000;
+  const invalidCandleTime = now - 20 * 60 * 1000;
   const cached: Array<{
     time: number;
     open: number;
@@ -117,10 +119,12 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
   const originalAnchor = { ...anchor };
   const providerChecks: string[] = [];
   const providerLogs: string[] = [];
+  const warnings: string[] = [];
 
   process.env.ALPACA_API_KEY = 'test-key';
   process.env.ALPACA_SECRET_KEY = 'test-secret';
   Date.now = () => now;
+  console.warn = (...values: unknown[]) => warnings.push(values.map(String).join(' '));
   globalThis.fetch = (async (input) => {
     if (String(input).includes('data.alpaca.markets')) {
       return new Response(JSON.stringify({ message: 'temporary Alpaca rejection' }), {
@@ -132,9 +136,17 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
         chart: {
           result: [
             {
-              timestamp: [candleTime / 1000],
+              timestamp: [candleTime / 1000, invalidCandleTime / 1000],
               indicators: {
-                quote: [{ open: [100], high: [102], low: [99], close: [101], volume: [1_000] }],
+                quote: [
+                  {
+                    open: [100, 100],
+                    high: [102, 100],
+                    low: [99, 99],
+                    close: [101, 101],
+                    volume: [1_000, 1_000],
+                  },
+                ],
               },
             },
           ],
@@ -224,10 +236,22 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
     );
     assert.deepEqual(providerLogs, ['yahoo'], 'the fallback records the provider actually used');
     assert.deepEqual(anchor, originalAnchor, 'disjoint certified coverage cannot widen the anchor');
-    assert.equal(cached.length, 1, 'the disjoint candle remains available in raw storage');
+    assert.equal(cached.length, 1, 'the valid candle remains available in raw storage');
+    assert.equal(warnings.length, 1);
+    for (const field of [
+      'venue=stocks',
+      'symbol=AAPL',
+      'interval=1m',
+      `time=${invalidCandleTime}`,
+      'provider=yahoo',
+      'reason=high must be greater than or equal',
+    ]) {
+      assert.match(warnings[0]!, new RegExp(field));
+    }
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;
+    console.warn = originalWarn;
     if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
     else process.env.ALPACA_API_KEY = originalKey;
     if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;

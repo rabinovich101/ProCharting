@@ -12,7 +12,7 @@ import {
 } from './db.ts';
 import { INTERVAL_MS, type Interval } from './intervals.ts';
 import { fetchStockCandlesWithProvider, getStockProviderMode } from './upstream/stocks.ts';
-import { dedupeAndSort, type Candle, type Venue } from './types.ts';
+import { dedupeAndSort, filterValidProviderCandles, type Candle, type Venue } from './types.ts';
 
 // ---------------------------------------------------------------------------
 // Pure coverage planning (unit-tested without a database)
@@ -164,7 +164,14 @@ export const getLakeCandles = async (
           request.signal,
         );
         request.signal?.throwIfAborted();
-        const candles = dedupeAndSort(result.candles);
+        const candles = dedupeAndSort(
+          filterValidProviderCandles(result.candles, {
+            venue: request.venue,
+            symbol: request.symbol,
+            interval: request.interval,
+            provider: result.provider,
+          }),
+        );
         const rows = await upsertCandles(
           db,
           request.venue,
@@ -193,7 +200,7 @@ export const getLakeCandles = async (
           result.provider,
           result.coverageStart,
           result.coverageEnd,
-          result.candles.length,
+          candles.length,
         );
         return rows;
       }),

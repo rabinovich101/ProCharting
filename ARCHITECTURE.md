@@ -9,11 +9,15 @@ the lake serves what it has from Postgres, fetches only the missing head/tail
 ranges from the external APIs, persists them, and thereby grows into a full
 historical archive over time.
 
-- **Schema** (`infra/supabase/migrations/006_market_data_candles.sql` and
-  `007_market_data_backfill_progress.sql`, applied via `supabase.sh migrate`):
+- **Schema** (`infra/supabase/migrations/006_market_data_candles.sql`,
+  `007_market_data_backfill_progress.sql`, and
+  `013_market_candles_integrity.sql`, applied via `supabase.sh migrate`):
   `market_candles` (PK `venue+symbol+interval+time`,
   venue CHECK allows only `stocks`/`indices`, upsert-on-conflict so restated
-  tails self-repair), `market_fetch_windows` (provider-keyed, certified
+  tails self-repair; finite positive OHLC, non-negative volume, and high/low
+  envelope CHECKs), `market_candles_quarantine` (RLS-protected immutable
+  originals plus provider-repair status for rows removed during integrity
+  enforcement), `market_fetch_windows` (provider-keyed, certified
   effective-coverage log with cooldown, so one upstream cannot suppress
   another), `market_ingestion_state` (resumable candle bounds plus
   provider-tagged wall-clock tail progress and a bounded no-data retry marker).
@@ -28,12 +32,15 @@ historical archive over time.
   ingest clears a stale unsupported marker, but its unproven extrema do not
   initialize or widen the certified resumable anchor. The backfill CLI uses the
   same bulk-upsert path directly against Postgres.
-- **Candle validation boundary**: provider adapters and `POST /ingest` discard
-  non-finite fields and require a positive timestamp, while Postgres also
-  rejects unsupported venues and intervals. The write path does not currently
-  enforce positive OHLC values, the high/low price envelope, or non-negative
-  volume as database constraints, so those semantic invariants require
-  operational integrity checks until they are enforced at ingestion.
+- **Candle validation boundary**: one shared runtime validator requires a
+  positive safe-integer timestamp, finite positive OHLC, finite non-negative
+  volume, and a valid high/low envelope. Provider gap-fill and backfill paths
+  omit malformed bars individually, log venue/symbol/interval/time/provider and
+  the rejection reason, and keep valid neighbours; `POST /ingest` rejects an
+  invalid batch with HTTP 400. `upsertCandles` asserts the same invariants as a
+  final caller-independent boundary, and migration 013 installs equivalent
+  PostgreSQL CHECKs. Zero-volume bars remain valid; rejected bars become chart
+  gaps rather than fabricated or clamped prices.
 - **Gap-fill** (`src/gapfill.ts`): boundary-based coverage only (cache head/tail
   vs requested window; tail is stale after `min(intervalMs, 4h)`), never
   interior-density based, so stock weekends/holidays don't cause refetch loops.
@@ -71,7 +78,8 @@ historical archive over time.
   run lifecycle require the lake service and deliberately surface an outage.
 - **DevOps**: `services/market-data/docker-compose.yml` joins the external
   `supabase_default` network, publishes `127.0.0.1:${MARKET_DATA_PORT:-8080}`,
-  and builds `DATABASE_URL` from the Supabase runtime env (`postgres@
+  probes the database-aware `/health` endpoint, retains at most three 10 MB
+  JSON log files, and builds `DATABASE_URL` from the Supabase runtime env (`postgres@
   supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   `MARKET_DATA_URL=http://market-data:8080` on the app. Production deploys are
   automatic on merge to `main`: `deploy-vm.yml` → `scripts/deploy-vm.sh` runs
@@ -99,8 +107,11 @@ historical archive over time.
   On the production VM, `/home/ooo/procharts-supabase/runtime` is a UUID-mounted
   dedicated 1,590 GiB ext4 filesystem (`noatime`), so the existing Postgres bind
   source and runner path stay unchanged while database growth is isolated from
-  the 30 GiB root filesystem. Docker's `unless-stopped` policies start against
-  that mount after normal local-filesystem initialization.
+  the 30 GiB root filesystem. The production Supavisor runtime publishes both
+  pooler ports on localhost and rotates its JSON log at the same three-by-10 MB
+  bound; this prevents an unused host-wide database listener and unbounded
+  health-request logs. Docker's `unless-stopped` policies start against that
+  mount after normal local-filesystem initialization.
 - **Backfill CLI and US-universe runner** (`src/backfill.ts`,
   `scripts/fetch-us-symbols.mjs`, `scripts/backfill-us-market.sh`): accepts
   `--symbols` or a validated/deduplicated `--symbols-file`, walks five-calendar-
@@ -132,6 +143,12 @@ historical archive over time.
   provider-aware free-disk preflight. Yahoo is the bounded default; deeper
   Alpaca history requires explicit `USE_ALPACA=1` and credentials from
   `PROCHARTS_ENV_FILE`.
+- **Quarantine repair CLI** (`src/repair-quarantined-candles.ts`): reads only
+  unresolved migration-013 keys, asks the configured stock provider for the
+  exact one-interval window, and restores only a valid bar whose timestamp
+  exactly matches the quarantined key. Each attempt/provider/result is recorded
+  on the preserved quarantine row. Missing or still-invalid provider values
+  remain unresolved gaps and are never synthesized.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 

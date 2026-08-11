@@ -7,10 +7,38 @@ import {
   getIngestionState,
   healthCheck,
   logFetchWindow,
+  upsertCandles,
   updateIngestionState,
   wasWindowFetchedRecently,
   type Db,
 } from '../src/db.ts';
+
+test('candle upserts reject invalid rows before SQL and preserve zero volume', async () => {
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      return { rowCount: 1, rows: [] };
+    },
+  } as unknown as Db;
+  const valid = {
+    time: 1_700_000_000_000,
+    open: 100,
+    high: 102,
+    low: 99,
+    close: 101,
+    volume: 0,
+  };
+
+  await assert.rejects(
+    upsertCandles(db, 'stocks', 'AAPL', '1d', [valid, { ...valid, high: 100 }]),
+    /Invalid candle.*high must be greater than or equal/,
+  );
+  assert.equal(calls.length, 0, 'the whole invalid batch is rejected before issuing SQL');
+
+  assert.equal(await upsertCandles(db, 'stocks', 'AAPL', '1d', [valid]), 1);
+  assert.deepEqual(calls[0]!.values[8], [0]);
+});
 
 test('readiness verifies market-data and durable backtest schema', async () => {
   const queries: string[] = [];
