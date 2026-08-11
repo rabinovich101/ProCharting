@@ -91,6 +91,23 @@ import { StrategyLab } from '@/components/strategy/StrategyLab';
 import { IndicatorEditorDialog } from '@/components/indicators/IndicatorEditorDialog';
 import { AuthDialog } from '@/components/auth/AuthDialog';
 import { getSupabaseBrowserClient } from '@/lib/auth/supabaseBrowserClient';
+import {
+  MIN_INDICATOR_PANE_PERCENT,
+  MIN_PRICE_PANE_PERCENT,
+  getPaneStackGridTemplateRows,
+  normalizePaneStackSizes,
+  paneStackSizesFromPercents,
+  type ChartPaneStackSize,
+} from '@/lib/paneStackSizes';
+import {
+  fromChartLayoutRow,
+  isChartLayoutSnapshot,
+  mergeChartLayouts,
+  readChartLayoutTombstones,
+  selectChartLayoutsToPush,
+  toChartLayoutRow,
+  type ChartLayoutSyncRow,
+} from '@/lib/chartLayoutSync';
 import type { AuthMode } from '@/lib/auth/authProviders';
 import { EMOJI_CATEGORIES, twemojiSvgUrl } from './emoji-data';
 import {
@@ -680,11 +697,6 @@ interface ChartVisualLayout {
   compactChart: boolean;
   narrowChart: boolean;
 }
-interface ChartPaneStackSize {
-  id: string;
-  percent: number;
-}
-
 interface MenuOption<T extends string> {
   value: T;
   label: string;
@@ -856,6 +868,9 @@ interface SavedChartPaneSnapshot {
   invertPriceScale?: boolean;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
+  // Pane-stack row heights as `[pricePercent, oscillator0, oscillator1, …]` — positional,
+  // not keyed by indicator id. See `paneStackSizesFromPercents`.
+  paneStackPercents?: number[];
 }
 
 interface SavedChartLayout {
@@ -2852,56 +2867,6 @@ const maxOf = (values: number[], fallback = Number.NEGATIVE_INFINITY) => {
   }
   return result;
 };
-const PRICE_PANE_STACK_ID = 'price';
-const DEFAULT_INDICATOR_PANE_PERCENT = 22;
-const MIN_PRICE_PANE_PERCENT = 36;
-const MIN_INDICATOR_PANE_PERCENT = 10;
-
-const createDefaultPaneStackSizes = (indicatorIds: string[]): ChartPaneStackSize[] => {
-  if (indicatorIds.length === 0) {
-    return [{ id: PRICE_PANE_STACK_ID, percent: 100 }];
-  }
-
-  const indicatorTotal = Math.min(100 - MIN_PRICE_PANE_PERCENT, indicatorIds.length * DEFAULT_INDICATOR_PANE_PERCENT);
-  const indicatorPercent = indicatorTotal / indicatorIds.length;
-
-  return [
-    { id: PRICE_PANE_STACK_ID, percent: 100 - indicatorTotal },
-    ...indicatorIds.map((id) => ({ id, percent: indicatorPercent })),
-  ];
-};
-
-const normalizePaneStackSizes = (
-  savedSizes: ChartPaneStackSize[] | undefined,
-  indicatorIds: string[]
-): ChartPaneStackSize[] => {
-  const defaults = createDefaultPaneStackSizes(indicatorIds);
-  const savedById = new Map(savedSizes?.map((size) => [size.id, size.percent]));
-  const sizes = defaults.map((defaultSize, index) => {
-    const savedPercent = savedById.get(defaultSize.id);
-    const minPercent = index === 0 ? MIN_PRICE_PANE_PERCENT : MIN_INDICATOR_PANE_PERCENT;
-
-    return {
-      id: defaultSize.id,
-      percent:
-        savedPercent !== undefined && Number.isFinite(savedPercent)
-          ? Math.max(minPercent, savedPercent)
-          : defaultSize.percent,
-    };
-  });
-  const total = sizes.reduce((sum, size) => sum + size.percent, 0) || 100;
-
-  return sizes.map((size) => ({ ...size, percent: (size.percent / total) * 100 }));
-};
-
-const getPaneStackGridTemplateRows = (sizes: ChartPaneStackSize[]) =>
-  sizes
-    .flatMap((size, index) => {
-      const rowMin = index === 0 ? '160px' : '54px';
-      const row = `minmax(${rowMin}, ${Math.max(1, size.percent).toFixed(3)}fr)`;
-      return index < sizes.length - 1 ? [row, 'var(--chart-pane-gap-height)'] : [row];
-    })
-    .join(' ');
 const COLOR_INPUT_FALLBACK = '#2962ff';
 const colorToInputValue = (color: string | undefined, fallback = COLOR_INPUT_FALLBACK) => {
   if (!color) return fallback;
@@ -7451,6 +7416,50 @@ const createDefaultActiveIndicators = () =>
   }));
 const isIndicatorAssignedToPane = (indicator: ActiveIndicator, paneIndex: number) =>
   typeof indicator.paneIndex !== 'number' || indicator.paneIndex === paneIndex;
+// Rehydrate the pane-stack row heights a layout saved. `paneStackPercents` is positional,
+// so it is zipped back onto the freshly regenerated indicator ids of THIS restore. A pane
+// whose indicator count changed since the save (a different machine, a removed oscillator)
+// simply keeps the percentages that still line up; `normalizePaneStackSizes` supplies
+// defaults for the rest and rescales the stack back to 100.
+const readSavedPaneStackSizes = (
+  layoutOption: ChartLayoutOption,
+  paneSnapshots: SavedChartPaneSnapshot[],
+  restoredIndicators: ActiveIndicator[]
+): Record<number, ChartPaneStackSize[]> => {
+  const sizesByPane: Record<number, ChartPaneStackSize[]> = {};
+
+  layoutOption.cells.forEach((_cell, paneIndex) => {
+    const oscillatorIds = restoredIndicators
+      .filter(
+        (indicator) =>
+          isIndicatorAssignedToPane(indicator, paneIndex) &&
+          indicator.visible &&
+          getIndicatorPane(indicator) === 'oscillator'
+      )
+      .map((indicator) => indicator.id);
+    const sizes = paneStackSizesFromPercents(paneSnapshots[paneIndex]?.paneStackPercents, oscillatorIds);
+    if (sizes) sizesByPane[paneIndex] = sizes;
+  });
+
+  return sizesByPane;
+};
+// The account sync merges against localStorage read fresh rather than against
+// `savedChartLayouts` state: the mount hydrator and the sync effect race, and the hydrator
+// is the one holding the user's real layouts.
+const readStoredChartLayouts = (): SavedChartLayout[] => {
+  try {
+    const raw = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
+    if (!raw) return [];
+
+    const parsed = JSON.parse(raw) as unknown;
+
+    return Array.isArray(parsed)
+      ? parsed.filter((layout): layout is SavedChartLayout => isChartLayoutSnapshot(layout))
+      : [];
+  } catch {
+    return [];
+  }
+};
 const createDefaultSavedChartLayout = (timestamp = Date.now()): SavedChartLayout => {
   const pane = createChartPaneState(DEFAULT_ACCOUNT_LAYOUT_SYMBOL, DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME);
 
@@ -10465,6 +10474,9 @@ export default function Home() {
   const sharedIndicatorRequestIdRef = useRef(0);
   const [indicatorEditorOpen, setIndicatorEditorOpen] = useState(false);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
+  // Bumped when a pane-divider drag ends, so the saved layout is written from a fresh
+  // closure instead of the stale one the pointer handler captured.
+  const [paneResizeCommitToken, setPaneResizeCommitToken] = useState(0);
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
   const [indicatorSettingsTab, setIndicatorSettingsTab] = useState<IndicatorSettingsTab>('inputs');
   const [indicatorVisibilityControls, setIndicatorVisibilityControls] =
@@ -10630,6 +10642,13 @@ export default function Home() {
   ]);
   const [layoutName, setLayoutName] = useState(DEFAULT_ACCOUNT_LAYOUT_NAME);
   const [activeSavedLayoutId, setActiveSavedLayoutId] = useState<string | null>(DEFAULT_ACCOUNT_LAYOUT_ID);
+  // Account-sync bookkeeping. The sync effects key off `authUser` alone, so they read the
+  // active layout id and their own push history through refs instead of stale closures.
+  const activeSavedLayoutIdRef = useRef<string | null>(DEFAULT_ACCOUNT_LAYOUT_ID);
+  const chartLayoutSyncAppliedRef = useRef(false);
+  const seededDefaultChartLayoutRef = useRef(false);
+  const chartLayoutPushedUpdatedAtRef = useRef(new Map<string, number>());
+  const pushedActiveLayoutIdRef = useRef<string | null>(null);
   const [layoutSaveTargetId, setLayoutSaveTargetId] = useState<string | null>(null);
   const [layoutAutosave, setLayoutAutosave] = useState(false);
   const [layoutSaveStatus, setLayoutSaveStatus] = useState('');
@@ -11368,6 +11387,10 @@ export default function Home() {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', stopResize);
       window.removeEventListener('pointercancel', stopResize);
+      // Persist through an effect rather than calling the saver here: this closure still
+      // holds the PRE-drag `indicatorPaneSizesByPane` (the drag updates it functionally),
+      // so saving from inside the pointer handler would write stale percentages.
+      setPaneResizeCommitToken((current) => current + 1);
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -12328,6 +12351,11 @@ export default function Home() {
       setSavedChartLayouts(defaultLayouts);
       setPersistedActiveSavedLayoutId(defaultLayout.id);
       setLayoutName(defaultLayout.name);
+      // A first-run seed is a placeholder, not something the user did. It is stamped with
+      // the current time, so without this marker last-write-wins would rank it above every
+      // layout already on the account and a signed-in machine with empty browser storage
+      // would overwrite the user's real layouts with an empty default.
+      seededDefaultChartLayoutRef.current = true;
     };
 
     try {
@@ -21079,7 +21107,12 @@ case 'line-break':
     indicatorsSnapshot = activeIndicators
   ): SavedChartLayout => {
     const now = Date.now();
-    const visiblePaneSnapshots = chartPanes.slice(0, paneCount).map(createSavedPaneSnapshot);
+    // `createSavedPaneSnapshot` is module-level and only sees the pane state, so the
+    // pane-index-keyed stack sizes are folded in here where the index is available.
+    const visiblePaneSnapshots = chartPanes.slice(0, paneCount).map((pane, index) => ({
+      ...createSavedPaneSnapshot(pane),
+      paneStackPercents: getPaneStackSizes(index).map((size) => size.percent),
+    }));
 
     return {
       id: existingLayout?.id ?? `layout-${now}`,
@@ -21112,6 +21145,15 @@ case 'line-break':
       return nextLayouts;
     });
   };
+  // Save the pane-stack heights once a divider drag settles. Deliberately not auth-gated,
+  // matching `setAndPersistActiveIndicators` — resizing panes is free. A signed-out reload
+  // still shows defaults, but only because the guest-tier reset above drops the oscillator
+  // indicators themselves; the sizes are written either way.
+  useEffect(() => {
+    if (paneResizeCommitToken === 0) return;
+
+    persistActiveSavedChartLayout();
+  }, [paneResizeCommitToken]);
   const setAndPersistActiveIndicators = (nextIndicators: ActiveIndicator[]) => {
     setActiveIndicators(nextIndicators);
     persistActiveSavedChartLayout(nextIndicators);
@@ -21210,12 +21252,12 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     setChartStyle(layout.chartStyle);
     setTheme(layout.theme);
     setChartSettings({ ...DEFAULT_CHART_SETTINGS, ...layout.chartSettings });
-    setActiveIndicators(
-      copyIndicatorsForSnapshot(layout.indicators).map((indicator, index) => ({
-        ...indicator,
-        id: `${indicator.definitionId}-${Date.now()}-${index}`,
-      }))
-    );
+    const restoredIndicators = copyIndicatorsForSnapshot(layout.indicators).map((indicator, index) => ({
+      ...indicator,
+      id: `${indicator.definitionId}-${restoreNonce}-${index}`,
+    }));
+    setActiveIndicators(restoredIndicators);
+    setIndicatorPaneSizesByPane(readSavedPaneStackSizes(layoutOption, paneSnapshots, restoredIndicators));
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
@@ -21240,6 +21282,19 @@ const removeSavedChartLayout = (layoutId: string) => {
   persistSavedChartLayouts(nextLayouts);
   if (activeSavedLayoutId === layoutId) {
     setPersistedActiveSavedLayoutId(nextLayouts[0]?.id ?? null);
+  }
+
+  // A removal is invisible to the push effect, which only sees rows that are still in the
+  // list, so the tombstone is written here. `is_autosave` is cleared with it so a deleted
+  // layout cannot keep holding the one-active-row slot.
+  const supabase = supabaseRef.current;
+  chartLayoutPushedUpdatedAtRef.current.delete(layoutId);
+  if (supabase && authUser) {
+    void supabase
+      .from('chart_layouts')
+      .update({ deleted_at: new Date().toISOString(), is_autosave: false })
+      .eq('user_id', authUser.id)
+      .eq('client_id', layoutId);
   }
 };
   const formatSavedLayoutMetadata = (layout: SavedChartLayout) => {
@@ -21281,6 +21336,7 @@ const removeSavedChartLayout = (layoutId: string) => {
     chartPanes,
     chartSettings,
     chartStyle,
+    indicatorPaneSizesByPane,
     isAuthenticated,
     layoutAutosave,
     layoutSync,
@@ -21288,6 +21344,132 @@ const removeSavedChartLayout = (layoutId: string) => {
     selectedLayoutId,
     theme,
   ]);
+  useEffect(() => {
+    activeSavedLayoutIdRef.current = activeSavedLayoutId;
+  }, [activeSavedLayoutId]);
+  // Pull saved layouts from the account. Local-first: the browser copy stays authoritative
+  // until the server answers, and any failure degrades to the pre-existing
+  // localStorage-only behavior rather than surfacing an error mid-chart.
+  useEffect(() => {
+    const supabase = supabaseRef.current;
+    if (!supabase || !authUser) return;
+
+    let cancelled = false;
+
+    const pullChartLayouts = async () => {
+      const { data, error } = await supabase
+        .from('chart_layouts')
+        .select('client_id, name, snapshot, schema_version, is_autosave, deleted_at')
+        .order('updated_at', { ascending: false })
+        .limit(MAX_SAVED_CHART_LAYOUTS * 2);
+      if (cancelled || error || !data) return;
+
+      const rows = data as ChartLayoutSyncRow[];
+      const remote = rows.flatMap((row) => {
+        const layout = fromChartLayoutRow<SavedChartLayout>(row);
+        return layout ? [layout] : [];
+      });
+      // A browser that only holds the first-run seed has nothing of the user's to defend,
+      // so the account's layouts are taken wholesale. If the account is empty too the
+      // merge comes back empty and the seed simply stays.
+      const local = seededDefaultChartLayoutRef.current ? [] : readStoredChartLayouts();
+      const merged = mergeChartLayouts({
+        local,
+        remote,
+        tombstones: readChartLayoutTombstones(rows),
+        limit: MAX_SAVED_CHART_LAYOUTS,
+      });
+      if (cancelled || merged.length === 0) return;
+
+      setSavedChartLayouts(merged);
+      window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(merged));
+      // Whatever arrived from the server is already there — record it as pushed so the
+      // push effect does not immediately echo the entire list back.
+      const remoteById = new Map(remote.map((layout) => [layout.id, layout.updatedAt]));
+      for (const layout of merged) {
+        if (remoteById.get(layout.id) === layout.updatedAt) {
+          chartLayoutPushedUpdatedAtRef.current.set(layout.id, layout.updatedAt);
+        }
+      }
+
+      // Adopt the account's active layout, but only on the first sync of a page session,
+      // so a later background sync can never yank a chart the user is working in. This is
+      // additionally self-disarming: any local edit has already bumped the local
+      // `updatedAt` to now, which outranks the remote copy and skips the restore.
+      if (chartLayoutSyncAppliedRef.current) return;
+      chartLayoutSyncAppliedRef.current = true;
+
+      const remoteActiveId = rows.find((row) => row.is_autosave && row.deleted_at === null)?.client_id ?? null;
+      const targetId = remoteActiveId ?? activeSavedLayoutIdRef.current;
+      // The merge can drop the layout this browser had active — a first-run seed replaced
+      // by the account's layouts, or a layout deleted elsewhere — so fall back to the most
+      // recently edited one rather than leaving the active id pointing at nothing.
+      const target = merged.find((layout) => layout.id === targetId) ?? merged[0];
+      if (!target) return;
+
+      const localTarget = local.find((layout) => layout.id === target.id);
+      const remoteIsNewer = !localTarget || target.updatedAt > localTarget.updatedAt;
+      if (remoteIsNewer || target.id !== activeSavedLayoutIdRef.current) {
+        restoreSavedChartLayout(target, false);
+      }
+    };
+
+    void pullChartLayouts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser]);
+  // Push locally changed layouts back to the account, debounced. This one effect covers
+  // every local write path — `persistSavedChartLayouts`, `persistActiveSavedChartLayout`
+  // and the autosave effect all land in `savedChartLayouts`.
+  useEffect(() => {
+    const supabase = supabaseRef.current;
+    if (!supabase || !authUser) return;
+
+    const handle = window.setTimeout(() => {
+      void (async () => {
+        const activeId = activeSavedLayoutIdRef.current;
+        const changed = selectChartLayoutsToPush(savedChartLayouts, chartLayoutPushedUpdatedAtRef.current);
+        const activeChanged = pushedActiveLayoutIdRef.current !== activeId;
+        const activeLayout = savedChartLayouts.find((layout) => layout.id === activeId);
+        // Switching layouts without editing one still has to move the active marker, so
+        // the active layout joins the batch even when its snapshot is unchanged.
+        const pending =
+          activeChanged && activeLayout && !changed.some((layout) => layout.id === activeId)
+            ? [...changed, activeLayout]
+            : changed;
+        if (pending.length === 0) return;
+
+        // `chart_layouts_one_autosave_per_user_idx` is a partial unique index, so the old
+        // marker is cleared in its own statement first; a single multi-row upsert could
+        // transiently hold two autosave rows and trip the index.
+        if (activeId) {
+          await supabase
+            .from('chart_layouts')
+            .update({ is_autosave: false })
+            .eq('user_id', authUser.id)
+            .eq('is_autosave', true)
+            .neq('client_id', activeId);
+        }
+
+        const { error } = await supabase
+          .from('chart_layouts')
+          .upsert(
+            pending.map((layout) => toChartLayoutRow(layout, authUser.id, layout.id === activeId)),
+            { onConflict: 'user_id,client_id' }
+          );
+        if (error) return;
+
+        for (const layout of pending) {
+          chartLayoutPushedUpdatedAtRef.current.set(layout.id, layout.updatedAt);
+        }
+        pushedActiveLayoutIdRef.current = activeId;
+      })();
+    }, 800);
+
+    return () => window.clearTimeout(handle);
+  }, [activeSavedLayoutId, authUser, savedChartLayouts]);
   const persistIndicatorTemplates = (templates: IndicatorTemplate[]) => {
     setIndicatorTemplates(templates);
     window.localStorage.setItem(INDICATOR_TEMPLATE_STORAGE_KEY, JSON.stringify(templates));

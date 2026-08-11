@@ -248,6 +248,7 @@ const loadLayoutRows = async (
   const { data, error } = await supabase
     .from("chart_layouts")
     .select("user_id, name, is_autosave, created_at, updated_at")
+    .is("deleted_at", null)
     .in("user_id", userIds);
 
   return {

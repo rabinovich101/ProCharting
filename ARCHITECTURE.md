@@ -759,7 +759,7 @@ The Labels and Lines flyouts expose only non-indicator values the current chart 
 
 Price-overlay indicators never create price-scale badges. Their latest values remain in the chart legend, while their strokes, fills, visibility, settings, and automatic-range contribution remain unchanged. This invariant is enforced once in the main price-axis renderer for every built-in and custom indicator, rather than through per-indicator or per-line exceptions.
 
-`Countdown to bar close` defaults **off**, matching TradingView. The timer is drawn as a subtext line under the last-price badge, growing it from 30px to 38px; leaving it on by default put an unexplained `H:MM:SS` on the price line. Because `createSavedPaneSnapshot` persists the whole `priceScaleAppearance`, every layout saved under the old default carries `showCountdown: true` and would keep drawing the timer regardless — so `stripLegacySavedCountdownPreference()` deletes that key from stored layouts once, guarded by `procharting.migrations.countdownDefaultOff`, letting those panes fall back to the current default. The migration never runs twice, so a deliberate re-enable saved afterwards persists normally. Layouts live only in `localStorage` (no server copy), so the client migration is complete coverage.
+`Countdown to bar close` defaults **off**, matching TradingView. The timer is drawn as a subtext line under the last-price badge, growing it from 30px to 38px; leaving it on by default put an unexplained `H:MM:SS` on the price line. Because `createSavedPaneSnapshot` persists the whole `priceScaleAppearance`, every layout saved under the old default carries `showCountdown: true` and would keep drawing the timer regardless — so `stripLegacySavedCountdownPreference()` deletes that key from stored layouts once, guarded by `procharting.migrations.countdownDefaultOff`, letting those panes fall back to the current default. The migration never runs twice, so a deliberate re-enable saved afterwards persists normally. The migration runs against `localStorage`, which every layout passes through — a signed-in account copy is merged into that same store on load, so it is still complete coverage.
 
 The legacy saved `ChartSettingsState.showCurrentPriceLine` value remains the all-pane master gate for the current-price label and line. Pane-level last-price label/line switches refine that gate and are synchronized into the existing Settings dialog's `Scales and lines` tab. When the master is off, the dependent label, line, and countdown controls stay checked according to their saved pane intent but become disabled with an accessible explanation. `More settings…` deliberately opens this presentation-only tab for signed-out users even though the top account-level Settings entry remains gated; the route changes only chart appearance and does not expose account data or account tools. This preserves older user intent instead of reviving a globally disabled current-price display during migration.
 
@@ -2234,9 +2234,11 @@ The chart app supports:
   indicator series during hover.
 - Oscillator indicators now render as separate stacked indicator canvases
   below the main price canvas inside each standalone chart layout cell. Thin
-  row-resize handles adjust adjacent stack percentages locally, so lower
-  indicators can be resized TradingView-style without changing saved layout
-  schema, chart drawing storage, or package renderer contracts. Lower-pane
+  row-resize handles adjust adjacent stack percentages, so lower indicators can
+  be resized TradingView-style without changing chart drawing storage or package
+  renderer contracts. Those percentages persist through
+  `SavedChartPaneSnapshot.paneStackPercents` (see "Saved layout persistence and
+  account sync"). Lower-pane
   indicator canvases reuse the main chart time scale and draw the shared time
   axis on the bottom indicator pane when oscillator panes are present.
 - Dark/light UI themes.
@@ -2346,13 +2348,55 @@ live feed status, pointer/crosshair state, drawing rail/menu/cursor mode,
 selected-toolbar popover state, drawing-toolbar position, pending drawing state,
 and drag state are intentionally excluded so restoring a layout recreates fresh
 pane sessions and reloads market data through the existing Binance REST and
-websocket pipeline. This keeps the client-side store small while preserving a
-plain JSON snapshot shape that can move to a server-backed chart-layout table
-later.
+websocket pipeline. This keeps the client-side store small.
 When the saved-layout store is missing or corrupt, the app seeds a first-run
 saved layout named `Default` and makes it active. That default snapshot uses the
 single-chart grid, the light canvas theme, candlestick style, existing indicator
 and chart-setting defaults, `BTCUSDT`, and the `1d` timeframe.
+
+### Saved layout persistence and account sync
+
+Each pane snapshot carries `paneStackPercents` — the pane-stack row heights as
+`[pricePercent, oscillator0, …]`. They are stored **positionally**, not keyed by
+`ActiveIndicator.id`, because `restoreSavedChartLayout` regenerates every indicator id
+on restore; an id-keyed map would fall back to defaults on each reload. Indicator array
+order survives a save/restore round trip, so position is the durable key.
+`paneStackSizesFromPercents` in `app/procharts/lib/paneStackSizes.ts` zips them back onto
+the live row ids, and a pane whose indicator count changed keeps the percentages that
+still line up while the rest take defaults. A divider drag saves through a commit token
+plus effect rather than from inside the pointer handler, whose closure still holds the
+pre-drag sizes.
+
+Layouts sync to `public.chart_layouts` automatically whenever a Supabase session exists —
+there is no toggle, and the pre-existing `Autosave` switch remains a separate,
+localStorage-only concern. Migration `012_chart_layouts_client_sync.sql` adds `client_id`
+(the browser's own `layout-…` id, since the table PK is a uuid and `DEFAULT_ACCOUNT_LAYOUT_ID`
+is a load-time fallback constant that must not be rewritten) and `deleted_at`. The
+`(user_id, client_id)` unique index is deliberately **not** partial: `ON CONFLICT` can only
+infer a partial index when the statement carries a matching `WHERE`, which PostgREST does
+not emit, so a partial index fails the upsert with `42P10`. Pure mapping and merge logic
+lives in `app/procharts/lib/chartLayoutSync.ts`; the page owns only the effects. Access is
+through the browser client under the existing owner-scoped RLS policies, mirroring the
+scanner-preset sync — no API route.
+
+Conflicts resolve last-write-wins on the layout's own `updatedAt`, never on the row's
+`updated_at` column: the `set_chart_layouts_updated_at` trigger rewrites that column to
+`now()` on every UPDATE, so it records server write time and would rank a mechanical
+re-push above a genuinely newer edit made elsewhere. Deletes write a tombstone rather than
+removing the row, because a hard delete is resurrected the next time another machine pushes
+the copy it still holds; a tombstone loses only to a local copy edited after the delete
+landed, which is what lets a machine that re-seeded the default layout keep it.
+`is_autosave` marks the layout the account currently has open, so another machine opens the
+same one; its partial unique index means the old marker is cleared in a separate statement
+before the upsert.
+
+Two rules keep the sync from surprising a working user. The account's active layout is
+re-applied **only on the first sync of a page session**, and only when the remote copy is
+strictly newer — self-disarming, since any local edit has already bumped `updatedAt` to
+now. And a first-run **seeded** default is excluded from the merge entirely: it carries
+`updatedAt = now`, so without that guard a signed-in browser with empty storage would rank
+a placeholder above every real layout on the account and overwrite them. Any sync failure
+degrades silently to the previous localStorage-only behavior.
 
 Historical candles are loaded through the local API route, which validates symbol
 and interval inputs before proxying Binance klines. Live updates use a persistent
