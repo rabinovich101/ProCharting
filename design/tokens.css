@@ -34,14 +34,17 @@
 
   /* Semantic */
   --focus-ring: #9dc1f5; /* keyboard focus only — the only blue in the system */
-  --positive: #c2ef4e;   /* up-candle, live feed, buy                  */
-  --negative: #fa7faa;   /* down-candle, offline, sell                 */
+  /* NOT the candle colours — the chart canvas paints TradingView #089981/#f23645 in
+   * both themes (PALETTES in app/procharts/app/page.tsx). These two own every
+   * non-canvas up/down: live feed, buy/sell, offline. */
+  --positive: #c2ef4e;   /* live feed, buy                             */
+  --negative: #fa7faa;   /* offline, sell                              */
   --warn: #fae07a;       /* stale / connecting feed dot                */
 
   /* Dense/ledger tones — the same two semantic roles at a second luminance, for
    * 11px numerals on --surface-1 and on the --surface-2 row-hover fill. On dark
-   * they alias the chart tones exactly; only the light theme re-tunes them,
-   * because the light chart tones drop under 4.5:1 at ledger size. */
+   * they alias the base tones exactly; only the light theme re-tunes them,
+   * because the light tones drop under 4.5:1 at ledger size. */
   --positive-dense: var(--positive);
   --negative-dense: var(--negative);
   --warn-dense: var(--warn);

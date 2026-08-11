@@ -695,11 +695,17 @@ palette and voice are ProCharting's own.
 - **One accent, used sparingly.** Lime `{colors.accent}` marks the selected tool,
   the active menu row, the focused input, the primary button, the live feed. It is
   never body-text color, never a background wash beyond `{colors.accent-soft}`.
-- **Pink is the counterweight**, not a second brand color: down-candles, sell,
-  offline, destructive hovers.
+- **Pink is the counterweight**, not a second brand color: sell, offline,
+  destructive hovers.
 - **Direction is color-coded everywhere**: lime up / pink down in dark theme;
   the light theme swaps to accessible green `#16846d` / crimson `#c84274` and
   a deep-violet accent `#422082` because lime fails contrast on white.
+- **The chart canvas is the one exception**, and it is deliberate. Candles, volume
+  bars, footprint and every other painted mark use TradingView's `#089981` /
+  `#f23645` in **both** themes — traders read those two as up/down without
+  thinking. Those values live in `PALETTES` (`app/procharts/app/page.tsx`), not in
+  the tokens; `{colors.positive}` / `{colors.negative}` own everything *around* the
+  canvas.
 - **Density over air.** Core chrome text is 11–12px Rubik at heavy weights
   (620–720). Gaps are 2–8px. A 1px `{components.divider}` — not padding — is what
   separates command clusters.
@@ -740,11 +746,11 @@ palette and voice are ProCharting's own.
 ### Accent & Semantic
 
 - **Accent Lime** (`{colors.accent}` — `#c2ef4e`): THE action color. Selected
-  tool, active row, focused border, primary button fill, live dot, up-candles.
+  tool, active row, focused border, primary button fill, live dot.
 - **Accent Contrast** (`{colors.accent-contrast}` — `#150f23`): Ink on lime fills.
 - **Accent Soft** (`{colors.accent-soft}`): 14% lime wash — selection fill and the
   3px focus/selection glow `{glow-accent}`.
-- **Accent Pink** (`{colors.accent-pink}` — `#fa7faa`): Down/sell/offline/danger.
+- **Accent Pink** (`{colors.accent-pink}` — `#fa7faa`): Sell/offline/danger.
 - **Focus Ring** (`{colors.focus-ring}` — `#9dc1f5`): Keyboard focus only. The
   only blue in the system — reserved so `:focus-visible` is unmistakable.
 - **Warn** (`{colors.warn}` — `#fae07a`): Connecting/stale feed states only.
@@ -758,12 +764,12 @@ tables, metric tiles, ledger cells.
 
 On dark they alias `{colors.positive}` / `{colors.negative}` / `{colors.warn}`
 exactly; only the light theme re-tunes them (`#0f6f5d` / `#ad285b` / `#7a5a00`),
-because the light chart tones are built for large saturated marks on
+because the light base tones are built for large saturated marks on
 `{colors.surface-0}` and fall under 4.5:1 at ledger size on paper.
 
 They are **not new hues and not a third accent** — the two-accent rule is intact.
-Chart marks, dots, buttons and candles keep the base tones; only dense type
-reaches for the `-dense` sibling.
+Status marks, dots and buttons keep the base tones; only dense type reaches for
+the `-dense` sibling. Candles answer to `PALETTES`, not to either.
 
 ### Light theme
 
