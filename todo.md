@@ -1,129 +1,88 @@
-# S/R Breaks levels as a scanner filter
+# Bar replay — TradingView parity
 
-## Follow-up: a timeframe to choose
+Reference: a 96-second screen recording of TradingView's Bar Replay on `BINANCE:BTCUSDT`,
+frame-extracted to read every control, tooltip, menu, dialog and state. Live inspection of
+tradingview.com was attempted and confirmed only one thing before hitting a wall: logged
+out, TV serves the same "Unlock Bar Replay" paywall the app already shipped, and no
+signed-in Chrome session was connected to this machine.
 
-The first cut locked both fields to daily because the bar store only held daily bars, so the
-editor showed no Timeframe select while every other indicator filter has one. Alpaca's
-multi-symbol bars endpoint serves every timeframe the scanner offers (`1Min`…`4Hour`,
-`1Day`, `1Week`, `1Month`), so the fix is to key the bar store by timeframe rather than
-restrict the field.
+Scope decisions taken by the user: full intrabar "Update interval" exactly as TradingView,
+and replay stays signed-in only. TradingView's Replay Trading strip is out of scope.
 
-- [x] A. `lib/scanner.ts` — `ScannerLevelRequest.timeframe`; `scannerLevelColumn` suffixes
-      non-daily keys (`SRR@15:15|1W`) the way `scannerIndicatorColumn` already does; validation
-      accepts any `SCANNER_INDICATOR_TIMEFRAMES` value on a level field; `scannerFilterIdentity`
-      now includes the geometry and timeframe so editing one chip cannot reopen another.
-- [x] B. `lib/scannerBars.ts` — cache keyed `symbol|timeframe`; per-timeframe Alpaca timeframe
-      and fetch-window maps; `resolveScannerLocalSeries` groups its requests by timeframe and
-      fetches once per group (slopes stay daily).
-- [x] C. `app/scanner/page.tsx` — Timeframe select in the level editor arm, timeframe in the
-      chip summary, the explainer and the results column sublabel.
-- [x] D. `lib/mcp/tools.ts` — document the timeframe for these fields; key the emitted distance
-      by it when chips disagree.
-- [x] E. Tests + docs, then verify every timeframe live.
+## Plan
 
-### Editor layout + the coverage banner
+**1 · Design (design/WORKFLOW.md stages 1–4)**
+- [x] `design/proposals/bar-replay.md` from the template
+- [x] `design/gallery/components/bar-replay.html` — toolbar (rest/hover/active/disabled),
+      all three menus, Select-date modal, Leave dialog, start-point badge, veil, watermark
+- [x] `.pc-replay-*` recipes + `.pc-menu-eyebrow` / `.pc-menu-glyph` in `preview.css`,
+      card in `gallery/index.html`
+- [x] Reviewed in both themes against the extracted frames; fixed the watermark glyph
+      (filled disc, knocked-out chevrons) and a calendar grid overflow
+- [x] Promoted into `DESIGN.md`; proposal deleted
 
-- `.parameterField` styled `select` but never `input`, so the typed pivot-bar fields kept their
-  intrinsic width, held the three-field row open past the 340px popover, and `overflow: hidden`
-  sliced the labels and the hint. One shared rule for both controls; the row now measures the
-  same width and inset as the EMA Cross editor it sits beside, verified by an e2e test that
-  compares the two and asserts nothing reaches past the popover's clipped edges.
-- The yellow coverage banner ("…covers the N most-traded matches so far") is gone at the user's
-  request: it fired on essentially every large scan and read as an error. Background warming is
-  unchanged, just silent. Genuine provider outages still surface through the route's
-  asset-group warnings.
+**2 · State and truncation**
+- [x] `lib/replay.ts` — `ReplayState`, speeds, cursor lookup, forming candle, advance
+- [x] `displayPanes` memo wired into all six read seams; writers untouched
+- [x] `shouldFollowLatestCandle` guard so live bars cannot scroll the chart during replay
+- [x] View repositions and refits on every start-point change
 
-### Two bugs the sweep across timeframes turned up
+**3 · Intrabar update interval**
+- [x] Sub-bar fetch via the existing `fetchMarketCandles` (`endTime` + `limit`), cached and
+      prefetched one bar ahead, evicted outside the cursor window
+- [x] Playback timer honouring the nine reference speeds; auto-stop at the live edge
 
-Both were found by actually running all ten, not by the unit tests:
+**4 · Chrome**
+- [x] Floating toolbar, three menus, Select-date modal, Leave dialog with save/resume
+- [x] `Shift+→` step and `Shift+↓` play/pause
+- [x] Header button drives replay; the guest gate is unchanged
 
-1. **A rate limit killed the whole scan.** Asking for several timeframes multiplies the
-   requests, and Alpaca answered 429; the only retry in the code was 403 → IEX, so the query
-   502'd. Now retried with backoff (honouring `Retry-After`), and a chunk that still will not
-   answer is left unfilled for a later scan to retry instead of failing this one. Only a group
-   where nothing at all came back throws.
-2. **1M resolved nothing.** The store only counted an entry complete at `closes.length >= bars`,
-   and Alpaca's tape starts in 2016, so a 196-bar monthly request could never be satisfied —
-   every symbol looked missing forever. Entries now record the bar count their fetch asked for,
-   so a short answer is understood as the provider's whole history. This also fixes young
-   listings on any timeframe.
+**5 · Canvas**
+- [x] Picker line, future veil, `Re: Sat 27 Sep '25` axis badge, centred watermark
+- [x] Drawings confirmed still visible past the cutoff
 
-
-Bring the chart's LuxAlgo *Support and Resistance Levels with Breaks* levels into the scanner,
-so a scan can find stocks whose price is within N% of the break point — above (resistance) or
-below (support).
-
-Two new numeric fields, both stocks-only and daily-only, both carrying the indicator's pivot
-inputs as Left/Right bars (default 15/15):
-
-| Field | Value | Reading |
-|---|---|---|
-| `srResistanceDistance` | `((resistance − price) / price) × 100` | % price must rise to break out |
-| `srSupportDistance` | `((price − support) / price) × 100` | % price must fall to break down |
-
-Positive = not broken yet, negative = already through the level.
-
-## Checklist
-
-- [x] 1. `lib/indicators.ts` — extract `calculatePivotPointsFromSeries(highs, lows, left, right)`,
-      leave `calculatePivotPointsHighLow` as a delegate.
-- [x] 2. `lib/scannerLevels.ts` — new pure module: `requiredLevelBars`, `scannerLevelValues`.
-- [x] 3. `lib/scanner.ts` — field ids, `SCANNER_LEVEL_FIELDS`, `parseScannerPivotBars`,
-      `scannerLevelColumn`, `collectScannerLevelRequests`, `resolveScannerLevelValue`,
-      matcher + validator arms, `stripScannerLocalFilters`.
-- [x] 4. `lib/scannerBars.ts` — cache highs/lows/closes; `resolveScannerSlopes` →
-      `resolveScannerLocalSeries` serving both slope and level requests in one fetch.
-- [x] 5. `app/scanner/page.tsx` — labels, catalog, rail chips, Left/Right bars editor arm,
-      chip summary, explainer, `% to R` / `% to S` results column.
-- [x] 6. `lib/mcp/tools.ts` — swap the resolve call, describe the pivot bars, emit the distance.
-- [x] 7. Tests — `tests/scanner.test.mts` cases + new `tests/scanner-levels.test.mts` parity
-      test against `computeIndicatorSeries('sr-breaks')`; register the script.
-- [x] 8. `ARCHITECTURE.md` — document the locally computed level family.
-- [x] 9. Verify — unit tests, tsc, lint, Playwright on `/scanner`, chart parity check, MCP call.
+**6 · Verify**
+- [x] `tests/replay.test.mts` — 40 assertions, wired into `pnpm test`
+- [x] `tests/e2e/bar-replay.spec.ts` — 6 specs, all green
+- [x] Colour gate, `tsc`, `next lint` clean; full unit suite green
+- [x] Browser-verified in both themes on real Binance data
 
 ## Review
 
-### What changed
+**The one idea the feature rests on.** `pane.candles` is read in ~200 places and written in
+~9. Replay truncates from the *right*, which leaves index space untouched — bar 1 stays at
+index 1, so every view range, drawing anchor and indicator series keeps its meaning and
+only `candles.length` changes. That made it possible to leave every writer alone and insert
+a single derived `displayPanes` layer between state and renderer. Six read seams point at
+it; nothing below them knows replay exists. The alternative — threading a cursor through
+every consumer — would have touched hundreds of call sites.
 
-Two numeric scanner fields, `srResistanceDistance` and `srSupportDistance`, each the signed
-percentage gap between the last price and the corresponding S/R Breaks level.
+The cursor is stored as a **timestamp**, never an index, because history backfill prepends
+pages and shifts every index underneath it.
 
-The scanner is normally a bulk-column screener over TradingView columns, and TradingView has
-no pivot column. Rather than invent a second data path, the work followed the precedent
-already in the codebase: **slope filters**, which rebuild SMA/EMA locally from Alpaca daily
-bars for the same reason. The bar store now keeps highs and lows alongside closes, and the
-single resolve pass — renamed `resolveScannerSlopes` → `resolveScannerLocalSeries` — serves
-both kinds from one fetch, sized by whichever needs deeper history. Two separate passes would
-have double-fetched and fought over the cache's `length >= bars` check.
+**What live data proved.** Stepping a 1D BTCUSDT chart at a 1h update interval produced
+open pinned at 30,466.93 across four steps while the low extended 30,372.48 → 30,278.08 and
+the close moved independently — a real candle forming hour by hour. A replay cursor placed
+on 2023-03-15 rendered O 24,670.41 H 25,196.97 L 23,896.95 C 24,285.66, matching Binance's
+own bar for that date exactly.
 
-The levels themselves come from `calculatePivotPointsFromSeries`, extracted out of
-`calculatePivotPointsHighLow` so the scanner and the chart provably share one pivot rule, and
-the one-bar Pine lag (`fixnan(pivothigh(…)[1])`) is reproduced so the scanner quotes the level
-the chart actually draws.
+**Two fixes the browser found that review would not have.**
+- `focusReplayCursor` kept the trader's zoom, which on a fit-to-all chart meant a view range
+  wider than the history behind the cursor — a screenful of dead space to its left. Now
+  clamped to what actually exists.
+- The toolbar docked 12px from the bottom of the chart cell, covering the canvas time-axis
+  labels. It now clears the 38px axis first.
 
-### Verification
+**One spec change back-ported.** The gallery drew the future veil as `--scrim`. On the light
+canvas that reads as a selection, not as absent data — and the reference washes the future
+*out*, toward the background. The implementation fades toward `--surface-0` at 62%, and
+`DESIGN.md` plus the gallery page were updated to match rather than left to drift.
 
-- 107,223 indicator checks, all scanner unit tests, and 21 scanner e2e tests (one new) pass;
-  `tsc` and `lint` clean.
-- `tests/scanner-levels.test.mts` cross-checks `scannerLevelValues` against
-  `computeIndicatorSeries('sr-breaks')` over four geometries and three histories.
-- Live: 146 US stocks within 0–2% of resistance, 86 within 1% of support, every returned
-  distance inside its band. **Cross-provider parity** — for ANET the scanner's Alpaca levels
-  (189.82 / 135.13) matched the levels computed from the chart's own Yahoo history
-  (189.817 / 135.130).
-- MCP `scan_market` returns the distance per row (ANET `srResistanceDistance: 0.6079`).
-- A crypto-only scan carrying the filter returns nothing (stocks-only, as slopes behave); a
-  plain scan is unchanged — no warnings, no Alpaca, 2.9s.
+**Two things worth knowing for later.** Synthetic `mouseleave` does not reach React's
+delegated handler, so the pane hover ref survives it — a legend read after a scripted
+mousemove shows the hovered bar, not the cursor bar, and that cost a false alarm during
+verification. And Playwright's default substring name matching makes `{ name: 'Play' }`
+collide with "Replay speed" and "Close replay"; the transport locators need `exact: true`.
 
-### Notes / follow-ups
-
-- US stocks only, dictated by the Alpaca bar store. Crypto would need a separate klines path.
-  Every timeframe from 1m to 1M is served (see the follow-up section above).
-- At 1M the scanner sees further back than the chart does: Alpaca's monthly history reaches
-  ~2016 while the chart's Yahoo feed starts ~5 years back, so the scanner can confirm a
-  monthly pivot the monthly chart has no room to draw.
-- Cache entries now hold three arrays instead of one. Typical scans request a few hundred
-  bars so the LRU stays modest; `DAILY_BAR_CACHE_MAX_SYMBOLS` is the knob if it ever bites.
-- Deliberately out of scope (confirmed with the user): detecting breaks that already fired —
-  the indicator's volume-confirmed `B` and wick badges. That would need volume in the bar
-  cache plus the EMA-5/10 volume oscillator, and a second field family.
+**Not built, deliberately.** TradingView's Replay Trading strip (paper trades placed inside
+a replay) is a separate feature and was excluded up front.

@@ -8351,3 +8351,378 @@ button.watchlist-advanced-row:hover {
   margin: 0 2px;
   vertical-align: -4px;
 }
+
+/* ---------- bar replay ----------
+   Spec: DESIGN.md § Bar replay, drawn in design/gallery/components/bar-replay.html.
+   Floating chrome, so unlike the docked toolbars it rounds and casts a shadow. */
+
+/* Shares the chart's grid cell rather than the whole stage, so it centres over the
+   chart itself and not over the chart-plus-rail-plus-widgetbar span. Column tracks
+   .chart-layout-grid. */
+.replay-bar {
+  align-items: center;
+  align-self: end;
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: inline-flex;
+  gap: var(--space-1);
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: center;
+  /* Clears the canvas time axis (38px, or 31px on a compact pane) and then sits the
+     spec'd 12px above it, so the bar never covers the date labels. */
+  margin-bottom: calc(38px + var(--space-6));
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  position: relative;
+  width: max-content;
+  z-index: 24;
+}
+
+.chart-stage[data-has-drawing-rail="true"] .replay-bar {
+  grid-column: 2;
+}
+
+@media (max-width: 640px) {
+  .replay-bar { margin-bottom: calc(31px + var(--space-6)); }
+}
+
+.replay-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--text-muted) 84%, var(--text-strong));
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  gap: var(--space-3);
+  justify-content: center;
+  min-height: 28px;
+  min-width: 28px;
+  outline: 0;
+  padding: 0 var(--space-2);
+  transition: background var(--motion-ui), color var(--motion-ui),
+    border-color var(--motion-ui), box-shadow var(--motion-ui);
+  white-space: nowrap;
+}
+
+.replay-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.replay-btn[data-active='true'] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+
+.replay-btn:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+
+.replay-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.replay-icon { height: 16px; width: 16px; }
+.replay-mode { padding: 0 var(--space-3); }
+.replay-caret { min-width: 20px; padding: 0; }
+
+/* Speed and update interval are values that change, so they read as mono and hold a
+   fixed width — the bar must not reflow as 5x becomes 10x. */
+.replay-value {
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+}
+
+.replay-sep {
+  background: var(--border-subtle);
+  flex: 0 0 auto;
+  height: 18px;
+  margin: 0 var(--space-2);
+  width: 1px;
+}
+
+/* ---------- replay menus ---------- */
+
+.replay-menu {
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  bottom: calc(100% + var(--space-3));
+  box-shadow: var(--shadow-menu);
+  display: grid;
+  gap: 2px;
+  max-height: min(360px, 100vh - 112px);
+  overflow-y: auto;
+  padding: 5px;
+  position: absolute;
+  width: max-content;
+  z-index: 2;
+}
+
+.replay-menu-start { left: 0; min-width: 208px; }
+.replay-menu-speed { left: 50%; min-width: 224px; transform: translateX(-50%); }
+.replay-menu-interval { min-width: 198px; right: 0; }
+
+.replay-menu-eyebrow {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  padding: 6px 8px 2px;
+  text-transform: uppercase;
+}
+
+.replay-menu-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-4);
+  min-height: 32px;
+  outline: 0;
+  padding: 6px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.replay-menu-item:hover { background: var(--surface-2); }
+.replay-menu-item:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+.replay-menu-item[data-active='true'] { background: var(--accent-soft); }
+
+.replay-menu-label { flex: 1 1 auto; }
+
+.replay-menu-hint {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+}
+
+/* Rows that name a mode carry a glyph where a toggle row would carry its check. */
+.replay-menu-glyph { color: var(--text-muted); flex: 0 0 auto; }
+.replay-menu-item:hover .replay-menu-glyph,
+.replay-menu-item[data-active='true'] .replay-menu-glyph { color: var(--text-strong); }
+
+/* ---------- replay dialogs ---------- */
+
+.replay-dialog,
+.replay-date-dialog { width: min(320px, calc(100vw - 32px)); }
+
+.replay-dialog-body {
+  display: grid;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-6);
+  padding: var(--space-7);
+}
+
+.replay-dialog-body > span { color: var(--text-muted); }
+
+.replay-dialog-actions {
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-4);
+  justify-content: flex-end;
+  padding: var(--space-6) var(--space-7);
+}
+
+.replay-dialog-actions button {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  min-height: 32px;
+  padding: 0 14px;
+}
+
+.replay-dialog-actions button:hover { background: var(--surface-2); }
+
+.replay-dialog-actions .settings-ok {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.replay-check {
+  align-items: center;
+  color: var(--text-strong);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-4);
+}
+
+.replay-check input {
+  height: 0;
+  opacity: 0;
+  position: absolute;
+  width: 0;
+}
+
+.replay-check-box {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--accent-contrast);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 16px;
+  justify-content: center;
+  width: 16px;
+}
+
+.replay-check[data-checked='true'] .replay-check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.replay-check input:focus-visible + .replay-check-box { box-shadow: 0 0 0 2px var(--focus-ring); }
+
+/* ---------- replay date picker ---------- */
+
+/* minmax(0, 1fr): a bare grid column sizes to max-content, and the date input's
+   intrinsic width would then push the calendar past the dialog padding. */
+.replay-calendar {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: var(--space-7);
+}
+
+.replay-calendar-fields { display: flex; gap: var(--space-4); }
+
+.replay-calendar-date,
+.replay-calendar-time {
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--type-price-mono-size);
+  min-height: 32px;
+  min-width: 0;
+  outline: 0;
+  padding: 0 9px;
+}
+
+.replay-calendar-date { flex: 1 1 auto; }
+.replay-calendar-time { flex: 0 0 84px; }
+
+.replay-calendar-date:focus,
+.replay-calendar-time:focus {
+  border-color: var(--accent);
+  box-shadow: var(--glow-accent);
+}
+
+.replay-calendar-nav {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.replay-calendar-nav > strong {
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+.replay-calendar-nav button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  outline: 0;
+  width: 24px;
+}
+
+.replay-calendar-nav button:hover { background: var(--surface-2); color: var(--text-strong); }
+
+/* Fixed tracks, not 1fr: a date grid must never reflow as the month changes. */
+.replay-calendar-grid {
+  display: grid;
+  gap: var(--space-1);
+  grid-template-columns: repeat(7, 30px);
+  justify-content: space-between;
+  text-align: center;
+}
+
+.replay-calendar-dow {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 22px;
+  text-transform: uppercase;
+}
+
+.replay-calendar-day {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+  outline: 0;
+  padding: 0;
+}
+
+.replay-calendar-day:hover:not(:disabled) { background: var(--surface-2); }
+
+.replay-calendar-day[data-active='true'] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.replay-calendar-day:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+
+/* Days the feed has no bars for are genuinely unreachable, not merely quiet. */
+.replay-calendar-day:disabled {
+  cursor: default;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.replay-calendar-firstday {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  min-height: 28px;
+  outline: 0;
+  width: 100%;
+}
+
+.replay-calendar-firstday:hover:not(:disabled) { background: var(--surface-2); color: var(--text-strong); }
+.replay-calendar-firstday:disabled { opacity: 0.45; pointer-events: none; }

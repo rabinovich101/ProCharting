@@ -576,6 +576,98 @@ components:
     typography: "{typography.micro-cap} size, sentence case, {typography.mono-dense} family"
     minHeight: 24px
     padding: "0 {spacing.s5} 0 {spacing.s6}"
+  menu-eyebrow:
+    textColor: "{colors.text-muted}"
+    typography: "{typography.micro-cap}"
+    textTransform: uppercase
+    padding: "{spacing.s3} {spacing.s4} {spacing.s1}"
+  menu-glyph:
+    textColor: "{colors.text-muted}"
+    size: 16px
+    note: "replaces the check column on rows that name a mode rather than toggle one"
+  menu-glyph-hover:
+    textColor: "{colors.text-strong}"
+  replay-bar:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-menu}"
+    minHeight: 36px
+    padding: "{spacing.s1} {spacing.s3}"
+    gap: "{spacing.s1}"
+    dock: "bottom-centre of the chart stage, {spacing.s6} above the time axis"
+  replay-btn:
+    backgroundColor: transparent
+    textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
+    border: "1px solid transparent"
+    typography: "{typography.control}"
+    rounded: "{rounded.sm}"
+    minHeight: 28px
+    minWidth: 28px
+    padding: "0 {spacing.s2}"
+    iconSize: 16px
+  replay-btn-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  replay-btn-active:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+  replay-btn-focus:
+    shadow: "0 0 0 2px {colors.focus-ring}"
+  replay-btn-disabled:
+    opacity: 0.45
+    pointerEvents: none
+  replay-value:
+    typography: "{typography.mono-dense}"
+    fontFamily: mono
+    numericVariant: tabular-nums
+    minWidth: 32px
+  replay-sep:
+    backgroundColor: "{colors.border-subtle}"
+    width: 1px
+    height: 18px
+    margin: "0 {spacing.s2}"
+  replay-badge:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.accent-contrast}"
+    typography: "{typography.label-dense}"
+    rounded: "{rounded.xs}"
+    height: 22px
+    padding: "0 {spacing.s4}"
+    line: "1px {colors.accent}, from the badge up through the panes"
+  replay-veil:
+    backgroundColor: "color-mix(in srgb, {colors.surface-0} 62%, transparent)"
+  replay-watermark:
+    textColor: "color-mix(in srgb, {colors.text-muted} 18%, transparent)"
+    typography: "{typography.display-large}"
+    glyph: "filled disc, chevrons knocked out in the canvas colour, 0.74em"
+    gap: "{spacing.s4}"
+  replay-day:
+    backgroundColor: transparent
+    textColor: "{colors.text-strong}"
+    typography: "{typography.mono-dense}"
+    fontFamily: mono
+    numericVariant: tabular-nums
+    rounded: "{rounded.sm}"
+    cell: 30px
+    lineHeight: 28px
+  replay-day-hover:
+    backgroundColor: "{colors.surface-2}"
+  replay-day-active:
+    backgroundColor: "{colors.accent-soft}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+  replay-day-disabled:
+    opacity: 0.45
+    pointerEvents: none
+  replay-check:
+    box: "16px, 1px {colors.border-strong}, {rounded.xs}"
+    typography: "{typography.body-dense}"
+    gap: "{spacing.s4}"
+  replay-check-checked:
+    backgroundColor: "{colors.accent}"
+    border: "1px solid {colors.accent}"
+    tick: "{colors.accent-contrast}"
 ---
 
 # ProCharting Design System
@@ -1097,6 +1189,52 @@ Two rules keep it a pulse rather than a strobe:
   hairline.
 - Rows: 32–36px, `{typography.body-dense}`, hover `{colors.surface-2}`, selected
   `{colors.accent-soft}` left-edge 2px accent bar.
+
+### Bar replay (`replay-*`)
+
+Replay rewinds the chart to a chosen bar and steps forward through history. Its chrome
+is one floating transport bar, three menus, two dialogs, and three marks painted on the
+canvas.
+
+**The bar floats, so it rounds and shadows.** This is the exception to "docked chrome is
+square and flat" — it hovers over the chart at bottom-centre, `{spacing.s6}` above the
+time axis, and needs the same `{shadow-menu}` separation a menu gets. 36px tall, so it
+sits one step below the 38px header row.
+
+Anatomy, left to right: mode button (glyph + label) · caret · separator · play/pause ·
+forward · speed · update interval · separator · jump-to-real-time · close.
+
+- **The caret is a separate hit target** from the mode button. Clicking the label
+  re-arms the current mode; only the caret opens the picker. One control that both
+  acts and opens would make re-arming impossible.
+- **Speed and update interval are mono.** They are values that change, so rule 5
+  applies — `{typography.mono-dense}` with tabular numerals so the bar never reflows
+  as `5x` becomes `10x`.
+- **Disabled is load-bearing here.** Until a start point is chosen there is nothing to
+  play, so transport, speed and interval all carry `replay-btn-disabled` — 45% ink
+  *and* `pointer-events: none`. Only the mode button, its caret and close stay live.
+
+The three menus reuse the `menu` shell verbatim, each headed by a `menu-eyebrow`. Their
+rows are exclusive selections, so the chosen row takes `{colors.accent-soft}` and no
+tick — the same treatment the interval menu uses. Rows that name a mode rather than
+toggle one carry a `menu-glyph` in place of the check column.
+
+**The canvas marks** read their colours from the same tokens, so the chart and the DOM
+chrome cannot drift:
+
+- `replay-badge` — the chosen bar's date on the time axis, `Re: Sat 27 Sep '25`, in the
+  accent pair. It must stay visually distinct from the crosshair time label, which keeps
+  its own `axisBg` skin; two filled badges in the same colour on one axis would be
+  unreadable.
+- `replay-veil` — the future fades toward `{colors.surface-0}` at 62% while a bar is being
+  picked. A veil, never a hard clip: the axis has to stay readable through it. It washes
+  out rather than shading down, so the same rule reads correctly in both themes — on the
+  light canvas a dark scrim would look like a selection, not like absent data.
+- `replay-watermark` — `Replay` centred in the price pane at 18% `{colors.text-muted}`,
+  quiet enough to read the chart through.
+
+Drawings stay visible past the replay cutoff. A trendline projected into the future is
+the whole point of replaying up to it.
 
 ## Workbench — full-page surfaces
 
