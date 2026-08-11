@@ -1,92 +1,90 @@
-# Persist and account-sync indicator pane sizes
+# Production OHLCV Storage Audit
 
-Problem: dragging the RSI/MACD pane divider resizes the panes, but the sizes lived only in
-ephemeral React state (`indicatorPaneSizesByPane`), so every refresh reset them. And no
-chart layout had ever been synced to the account, so nothing followed the user to another
-session or PC.
+Goal: verify, without manually changing production data, that the deployed market-data lake follows the documented plan: PostgreSQL is on the dedicated data volume, every stored candle has time/open/high/low/close/volume, ingestion progress is coherent, and the service and application paths are healthy.
 
-## Part 1 - persist pane sizes in the saved layout (fixes refresh)
-- [x] Add `paneStackPercents?: number[]` to `SavedChartPaneSnapshot`
-- [x] Write percents positionally in `buildSavedChartLayout`
-- [x] Restore percents in `restoreSavedChartLayout` (positional, id-churn safe)
-- [x] Persist on resize end via a commit token + effect (avoids stale drag closure)
-- [x] Add `indicatorPaneSizesByPane` to the autosave effect deps
+## Checklist
 
-## Part 2 - sync all saved layouts to the account (fixes other session / PC)
-- [x] Migration `012_chart_layouts_client_sync.sql`: `client_id`, `deleted_at`, unique index
-- [x] New pure module `lib/chartLayoutSync.ts` (row mapping + last-write-wins merge)
-- [x] Pull effect on sign-in (merge, apply tombstones, re-apply active layout once)
-- [x] Debounced push effect for changed layouts
-- [x] Active-layout pointer via `is_autosave` (two-step flip)
-- [x] Tombstone on delete
-- [x] Admin dashboard: exclude tombstoned rows
-
-## Verification
-- [x] Unit tests `tests/chart-layout-sync.test.mts` + package.json wiring
-- [x] Playwright: resize -> reload keeps sizes
-- [x] Playwright: resize -> clear localStorage, keep session -> reload restores from server
-- [x] Playwright: first-run seed does not overwrite the account
-- [x] Legacy layouts without `paneStackPercents` still load
-- [x] `pnpm test`, `next build`, `next lint`, console clean
-- [x] ARCHITECTURE.md updated
+- [x] Read the local market-data architecture, schema, service contract, and deployment layout.
+- [x] Confirm the intended durable record is `[time, open, high, low, close, volume]` for stock/index candles and that crypto remains direct-upstream by design.
+- [x] Connect through the configured SSH jump host without exposing credentials.
+- [x] Verify the dedicated database filesystem, bind mount, capacity, free space, and inode headroom.
+- [x] Verify the market-data, PostgreSQL, Next.js, and tunnel processes and health endpoints.
+- [x] Inspect the production candle schema, keys, constraints, RLS, grants, and ingestion metadata.
+- [x] Measure candle rows, table size, series coverage, time coverage, and newest ingestion time.
+- [x] Run bounded read-only integrity checks for OHLCV values, timestamps, keys, ingestion state, and fetch windows.
+- [x] Sample cached and current stock/index endpoint rows and validate tuple shape and order.
+- [x] Exercise the real production lake through the current app with browser network, console, and rendered-legend checks.
+- [x] Run the market-data tests/build and the relevant Playwright stock/index flow.
+- [x] Document the newly confirmed candle-validation boundary in `ARCHITECTURE.md`.
+- [x] Record evidence, limitations, root causes, and the final pass/fail assessment below.
+- [x] Commit and push the audit record, then confirm the local worktree is clean.
 
 ## Review
 
-### What changed
+Audit date: 2026-08-11.
 
-**The refresh bug.** `indicatorPaneSizesByPane` had exactly three references in the
-codebase: its declaration, one read, one write. Nothing ever persisted it. Pane heights now
-ride in the saved layout as `SavedChartPaneSnapshot.paneStackPercents`.
+### Verdict
 
-They are stored **positionally** (`[price, oscillator0, oscillator1]`) rather than keyed by
-`ActiveIndicator.id`, because `restoreSavedChartLayout` regenerates every indicator id on
-restore — an id-keyed map would have silently fallen back to defaults on every reload. This
-was confirmed in the browser: after a reload the ids went from `rsi-1786453195659-3` to
-`rsi-1786453263260-3` while the sizes held.
+The core persistence and serving path passes: candles are durable PostgreSQL rows on the intended data disk, the schema contains complete OHLCV fields, and the lake/app/browser path is healthy. The deployment does **not** fully pass the plan because 61 stored candles violate OHLC price semantics, the multi-interval backfill is largely incomplete, the VM root filesystem is 92% full, and the existing stock-symbol Playwright suite is stale against the current guest-tier UI.
 
-Saving happens through a commit token plus an effect rather than from inside the drag's
-`stopResize`, because that pointer closure still holds the *pre-drag* sizes (the drag
-updates state functionally) and would have written stale percentages.
+### Durable storage and schema
 
-**The cross-device half.** `public.chart_layouts` existed with RLS since migration 001 but
-had zero client code — the admin dashboard was reading a permanently empty table. Layouts
-now sync automatically whenever a session exists, using the browser client under the
-existing owner-scoped policies (same shape as the scanner-preset sync, no API route).
-Pure mapping/merge logic went into `lib/chartLayoutSync.ts` so the conflict rules are
-unit-testable; `page.tsx` (~28k lines) only gained effects.
+- PostgreSQL data is bind-mounted from `/home/ooo/procharts-supabase/runtime/volumes/db/data` to `/var/lib/postgresql/data` on `/dev/sdb1` (ext4, `rw,noatime`). It is not an in-memory cache or a directory of loose candle files.
+- The dedicated disk is 1.6 TB with about 1.5 TB free; capacity and inode use are both about 1%.
+- `market_candles` contains exactly 34,626,597 rows and uses about 5.7 GB including indexes.
+- Every row has non-null `venue`, `symbol`, `interval`, `time`, `open`, `high`, `low`, `close`, `volume`, and `ingested_at`. The primary key is `(venue,symbol,interval,time)`; supported venues/intervals and positive timestamps are constrained.
+- RLS is enabled on the candle, fetch-window, and ingestion-state tables; access is limited to PostgreSQL ownership and `service_role`.
+- Crypto is intentionally outside this lake and still uses the direct Binance/Bybit paths.
 
-Two extractions kept the diff honest: `lib/paneStackSizes.ts` now owns the stack-size
-maths that was inline in `page.tsx`, so its merge semantics have real tests.
+### Data integrity
 
-### Three problems found and fixed during verification
+One exact scan of all 34,626,597 rows found zero NULLs, non-finite numbers, negative volumes, invalid venues/intervals, non-positive timestamps, timestamps more than one day in the future, or future ingestion timestamps. The primary key prevents duplicate series timestamps.
 
-1. **Partial unique index broke the upsert.** `ON CONFLICT (user_id, client_id)` returned
-   `42P10`. Postgres can only infer a *partial* unique index when the statement carries a
-   matching `WHERE`, which PostgREST does not emit. Made the index non-partial — NULLs are
-   already distinct in Postgres, so rows predating the migration still do not collide.
-2. **A first-run seed clobbered the account.** On a machine with empty browser storage the
-   app seeds a default layout stamped `updatedAt = now`, which outranked every real layout
-   on the server; the first sync overwrote the user's layouts with an empty default. This
-   actually happened during testing. The seed is now excluded from the merge.
-3. **A dangling active-layout id.** When the merge drops the layout a browser had active,
-   the active id now falls back to the newest merged layout instead of pointing at nothing.
+It did find 61 unique invalid candles across 26 stock symbols:
 
-### Deliberate choices
+- 34 rows contain at least one non-positive OHLC price.
+- 16 rows have a high below `greatest(open, close, low)`.
+- 12 rows have a low above `least(open, close, high)`.
+- One row overlaps two categories; 60 rows are daily and one is PLTR hourly.
+- The largest concentrations are ATLX (15), RCAT (9), RDIB (7), and SHEL (4).
+- Patterns include all-zero/zero-low sparse-security bars, tiny floating-point envelope inversions, and several material upstream envelope errors. All were written during the August 7–8 bulk backfill.
 
-- **Merge on the snapshot's `updatedAt`, not the row's `updated_at` column.** The
-  `set_chart_layouts_updated_at` trigger rewrites that column on every UPDATE, so it is
-  server write time; using it would rank a mechanical re-push above a newer edit made
-  elsewhere. (The scanner-preset sync merges on the column and has this latent bug — not
-  copied, and not fixed here since it is outside this task.)
-- **Tombstones instead of hard deletes**, or a layout deleted on one machine is resurrected
-  by the next push from another.
-- **The account layout is re-applied only on the first sync of a page session**, and only
-  when strictly newer, so a background sync can never yank a chart mid-use.
-- Sync failures degrade silently to the previous localStorage-only behavior.
+The immediate root cause is confirmed: provider/backfill values are checked for finiteness, but the write path and database do not enforce positive OHLC values, high/low envelopes, or non-negative volume. That lets malformed upstream rows reach the upsert. Whether each bad row originated in the provider payload or normalization remains unproven.
 
-### Not done
+The global minimum timestamp is a valid LMT weekly candle at `1970-01-01T05:00:00Z`, not timestamp corruption. Its OHLCV is `1.802147 / 2.147239 / 1.802147 / 2.147239 / 705138`.
 
-- The existing `Autosave` toggle stays localStorage-only and untouched; account sync is
-  separate and always on when signed in.
-- Signed-out users still get the guest-tier indicator reset on reload, so they have no
-  oscillator pane to restore. The sizes are written either way; nothing regressed.
+### Backfill and metadata coverage
+
+- There are 12,507 ingestion states for 12,495 symbols. Production is broadly populated only for stock daily data: 12,494 stock `1d` states plus one index `1d` state.
+- Non-daily coverage is only 12 states total: four `30m`, two `1h`, two `4h`, one `12h`, and three `1w`. There are no states for `1m`, `5m`, `15m`, `8h`, or `1M`.
+- The documented 12,690-symbol × 11-interval run represents 139,590 logical stock series, so the full multi-interval archive has not been completed.
+- All 135 states with null bounds are also the 135 states without candles, consistent with unavailable/unsupported markers. No partial-null, reversed, invalid-provider, or future-updated states were found.
+- All 12,964 fetch-window rows pass venue, interval, provider, range, count, and timestamp validation.
+- VSH `30m` has an older disjoint candle cluster than its certified state anchor; that is allowed by the documented contiguous-anchor design. AAPL `1d` has a contiguous tail cursor behind `newest_time`, and LMT `1w` appears to have candles without a state; both merit follow-up but did not break serving.
+
+### Runtime and end-to-end verification
+
+- All 12 expected containers are running. Supabase PostgreSQL is healthy with zero restarts; market-data is running with zero restarts, serves `GET /health` as HTTP 200 with `{"ok":true,"db":"up"}`, and logs show successful requests with the worker enabled.
+- The Next.js app listens on localhost:3000 and returns HTTP 200; the Cloudflare tunnel is active.
+- A cached historical AAPL request returned `X-Market-Data-Source: db`; current AAPL and index tails returned `mixed`/`upstream`, matching the planned database-first gap-fill behavior.
+- Direct lake and browser-side validation both returned six finite numeric `[ms,o,h,l,c,v]` fields in strict oldest-first order with valid sampled OHLC envelopes and non-negative volume.
+- The browser rendered live AAPL values (`O 307.75`, `H 309.97`, `L 305.67`, `C 306.27`, `Vol 7.34M`), every observed `/api/stocks` request returned HTTP 200, and DevTools reported no page errors.
+- These GET checks use the lake's normal contract, which may persist a missing/stale tail by design; no manual SQL writes or service/container changes were made.
+
+### Verification results
+
+- Market-data tests: 121 passed, zero failed, one macOS-only `flock` test skipped.
+- Market-data TypeScript build: passed.
+- Existing `stock-symbols.spec.ts` Playwright run: six failed. The loaded chart and OHLCV path worked, but assertions still expect the pre-guest-tier DOM (joined legend text, unrestricted `30m` selection, and old details visibility). This is a test-maintenance failure separate from production candle storage.
+- A current-browser CDP smoke test against the tunneled production lake passed tuple, ordering, rendered legend, HTTP status, console, and page-error checks.
+- Generated Playwright traces/results, the temporary browser session, local dev server, and SSH tunnel were removed/stopped after verification.
+
+### Operational warnings and recommended follow-up
+
+1. Free or relocate root-disk usage urgently: `/` is 92% full with only about 2.3 GB free, and Docker's root directory is on that filesystem even though PostgreSQL data is not.
+2. Quarantine/correct the 61 bad candles, add semantic validation before upsert, and add database constraints after cleanup.
+3. Decide which remaining intervals should be backfilled, then resume the guarded multi-interval runner with its disk/provider limits.
+4. Update the stale stock/index Playwright assertions for the guest-tier UI and add a production-contract OHLCV smoke test.
+5. Review the AAPL/LMT state observations, the VM's untracked `TEST/` directory, and firewall exposure for the Supabase pooler (it listens on all interfaces; firewall reachability was not tested).
+
+No production repair or cleanup was performed because this task authorized an audit, not data mutation.

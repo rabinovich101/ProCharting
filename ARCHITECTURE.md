@@ -28,6 +28,12 @@ historical archive over time.
   ingest clears a stale unsupported marker, but its unproven extrema do not
   initialize or widen the certified resumable anchor. The backfill CLI uses the
   same bulk-upsert path directly against Postgres.
+- **Candle validation boundary**: provider adapters and `POST /ingest` discard
+  non-finite fields and require a positive timestamp, while Postgres also
+  rejects unsupported venues and intervals. The write path does not currently
+  enforce positive OHLC values, the high/low price envelope, or non-negative
+  volume as database constraints, so those semantic invariants require
+  operational integrity checks until they are enforced at ingestion.
 - **Gap-fill** (`src/gapfill.ts`): boundary-based coverage only (cache head/tail
   vs requested window; tail is stale after `min(intervalMs, 4h)`), never
   interior-density based, so stock weekends/holidays don't cause refetch loops.
