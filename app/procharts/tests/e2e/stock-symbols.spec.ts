@@ -383,8 +383,41 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
   await expect(page.getByText('AAPL/ 1D')).toHaveCount(0);
   await expect(page.getByText('Vol · AAPL', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sell AAPL at 296.60' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Buy AAPL at 296.60' })).toBeVisible();
+  const chartBadge = page.locator('.chart-brand-badge');
+  const chartLogo = chartBadge.locator('.chart-brand-logo');
+  await expect(chartLogo).toBeVisible();
+  await expect(chartLogo).toHaveAttribute('src', '/procharts_logo_transparent_vector.svg');
+  await expect
+    .poll(() =>
+      chartLogo.evaluate(
+        (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+      ),
+    )
+    .toBe(true);
+  await expect(page.getByRole('button', { name: /^(?:Buy|Sell) AAPL at/ })).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect
+    .poll(() => chartBadge.evaluate((badge) => getComputedStyle(badge, '::after').display))
+    .toBe('none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 800 });
+  const [badgeBox, indicatorBox] = await Promise.all([
+    chartBadge.boundingBox(),
+    page.locator('.indicator-legend-overlay-price').boundingBox(),
+  ]);
+  expect(badgeBox).not.toBeNull();
+  expect(indicatorBox).not.toBeNull();
+  expect(indicatorBox!.y).toBeGreaterThanOrEqual(badgeBox!.y + badgeBox!.height);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
+  if (desktopViewport) await page.setViewportSize(desktopViewport);
+
   await expect(page.getByText('Crypto · Spot')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Indicators, account required' })).toBeVisible();
 

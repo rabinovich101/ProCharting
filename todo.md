@@ -1,3 +1,46 @@
+# Main Chart Logo Polish
+
+Goal: replace the main chart's Buy/Sell controls with the supplied ProCharts vector logo, keep the instrument legend compact, and give the brand mark a polished gloss treatment that stays legible, responsive, and accessible across chart themes.
+
+## Design direction
+
+- **Palette:** midnight glass `#061426`, ProCharts blue `#2563EB`, cyan `#16B8EA`, teal `#14D9B0`, and highlight white `#FFFFFF`.
+- **Type:** no new interface font; the supplied vector wordmark remains the brand voice while the chart retains its existing dense utility typography.
+- **Layout:** reuse the exact second row below the OHLC legend instead of adding another overlay.
+
+  ```text
+  [ Symbol · timeframe   O / H / L / C ]
+  [      polished ProCharts wordmark     ]
+  ```
+
+- **Signature:** a dark, theme-safe glass plate with a crisp upper rim and one restrained diagonal light sweep. The treatment uses the logo's own market-blue/cyan/teal colors instead of a generic frosted-glass palette.
+
+## Checklist
+
+- [x] Inspect the main-chart legend, Buy/Sell controls, saved chart-setting path, supplied SVG, responsive CSS, and Playwright setup.
+- [x] Replace the Buy/Sell controls with the accessible ProCharts logo without introducing a new interactive affordance.
+- [x] Rename the user-facing visibility control from Buy/Sell buttons to the chart logo and keep the legend/indicator spacing correct.
+- [x] Add a compact glossy treatment, responsive sizing, and a `prefers-reduced-motion` fallback.
+- [x] Add focused Playwright coverage proving the logo renders and the retired Buy/Sell controls do not.
+- [x] Document the chart-overlay branding behavior in `ARCHITECTURE.md`.
+- [x] Run TypeScript/static checks, focused Playwright, and browser/DevTools verification at desktop and mobile sizes.
+- [x] Remove generated browser artifacts, record the review below, commit, push, and confirm the task-owned worktree changes are clean.
+
+## Review
+
+Completed on 2026-08-11.
+
+- Replaced the primary chart pane's Buy/Sell actions with the supplied ProCharts SVG in a non-interactive, theme-safe brand badge. Secondary split panes do not duplicate the logo.
+- Added a midnight glass backing, static rim highlight, one-shot gloss sweep, reduced-motion fallback, and 140×34px / 132×32px responsive sizing.
+- Renamed the saved setting to `showChartLogo`; older layouts migrate the former `showBuySellButtons` preference without restoring trade actions.
+- Kept indicator legends clear of the brand badge, including extra wrap-aware offsets at 430px, 390px, and 360px.
+- Updated the stock Playwright contract and architecture notes. The stock suite passes 7/7; the production Next.js build and focused ESLint pass.
+- Browser/DevTools QA passed at 1440×900, 1024×768, 768×900, 430×932, 390×844, and 360×800 in light and dark themes: the SVG loaded at its native 2100×520 size, the badge stayed inside the viewport, the canvas remained visible, horizontal overflow stayed at zero, and no console warning/error or runtime overlay appeared.
+- A repository-wide standalone `tsc --noEmit` still reports the pre-existing `tests/e2e/indicator-pane-sizes.spec.ts:226` TS7053 fixture-typing error; the edited files report no new type error and Next's production type/build pass succeeds.
+- Generated Playwright failure artifacts were removed by the final passing run; the manual browser tab and development server were closed.
+
+---
+
 # Production OHLCV Repairs
 
 Goal: close the production-audit findings without fabricating market data: reject malformed upstream candles, preserve and remove existing invalid rows before enforcing database invariants, re-fetch only trustworthy replacements, reconcile affected metadata, and reduce the server's root-disk/runtime risk.
