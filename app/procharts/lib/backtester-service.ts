@@ -2,6 +2,8 @@ const MARKET_DATA_URL = process.env.MARKET_DATA_URL?.replace(/\/+$/, '');
 const BACKTESTER_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_000) || 14_000;
 const BACKTESTER_EXPORT_HEADER_TIMEOUT_MS =
   Number(process.env.MARKET_DATA_EXPORT_HEADER_TIMEOUT_MS ?? 60_000) || 60_000;
+const BACKTESTER_RUN_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface BacktesterServiceRequest {
   method?: 'GET' | 'POST';
@@ -12,6 +14,8 @@ interface BacktesterServiceRequest {
 
 const unavailableResponse = () =>
   Response.json({ error: 'The advanced backtesting service is not configured.' }, { status: 503 });
+
+export const isBacktesterRunId = (value: string): boolean => BACKTESTER_RUN_ID_PATTERN.test(value);
 
 export const proxyBacktesterService = async ({
   method = 'GET',
