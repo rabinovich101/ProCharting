@@ -148,49 +148,55 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     (SCANNER_ASSET_GROUPS as readonly string[]).includes(group),
   ) as ScannerAssetGroup[];
   const assetGroups: ScannerAssetGroup[] =
-    requestedGroups.length > 0
-      ? Array.from(new Set(requestedGroups))
-      : ['spot', 'futures'];
+    requestedGroups.length > 0 ? Array.from(new Set(requestedGroups)) : ['spot', 'futures'];
 
   const fieldFilterCandidates: ScannerFieldFilter[] = Array.isArray(args.filters)
-    ? args.filters.flatMap((filter): ScannerFieldFilter[] => {
-        if (!filter || typeof filter !== 'object') return [];
-        const candidate = filter as Partial<ScannerFieldFilter>;
-        if (
-          !(SCANNER_FILTER_FIELDS as readonly string[]).includes(candidate.field as string) ||
-          !(SCANNER_FILTER_OPERATORS as readonly string[]).includes(candidate.operator as string) ||
-          typeof candidate.value !== 'string'
-        ) {
-          return [];
-        }
-        const normalized = {
-          field: candidate.field as ScannerFieldFilter['field'],
-          operator: candidate.operator as ScannerFieldFilter['operator'],
-          value: candidate.value.slice(0, 80),
-          ...(typeof candidate.valueTo === 'string' ? { valueTo: candidate.valueTo.slice(0, 80) } : {}),
-          ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
-          ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
-          ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
-          ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
-          ...(typeof candidate.targetLength === 'string'
-            ? { targetLength: candidate.targetLength }
-            : {}),
-          ...(typeof candidate.targetLine === 'string' ? { targetLine: candidate.targetLine } : {}),
-          ...(typeof candidate.slopeOperator === 'string'
-            ? { slopeOperator: candidate.slopeOperator }
-            : {}),
-          ...(typeof candidate.slopeLookback === 'string'
-            ? { slopeLookback: candidate.slopeLookback }
-            : {}),
-          ...(typeof candidate.slopeValue === 'string'
-            ? { slopeValue: candidate.slopeValue.slice(0, 80) }
-            : {}),
-          ...(typeof candidate.slopeValueTo === 'string'
-            ? { slopeValueTo: candidate.slopeValueTo.slice(0, 80) }
-            : {}),
-        };
-        return isScannerFieldFilter(normalized) ? [normalized] : [];
-      }).slice(0, 20)
+    ? args.filters
+        .flatMap((filter): ScannerFieldFilter[] => {
+          if (!filter || typeof filter !== 'object') return [];
+          const candidate = filter as Partial<ScannerFieldFilter>;
+          if (
+            !(SCANNER_FILTER_FIELDS as readonly string[]).includes(candidate.field as string) ||
+            !(SCANNER_FILTER_OPERATORS as readonly string[]).includes(
+              candidate.operator as string,
+            ) ||
+            typeof candidate.value !== 'string'
+          ) {
+            return [];
+          }
+          const normalized = {
+            field: candidate.field as ScannerFieldFilter['field'],
+            operator: candidate.operator as ScannerFieldFilter['operator'],
+            value: candidate.value.slice(0, 80),
+            ...(typeof candidate.valueTo === 'string'
+              ? { valueTo: candidate.valueTo.slice(0, 80) }
+              : {}),
+            ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
+            ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
+            ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
+            ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
+            ...(typeof candidate.targetLength === 'string'
+              ? { targetLength: candidate.targetLength }
+              : {}),
+            ...(typeof candidate.targetLine === 'string'
+              ? { targetLine: candidate.targetLine }
+              : {}),
+            ...(typeof candidate.slopeOperator === 'string'
+              ? { slopeOperator: candidate.slopeOperator }
+              : {}),
+            ...(typeof candidate.slopeLookback === 'string'
+              ? { slopeLookback: candidate.slopeLookback }
+              : {}),
+            ...(typeof candidate.slopeValue === 'string'
+              ? { slopeValue: candidate.slopeValue.slice(0, 80) }
+              : {}),
+            ...(typeof candidate.slopeValueTo === 'string'
+              ? { slopeValueTo: candidate.slopeValueTo.slice(0, 80) }
+              : {}),
+          };
+          return isScannerFieldFilter(normalized) ? [normalized] : [];
+        })
+        .slice(0, 20)
     : [];
   const fieldFilters = normalizeScannerFieldFilters(fieldFilterCandidates, 20);
 
@@ -221,9 +227,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
   );
   const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
   const warnings = results.flatMap((result, index) =>
-    result.status === 'rejected'
-      ? [`${assetGroups[index]} data is temporarily unavailable.`]
-      : [],
+    result.status === 'rejected' ? [`${assetGroups[index]} data is temporarily unavailable.`] : [],
   );
   if (rows.length === 0) {
     throw new Error('Scanner data is temporarily unavailable for the requested asset groups.');
@@ -309,9 +313,7 @@ const handleBacktestProscript = async (args: Record<string, unknown>) => {
     throw new Error('symbol is required.');
   }
   const source =
-    typeof args.source === 'string' && args.source.trim()
-      ? args.source
-      : DEFAULT_PROSCRIPT_SOURCE;
+    typeof args.source === 'string' && args.source.trim() ? args.source : DEFAULT_PROSCRIPT_SOURCE;
 
   const requestedRange = resolveRequestedRange(args);
   const candles = await fetchMcpCandles(
@@ -567,7 +569,10 @@ const TRADE_FIELDS = [
   'exitReason',
 ] as const;
 
-const trimTradeRow = (trade: Record<string, unknown>, verbose: boolean): Record<string, unknown> => {
+const trimTradeRow = (
+  trade: Record<string, unknown>,
+  verbose: boolean,
+): Record<string, unknown> => {
   if (verbose) return trade;
   const row: Record<string, unknown> = {};
   for (const field of TRADE_FIELDS) {
@@ -595,7 +600,8 @@ const handleScreenUsStocks = async (args: Record<string, unknown>) => {
   }
   const index: UniverseIndexId | null = isUniverseIndexId(rawIndex) ? rawIndex : null;
 
-  const rawOperator = typeof args.marketCapOperator === 'string' ? args.marketCapOperator.trim() : '';
+  const rawOperator =
+    typeof args.marketCapOperator === 'string' ? args.marketCapOperator.trim() : '';
   const rawValue = typeof args.marketCapValue === 'string' ? args.marketCapValue.trim() : '';
   const rawValueTo = typeof args.marketCapValueTo === 'string' ? args.marketCapValueTo.trim() : '';
   let cap: MarketCapFilter | null = null;
@@ -609,7 +615,8 @@ const handleScreenUsStocks = async (args: Record<string, unknown>) => {
   }
 
   const rows = await screenUniverse({ cap, index }, AbortSignal.timeout(SCREEN_TIMEOUT_MS));
-  const search = typeof args.search === 'string' ? args.search.trim().toUpperCase().slice(0, 64) : '';
+  const search =
+    typeof args.search === 'string' ? args.search.trim().toUpperCase().slice(0, 64) : '';
   const matched = search
     ? rows.filter((row) => row.symbol.includes(search) || row.name.toUpperCase().includes(search))
     : rows;
@@ -724,6 +731,7 @@ const handleStartUsBacktest = async (args: Record<string, unknown>) => {
     scope,
     ...(symbols ? { symbols } : {}),
     ...(universeVersion ? { universeVersion } : {}),
+    strategyLanguage: 'proscript',
     strategySource: source,
     timeframe,
     requestedBars,
@@ -733,8 +741,7 @@ const handleStartUsBacktest = async (args: Record<string, unknown>) => {
 
   // A full-universe run never finishes inside a tool call, so waiting only burns
   // the client's timeout budget.
-  const waitSeconds =
-    scope === 'full' ? 0 : clampInteger(args.waitSeconds, 0, 0, MAX_WAIT_SECONDS);
+  const waitSeconds = scope === 'full' ? 0 : clampInteger(args.waitSeconds, 0, 0, MAX_WAIT_SECONDS);
   const run = waitSeconds > 0 ? await waitForRun(created.id, waitSeconds * 1_000) : created;
   const done = isTerminalBacktesterStatus(run.status);
 
@@ -960,7 +967,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 type: 'string',
                 enum: [...SCANNER_SLOPE_OPERATORS],
                 description:
-                  'Extra condition on the average\'s own past, for sma/ema on the 1D timeframe: ' +
+                  "Extra condition on the average's own past, for sma/ema on the 1D timeframe: " +
                   'gt/lt for higher/lower than it was, abovePercent/belowPercent for a rise/fall band.',
               },
               slopeLookback: {
@@ -969,11 +976,13 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               },
               slopeValue: {
                 type: 'string',
-                description: 'Lower percentage bound of the move, for slope abovePercent/belowPercent.',
+                description:
+                  'Lower percentage bound of the move, for slope abovePercent/belowPercent.',
               },
               slopeValueTo: {
                 type: 'string',
-                description: 'Optional upper percentage bound of the move. Empty leaves the band open-ended.',
+                description:
+                  'Optional upper percentage bound of the move. Empty leaves the band open-ended.',
               },
             },
             required: ['field', 'operator', 'value'],
@@ -985,8 +994,15 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             'or {field: "sma", operator: "belowPercent", value: "5", valueTo: "10", length: "150", target: "price", ' +
             'slopeOperator: "gt", slopeLookback: "10"} for an SMA 150 that sits 5-10% under price and is higher than it was 10 bars ago.',
         },
-        search: { type: 'string', description: 'Free-text match on symbol, name, market, currency.' },
-        sort: { type: 'string', enum: [...SCANNER_SORT_KEYS], description: 'Defaults to quoteVolume.' },
+        search: {
+          type: 'string',
+          description: 'Free-text match on symbol, name, market, currency.',
+        },
+        sort: {
+          type: 'string',
+          enum: [...SCANNER_SORT_KEYS],
+          description: 'Defaults to quoteVolume.',
+        },
         direction: { type: 'string', enum: ['asc', 'desc'], description: 'Defaults to desc.' },
         limit: { type: 'number', description: 'Rows to return, 1-100. Defaults to 25.' },
         offset: { type: 'number', description: 'Rows to skip for paging. Defaults to 0.' },
@@ -1016,9 +1032,13 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         market: {
           type: 'string',
           enum: [...MCP_MARKETS],
-          description: 'Candle source: binance_spot, binance_futures, bybit_spot, bybit_linear, bybit_inverse, or yahoo (stocks/indices).',
+          description:
+            'Candle source: binance_spot, binance_futures, bybit_spot, bybit_linear, bybit_inverse, or yahoo (stocks/indices).',
         },
-        symbol: { type: 'string', description: 'For example BTCUSDT (crypto) or AAPL / ^GSPC (yahoo).' },
+        symbol: {
+          type: 'string',
+          description: 'For example BTCUSDT (crypto) or AAPL / ^GSPC (yahoo).',
+        },
         timeframe: { type: 'string', enum: [...MCP_TIMEFRAMES], description: 'Candle interval.' },
         bars: {
           type: 'number',
@@ -1034,7 +1054,10 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           description:
             'Optional window end, YYYY-MM-DD or ISO timestamp (a bare date includes that whole day). Omit for the latest candle. Yahoo intraday is limited by the provider to 60 days back for 5m/15m/30m and 730 days for 1h/4h; the returned `range` shows what was actually covered.',
         },
-        source: { type: 'string', description: 'ProScript v1 strategy source. Defaults to the EMA crossover example.' },
+        source: {
+          type: 'string',
+          description: 'ProScript v1 strategy source. Defaults to the EMA crossover example.',
+        },
       },
       required: ['market', 'symbol', 'timeframe'],
     },
@@ -1141,7 +1164,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         },
         endDate: {
           type: 'string',
-          description: 'Inclusive final UTC date, YYYY-MM-DD. Must be given together with startDate.',
+          description:
+            'Inclusive final UTC date, YYYY-MM-DD. Must be given together with startDate.',
         },
         waitSeconds: {
           type: 'number',
@@ -1220,9 +1244,9 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'list_us_backtest_trades',
     description:
-      'Page a durable run\'s closed-trade ledger. Sorting is run-wide across every symbol, so ' +
+      "Page a durable run's closed-trade ledger. Sorting is run-wide across every symbol, so " +
       'sort "netPnl" desc gives the best trades of the whole run, not of one symbol. Filter to a ' +
-      'single symbol with query. Omit sort for the ledger\'s own order.',
+      "single symbol with query. Omit sort for the ledger's own order.",
     inputSchema: {
       type: 'object',
       properties: {

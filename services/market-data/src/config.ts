@@ -23,4 +23,7 @@ export const config = {
   backtestRetentionDays: intFromEnv(process.env.BACKTEST_RETENTION_DAYS, 30),
   backtestCleanupIntervalMs: intFromEnv(process.env.BACKTEST_CLEANUP_INTERVAL_MS, 60 * 60 * 1_000),
   backtestWorkerEnabled: process.env.BACKTEST_WORKER_ENABLED?.trim() !== '0',
+  pythonRunnerSocketPath: process.env.PYTHON_RUNNER_SOCKET_PATH?.trim() ?? '',
+  pythonRunnerUrl: process.env.PYTHON_RUNNER_URL?.trim() ?? '',
+  pythonRunnerTimeoutMs: intFromEnv(process.env.PYTHON_RUNNER_TIMEOUT_MS, 2_000),
 };

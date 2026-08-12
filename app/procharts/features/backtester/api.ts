@@ -1,6 +1,7 @@
 import type { MarketCapFilter, UniverseIndexId } from '@/lib/universeFilters';
 
 export type BacktesterScope = 'selected' | 'all';
+export type BacktesterStrategyLanguage = 'proscript' | 'python';
 
 export type BacktesterRunState =
   | 'queued'
@@ -79,6 +80,7 @@ export interface BacktesterSummary {
 export interface BacktesterRun {
   id: string;
   engineVersion: string;
+  strategyLanguage: BacktesterStrategyLanguage;
   scope: BacktesterScope | null;
   state: BacktesterRunState;
   total: number;
@@ -99,8 +101,10 @@ export interface BacktesterRun {
 }
 
 export interface CreateBacktesterRunInput {
+  accessToken: string;
   requestId: string;
   scope: BacktesterScope;
+  strategyLanguage: BacktesterStrategyLanguage;
   symbols?: string[];
   timeframe: string;
   bars: number;
@@ -118,6 +122,13 @@ export class BacktesterApiError extends Error {
     super(message);
     this.name = 'BacktesterApiError';
     this.status = status;
+  }
+}
+
+export class BacktesterResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BacktesterResponseError';
   }
 }
 
@@ -467,14 +478,25 @@ const normalizeRunState = (value: string): BacktesterRunState => {
   }
 };
 
+const normalizeStrategyLanguage = (record: JsonRecord): BacktesterStrategyLanguage => {
+  const value = readString(record, ['strategyLanguage', 'strategy_language']).toLowerCase();
+  if (!value || value === 'proscript') return 'proscript';
+  if (value === 'python') return 'python';
+  throw new BacktesterResponseError(
+    `The backtester returned an unsupported strategy language: "${value}".`,
+  );
+};
+
 const normalizeRun = (payload: unknown): BacktesterRun => {
   const payloadRecord = asRecord(payload);
-  if (!payloadRecord) throw new Error('The backtester returned an invalid run payload.');
+  if (!payloadRecord) {
+    throw new BacktesterResponseError('The backtester returned an invalid run payload.');
+  }
   const record = firstRecord(payloadRecord, ['run', 'job']);
   const id =
     readString(record, ['id', 'runId', 'run_id']) ||
     readString(payloadRecord, ['id', 'runId', 'run_id']);
-  if (!id) throw new Error('The backtester did not return a run id.');
+  if (!id) throw new BacktesterResponseError('The backtester did not return a run id.');
 
   const summaryRecord = record.summary ?? payloadRecord.summary;
   const progress = asRecord(record.progress) ?? asRecord(payloadRecord.progress);
@@ -495,6 +517,7 @@ const normalizeRun = (payload: unknown): BacktesterRun => {
   return {
     id,
     engineVersion: readString(record, ['engineVersion', 'engine_version']),
+    strategyLanguage: normalizeStrategyLanguage(record),
     scope:
       rawScope === 'full' || rawScope === 'all'
         ? 'all'
@@ -808,11 +831,13 @@ export const createBacktesterRun = async (
   const run = normalizeRun(
     await requestJson('/api/backtester/runs', {
       method: 'POST',
+      headers: { Authorization: `Bearer ${input.accessToken}` },
       body: JSON.stringify({
         requestId: input.requestId,
         scope: input.scope === 'all' ? 'full' : 'selected',
         ...(input.scope === 'selected' ? { symbols: input.symbols ?? [] } : {}),
         ...(input.universeVersion ? { universeVersion: input.universeVersion } : {}),
+        strategyLanguage: input.strategyLanguage,
         strategySource: input.source,
         timeframe: input.timeframe,
         requestedBars: input.bars,

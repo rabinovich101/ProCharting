@@ -25,7 +25,8 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
     // without the latest migrations must fail readiness instead of accepting
     // durable jobs that its worker cannot claim.
     await db.query(
-      `select run.engine_version, run.start_time, run.end_before,
+      `select run.engine_version, run.strategy_language, run.strategy_source,
+              run.lowered_strategy_source, run.start_time, run.end_before,
               target.ordinal, result.status, trade.trade_ordinal, trade.trade
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
@@ -37,27 +38,120 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
         limit 0`,
     );
     const capabilities = await db.query(
-      `select not exists (
-         select 1
+      `with run_constraints as (
+         select conname, contype, convalidated,
+                regexp_replace(
+                  regexp_replace(
+                    lower(pg_catalog.pg_get_constraintdef(oid, true)),
+                    '::text',
+                    '',
+                    'g'
+                  ),
+                  '[[:space:]]+',
+                  '',
+                  'g'
+                ) as canonical_definition
            from pg_catalog.pg_constraint
           where conrelid = 'public.strategy_backtest_runs'::regclass
-            and conname = 'strategy_backtest_runs_full_daily'
+       ), run_columns as (
+         select column_name, data_type, is_nullable,
+                regexp_replace(
+                  lower(coalesce(column_default, '')),
+                  '::text',
+                  '',
+                  'g'
+                ) as canonical_default
+           from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'strategy_backtest_runs'
+            and column_name in ('strategy_language', 'lowered_strategy_source')
+       )
+       select exists (
+         select 1
+           from run_columns
+          where column_name = 'strategy_language'
+            and data_type = 'text'
+            and is_nullable = 'NO'
+            and canonical_default = '''proscript'''
+       ) as strategy_language_column_ready,
+       exists (
+         select 1
+           from run_columns
+          where column_name = 'lowered_strategy_source'
+            and data_type = 'text'
+            and is_nullable = 'YES'
+            and canonical_default = ''
+       ) as lowered_source_column_ready,
+       not exists (
+         select 1
+           from run_constraints
+          where conname = 'strategy_backtest_runs_full_daily'
        ) as all_timeframes_ready,
        exists (
          select 1
-           from pg_catalog.pg_constraint
-          where conrelid = 'public.strategy_backtest_runs'::regclass
-            and conname = 'strategy_backtest_runs_date_window'
-       ) as date_windows_ready`,
+           from run_constraints
+          where conname = 'strategy_backtest_runs_date_window'
+            and contype = 'c'
+            and convalidated
+       ) as date_windows_ready,
+       exists (
+         select 1
+           from run_constraints
+          where conname = 'strategy_backtest_runs_language'
+            and contype = 'c'
+            and convalidated
+            and canonical_definition =
+              'check(strategy_language=any(array[''proscript'',''python'']))'
+       ) as strategy_languages_ready,
+       exists (
+         select 1
+           from run_constraints
+          where conname = 'strategy_backtest_runs_python_selected_scope'
+            and contype = 'c'
+            and convalidated
+            and canonical_definition =
+              'check(strategy_language<>''python''orscope=''selected'')'
+       ) as python_scope_ready,
+       exists (
+         select 1
+           from run_constraints
+          where conname = 'strategy_backtest_runs_lowered_source'
+            and contype = 'c'
+            and convalidated
+            and canonical_definition =
+              'check(strategy_language=''python''andlowered_strategy_sourceisnotnullandbtrim(lowered_strategy_source)<>''''andoctet_length(lowered_strategy_source)>=1andoctet_length(lowered_strategy_source)<=100000orstrategy_language=''proscript''andlowered_strategy_sourceisnull)'
+       ) as python_lowering_ready,
+       exists (
+         select 1
+           from run_constraints
+          where conname = 'strategy_backtest_runs_language_engine'
+            and contype = 'c'
+            and convalidated
+            and canonical_definition =
+              'check(strategy_language=''python''andengine_version=''python-ast-v1+proscript-v2''orstrategy_language=''proscript''and(engine_version=any(array[''proscript-v1'',''proscript-v2''])))'
+       ) as python_engine_ready`,
     );
+    const capabilityRow = capabilities.rows[0] as
+      | {
+          all_timeframes_ready?: boolean;
+          date_windows_ready?: boolean;
+          strategy_language_column_ready?: boolean;
+          lowered_source_column_ready?: boolean;
+          strategy_languages_ready?: boolean;
+          python_scope_ready?: boolean;
+          python_lowering_ready?: boolean;
+          python_engine_ready?: boolean;
+        }
+      | undefined;
     return (
-      (
-        capabilities.rows[0] as
-          | { all_timeframes_ready?: boolean; date_windows_ready?: boolean }
-          | undefined
-      )?.all_timeframes_ready === true &&
-      (capabilities.rows[0] as { date_windows_ready?: boolean } | undefined)?.date_windows_ready ===
-        true
+      capabilityRow?.all_timeframes_ready === true &&
+      capabilityRow.date_windows_ready === true &&
+      capabilityRow.strategy_language_column_ready === true &&
+      capabilityRow.lowered_source_column_ready === true &&
+      capabilityRow.strategy_languages_ready === true &&
+      capabilityRow.python_scope_ready === true &&
+      capabilityRow.python_lowering_ready === true &&
+      capabilityRow.python_engine_ready === true
     );
   } catch {
     return false;

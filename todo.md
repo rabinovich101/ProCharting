@@ -85,6 +85,96 @@ Implementation and verification completed on 2026-08-12.
 
 ---
 
+# Sandboxed Python Strategies for `/backtester`
+
+Goal: add Python as a selected-symbol beta language on `/backtester` without executing user code in the browser, Next.js process, market-data process, or Python service. A dedicated internal Python service will parse an intentionally bounded `procharting` Python SDK with `ast`, lower it to ProScript v1, and return the lowered source. The existing versioned ProScript compiler and execution engine remain the sole candle/trading runtime, preserving deterministic metrics and trade-ledger behavior.
+
+## Investigation and security decisions
+
+- The current page sends one source string through the Next proxy; the market-data API validates it, stores a frozen source/hash/engine version, and the worker compiles once per run before applying the same program to each symbol. The result and export contracts do not need a second implementation.
+- `strategy_language` must be durable run identity, returned by the API, included in idempotency comparisons, and paired with a language-specific engine version. Missing language remains `proscript` for backward compatibility.
+- Python v1 is restricted to selected-symbol runs at the API and database layers. Full-universe Python is deliberately rejected until throughput is measured.
+- The Python boundary is an AST compiler, not `exec`, `eval`, bytecode loading, a shell, or an unrestricted interpreter. It accepts only one exact `from procharting import ...` surface, numeric/string literals, bounded series expressions, strategy configuration, and order/risk calls. Imports of OS/network/process modules, attribute access, subscripting, function/class definitions, loops, comprehensions, lambdas, async/yield, file access, reflection, and dunder access are structurally impossible.
+- The service receives source only—never credentials, database access, candles, user identity, or host paths. The Node client uses a short timeout and bounded response validation; a missing/unhealthy compiler rejects new Python jobs before they enter the durable queue.
+- Compose gives the compiler no network stack or host port. Market-data reaches its bounded HTTP contract through a shared Unix socket mounted read-only on the client; the runner is non-root and read-only, drops every Linux capability, enables `no-new-privileges`, and bounds memory, CPU, PIDs, concurrency, logs, and writable tmpfs space.
+- Admission recompiles the returned ProScript authoritatively and atomically stores that exact lowering with the original Python. Workers and cancellation recovery never contact the compiler, so queued jobs are deterministic across compiler outages and upgrades.
+- ProScript remains the default and keeps its existing local diagnostics. Python source is stored separately in browser storage, uses a safe starter template, and the UI labels the restricted SDK and selected-symbol limit explicitly.
+
+## Checklist
+
+- [x] Capture focused pre-change test/typecheck/build baselines and confirm the new branch starts clean.
+- [x] Add the stdlib-only Python AST compiler service, documented SDK contract, health/compile HTTP boundaries, request/AST/output limits, and malicious-input unit tests.
+- [x] Add the hardened non-root/read-only, networkless compiler image and Unix-socket transport with CPU, memory, PID, concurrency, capability, privilege, and port restrictions.
+- [x] Add focused Python 3.12 CI coverage for compiler tests, bytecode validation,
+      production-image construction, non-root metadata, and a hardened HTTP smoke run.
+- [x] Add a bounded market-data Python compiler client with explicit unavailable/validation errors, runtime-version pinning, timeouts, and response validation tests.
+- [x] Add migration `014` for durable language/lowered-source identity, database-enforced language, selected-only, and source-shape rules, plus readiness checks.
+- [x] Extend run parsing, frozen-request identity, hashing/version selection, API resources, worker compilation, retry recovery, MCP types, and tests while preserving omitted-language ProScript compatibility.
+- [x] Preserve the existing positional CSV contract by appending `strategy_language` as the final column, with focused Python and ProScript export coverage.
+- [x] Add `ProScript | Python (Beta)` controls, per-language drafts, starter source, selected-only scope behavior, API serialization, restored-run language, and accessible security/SDK guidance.
+- [x] Update focused browser mocks and tests for Python selection, draft preservation, selected-only enforcement, payload language, restored runs, and ProScript regression behavior.
+- [x] Close the final security review findings with authenticated create admission,
+      bounded proxy/service bodies, per-account/IP/global throttles, compiler-aware
+      readiness, and drift-proof language-column migration/readiness checks.
+- [x] Re-run the focused abuse, migration, readiness, and browser authorization
+      coverage after the final security hardening.
+- [x] Run Python security/unit tests, market-data tests/build, app tests/typecheck/lint/format/build, migration checks, Docker image/Compose validation, and `git diff --check`.
+- [x] Exercise `/backtester` with Playwright and DevTools on desktop/mobile, including a mocked successful Python run and malicious-source rejection; verify console, page errors, failed requests, accessibility, and layout.
+- [x] Update `ARCHITECTURE.md`, remove generated browser/container artifacts, and complete the review below.
+- [x] Commit, push, and confirm the final worktree is clean.
+
+## Review
+
+Implementation and verification completed on 2026-08-13.
+
+- ProScript remains the default language. Python is an explicitly labelled AST-only beta
+  for selected-symbol runs, with a bounded SDK starter/guide, separate browser drafts,
+  disabled full-universe selection, durable language restoration, and the engine identity
+  `python-ast-v1+proscript-v2` exposed in results.
+- Python source is never executed. The stdlib-only compiler accepts a narrow
+  `procharting` AST, rejects executable Python features and unsafe imports, and lowers
+  accepted input to ProScript. Admission recompiles and atomically stores that exact
+  lowering; workers and recovery execute only the frozen ProScript through the existing
+  versioned engine.
+- The compiler has no host port or network stack and receives no credentials, candles,
+  user identity, or host paths. Its production image runs as UID/GID 10001 with a
+  read-only root, all capabilities dropped, `no-new-privileges`, bounded CPU, memory,
+  PIDs, concurrency, logs, and tmpfs, and Unix-socket-only access from market-data.
+- Creating a run now requires a server-verified Supabase bearer session. Credentials are
+  never forwarded to market-data. The Next boundary enforces pre-authentication and
+  verified per-account/IP/global rate and concurrency limits, a bounded body and deadline,
+  cancelled rejected streams, and retry-safe 401/503 behavior. Forwarded addresses are
+  ignored unless a deployment explicitly names one proxy-sanitized header; malformed
+  addresses share the fail-closed `unknown` bucket. MCP bearer tokens require HTTPS or
+  loopback HTTP.
+- Migration `014` stores `strategy_language` plus the frozen lowering and enforces valid
+  language/engine pairs, selected-only Python, and a non-empty lowering no larger than
+  100,000 bytes. A disposable PostgreSQL 15 run passed pristine application, idempotent
+  rerun, nullable/default and same-named-constraint drift repair, all four canonical
+  validated constraints, valid ProScript/Python inserts, rejection of full-universe,
+  wrong-engine, whitespace, oversized, and mismatched-lowering rows, plus fail-closed
+  rollback for incompatible language and lowering column types.
+- The Python compiler/server suite passes 39/39 and every source passes bytecode
+  validation. The hardened production-image health/compile smoke, both Compose
+  validations, and the deployment harness pass. The market-data suite reports 166 passes
+  with one expected macOS-only `flock` skip, and its TypeScript build passes.
+- All 13 app test stages pass, including 56/56 tests from the TAP-reporting stages and
+  19/19 MCP backtester tests. App TypeScript, focused ESLint, Prettier, and the production
+  build pass with all 22 pages generated. Final Chromium coverage passes 32/32 with no
+  failures, retries, or skips.
+- Authenticated mobile browser/DevTools QA at 390 x 844 verified the Python starter and
+  guide, malicious-import rejection, independent drafts, selected-only behavior, a
+  successful 202-to-results flow, language/engine restoration after refresh, exact money
+  and percentage rendering, no horizontal overflow, and no actionable console, page, or
+  network errors. Direct anonymous creation returned JSON 401 and an actual 131,073-byte
+  request returned 413.
+- Two independent reviews found no high/critical security issue or release blocker.
+  Generated screenshots/results, Python caches, browser sessions, task-started servers,
+  and disposable migration containers were removed; `.env` and `AGENTS.md` were not
+  modified.
+
+---
+
 # Next.js Architecture Refactor — Phase 2
 
 Goal: continue from the completed route-to-feature move and finish the remaining
@@ -866,6 +956,7 @@ Implementation and verification completed on 2026-08-12.
 - The Chromium backtester Playwright suite passes 29/29, covering desktop/mobile UI, selected/full runs, polling, cancellation, results/trades, and CSV/PDF exports. Manual browser/DevTools QA rendered `/backtester` with zero warning/error console entries; the expected local `Universe unavailable` state reflects an intentionally unconfigured market-data service.
 - Live local checks against all five invalid-ID endpoints returned HTTP 400 and `{ "error": "Invalid backtest run id." }`, proving the shared predicate still short-circuits before proxying. The browser tabs, development server, and generated Playwright `.last-run.json` artifact were removed afterward.
 - An independent read-only review found no actionable behavior, type/runtime, import-cycle, test-isolation, or coverage issue.
+
 # Scanner Configuration Extraction
 
 Goal: move the scanner workspace's static labels, catalogs, table definitions, preset definitions, and pure presentation helpers into a feature-local configuration module without changing scanner behavior, values, initialization order, or runtime date handling.

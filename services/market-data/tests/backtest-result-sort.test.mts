@@ -25,6 +25,7 @@ const storedRunRow = (): Record<string, unknown> => ({
   id: RUN_ID,
   scope: 'selected',
   status: 'completed',
+  strategy_language: 'proscript',
   strategy_source: SOURCE,
   strategy_hash: createHash('sha256').update(SOURCE).digest('hex'),
   engine_version: BACKTEST_ENGINE_VERSION,
@@ -120,7 +121,16 @@ test('an infinite profit factor sorts above every finite one', async () => {
 test('queued and errored symbols sink in both directions', async () => {
   for (const direction of ['asc', 'desc'] as const) {
     const seen: string[] = [];
-    await getBacktestResults(capturingDb(seen), RUN_ID, 0, 1, '', null, 'maxDrawdownPercent', direction);
+    await getBacktestResults(
+      capturingDb(seen),
+      RUN_ID,
+      0,
+      1,
+      '',
+      null,
+      'maxDrawdownPercent',
+      direction,
+    );
     assert.equal(
       orderClause(seen[0]!),
       `${BACKTEST_RESULT_SORTS.maxDrawdownPercent} ${direction} nulls last, target.ordinal asc`,

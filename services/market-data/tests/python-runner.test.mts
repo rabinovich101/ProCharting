@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import {
+  PYTHON_BACKTEST_ENGINE_VERSION,
+  PYTHON_MAX_SOURCE_CHARS,
+  PythonRunnerClient,
+  PythonRunnerUnavailableError,
+  PythonStrategyValidationError,
+} from '../src/python-runner.ts';
+
+const validProScript = `strategy "Python EMA"
+initial_capital = 10000
+fast = ema(close, 12)
+slow = ema(close, 26)
+enter long when crossover(fast, slow)
+exit long when crossunder(fast, slow)`;
+
+test('Python runner client accepts only the pinned AST runtime and recompiles lowered source', async () => {
+  let requestUrl = '';
+  let requestBody = '';
+  let requestRedirect: RequestRedirect | undefined;
+  const client = new PythonRunnerClient('http://python-runner:8090/base', {
+    fetch: async (input, init) => {
+      requestUrl = String(input);
+      requestBody = String(init?.body);
+      requestRedirect = init?.redirect;
+      return Response.json({
+        runtimeVersion: 'python-ast-v1',
+        proscriptSource: validProScript,
+      });
+    },
+  });
+
+  const program = await client.compile('from procharting import strategy');
+  assert.equal(client.engineVersion, PYTHON_BACKTEST_ENGINE_VERSION);
+  assert.equal(requestUrl, 'http://python-runner:8090/compile');
+  assert.deepEqual(JSON.parse(requestBody), { source: 'from procharting import strategy' });
+  assert.equal(requestRedirect, 'error');
+  assert.equal(program.title, 'Python EMA');
+});
+
+test('Python runner readiness performs a real pinned compile and fails closed', async () => {
+  let readinessSource = '';
+  const readyClient = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async (_input, init) => {
+      readinessSource = String(
+        (JSON.parse(String(init?.body)) as { source?: unknown }).source ?? '',
+      );
+      return Response.json({
+        runtimeVersion: 'python-ast-v1',
+        proscriptSource: validProScript,
+      });
+    },
+  });
+  assert.equal(await readyClient.health(), true);
+  assert.match(readinessSource, /strategy\("Readiness"\)/);
+  assert.match(readinessSource, /enter_long\(close > 0\)/);
+
+  const incompatibleClient = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      Response.json({ runtimeVersion: 'python-exec-v1', proscriptSource: validProScript }),
+  });
+  assert.equal(await incompatibleClient.health(), false);
+});
+
+test('Python runner client preserves bounded compiler diagnostics', async () => {
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      Response.json(
+        {
+          runtimeVersion: 'python-ast-v1',
+          error: 'Only approved procharting imports are allowed.',
+          line: 2,
+          column: 4,
+        },
+        { status: 400 },
+      ),
+  });
+
+  await assert.rejects(
+    client.compile('import os'),
+    (error: unknown) =>
+      error instanceof PythonStrategyValidationError &&
+      error.message === 'Line 2, column 4: Only approved procharting imports are allowed.',
+  );
+});
+
+test('Python runner client rejects incompatible, malformed, and non-compiling responses', async (t) => {
+  const cases: Array<[string, () => Promise<Response>]> = [
+    [
+      'runtime version',
+      async () =>
+        Response.json({ runtimeVersion: 'python-exec-v1', proscriptSource: validProScript }),
+    ],
+    ['JSON', async () => new Response('{', { status: 200 })],
+    [
+      'payload',
+      async () => Response.json({ runtimeVersion: 'python-ast-v1', proscriptSource: '' }),
+    ],
+    [
+      'lowered source',
+      async () =>
+        Response.json({
+          runtimeVersion: 'python-ast-v1',
+          proscriptSource: 'strategy "broken"',
+        }),
+    ],
+  ];
+
+  for (const [label, response] of cases) {
+    await t.test(label, async () => {
+      const client = new PythonRunnerClient('http://python-runner:8090', {
+        fetch: response,
+      });
+      if (label === 'lowered source') {
+        await assert.rejects(client.compile('source'), PythonRunnerUnavailableError);
+      } else {
+        await assert.rejects(client.compile('source'), PythonRunnerUnavailableError);
+      }
+    });
+  }
+});
+
+test('Python runner client bounds outages with an abort timeout', async () => {
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    timeoutMs: 100,
+    fetch: async (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      }),
+  });
+
+  await assert.rejects(
+    client.compile('source'),
+    (error: unknown) =>
+      error instanceof PythonRunnerUnavailableError && error.message.includes('timed out'),
+  );
+});
+
+test('Python runner client rejects oversized responses before parsing them', async () => {
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      new Response('x'.repeat(100_001), { headers: { 'content-type': 'application/json' } }),
+  });
+  await assert.rejects(
+    client.compile('source'),
+    (error: unknown) =>
+      error instanceof PythonRunnerUnavailableError && error.message.includes('too large'),
+  );
+});
+
+test('Python runner client rejects non-JSON and redirected responses', async (t) => {
+  await t.test('content type', async () => {
+    const client = new PythonRunnerClient('http://python-runner:8090', {
+      fetch: async () => new Response('{}', { headers: { 'content-type': 'text/plain' } }),
+    });
+    await assert.rejects(client.compile('source'), PythonRunnerUnavailableError);
+  });
+
+  await t.test('redirect', async () => {
+    const response = Response.json({ runtimeVersion: 'python-ast-v1' });
+    Object.defineProperty(response, 'redirected', { value: true });
+    const client = new PythonRunnerClient('http://python-runner:8090', {
+      fetch: async () => response,
+    });
+    await assert.rejects(client.compile('source'), PythonRunnerUnavailableError);
+  });
+});
+
+test('Python runner client rejects configured URLs containing credentials', () => {
+  assert.throws(
+    () => new PythonRunnerClient('http://user:secret@python-runner:8090'),
+    PythonRunnerUnavailableError,
+  );
+});
+
+test('Python runner client requires the pinned runtime on validation failures', async () => {
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      Response.json(
+        { error: 'A diagnostic from an unpinned dependency.', line: 1 },
+        { status: 400 },
+      ),
+  });
+  await assert.rejects(client.compile('source'), PythonRunnerUnavailableError);
+});
+
+test('Python runner client compiles over a Unix-domain HTTP socket', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'procharting-python-runner-'));
+  const socketPath = join(directory, 'compiler.sock');
+  const server = createServer((request, response) => {
+    assert.equal(request.method, 'POST');
+    assert.equal(request.url, '/compile');
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      assert.deepEqual(JSON.parse(body), { source: 'canonical Python source' });
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({ runtimeVersion: 'python-ast-v1', proscriptSource: validProScript }),
+      );
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const client = new PythonRunnerClient({ socketPath }, { timeoutMs: 2_000 });
+  const program = await client.compile('canonical Python source');
+  assert.equal(program.title, 'Python EMA');
+});
+
+test('Python runner client rejects unsafe Unix socket paths', () => {
+  assert.throws(
+    () => new PythonRunnerClient({ socketPath: 'relative/compiler.sock' }),
+    PythonRunnerUnavailableError,
+  );
+});
+
+test('Python runner client rejects oversized source without contacting the service', async () => {
+  let requested = false;
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () => {
+      requested = true;
+      return Response.json({});
+    },
+  });
+  await assert.rejects(
+    client.compile('x'.repeat(PYTHON_MAX_SOURCE_CHARS + 1)),
+    PythonStrategyValidationError,
+  );
+  assert.equal(requested, false);
+});

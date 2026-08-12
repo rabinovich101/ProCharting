@@ -3,7 +3,8 @@ import { BacktesterClient } from '@/features/backtester/components/BacktesterCli
 
 export const metadata: Metadata = {
   title: 'Advanced Backtesting | ProCharting',
-  description: 'Run one ProScript strategy across selected stocks or the full US-listed universe.',
+  description:
+    'Run ProScript strategies across selected stocks or the US-listed universe, plus sandboxed Python beta strategies on selected symbols.',
 };
 
 export default function BacktesterPage() {

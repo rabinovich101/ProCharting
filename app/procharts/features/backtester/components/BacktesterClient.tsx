@@ -18,6 +18,7 @@ import { ProScriptEditor } from '@/features/strategy/components/ProScriptEditor'
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
 import {
   BacktesterApiError,
+  BacktesterResponseError,
   cancelBacktesterRun,
   createBacktesterRun,
   getBacktesterResults,
@@ -27,6 +28,7 @@ import {
   type BacktesterResultsPage,
   type BacktesterRun,
   type BacktesterScope,
+  type BacktesterStrategyLanguage,
   type BacktesterTradeSort,
   type BacktesterTradesPage,
   type UniverseResponse,
@@ -48,13 +50,17 @@ import {
   type TradeSortState,
 } from '../resultPresentation';
 import { AuthGate } from '@/features/auth/components/AuthGate';
+import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import styles from '../backtester.module.css';
+import { DEFAULT_PYTHON_STRATEGY_SOURCE } from '../pythonStrategy';
 
 type MobileView = 'editor' | 'results';
 type ResultTab = 'overview' | 'symbols' | 'trades' | 'guide';
 type ReportExportFormat = 'csv' | 'pdf';
 
 const SOURCE_STORAGE_KEY = 'procharting.proscript.source.v1';
+const PYTHON_SOURCE_STORAGE_KEY = 'procharting.python-strategy.source.v1';
+const LANGUAGE_STORAGE_KEY = 'procharting.backtester.language.v1';
 const RUN_STORAGE_KEY = 'procharting.backtester.current-run.v1';
 const POLL_INTERVAL_MS = 2_000;
 const DIAGNOSTIC_DEBOUNCE_MS = 220;
@@ -168,6 +174,9 @@ const persistCurrentRunId = (runId: string | null) => {
 const isDefiniteRequestFailure = (error: unknown): error is BacktesterApiError =>
   error instanceof BacktesterApiError && error.status >= 400 && error.status < 500;
 
+const isUnusableRunResponse = (error: unknown): error is BacktesterResponseError =>
+  error instanceof BacktesterResponseError;
+
 const recoverCreatedRun = async (requestId: string, signal?: AbortSignal) => {
   let lastError: unknown = new Error('The run could not be found.');
 
@@ -183,6 +192,7 @@ const recoverCreatedRun = async (requestId: string, signal?: AbortSignal) => {
     } catch (error) {
       if (signal?.aborted) throw error;
       lastError = error;
+      if (isUnusableRunResponse(error)) throw error;
       if (isDefiniteRequestFailure(error) && error.status !== 404) throw error;
     }
   }
@@ -200,6 +210,7 @@ const runStatusTone = (run: BacktesterRun | null) => {
 
 const mergeRunSnapshot = (current: BacktesterRun | null, next: BacktesterRun): BacktesterRun => ({
   ...next,
+  strategyLanguage: next.strategyLanguage ?? current?.strategyLanguage ?? 'proscript',
   engineVersion: next.engineVersion || current?.engineVersion || '',
   scope: next.scope ?? current?.scope ?? null,
   timeframe: next.timeframe || current?.timeframe || '',
@@ -228,7 +239,12 @@ function BacktesterWorkspace() {
   const symbolsPanelId = useId();
   const tradesPanelId = useId();
   const guidePanelId = useId();
-  const [source, setSource] = useState(DEFAULT_PROSCRIPT_SOURCE);
+  const [strategyLanguage, setStrategyLanguage] = useState<BacktesterStrategyLanguage>('proscript');
+  const [sources, setSources] = useState<Record<BacktesterStrategyLanguage, string>>({
+    proscript: DEFAULT_PROSCRIPT_SOURCE,
+    python: DEFAULT_PYTHON_STRATEGY_SOURCE,
+  });
+  const source = sources[strategyLanguage];
   /* State, not a ref: this gates the mirror-to-storage effect below, and a ref
      set while restoring would already read `true` on the very same commit pass,
      when `source` is still the default. It has to be a value that only turns
@@ -306,6 +322,7 @@ function BacktesterWorkspace() {
     source.trim().length > 0 &&
     bars >= MIN_BARS &&
     bars <= MAX_BARS &&
+    (strategyLanguage !== 'python' || scope === 'selected') &&
     (scope === 'all' ? Boolean(universe.version && universe.total > 0) : selectedCount > 0);
 
   const summary = run?.summary ?? results.summary;
@@ -355,7 +372,13 @@ function BacktesterWorkspace() {
     let savedRunId = '';
     try {
       const savedSource = window.localStorage.getItem(SOURCE_STORAGE_KEY);
-      if (savedSource) setSource(savedSource);
+      const savedPythonSource = window.localStorage.getItem(PYTHON_SOURCE_STORAGE_KEY);
+      const savedLanguage = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      setSources((current) => ({
+        proscript: savedSource ?? current.proscript,
+        python: savedPythonSource ?? current.python,
+      }));
+      if (savedLanguage === 'python') setStrategyLanguage('python');
       savedRunId = window.localStorage.getItem(RUN_STORAGE_KEY)?.trim() ?? '';
     } catch {
       // Persistence is optional; the editor and new runs remain usable when storage is blocked.
@@ -382,6 +405,7 @@ function BacktesterWorkspace() {
     void recoverCreatedRun(savedRunId, controller.signal)
       .then((restoredRun) => {
         setRun(restoredRun);
+        setStrategyLanguage(restoredRun.strategyLanguage);
         if (restoredRun.scope) setScope(restoredRun.scope);
         if (restoredRun.requestedBars > 0) setBars(restoredRun.requestedBars);
         if (isBacktesterTimeframe(restoredRun.timeframe)) {
@@ -394,7 +418,7 @@ function BacktesterWorkspace() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
-        if (isDefiniteRequestFailure(error)) {
+        if (isDefiniteRequestFailure(error) || isUnusableRunResponse(error)) {
           persistCurrentRunId(null);
           setActionError(`Saved run could not be restored. ${getErrorMessage(error)}`);
         } else {
@@ -415,18 +439,22 @@ function BacktesterWorkspace() {
   useEffect(() => {
     if (!sourceRestored) return;
     try {
-      window.localStorage.setItem(SOURCE_STORAGE_KEY, source);
+      window.localStorage.setItem(
+        strategyLanguage === 'python' ? PYTHON_SOURCE_STORAGE_KEY : SOURCE_STORAGE_KEY,
+        source,
+      );
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, strategyLanguage);
     } catch {
       // The run never depends on browser storage.
     }
-  }, [source, sourceRestored]);
+  }, [source, sourceRestored, strategyLanguage]);
 
   /* Compile locally just to find where the source breaks, so a syntax error is
      marked on its line as it is typed instead of coming back as a failed run.
      Debounced: the compiler is cheap but not free, and a diagnostic that flickers
      mid-word is noise. The source is frozen during a run, so is its diagnostic. */
   useEffect(() => {
-    if (activeRun || runRestorePending) {
+    if (activeRun || runRestorePending || strategyLanguage === 'python') {
       setDiagnostic(null);
       return;
     }
@@ -435,7 +463,7 @@ function BacktesterWorkspace() {
       DIAGNOSTIC_DEBOUNCE_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [activeRun, runRestorePending, source]);
+  }, [activeRun, runRestorePending, source, strategyLanguage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -574,8 +602,19 @@ function BacktesterWorkspace() {
 
   const handleScopeChange = (nextScope: BacktesterScope) => {
     if (activeRun || runRestorePending) return;
+    if (strategyLanguage === 'python' && nextScope === 'all') return;
     if (nextScope === 'selected' && selectedSymbols.length === 0) setSelectorOpen(true);
     setScope(nextScope);
+    clearCurrentRun();
+  };
+
+  const handleStrategyLanguageChange = (nextLanguage: BacktesterStrategyLanguage) => {
+    if (activeRun || runRestorePending || nextLanguage === strategyLanguage) return;
+    setStrategyLanguage(nextLanguage);
+    if (nextLanguage === 'python' && scope === 'all') {
+      setScope('selected');
+      if (selectedSymbols.length === 0) setSelectorOpen(true);
+    }
     clearCurrentRun();
   };
 
@@ -625,9 +664,19 @@ function BacktesterWorkspace() {
     const endTime = throughDate ? parseUtcDateStart(throughDate)! + UTC_DAY_MS : undefined;
     persistCurrentRunId(requestId);
     try {
+      const supabase = getSupabaseBrowserClient();
+      const { data: sessionData } = supabase
+        ? await supabase.auth.getSession()
+        : { data: { session: null } };
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        throw new BacktesterApiError('Your session expired. Log in again to backtest.', 401);
+      }
       const nextRun = await createBacktesterRun({
+        accessToken,
         requestId,
         scope,
+        strategyLanguage,
         ...(scope === 'selected' ? { symbols: selectedSymbols.map((stock) => stock.symbol) } : {}),
         universeVersion: universe.version,
         source,
@@ -636,10 +685,15 @@ function BacktesterWorkspace() {
         ...(startTime === undefined ? {} : { startTime }),
         ...(endTime === undefined ? {} : { endTime }),
       });
+      if (nextRun.strategyLanguage !== strategyLanguage) {
+        persistCurrentRunId(null);
+        setActionError('The backtester returned a different strategy language than requested.');
+        return;
+      }
       setRun(nextRun);
       persistCurrentRunId(nextRun.id);
     } catch (error) {
-      if (isDefiniteRequestFailure(error)) {
+      if (isDefiniteRequestFailure(error) || isUnusableRunResponse(error)) {
         persistCurrentRunId(null);
         setActionError(getErrorMessage(error));
         return;
@@ -647,11 +701,16 @@ function BacktesterWorkspace() {
 
       try {
         const recoveredRun = await recoverCreatedRun(requestId);
+        if (recoveredRun.strategyLanguage !== strategyLanguage) {
+          persistCurrentRunId(null);
+          setActionError('The recovered run uses a different strategy language than requested.');
+          return;
+        }
         setRun(recoveredRun);
         setActionError(recoveredRun.error ?? '');
         persistCurrentRunId(recoveredRun.id);
       } catch (recoveryError) {
-        if (isDefiniteRequestFailure(recoveryError)) {
+        if (isDefiniteRequestFailure(recoveryError) || isUnusableRunResponse(recoveryError)) {
           persistCurrentRunId(null);
           setActionError(`Run was not created. ${getErrorMessage(error)}`);
         } else {
@@ -672,6 +731,7 @@ function BacktesterWorkspace() {
     scope,
     selectedSymbols,
     source,
+    strategyLanguage,
     timeframe,
     throughDate,
     universe.version,
@@ -750,7 +810,7 @@ function BacktesterWorkspace() {
 
   const updateSource = (nextSource: string) => {
     if (activeRun || runRestorePending) return;
-    setSource(nextSource);
+    setSources((current) => ({ ...current, [strategyLanguage]: nextSource }));
     clearCurrentRun();
   };
 
@@ -778,7 +838,12 @@ function BacktesterWorkspace() {
     { id: 'overview', label: 'Overview', tabId: overviewTabId, panelId: overviewPanelId },
     { id: 'symbols', label: 'Symbols', tabId: symbolsTabId, panelId: symbolsPanelId },
     { id: 'trades', label: 'Trades', tabId: tradesTabId, panelId: tradesPanelId },
-    { id: 'guide', label: 'Language guide', tabId: guideTabId, panelId: guidePanelId },
+    {
+      id: 'guide',
+      label: `${run?.strategyLanguage === 'python' || (!run && strategyLanguage === 'python') ? 'Python' : 'Language'} guide`,
+      tabId: guideTabId,
+      panelId: guidePanelId,
+    },
   ];
 
   const runButtonLabel = activeRun
@@ -805,7 +870,11 @@ function BacktesterWorkspace() {
             <h1 className={labStyles.title} id={titleId}>
               Advanced backtesting
             </h1>
-            <span className={labStyles.languageBadge}>ProScript v1 · not Pine</span>
+            <span className={labStyles.languageBadge}>
+              {run?.strategyLanguage === 'python' || (!run && strategyLanguage === 'python')
+                ? 'Python beta · AST-only'
+                : 'ProScript v1 · not Pine'}
+            </span>
           </div>
           <span className={labStyles.headerSpacer} />
           <span
@@ -842,76 +911,77 @@ function BacktesterWorkspace() {
             `divider`, never a loose row of eight controls. */}
         <div className={`${labStyles.executionRail} ${styles.executionRail}`}>
           <div className={styles.railCluster}>
-          <fieldset
-            className={styles.scopeSwitcher}
-            disabled={activeRun || runActionPending || runRestorePending}
-          >
-            <legend className={labStyles.srOnly}>Backtest universe</legend>
-            <label>
-              <input
-                checked={scope === 'selected'}
-                name="backtester-scope"
-                onChange={() => handleScopeChange('selected')}
-                type="radio"
-              />
-              <span>Selected {INTEGER_FORMATTER.format(displayedSelectedCount)}</span>
-            </label>
-            <label>
-              <input
-                checked={scope === 'all'}
-                name="backtester-scope"
-                onChange={() => handleScopeChange('all')}
-                type="radio"
-              />
-              <span>
-                All {universeLoading && !run ? '…' : INTEGER_FORMATTER.format(displayedAllCount)}
-              </span>
-            </label>
-          </fieldset>
-
-          {scope === 'selected' ? (
-            <button
-              className={styles.chooseSymbolsButton}
+            <fieldset
+              className={styles.scopeSwitcher}
               disabled={activeRun || runActionPending || runRestorePending}
-              onClick={() => setSelectorOpen(true)}
-              type="button"
             >
-              Choose symbols
-            </button>
-          ) : null}
+              <legend className={labStyles.srOnly}>Backtest universe</legend>
+              <label>
+                <input
+                  checked={scope === 'selected'}
+                  name="backtester-scope"
+                  onChange={() => handleScopeChange('selected')}
+                  type="radio"
+                />
+                <span>Selected {INTEGER_FORMATTER.format(displayedSelectedCount)}</span>
+              </label>
+              <label>
+                <input
+                  checked={scope === 'all'}
+                  disabled={strategyLanguage === 'python'}
+                  name="backtester-scope"
+                  onChange={() => handleScopeChange('all')}
+                  type="radio"
+                />
+                <span>
+                  All {universeLoading && !run ? '…' : INTEGER_FORMATTER.format(displayedAllCount)}
+                </span>
+              </label>
+            </fieldset>
+
+            {scope === 'selected' ? (
+              <button
+                className={styles.chooseSymbolsButton}
+                disabled={activeRun || runActionPending || runRestorePending}
+                onClick={() => setSelectorOpen(true)}
+                type="button"
+              >
+                Choose symbols
+              </button>
+            ) : null}
           </div>
 
           <span aria-hidden="true" className={styles.railDivider} />
 
           <div className={styles.railCluster}>
-          <label className={styles.compactField}>
-            <span>Timeframe</span>
-            <select
-              aria-describedby={scope === 'all' ? `${titleId}-coverage-note` : undefined}
-              disabled={activeRun || runActionPending || runRestorePending}
-              onChange={(event) => handleTimeframeChange(event.target.value)}
-              value={timeframe}
-            >
-              {TIMEFRAME_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className={styles.compactField}>
+              <span>Timeframe</span>
+              <select
+                aria-describedby={scope === 'all' ? `${titleId}-coverage-note` : undefined}
+                disabled={activeRun || runActionPending || runRestorePending}
+                onChange={(event) => handleTimeframeChange(event.target.value)}
+                value={timeframe}
+              >
+                {TIMEFRAME_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className={styles.compactField}>
-            <span>Bars</span>
-            <input
-              disabled={activeRun || runActionPending || runRestorePending}
-              max={MAX_BARS}
-              min={MIN_BARS}
-              onChange={(event) => handleBarsChange(Number(event.target.value))}
-              step={100}
-              type="number"
-              value={bars}
-            />
-          </label>
+            <label className={styles.compactField}>
+              <span>Bars</span>
+              <input
+                disabled={activeRun || runActionPending || runRestorePending}
+                max={MAX_BARS}
+                min={MIN_BARS}
+                onChange={(event) => handleBarsChange(Number(event.target.value))}
+                step={100}
+                type="number"
+                value={bars}
+              />
+            </label>
           </div>
 
           <span aria-hidden="true" className={styles.railDivider} />
@@ -1066,13 +1136,46 @@ function BacktesterWorkspace() {
             >
               <div className={labStyles.paneHeader}>
                 <label className={labStyles.sourceLabel} htmlFor={sourceId}>
-                  ProScript strategy source
+                  {strategyLanguage === 'python'
+                    ? 'Python strategy source'
+                    : 'ProScript strategy source'}
                 </label>
                 <span className={labStyles.paneHeaderSpacer} />
+                <fieldset
+                  aria-label="Strategy language"
+                  className={`${styles.scopeSwitcher} ${styles.languageSwitcher}`}
+                  disabled={activeRun || runActionPending || runRestorePending}
+                >
+                  <legend className={labStyles.srOnly}>Strategy language</legend>
+                  <label>
+                    <input
+                      checked={strategyLanguage === 'proscript'}
+                      name="backtester-language"
+                      onChange={() => handleStrategyLanguageChange('proscript')}
+                      type="radio"
+                    />
+                    <span>ProScript</span>
+                  </label>
+                  <label>
+                    <input
+                      checked={strategyLanguage === 'python'}
+                      name="backtester-language"
+                      onChange={() => handleStrategyLanguageChange('python')}
+                      type="radio"
+                    />
+                    <span>Python Beta</span>
+                  </label>
+                </fieldset>
                 <button
                   className={`${labStyles.editorAction} ${styles.editorAction}`}
                   disabled={activeRun}
-                  onClick={() => updateSource(DEFAULT_PROSCRIPT_SOURCE)}
+                  onClick={() =>
+                    updateSource(
+                      strategyLanguage === 'python'
+                        ? DEFAULT_PYTHON_STRATEGY_SOURCE
+                        : DEFAULT_PROSCRIPT_SOURCE,
+                    )
+                  }
                   type="button"
                 >
                   Restore example
@@ -1088,7 +1191,11 @@ function BacktesterWorkspace() {
                 value={source}
               />
               <div className={labStyles.editorFooter} id={`${sourceId}-hint`}>
-                <span>Saved in this browser</span>
+                <span>
+                  {strategyLanguage === 'python'
+                    ? 'AST-only sandbox · selected symbols only'
+                    : 'Saved in this browser'}
+                </span>
                 <span>{source.split('\n').length} lines · Ctrl/⌘ Enter to run</span>
               </div>
             </section>
@@ -1250,7 +1357,11 @@ function BacktesterWorkspace() {
                 ) : null}
 
                 {activeTab === 'guide' ? (
-                  <GuidePanel panelId={guidePanelId} tabId={guideTabId} />
+                  <GuidePanel
+                    language={run?.strategyLanguage ?? strategyLanguage}
+                    panelId={guidePanelId}
+                    tabId={guideTabId}
+                  />
                 ) : null}
               </div>
             </section>

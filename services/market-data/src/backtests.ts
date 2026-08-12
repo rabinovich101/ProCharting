@@ -26,6 +26,12 @@ import {
 } from './backtest-export.ts';
 import { selectLatestCandles, selectRangeCandles, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
+import {
+  PYTHON_BACKTEST_ENGINE_VERSION,
+  PythonRunnerUnavailableError,
+  PythonStrategyValidationError,
+  type PythonStrategyCompiler,
+} from './python-runner.ts';
 import type { BacktestUniverseCatalog, BacktestUniversePage } from './universe.ts';
 
 export const BACKTEST_MAX_BARS = 1_000;
@@ -39,9 +45,15 @@ export const BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS = 8;
 export const BACKTEST_DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 export const BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
 const BACKTEST_LEGACY_ENGINE_VERSION = 'proscript-v1';
+const PYTHON_BACKTEST_ENGINE_VERSIONS = new Set([PYTHON_BACKTEST_ENGINE_VERSION]);
 const BACKTEST_SUPPORTED_ENGINE_VERSIONS = new Set([
   BACKTEST_LEGACY_ENGINE_VERSION,
   BACKTEST_ENGINE_VERSION,
+  ...PYTHON_BACKTEST_ENGINE_VERSIONS,
+]);
+const PORTFOLIO_CAPITAL_ENGINE_VERSIONS = new Set([
+  BACKTEST_ENGINE_VERSION,
+  ...PYTHON_BACKTEST_ENGINE_VERSIONS,
 ]);
 
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
@@ -56,6 +68,7 @@ const TERMINAL_STATUSES = new Set<BacktestRunStatus>([
 ]);
 
 export type BacktestScope = 'selected' | 'full';
+export type BacktestStrategyLanguage = 'proscript' | 'python';
 export type BacktestRunStatus =
   | 'queued'
   | 'running'
@@ -134,6 +147,7 @@ export interface BacktestRunResource {
   id: string;
   scope: BacktestScope;
   status: BacktestRunStatus;
+  strategyLanguage: BacktestStrategyLanguage;
   strategyHash: string;
   engineVersion: string;
   timeframe: Interval;
@@ -266,6 +280,7 @@ export interface BacktestTradesPage {
 export interface CreateBacktestInput {
   requestId?: string;
   scope: BacktestScope;
+  strategyLanguage?: BacktestStrategyLanguage;
   symbols?: string[];
   universeVersion?: string;
   strategySource: string;
@@ -283,7 +298,9 @@ interface BacktestRunRow {
   id: string;
   scope: BacktestScope;
   status: BacktestRunStatus;
+  strategy_language?: BacktestStrategyLanguage;
   strategy_source: string;
+  lowered_strategy_source: string | null;
   strategy_hash: string;
   engine_version: string;
   timeframe: Interval;
@@ -308,6 +325,7 @@ interface BacktestRunRow {
 
 export interface ClaimedBacktestRun extends BacktestRunResource {
   strategySource: string;
+  loweredStrategySource: string | null;
 }
 
 export interface PendingBacktestTarget {
@@ -335,6 +353,7 @@ export class BacktestValidationError extends Error {}
 export class BacktestNotFoundError extends Error {}
 export class BacktestConflictError extends Error {}
 export class BacktestCapacityError extends Error {}
+export class BacktestDependencyError extends Error {}
 export class BacktestStorageError extends Error {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -348,6 +367,17 @@ const asIsoString = (value: Date | string | null): string | null => {
 const parseJsonObject = <Value>(value: Value | string | null): Value | null => {
   if (value === null) return null;
   return typeof value === 'string' ? (JSON.parse(value) as Value) : value;
+};
+
+const rowStrategyLanguage = (row: BacktestRunRow): BacktestStrategyLanguage =>
+  row.strategy_language === 'python' ? 'python' : 'proscript';
+
+const frozenExecutionSource = (row: BacktestRunRow): string => {
+  if (rowStrategyLanguage(row) !== 'python') return row.strategy_source;
+  if (!row.lowered_strategy_source) {
+    throw new Error('Python backtest is missing its frozen lowered strategy source.');
+  }
+  return row.lowered_strategy_source;
 };
 
 const finiteOrNull = (value: unknown): number | null =>
@@ -472,6 +502,7 @@ const mapRun = (row: BacktestRunRow): BacktestRunResource => ({
   id: row.id,
   scope: row.scope,
   status: row.status,
+  strategyLanguage: rowStrategyLanguage(row),
   strategyHash: row.strategy_hash,
   engineVersion: row.engine_version,
   timeframe: row.timeframe,
@@ -520,6 +551,7 @@ const sameFrozenRequest = (
   strategyHash: string,
 ): boolean =>
   row.scope === input.scope &&
+  rowStrategyLanguage(row) === (input.strategyLanguage ?? 'proscript') &&
   row.strategy_hash === strategyHash &&
   row.timeframe === input.timeframe &&
   row.requested_bars === input.requestedBars &&
@@ -533,6 +565,7 @@ const sameFrozenRequest = (
 const matchesExistingRawRequest = (row: BacktestRequestRow, value: unknown): boolean => {
   if (!isRecord(value)) return false;
   if (value.scope !== row.scope) return false;
+  if ((value.strategyLanguage ?? 'proscript') !== rowStrategyLanguage(row)) return false;
   if (value.strategySource !== row.strategy_source) return false;
   if (value.timeframe !== row.timeframe) return false;
   if (Number(value.requestedBars) !== row.requested_bars) return false;
@@ -616,6 +649,13 @@ export const parseCreateBacktestInput = (
   const scope = value.scope;
   if (scope !== 'selected' && scope !== 'full') {
     throw new BacktestValidationError('scope must be "selected" or "full".');
+  }
+  const strategyLanguage = value.strategyLanguage ?? 'proscript';
+  if (strategyLanguage !== 'proscript' && strategyLanguage !== 'python') {
+    throw new BacktestValidationError('strategyLanguage must be "proscript" or "python".');
+  }
+  if (strategyLanguage === 'python' && scope !== 'selected') {
+    throw new BacktestValidationError('Python beta strategies support selected symbols only.');
   }
   const strategySource = typeof value.strategySource === 'string' ? value.strategySource : '';
   const sourceBytes = Buffer.byteLength(strategySource, 'utf8');
@@ -705,6 +745,7 @@ export const parseCreateBacktestInput = (
     input: {
       requestId,
       scope,
+      strategyLanguage,
       symbols: scope === 'selected' ? targets : undefined,
       universeVersion,
       strategySource,
@@ -725,19 +766,21 @@ const insertBacktestRows = async (
   input: CreateBacktestInput,
   targets: readonly string[],
   strategyHash: string,
+  loweredStrategySource: string | null,
 ): Promise<BacktestRunRow> => {
   const result = await executor.query(
     `with inserted_run as (
        insert into public.strategy_backtest_runs
          (id, scope, strategy_source, strategy_hash, engine_version, timeframe,
-          requested_bars, start_time, end_before, as_of, universe_version, target_count)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          requested_bars, start_time, end_before, as_of, universe_version, target_count,
+          strategy_language, lowered_strategy_source)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        returning *
      ), inserted_targets as (
        insert into public.strategy_backtest_targets (run_id, ordinal, symbol)
        select inserted_run.id, target.ordinality::int - 1, target.symbol
          from inserted_run
-         cross join unnest($13::text[]) with ordinality as target(symbol, ordinality)
+         cross join unnest($15::text[]) with ordinality as target(symbol, ordinality)
      )
      select * from inserted_run`,
     [
@@ -745,7 +788,9 @@ const insertBacktestRows = async (
       input.scope,
       input.strategySource,
       strategyHash,
-      BACKTEST_ENGINE_VERSION,
+      input.strategyLanguage === 'python'
+        ? PYTHON_BACKTEST_ENGINE_VERSION
+        : BACKTEST_ENGINE_VERSION,
       input.timeframe,
       input.requestedBars,
       input.startTime ?? null,
@@ -753,6 +798,8 @@ const insertBacktestRows = async (
       input.asOf,
       input.universeVersion,
       targets.length,
+      input.strategyLanguage ?? 'proscript',
+      loweredStrategySource,
       targets,
     ],
   );
@@ -764,18 +811,56 @@ export const createBacktestRun = async (
   input: CreateBacktestInput,
   targets: readonly string[],
   maxActiveSelectedRuns = BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS,
+  pythonCompiler?: PythonStrategyCompiler,
 ): Promise<BacktestRunResource> => {
-  try {
-    compileProScript(input.strategySource);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new BacktestValidationError(`Invalid strategySource: ${detail}`);
+  const strategyHash = createHash('sha256').update(input.strategySource).digest('hex');
+  let loweredStrategySource: string | null = null;
+  if (input.strategyLanguage === 'python') {
+    if (!pythonCompiler) {
+      throw new BacktestDependencyError('Python strategy validation is not configured.');
+    }
+    const active = await db.query(
+      `select count(*)::int as count
+         from public.strategy_backtest_runs
+        where scope = 'selected' and status in ('queued', 'running')`,
+    );
+    const activeCount = Number((active.rows[0] as { count?: number } | undefined)?.count ?? 0);
+    if (activeCount >= Math.max(1, Math.floor(maxActiveSelectedRuns))) {
+      if (input.requestId) {
+        const existing = await loadBacktestRequest(db, input.requestId);
+        if (existing && sameFrozenRequest(existing, input, targets, strategyHash)) {
+          return mapRun(existing);
+        }
+      }
+      throw new BacktestCapacityError(
+        'The selected-symbol backtest queue is full; retry after an active run finishes.',
+      );
+    }
+    try {
+      loweredStrategySource = (await pythonCompiler.compile(input.strategySource)).source;
+    } catch (error) {
+      if (error instanceof PythonRunnerUnavailableError) {
+        throw new BacktestDependencyError(error.message);
+      }
+      if (error instanceof PythonStrategyValidationError) {
+        throw new BacktestValidationError(`Invalid Python strategySource: ${error.message}`);
+      }
+      throw new BacktestDependencyError('Python strategy validation service is unavailable.');
+    }
+  } else {
+    try {
+      compileProScript(input.strategySource);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new BacktestValidationError(`Invalid strategySource: ${detail}`);
+    }
   }
   const id = input.requestId ?? randomUUID();
-  const strategyHash = createHash('sha256').update(input.strategySource).digest('hex');
   try {
     if (input.scope !== 'selected') {
-      return mapRun(await insertBacktestRows(db, id, input, targets, strategyHash));
+      return mapRun(
+        await insertBacktestRows(db, id, input, targets, strategyHash, loweredStrategySource),
+      );
     }
 
     const client = await db.connect();
@@ -812,7 +897,14 @@ export const createBacktestRun = async (
         );
       }
 
-      const row = await insertBacktestRows(client, id, input, targets, strategyHash);
+      const row = await insertBacktestRows(
+        client,
+        id,
+        input,
+        targets,
+        strategyHash,
+        loweredStrategySource,
+      );
       await client.query('commit');
       transactionStarted = false;
       return mapRun(row);
@@ -985,7 +1077,9 @@ export const getBacktestTrades = async (
   // column is what we are sorting by — the default page must not pay to
   // deserialize every trade in the run just to find the first hundred.
   const pageRank = sort ? `, row_number() over (order by ${pageOrder}) as sort_rank` : '';
-  const outerOrder = sort ? 'page.sort_rank asc' : 'page.target_ordinal asc, page.trade_ordinal asc';
+  const outerOrder = sort
+    ? 'page.sort_rank asc'
+    : 'page.target_ordinal asc, page.trade_ordinal asc';
   const pageResult = await db.query(
     `select total.count, page.symbol, page.trade_ordinal, payload.trade
        from (
@@ -1093,10 +1187,12 @@ export interface BacktestApi {
   ): Promise<BacktestExportResource>;
   validateExport(id: string, signal: AbortSignal): Promise<void>;
   cancel(id: string): Promise<BacktestRunResource>;
+  pythonReady(): Promise<boolean | null>;
 }
 
 export interface BacktestApiOptions {
   maxActiveSelectedRuns?: number;
+  pythonCompiler?: PythonStrategyCompiler;
 }
 
 const getExportableBacktestRun = async (
@@ -1122,6 +1218,15 @@ export const createBacktestApi = (
   options: BacktestApiOptions = {},
 ): BacktestApi => ({
   universe: (query, offset, limit) => universe.search(query, offset, limit),
+  pythonReady: async () => {
+    if (!options.pythonCompiler) return null;
+    if (!options.pythonCompiler.health) return false;
+    try {
+      return await options.pythonCompiler.health();
+    } catch {
+      return false;
+    }
+  },
   create: async (value) => {
     const existing = await resolveExistingBacktestRetry(db, value);
     if (existing) return existing;
@@ -1131,6 +1236,7 @@ export const createBacktestApi = (
       input,
       targets,
       options.maxActiveSelectedRuns ?? BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS,
+      options.pythonCompiler,
     );
   },
   get: (id) => getBacktestRun(db, id),
@@ -1186,7 +1292,13 @@ export const claimBacktestRun = async (
     [workerId, leaseMs],
   );
   const row = result.rows[0] as BacktestRunRow | undefined;
-  return row ? { ...mapRun(row), strategySource: row.strategy_source } : null;
+  return row
+    ? {
+        ...mapRun(row),
+        strategySource: row.strategy_source,
+        loweredStrategySource: row.lowered_strategy_source ?? null,
+      }
+    : null;
 };
 
 export const finalizeExpiredCancelledRuns = async (db: Db): Promise<void> => {
@@ -1771,10 +1883,19 @@ export const summarizeBacktestResults = (
 
 const finalizeCancelledBacktestRun = async (db: Db, row: BacktestRunRow): Promise<void> => {
   const stored = await loadStoredBacktestResults(db, row.id);
-  const portfolioInitialCapital =
-    row.engine_version === BACKTEST_ENGINE_VERSION
-      ? compileProScript(row.strategy_source).initialCapital
-      : undefined;
+  let portfolioInitialCapital: number | undefined;
+  let finalizationError: string | null = null;
+  if (PORTFOLIO_CAPITAL_ENGINE_VERSIONS.has(row.engine_version)) {
+    try {
+      portfolioInitialCapital = compileProScript(frozenExecutionSource(row)).initialCapital;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      finalizationError = `Cancelled run has invalid frozen strategy metadata: ${detail}`.slice(
+        0,
+        2_000,
+      );
+    }
+  }
   const summary = summarizeBacktestResults(row.target_count, stored, portfolioInitialCapital);
   const completed = summary.succeeded + summary.failed;
   await db.query(
@@ -1784,6 +1905,7 @@ const finalizeCancelledBacktestRun = async (db: Db, row: BacktestRunRow): Promis
               succeeded_count = $3,
               failed_count = $4,
               summary = $5::jsonb,
+              error = coalesce(error, $6),
               updated_at = now()
         where id = $1 and status = 'cancelled' and summary is null
         returning id
@@ -1792,7 +1914,14 @@ const finalizeCancelledBacktestRun = async (db: Db, row: BacktestRunRow): Promis
         set metrics = result.metrics #- '{tradeStatistics,returnQuantileSketch}'
        from finalized
       where result.run_id = finalized.id and result.metrics is not null`,
-    [row.id, completed, summary.succeeded, summary.failed, JSON.stringify(summary)],
+    [
+      row.id,
+      completed,
+      summary.succeeded,
+      summary.failed,
+      JSON.stringify(summary),
+      finalizationError,
+    ],
   );
 };
 
@@ -2290,11 +2419,27 @@ export class BacktestWorker {
       );
       return;
     }
-    const usesPortfolioCapital = run.engineVersion === BACKTEST_ENGINE_VERSION;
+    if (
+      (run.strategyLanguage === 'python') !==
+      PYTHON_BACKTEST_ENGINE_VERSIONS.has(run.engineVersion)
+    ) {
+      await this.dependencies.fail(
+        run.id,
+        this.workerId,
+        new Error('Backtest strategy language does not match its frozen engine version.'),
+      );
+      return;
+    }
+    const usesPortfolioCapital = PORTFOLIO_CAPITAL_ENGINE_VERSIONS.has(run.engineVersion);
     let program: CompiledProScript;
     try {
       // Compilation is deliberately once per claimed run, never once per symbol.
-      program = this.dependencies.compile(run.strategySource);
+      if (run.strategyLanguage === 'python' && !run.loweredStrategySource) {
+        throw new Error('Python backtest is missing its frozen lowered strategy source.');
+      }
+      program = this.dependencies.compile(
+        run.strategyLanguage === 'python' ? run.loweredStrategySource! : run.strategySource,
+      );
     } catch (error) {
       await this.dependencies.fail(run.id, this.workerId, error);
       return;

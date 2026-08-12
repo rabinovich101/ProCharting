@@ -4,6 +4,7 @@ import {
   BACKTEST_MAX_PAGE_SIZE,
   BacktestCapacityError,
   BacktestConflictError,
+  BacktestDependencyError,
   BacktestNotFoundError,
   BacktestValidationError,
   createBacktestApi,
@@ -25,24 +26,43 @@ import { loadBacktestUniverse } from './universe.ts';
 import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
+export const BACKTEST_CREATE_MAX_BODY_BYTES = 128 * 1024;
 const MAX_INGEST_ROWS = 50_000;
 const TIME_PARAM_PATTERN = /^\d{10,16}$/;
 const BACKTEST_QUERY_MAX_LENGTH = 64;
 
-const sendJson = (res: http.ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+const sendJson = (
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
   res.end(JSON.stringify(body));
 };
 
-const readBody = (request: http.IncomingMessage): Promise<string> =>
+class RequestBodyTooLargeError extends Error {}
+
+const readBody = (request: http.IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> =>
   new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    const declaredLength = request.headers['content-length'];
+    if (
+      typeof declaredLength === 'string' &&
+      /^\d+$/.test(declaredLength) &&
+      BigInt(declaredLength) > maxBytes
+    ) {
+      request.resume();
+      reject(new RequestBodyTooLargeError('Request body too large.'));
+      return;
+    }
     request.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error('Request body too large.'));
-        request.destroy();
+      if (size > maxBytes) {
+        request.removeAllListeners('data');
+        request.resume();
+        reject(new RequestBodyTooLargeError('Request body too large.'));
         return;
       }
       chunks.push(chunk);
@@ -97,13 +117,18 @@ const sendBacktestError = (res: http.ServerResponse, error: unknown) => {
   if (error instanceof BacktestCapacityError) {
     return sendJson(res, 429, { error: error.message }, { 'retry-after': '30' });
   }
+  if (error instanceof BacktestDependencyError) {
+    return sendJson(res, 503, { error: error.message }, { 'retry-after': '30' });
+  }
   console.error('[market-data] backtest request failed:', error);
   return sendJson(res, 500, { error: 'Backtest request failed.' });
 };
 
 const parseCandleRows = (value: unknown): Candle[] => {
-  if (!Array.isArray(value)) throw new Error('candles must be an array of [time, open, high, low, close, volume] rows.');
-  if (value.length > MAX_INGEST_ROWS) throw new Error(`candles is capped at ${MAX_INGEST_ROWS} rows per call.`);
+  if (!Array.isArray(value))
+    throw new Error('candles must be an array of [time, open, high, low, close, volume] rows.');
+  if (value.length > MAX_INGEST_ROWS)
+    throw new Error(`candles is capped at ${MAX_INGEST_ROWS} rows per call.`);
 
   return value.map((row, index): Candle => {
     if (!Array.isArray(row) || row.length < 6) {
@@ -119,19 +144,15 @@ const parseCandleRows = (value: unknown): Candle[] => {
   });
 };
 
-const handleCandles = async (
-  db: Db,
-  url: URL,
-  res: http.ServerResponse,
-  signal: AbortSignal,
-) => {
+const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal: AbortSignal) => {
   const venue = url.searchParams.get('venue') ?? '';
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   const interval = url.searchParams.get('interval') ?? '';
 
   if (!isVenue(venue)) return sendJson(res, 400, { error: `Invalid venue "${venue}".` });
   if (!YAHOO_SYMBOL_PATTERN.test(symbol)) return sendJson(res, 400, { error: 'Invalid symbol.' });
-  if (!isInterval(interval)) return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
+  if (!isInterval(interval))
+    return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
 
   let end = Date.now();
   let start: number | undefined;
@@ -140,7 +161,9 @@ const handleCandles = async (
     start = parseTimeParam(url.searchParams.get('startTime'), 'startTime');
     if (start !== undefined && start >= end) throw new Error('startTime must be before endTime.');
   } catch (error) {
-    return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid time range.' });
+    return sendJson(res, 400, {
+      error: error instanceof Error ? error.message : 'Invalid time range.',
+    });
   }
 
   const requestedLimit = Number(url.searchParams.get('limit') ?? '1000');
@@ -175,7 +198,9 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
   try {
     payload = JSON.parse(await readBody(request));
   } catch (error) {
-    return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid JSON body.' });
+    return sendJson(res, 400, {
+      error: error instanceof Error ? error.message : 'Invalid JSON body.',
+    });
   }
 
   const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
@@ -185,13 +210,16 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
 
   if (!isVenue(venue)) return sendJson(res, 400, { error: `Invalid venue "${venue}".` });
   if (!YAHOO_SYMBOL_PATTERN.test(symbol)) return sendJson(res, 400, { error: 'Invalid symbol.' });
-  if (!isInterval(interval)) return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
+  if (!isInterval(interval))
+    return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
 
   let candles: Candle[];
   try {
     candles = dedupeAndSort(parseCandleRows(body.candles));
   } catch (error) {
-    return sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid candles.' });
+    return sendJson(res, 400, {
+      error: error instanceof Error ? error.message : 'Invalid candles.',
+    });
   }
 
   const upserted = await upsertCandles(db, venue, symbol, interval, candles);
@@ -252,11 +280,16 @@ const handleCreateBacktest = async (
   res: http.ServerResponse,
 ) => {
   try {
-    const payload = JSON.parse(await readBody(request)) as unknown;
+    const payload = JSON.parse(await readBody(request, BACKTEST_CREATE_MAX_BODY_BYTES)) as unknown;
     return sendJson(res, 202, await backtests.create(payload), {
       'cache-control': 'private, no-store',
     });
   } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return sendJson(res, 413, {
+        error: `Backtest requests are limited to ${BACKTEST_CREATE_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+      });
+    }
     if (error instanceof SyntaxError) {
       return sendJson(res, 400, { error: 'Invalid JSON body.' });
     }
@@ -434,8 +467,16 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       const url = new URL(request.url ?? '/', 'http://localhost');
 
       if (url.pathname === '/health' && request.method === 'GET') {
-        const ok = await healthCheck(db);
-        return sendJson(res, ok ? 200 : 503, { ok, db: ok ? 'up' : 'down' });
+        const [dbReady, pythonReady] = await Promise.all([
+          healthCheck(db),
+          backtests.pythonReady?.().catch(() => false) ?? Promise.resolve(null),
+        ]);
+        const ok = dbReady && pythonReady !== false;
+        return sendJson(res, ok ? 200 : 503, {
+          ok,
+          db: dbReady ? 'up' : 'down',
+          python: pythonReady === null ? 'disabled' : pythonReady ? 'up' : 'down',
+        });
       }
       if (url.pathname === '/candles' && request.method === 'GET') {
         return await handleCandles(db, url, res, createDisconnectSignal(request, res));

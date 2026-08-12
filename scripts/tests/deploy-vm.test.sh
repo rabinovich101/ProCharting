@@ -17,6 +17,9 @@ fi
 if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "version_fail" && "$*" == "compose version" ]]; then
   exit 1
 fi
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "python_down" && "$*" == *" exec -T market-data node --input-type=module -e "* ]]; then
+  exit 1
+fi
 exit "${DEPLOY_TEST_DOCKER_STATUS:-0}"
 STUB
 
@@ -73,9 +76,24 @@ assert_log_contains() {
   fi
 }
 
+unset BACKTESTER_TRUSTED_CLIENT_IP_HEADER
+configure_backtester_client_ip_header
+if [[ "$BACKTESTER_TRUSTED_CLIENT_IP_HEADER" != "cf-connecting-ip" ]]; then
+  echo "Expected the Cloudflare VM deploy to trust only cf-connecting-ip by default." >&2
+  exit 1
+fi
+BACKTESTER_TRUSTED_CLIENT_IP_HEADER="x-real-ip"
+configure_backtester_client_ip_header
+if [[ "$BACKTESTER_TRUSTED_CLIENT_IP_HEADER" != "x-real-ip" ]]; then
+  echo "Expected an administrator-selected trusted proxy header to be preserved." >&2
+  exit 1
+fi
+
 : > "$DEPLOY_TEST_LOG"
 DEPLOY_TEST_CURL_MODE=healthy deploy_market_data_service
 assert_log_contains "up -d --build"
+assert_log_contains "exec -T market-data node --input-type=module -e"
+assert_log_contains "dist/services/market-data/src/python-runner.js"
 
 : > "$DEPLOY_TEST_LOG"
 PROCHARTS_MARKET_DATA_DEPLOY=off DEPLOY_TEST_DOCKER_MODE=version_fail deploy_market_data_service
@@ -103,6 +121,15 @@ if DEPLOY_TEST_DOCKER_MODE=up_fail deploy_market_data_service; then
 fi
 assert_log_contains "ps"
 assert_log_contains "logs --tail=120 market-data"
+assert_log_contains "logs --tail=120 python-runner"
+
+: > "$DEPLOY_TEST_LOG"
+if DEPLOY_TEST_DOCKER_MODE=python_down deploy_market_data_service; then
+  echo "Expected an unhealthy Python compiler to fail deployment." >&2
+  exit 1
+fi
+assert_log_contains "exec -T market-data node --input-type=module -e"
+assert_log_contains "logs --tail=120 python-runner"
 
 : > "$DEPLOY_TEST_LOG"
 if DEPLOY_TEST_CURL_MODE=service_down deploy_market_data_service; then

@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+import unittest
+
+from python_runner.compiler import (
+    MAX_SOURCE_CHARS,
+    MAX_SOURCE_LINES,
+    CompilerError,
+    compile_strategy,
+)
+
+
+FULL_IMPORT = """from procharting import (
+    strategy, sma, ema, rsi, rma, highest, lowest, atr, percentile,
+    crossover, crossunder, enter_long, exit_long, enter_short, exit_short,
+    stop_loss, trailing_stop,
+)"""
+
+
+class CompilerTests(unittest.TestCase):
+    def assert_compile_error(self, source: str, contains: str) -> CompilerError:
+        with self.assertRaises(CompilerError) as caught:
+            compile_strategy(source)
+        self.assertIn(contains.lower(), caught.exception.message.lower())
+        return caught.exception
+
+    def test_happy_path_lowers_complete_strategy(self) -> None:
+        source = f"""{FULL_IMPORT}
+
+strategy("EMA momentum", initial_capital=10_000, commission=0.1, slippage=0.05, position_size=75)
+fast = ema(close, 12)
+slow = ema(close, 26)
+momentum = rsi(close, 14)
+range14 = atr(14)
+enter_long(crossover(fast, slow) and momentum > 50)
+exit_long(crossunder(fast, slow) or momentum < 40)
+stop_loss(2 * range14)
+trailing_stop(3)
+"""
+        output = compile_strategy(source)
+
+        self.assertIn('strategy "EMA momentum"', output)
+        self.assertIn("initial_capital = 10000", output)
+        self.assertIn("commission = 0.1%", output)
+        self.assertIn("slippage = 0.05%", output)
+        self.assertIn("position_size = 75%", output)
+        self.assertIn("fast = ema(close, 12)", output)
+        self.assertIn("enter long when (crossover(fast, slow) and (momentum > 50))", output)
+        self.assertIn("exit long when (crossunder(fast, slow) or (momentum < 40))", output)
+        self.assertIn("stop_loss = 2 * range14", output)
+        self.assertIn("trailing_stop = 3%", output)
+
+    def test_source_lines_are_preserved_without_strategy_expansion(self) -> None:
+        source = """from procharting import strategy, ema, crossover, enter_long
+
+strategy("Line mapping")
+fast = ema(close, 12)
+enter_long(crossover(close, fast))"""
+        lines = compile_strategy(source).splitlines()
+        self.assertEqual(lines[0], "")
+        self.assertEqual(lines[1], "")
+        self.assertEqual(lines[2], 'strategy "Line mapping"')
+        self.assertEqual(lines[3], "fast = ema(close, 12)")
+        self.assertEqual(lines[4], "enter long when crossover(close, fast)")
+
+    def test_all_supported_expressions_lower(self) -> None:
+        source = f"""{FULL_IMPORT}
+strategy("Expressions")
+a = sma(close, 10)
+b = rma(close, 4)
+c = highest(high, 20) - lowest(low, 20)
+d = percentile(volume, 30, 0.8)
+e = (a + b * 2) / -3
+enter_short(not crossover(a, b) and (e <= d or c != 0))
+exit_short(crossunder(a, b))"""
+        output = compile_strategy(source)
+        self.assertIn("d = percentile(volume, 30, 0.8)", output)
+        self.assertIn("e = ((a + (b * 2)) / (-3))", output)
+        self.assertIn("enter short when", output)
+
+    def test_percentile_rank_matches_proscript_constant_semantics(self) -> None:
+        prefix = """from procharting import strategy, percentile, enter_long
+strategy("Percentile")
+"""
+        for rank, expected in (("0", "0"), ("-0.0", "0"), ("0.5", "0.5"), ("1", "1")):
+            with self.subTest(rank=rank):
+                output = compile_strategy(
+                    prefix
+                    + f"level = percentile(close, 20, {rank})\n"
+                    + "enter_long(close > level)"
+                )
+                self.assertIn(f"level = percentile(close, 20, {expected})", output)
+                self.assertNotIn("percentile(close, 20, (", output)
+
+        for rank in ("close", "1 / 2", "+0.5", "-0.1", "1.1"):
+            with self.subTest(rank=rank):
+                self.assert_compile_error(
+                    prefix
+                    + f"level = percentile(close, 20, {rank})\n"
+                    + "enter_long(close > level)",
+                    "numeric literal" if rank in {"close", "1 / 2", "+0.5"} else "between 0 and 1",
+                )
+
+    def test_subset_imports_are_allowed_but_used_calls_must_be_imported(self) -> None:
+        valid = """from procharting import strategy, enter_long
+strategy("Minimal")
+enter_long(close > open)"""
+        self.assertIn("enter long when", compile_strategy(valid))
+
+        invalid = """from procharting import strategy, enter_long
+strategy("Missing import")
+x = ema(close, 5)
+enter_long(x > close)"""
+        self.assert_compile_error(invalid, 'import "ema"')
+
+    def test_syntax_error_has_location(self) -> None:
+        error = self.assert_compile_error("from procharting import strategy\nstrategy(", "was never closed")
+        self.assertEqual(error.line, 2)
+        self.assertIsNotNone(error.column)
+
+    def test_imports_are_strict(self) -> None:
+        cases = (
+            ("import os", "only"),
+            ("from os import system", "only"),
+            ("from .procharting import strategy", "only"),
+            ("from procharting import strategy as s", "aliases"),
+            ("from procharting import *", "not part"),
+            ("from procharting import strategy, print", "not part"),
+            (
+                "from procharting import strategy\nfrom procharting import strategy",
+                "more than once",
+            ),
+        )
+        for source, message in cases:
+            with self.subTest(source=source):
+                self.assert_compile_error(source, message)
+
+    def test_malicious_calls_and_access_are_rejected(self) -> None:
+        prefix = "from procharting import strategy, enter_long\nstrategy(\"Unsafe\")\n"
+        cases = (
+            ("open('/etc/passwd')", 'calls to "open"'),
+            ("x = open('/etc/passwd').read()", "attribute access"),
+            ("x = (1).__class__", "attribute access"),
+            ("x = close[0]", "subscript access"),
+            ("x = __builtins__", "dunder"),
+            ("__secret = close", "dunder"),
+            ("x = (lambda: 1)()", "direct calls"),
+        )
+        for statement, message in cases:
+            with self.subTest(statement=statement):
+                self.assert_compile_error(prefix + statement + "\nenter_long(close > open)", message)
+
+    def test_functions_loops_and_comprehensions_are_rejected(self) -> None:
+        prefix = "from procharting import strategy, enter_long\nstrategy(\"Unsafe\")\n"
+        cases = (
+            ("def exploit():\n    return 1", "functions"),
+            ("class Exploit:\n    pass", "classes"),
+            ("for x in range(3):\n    pass", "loops"),
+            ("while close:\n    pass", "loops"),
+            ("x = [item for item in range(3)]", "comprehensions"),
+            ("async def exploit():\n    await run()", "functions"),
+        )
+        for statement, message in cases:
+            with self.subTest(statement=statement):
+                self.assert_compile_error(prefix + statement + "\nenter_long(close > open)", message)
+
+    def test_invalid_constants_and_operators_are_rejected(self) -> None:
+        prefix = "from procharting import strategy, enter_long\nstrategy(\"Invalid\")\n"
+        cases = (
+            ("x = True", "boolean"),
+            ("x = None", "boolean"),
+            ("x = 'text'", "strings"),
+            ("x = 1e309", "finite"),
+            ("x = close % 2", "only +"),
+            ("x = +close", "unary"),
+            ("enter_long(low < close < high)", "chained"),
+            ("enter_long(close is open)", "numeric equality"),
+        )
+        for statement, message in cases:
+            with self.subTest(statement=statement):
+                self.assert_compile_error(prefix + statement + "\nenter_long(close > open)", message)
+
+    def test_strategy_validation(self) -> None:
+        imports = "from procharting import strategy, enter_long\n"
+        cases = (
+            (imports + "strategy(123)\nenter_long(close > open)", "string literal"),
+            (imports + "strategy('   ')\nenter_long(close > open)", "cannot be empty"),
+            (
+                imports + "strategy('x', initial_capital=0)\nenter_long(close > open)",
+                "between 1",
+            ),
+            (
+                imports + "strategy('x', commission=26)\nenter_long(close > open)",
+                "between 0",
+            ),
+            (
+                imports + "strategy('x', unsupported=1)\nenter_long(close > open)",
+                "unknown",
+            ),
+            (
+                imports + "strategy('x')\nstrategy('y')\nenter_long(close > open)",
+                "only one",
+            ),
+        )
+        for source, message in cases:
+            with self.subTest(message=message):
+                self.assert_compile_error(source, message)
+
+    def test_calls_before_strategy_and_missing_entry_are_rejected(self) -> None:
+        before = """from procharting import strategy, enter_long
+enter_long(close > open)
+strategy("Late")"""
+        self.assert_compile_error(before, "before order")
+
+        missing = """from procharting import strategy, exit_long
+strategy("No entry")
+exit_long(close < open)"""
+        self.assert_compile_error(missing, "at least one")
+
+    def test_series_and_risk_validation(self) -> None:
+        prefix = """from procharting import strategy, atr, enter_long, stop_loss
+strategy("Risk")
+atr14 = atr(14)
+enter_long(close > open)
+"""
+        self.assert_compile_error(prefix + "stop_loss(atr14 * 2)", "numeric literal")
+        self.assert_compile_error(prefix + "stop_loss(2 * missing)", "unknown series")
+        self.assert_compile_error(prefix + "stop_loss(0)", "greater than zero")
+        self.assert_compile_error(prefix + "stop_loss(2)\nstop_loss(3)", "only be configured once")
+
+        duplicate = """from procharting import strategy, enter_long
+strategy("Duplicate")
+signal = close
+signal = open
+enter_long(signal > 0)"""
+        self.assert_compile_error(duplicate, "already defined")
+
+    def test_indicator_contract_is_validated(self) -> None:
+        prefix = "from procharting import strategy, ema, percentile, enter_long\nstrategy('Indicators')\n"
+        cases = (
+            ("x = ema(close)\n", "exactly 2"),
+            ("x = ema(close, 0)\n", "between 1"),
+            ("x = ema(close, 1.5)\n", "whole numbers"),
+            ("x = ema(source=close, length=5)\n", "positional"),
+            ("x = percentile(close, 10, 1.1)\n", "between 0 and 1"),
+        )
+        for definition, message in cases:
+            with self.subTest(definition=definition):
+                self.assert_compile_error(prefix + definition + "enter_long(close > open)", message)
+
+    def test_character_line_and_node_limits(self) -> None:
+        self.assert_compile_error("#" * (MAX_SOURCE_CHARS + 1), "20,000")
+        self.assert_compile_error("#" + chr(0x1F4C8) * 10_000, "20,000")
+        self.assert_compile_error("\n" * MAX_SOURCE_LINES, "400 lines")
+        self.assert_compile_error("\r" * MAX_SOURCE_LINES, "400 lines")
+
+        # Every assignment contributes several AST nodes, reaching the node cap
+        # while remaining below both text limits.
+        many_assignments = "\n".join(
+            f"v{i} = close + open + high + low" for i in range(MAX_SOURCE_LINES - 1)
+        )
+        self.assertLess(len(many_assignments), MAX_SOURCE_CHARS)
+        self.assert_compile_error(many_assignments, "syntax nodes")
+
+    def test_compiled_output_cannot_exceed_proscript_limit(self) -> None:
+        # Parentheses inserted during lowering increase output size. Keep the
+        # Python below all input limits while crossing ProScript's 20k cap.
+        expression = "+".join(["close"] * 70)
+        long_name = "x" * 16_000
+        definitions = [f"{long_name}={expression}"]
+        definitions.extend(f"v{index}={expression}" for index in range(5))
+        source = (
+            "from procharting import strategy, enter_long\n"
+            "strategy('Output limit')\n"
+            + "\n".join(definitions)
+            + "\nenter_long(close > open)"
+        )
+        self.assertLess(len(source), MAX_SOURCE_CHARS)
+        self.assert_compile_error(source, "compiled strategy is limited")
+
+    def test_signed_zero_settings_lower_to_valid_proscript(self) -> None:
+        source = """from procharting import strategy, enter_long
+strategy("Zero", commission=-0.0, slippage=-0.0)
+enter_long(close > open)"""
+        output = compile_strategy(source)
+        self.assertIn("commission = 0%", output)
+        self.assertIn("slippage = 0%", output)
+        self.assertNotIn("-0", output)
+
+    def test_non_ascii_control_characters_in_title_are_rejected(self) -> None:
+        source = """from procharting import strategy, enter_long
+strategy("unsafe\u0085title")
+enter_long(close > open)"""
+        self.assert_compile_error(source, "control characters")
+
+    def test_title_limit_matches_proscript_utf16_length(self) -> None:
+        imports = "from procharting import strategy, enter_long\n"
+        emoji = chr(0x1F4C8)
+        valid = imports + f"strategy('{emoji * 40}')\nenter_long(close > open)"
+        self.assertIn("strategy", compile_strategy(valid))
+
+        invalid = imports + f"strategy('{emoji * 41}')\nenter_long(close > open)"
+        self.assert_compile_error(invalid, "limited to 80")
+
+    def test_non_string_source_is_rejected(self) -> None:
+        error = self.assert_compile_error(None, "must be a string")  # type: ignore[arg-type]
+        self.assertIsNone(error.line)
+
+
+if __name__ == "__main__":
+    unittest.main()

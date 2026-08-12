@@ -108,6 +108,7 @@ const CSV_HEADERS = [
   'total_commission',
   'net_pnl',
   'exit_reason',
+  'strategy_language',
 ] as const;
 type CsvHeader = (typeof CSV_HEADERS)[number];
 type CsvRow = Partial<Record<CsvHeader, boolean | number | string | null>>;
@@ -570,6 +571,7 @@ const csvMetadataRow = (run: BacktestRunResource, generatedAt: Date): CsvRow => 
   processed_symbols: run.progress.completed,
   successful_symbols: run.progress.succeeded,
   failed_symbols: run.progress.failed,
+  strategy_language: run.strategyLanguage ?? 'proscript',
 });
 
 export const streamBacktestCsv = async function* (
@@ -806,6 +808,7 @@ const writeBacktestPdf = async (
 
   const metadata = [
     ['Scope', run.scope],
+    ['Language', run.strategyLanguage === 'python' ? 'Python (AST-only)' : 'ProScript'],
     ['Timeframe', run.timeframe],
     ['Bars cap', formatNumber(run.requestedBars, 0)],
     [

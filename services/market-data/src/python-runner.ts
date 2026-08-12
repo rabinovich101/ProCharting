@@ -1,0 +1,391 @@
+import { Buffer } from 'node:buffer';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { isAbsolute } from 'node:path';
+
+import { compileProScript, type CompiledProScript } from '../../../packages/proscript/src/index.ts';
+
+export const PYTHON_RUNTIME_VERSION = 'python-ast-v1';
+export const PYTHON_BACKTEST_ENGINE_VERSION = `${PYTHON_RUNTIME_VERSION}+proscript-v2`;
+export const PYTHON_MAX_SOURCE_CHARS = 20_000;
+
+const MAX_RESPONSE_BYTES = 100_000;
+const MAX_UNIX_SOCKET_PATH_BYTES = 100;
+
+type FetchLike = typeof fetch;
+type HttpRequestLike = typeof httpRequest;
+
+export class PythonStrategyValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PythonStrategyValidationError';
+  }
+}
+
+export class PythonRunnerUnavailableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PythonRunnerUnavailableError';
+  }
+}
+
+export interface PythonStrategyCompiler {
+  readonly engineVersion: typeof PYTHON_BACKTEST_ENGINE_VERSION;
+  compile(source: string): Promise<CompiledProScript>;
+  health?(): Promise<boolean>;
+}
+
+export type PythonRunnerEndpoint = string | { socketPath: string };
+
+export interface PythonRunnerClientOptions {
+  fetch?: FetchLike;
+  httpRequest?: HttpRequestLike;
+  timeoutMs?: number;
+}
+
+interface RunnerResponse {
+  status: number;
+  text: string;
+}
+
+const READINESS_STRATEGY = `from procharting import strategy, enter_long
+
+strategy("Readiness")
+enter_long(close > 0)
+`;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const contentTypeIsJson = (value: string | null): boolean =>
+  value?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json';
+
+const responseHeaderValues = (response: IncomingMessage, wantedName: string): string[] => {
+  const values: string[] = [];
+  for (let index = 0; index < response.rawHeaders.length; index += 2) {
+    if (response.rawHeaders[index]?.toLowerCase() === wantedName) {
+      values.push(response.rawHeaders[index + 1] ?? '');
+    }
+  }
+  return values;
+};
+
+const readBoundedFetchText = async (response: Response): Promise<string> => {
+  const contentLength = response.headers.get('content-length');
+  if (contentLength && /^\d+$/.test(contentLength) && BigInt(contentLength) > MAX_RESPONSE_BYTES) {
+    throw new PythonRunnerUnavailableError('Python strategy validation response was too large.');
+  }
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new PythonRunnerUnavailableError('Python strategy validation response was too large.');
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+};
+
+const validationMessage = (payload: Record<string, unknown>): string => {
+  const detail = typeof payload.error === 'string' ? payload.error : 'Invalid Python strategy.';
+  const line =
+    Number.isInteger(payload.line) && Number(payload.line) > 0 ? Number(payload.line) : null;
+  const column =
+    Number.isInteger(payload.column) && Number(payload.column) > 0 ? Number(payload.column) : null;
+  if (line === null) return detail;
+  return column === null ? `Line ${line}: ${detail}` : `Line ${line}, column ${column}: ${detail}`;
+};
+
+export class PythonRunnerClient implements PythonStrategyCompiler {
+  readonly engineVersion = PYTHON_BACKTEST_ENGINE_VERSION;
+
+  private readonly compileUrl: URL | null;
+  private readonly socketPath: string | null;
+  private readonly fetchImpl: FetchLike;
+  private readonly httpRequestImpl: HttpRequestLike;
+  private readonly timeoutMs: number;
+
+  constructor(endpoint: PythonRunnerEndpoint, options: PythonRunnerClientOptions = {}) {
+    if (typeof endpoint === 'string') {
+      let url: URL;
+      try {
+        url = new URL(endpoint);
+      } catch (error) {
+        throw new PythonRunnerUnavailableError('Python runner URL is invalid.', { cause: error });
+      }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new PythonRunnerUnavailableError('Python runner URL must use HTTP or HTTPS.');
+      }
+      if (url.username || url.password) {
+        throw new PythonRunnerUnavailableError('Python runner URL must not contain credentials.');
+      }
+      this.compileUrl = new URL('/compile', url);
+      this.socketPath = null;
+    } else {
+      const socketPath = endpoint.socketPath;
+      if (
+        typeof socketPath !== 'string' ||
+        socketPath.trim() !== socketPath ||
+        !isAbsolute(socketPath) ||
+        socketPath.includes('\0') ||
+        Buffer.byteLength(socketPath, 'utf8') > MAX_UNIX_SOCKET_PATH_BYTES
+      ) {
+        throw new PythonRunnerUnavailableError(
+          'Python runner socket path must be an absolute portable Unix socket path.',
+        );
+      }
+      this.compileUrl = null;
+      this.socketPath = socketPath;
+    }
+    this.fetchImpl = options.fetch ?? fetch;
+    this.httpRequestImpl = options.httpRequest ?? httpRequest;
+    this.timeoutMs = Math.max(100, Math.min(10_000, Math.floor(options.timeoutMs ?? 2_000)));
+  }
+
+  async health(): Promise<boolean> {
+    try {
+      await this.compile(READINESS_STRATEGY);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async compile(source: string): Promise<CompiledProScript> {
+    if (source.length > PYTHON_MAX_SOURCE_CHARS) {
+      throw new PythonStrategyValidationError(
+        `Source is limited to ${PYTHON_MAX_SOURCE_CHARS.toLocaleString('en-US')} characters.`,
+      );
+    }
+
+    const response = this.socketPath
+      ? await this.requestOverUnixSocket(source)
+      : await this.requestWithFetch(source);
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(response.text);
+    } catch (error) {
+      throw new PythonRunnerUnavailableError('Python strategy validation returned invalid JSON.', {
+        cause: error,
+      });
+    }
+    if (!isRecord(payload)) {
+      throw new PythonRunnerUnavailableError(
+        'Python strategy validation returned an invalid payload.',
+      );
+    }
+    if (payload.runtimeVersion !== PYTHON_RUNTIME_VERSION) {
+      throw new PythonRunnerUnavailableError('Python strategy runtime version is incompatible.');
+    }
+    if (response.status === 400) {
+      throw new PythonStrategyValidationError(validationMessage(payload));
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new PythonRunnerUnavailableError(
+        'Python strategy validation service returned an error.',
+      );
+    }
+    if (
+      typeof payload.proscriptSource !== 'string' ||
+      payload.proscriptSource.trim().length === 0 ||
+      Buffer.byteLength(payload.proscriptSource, 'utf8') > MAX_RESPONSE_BYTES
+    ) {
+      throw new PythonRunnerUnavailableError('Python strategy validation returned invalid source.');
+    }
+
+    try {
+      return compileProScript(payload.proscriptSource);
+    } catch (error) {
+      throw new PythonRunnerUnavailableError(
+        'Python strategy validation returned invalid lowered source.',
+        { cause: error },
+      );
+    }
+  }
+
+  private async requestWithFetch(source: string): Promise<RunnerResponse> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.compileUrl!, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source }),
+        signal: controller.signal,
+        redirect: 'error',
+      });
+    } catch (error) {
+      clearTimeout(timeout);
+      throw new PythonRunnerUnavailableError(
+        controller.signal.aborted
+          ? 'Python strategy validation timed out.'
+          : 'Python strategy validation service is unavailable.',
+        { cause: error },
+      );
+    }
+
+    if (response.redirected || (response.status >= 300 && response.status < 400)) {
+      clearTimeout(timeout);
+      await response.body?.cancel().catch(() => {});
+      throw new PythonRunnerUnavailableError('Python strategy validation must not redirect.');
+    }
+    if (!contentTypeIsJson(response.headers.get('content-type'))) {
+      clearTimeout(timeout);
+      await response.body?.cancel().catch(() => {});
+      throw new PythonRunnerUnavailableError(
+        'Python strategy validation returned an invalid content type.',
+      );
+    }
+
+    try {
+      return { status: response.status, text: await readBoundedFetchText(response) };
+    } catch (error) {
+      if (error instanceof PythonRunnerUnavailableError) throw error;
+      throw new PythonRunnerUnavailableError(
+        controller.signal.aborted
+          ? 'Python strategy validation timed out.'
+          : 'Python strategy validation response was interrupted.',
+        { cause: error },
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private requestOverUnixSocket(source: string): Promise<RunnerResponse> {
+    const body = Buffer.from(JSON.stringify({ source }), 'utf8');
+    return new Promise<RunnerResponse>((resolve, reject) => {
+      let settled = false;
+      let timedOut = false;
+      let timeout: NodeJS.Timeout | undefined;
+
+      const finish = (error: Error | null, response?: RunnerResponse): void => {
+        if (settled) return;
+        settled = true;
+        if (timeout) clearTimeout(timeout);
+        if (error) reject(error);
+        else resolve(response!);
+      };
+
+      const request = this.httpRequestImpl(
+        {
+          socketPath: this.socketPath!,
+          path: '/compile',
+          method: 'POST',
+          agent: false,
+          headers: {
+            'content-type': 'application/json',
+            'content-length': String(body.byteLength),
+            connection: 'close',
+          },
+        },
+        (response) => {
+          const status = response.statusCode ?? 0;
+          if (status >= 300 && status < 400) {
+            finish(
+              new PythonRunnerUnavailableError('Python strategy validation must not redirect.'),
+            );
+            response.destroy();
+            return;
+          }
+
+          const contentTypes = responseHeaderValues(response, 'content-type');
+          if (contentTypes.length !== 1 || !contentTypeIsJson(contentTypes[0] ?? null)) {
+            finish(
+              new PythonRunnerUnavailableError(
+                'Python strategy validation returned an invalid content type.',
+              ),
+            );
+            response.destroy();
+            return;
+          }
+          const contentLengths = responseHeaderValues(response, 'content-length');
+          if (
+            contentLengths.length > 1 ||
+            (contentLengths.length === 1 &&
+              (!/^\d+$/.test(contentLengths[0]!) ||
+                BigInt(contentLengths[0]!) > MAX_RESPONSE_BYTES))
+          ) {
+            finish(
+              new PythonRunnerUnavailableError(
+                contentLengths.length === 1 && /^\d+$/.test(contentLengths[0]!)
+                  ? 'Python strategy validation response was too large.'
+                  : 'Python strategy validation returned invalid response headers.',
+              ),
+            );
+            response.destroy();
+            return;
+          }
+
+          const chunks: Buffer[] = [];
+          let bytes = 0;
+          response.on('data', (chunk: Buffer | string) => {
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            bytes += buffer.byteLength;
+            if (bytes > MAX_RESPONSE_BYTES) {
+              finish(
+                new PythonRunnerUnavailableError(
+                  'Python strategy validation response was too large.',
+                ),
+              );
+              response.destroy();
+              return;
+            }
+            chunks.push(buffer);
+          });
+          response.once('aborted', () => {
+            finish(
+              new PythonRunnerUnavailableError(
+                'Python strategy validation response was interrupted.',
+              ),
+            );
+          });
+          response.once('error', (error) => {
+            finish(
+              new PythonRunnerUnavailableError(
+                'Python strategy validation response was interrupted.',
+                { cause: error },
+              ),
+            );
+          });
+          response.once('end', () => {
+            if (!response.complete) {
+              finish(
+                new PythonRunnerUnavailableError(
+                  'Python strategy validation response was interrupted.',
+                ),
+              );
+              return;
+            }
+            finish(null, { status, text: Buffer.concat(chunks, bytes).toString('utf8') });
+          });
+        },
+      );
+
+      timeout = setTimeout(() => {
+        timedOut = true;
+        request.destroy(new Error('Python runner request deadline exceeded'));
+      }, this.timeoutMs);
+      request.once('error', (error) => {
+        finish(
+          new PythonRunnerUnavailableError(
+            timedOut
+              ? 'Python strategy validation timed out.'
+              : 'Python strategy validation service is unavailable.',
+            { cause: error },
+          ),
+        );
+      });
+      request.end(body);
+    });
+  }
+}

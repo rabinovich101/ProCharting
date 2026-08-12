@@ -2,12 +2,14 @@
 
 import { BACKTESTER_GUIDE_INTRO, BACKTESTER_GUIDE_SECTIONS } from '@/lib/backtesterGuide';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
+import { DEFAULT_PYTHON_STRATEGY_SOURCE, PYTHON_STRATEGY_GUIDE } from '../pythonStrategy';
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
 import {
   type BacktesterRun,
   type BacktesterSidePerformance,
   type BacktesterScope,
   type BacktesterSummary,
+  type BacktesterStrategyLanguage,
 } from '../api';
 import styles from '../backtester.module.css';
 import {
@@ -97,6 +99,10 @@ export function OverviewPanel({
 
       <dl className={labStyles.properties}>
         <Property label="Run ID" value={run.id} />
+        <Property
+          label="Language"
+          value={run.strategyLanguage === 'python' ? 'Python (AST-only beta)' : 'ProScript'}
+        />
         <Property label="Engine" value={run.engineVersion || '—'} />
         <Property label="Timeframe" value={run.timeframe || '—'} />
         {hasCustomDateRange ? (
@@ -381,19 +387,32 @@ function DirectionRow({
   );
 }
 
-export function GuidePanel({ panelId, tabId }: { panelId: string; tabId: string }) {
+export function GuidePanel({
+  language,
+  panelId,
+  tabId,
+}: {
+  language: BacktesterStrategyLanguage;
+  panelId: string;
+  tabId: string;
+}) {
+  const python = language === 'python';
   return (
     <div aria-labelledby={tabId} className={labStyles.guide} id={panelId} role="tabpanel">
-      <p className={labStyles.guideIntro}>{BACKTESTER_GUIDE_INTRO}</p>
-      {BACKTESTER_GUIDE_SECTIONS.map((section) => (
-        <section className={labStyles.guideSection} key={section.id}>
+      <p className={labStyles.guideIntro}>
+        {python
+          ? 'Python beta offers familiar syntax through a deliberately restricted, non-executing ProCharting SDK.'
+          : BACKTESTER_GUIDE_INTRO}
+      </p>
+      {(python ? PYTHON_STRATEGY_GUIDE : BACKTESTER_GUIDE_SECTIONS).map((section) => (
+        <section className={labStyles.guideSection} key={section.heading}>
           <h3>{section.heading}</h3>
           <p>{section.body}</p>
         </section>
       ))}
       <section className={labStyles.guideSection}>
         <h3>Working example</h3>
-        <pre>{DEFAULT_PROSCRIPT_SOURCE}</pre>
+        <pre>{python ? DEFAULT_PYTHON_STRATEGY_SOURCE : DEFAULT_PROSCRIPT_SOURCE}</pre>
       </section>
     </div>
   );

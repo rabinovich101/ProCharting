@@ -46,7 +46,21 @@ test('readiness verifies market-data and durable backtest schema', async () => {
     query: async (text: string) => {
       queries.push(text);
       return text.includes('pg_catalog.pg_constraint')
-        ? { rowCount: 1, rows: [{ all_timeframes_ready: true, date_windows_ready: true }] }
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
         : { rowCount: 0, rows: [] };
     },
   } as unknown as Db;
@@ -64,17 +78,67 @@ test('readiness verifies market-data and durable backtest schema', async () => {
     assert.match(queries[0]!, new RegExp(`public\\.${relation}`));
   }
   assert.match(queries[0]!, /run\.engine_version/);
+  assert.match(queries[0]!, /run\.strategy_language/);
+  assert.match(queries[0]!, /run\.strategy_source/);
+  assert.match(queries[0]!, /run\.lowered_strategy_source/);
   assert.match(queries[0]!, /run\.start_time/);
   assert.match(queries[0]!, /run\.end_before/);
   assert.match(queries[0]!, /trade\.trade_ordinal/);
   assert.match(queries[0]!, /trade\.trade/);
   assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
   assert.match(queries[1]!, /strategy_backtest_runs_date_window/);
+  assert.match(queries[1]!, /strategy_backtest_runs_language/);
+  assert.match(queries[1]!, /strategy_backtest_runs_python_selected_scope/);
+  assert.match(queries[1]!, /strategy_backtest_runs_lowered_source/);
+  assert.match(queries[1]!, /strategy_backtest_runs_language_engine/);
+  assert.match(queries[1]!, /contype = 'c'/);
+  assert.match(queries[1]!, /convalidated/);
+  assert.match(queries[1]!, /canonical_definition/);
+  assert.match(queries[1]!, /strategy_language_column_ready/);
+  assert.match(queries[1]!, /lowered_source_column_ready/);
+  assert.match(queries[1]!, /is_nullable = 'NO'/);
+  assert.match(queries[1]!, /canonical_default = '''proscript'''/);
+
+  const nullableStrategyLanguageDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: false,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(nullableStrategyLanguageDb), false);
 
   const staleMigrationDb = {
     query: async (text: string) =>
       text.includes('pg_catalog.pg_constraint')
-        ? { rowCount: 1, rows: [{ all_timeframes_ready: false, date_windows_ready: true }] }
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: false,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
         : { rowCount: 0, rows: [] },
   } as unknown as Db;
   assert.equal(await healthCheck(staleMigrationDb), false);
@@ -82,10 +146,112 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   const missingDateWindowDb = {
     query: async (text: string) =>
       text.includes('pg_catalog.pg_constraint')
-        ? { rowCount: 1, rows: [{ all_timeframes_ready: true, date_windows_ready: false }] }
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: false,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
         : { rowCount: 0, rows: [] },
   } as unknown as Db;
   assert.equal(await healthCheck(missingDateWindowDb), false);
+
+  const missingStrategyLanguageConstraintDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: false,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingStrategyLanguageConstraintDb), false);
+
+  const missingPythonScopeConstraintDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: false,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingPythonScopeConstraintDb), false);
+
+  const missingPythonLoweringConstraintDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: false,
+                python_engine_ready: true,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingPythonLoweringConstraintDb), false);
+
+  const missingPythonEngineConstraintDb = {
+    query: async (text: string) =>
+      text.includes('run_constraints')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: false,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingPythonEngineConstraintDb), false);
 
   const failingDb = {
     query: async () => {

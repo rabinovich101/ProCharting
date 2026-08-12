@@ -74,6 +74,13 @@ docker compose up --build
 `NEXT_PUBLIC_SUPABASE_ANON_KEY` is also supported for deployments that still use
 the older public anon-key name.
 
+If a trusted reverse proxy fronts the app, `BACKTESTER_TRUSTED_CLIENT_IP_HEADER`
+may name the one client-IP header that proxy strips and rewrites. Leave it unset
+for direct/public Docker access; the backtester then uses one fail-closed
+`unknown` rate-limit bucket instead of trusting spoofable forwarding headers.
+The repository's loopback-only Cloudflare Tunnel deployment selects
+`cf-connecting-ip` automatically.
+
 ### Redis Cache
 
 Docker Compose starts a private Redis cache automatically. It shares cached
@@ -202,13 +209,14 @@ advertised only where they can actually run:
 | …and `PROCHARTING_MCP_ENABLE_RUNS=1`           | …plus `start_us_backtest` and `cancel_us_backtest`          |
 | …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`     | …and `start_us_backtest` accepts `scope: "full"`            |
 
-| Variable                            | Meaning                                                                                                     |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `PROCHARTING_API_URL`               | A ProCharting deployment, for example `https://procharts.thefiscalwire.com`.                                |
-| `MARKET_DATA_URL`                   | A self-hosted market-data service. Takes precedence when both are set.                                      |
-| `PROCHARTING_MCP_ENABLE_RUNS`       | `1` allows starting and cancelling runs. Starting a run is the only write these tools perform.              |
-| `PROCHARTING_MCP_ENABLE_FULL_SCOPE` | `1` allows whole-universe runs. Only one may be active across a deployment, and 1d is the finest timeframe. |
-| `PROCHARTING_MCP_TIMEOUT_MS`        | Per-request timeout. Defaults to 20000.                                                                     |
+| Variable                            | Meaning                                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROCHARTING_API_URL`               | A ProCharting deployment, for example `https://procharts.thefiscalwire.com`.                                                                |
+| `PROCHARTING_ACCESS_TOKEN`          | A signed-in Supabase access token for authenticated app requests. Sent only to HTTPS app URLs or loopback HTTP, never to `MARKET_DATA_URL`. |
+| `MARKET_DATA_URL`                   | A self-hosted market-data service. Takes precedence when both are set.                                                                      |
+| `PROCHARTING_MCP_ENABLE_RUNS`       | `1` allows starting and cancelling runs. Starting a run is the only write these tools perform.                                              |
+| `PROCHARTING_MCP_ENABLE_FULL_SCOPE` | `1` allows whole-universe runs. Only one may be active across a deployment, and 1d is the finest timeframe.                                 |
+| `PROCHARTING_MCP_TIMEOUT_MS`        | Per-request timeout. Defaults to 20000.                                                                                                     |
 
 **A durable run sends the strategy source to the configured host.** That is
 inherent — the run is executed and stored there. The other tools keep the local
@@ -218,9 +226,18 @@ must not leave your infrastructure.
 ```bash
 claude mcp add procharting-local \
   --env PROCHARTING_API_URL=https://procharts.thefiscalwire.com \
+  --env PROCHARTING_ACCESS_TOKEN=<supabase-access-token> \
   --env PROCHARTING_MCP_ENABLE_RUNS=1 \
   -- node /absolute/path/to/ProCharting/packages/mcp/dist/index.js
 ```
+
+Creating runs through `PROCHARTING_API_URL` requires the access token from a
+signed-in Supabase session. The MCP client sends that token only to an HTTPS app
+origin, except for literal loopback HTTP during local development. Supabase
+access tokens expire; when one does, refresh the signed-in session (or sign in
+again), update `PROCHARTING_ACCESS_TOKEN`, then restart or reconnect the MCP
+server. `MARKET_DATA_URL` remains the trusted private-service option and never
+receives this token.
 
 ### Choose a Transport
 

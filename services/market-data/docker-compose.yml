@@ -9,12 +9,54 @@
 # (app + redis + market-data) comes up with one `docker compose up`.
 
 services:
+  python-runner:
+    build:
+      context: ../python-runner
+      dockerfile: Dockerfile
+    image: procharting-python-runner:local
+    restart: unless-stopped
+    user: '10001:10001'
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 128m
+    cpus: 0.50
+    network_mode: none
+    environment:
+      PYTHON_RUNNER_SOCKET_PATH: /run/python-runner/compiler.sock
+      MAX_CONCURRENT_COMPILATIONS: '${PYTHON_RUNNER_MAX_CONCURRENT_COMPILATIONS:-4}'
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    volumes:
+      - python-runner-socket:/run/python-runner
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import http.client,json,socket; c=http.client.HTTPConnection('localhost',timeout=2); c.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); c.sock.settimeout(2); c.sock.connect('/run/python-runner/compiler.sock'); c.request('GET','/health',headers={'Connection':'close'}); r=c.getresponse(); data=json.load(r); raise SystemExit(0 if r.status == 200 and data.get('runtimeVersion') == 'python-ast-v1' and data.get('execution') == 'ast-only' else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   market-data:
     build:
       context: ../..
       dockerfile: services/market-data/Dockerfile
     image: procharting-market-data:local
     restart: unless-stopped
+    depends_on:
+      python-runner:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -27,25 +69,29 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: '10m'
+        max-file: '3'
     ports:
-      - "127.0.0.1:${MARKET_DATA_PORT:-8080}:8080"
+      - '127.0.0.1:${MARKET_DATA_PORT:-8080}:8080'
     environment:
-      PORT: "8080"
-      DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?export POSTGRES_PASSWORD from infra/supabase/runtime/.env}@supabase-db:5432/postgres"
-      FETCH_WINDOW_COOLDOWN_MS: "${FETCH_WINDOW_COOLDOWN_MS:-}"
-      TAIL_STALE_CAP_MS: "${TAIL_STALE_CAP_MS:-}"
-      ALPACA_API_KEY: "${ALPACA_API_KEY:-}"
-      ALPACA_API_KEY_ID: "${ALPACA_API_KEY_ID:-}"
-      ALPACA_SECRET_KEY: "${ALPACA_SECRET_KEY:-}"
-      ALPACA_API_SECRET_KEY: "${ALPACA_API_SECRET_KEY:-}"
-      BACKTEST_POLL_MS: "${BACKTEST_POLL_MS:-}"
-      BACKTEST_LEASE_MS: "${BACKTEST_LEASE_MS:-}"
-      BACKTEST_MAX_ACTIVE_SELECTED_RUNS: "${BACKTEST_MAX_ACTIVE_SELECTED_RUNS:-8}"
-      BACKTEST_RETENTION_DAYS: "${BACKTEST_RETENTION_DAYS:-30}"
-      BACKTEST_CLEANUP_INTERVAL_MS: "${BACKTEST_CLEANUP_INTERVAL_MS:-3600000}"
-      BACKTEST_WORKER_ENABLED: "${BACKTEST_WORKER_ENABLED:-1}"
+      PORT: '8080'
+      DATABASE_URL: 'postgresql://postgres:${POSTGRES_PASSWORD:?export POSTGRES_PASSWORD from infra/supabase/runtime/.env}@supabase-db:5432/postgres'
+      FETCH_WINDOW_COOLDOWN_MS: '${FETCH_WINDOW_COOLDOWN_MS:-}'
+      TAIL_STALE_CAP_MS: '${TAIL_STALE_CAP_MS:-}'
+      ALPACA_API_KEY: '${ALPACA_API_KEY:-}'
+      ALPACA_API_KEY_ID: '${ALPACA_API_KEY_ID:-}'
+      ALPACA_SECRET_KEY: '${ALPACA_SECRET_KEY:-}'
+      ALPACA_API_SECRET_KEY: '${ALPACA_API_SECRET_KEY:-}'
+      BACKTEST_POLL_MS: '${BACKTEST_POLL_MS:-}'
+      BACKTEST_LEASE_MS: '${BACKTEST_LEASE_MS:-}'
+      BACKTEST_MAX_ACTIVE_SELECTED_RUNS: '${BACKTEST_MAX_ACTIVE_SELECTED_RUNS:-8}'
+      BACKTEST_RETENTION_DAYS: '${BACKTEST_RETENTION_DAYS:-30}'
+      BACKTEST_CLEANUP_INTERVAL_MS: '${BACKTEST_CLEANUP_INTERVAL_MS:-3600000}'
+      BACKTEST_WORKER_ENABLED: '${BACKTEST_WORKER_ENABLED:-1}'
+      PYTHON_RUNNER_SOCKET_PATH: /run/python-runner/compiler.sock
+      PYTHON_RUNNER_TIMEOUT_MS: '${PYTHON_RUNNER_TIMEOUT_MS:-2000}'
+    volumes:
+      - python-runner-socket:/run/python-runner:ro
     networks:
       - default
       - supabase
@@ -54,3 +100,6 @@ networks:
   supabase:
     external: true
     name: supabase_default
+
+volumes:
+  python-runner-socket:

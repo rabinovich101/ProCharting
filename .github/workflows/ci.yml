@@ -80,3 +80,111 @@ jobs:
 
     - name: Build production market-data image
       run: docker build -f services/market-data/Dockerfile .
+
+  python-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Test Python strategy compiler
+      working-directory: services/python-runner
+      run: python -m unittest discover -s tests -v
+
+    - name: Compile Python sources
+      working-directory: services/python-runner
+      run: python -m compileall -q python_runner tests
+
+    - name: Build production Python runner image
+      run: |
+        docker build --tag procharting-python-runner:ci services/python-runner
+        test "$(docker image inspect --format '{{.Config.User}}' procharting-python-runner:ci)" = "10001:10001"
+
+    - name: Smoke test hardened Python runner image
+      run: |
+        container_name="python-runner-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        cleanup() {
+          docker logs "$container_name" 2>/dev/null || true
+          docker rm --force "$container_name" >/dev/null 2>&1 || true
+        }
+        trap cleanup EXIT
+
+        docker run --detach \
+          --name "$container_name" \
+          --read-only \
+          --network none \
+          --cap-drop ALL \
+          --security-opt no-new-privileges:true \
+          --pids-limit 64 \
+          --memory 128m \
+          --cpus 0.5 \
+          --tmpfs /run/python-runner:rw,noexec,nosuid,size=1m,uid=10001,gid=10001,mode=0770 \
+          procharting-python-runner:ci
+
+        docker exec --interactive "$container_name" python - <<'PY'
+        import json
+        import socket
+        import time
+        from http.client import HTTPConnection, RemoteDisconnected
+
+        socket_path = "/run/python-runner/compiler.sock"
+
+
+        class UnixHTTPConnection(HTTPConnection):
+            def __init__(self) -> None:
+                super().__init__("localhost", timeout=2)
+
+            def connect(self) -> None:
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.settimeout(self.timeout)
+                self.sock.connect(socket_path)
+
+
+        def request(method: str, path: str, body: bytes | None = None) -> dict[str, object]:
+            connection = UnixHTTPConnection()
+            headers = {"Content-Type": "application/json"} if body is not None else {}
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            payload = json.load(response)
+            connection.close()
+            assert response.status == 200, payload
+            return payload
+
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                health = request("GET", "/health")
+                break
+            except (OSError, RemoteDisconnected):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+
+        assert health == {
+            "status": "ok",
+            "runtimeVersion": "python-ast-v1",
+            "execution": "ast-only",
+        }
+
+        source = "\n".join(
+            (
+                "from procharting import strategy, enter_long",
+                'strategy("CI smoke")',
+                "enter_long(close > open)",
+            )
+        )
+        compiled = request(
+            "POST",
+            "/compile",
+            json.dumps({"source": source}).encode(),
+        )
+        assert compiled["runtimeVersion"] == "python-ast-v1"
+        assert 'strategy "CI smoke"' in compiled["proscriptSource"]
+        assert "enter long when" in compiled["proscriptSource"]
+        PY

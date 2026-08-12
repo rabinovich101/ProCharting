@@ -43,6 +43,7 @@ interface ServiceCall {
   method: string;
   path: string;
   body: unknown;
+  authorization: string | null;
 }
 
 interface Stub {
@@ -87,6 +88,7 @@ const startStub = async (reply: (call: ServiceCall) => Reply): Promise<Stub> => 
         method: request.method ?? 'GET',
         path: request.url ?? '',
         body: raw ? (JSON.parse(raw) as unknown) : undefined,
+        authorization: request.headers.authorization ?? null,
       };
       calls.push(call);
       const answer = reply(call);
@@ -111,7 +113,7 @@ const startStub = async (reply: (call: ServiceCall) => Reply): Promise<Stub> => 
   };
 };
 
-const withEnv = async <T>(env: Record<string, string | undefined>, run: () => Promise<T>) => {
+const withEnv = async <T,>(env: Record<string, string | undefined>, run: () => Promise<T>) => {
   const previous = new Map(Object.keys(env).map((key) => [key, process.env[key]]));
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key];
@@ -166,6 +168,11 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
       if (property.enum) assert.ok(property.enum.length > 0, `${tool.name}.${name}`);
     }
   }
+
+  const durableStart = MCP_TOOL_DEFINITIONS.find((tool) => tool.name === 'start_us_backtest');
+  const durableStartProperties = durableStart?.inputSchema.properties ?? {};
+  assert.ok(!('strategyLanguage' in durableStartProperties));
+  assert.ok(!('language' in durableStartProperties));
 });
 
 test('durable tools are advertised only where they can run', async () => {
@@ -222,11 +229,18 @@ test('the service and the app proxy get different URL shapes', async () => {
     );
     assert.equal(stub.calls.at(-1)!.path, `/backtests/${RUN_ID}`);
 
-    await withEnv({ MARKET_DATA_URL: undefined, PROCHARTING_API_URL: stub.origin, ...runsOn }, () =>
-      callMcpTool('get_us_backtest', { runId: RUN_ID }),
+    await withEnv(
+      {
+        MARKET_DATA_URL: undefined,
+        PROCHARTING_API_URL: stub.origin,
+        PROCHARTING_ACCESS_TOKEN: 'test-access-token',
+        ...runsOn,
+      },
+      () => callMcpTool('get_us_backtest', { runId: RUN_ID }),
     );
     // The app proxy carries an extra `runs` segment the service does not have.
     assert.equal(stub.calls.at(-1)!.path, `/api/backtester/runs/${RUN_ID}`);
+    assert.equal(stub.calls.at(-1)!.authorization, 'Bearer test-access-token');
 
     await withEnv(
       { MARKET_DATA_URL: stub.origin, PROCHARTING_API_URL: 'http://ignored.test', ...runsOn },
@@ -235,6 +249,68 @@ test('the service and the app proxy get different URL shapes', async () => {
     assert.equal(stub.calls.at(-1)!.path, `/backtests/${RUN_ID}`);
   } finally {
     await stub.close();
+  }
+});
+
+test('app access tokens require HTTPS or a loopback HTTP URL', async () => {
+  const previousFetch = globalThis.fetch;
+  const calls: Array<{ authorization: string | null; url: string }> = [];
+  globalThis.fetch = async (input, init) => {
+    calls.push({
+      authorization: new Headers(init?.headers).get('authorization'),
+      url: String(input),
+    });
+    return new Response(JSON.stringify(runResource()), {
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  try {
+    await withEnv(
+      {
+        MARKET_DATA_URL: undefined,
+        PROCHARTING_API_URL: 'http://example.test',
+        PROCHARTING_ACCESS_TOKEN: 'test-access-token',
+        ...runsOn,
+      },
+      async () => {
+        await assert.rejects(
+          callMcpTool('get_us_backtest', { runId: RUN_ID }),
+          /Refusing to send PROCHARTING_ACCESS_TOKEN[^]*HTTPS/,
+        );
+      },
+    );
+    assert.equal(calls.length, 0);
+
+    await withEnv(
+      {
+        MARKET_DATA_URL: undefined,
+        PROCHARTING_API_URL: 'https://example.test',
+        PROCHARTING_ACCESS_TOKEN: 'test-access-token',
+        ...runsOn,
+      },
+      () => callMcpTool('get_us_backtest', { runId: RUN_ID }),
+    );
+    assert.deepEqual(calls.at(-1), {
+      authorization: 'Bearer test-access-token',
+      url: `https://example.test/api/backtester/runs/${RUN_ID}`,
+    });
+
+    await withEnv(
+      {
+        MARKET_DATA_URL: 'http://market-data.internal',
+        PROCHARTING_API_URL: 'https://ignored.test',
+        PROCHARTING_ACCESS_TOKEN: 'test-access-token',
+        ...runsOn,
+      },
+      () => callMcpTool('get_us_backtest', { runId: RUN_ID }),
+    );
+    assert.deepEqual(calls.at(-1), {
+      authorization: null,
+      url: `http://market-data.internal/backtests/${RUN_ID}`,
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
   }
 });
 
@@ -313,8 +389,13 @@ test('the tool supplies requestId and universeVersion, never the model', async (
 
         // The version must be read immediately before the create, not guessed.
         assert.match(stub.calls[0]!.path, /^\/backtests\/universe/);
-        const body = stub.calls[1]!.body as { requestId: string; universeVersion: string };
+        const body = stub.calls[1]!.body as {
+          requestId: string;
+          strategyLanguage: string;
+          universeVersion: string;
+        };
         assert.equal(body.universeVersion, 'us-live-version');
+        assert.equal(body.strategyLanguage, 'proscript');
         assert.match(body.requestId, /^[0-9a-f-]{36}$/);
         // The runId *is* the idempotency key, so a retry is reachable.
         assert.equal(started.runId, RUN_ID);
@@ -495,7 +576,16 @@ test('result pages are ranked by default and trimmed to scalars', async () => {
       limit: 25,
       nextOffset: null,
       results: [
-        { ordinal: 0, symbol: 'NVDA', status: 'success', barsUsed: 500, historyStart: 1, historyEnd: 2, metrics, error: null },
+        {
+          ordinal: 0,
+          symbol: 'NVDA',
+          status: 'success',
+          barsUsed: 500,
+          historyStart: 1,
+          historyEnd: 2,
+          metrics,
+          error: null,
+        },
         {
           ordinal: 1,
           symbol: 'PERF',
@@ -674,7 +764,11 @@ test('trade pages are trimmed and carry readable timestamps', async () => {
 
 test('each service failure carries its own recovery instruction', async () => {
   const replies: Reply[] = [
-    { status: 429, headers: { 'retry-after': '30' }, body: { error: 'The selected-symbol backtest queue is full.' } },
+    {
+      status: 429,
+      headers: { 'retry-after': '30' },
+      body: { error: 'The selected-symbol backtest queue is full.' },
+    },
     { status: 409, body: { error: 'Another full-universe backtest is already active.' } },
     { status: 503, body: { error: 'The advanced backtesting service is not configured.' } },
     { status: 404, body: { error: 'not found' } },

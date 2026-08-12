@@ -48,6 +48,39 @@ stored as paired inclusive `start_time` and exclusive `end_before` midnights whi
 legacy/latest-N runs. The worker reads cached completed
 candles directly and never fans out to Yahoo or Alpaca during a run.
 
+Native ProScript remains the default. Selected-symbol runs may instead submit
+`strategyLanguage: "python"`; full-universe Python is rejected by both request
+validation and a PostgreSQL constraint. The isolated `python-runner` does not
+execute user Python. It validates a bounded `procharting` AST subset and lowers it to
+ProScript, which this service recompiles and executes through the existing v2
+engine. The compiler has no database, candles, credentials, host paths, or
+published port or network interface in Compose. It serves a Unix-domain socket
+from a dedicated volume mounted read-only by market-data and runs as a non-root,
+read-only, capability-free, resource- and concurrency-bounded container. The
+client pins `python-ast-v1`, rejects invalid or oversized HTTP responses, and has
+a short timeout. New jobs fail with a retryable 503 while the compiler is busy,
+down, incompatible, or returns invalid lowered output. Successful admission
+atomically persists the original Python and exact accepted ProScript lowering;
+workers and cancellation recovery use only that frozen lowering and never call
+the compiler. Migration `014_strategy_backtest_python.sql` adds the durable
+language/lowering identity and database constraints, repairs nullable/default
+column drift, and readiness verifies both column metadata and canonical validated
+checks. Python runs are identified by `python-ast-v1+proscript-v2`; portfolio
+allocation, candle selection, metrics, trades, exports, and recovery remain the
+ProScript v2 implementation. `/health` performs a real pinned compile when the
+runner is configured and reports `python: "up" | "down" | "disabled"`; a dead or
+incompatible runner therefore makes the service unready. Corrupt frozen metadata
+on one cancelled row is recorded as a bounded integrity error without preventing
+later cancellation rows from being finalized.
+
+The public app proxy accepts create requests only after server-side Supabase
+bearer verification. It bounds active creates and rolling attempts per account,
+IP, process, and global window, and never forwards the bearer token internally.
+The app proxy and this service each stream-cap a create body at 128 KiB before
+Python compilation or durable admission. MCP callers using a public
+`PROCHARTING_API_URL` can provide `PROCHARTING_ACCESS_TOKEN`; callers on the
+private service network may use `MARKET_DATA_URL` directly.
+
 Full-universe legacy runs require at least 90% of the requested bars independently
 for each symbol. A dated run instead uses 90% of the smaller requested cap and a
 deterministic scheduled US regular-session estimate to set a minimum total cached-row
@@ -261,17 +294,16 @@ Yahoo/Alpaca payload with no usable bars throws. Transient connection,
 response-body, 429, and 5xx failures make up to three attempts.
 When Alpaca pagination or the result limit drops an older prefix, coverage
 starts at the earliest retained candle rather than certifying discarded bars.
-`--sleep-ms` (default 250) throttles between windows; `--max-windows` (default
-50) bounds each tail/history phase (up to twice that many windows on a resumed
+`--sleep-ms` (default 250) throttles between windows; `--max-windows` (default 50) bounds each tail/history phase (up to twice that many windows on a resumed
 series).
 
 Backfill exit contract:
 
-| Status | Meaning | Full-US runner behavior |
-| ------ | ------- | ----------------------- |
-| `0` | Every series completed | Continues/finishes successfully |
-| `10` | One or more individual series failed | Records the interval, continues, then returns `10` |
-| Any other nonzero (`2` for a fatal CLI error) | Database/schema/CLI/container failure | Aborts immediately and propagates the status |
+| Status                                        | Meaning                               | Full-US runner behavior                            |
+| --------------------------------------------- | ------------------------------------- | -------------------------------------------------- |
+| `0`                                           | Every series completed                | Continues/finishes successfully                    |
+| `10`                                          | One or more individual series failed  | Records the interval, continues, then returns `10` |
+| Any other nonzero (`2` for a fatal CLI error) | Database/schema/CLI/container failure | Aborts immediately and propagates the status       |
 
 ### Full US exchange-listed universe
 
@@ -314,7 +346,7 @@ Operational knobs:
 | ---------------------------------- | -------------------------------------------- | --------------------------------------------------------------------- |
 | `INTERVALS`                        | all 11 above                                 | Space-separated interval order/subset                                 |
 | `SLEEP_MS`                         | `300`                                        | Delay between upstream windows                                        |
-| `MAX_WINDOWS`                      | `1000000`                                    | Per-phase cap; a resumed series can use up to 2×                       |
+| `MAX_WINDOWS`                      | `1000000`                                    | Per-phase cap; a resumed series can use up to 2×                      |
 | `SYMBOLS`                          | `/tmp/procharting-market-data/us-stocks.txt` | Runtime symbol-file path                                              |
 | `REFRESH`                          | `1`                                          | `0` reuses an existing nonempty file; accepts only `0` or `1`         |
 | `PROCHARTING_SUPABASE_RUNTIME_DIR` | `/home/ooo/procharts-supabase/runtime`       | Supabase runtime containing `.env`                                    |
@@ -322,7 +354,7 @@ Operational knobs:
 | `PROCHARTS_ENV_FILE`               | `/etc/procharts/app.env`                     | Optional Alpaca credential file                                       |
 | `USE_ALPACA`                       | `0`                                          | Set `1` to load deeper intraday credentials from `PROCHARTS_ENV_FILE` |
 | `ALLOW_LARGE_BACKFILL`             | —                                            | Required whenever intraday intervals are selected                     |
-| `MIN_FREE_GB`                      | `200` Yahoo / `1000` Alpaca                  | Host disk preflight (`0` bypasses; maximum `1000000`)                  |
+| `MIN_FREE_GB`                      | `200` Yahoo / `1000` Alpaca                  | Host disk preflight (`0` bypasses; maximum `1000000`)                 |
 
 Capacity matters: the 2026-08-07 snapshot is 12,690 × 11 = 139,590 logical
 series before multi-window history. Yahoo-capped ingestion can still produce
@@ -340,16 +372,19 @@ expected real-`flock` skip on this macOS host).
 
 ## Configuration
 
-| Var | Default | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | — (required) | Postgres connection (Supabase `postgres` db) |
-| `PORT` | `8080` | HTTP listen port |
-| `DB_POOL_MAX` | `4` | pg pool size |
-| `FETCH_TIMEOUT_MS` | `12000` | upstream fetch timeout |
-| `TAIL_STALE_CAP_MS` | `14400000` (4h) | tail staleness cap: `min(interval, cap)` |
-| `FETCH_WINDOW_COOLDOWN_MS` | `3600000` (1h) | provider-keyed covering-window refetch cooldown |
-| `MAX_LIMIT` | `5000` | `limit` ceiling (mirrors the app route) |
-| `ALPACA_API_KEY` / `ALPACA_SECRET_KEY` | — | optional; enables Alpaca for US intraday (same names the app uses) |
+| Var                                    | Default               | Purpose                                                                                 |
+| -------------------------------------- | --------------------- | --------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                         | — (required)          | Postgres connection (Supabase `postgres` db)                                            |
+| `PORT`                                 | `8080`                | HTTP listen port                                                                        |
+| `DB_POOL_MAX`                          | `4`                   | pg pool size                                                                            |
+| `FETCH_TIMEOUT_MS`                     | `12000`               | upstream fetch timeout                                                                  |
+| `TAIL_STALE_CAP_MS`                    | `14400000` (4h)       | tail staleness cap: `min(interval, cap)`                                                |
+| `FETCH_WINDOW_COOLDOWN_MS`             | `3600000` (1h)        | provider-keyed covering-window refetch cooldown                                         |
+| `MAX_LIMIT`                            | `5000`                | `limit` ceiling (mirrors the app route)                                                 |
+| `ALPACA_API_KEY` / `ALPACA_SECRET_KEY` | —                     | optional; enables Alpaca for US intraday (same names the app uses)                      |
+| `PYTHON_RUNNER_SOCKET_PATH`            | empty outside Compose | absolute AST compiler Unix-socket path; Compose uses `/run/python-runner/compiler.sock` |
+| `PYTHON_RUNNER_URL`                    | empty                 | optional HTTP compiler origin for local development; mutually exclusive with the socket |
+| `PYTHON_RUNNER_TIMEOUT_MS`             | `2000`                | compiler request timeout, clamped to 100–10,000 ms                                      |
 
 ## VM deployment
 
@@ -366,8 +401,11 @@ enabled, the release therefore requires a healthy database/schema, a nonempty
 `/backtests/universe` whose total, SHA-256 hash, and derived version match the
 repository snapshot, and the same exact snapshot through the rebuilt app proxy.
 Missing Supabase/Docker prerequisites and truncated or substituted catalogs fail
-as well. A service failure prints Compose status plus the last 120 market-data log
-lines and fails the workflow instead of reporting a healthy production release.
+as well. Deployment readiness also runs a real Python-to-ProScript compilation
+from the market-data container over the shared Unix socket, proving the same
+networkless transport used by admission. A service failure prints Compose status
+plus the last 120 market-data and Python-compiler log lines and fails the workflow
+instead of reporting a healthy production release.
 Set `PROCHARTS_MARKET_DATA_DEPLOY=off` on the runner to bypass both lake and proxy
 gates explicitly; `PROCHARTS_MARKET_DATA_PORT` changes the port on both sides.
 
