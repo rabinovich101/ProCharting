@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { requireAdminPageSession } from "../../../lib/admin-access";
 import { AdminPageHero, AdminShell, AdminTopbar } from "../admin-shell";
 
@@ -111,18 +113,40 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
           <form className="admin-form-card admin-settings-form" action="/admin/settings/password" method="post">
             <label>
               <span>Current password</span>
-              <input autoComplete="current-password" name="currentPassword" required type="password" />
+              <Input
+                autoComplete="current-password"
+                name="currentPassword"
+                required
+                type="password"
+                variant="legacy"
+              />
             </label>
             <label>
               <span>New password</span>
-              <input autoComplete="new-password" minLength={10} name="newPassword" required type="password" />
+              <Input
+                autoComplete="new-password"
+                minLength={10}
+                name="newPassword"
+                required
+                type="password"
+                variant="legacy"
+              />
             </label>
             <label>
               <span>Confirm new password</span>
-              <input autoComplete="new-password" minLength={10} name="confirmPassword" required type="password" />
+              <Input
+                autoComplete="new-password"
+                minLength={10}
+                name="confirmPassword"
+                required
+                type="password"
+                variant="legacy"
+              />
             </label>
             {statusMessage && <span className="admin-login-status">{statusMessage}</span>}
-            <button type="submit">Update password</button>
+            <Button type="submit" variant="legacy">
+              Update password
+            </Button>
           </form>
         </section>
       </div>

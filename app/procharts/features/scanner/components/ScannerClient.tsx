@@ -6,14 +6,11 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  LineChart,
-  MoreHorizontal,
   Plus,
   RotateCw,
   Save,
   Search,
   SlidersHorizontal,
-  Table2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -65,22 +62,18 @@ import {
   type ScannerLevelField,
   type ScannerMovingAverageField,
   type ScannerPreset,
-  type ScannerResponse,
   type ScannerRow,
   type ScannerSlopeField,
   type ScannerSortKey,
   type ScannerTableView,
 } from '@/lib/scanner';
-import { getAssetIconFallback } from '@/lib/assetIcons';
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
-import {
-  SCANNER_ASSET_LABELS,
-  formatScannerTableValue,
-  scannerColumnValue,
-  serializeScannerExportColumns,
-  type ScannerTableColumn,
-} from '@/lib/scannerTable';
+import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
+import { ScannerHeader } from './ScannerHeader';
+import { ScannerNotices } from './ScannerNotices';
+import { ScannerResultsTable } from './ScannerResultsTable';
+import { ScannerViewBar } from './ScannerViewBar';
 import styles from '../scanner.module.css';
 import {
   COMPARABLE_FILTERS,
@@ -97,7 +90,6 @@ import {
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,
   TABLE_COLUMNS,
-  TABLE_VIEWS,
   TARGET_LABELS,
   TARGET_LINE_LABELS,
   contextualFilterPresetSet,
@@ -119,85 +111,12 @@ import {
   persistLocalScannerPresets,
   type ScannerPresetRow,
 } from '../lib/scanner-preset-storage';
-
-const BATCH_SIZE = 100;
-type ScannerExportFormat = 'csv' | 'pdf';
-
-const LEGACY_INDICATOR_FILTERS: Partial<
-  Record<ScannerFilterField, { field: ScannerFilterField; length?: string }>
-> = {
-  sma20: { field: 'sma', length: '20' },
-  sma50: { field: 'sma', length: '50' },
-  sma200: { field: 'sma', length: '200' },
-  ema20: { field: 'ema', length: '20' },
-  ema50: { field: 'ema', length: '50' },
-  ema200: { field: 'ema', length: '200' },
-  relativeVolume10d: { field: 'relativeVolume' },
-};
-
-const migrateScannerFilters = (filters: ScannerFilterState): ScannerFilterState => {
-  if ((filters.fieldFilters ?? []).length > 0) {
-    const migratedFilters = (filters.fieldFilters ?? []).map((filter) => {
-      const legacy = LEGACY_INDICATOR_FILTERS[filter.field];
-      return legacy ? { ...filter, ...legacy } : filter;
-    });
-    const identities = new Set<string>();
-    return {
-      ...filters,
-      fieldFilters: migratedFilters.filter((filter) => {
-        const identity = scannerFilterIdentity(filter);
-        if (identities.has(identity)) return false;
-        identities.add(identity);
-        return true;
-      }),
-    };
-  }
-  const fieldFilters: ScannerFieldFilter[] = [];
-  const addRange = (field: ScannerFilterField, minimum: string, maximum: string) => {
-    if (minimum && maximum)
-      fieldFilters.push({ field, operator: 'between', value: minimum, valueTo: maximum });
-    else if (minimum) fieldFilters.push({ field, operator: 'gte', value: minimum });
-    else if (maximum) fieldFilters.push({ field, operator: 'lte', value: maximum });
-  };
-  addRange('price', filters.minPrice, filters.maxPrice);
-  addRange('changePercent', filters.minChange, filters.maxChange);
-  addRange('quoteVolume', filters.minVolume, filters.maxVolume);
-  return { ...filters, fieldFilters };
-};
-
-const tableValueTone = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = scannerColumnValue(row, column);
-  if (typeof value !== 'number' || !column.tone) return undefined;
-  if (column.tone === 'analyst') {
-    return value <= 2.5 ? 'positive' : value >= 3.5 ? 'negative' : 'flat';
-  }
-  return value > 0 ? 'positive' : value < 0 ? 'negative' : 'flat';
-};
-
-const scannerParams = (filters: ScannerFilterState, offset: number) => {
-  const params = new URLSearchParams({
-    assets: filters.assetGroups.join(','),
-    query: filters.query,
-    minPrice: filters.minPrice,
-    maxPrice: filters.maxPrice,
-    minChange: filters.minChange,
-    maxChange: filters.maxChange,
-    minVolume: filters.minVolume,
-    maxVolume: filters.maxVolume,
-    sort: filters.sort,
-    direction: filters.direction,
-    offset: String(offset),
-    limit: String(BATCH_SIZE),
-  });
-  params.set('filters', JSON.stringify(filters.fieldFilters ?? []));
-  return params;
-};
-
-const scannerExportFilename = (response: Response, format: ScannerExportFormat) => {
-  const disposition = response.headers.get('content-disposition');
-  const match = disposition?.match(/filename="?([^";]+)"?/i);
-  return match?.[1] ?? `procharts-scanner-results.${format}`;
-};
+import { migrateScannerFilters, SCANNER_PAGE_SIZE } from '../lib/scanner-client';
+import {
+  downloadScannerExport,
+  fetchScannerPage,
+  type ScannerExportFormat,
+} from '../services/scanner-client-service';
 
 function ScannerWorkspace() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
@@ -374,19 +293,14 @@ function ScannerWorkspace() {
       if (offset === 0) setError('');
       setLoadMoreError('');
       try {
-        const response = await fetch(`/api/scanner?${scannerParams(filters, offset)}`, {
-          signal: controller.signal,
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data?.error || 'Scanner data could not be loaded.');
-        const scannerData = data as ScannerResponse;
+        const scannerData = await fetchScannerPage(filters, offset, controller.signal);
         setRows((current) => {
           if (offset === 0) return scannerData.rows;
           const loadedIds = new Set(current.map((row) => row.id));
           return [...current, ...scannerData.rows.filter((row) => !loadedIds.has(row.id))];
         });
         setTotal(
-          scannerData.rows.length < BATCH_SIZE
+          scannerData.rows.length < SCANNER_PAGE_SIZE
             ? Math.min(scannerData.total, offset + scannerData.rows.length)
             : scannerData.total,
         );
@@ -911,41 +825,15 @@ function ScannerWorkspace() {
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) throw new Error('Log in again to export scanner results.');
 
-      const response = await fetch(`/api/scanner/export/${format}`, {
-        body: JSON.stringify({
-          columns: serializeScannerExportColumns(tableColumns),
-          filters,
-          title: activePresetName ?? 'All markets',
-          view: tableView,
-        }),
-        cache: 'no-store',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        method: 'POST',
+      await downloadScannerExport({
+        accessToken,
+        columns: tableColumns,
+        filters,
+        format,
         signal: controller.signal,
+        title: activePresetName ?? 'All markets',
+        view: tableView,
       });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
-        throw new Error(
-          typeof payload?.error === 'string'
-            ? payload.error
-            : `Scanner export failed with HTTP ${response.status}.`,
-        );
-      }
-
-      const blob = await response.blob();
-      controller.signal.throwIfAborted();
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = scannerExportFilename(response, format);
-      link.hidden = true;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
       setExportStatusMessage(`${format.toUpperCase()} scanner results downloaded.`);
     } catch (exportFailure) {
       if (exportFailure instanceof DOMException && exportFailure.name === 'AbortError') return;
@@ -1009,21 +897,7 @@ function ScannerWorkspace() {
 
   return (
     <main className={styles.shell}>
-      <header className={styles.topbar}>
-        <div className={styles.brandLockup}>
-          <span className={styles.brandMark} aria-hidden="true">
-            P
-          </span>
-          <div>
-            <strong>ProCharting</strong>
-            <span>Screener</span>
-          </div>
-        </div>
-        <a className={styles.backLink} href="/" aria-label="Back to chart">
-          <ArrowLeft size={16} />
-          <span>Back to chart</span>
-        </a>
-      </header>
+      <ScannerHeader />
 
       <section className={styles.workspace} aria-labelledby="scanner-title">
         <div className={styles.headingRow}>
@@ -1827,276 +1701,37 @@ function ScannerWorkspace() {
           </div>
         </div>
 
-        {warnings.length > 0 && (
-          <div className={styles.warning} role="status">
-            {warnings.join(' ')}
-          </div>
-        )}
+        <ScannerNotices exportError={exportError} warnings={warnings} />
 
-        {exportError && (
-          <div className={styles.exportError} role="alert">
-            <strong>Export unavailable</strong>
-            <span>{exportError}</span>
-          </div>
-        )}
+        <ScannerViewBar
+          canExport={rows.length > 0 && !error}
+          exportFormat={exportFormat}
+          exportStatusMessage={exportStatusMessage}
+          onChangeTableView={changeTableView}
+          onExport={(format) => void requestScannerExport(format)}
+          onRefresh={refreshScanner}
+          tableView={tableView}
+          updatedAt={updatedAt}
+        />
 
-        <div className={styles.viewBar}>
-          <div className={styles.viewMode} aria-label="Result display">
-            <button type="button" aria-pressed="true" aria-label="Table view">
-              <Table2 size={18} />
-            </button>
-            <button
-              type="button"
-              aria-pressed={tableView === 'performance'}
-              aria-label="Performance view"
-              onClick={() => changeTableView('performance')}
-            >
-              <LineChart size={18} />
-            </button>
-          </div>
-          <div className={styles.viewTabs} role="tablist" aria-label="Scanner data views">
-            {TABLE_VIEWS.map((view) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tableView === view.id}
-                key={view.id}
-                onClick={() => changeTableView(view.id)}
-              >
-                {view.label}
-              </button>
-            ))}
-          </div>
-          {rows.length > 0 && !error && (
-            <div className={styles.exportActions} role="group" aria-label="Export scanner results">
-              <button
-                className={styles.exportButton}
-                type="button"
-                aria-busy={exportFormat === 'csv'}
-                aria-label="Export scanner results as CSV"
-                disabled={exportFormat !== null}
-                onClick={() => void requestScannerExport('csv')}
-              >
-                {exportFormat === 'csv' ? 'Preparing…' : 'CSV'}
-              </button>
-              <button
-                className={styles.exportButton}
-                type="button"
-                aria-busy={exportFormat === 'pdf'}
-                aria-label="Export scanner results as PDF"
-                disabled={exportFormat !== null}
-                onClick={() => void requestScannerExport('pdf')}
-              >
-                {exportFormat === 'pdf' ? 'Preparing…' : 'PDF'}
-              </button>
-            </div>
-          )}
-          <div className={styles.viewActions}>
-            <span>
-              {updatedAt
-                ? `Updated ${new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                : 'Loading market data'}
-            </span>
-            <button type="button" aria-label="Refresh scanner results" onClick={refreshScanner}>
-              <RotateCw size={16} />
-            </button>
-            <button
-              type="button"
-              aria-label="More scanner views"
-              onClick={() => changeTableView('overview')}
-            >
-              <MoreHorizontal size={17} />
-            </button>
-          </div>
-          <span className={styles.srOnly} aria-live="polite">
-            {exportStatusMessage}
-          </span>
-        </div>
-
-        <section className={styles.tablePanel} aria-label="Scanner results">
-          <div className={styles.tableViewport} aria-busy={loading}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  {tableColumns.map((column) =>
-                    column.sort ? (
-                      <SortHeader
-                        key={column.key}
-                        label={column.label}
-                        sublabel={
-                          column.key === 'symbol' ? total.toLocaleString() : column.sublabel
-                        }
-                        sort={column.sort}
-                        filters={filters}
-                        onSort={changeSort}
-                        numeric={column.numeric}
-                      />
-                    ) : (
-                      <th
-                        className={column.numeric ? styles.numeric : undefined}
-                        key={`${column.key}:${column.sublabel ?? ''}`}
-                      >
-                        <span>{column.label}</span>
-                        {column.sublabel && <small>{column.sublabel}</small>}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {!error &&
-                  rows.map((row) => {
-                    return (
-                      <tr
-                        key={`${row.venue}:${row.symbol}`}
-                        tabIndex={0}
-                        role="link"
-                        aria-label={`Open ${row.symbol} chart`}
-                        onClick={() => openChart(row)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') openChart(row);
-                        }}
-                      >
-                        {tableColumns.map((column) => {
-                          if (column.key === 'symbol') {
-                            return (
-                              <td className={styles.symbolCell} key={column.key}>
-                                <span
-                                  className={styles.assetBadge}
-                                  data-asset-icon={row.symbol}
-                                  style={
-                                    {
-                                      '--asset-color': row.color ?? '#5078ff',
-                                    } as React.CSSProperties
-                                  }
-                                >
-                                  <span className={styles.assetBadgeFallback}>
-                                    {getAssetIconFallback(row.symbol)}
-                                  </span>
-                                  {row.iconUrl && (
-                                    <img
-                                      key={row.iconUrl}
-                                      src={row.iconUrl}
-                                      alt=""
-                                      loading="lazy"
-                                      decoding="async"
-                                      draggable={false}
-                                      onError={(event) => {
-                                        event.currentTarget.style.display = 'none';
-                                      }}
-                                    />
-                                  )}
-                                </span>
-                                <span>
-                                  <strong>{row.symbol}</strong>
-                                  <small>{row.name}</small>
-                                </span>
-                              </td>
-                            );
-                          }
-                          return (
-                            <td
-                              className={column.numeric ? styles.numeric : undefined}
-                              data-tone={tableValueTone(row, column)}
-                              key={`${column.key}:${column.sublabel ?? ''}`}
-                            >
-                              {formatScannerTableValue(row, column)}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-
-            {loading && rows.length === 0 && (
-              <div className={styles.tableState}>
-                <span className={styles.spinner} />
-                Scanning selected markets…
-              </div>
-            )}
-            {!loading && error && rows.length === 0 && (
-              <div className={styles.tableState} role="alert">
-                <strong>Scanner unavailable</strong>
-                <span>{error}</span>
-                <button type="button" onClick={refreshScanner}>
-                  Try again
-                </button>
-              </div>
-            )}
-            {!loading && !error && rows.length === 0 && (
-              <div className={styles.tableState}>
-                <strong>No assets match</strong>
-                <span>Broaden the price, change, or traded-value range.</span>
-                <button type="button" onClick={resetFilters}>
-                  Reset filters
-                </button>
-              </div>
-            )}
-          </div>
-
-          <footer className={styles.resultsFooter}>
-            <span>
-              {rows.length.toLocaleString()} of {total.toLocaleString()} results loaded
-            </span>
-            <div className={styles.loadMoreStatus} ref={loadMoreRef} aria-live="polite">
-              {loading && rows.length > 0 ? (
-                <>
-                  <span className={styles.spinnerSmall} />
-                  Loading more results…
-                </>
-              ) : loadMoreError ? (
-                <>
-                  <span role="alert">More results could not be loaded.</span>
-                  <button type="button" onClick={() => setRefreshNonce((value) => value + 1)}>
-                    Try again
-                  </button>
-                </>
-              ) : hasMore ? (
-                <span>Scroll to load more</span>
-              ) : total > 0 ? (
-                <span>All results loaded</span>
-              ) : null}
-            </div>
-          </footer>
-        </section>
+        <ScannerResultsTable
+          columns={tableColumns}
+          error={error}
+          filters={filters}
+          hasMore={hasMore}
+          loadMoreError={loadMoreError}
+          loadMoreRef={loadMoreRef}
+          loading={loading}
+          onOpenChart={openChart}
+          onRefresh={refreshScanner}
+          onResetFilters={resetFilters}
+          onRetryLoadMore={() => setRefreshNonce((value) => value + 1)}
+          onSort={changeSort}
+          rows={rows}
+          total={total}
+        />
       </section>
     </main>
-  );
-}
-
-function SortHeader({
-  label,
-  sublabel,
-  sort,
-  filters,
-  onSort,
-  numeric = false,
-}: {
-  label: string;
-  sublabel?: string;
-  sort: ScannerSortKey;
-  filters: ScannerFilterState;
-  onSort: (sort: ScannerSortKey) => void;
-  numeric?: boolean;
-}) {
-  const active = filters.sort === sort;
-  return (
-    <th
-      className={numeric ? styles.numeric : undefined}
-      aria-sort={active ? (filters.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-    >
-      <button type="button" onClick={() => onSort(sort)}>
-        <span className={styles.headerLabel}>
-          {label}
-          {sublabel && <small>{sublabel}</small>}
-        </span>
-        <span className={styles.sortArrow} aria-hidden="true">
-          {active ? (filters.direction === 'asc' ? '↑' : '↓') : '↕'}
-        </span>
-      </button>
-    </th>
   );
 }
 

@@ -22,20 +22,41 @@ layers:
 The `/`, `/scanner`, and `/backtester` route pages are thin Server Component
 composition modules. Their interactive implementations remain client-owned by
 `ChartWorkspace`, `ScannerClient`, and `BacktesterClient`, preserving the
-original hydration boundaries. Scanner preset storage is isolated under
-`features/scanner/lib` with the existing `procharting.scannerPresets` key and
-merge semantics. Backtester request/polling/cancellation orchestration remains
-in `BacktesterClient`, while its stateless result panels live in
-`BacktesterResults`. The admin users route keeps authentication and rendering in
-the route module while its server-only Supabase query/model boundary is
-co-located beside it.
+original hydration boundaries. Scanner preset storage and filter migration stay
+under `features/scanner/lib` with the existing `procharting.scannerPresets` key
+and merge semantics; browser requests/downloads live under
+`features/scanner/services`, and the header, notices, view bar, and result table
+are stateless feature components. Backtester request/polling/cancellation
+orchestration remains in `BacktesterClient`; overview/guide composition,
+symbols, trades, and empty states are separate components backed by pure
+`resultPresentation.ts` formatters and table definitions. The admin users route
+keeps authentication and rendering in the route module while its server-only
+Supabase query/model boundary is co-located beside it.
 
-`ChartWorkspace` intentionally remains the largest application module. Only
-presentation components with explicit, stateless prop boundaries have been
-extracted; chart state, rendering, persistence, and interaction orchestration
-remain together where splitting them would risk changing DOM, canvas, timing,
-or saved-layout behavior. Further decomposition should proceed one tested
-responsibility at a time rather than by line count.
+Reusable, non-domain controls live in `app/procharts/components/ui` as
+copy-owned shadcn/ui primitives, configured by `components.json` and composed
+with the canonical `cn` helper in `lib/utils.ts`. Adoption is intentionally
+selective: generic admin form buttons and inputs use the primitives through a
+legacy-compatible variant that preserves the existing tag/class/CSS contract.
+Their default variants map shadcn's semantic Tailwind colors onto the existing
+product palette in `app/globals.css`, so later generic use has complete focus,
+border, foreground, and state styling without introducing a second theme.
+Chart rails, canvas overlays, scanner tables, backtester ledgers, and native
+dialog workflows remain domain components because their behavior and markup are
+part of the product contract rather than generic design-system controls.
+
+`ChartWorkspace` intentionally remains the largest application module, but it no
+longer owns unrelated browser/infrastructure concerns. Chart layout definitions,
+venue/endpoint routing, timeframe constants, candle transport/normalization,
+market types, and account-event transport live under
+`features/chart/{lib,services,types}`. Browser transport modules import
+`client-only`, as do scanner download/request and browser-preset storage, so a
+future Server Component cannot accidentally pull DOM, storage, or relative-URL
+fetch code into the server graph. Chart state, canvas rendering,
+persistence, and pointer/keyboard interaction orchestration remain together
+where splitting them would risk changing draw order, DOM, timing, or saved-layout
+behavior. Further decomposition should proceed one tested responsibility at a
+time rather than by line count.
 
 ## Market Data Lake (services/market-data)
 
@@ -467,7 +488,7 @@ which parked the label 220px from its checkbox.
 
 ## Custom ProScript Indicators
 
-The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.
+The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the chart's built-in and community indicator UI is account-gated; publication additionally requires a valid account session.
 
 `app/procharts/lib/strategy.ts` remains the single safe ProScript runtime. In addition to strategy programs, ProScript v1 now accepts a dedicated indicator program: one `indicator "Name"` declaration, optional `overlay = true|false`, bounded named-series assignments over the same expression grammar strategies use, and one to five ordered `plot <series>` statements. Indicator and strategy programs share source, line, series, lookback, bar, candle-validation, warm-up, and numeric-series behavior, while their compilers reject each other's statements. Indicator programs produce numeric plots only and retain the same no-`eval` security boundary: scripts cannot access JavaScript, DOM, network, storage, wall clock, randomness, or mutable application state.
 
@@ -977,10 +998,14 @@ the existing internal symbol id in the `symbol` query parameter, and the chart
 applies that symbol to the first pane after saved-layout hydration. Provider
 prefixes therefore remain owned by the chart's established routing model.
 
-The scanner client keeps state, effects, request construction, migration, and export
-orchestration in `features/scanner/components/ScannerClient.tsx`. Its static labels,
-filter catalogs, table views, preset definitions, and pure display helpers live in the
-feature-local `features/scanner/lib/scanner-config.ts`; dynamic earnings-date presets
+The scanner client keeps state, effects, auth/session coordination, preset persistence,
+filter editing, abort/reset, and pagination orchestration in
+`features/scanner/components/ScannerClient.tsx`. Stateless header, notice, view-bar, and
+result-table rendering lives beside it as focused components. Static labels, filter
+catalogs, table views, preset definitions, and pure display helpers live in
+`features/scanner/lib/scanner-config.ts`; filter migration/search-param helpers live in
+`features/scanner/lib/scanner-client.ts`; and browser request/export transport lives in
+`features/scanner/services/scanner-client-service.ts`. Dynamic earnings-date presets
 remain lazy and are calculated only when their filter editor requests them.
 
 `app/procharts/app/api/scanner/route.ts` is the browser's paginated scanner-data
@@ -1520,7 +1545,8 @@ seven feeds route their "is the newest candle in frame" check through
 
 **Intrabar update interval.** Selecting an interval shorter than the chart's own replays
 each bar as it forms. For chart interval `I`, update interval `u` and a bar opening at
-`T`, the sub-bars are fetched through the existing `fetchMarketCandles` with
+`T`, the sub-bars are fetched through
+`features/chart/services/market-data.ts#fetchMarketCandles` with
 `endTime = T + I - 1` and `limit = I / u`, cached per `symbol|timeframe|interval|barTime`,
 and the next bar is prefetched so playback does not stall at bar boundaries. Each step
 folds one more sub-bar into a partial candle: the open stays pinned, high and low are
@@ -1890,19 +1916,16 @@ Provider brand icons for those auth buttons are static public app assets under
 They are presentation-only assets and do not change the Supabase auth boundary
 or provider configuration.
 
-The auth dialogs also own the browser-only password UX guardrail before
-signup is sent to Supabase Auth. Signup shows a password standard declaration,
-live missing-rule checklist, show/hide password control, and a Web
-Crypto-backed generated-password button. This client-side validation blocks
-weak signup submissions early for usability, but Supabase Auth remains the
-credential authority for server-side account creation, password storage,
-hashing, sessions, email verification, reset flows, and OAuth identity state.
-Login stays permissive beyond non-empty email/password so existing users are
-not locked out by newer signup policy.
+The product auth dialog is OAuth-only. Log in and Sign up render the same Google
+and GitHub Supabase handshake; the mode changes only the explanatory copy. It
+contains no email/password fields, password generation, reset flow, or browser
+credential policy. The separate `/admin` login remains a server-validated,
+HTTP-only-cookie form and is not part of the public Supabase account flow.
 
 Signed-out users are allowed to use the public chart exploration surface:
-loading charts, changing/searching pairs, changing timeframe, switching chart
-type, using indicators, panning/zooming, fullscreen, and resetting view.
+loading charts, changing/searching pairs, using the `1d` timeframe, switching
+chart type, using and persisting drawings, panning/zooming, fullscreen, and
+resetting view. Other timeframes and all indicator UI require an account.
 Account-dependent productivity and sharing actions remain gated behind a
 Supabase session: indicator templates, layout setup and saved layouts, chart
 settings, snapshots, alerts, bar replay, save, broker trading, and publishing.
@@ -2161,8 +2184,9 @@ renderer factory path. The app is therefore a live chart UX and QA harness rathe
 than a direct example of the packaged renderer architecture.
 
 The standalone app's TradingView-style desktop Layout setup control is also a
-local QA-harness feature. The right-side layout panel defines grouped split
-layouts in `features/chart/components/ChartWorkspace.tsx`; selecting one applies the same grid definition to the
+local QA-harness feature. Grouped split definitions are pure chart configuration
+in `features/chart/lib/chart-layout-options.ts`; the right-side panel in
+`features/chart/components/ChartWorkspace.tsx` applies the selected grid definition to the
 chart stage. Every visible layout cell renders through the shared `ChartPane`
 component and owns an indexed chart session: symbol, timeframe, candles,
 loading/error state, live-feed status, crosshair, drag state, logical view
@@ -2325,10 +2349,10 @@ The chart app supports:
   do not render or participate in hit-testing, while the currently selected
   object can still keep its toolbar open for correction. Locked drawings stay
   visually solid and remain selectable, but do not respond to drag/resize
-  gestures and cannot be deleted until unlocked again. Signed-out users do not
-  render the rail, drawing pixels, selected-object toolbar, or drawing
-  hit-testing. Drawings are scoped to pane index and do not alter candle,
-  indicator, or renderer package contracts.
+  gestures and cannot be deleted until unlocked again. Drawing tools, pixels,
+  selected-object controls, hit-testing, and local persistence remain available
+  to signed-out users as part of the free `1d` chart. Drawings are scoped to pane
+  index and do not alter candle, indicator, or renderer package contracts.
 - Active indicators are stored as registry-backed instances with mutable
   settings. HTML legend/action rows mirror the canvas visual layout: price
   overlays sit under the instrument/OHLC row, volume controls sit over the

@@ -71,7 +71,7 @@ import {
 } from '@/lib/replay';
 import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
 import { computeVolumeFootprint } from '@/lib/volumeFootprint';
-import { buildRatioCandles, parseSymbolExpression } from '@/lib/symbolExpressions';
+import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
   getAssetIconFallback,
   getAssetIconUrl,
@@ -89,6 +89,56 @@ import { StrategyLab } from '@/features/strategy/components/StrategyLab';
 import { IndicatorEditorDialog } from '@/features/indicators/components/IndicatorEditorDialog';
 import { AuthDialog } from '@/features/auth/components/AuthDialog';
 import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
+import {
+  DEFAULT_LAYOUT_ID,
+  LAYOUT_GROUPS,
+  MAX_DRAWING_STORAGE_PANE_COUNT,
+  getLayoutOptionById,
+  type ChartLayoutOption,
+  type LayoutSyncKey,
+} from '@/features/chart/lib/chart-layout-options';
+import {
+  ASSET_DETAILS_ENDPOINT,
+  BINANCE_COINM_SYMBOL_PREFIX,
+  BINANCE_COINM_TICKERS_ENDPOINT,
+  BINANCE_FUTURES_SYMBOL_PREFIX,
+  BINANCE_FUTURES_TICKERS_ENDPOINT,
+  BINANCE_TICKERS_ENDPOINT,
+  BYBIT_FUTURES_SYMBOL_PREFIX,
+  BYBIT_FUTURES_TICKERS_ENDPOINT,
+  BYBIT_INVERSE_SYMBOL_PREFIX,
+  BYBIT_INVERSE_TICKERS_ENDPOINT,
+  BYBIT_SYMBOL_PREFIX,
+  BYBIT_TICKERS_ENDPOINT,
+  FINNHUB_PROFILE_ENDPOINT,
+  INDEX_SYMBOL_PREFIX,
+  STOCK_SEARCH_ENDPOINT,
+  STOCK_SNAPSHOTS_ENDPOINT,
+  STOCK_STREAM_ENDPOINT,
+  STOCK_SYMBOL_PREFIX,
+  VENUE_EXCHANGE_LABEL,
+  VENUE_KLINES_ENDPOINT,
+  VENUE_PREFIXES,
+  getSymbolVenue,
+  isYahooFinanceVenue,
+  stripExchangePrefix,
+  type Venue,
+} from '@/features/chart/lib/symbol-venue';
+import {
+  DAY_MS,
+  HOUR_MS,
+  MINUTE_MS,
+  TIMEFRAME_INTERVAL_MS,
+  TIMELINE_STEPS,
+  timeframeToMilliseconds,
+  type TimeStep,
+} from '@/features/chart/lib/timeframes';
+import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
+import {
+  sendUserTrackingEvent,
+  type UserTrackingEventType,
+} from '@/features/chart/services/user-tracking';
+import type { Candle } from '@/features/chart/types/market';
 import {
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
@@ -170,69 +220,6 @@ import {
   X,
 } from 'lucide-react';
 
-const getOrCreateUserTrackingDeviceId = (): string => {
-  const existingDeviceId = window.localStorage.getItem(USER_TRACKING_DEVICE_STORAGE_KEY);
-  if (existingDeviceId) {
-    return existingDeviceId;
-  }
-
-  const nextDeviceId =
-    typeof window.crypto?.randomUUID === 'function'
-      ? window.crypto.randomUUID()
-      : `device-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-  window.localStorage.setItem(USER_TRACKING_DEVICE_STORAGE_KEY, nextDeviceId);
-  return nextDeviceId;
-};
-
-const getUserTrackingBrowserContext = () => ({
-  devicePixelRatio: window.devicePixelRatio,
-  language: navigator.language,
-  languages: Array.from(navigator.languages ?? []).slice(0, 5),
-  platform: navigator.platform,
-  screen: {
-    colorDepth: window.screen.colorDepth,
-    height: window.screen.height,
-    width: window.screen.width,
-  },
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-});
-
-const sendUserTrackingEvent = async (session: Session | null, eventType: UserTrackingEventType): Promise<void> => {
-  if (!session?.access_token || typeof window === 'undefined') {
-    return;
-  }
-
-  try {
-    await fetch('/api/user-tracking', {
-      body: JSON.stringify({
-        browserContext: getUserTrackingBrowserContext(),
-        deviceId: getOrCreateUserTrackingDeviceId(),
-        eventType,
-      }),
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-        'Content-Type': 'application/json',
-      },
-      method: 'POST',
-    });
-  } catch {
-    // Tracking should never block account actions or chart rendering.
-  }
-};
-
-interface Candle {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-  // Real aggressor (taker) buy volume from Binance klines/WS — powers the volume
-  // footprint's true buy/sell split. Absent for feeds that do not provide it.
-  takerBuyVolume?: number;
-}
-
 interface MousePosition {
   x: number;
   y: number;
@@ -249,12 +236,6 @@ interface ViewRange {
 interface PriceRange {
   minPrice: number;
   maxPrice: number;
-}
-
-interface TimeStep {
-  unit: 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year';
-  step: number;
-  durationMs: number;
 }
 
 interface Palette {
@@ -277,7 +258,6 @@ interface Palette {
   volume: string;
 }
 
-type BinanceKline = [number, string, string, string, string, string, ...unknown[]];
 type ChartStyle =
   | 'bars'
   | 'candles'
@@ -447,7 +427,6 @@ type DrawingAlertFrequency = 'only-once' | 'once-per-bar' | 'once-per-bar-close'
 type DrawingDragMode = 'none' | 'body' | 'start' | 'end' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'seventh';
 type DrawingHitTarget = Exclude<DrawingDragMode, 'none'>;
 type DrawingHoverTarget = DrawingHitTarget | null;
-type UserTrackingEventType = 'session_seen' | 'sign_in' | 'sign_up' | 'token_refreshed' | 'sign_out';
 interface ChartDragState {
   mode: ChartDragMode;
   paneIndex: number;
@@ -819,29 +798,7 @@ type HeaderPanelKey =
   | 'save'
   | 'trade'
   | 'publish';
-type LayoutSyncKey = 'symbol' | 'interval' | 'crosshair' | 'time' | 'dateRange';
 type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
-
-interface LayoutCellSpec {
-  column: string;
-  row: string;
-}
-
-interface ChartLayoutOption {
-  id: string;
-  count: number;
-  label: string;
-  columns: number;
-  rows: number;
-  cells: LayoutCellSpec[];
-  templateColumns: string;
-  templateRows: string;
-}
-
-interface ChartLayoutGroup {
-  count: number;
-  options: ChartLayoutOption[];
-}
 
 type QuickActionId =
   | 'symbol'
@@ -978,80 +935,6 @@ interface BybitTickerOption {
   quote: string;
 }
 
-const BINANCE_TICKERS_ENDPOINT = '/api/binance/tickers';
-const BYBIT_TICKERS_ENDPOINT = '/api/bybit/tickers';
-const BINANCE_FUTURES_TICKERS_ENDPOINT = '/api/binance/futures/tickers';
-const BINANCE_COINM_TICKERS_ENDPOINT = '/api/binance/coinm/tickers';
-const BYBIT_FUTURES_TICKERS_ENDPOINT = '/api/bybit/tickers?category=linear';
-const BYBIT_INVERSE_TICKERS_ENDPOINT = '/api/bybit/tickers?category=inverse';
-const STOCK_SEARCH_ENDPOINT = '/api/stocks/search';
-const STOCK_SNAPSHOTS_ENDPOINT = '/api/stocks/snapshots';
-const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';
-const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
-const ASSET_DETAILS_ENDPOINT = '/api/asset-details';
-const BYBIT_SYMBOL_PREFIX = 'BYBIT:';
-const BINANCE_FUTURES_SYMBOL_PREFIX = 'BINANCE_FUTURES:';
-const BINANCE_COINM_SYMBOL_PREFIX = 'BINANCE_COINM:';
-const BYBIT_FUTURES_SYMBOL_PREFIX = 'BYBIT_FUTURES:';
-const BYBIT_INVERSE_SYMBOL_PREFIX = 'BYBIT_INVERSE:';
-const STOCK_SYMBOL_PREFIX = 'STOCK:';
-const INDEX_SYMBOL_PREFIX = 'INDEX:';
-
-type Venue =
-  | 'binance-spot'
-  | 'bybit-spot'
-  | 'binance-futures'
-  | 'binance-coinm'
-  | 'bybit-futures'
-  | 'bybit-inverse'
-  | 'stocks'
-  | 'indices'
-  | 'expression';
-
-const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
-  'bybit-spot': BYBIT_SYMBOL_PREFIX,
-  'binance-futures': BINANCE_FUTURES_SYMBOL_PREFIX,
-  'binance-coinm': BINANCE_COINM_SYMBOL_PREFIX,
-  'bybit-futures': BYBIT_FUTURES_SYMBOL_PREFIX,
-  'bybit-inverse': BYBIT_INVERSE_SYMBOL_PREFIX,
-  stocks: STOCK_SYMBOL_PREFIX,
-  indices: INDEX_SYMBOL_PREFIX,
-};
-
-const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
-  'binance-spot': '/api/binance',
-  'bybit-spot': '/api/bybit',
-  'binance-futures': '/api/binance/futures',
-  'binance-coinm': '/api/binance/coinm',
-  'bybit-futures': '/api/bybit?category=linear',
-  'bybit-inverse': '/api/bybit?category=inverse',
-  stocks: '/api/stocks',
-  indices: '/api/stocks',
-  expression: '',
-};
-
-const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
-  'binance-spot': 'Binance',
-  'bybit-spot': 'Bybit',
-  'binance-futures': 'Binance Futures',
-  'binance-coinm': 'Binance COIN-M Futures',
-  'bybit-futures': 'Bybit Futures',
-  'bybit-inverse': 'Bybit Inverse',
-  stocks: 'Yahoo Finance',
-  indices: 'Yahoo Finance',
-  expression: 'Expression',
-};
-
-const getSymbolVenue = (symbol: string): Venue => {
-  if (parseSymbolExpression(symbol)) return 'expression';
-
-  const match = (Object.entries(VENUE_PREFIXES) as [Venue, string][]).find(([, prefix]) =>
-    symbol.startsWith(prefix)
-  );
-  return match ? match[0] : 'binance-spot';
-};
-
-const isYahooFinanceVenue = (venue: Venue) => venue === 'stocks' || venue === 'indices';
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
@@ -1059,7 +942,6 @@ const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
 // bar-close timer still defaulted on. See stripLegacySavedCountdownPreference().
 const COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
-const USER_TRACKING_DEVICE_STORAGE_KEY = 'procharting.userTrackingDevice';
 const MAX_SAVED_CHART_LAYOUTS = 12;
 const DEFAULT_ACCOUNT_LAYOUT_ID = 'layout-default';
 const DEFAULT_ACCOUNT_LAYOUT_NAME = 'Default';
@@ -2282,210 +2164,6 @@ const isEditableKeyboardTarget = (target: EventTarget | null) => {
   );
 };
 
-const layoutCell = (column: number, row: number, columnSpan = 1, rowSpan = 1): LayoutCellSpec => ({
-  column: `${column} / span ${columnSpan}`,
-  row: `${row} / span ${rowSpan}`,
-});
-
-const gridLayoutCells = (columns: number, rows: number, count = columns * rows): LayoutCellSpec[] =>
-  Array.from({ length: Math.min(count, columns * rows) }, (_, index) =>
-    layoutCell((index % columns) + 1, Math.floor(index / columns) + 1)
-  );
-
-const createLayoutOption = (
-  id: string,
-  count: number,
-  label: string,
-  columns: number,
-  rows: number,
-  cells: LayoutCellSpec[] = gridLayoutCells(columns, rows, count),
-  templateColumns = `repeat(${columns}, minmax(0, 1fr))`,
-  templateRows = `repeat(${rows}, minmax(0, 1fr))`
-): ChartLayoutOption => ({
-  id,
-  count,
-  label,
-  columns,
-  rows,
-  cells,
-  templateColumns,
-  templateRows,
-});
-
-const gcdOf = (a: number, b: number): number => (b === 0 ? a : gcdOf(b, a % b));
-const lcmOf = (a: number, b: number): number => (a * b) / gcdOf(a, b);
-
-// TradingView stacks unequal rows of charts (e.g. "2 top, 3 bottom") by giving every
-// row a track count that's a multiple of its cell count, so each row's cells stay equal width.
-const stackedRowsOption = (id: string, count: number, label: string, rowCounts: number[]): ChartLayoutOption => {
-  const columns = rowCounts.reduce((acc, n) => lcmOf(acc, n), 1);
-  const cells: LayoutCellSpec[] = [];
-  rowCounts.forEach((rowCount, rowIndex) => {
-    const span = columns / rowCount;
-    for (let i = 0; i < rowCount; i += 1) {
-      cells.push(layoutCell(i * span + 1, rowIndex + 1, span, 1));
-    }
-  });
-  return createLayoutOption(id, count, label, columns, rowCounts.length, cells);
-};
-
-// TradingView's "big chart + stacked column" layouts: one large pane spans a full column,
-// the other column is divided into `stackCount` equal stacked panes.
-const bigPlusStackOption = (
-  id: string,
-  count: number,
-  label: string,
-  stackCount: number,
-  bigFirst: boolean
-): ChartLayoutOption => {
-  const cells: LayoutCellSpec[] = bigFirst
-    ? [layoutCell(1, 1, 1, stackCount), ...Array.from({ length: stackCount }, (_, i) => layoutCell(2, i + 1))]
-    : [...Array.from({ length: stackCount }, (_, i) => layoutCell(1, i + 1)), layoutCell(2, 1, 1, stackCount)];
-  return createLayoutOption(id, count, label, 2, stackCount, cells);
-};
-
-// TradingView's "N full-height columns + one column split into M rows" layouts.
-const fullColsPlusSplitOption = (
-  id: string,
-  count: number,
-  label: string,
-  fullCols: number,
-  splitRows: number,
-  splitFirst: boolean
-): ChartLayoutOption => {
-  const columns = fullCols + 1;
-  const cells: LayoutCellSpec[] = splitFirst
-    ? [
-        ...Array.from({ length: splitRows }, (_, r) => layoutCell(1, r + 1)),
-        ...Array.from({ length: fullCols }, (_, c) => layoutCell(c + 2, 1, 1, splitRows)),
-      ]
-    : [
-        ...Array.from({ length: fullCols }, (_, c) => layoutCell(c + 1, 1, 1, splitRows)),
-        ...Array.from({ length: splitRows }, (_, r) => layoutCell(fullCols + 1, r + 1)),
-      ];
-  return createLayoutOption(id, count, label, columns, splitRows, cells);
-};
-
-const LAYOUT_GROUPS: ChartLayoutGroup[] = [
-  { count: 1, options: [createLayoutOption('1-single', 1, '1 chart', 1, 1)] },
-  {
-    count: 2,
-    options: [
-      createLayoutOption('2-vertical', 2, '2 charts vertical split', 2, 1),
-      createLayoutOption('2-horizontal', 2, '2 charts horizontal split', 1, 2),
-    ],
-  },
-  {
-    count: 3,
-    options: [
-      createLayoutOption('3-columns', 3, '3 charts in columns', 3, 1),
-      createLayoutOption('3-rows', 3, '3 charts in rows', 1, 3),
-      bigPlusStackOption('3-left', 3, 'Large chart left, two right', 2, true),
-      bigPlusStackOption('3-right', 3, 'Two left, large chart right', 2, false),
-      stackedRowsOption('3-bottom', 3, 'Two top, large chart bottom', [2, 1]),
-      stackedRowsOption('3-top', 3, 'Large chart top, two bottom', [1, 2]),
-    ],
-  },
-  {
-    count: 4,
-    options: [
-      createLayoutOption('4-grid', 4, '4 charts grid', 2, 2),
-      createLayoutOption('4-rows', 4, '4 charts in rows', 1, 4),
-      createLayoutOption('4-columns', 4, '4 charts in columns', 4, 1),
-      bigPlusStackOption('4-left', 4, 'Large chart left, three right', 3, true),
-      bigPlusStackOption('4-right', 4, 'Three left, large chart right', 3, false),
-      stackedRowsOption('4-top', 4, 'Large chart top, three bottom', [1, 3]),
-      stackedRowsOption('4-bottom', 4, 'Three top, large chart bottom', [3, 1]),
-      fullColsPlusSplitOption('4-cols-split-right', 4, 'Two columns, third split top and bottom', 2, 2, false),
-      fullColsPlusSplitOption('4-cols-split-left', 4, 'Split column, two columns right', 2, 2, true),
-      stackedRowsOption('4-bottom-wide', 4, 'Two top, two wide bottom', [2, 1, 1]),
-    ],
-  },
-  {
-    count: 5,
-    options: [
-      stackedRowsOption('5-top', 5, 'Large chart top, four bottom', [1, 4]),
-      createLayoutOption('5-columns', 5, '5 charts in columns', 5, 1),
-      createLayoutOption('5-rows', 5, '5 charts in rows', 1, 5),
-      bigPlusStackOption('5-left', 5, 'Large chart left, four right', 4, true),
-      bigPlusStackOption('5-right', 5, 'Four left, large chart right', 4, false),
-      stackedRowsOption('5-two-three', 5, 'Two top, three bottom', [2, 3]),
-      stackedRowsOption('5-three-two', 5, 'Three top, two bottom', [3, 2]),
-      stackedRowsOption('5-bottom', 5, 'Four top, large chart bottom', [4, 1]),
-      fullColsPlusSplitOption('5-cols-split-right', 5, 'Two columns, third split in three', 2, 3, false),
-      fullColsPlusSplitOption('5-cols-split-left', 5, 'Split column in three, two columns right', 2, 3, true),
-    ],
-  },
-  {
-    count: 6,
-    options: [
-      createLayoutOption('6-3x2', 6, '6 charts grid', 3, 2),
-      createLayoutOption('6-columns', 6, '6 charts in columns', 6, 1),
-      createLayoutOption('6-rows', 6, '6 charts in rows', 1, 6),
-      createLayoutOption('6-2x3', 6, '6 charts tall grid', 2, 3),
-      stackedRowsOption('6-two-four', 6, 'Two top, four bottom', [2, 4]),
-      stackedRowsOption('6-four-two', 6, 'Four top, two bottom', [4, 2]),
-    ],
-  },
-  {
-    count: 7,
-    options: [
-      stackedRowsOption('7-four-three', 7, 'Four top, three bottom', [4, 3]),
-      createLayoutOption('7-columns', 7, '7 charts in columns', 7, 1),
-      bigPlusStackOption('7-left', 7, 'Large chart left, six right', 6, true),
-    ],
-  },
-  {
-    count: 8,
-    options: [
-      createLayoutOption('8-4x2', 8, '8 charts grid', 4, 2),
-      createLayoutOption('8-2x4', 8, '8 charts tall grid', 2, 4),
-      createLayoutOption('8-columns', 8, '8 charts in columns', 8, 1),
-      createLayoutOption('8-rows', 8, '8 charts in rows', 1, 8),
-    ],
-  },
-  {
-    count: 9,
-    options: [
-      createLayoutOption('9-3x3', 9, '9 charts grid', 3, 3),
-      stackedRowsOption('9-five-four', 9, 'Five top, four bottom', [5, 4]),
-      createLayoutOption('9-columns', 9, '9 charts in columns', 9, 1),
-      createLayoutOption('9-rows', 9, '9 charts in rows', 1, 9),
-    ],
-  },
-  {
-    count: 10,
-    options: [
-      createLayoutOption('10-5x2', 10, '10 charts grid', 5, 2),
-      createLayoutOption('10-columns', 10, '10 charts in columns', 10, 1),
-      createLayoutOption('10-rows', 10, '10 charts in rows', 1, 10),
-    ],
-  },
-  {
-    count: 12,
-    options: [
-      createLayoutOption('12-6x2', 12, '12 charts grid', 6, 2),
-      createLayoutOption('12-3x4', 12, '12 charts tall grid', 3, 4),
-      createLayoutOption('12-columns', 12, '12 charts in columns', 12, 1),
-    ],
-  },
-  {
-    count: 14,
-    options: [createLayoutOption('14-7x2', 14, '14 charts grid', 7, 2)],
-  },
-  {
-    count: 16,
-    options: [
-      createLayoutOption('16-8x2', 16, '16 charts grid', 8, 2),
-      createLayoutOption('16-4x4', 16, '16 charts wide grid', 4, 4),
-    ],
-  },
-];
-const ALL_LAYOUT_OPTIONS = LAYOUT_GROUPS.flatMap((group) => group.options);
-const MAX_DRAWING_STORAGE_PANE_COUNT = Math.max(...ALL_LAYOUT_OPTIONS.map((option) => option.cells.length));
-const DEFAULT_LAYOUT_ID = '1-single';
-const getLayoutOptionById = (layoutId: string) =>
-  ALL_LAYOUT_OPTIONS.find((option) => option.id === layoutId) ?? ALL_LAYOUT_OPTIONS[0]!;
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'symbol', label: 'Symbol' },
   { id: 'status', label: 'Status line' },
@@ -4964,48 +4642,6 @@ const BYBIT_TO_OUR_INTERVAL: Record<string, string> = Object.fromEntries(
 const getBybitStreamTopic = (symbol: string, timeframe: string) =>
   `kline.${OUR_TO_BYBIT_INTERVAL[timeframe] ?? timeframe}.${stripExchangePrefix(symbol)}`;
 
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
-const WEEK_MS = 7 * DAY_MS;
-const MONTH_MS = 30 * DAY_MS;
-const YEAR_MS = 365 * DAY_MS;
-
-const TIMEFRAME_INTERVAL_MS: Record<string, number> = {
-  '1m': MINUTE_MS,
-  '5m': 5 * MINUTE_MS,
-  '15m': 15 * MINUTE_MS,
-  '30m': 30 * MINUTE_MS,
-  '1h': HOUR_MS,
-  '4h': 4 * HOUR_MS,
-  '8h': 8 * HOUR_MS,
-  '12h': 12 * HOUR_MS,
-  '1d': DAY_MS,
-  '1w': WEEK_MS,
-  '1M': MONTH_MS,
-};
-
-const TIMELINE_STEPS: TimeStep[] = [
-  { unit: 'minute', step: 5, durationMs: 5 * MINUTE_MS },
-  { unit: 'minute', step: 15, durationMs: 15 * MINUTE_MS },
-  { unit: 'minute', step: 30, durationMs: 30 * MINUTE_MS },
-  { unit: 'hour', step: 1, durationMs: HOUR_MS },
-  { unit: 'hour', step: 2, durationMs: 2 * HOUR_MS },
-  { unit: 'hour', step: 4, durationMs: 4 * HOUR_MS },
-  { unit: 'hour', step: 6, durationMs: 6 * HOUR_MS },
-  { unit: 'hour', step: 12, durationMs: 12 * HOUR_MS },
-  { unit: 'day', step: 1, durationMs: DAY_MS },
-  { unit: 'day', step: 2, durationMs: 2 * DAY_MS },
-  { unit: 'week', step: 1, durationMs: WEEK_MS },
-  { unit: 'month', step: 1, durationMs: MONTH_MS },
-  { unit: 'month', step: 3, durationMs: 3 * MONTH_MS },
-  { unit: 'month', step: 6, durationMs: 6 * MONTH_MS },
-  { unit: 'year', step: 1, durationMs: YEAR_MS },
-  { unit: 'year', step: 2, durationMs: 2 * YEAR_MS },
-  { unit: 'year', step: 5, durationMs: 5 * YEAR_MS },
-];
-
-const timeframeToMilliseconds = (value: string) => TIMEFRAME_INTERVAL_MS[value] ?? MINUTE_MS;
 
 const scalePriceRange = (range: PriceRange, anchorPrice: number, scaleFactor: number): PriceRange => {
   const factor = clamp(scaleFactor, 0.05, 20);
@@ -6713,118 +6349,10 @@ const hitTestPatternRenderModel = (model: PatternRenderModel, x: number, y: numb
   });
 };
 
-const parseCandles = (payload: unknown): Candle[] => {
-  if (!Array.isArray(payload)) {
-    throw new Error('The market data response was not a candle list.');
-  }
-
-  return payload.map((raw) => {
-    if (!Array.isArray(raw) || raw.length < 6) {
-      throw new Error('The market data response contained a malformed candle.');
-    }
-
-    const candle = raw as BinanceKline;
-    const parsed = {
-      time: Number(candle[0]),
-      open: Number(candle[1]),
-      high: Number(candle[2]),
-      low: Number(candle[3]),
-      close: Number(candle[4]),
-      volume: Number(candle[5]),
-    };
-
-    if (Object.values(parsed).some((value) => !Number.isFinite(value))) {
-      throw new Error('The market data response contained non-numeric values.');
-    }
-
-    // Kline field 9 = taker buy base asset volume (real aggressor buys).
-    const takerBuyVolume = Number(candle[9]);
-    if (Number.isFinite(takerBuyVolume) && takerBuyVolume >= 0) {
-      return { ...parsed, takerBuyVolume } satisfies Candle;
-    }
-
-    return parsed;
-  });
-};
-
-interface MarketCandleRequest {
-  limit: number;
-  endTime?: number;
-  signal?: AbortSignal;
-}
-
-const fetchSingleSymbolCandles = async (
-  symbol: string,
-  timeframe: string,
-  request: MarketCandleRequest
-): Promise<Candle[]> => {
-  const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(symbol)];
-  if (!marketDataEndpoint) {
-    throw new Error('Expression legs must resolve to real market symbols.');
-  }
-
-  const params = new URLSearchParams({
-    symbol: stripExchangePrefix(symbol),
-    interval: timeframe,
-    limit: String(request.limit),
-  });
-  if (request.endTime !== undefined) {
-    params.set('endTime', String(request.endTime));
-  }
-
-  const separator = marketDataEndpoint.includes('?') ? '&' : '?';
-  const response = await fetch(`${marketDataEndpoint}${separator}${params.toString()}`, {
-    signal: request.signal,
-  });
-  const payload = await response.json();
-
-  if (!response.ok) {
-    throw new Error(payload?.error || `Market data request failed with ${response.status}.`);
-  }
-
-  return parseCandles(payload);
-};
-
-const fetchMarketCandles = async (
-  symbol: string,
-  timeframe: string,
-  request: MarketCandleRequest
-): Promise<Candle[]> => {
-  const expression = parseSymbolExpression(symbol);
-  if (!expression) {
-    return fetchSingleSymbolCandles(symbol, timeframe, request);
-  }
-
-  const [leftCandles, rightCandles] = await Promise.all([
-    fetchSingleSymbolCandles(expression.left.symbol, timeframe, request),
-    fetchSingleSymbolCandles(expression.right.symbol, timeframe, request),
-  ]);
-  const hasYahooFinanceLeg =
-    isYahooFinanceVenue(getSymbolVenue(expression.left.symbol)) ||
-    isYahooFinanceVenue(getSymbolVenue(expression.right.symbol));
-  // Daily+ Yahoo bars are timestamped in the exchange timezone, so match by UTC date.
-  // Intraday Yahoo bars can be offset from crypto bars (e.g. 1h stock bars open at :30),
-  // so forward-fill the latest denominator bar within one timeframe step instead.
-  const ratioOptions = !hasYahooFinanceLeg
-    ? ({ matchBy: 'time' } as const)
-    : timeframe === '1d' || timeframe === '1w' || timeframe === '1M'
-      ? ({ matchBy: 'utc-date' } as const)
-      : ({ matchBy: 'forward-fill', maxGapMs: timeframeToMilliseconds(timeframe) } as const);
-  const ratioCandles = buildRatioCandles(leftCandles, rightCandles, ratioOptions);
-  if (ratioCandles.length === 0) {
-    throw new Error('No overlapping candles were available for this ratio expression.');
-  }
-
-  return ratioCandles;
-};
-
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isBybitSymbol = (symbol: string) => getSymbolVenue(symbol) === 'bybit-spot';
-
-const stripExchangePrefix = (symbol: string) =>
-  symbol.slice((VENUE_PREFIXES[getSymbolVenue(symbol)] ?? '').length);
 
 const isBinanceTickerOption = (value: unknown): value is BinanceTickerOption =>
   isObjectRecord(value) &&

@@ -32,14 +32,12 @@ import {
   type UniverseSecurity,
 } from '../api';
 import { UniverseSelectorDialog } from './UniverseSelectorDialog';
+import { GuidePanel, Metric, OverviewPanel } from './BacktesterResults';
+import { SymbolsPanel } from './BacktesterSymbolsPanel';
+import { TradesPanel } from './BacktesterTradesPanel';
 import {
-  GuidePanel,
   INTEGER_FORMATTER,
-  Metric,
-  OverviewPanel,
-  SymbolsPanel,
   TRADE_COLUMNS,
-  TradesPanel,
   formatPercent,
   formatUtcDateInput,
   formatUtcThroughInput,
@@ -47,7 +45,7 @@ import {
   runStateLabel,
   type ResultStatusFilter,
   type TradeSortState,
-} from './BacktesterResults';
+} from '../resultPresentation';
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import styles from '../backtester.module.css';
 

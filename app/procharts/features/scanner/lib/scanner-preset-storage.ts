@@ -1,3 +1,5 @@
+import 'client-only';
+
 import { isScannerFilterState, isScannerTableView, type ScannerPreset } from '@/lib/scanner';
 
 export const MAX_SCANNER_PRESETS = 20;
