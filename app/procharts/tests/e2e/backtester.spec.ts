@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+import { BACKTESTER_CSV_MAX_BYTES } from '../../features/backtester/csvSymbols';
 import { signInAsTestUser } from './support/session';
 
 const UNIVERSE_TOTAL = 12_690;
@@ -655,6 +656,227 @@ test.describe('advanced backtester', () => {
     await dialog.getByRole('button', { name: 'Apply 2' }).click();
 
     await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
+  });
+
+  test('imports scanner CSV symbols as the exact selected backtest universe', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedBacktesterResponses: string[] = [];
+    page.on('console', (message) => {
+      if (
+        message.type() === 'error' &&
+        !message.location().url.includes('www.googletagmanager.com')
+      ) {
+        consoleErrors.push(message.text());
+      }
+    });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('response', (response) => {
+      if (response.url().includes('/api/backtester/') && response.status() >= 400) {
+        failedBacktesterResponses.push(`${response.status()} ${response.url()}`);
+      }
+    });
+
+    const mocks = await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Choose symbols' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Choose US-listed symbols' });
+    const csvInput = dialog.getByLabel('Stock symbol CSV file');
+    const chooseCsvButton = dialog.getByRole('button', { name: 'Choose CSV file' });
+    await chooseCsvButton.focus();
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      chooseCsvButton.press('Enter'),
+    ]);
+    await fileChooser.setFiles({
+      buffer: Buffer.from(
+        '\uFEFF"Symbol","Name","Market"\r\n' +
+          '"a","Agilent Technologies","NYSE"\r\n' +
+          '"BRK.B","Berkshire Hathaway","NYSE"\r\n' +
+          '"A","Duplicate","NYSE"\r\n' +
+          '"bad symbol","Invalid","NYSE"\r\n',
+      ),
+      mimeType: 'text/csv',
+      name: 'scanner-selection.csv',
+    });
+
+    const importStatus = dialog
+      .getByRole('region', { name: 'Import scanner CSV' })
+      .locator('[aria-live="polite"]');
+    const importReceipt = dialog.locator('p').filter({ hasText: 'scanner-selection.csv' });
+    await expect(dialog.getByRole('status')).toContainText('2 selected symbols');
+    await expect(importStatus).toContainText('scanner-selection.csv imported');
+    await expect(importStatus).not.toContainText('2 selected');
+    await expect(chooseCsvButton).toBeFocused();
+    await expect(importReceipt).toContainText('2 selected from 4 data rows');
+    await expect(importReceipt).toContainText('1 duplicate row skipped');
+    await expect(importReceipt).toContainText('1 invalid row skipped');
+    await expect(importReceipt).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Show selected (2)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(dialog.getByRole('checkbox', { name: /A Agilent Technologies/ })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /BRK-B Berkshire Hathaway/ })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /AAPL/ })).toHaveCount(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(dialog.getByText('Import scanner CSV')).toBeVisible();
+    await expect(chooseCsvButton).toBeVisible();
+    const mobileLayout = await dialog.evaluate((dialogElement) => {
+      const importRow = Array.from(dialogElement.querySelectorAll('section')).find((section) =>
+        section.textContent?.includes('Import scanner CSV'),
+      );
+      const importButton = importRow?.querySelector('button');
+      const receipt = importRow?.querySelector('p');
+      const surface = dialogElement.firstElementChild;
+      if (
+        !(importRow instanceof HTMLElement) ||
+        !(importButton instanceof HTMLElement) ||
+        !(receipt instanceof HTMLElement) ||
+        !(surface instanceof HTMLElement)
+      ) {
+        throw new Error('CSV import layout is incomplete.');
+      }
+      const surfaceRect = surface.getBoundingClientRect();
+      const contained = [importRow, importButton, receipt].every((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.left >= surfaceRect.left - 1 && rect.right <= surfaceRect.right + 1;
+      });
+      return {
+        contained,
+        documentClientWidth: document.documentElement.clientWidth,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        importButtonFits: importButton.scrollWidth <= importButton.clientWidth,
+        importRowFits: importRow.scrollWidth <= importRow.clientWidth,
+        receiptFits: receipt.scrollWidth <= receipt.clientWidth,
+      };
+    });
+    expect(mobileLayout.contained).toBe(true);
+    expect(mobileLayout.importButtonFits).toBe(true);
+    expect(mobileLayout.importRowFits).toBe(true);
+    expect(mobileLayout.receiptFits).toBe(true);
+    expect(mobileLayout.documentScrollWidth).toBeLessThanOrEqual(mobileLayout.documentClientWidth);
+
+    // A failed replacement is non-destructive: the successful two-symbol draft remains applyable.
+    await chooseCsvButton.focus();
+    await csvInput.evaluate((element) => {
+      const browserWindow = window as typeof window & {
+        finishBacktesterCsvRead?: () => void;
+      };
+      const file = new File(['pending'], 'missing-symbol.csv', { type: 'text/csv' });
+      Object.defineProperty(file, 'text', {
+        value: () =>
+          new Promise<string>((resolve) => {
+            browserWindow.finishBacktesterCsvRead = () =>
+              resolve('"Name","Price"\r\n"No symbol column","10"\r\n');
+          }),
+      });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      const input = element as HTMLInputElement;
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(importStatus).toHaveText('Reading CSV file…');
+    const readingCsvButton = dialog.getByRole('button', { name: 'Reading CSV…' });
+    await expect(readingCsvButton).toHaveAttribute('aria-busy', 'true');
+    await expect(readingCsvButton).toHaveAttribute('aria-disabled', 'true');
+    await expect(readingCsvButton).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Apply 2' })).toBeDisabled();
+    await page.evaluate(() => {
+      const browserWindow = window as typeof window & {
+        finishBacktesterCsvRead?: () => void;
+      };
+      browserWindow.finishBacktesterCsvRead?.();
+      delete browserWindow.finishBacktesterCsvRead;
+    });
+    await expect(dialog.getByRole('alert')).toContainText('needs a Symbol, Ticker');
+    await expect(chooseCsvButton).toHaveAttribute('aria-busy', 'false');
+    await expect(chooseCsvButton).toHaveAttribute('aria-disabled', 'false');
+    await expect(dialog.getByRole('button', { name: 'Apply 2' })).toBeEnabled();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(2);
+    await expect(dialog.getByRole('checkbox', { name: /A Agilent Technologies/ })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /BRK-B Berkshire Hathaway/ })).toBeChecked();
+
+    // Oversized files are rejected before reading and leave the successful draft untouched.
+    await csvInput.evaluate((element, maximumBytes) => {
+      const file = new File(['Symbol\nMSFT\n'], 'oversized.csv', { type: 'text/csv' });
+      Object.defineProperties(file, {
+        size: { value: maximumBytes + 1 },
+        text: {
+          value: () => {
+            document.documentElement.dataset.oversizedCsvRead = 'true';
+            return Promise.resolve('Symbol\nMSFT\n');
+          },
+        },
+      });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      const input = element as HTMLInputElement;
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, BACKTESTER_CSV_MAX_BYTES);
+    await expect(dialog.getByRole('alert')).toContainText('50 MiB or smaller');
+    await expect(dialog.getByRole('button', { name: 'Show selected (2)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(dialog.getByRole('checkbox', { name: /A Agilent Technologies/ })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /BRK-B Berkshire Hathaway/ })).toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Apply 2' })).toBeEnabled();
+    expect(await page.locator('html').getAttribute('data-oversized-csv-read')).toBeNull();
+
+    await page.setViewportSize({ width: 780, height: 560 });
+    const selectorSurface = dialog.locator(':scope > div');
+    await expect
+      .poll(() => selectorSurface.evaluate((surface) => getComputedStyle(surface).overflowY))
+      .toBe('auto');
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect
+      .poll(() =>
+        selectorSurface.evaluate((surface) => ({
+          clientHeight: surface.clientHeight,
+          overflowY: getComputedStyle(surface).overflowY,
+          scrollHeight: surface.scrollHeight,
+        })),
+      )
+      .toMatchObject({ overflowY: 'auto' });
+    const shortLayout = await selectorSurface.evaluate((surface) => ({
+      clientHeight: surface.clientHeight,
+      scrollHeight: surface.scrollHeight,
+    }));
+    expect(shortLayout.scrollHeight).toBeGreaterThan(shortLayout.clientHeight);
+
+    await dialog.getByRole('group', { name: 'US-listed symbol search results' }).hover();
+    const scrollBeforeWheel = await selectorSurface.evaluate((surface) => ({
+      maximum: surface.scrollHeight - surface.clientHeight,
+      top: surface.scrollTop,
+    }));
+    await page.mouse.wheel(0, scrollBeforeWheel.top >= scrollBeforeWheel.maximum / 2 ? -2_000 : 2_000);
+    await expect
+      .poll(() => selectorSurface.evaluate((surface) => surface.scrollTop))
+      .not.toBe(scrollBeforeWheel.top);
+
+    const applyImport = dialog.getByRole('button', { name: 'Apply 2' });
+    await expect(applyImport).toBeEnabled();
+    await applyImport.scrollIntoViewIfNeeded();
+    await applyImport.focus();
+    await expect(applyImport).toBeFocused();
+    await applyImport.click();
+
+    await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
+    await page.getByRole('button', { name: 'Run backtest on 2 symbols' }).click();
+    await expect.poll(() => mocks.createBodies.length).toBe(1);
+    expect(mocks.createBodies[0]).toMatchObject({
+      scope: 'selected',
+      symbols: ['A', 'BRK-B'],
+    });
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(failedBacktesterResponses).toEqual([]);
   });
 
   test('screens the universe by index and market cap, then bulk-adds the matches', async ({

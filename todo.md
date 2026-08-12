@@ -142,6 +142,46 @@ untested mechanical split.
 
 ---
 
+# Backtester CSV Symbol Import
+
+Goal: let a trader import a scanner-exported CSV in the backtester symbol picker and use its stock symbols as the exact selected-symbol universe for the next run.
+
+## Investigation and design decisions
+
+- The scanner CSV contract is UTF-8 with an optional BOM, CRLF rows, RFC-style quoted cells, and a `Symbol` heading. The importer should also accept common `Ticker`, `Stock symbol`, and `Ticker symbol` headings without changing the scanner exporter.
+- Selected backtests already send an ordered `symbols` array from `BacktesterClient` and the service accepts 1–500 unique normalized symbols. No API, worker, database, or run-resource change is required.
+- CSV import belongs in `UniverseSelectorDialog`, which already owns the selection draft and its 500-symbol limit. Applying the dialog remains the only operation that changes the page-level selection.
+- A successful import replaces the dialog draft so the resulting backtest universe matches the file exactly. The dialog will switch to “Show selected” for immediate inspection before Apply.
+- Parsing stays pure and client-safe: handle quoted commas/newlines/doubled quotes, ignore blank rows, normalize TradingView class shares such as `BRK.B` to Yahoo's `BRK-B`, deduplicate symbols in file order, reject malformed symbols, and report duplicates, invalid rows, and unique symbols beyond the 500 cap.
+- A missing recognized header, malformed CSV, unreadable file, oversized file, or a file with no valid symbols leaves the current draft unchanged and shows an actionable error. Files are rejected before reading above 50 MiB, and parsed rows stay within the scanner's 128-column/50,000-row export contract.
+- Visual direction: preserve the existing light trading-workbench palette, typography, spacing, and modal structure. The one signature interaction is a compact CSV “receipt” row showing the filename and import accounting; no page redesign or new visual system is introduced.
+
+## Checklist
+
+- [x] Create a dedicated feature branch from the current clean commit.
+- [x] Add a small pure scanner-compatible CSV parser with explicit result/error contracts.
+- [x] Add focused unit coverage for scanner CSVs, quoted cells/newlines, header aliases, normalization, duplicates, blank/invalid rows, malformed input, missing headers, empty selections, and the 500-symbol cap.
+- [x] Add an accessible CSV file control to the existing universe selector and replace its draft only after a successful parse.
+- [x] Show an import receipt with selected, duplicate, invalid, and overflow counts; preserve the current selection on import errors.
+- [x] Keep the dialog responsive, keyboard-operable, and visually consistent with the existing backtester workbench.
+- [x] Add Playwright coverage that uploads an in-memory scanner CSV, inspects the selected set, applies it, and verifies the exact symbols sent in a selected backtest request.
+- [x] Update `ARCHITECTURE.md` with the new client-side CSV import boundary and unchanged backend contract.
+- [x] Run focused parser tests, ESLint, Prettier, app TypeScript, `git diff --check`, and relevant repository tests.
+- [x] Run the complete backtester Playwright suite plus a browser/DevTools pass for responsive layout, accessibility state, console errors, and failed backtester requests.
+- [x] Remove generated browser/test artifacts, review the final diff, complete the review below, commit, push, and confirm the worktree is clean.
+
+## Review
+
+Implementation and verification completed on 2026-08-12.
+
+- The universe dialog now accepts scanner CSV files through a keyboard-operable file control. A successful import replaces only the dialog draft, switches to the selected-symbol review, carries optional company/exchange metadata, and displays a receipt for selected, duplicate, invalid, and overflow rows. Apply remains the sole page-level commit point.
+- The feature-local parser accepts the scanner's BOM/CRLF/quoted-cell output plus common symbol/name/exchange header aliases. It preserves file order, canonicalizes class shares to Yahoo symbols, deduplicates before the 500-symbol cap, and retains first-row metadata.
+- File work is bounded before and during parsing: uploads above 50 MiB are rejected before `File.text()`, stale reads are discarded before parsing, rows are consumed incrementally, and the scanner's 128-column/50,000-row limits are enforced. Failures preserve the prior draft, and Apply is disabled while a read is pending.
+- The parser suite passes 11/11. The complete app test chain, focused ESLint, app TypeScript, focused Prettier, `git diff --check`, and the 22-page production build pass. The repository's existing module-type, multiple-lockfile, and missing Next ESLint-plugin warnings remain unchanged.
+- The complete backtester Chromium suite passes 30/30. Coverage includes keyboard upload, live pending state and focus, non-destructive malformed/oversized failures, `BRK.B` to `BRK-B` request handoff, exact selected-symbol payload, 390px containment, short-height wheel scrolling, console/page errors, and failed backtester responses. A separate in-app browser/DevTools pass loaded `/backtester` at 200 with no warning/error console entries or horizontal document overflow; the expected signed-out wall and unconfigured local universe remained unchanged.
+- `ARCHITECTURE.md` records the client-only import boundary and unchanged run API/worker contract. Generated CSV/browser/test artifacts and task-started servers were removed; `.env`, `.env.local`, `AGENTS.md`, and the pre-existing `.playwright-mcp` directory were not modified.
+- Independent implementation and UX/accessibility reviews found no remaining actionable issue after the class-share, resource-bound, pending-read, live-region, and short-height scrolling corrections.
+
 # Behavior-Preserving Next.js Architecture Refactor
 
 Goal: reorganize the production Next.js application into explicit feature modules, leave App Router files focused on routing/composition, improve TypeScript and dependency hygiene, and preserve every existing route, DOM/CSS contract, interaction, calculation, request/response shape, persistence key, and server/client boundary.
