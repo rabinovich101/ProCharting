@@ -932,8 +932,8 @@ the existing internal symbol id in the `symbol` query parameter, and the chart
 applies that symbol to the first pane after saved-layout hydration. Provider
 prefixes therefore remain owned by the chart's established routing model.
 
-`app/procharts/app/api/scanner/route.ts` is the browser's only scanner
-data boundary. It parses the legacy price, daily/24-hour change, and traded-value
+`app/procharts/app/api/scanner/route.ts` is the browser's paginated scanner-data
+boundary. It parses the legacy price, daily/24-hour change, and traded-value
 ranges plus a validated structured filter list, server-side sort, and pagination,
 loads only the selected asset groups, and returns normalized `ScannerRow` values. Provider loading and
 normalization live in `lib/scannerProviders.ts`: Yahoo daily chart metadata for
@@ -958,6 +958,34 @@ until the reported total is loaded. Filters, sort changes, saved-screen loads,
 resets, and manual refreshes clear the accumulated rows and restart at offset zero.
 This keeps the complete matching universe on one continuously growing scanner page
 without downloading or rendering every row before the initial results are usable.
+
+CSV/PDF downloads use the account-authenticated `POST
+/api/scanner/export/:format` boundary. The browser sends its bearer session plus
+a snapshot of the same validated filters, sort, selected table view, and bounded
+column description; it never sends result rows. The route limits attempts and
+concurrent work per account/IP. `lib/scannerServer.ts` is the
+single server query executor shared by the paginated JSON and export routes, so
+exports apply the same provider normalization, local technical-series enrichment,
+filtering, and sorting to the complete candidate set. Export execution is strict:
+if a selected provider group cannot load or any required local series cannot be
+resolved completely, the request fails instead of returning an artifact that
+looks complete but contains partial results. CSV rejects result sets above 50,000
+rows or two million formatted cells, while the more memory-intensive PDF path
+rejects sets above 2,000 rows or 80,000 drawn cells; the effective row cap falls
+for wide custom views and neither format silently truncates. Historical-series
+candidate and provider-request budgets are preflighted before any local S/R or
+slope export work begins. PDF additionally rejects more than 16 columns so A4
+tables remain readable and directs wider views to CSV. PDF
+generation is serialized to one in-flight report per application process, and
+request cancellation propagates through provider, historical-series, CSV, and
+PDF work.
+`lib/scannerTable.ts` owns the shared column
+validation and value formatting, including reconnecting serialized S/R columns
+only to matching validated filters. CSV is a UTF-8, formula-hardened table and PDF
+is a server-generated, multi-page landscape table using the same PDFKit/DejaVu
+Unicode stack as backtester reports. Both are returned as private, `no-store`
+attachments; the client only manages cancellation, pending/error status, and the
+final Blob download.
 
 Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,

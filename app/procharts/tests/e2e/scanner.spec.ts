@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 import {
@@ -166,8 +168,28 @@ const rows = [
   },
 ] as const;
 
+const fulfillScannerExport = async (route: Route) => {
+  const format = new URL(route.request().url()).pathname.endsWith('/pdf') ? 'pdf' : 'csv';
+  const filename = `procharts-scanner-test.${format}`;
+  await route.fulfill({
+    status: 200,
+    headers: {
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Type': format === 'pdf' ? 'application/pdf' : 'text/csv; charset=utf-8',
+    },
+    body:
+      format === 'pdf'
+        ? '%PDF-1.7\nscanner test report\n%%EOF\n'
+        : '\uFEFF"Symbol","Name"\r\n"AAPL","Apple Inc."\r\n',
+  });
+};
+
 const fulfillApi = async (route: Route) => {
   const url = new URL(route.request().url());
+  if (url.pathname.startsWith('/api/scanner/export/')) {
+    await route.fallback();
+    return;
+  }
   if (url.pathname === '/api/scanner') {
     const groups = (url.searchParams.get('assets') ?? 'stocks').split(',');
     const query = (url.searchParams.get('query') ?? '').toUpperCase();
@@ -250,6 +272,7 @@ const installMocks = async (page: Page) => {
   await page.route('https://www.googletagmanager.com/gtag/js**', (route) =>
     route.fulfill({ status: 200, body: '' }),
   );
+  await page.route('**/api/scanner/export/**', fulfillScannerExport);
   await page.route('**/api/**', fulfillApi);
 };
 
@@ -450,6 +473,82 @@ test('continuously appends scanner results without numbered pages', async ({ pag
   await expect.poll(() => requestOffsets).toEqual([0, 100, 200]);
   await expect(page.getByText('205 of 205 results loaded')).toBeVisible();
   await expect(page.getByText('All results loaded')).toBeVisible();
+});
+
+test('downloads the current scanner result set as CSV and PDF', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  const csvRequestPromise = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/scanner/export/csv',
+  );
+  const csvDownloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export scanner results as CSV' }).click();
+  const [csvRequest, csvDownload] = await Promise.all([
+    csvRequestPromise,
+    csvDownloadPromise,
+  ]);
+  const payload = csvRequest.postDataJSON() as {
+    columns: Array<{ key: string }>;
+    filters: typeof DEFAULT_SCANNER_FILTERS;
+    title: string;
+    view: string;
+  };
+  expect(csvRequest.method()).toBe('POST');
+  expect(csvRequest.headers().authorization).toBe('Bearer e2e-access-token');
+  expect(payload.filters).toEqual(DEFAULT_SCANNER_FILTERS);
+  expect(payload.title).toBe('All markets');
+  expect(payload.view).toBe('custom');
+  expect(payload.columns.map((column) => column.key)).toEqual(
+    expect.arrayContaining(['symbol', 'name', 'sector']),
+  );
+  expect(csvDownload.suggestedFilename()).toBe('procharts-scanner-test.csv');
+  const csvPath = await csvDownload.path();
+  expect(csvPath).not.toBeNull();
+  expect(await readFile(csvPath!, 'utf8')).toContain('"AAPL","Apple Inc."');
+  await expect(page.locator('span[aria-live="polite"]')).toHaveText(
+    'CSV scanner results downloaded.',
+  );
+
+  const pdfRequestPromise = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/scanner/export/pdf',
+  );
+  const pdfDownloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export scanner results as PDF' }).click();
+  const [, pdfDownload] = await Promise.all([pdfRequestPromise, pdfDownloadPromise]);
+  expect(pdfDownload.suggestedFilename()).toBe('procharts-scanner-test.pdf');
+  const pdfPath = await pdfDownload.path();
+  expect(pdfPath).not.toBeNull();
+  expect((await readFile(pdfPath!)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  await expect(page.locator('span[aria-live="polite"]')).toHaveText(
+    'PDF scanner results downloaded.',
+  );
+});
+
+test('recovers the scanner export controls after a server error', async ({ page }) => {
+  await installMocks(page);
+  await page.route('**/api/scanner/export/csv', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'All selected markets must be available.' }),
+    }),
+  );
+  let downloads = 0;
+  page.on('download', () => {
+    downloads += 1;
+  });
+  await page.goto('/scanner');
+  const csvButton = page.getByRole('button', { name: 'Export scanner results as CSV' });
+  await csvButton.click();
+
+  await expect(page.getByText('Export unavailable', { exact: true }).locator('..')).toContainText(
+    'Export unavailableAll selected markets must be available.',
+  );
+  await expect(csvButton).toBeEnabled();
+  await expect(csvButton).toHaveAttribute('aria-busy', 'false');
+  expect(downloads).toBe(0);
 });
 
 test('filters, saves a preset, and opens the selected chart', async ({ page }) => {
@@ -1606,6 +1705,8 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
     'true',
   );
   await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export scanner results as CSV' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export scanner results as PDF' })).toBeVisible();
 
   const layout = await page.evaluate(() => {
     const table = document.querySelector('table');

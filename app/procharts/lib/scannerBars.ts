@@ -79,6 +79,12 @@ const ALPACA_MAX_RETRIES = 3;
 const ALPACA_RETRY_BASE_MS = 1_000;
 /** Symbols one scan waits for. Anything past it is warmed in the background for the next scan. */
 export const SCANNER_MAX_SLOPE_SYMBOLS = 600;
+/** A complete export must stay bounded before it starts any historical provider work. */
+const SCANNER_MAX_COMPLETE_LOCAL_CANDIDATES = 2_000;
+/** Worst-case HTTP attempts across pages, retries, and the SIP-to-IEX fallback. */
+const SCANNER_MAX_COMPLETE_LOCAL_PROVIDER_REQUESTS = 240;
+const ALPACA_FETCH_ATTEMPTS_PER_PAGE = ALPACA_MAX_RETRIES + 1;
+const ALPACA_FEED_ATTEMPT_MULTIPLIER = 2;
 /** How far a background warm walks past a truncated scan. */
 const SLOPE_WARM_SYMBOLS = 2_400;
 const STOCK_SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
@@ -97,6 +103,13 @@ interface CachedBars {
    * Without this the store would re-ask for those symbols on every scan and never serve them.
    */
   fetchedFor: number;
+}
+
+export class ScannerLocalSeriesLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ScannerLocalSeriesLimitError';
+  }
 }
 
 const barsCache = new Map<string, CachedBars>();
@@ -185,7 +198,27 @@ const parseAlpacaBars = (
   return { bars: parsed, nextPageToken };
 };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const abortReason = (signal: AbortSignal) =>
+  signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException('Export cancelled.', 'AbortError');
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener('abort', handleAbort);
+      resolve();
+    }, ms);
+    const handleAbort = () => {
+      clearTimeout(timeout);
+      reject(abortReason(signal!));
+    };
+    signal?.addEventListener('abort', handleAbort, { once: true });
+  });
 
 /**
  * One request, retried when Alpaca says to come back later. Asking for several timeframes in
@@ -195,15 +228,16 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const fetchWithBackoff = async (
   url: URL,
   headers: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Response> => {
   let wait = ALPACA_RETRY_BASE_MS;
   for (let attempt = 0; ; attempt += 1) {
-    const response = await fetch(url, { headers, cache: 'no-store' });
+    const response = await fetch(url, { headers, cache: 'no-store', signal });
     const retryable = response.status === 429 || response.status >= 500;
     if (!retryable || attempt >= ALPACA_MAX_RETRIES) return response;
     // Alpaca sends Retry-After on some limits; where it does, it knows better than we do.
     const retryAfter = Number(response.headers.get('retry-after'));
-    await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : wait);
+    await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : wait, signal);
     wait *= 2;
   }
 };
@@ -214,6 +248,7 @@ const fetchAlpacaBars = async (
   bars: number,
   timeframe: ScannerIndicatorTimeframe,
   headers: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Map<string, DailyBars>> => {
   const fetched = new Map<string, DailyBars>();
   const start = new Date(
@@ -223,6 +258,7 @@ const fetchAlpacaBars = async (
   let nextPageToken: string | null = null;
 
   for (let page = 0; page < ALPACA_MAX_PAGES; page += 1) {
+    signal?.throwIfAborted();
     const url = new URL(ALPACA_BARS_URL);
     url.searchParams.set('symbols', symbols.join(','));
     url.searchParams.set('timeframe', ALPACA_TIMEFRAMES[timeframe]);
@@ -233,11 +269,11 @@ const fetchAlpacaBars = async (
     url.searchParams.set('start', start);
     if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
 
-    const response = await fetchWithBackoff(url, headers);
+    const response = await fetchWithBackoff(url, headers, signal);
     if (!response.ok) {
       if (response.status === 403 && alpacaFeed === 'sip') {
         alpacaFeed = 'iex';
-        return fetchAlpacaBars(symbols, bars, timeframe, headers);
+        return fetchAlpacaBars(symbols, bars, timeframe, headers, signal);
       }
       throw new Error(`Alpaca bars returned HTTP ${response.status}.`);
     }
@@ -264,6 +300,15 @@ const chunk = <Value>(values: readonly Value[], size: number): Value[][] => {
   return chunks;
 };
 
+const alpacaChunkSize = (bars: number) =>
+  Math.max(
+    1,
+    Math.min(
+      ALPACA_MAX_SYMBOLS_PER_REQUEST,
+      Math.floor(ALPACA_PAGE_BARS / Math.max(bars * PAGE_HEADROOM, 1)),
+    ),
+  );
+
 /**
  * Fetches the symbols that are not cached yet and caches everything it learns, including the
  * symbols the provider has no history for. A chunk the provider refuses simply goes unfilled
@@ -274,23 +319,19 @@ const loadBars = async (
   bars: number,
   timeframe: ScannerIndicatorTimeframe,
   concurrency: number,
+  signal?: AbortSignal,
 ): Promise<void> => {
   const headers = getAlpacaHeaders();
   if (!headers) throw new Error('These conditions need Alpaca credentials for historical bars.');
-  const chunkSize = Math.max(
-    1,
-    Math.min(
-      ALPACA_MAX_SYMBOLS_PER_REQUEST,
-      Math.floor(ALPACA_PAGE_BARS / Math.max(bars * PAGE_HEADROOM, 1)),
-    ),
-  );
+  const chunkSize = alpacaChunkSize(bars);
   const chunks = chunk(symbols, chunkSize);
   let unresolved = 0;
   let lastFailure: unknown = null;
 
   for (const batch of chunk(chunks, concurrency)) {
+    signal?.throwIfAborted();
     const results = await Promise.allSettled(
-      batch.map((symbolChunk) => fetchAlpacaBars(symbolChunk, bars, timeframe, headers)),
+      batch.map((symbolChunk) => fetchAlpacaBars(symbolChunk, bars, timeframe, headers, signal)),
     );
     batch.forEach((symbolChunk, index) => {
       const result = results[index]!;
@@ -354,6 +395,7 @@ const warmBars = (
 export const resolveScannerLocalSeries = async (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
+  options: { complete?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
@@ -378,15 +420,52 @@ export const resolveScannerLocalSeries = async (
     need(request.timeframe, requiredLevelBars([request]));
   }
 
-  const series = new Map<ScannerIndicatorTimeframe, Map<string, DailyBars>>();
+  if (options.complete && symbols.length > SCANNER_MAX_COMPLETE_LOCAL_CANDIDATES) {
+    throw new ScannerLocalSeriesLimitError(
+      `This technical scan has ${symbols.length.toLocaleString('en-US')} historical-series candidates. Narrow the non-technical filters to ${SCANNER_MAX_COMPLETE_LOCAL_CANDIDATES.toLocaleString('en-US')} stocks or fewer before exporting.`,
+    );
+  }
+
+  // Preflight every timeframe before starting the first request. Otherwise a later timeframe
+  // could exceed the provider budget only after earlier work had already consumed resources.
+  const missingByTimeframe = new Map<ScannerIndicatorTimeframe, string[]>();
+  let estimatedProviderRequests = 0;
   for (const [timeframe, bars] of timeframes) {
     const { missing } = readCachedBars(symbols, bars, timeframe);
-    const fetching = missing.slice(0, SCANNER_MAX_SLOPE_SYMBOLS);
-    if (fetching.length > 0) await loadBars(fetching, bars, timeframe, 6);
+    missingByTimeframe.set(timeframe, missing);
+    estimatedProviderRequests +=
+      Math.ceil(missing.length / alpacaChunkSize(bars)) *
+      ALPACA_MAX_PAGES *
+      ALPACA_FETCH_ATTEMPTS_PER_PAGE *
+      ALPACA_FEED_ATTEMPT_MULTIPLIER;
+  }
+  if (
+    options.complete &&
+    estimatedProviderRequests > SCANNER_MAX_COMPLETE_LOCAL_PROVIDER_REQUESTS
+  ) {
+    throw new ScannerLocalSeriesLimitError(
+      'This technical scan needs too much historical-series work for one export. Narrow the filters, reduce the S/R lookback, or export after the scanner cache has warmed.',
+    );
+  }
+
+  const series = new Map<ScannerIndicatorTimeframe, Map<string, DailyBars>>();
+  for (const [timeframe, bars] of timeframes) {
+    options.signal?.throwIfAborted();
+    const missing = missingByTimeframe.get(timeframe) ?? [];
+    const fetching = options.complete ? missing : missing.slice(0, SCANNER_MAX_SLOPE_SYMBOLS);
+    if (fetching.length > 0) {
+      await loadBars(fetching, bars, timeframe, 6, options.signal);
+    }
     const outstanding = missing.slice(fetching.length);
     // Whatever this scan could not wait for is warmed for the next one, quietly.
-    if (outstanding.length > 0) warmBars(outstanding, bars, timeframe);
-    series.set(timeframe, readCachedBars(symbols, bars, timeframe).cached);
+    if (!options.complete && outstanding.length > 0) warmBars(outstanding, bars, timeframe);
+    const resolvedBars = readCachedBars(symbols, bars, timeframe);
+    if (options.complete && resolvedBars.missing.length > 0) {
+      throw new Error(
+        `Historical bars are temporarily unavailable for ${resolvedBars.missing.length.toLocaleString('en-US')} scanner symbols.`,
+      );
+    }
+    series.set(timeframe, resolvedBars.cached);
   }
 
   const resolved = candidates.flatMap((row) => {

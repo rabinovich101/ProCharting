@@ -1,0 +1,309 @@
+import {
+  isScannerLevelField,
+  resolveScannerLevelValue,
+  scannerFilterIdentity,
+  type ScannerAssetGroup,
+  type ScannerFieldFilter,
+  type ScannerLevelField,
+  type ScannerRow,
+  type ScannerSortKey,
+} from '@/lib/scanner';
+
+export const SCANNER_ASSET_LABELS: Record<ScannerAssetGroup, string> = {
+  stocks: 'Stocks',
+  indices: 'Indices',
+  spot: 'Spot crypto',
+  futures: 'Perpetual futures',
+};
+
+export const SCANNER_TABLE_VALUE_FORMATS = [
+  'analyst',
+  'change',
+  'compact',
+  'compactCurrency',
+  'percent',
+  'price',
+  'ratio',
+  'text',
+] as const;
+
+export type ScannerTableValueFormat = (typeof SCANNER_TABLE_VALUE_FORMATS)[number];
+
+export interface ScannerTableColumn {
+  key: keyof ScannerRow | ScannerLevelField;
+  label: string;
+  sublabel?: string;
+  format: ScannerTableValueFormat;
+  numeric?: boolean;
+  sort?: ScannerSortKey;
+  tone?: 'analyst' | 'change';
+  /** Reads a value that is not a direct ScannerRow property. */
+  resolve?: (row: ScannerRow) => number | undefined;
+  /** Reconnects a serialized S/R column to the filter that resolves its value. */
+  levelFilterIdentity?: string;
+}
+
+export interface ScannerExportColumn {
+  key: string;
+  label: string;
+  sublabel?: string;
+  format: ScannerTableValueFormat;
+  levelFilterIdentity?: string;
+}
+
+const SCANNER_EXPORT_COLUMN_KEYS = [
+  'analystRating',
+  'assetGroup',
+  'change',
+  'changePercent',
+  'dividendPerShare',
+  'dividendYield',
+  'ema20',
+  'ema50',
+  'enterpriseValue',
+  'epsDiluted',
+  'epsGrowth',
+  'evToEbitda',
+  'grossMargin',
+  'grossProfit',
+  'grossProfitGrowth',
+  'high',
+  'low',
+  'macd',
+  'macdSignal',
+  'market',
+  'marketCap',
+  'name',
+  'netIncome',
+  'netIncomeGrowth',
+  'netMargin',
+  'operatingMargin',
+  'payoutRatio',
+  'peRatio',
+  'performance1m',
+  'performance1w',
+  'performance1y',
+  'performance3m',
+  'performance6m',
+  'performanceYtd',
+  'postmarketChangePercent',
+  'postmarketVolume',
+  'premarketChangePercent',
+  'premarketVolume',
+  'price',
+  'priceToBook',
+  'priceToFreeCashFlow',
+  'priceToSales',
+  'quoteVolume',
+  'relativeVolume10d',
+  'revenueGrowth',
+  'roa',
+  'roe',
+  'roic',
+  'rsi',
+  'sma20',
+  'sma50',
+  'sma200',
+  'srResistanceDistance',
+  'srSupportDistance',
+  'sector',
+  'symbol',
+  'totalRevenue',
+  'volume',
+] as const satisfies ReadonlyArray<keyof ScannerRow | ScannerLevelField>;
+
+type ScannerExportColumnKey = (typeof SCANNER_EXPORT_COLUMN_KEYS)[number];
+
+/**
+ * Export formatting is a server-owned contract. The browser may choose which visible keys to
+ * include, but it cannot reinterpret provider text as a numeric cell or change report semantics.
+ */
+const SCANNER_EXPORT_COLUMN_FORMATS = {
+  analystRating: 'analyst',
+  assetGroup: 'text',
+  change: 'change',
+  changePercent: 'percent',
+  dividendPerShare: 'price',
+  dividendYield: 'percent',
+  ema20: 'price',
+  ema50: 'price',
+  enterpriseValue: 'compactCurrency',
+  epsDiluted: 'price',
+  epsGrowth: 'percent',
+  evToEbitda: 'ratio',
+  grossMargin: 'percent',
+  grossProfit: 'compactCurrency',
+  grossProfitGrowth: 'percent',
+  high: 'price',
+  low: 'price',
+  macd: 'ratio',
+  macdSignal: 'ratio',
+  market: 'text',
+  marketCap: 'compactCurrency',
+  name: 'text',
+  netIncome: 'compactCurrency',
+  netIncomeGrowth: 'percent',
+  netMargin: 'percent',
+  operatingMargin: 'percent',
+  payoutRatio: 'percent',
+  peRatio: 'ratio',
+  performance1m: 'percent',
+  performance1w: 'percent',
+  performance1y: 'percent',
+  performance3m: 'percent',
+  performance6m: 'percent',
+  performanceYtd: 'percent',
+  postmarketChangePercent: 'percent',
+  postmarketVolume: 'compact',
+  premarketChangePercent: 'percent',
+  premarketVolume: 'compact',
+  price: 'price',
+  priceToBook: 'ratio',
+  priceToFreeCashFlow: 'ratio',
+  priceToSales: 'ratio',
+  quoteVolume: 'compactCurrency',
+  relativeVolume10d: 'ratio',
+  revenueGrowth: 'percent',
+  roa: 'percent',
+  roe: 'percent',
+  roic: 'percent',
+  rsi: 'ratio',
+  sma20: 'price',
+  sma50: 'price',
+  sma200: 'price',
+  srResistanceDistance: 'percent',
+  srSupportDistance: 'percent',
+  sector: 'text',
+  symbol: 'text',
+  totalRevenue: 'compactCurrency',
+  volume: 'compact',
+} as const satisfies Record<ScannerExportColumnKey, ScannerTableValueFormat>;
+
+/** Every validated field filter may contribute one visible S/R column. */
+const MAX_EXPORT_COLUMNS = 128;
+export const SCANNER_PDF_MAX_COLUMNS = 16;
+const MAX_EXPORT_LABEL_LENGTH = 80;
+const SCANNER_EXPORT_ROW_LIMITS = { csv: 50_000, pdf: 2_000 } as const;
+const SCANNER_EXPORT_CELL_LIMITS = { csv: 2_000_000, pdf: 80_000 } as const;
+const exportColumnKeys = new Set<string>(SCANNER_EXPORT_COLUMN_KEYS);
+const tableValueFormats = new Set<string>(SCANNER_TABLE_VALUE_FORMATS);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const boundedLabel = (value: unknown) =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_EXPORT_LABEL_LENGTH
+    ? value.trim()
+    : null;
+
+export const scannerExportRowLimit = (format: 'csv' | 'pdf', columnCount: number) => {
+  const safeColumnCount = Math.max(1, Math.floor(columnCount));
+  return Math.min(
+    SCANNER_EXPORT_ROW_LIMITS[format],
+    Math.floor(SCANNER_EXPORT_CELL_LIMITS[format] / safeColumnCount),
+  );
+};
+
+export const scannerColumnValue = (row: ScannerRow, column: ScannerTableColumn) => {
+  if (column.resolve) return column.resolve(row);
+  return column.key in row ? row[column.key as keyof ScannerRow] : undefined;
+};
+
+const formatPrice = (value: number, currency: string) => {
+  const absolute = Math.abs(value);
+  const maximumFractionDigits = absolute >= 100 ? 2 : absolute >= 1 ? 4 : 8;
+  return `${value.toLocaleString('en-US', { maximumFractionDigits })}${currency ? ` ${currency}` : ''}`;
+};
+
+const formatChange = (value: number, currency: string) =>
+  `${value.toLocaleString('en-US', { maximumFractionDigits: 4 })}${currency ? ` ${currency}` : ''}`;
+
+const formatCompact = (value: number) =>
+  Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
+
+const formatPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
+
+const formatAnalystRating = (value: number) => {
+  if (value <= 1.5) return 'Strong buy';
+  if (value <= 2.5) return 'Buy';
+  if (value < 3.5) return 'Neutral';
+  if (value < 4.5) return 'Sell';
+  return 'Strong sell';
+};
+
+export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
+  const value = scannerColumnValue(row, column);
+  if (column.key === 'assetGroup') return SCANNER_ASSET_LABELS[row.assetGroup];
+  if (value === undefined || value === null || value === '') return '—';
+  if (column.format === 'text') return String(value);
+  if (typeof value !== 'number') return String(value);
+  if (column.format === 'analyst') return formatAnalystRating(value);
+  if (column.format === 'change') {
+    return `${value > 0 ? '+' : ''}${formatChange(value, row.currency)}`;
+  }
+  if (column.format === 'compact') return formatCompact(value);
+  if (column.format === 'compactCurrency') {
+    return `${formatCompact(value)}${row.currency ? ` ${row.currency}` : ''}`;
+  }
+  if (column.format === 'percent') return formatPercent(value);
+  if (column.format === 'price') return formatPrice(value, row.currency);
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+
+export const serializeScannerExportColumns = (
+  columns: readonly ScannerTableColumn[],
+): ScannerExportColumn[] =>
+  columns.flatMap((column) => {
+    const serialized: ScannerExportColumn = {
+      key: column.key,
+      label: column.label,
+      format: column.format,
+      ...(column.sublabel ? { sublabel: column.sublabel } : {}),
+      ...(column.levelFilterIdentity ? { levelFilterIdentity: column.levelFilterIdentity } : {}),
+    };
+    return column.key === 'symbol'
+      ? [serialized, { key: 'name', label: 'Name', format: 'text' }]
+      : [serialized];
+  });
+
+export const parseScannerExportColumns = (
+  value: unknown,
+  fieldFilters: readonly ScannerFieldFilter[],
+): ScannerTableColumn[] | null => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_EXPORT_COLUMNS) {
+    return null;
+  }
+
+  const filtersByIdentity = new Map(
+    fieldFilters.map((filter) => [scannerFilterIdentity(filter), filter] as const),
+  );
+  const columns: ScannerTableColumn[] = [];
+
+  for (const entry of value) {
+    if (!isRecord(entry) || !exportColumnKeys.has(String(entry.key))) return null;
+    const label = boundedLabel(entry.label);
+    const sublabel = entry.sublabel === undefined ? undefined : boundedLabel(entry.sublabel);
+    if (!label || (entry.sublabel !== undefined && !sublabel)) return null;
+    if (typeof entry.format !== 'string' || !tableValueFormats.has(entry.format)) return null;
+
+    const key = entry.key as ScannerExportColumnKey;
+    const column: ScannerTableColumn = {
+      key,
+      label,
+      format: SCANNER_EXPORT_COLUMN_FORMATS[key],
+      ...(sublabel ? { sublabel } : {}),
+    };
+
+    if (isScannerLevelField(key as ScannerLevelField)) {
+      if (typeof entry.levelFilterIdentity !== 'string') return null;
+      const filter = filtersByIdentity.get(entry.levelFilterIdentity);
+      if (!filter || filter.field !== key) return null;
+      column.levelFilterIdentity = entry.levelFilterIdentity;
+      column.resolve = (row) => resolveScannerLevelValue(row, filter);
+    }
+
+    columns.push(column);
+  }
+
+  return columns;
+};

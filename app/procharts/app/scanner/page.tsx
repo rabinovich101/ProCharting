@@ -80,18 +80,19 @@ import {
 import { getAssetIconFallback } from '@/lib/assetIcons';
 import { AuthGate } from '@/components/auth/AuthGate';
 import { getSupabaseBrowserClient } from '@/lib/auth/supabaseBrowserClient';
+import {
+  SCANNER_ASSET_LABELS,
+  formatScannerTableValue,
+  scannerColumnValue,
+  serializeScannerExportColumns,
+  type ScannerTableColumn,
+} from '@/lib/scannerTable';
 import styles from './scanner.module.css';
 
 const BATCH_SIZE = 100;
 const MAX_PRESETS = 20;
 const PRESET_STORAGE_KEY = 'procharting.scannerPresets';
-
-const ASSET_LABELS: Record<ScannerAssetGroup, string> = {
-  stocks: 'Stocks',
-  indices: 'Indices',
-  spot: 'Spot crypto',
-  futures: 'Perpetual futures',
-};
+type ScannerExportFormat = 'csv' | 'pdf';
 
 const FILTER_LABELS: Record<ScannerFilterField, string> = {
   price: 'Price',
@@ -353,36 +354,6 @@ const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
   { id: 'profitability', label: 'Profitability' },
   { id: 'incomeStatement', label: 'Income statement' },
 ];
-
-type TableValueFormat =
-  | 'analyst'
-  | 'change'
-  | 'compact'
-  | 'compactCurrency'
-  | 'percent'
-  | 'price'
-  | 'ratio'
-  | 'text';
-
-interface ScannerTableColumn {
-  key: keyof ScannerRow | ScannerLevelField;
-  label: string;
-  sublabel?: string;
-  format: TableValueFormat;
-  numeric?: boolean;
-  sort?: ScannerSortKey;
-  tone?: 'analyst' | 'change';
-  /**
-   * Reads a value that is not a row prop — the S/R distances live under parameterized
-   * `technicals` keys, so the column carries the filter that knows which one to read.
-   */
-  resolve?: (row: ScannerRow) => number | undefined;
-}
-
-const columnValue = (row: ScannerRow, column: ScannerTableColumn) => {
-  if (column.resolve) return column.resolve(row);
-  return column.key in row ? row[column.key as keyof ScannerRow] : undefined;
-};
 
 const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
   custom: [
@@ -1313,49 +1284,8 @@ const mergePresets = (left: ScannerPreset[], right: ScannerPreset[]) => {
     .slice(0, MAX_PRESETS);
 };
 
-const formatPrice = (value: number, currency: string) => {
-  const absolute = Math.abs(value);
-  const maximumFractionDigits = absolute >= 100 ? 2 : absolute >= 1 ? 4 : 8;
-  return `${value.toLocaleString('en-US', { maximumFractionDigits })}${currency ? ` ${currency}` : ''}`;
-};
-
-const formatChange = (value: number, currency: string) =>
-  `${value.toLocaleString('en-US', { maximumFractionDigits: 4 })}${currency ? ` ${currency}` : ''}`;
-
-const formatCompact = (value: number) =>
-  Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
-
-const formatPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-
-const formatAnalystRating = (value: number) => {
-  if (value <= 1.5) return 'Strong buy';
-  if (value <= 2.5) return 'Buy';
-  if (value < 3.5) return 'Neutral';
-  if (value < 4.5) return 'Sell';
-  return 'Strong sell';
-};
-
-const formatTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = columnValue(row, column);
-  if (column.key === 'assetGroup') return ASSET_LABELS[row.assetGroup];
-  if (value === undefined || value === null || value === '') return '—';
-  if (column.format === 'text') return String(value);
-  if (typeof value !== 'number') return String(value);
-  if (column.format === 'analyst') return formatAnalystRating(value);
-  if (column.format === 'change') {
-    return `${value > 0 ? '+' : ''}${formatChange(value, row.currency)}`;
-  }
-  if (column.format === 'compact') return formatCompact(value);
-  if (column.format === 'compactCurrency') {
-    return `${formatCompact(value)}${row.currency ? ` ${row.currency}` : ''}`;
-  }
-  if (column.format === 'percent') return formatPercent(value);
-  if (column.format === 'price') return formatPrice(value, row.currency);
-  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
-};
-
 const tableValueTone = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = columnValue(row, column);
+  const value = scannerColumnValue(row, column);
   if (typeof value !== 'number' || !column.tone) return undefined;
   if (column.tone === 'analyst') {
     return value <= 2.5 ? 'positive' : value >= 3.5 ? 'negative' : 'flat';
@@ -1382,6 +1312,12 @@ const scannerParams = (filters: ScannerFilterState, offset: number) => {
   return params;
 };
 
+const scannerExportFilename = (response: Response, format: ScannerExportFormat) => {
+  const disposition = response.headers.get('content-disposition');
+  const match = disposition?.match(/filename="?([^";]+)"?/i);
+  return match?.[1] ?? `procharts-scanner-results.${format}`;
+};
+
 function ScannerWorkspace() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const presetStatusRevisionRef = useRef(0);
@@ -1395,6 +1331,9 @@ function ScannerWorkspace() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [updatedAt, setUpdatedAt] = useState(0);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [exportFormat, setExportFormat] = useState<ScannerExportFormat | null>(null);
+  const [exportError, setExportError] = useState('');
+  const [exportStatusMessage, setExportStatusMessage] = useState('');
   const [presets, setPresets] = useState<ScannerPreset[]>([]);
   const [activePresetId, setActivePresetId] = useState('');
   const [presetName, setPresetName] = useState('');
@@ -1426,6 +1365,22 @@ function ScannerWorkspace() {
   const [editingSlopeValue, setEditingSlopeValue] = useState('');
   const [editingSlopeValueTo, setEditingSlopeValueTo] = useState('');
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const exportControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      exportControllerRef.current?.abort();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    exportControllerRef.current?.abort();
+    exportControllerRef.current = null;
+    setExportFormat(null);
+    setExportError('');
+    setExportStatusMessage('');
+  }, [filters, tableView]);
 
   const markPresetDirty = useCallback(() => {
     if (!activePresetId) return;
@@ -2051,12 +2006,81 @@ function ScannerWorkspace() {
       sublabel: `${pivotBarsSummary(filter)} ${INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)]}`,
       format: 'percent' as const,
       numeric: true,
+      levelFilterIdentity: scannerFilterIdentity(filter),
       resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
     }));
   const tableColumns =
     tableView === 'custom' && levelColumns.length > 0
       ? [...TABLE_COLUMNS.custom, ...levelColumns]
       : TABLE_COLUMNS[tableView];
+
+  const requestScannerExport = async (format: ScannerExportFormat) => {
+    if (rows.length === 0 || error || exportFormat) return;
+    const controller = new AbortController();
+    exportControllerRef.current?.abort();
+    exportControllerRef.current = controller;
+    setExportFormat(format);
+    setExportError('');
+    setExportStatusMessage('');
+
+    try {
+      const supabase = supabaseRef.current;
+      const { data: sessionData } = supabase
+        ? await supabase.auth.getSession()
+        : { data: { session: null } };
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Log in again to export scanner results.');
+
+      const response = await fetch(`/api/scanner/export/${format}`, {
+        body: JSON.stringify({
+          columns: serializeScannerExportColumns(tableColumns),
+          filters,
+          title: activePresetName ?? 'All markets',
+          view: tableView,
+        }),
+        cache: 'no-store',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        method: 'POST',
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        throw new Error(
+          typeof payload?.error === 'string'
+            ? payload.error
+            : `Scanner export failed with HTTP ${response.status}.`,
+        );
+      }
+
+      const blob = await response.blob();
+      controller.signal.throwIfAborted();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = scannerExportFilename(response, format);
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+      setExportStatusMessage(`${format.toUpperCase()} scanner results downloaded.`);
+    } catch (exportFailure) {
+      if (exportFailure instanceof DOMException && exportFailure.name === 'AbortError') return;
+      setExportError(
+        exportFailure instanceof Error
+          ? exportFailure.message
+          : 'The scanner report could not be downloaded.',
+      );
+    } finally {
+      if (exportControllerRef.current === controller) {
+        exportControllerRef.current = null;
+        setExportFormat(null);
+      }
+    }
+  };
 
   const movingAverageField: ScannerMovingAverageField | null =
     editingField && isScannerMovingAverageField(editingField) ? editingField : null;
@@ -2205,7 +2229,7 @@ function ScannerWorkspace() {
                   onClick={() => toggleAssetGroup(group)}
                 >
                   {checked && <Check size={13} strokeWidth={2.5} />}
-                  {ASSET_LABELS[group]}
+                  {SCANNER_ASSET_LABELS[group]}
                 </button>
               );
             })}
@@ -2914,6 +2938,13 @@ function ScannerWorkspace() {
           </div>
         )}
 
+        {exportError && (
+          <div className={styles.exportError} role="alert">
+            <strong>Export unavailable</strong>
+            <span>{exportError}</span>
+          </div>
+        )}
+
         <div className={styles.viewBar}>
           <div className={styles.viewMode} aria-label="Result display">
             <button type="button" aria-pressed="true" aria-label="Table view">
@@ -2941,6 +2972,30 @@ function ScannerWorkspace() {
               </button>
             ))}
           </div>
+          {rows.length > 0 && !error && (
+            <div className={styles.exportActions} role="group" aria-label="Export scanner results">
+              <button
+                className={styles.exportButton}
+                type="button"
+                aria-busy={exportFormat === 'csv'}
+                aria-label="Export scanner results as CSV"
+                disabled={exportFormat !== null}
+                onClick={() => void requestScannerExport('csv')}
+              >
+                {exportFormat === 'csv' ? 'Preparing…' : 'CSV'}
+              </button>
+              <button
+                className={styles.exportButton}
+                type="button"
+                aria-busy={exportFormat === 'pdf'}
+                aria-label="Export scanner results as PDF"
+                disabled={exportFormat !== null}
+                onClick={() => void requestScannerExport('pdf')}
+              >
+                {exportFormat === 'pdf' ? 'Preparing…' : 'PDF'}
+              </button>
+            </div>
+          )}
           <div className={styles.viewActions}>
             <span>
               {updatedAt
@@ -2962,6 +3017,9 @@ function ScannerWorkspace() {
               <MoreHorizontal size={17} />
             </button>
           </div>
+          <span className={styles.srOnly} aria-live="polite">
+            {exportStatusMessage}
+          </span>
         </div>
 
         <section className={styles.tablePanel} aria-label="Scanner results">
@@ -3051,7 +3109,7 @@ function ScannerWorkspace() {
                               data-tone={tableValueTone(row, column)}
                               key={`${column.key}:${column.sublabel ?? ''}`}
                             >
-                              {formatTableValue(row, column)}
+                              {formatScannerTableValue(row, column)}
                             </td>
                           );
                         })}

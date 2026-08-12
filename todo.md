@@ -1,3 +1,39 @@
+# Scanner CSV/PDF Result Export
+
+Goal: give the authenticated scanner the same CSV/PDF download affordance as the backtester while exporting the complete current scan, not only the rows already appended by infinite scrolling.
+
+## Implementation direction
+
+- Keep the scanner's active filters, asset groups, search, sort, and selected table view as the report source of truth.
+- Reuse the existing scanner query and table-value contracts so the screen, CSV, and PDF cannot drift in their result semantics.
+- Generate both artifacts on the Node server. CSV remains spreadsheet-friendly; PDF uses the same Unicode-capable PDFKit/DejaVu stack already proven by the backtester service, without adding a reporting library to the browser bundle.
+- Keep the UI change compact: the same two text buttons, pending state, accessible status, and actionable error treatment used by the backtester.
+
+## Checklist
+
+- [x] Trace the backtester export flow, scanner query/pagination path, table-view columns, responsive toolbar, and existing scanner Playwright harness.
+- [x] Extract the scanner's shared table-value/export-column contract without changing its visible rows or filters.
+- [x] Share the server-side scanner query executor between the normal paginated route and the new full-result export route.
+- [x] Add validated CSV/PDF report generation and a bounded scanner export endpoint with safe filenames and download headers.
+- [x] Add the CSV/PDF action cluster, pending/error/live-status behavior, cancellation cleanup, and responsive styling to `/scanner`.
+- [x] Add focused formatter/report tests and Playwright coverage for request fidelity, both downloads, accessibility, and mobile layout.
+- [x] Update `ARCHITECTURE.md` with the scanner export boundary and full-result behavior.
+- [x] Run focused tests, lint/type/build checks, Playwright, and real-browser DevTools verification; remove generated artifacts.
+- [x] Complete the review below, commit, push, and confirm a clean task-owned worktree.
+
+## Review
+
+Completed on 2026-08-12.
+
+- Added backtester-style CSV and PDF buttons to `/scanner`. The selected scanner filters, markets, search, sort, preset title, and table view are sent to an account-authenticated server export route; result rows are recomputed on the server so the artifact includes the complete scan rather than only the infinite-scroll rows already loaded in the browser.
+- The normal scanner endpoint and export endpoint share one query executor and one table formatting contract. Dynamic S/R columns reconnect only to their validated filter, symbols include company names, strict exports fail on missing providers or unresolved historical series, and server-owned value formats prevent the browser from changing report semantics.
+- CSV is UTF-8 with BOM/CRLF and formula hardening for provider-controlled text, including leading whitespace/control characters and currency values. CSV generation yields and observes cancellation. PDF uses PDFKit with DejaVu Unicode fonts, landscape A4 pagination, repeated headings/footers, a 16-column readability limit, and one in-flight PDF per process.
+- Export work is bounded before expensive operations: CSV/PDF row and cell caps, historical-series candidate/request budgets that account for retries and feed fallback, one active export per user, per-IP rate/concurrency limits, and a six-export global process cap. Request cancellation propagates through providers, historical-series work, CSV, and PDF generation.
+- Verification passed: 10 scanner-export unit tests; scanner query, slope, and S/R tests; focused ESLint and `git diff --check`; the production Next.js build; and all 25 Chromium scanner Playwright tests. Real-browser checks downloaded an 11,498-result CSV and an AAPL PDF with HTTP 200, confirmed unauthenticated export returns 401 and a 17-column PDF returns 413, showed both controls at 390×844 with no horizontal overflow, and reported no page errors. The PDF was rendered through Poppler and visually checked for readable aligned headers, rows, and footer.
+- Temporary CSV/PDF/render files, Playwright results, browser sessions, the authentication stub, and development servers were removed. `.env` was not modified.
+
+---
+
 # Public Hosted MCP Installation
 
 Goal: make ProCharting's already-public Streamable HTTP MCP endpoint the clearest default installation path so Codex and Claude users can connect from any directory without cloning, building, or running the repository locally.

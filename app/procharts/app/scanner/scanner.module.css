@@ -698,6 +698,20 @@
   margin: 8px 0;
   padding: 8px 11px;
 }
+.exportError {
+  background: color-mix(in srgb, var(--red) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--red) 34%, var(--line));
+  border-left: 3px solid var(--red);
+  color: var(--text);
+  display: flex;
+  font-size: var(--type-control-size);
+  gap: 8px;
+  margin: 8px 0;
+  padding: 8px 11px;
+}
+.exportError strong {
+  color: #991b29;
+}
 .viewBar {
   align-items: center;
   border-bottom: 1px solid var(--line);
@@ -764,6 +778,45 @@
   background: #f0f1f3;
   font-weight: var(--type-body-dense-strong-weight);
 }
+.exportActions {
+  align-items: center;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 12px;
+}
+.exportButton {
+  align-items: center;
+  appearance: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  height: 28px;
+  justify-content: center;
+  min-width: 40px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+.exportButton:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.exportButton:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.exportButton:disabled {
+  cursor: wait;
+  opacity: 0.45;
+}
 .viewActions {
   align-items: center;
   display: flex;
@@ -771,10 +824,23 @@
   margin-left: auto;
   padding-left: 12px;
 }
+.exportActions + .viewActions {
+  margin-left: 0;
+}
 .viewActions > span {
   color: var(--muted);
   font-size: var(--type-micro-cap-size);
   margin-right: 4px;
+  white-space: nowrap;
+}
+.srOnly {
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+  clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
 
@@ -1139,6 +1205,14 @@
   .viewMode {
     margin-right: 6px;
     padding-right: 6px;
+  }
+  .exportActions {
+    gap: 2px;
+    padding-left: 6px;
+  }
+  .exportButton {
+    min-width: 36px;
+    padding: 0 7px;
   }
   .viewActions {
     display: none;
