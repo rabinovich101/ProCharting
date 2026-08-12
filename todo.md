@@ -71,7 +71,7 @@ storage keys, canvas behavior, authentication, or user-visible interactions.
 - [x] Run Playwright across `/`, `/scanner`, `/backtester`, auth/admin, drawings, indicators,
       replay, and responsive paths, then inspect console/page/network errors with DevTools.
 - [x] Remove generated screenshots, traces, downloads, test results, and task-started servers.
-- [ ] Complete the review below, inspect `git diff`, run `git diff --check`, commit, push,
+- [x] Complete the review below, inspect `git diff`, run `git diff --check`, commit, push,
       and confirm the task-owned worktree is clean.
 
 ## Review
