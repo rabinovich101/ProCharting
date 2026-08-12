@@ -796,10 +796,14 @@ function BacktesterWorkspace() {
             accent action share a 48px band (design/DESIGN.md § Workbench). */}
         <header className={`${labStyles.header} ${styles.workbenchHeader}`}>
           <div className={styles.brandLockup}>
-            <span aria-hidden="true" className={styles.brandMark}>
-              P
+            <span aria-hidden="true" className={styles.brandLogoFrame}>
+              <img
+                className={styles.brandLogo}
+                src="/procharts_logo_transparent_vector.svg"
+                alt=""
+                draggable={false}
+              />
             </span>
-            <span className={styles.brandCopy}>ProCharting</span>
           </div>
           <span aria-hidden="true" className={styles.railDivider} />
           <div className={labStyles.titleGroup}>

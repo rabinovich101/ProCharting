@@ -58,29 +58,26 @@
   align-items: center;
   display: inline-flex;
   flex: 0 0 auto;
-  gap: var(--space-4);
   min-width: 0;
 }
 
-.brandMark {
+.brandLogoFrame {
   align-items: center;
-  background: var(--accent);
+  background: #07111f;
   border-radius: var(--radius-md);
-  color: var(--accent-contrast);
   display: flex;
   flex: 0 0 auto;
-  font-size: var(--type-control-size);
-  font-weight: var(--type-control-weight);
-  height: 24px;
+  height: 30px;
   justify-content: center;
-  width: 24px;
+  padding: 3px 7px;
+  width: 114px;
 }
 
-.brandCopy {
-  color: var(--text-strong);
-  font-size: var(--type-body-dense-strong-size);
-  font-weight: var(--type-body-dense-strong-weight);
-  white-space: nowrap;
+.brandLogo {
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
 }
 
 /* The page's one type anchor. StrategyLab sizes its inline title at 14px because
@@ -1742,9 +1739,13 @@
     text-overflow: ellipsis;
   }
 
-  .brandCopy,
   .backLink > span:last-child {
     display: none;
+  }
+
+  .brandLogoFrame {
+    height: 26px;
+    width: 98px;
   }
 
   .backLink {

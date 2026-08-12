@@ -33,6 +33,14 @@ symbols, trades, and empty states are separate components backed by pure
 keeps authentication and rendering in the route module while its server-only
 Supabase query/model boundary is co-located beside it.
 
+All route-level product headers use the single public vector asset
+`app/procharts/public/procharts_logo_transparent_vector.svg`. The chart renders
+it directly on its dark canvas; Scanner and Backtester keep their feature-local
+header styles and place the same transparent vector on a compact dark frame for
+contrast, while the dark Admin top bar renders it directly. Context labels such
+as Screener, Advanced backtesting, and Admin remain page-owned rather than being
+embedded in a second brand treatment.
+
 Reusable, non-domain controls live in `app/procharts/components/ui` as
 copy-owned shadcn/ui primitives, configured by `components.json` and composed
 with the canonical `cn` helper in `lib/utils.ts`. Adoption is intentionally

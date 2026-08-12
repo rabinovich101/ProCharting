@@ -142,6 +142,54 @@ untested mechanical split.
 
 ---
 
+# Site-wide Logo Replacement
+
+Goal: replace the remaining legacy letter marks on Scanner, Backtester, and Admin with the same new vector logo already rendered on the main chart page, while preserving each page's contextual title and responsive layout.
+
+## Investigation and invariants
+
+- The main chart renders `/procharts_logo_transparent_vector.svg` inside `.chart-brand-badge`.
+- Scanner and Backtester still render a single-letter `P`; the Admin top bar renders `PC`.
+- The vector contains white lettering, so light page headers require a compact dark frame for readable contrast; the existing dark Admin surface does not.
+- Keep route behavior, navigation, page titles, and product-area labels unchanged.
+
+## Checklist
+
+- [x] Inventory every route-level legacy logo and confirm the main-page asset.
+- [x] Replace the Scanner letter mark with the new vector logo and preserve the `Screener` label.
+- [x] Replace the Backtester letter mark and duplicate brand text with the new vector logo.
+- [x] Replace the Admin `PC` mark with the new vector logo and preserve the Admin/operations copy.
+- [x] Define responsive sizing and contrast in the affected CSS.
+- [x] Update `ARCHITECTURE.md` with the site-wide brand-asset rule.
+- [x] Run focused formatting, lint, TypeScript, and relevant tests.
+- [x] Exercise `/`, `/scanner`, `/backtester`, and `/admin` with Playwright at desktop and mobile sizes; inspect image loading, console, and failed requests with DevTools.
+- [x] Remove generated browser artifacts and stop task-started processes.
+- [x] Review the diff, run `git diff --check`, complete the review below, commit, push, and confirm a clean worktree.
+
+## Review
+
+Implementation and verification completed on 2026-08-12.
+
+- Scanner, Backtester, and the authenticated Admin top bar now load the exact
+  `/procharts_logo_transparent_vector.svg` asset used by the main chart. The two
+  light feature headers use small dark frames so the vector's white lettering
+  remains readable; existing page-area labels and navigation are unchanged.
+- Focused ESLint, the full app TypeScript check, Scanner tests, Backtester CSV
+  tests, and the Next.js production build pass. The authenticated Admin
+  Playwright suite passes 7/7 with a new assertion that the logo is visible,
+  uses the canonical path, and decodes successfully.
+- Playwright/DevTools checks at 1440×900 and 390×844 confirm the chart, Scanner,
+  and Backtester images decode at their native 2100×520 dimensions, stay visible,
+  and introduce no horizontal overflow. The protected Admin rendering is covered
+  by its login suite. The logo request returned HTTP 200.
+- Browser console errors were limited to the blocked Google Tag Manager host and
+  the locally unavailable Backtester universe service (HTTP 503); neither is
+  caused by the logo change. Both browser sessions and the task-started production
+  server were closed, with no new screenshot or test-result artifact left in the
+  worktree.
+
+---
+
 # Backtester CSV Symbol Import
 
 Goal: let a trader import a scanner-exported CSV in the backtester symbol picker and use its stock symbols as the exact selected-symbol universe for the next run.

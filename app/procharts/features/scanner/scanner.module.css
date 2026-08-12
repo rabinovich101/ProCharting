@@ -39,30 +39,29 @@
   display: flex;
   gap: 9px;
 }
-.brandMark {
+.brandLogoFrame {
   align-items: center;
-  background: var(--blue);
-  border-radius: 7px 7px 2px 7px;
-  color: white;
+  background: #07111f;
+  border-radius: 6px;
   display: flex;
-  font-size: var(--type-body-dense-size);
-  font-weight: var(--type-control-weight);
-  height: 27px;
+  height: 32px;
   justify-content: center;
-  transform: skew(-7deg);
-  width: 27px;
+  padding: 3px 7px;
+  width: 122px;
+}
+.brandLogo {
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
 }
 .brandLockup div {
   display: grid;
   line-height: 1.05;
 }
-.brandLockup strong {
-  font-size: var(--type-body-dense-size);
-}
 .brandLockup div span {
   color: var(--muted);
   font-size: var(--type-micro-cap-size);
-  margin-top: 3px;
 }
 
 .backLink {
@@ -1118,6 +1117,10 @@
   .topbar {
     height: 48px;
     padding: 0 12px;
+  }
+  .brandLogoFrame {
+    height: 28px;
+    width: 106px;
   }
   .backLink span,
   .brandLockup div span,

@@ -6,11 +6,15 @@ export function ScannerHeader() {
   return (
     <header className={styles.topbar}>
       <div className={styles.brandLockup}>
-        <span className={styles.brandMark} aria-hidden="true">
-          P
+        <span className={styles.brandLogoFrame} aria-hidden="true">
+          <img
+            className={styles.brandLogo}
+            src="/procharts_logo_transparent_vector.svg"
+            alt=""
+            draggable={false}
+          />
         </span>
         <div>
-          <strong>ProCharting</strong>
           <span>Screener</span>
         </div>
       </div>
