@@ -55,11 +55,11 @@ Goal: reorganize the production Next.js application into explicit feature module
 - [x] Use a real browser plus DevTools evidence to check routes, console/page errors, failed same-origin requests, responsive layout, controls, canvas rendering, and API contracts.
 - [x] Compare rendered DOM/accessibility hooks, persisted state keys, route table, and API response behavior against the baseline where tests expose them.
 - [x] Remove task-generated Playwright screenshots/traces/downloads/browser profiles and stop task-started servers; do not touch `.env` or user-owned artifacts.
-- [ ] Complete the review below, inspect the final diff, run `git diff --check`, commit, push, and confirm a clean task-owned worktree.
+- [x] Complete the review below, inspect the final diff, run `git diff --check`, commit, push, and confirm a clean task-owned worktree.
 
 ## Review
 
-Completed on 2026-08-12, pending only the final commit/push bookkeeping item above.
+Completed on 2026-08-12.
 
 - **Architecture problems found:** the chart, scanner, and backtester routes mixed App
   Router contracts with very large client implementations; feature UI and browser-auth
