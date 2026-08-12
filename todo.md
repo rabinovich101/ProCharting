@@ -351,3 +351,46 @@ The global minimum timestamp is a valid LMT weekly candle at `1970-01-01T05:00:0
 5. Review the AAPL/LMT state observations, the VM's untracked `TEST/` directory, and firewall exposure for the Supabase pooler (it listens on all interfaces; firewall reachability was not tested).
 
 No production repair or cleanup was performed because this task authorized an audit, not data mutation.
+
+---
+
+# CodeGraph-Guided Backtester Route Refactor
+
+Goal: use the newly installed CodeGraph MCP to make one focused, behavior-preserving refactor. Centralize the strict backtester run-ID predicate that is currently copied into five Next.js route modules, so every run endpoint keeps the same validation contract without allowing the copies to drift.
+
+## Investigation and invariants
+
+- CodeGraph is available and healthy: 207 indexed files, 3,605 symbols, and 8,587 relationships.
+- Structural search found five identical `RUN_ID_PATTERN` constants in the run detail, results, trades, cancellation, and export routes. CodeGraph impact analysis reports a ten-symbol blast radius confined to those five route modules.
+- The validator will live beside `proxyBacktesterService`, the shared boundary every affected route already imports. No new abstraction layer or dependency is required.
+- Preserve the regex byte-for-byte, including accepted UUID versions/casing and rejection of malformed IDs. Do not trim or normalize route parameters.
+- Preserve every public response: invalid IDs remain HTTP 400 with `{ "error": "Invalid backtest run id." }`; valid requests keep the same upstream method, path, query string, streaming mode, status, body, and forwarded headers.
+- Do not change the intentionally separate MCP argument validator or the independently deployable market-data service.
+- Baseline before edits: package tests pass; package TypeScript passes; app TypeScript has the pre-existing `indicator-pane-sizes.spec.ts:226` TS7053 fixture error; root lint has 250 pre-existing errors and four warnings, concentrated in untouched legacy packages.
+
+## Checklist
+
+- [x] Verify the CodeGraph MCP is callable and its project index is healthy.
+- [x] Map every duplicated run-ID definition and measure its dependency blast radius with CodeGraph.
+- [x] Record baseline test, typecheck, lint, and clean-worktree status.
+- [x] Export one strict, pure `isBacktesterRunId` predicate from the shared backtester proxy module using the existing regex unchanged.
+- [x] Replace all five route-local regex copies with the shared predicate and make no other route changes.
+- [x] Add focused tests for the validator's accepted/rejected boundary and for invalid-route short-circuit behavior.
+- [x] Run focused backtester tests and inspect the CodeGraph index after the edit.
+- [x] Run repository unit/integration tests, package and app typechecks, focused lint, and a production app build; distinguish any unchanged baseline failures from regressions.
+- [x] Run Playwright against the backtester UI and use browser DevTools evidence to check console errors, failed application requests, and the invalid-run API contract.
+- [x] Remove generated Playwright/browser artifacts and stop any task-started server or browser session.
+- [x] Update `ARCHITECTURE.md` with the newly centralized route-validation boundary.
+- [x] Review `git diff`, run `git diff --check`, complete the review below, commit, push, and confirm the final worktree is clean.
+
+## Review
+
+Implementation and verification completed on 2026-08-12.
+
+- CodeGraph confirmed that `isBacktesterRunId` has exactly five route callers and a twelve-symbol impact radius confined to the shared proxy module plus the detail, results, trades, cancellation, and export handlers. No upstream service, MCP tool, database, or UI dependency was pulled into the change.
+- The original strict UUID expression now exists once in `lib/backtester-service.ts`. All five handlers retain their previous method, path, query forwarding, streaming choice, error status, and JSON body.
+- Focused backtester proxy coverage passes 7/7, including the new accepted/rejected UUID matrix, valid forwarding, invalid short-circuiting, streamed exports, preserved response headers, and timeout behavior. The complete app integration script and all workspace package tests pass.
+- Package TypeScript passes. The repository app typecheck still reports only the baseline `tests/e2e/indicator-pane-sizes.spec.ts:226` TS7053 fixture error; no edited file appears in the diagnostics. Focused production lint, Prettier, the Next.js production build, and `git diff --check` pass.
+- The Chromium backtester Playwright suite passes 29/29, covering desktop/mobile UI, selected/full runs, polling, cancellation, results/trades, and CSV/PDF exports. Manual browser/DevTools QA rendered `/backtester` with zero warning/error console entries; the expected local `Universe unavailable` state reflects an intentionally unconfigured market-data service.
+- Live local checks against all five invalid-ID endpoints returned HTTP 400 and `{ "error": "Invalid backtest run id." }`, proving the shared predicate still short-circuits before proxying. The browser tabs, development server, and generated Playwright `.last-run.json` artifact were removed afterward.
+- An independent read-only review found no actionable behavior, type/runtime, import-cycle, test-isolation, or coverage issue.

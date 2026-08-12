@@ -233,6 +233,14 @@ out of explicitly rather than silently. The two bases need a path *map*, not a
 prefix: the service serves `/backtests/:id/results` while the app proxies it at
 `/api/backtester/runs/:id/results`.
 
+The five ID-bearing Next proxy routes share the strict `isBacktesterRunId`
+predicate exported by `app/procharts/lib/backtester-service.ts`; route modules
+own only their method, suffix, and format-specific behavior. This keeps the
+HTTP 400 boundary identical for the detail, results, trades, cancellation, and
+export endpoints instead of allowing five copied UUID expressions to drift.
+The MCP client and independently deployable market-data service retain their
+own input validation at their respective transport boundaries.
+
 Four details carry the design:
 
 - **Nothing the model cannot know is a parameter.** `start_us_backtest` fetches

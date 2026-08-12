@@ -43,6 +43,31 @@ const loadExportRoute = async (cacheKey: string) => {
   ) => Promise<Response>;
 };
 
+test('shared run id validation preserves the strict route contract', async () => {
+  const { isBacktesterRunId } = await import(
+    `${backtesterServiceModuleUrl.href}?test=run-id-contract`
+  );
+
+  for (const runId of [
+    '123e4567-e89b-12d3-8456-426614174000',
+    '123e4567-e89b-42d3-a456-426614174000',
+    '123E4567-E89B-52D3-B456-426614174000',
+  ]) {
+    assert.equal(isBacktesterRunId(runId), true, runId);
+  }
+
+  for (const runId of [
+    '',
+    'not-a-run',
+    '123e4567-e89b-02d3-8456-426614174000',
+    '123e4567-e89b-62d3-8456-426614174000',
+    '123e4567-e89b-42d3-7456-426614174000',
+    '123e4567-e89b-42d3-a456-426614174000 ',
+  ]) {
+    assert.equal(isBacktesterRunId(runId), false, runId);
+  }
+});
+
 test('backtester proxy preserves queue retry guidance', async () => {
   let requestedPath = '';
   const service = http.createServer((request, response) => {
