@@ -1,3 +1,147 @@
+# Next.js Architecture Refactor — Phase 2
+
+Goal: continue from the completed route-to-feature move and finish the remaining
+production architecture work without changing UI, routes, request/response contracts,
+storage keys, canvas behavior, authentication, or user-visible interactions.
+
+## Current-state assessment and guardrails
+
+- The current branch already leaves `/`, `/scanner`, and `/backtester` as thin App Router
+  composition files and moves their client implementations under `features/`. That work is
+  the baseline; it must not be repeated or reverted.
+- The remaining hotspots are `ChartWorkspace.tsx` (27,133 lines), `ScannerClient.tsx`
+  (2,113), `BacktesterClient.tsx` (1,290), `BacktesterResults.tsx` (1,008), and generic
+  admin route views. The chart workspace mixes domain types, persistence constants, pure
+  geometry/render models, browser services, and React orchestration in one module.
+- Preserve the chart terminal's exact CSS selectors, `data-*` QA hooks, canvas draw order,
+  portaled overlay targets, keyboard/focus behavior, and localStorage keys. Pure extraction
+  is preferred over rewriting state logic.
+- Keep Server Components at the route boundary. Client-only browser services and hooks may
+  not leak into server modules; server-only admin/Supabase code may not leak into clients.
+- The app has Tailwind v4 but no current shadcn registry/configuration. Add only the small
+  shadcn foundation needed by genuinely generic controls. Trading/chart-specific rails,
+  menus, canvases, selectors, and native-dialog workflows remain domain components.
+- Do not alter `.env`, visual design tokens, API payloads, package public exports, or
+  independently deployable workspace packages unless validation exposes a direct issue.
+
+## Checklist
+
+### 1. Baseline and boundaries
+
+- [x] Inspect Git state, manifests, App Router routes, feature tree, shadcn/Tailwind setup,
+      CodeGraph health, existing architecture notes, and file-size hotspots.
+- [x] Confirm the already-completed feature move and identify only the remaining seams.
+- [x] Record a clean validation baseline before phase-two edits: root lint, TypeScript,
+      and workspace tests all pass at the phase-two starting commit.
+
+### 2. Shared generic UI
+
+- [x] Add the minimal shadcn configuration, `cn` utility, and generic primitives required
+      by the admin forms; keep the generated DOM elements and existing admin CSS contract.
+- [x] Replace appropriate generic admin form controls with those primitives while leaving
+      chart/scanner/backtester domain UI unchanged.
+- [x] Verify admin login, settings, users, keyboard focus, and responsive rendering.
+
+### 3. Chart feature decomposition
+
+- [x] Move browser account-tracking transport into a chart feature service.
+- [x] Move the cohesive candle/market request types out of the client component without
+      creating cross-feature barrels or runtime cycles.
+- [x] Move symbol venue parsing, endpoint maps, timeframe/layout configuration, and
+      market-data fetching/normalization into feature-local services/utilities.
+- [x] Review pure geometry/drawing render-model seams and keep the canvas painter together:
+      those helpers share its coordinate environment and splitting them now would add a
+      wide artificial parameter surface rather than a stable abstraction.
+- [x] Keep `ChartWorkspace` as the stateful composition owner, but remove unrelated pure
+      infrastructure so its remaining responsibility is React orchestration/rendering.
+
+### 4. Scanner and backtester decomposition
+
+- [x] Extract scanner request/export/query helpers and focused presentation sections from
+      `ScannerClient` while preserving filter state, pagination, presets, and export flow.
+- [x] Extract backtester result types/formatters plus symbol, trade, and empty-state panels;
+      keep polling/recovery/cancellation in its existing state owner to preserve behavior.
+- [x] Keep each route file metadata/composition-only and keep feature imports directional.
+
+### 5. Documentation and verification
+
+- [x] Update `ARCHITECTURE.md` with only newly verified boundaries and dependency rules.
+- [x] Run focused formatting, ESLint, TypeScript, unit/integration tests after each slice.
+- [x] Run final root/app lint, type-check, tests, and production builds; fix all regressions.
+- [x] Run Playwright across `/`, `/scanner`, `/backtester`, auth/admin, drawings, indicators,
+      replay, and responsive paths, then inspect console/page/network errors with DevTools.
+- [x] Remove generated screenshots, traces, downloads, test results, and task-started servers.
+- [ ] Complete the review below, inspect `git diff`, run `git diff --check`, commit, push,
+      and confirm the task-owned worktree is clean.
+
+## Review
+
+Implementation and verification completed on 2026-08-12.
+
+### Architecture delivered
+
+- The App Router pages remain thin route/composition boundaries. Phase two removes
+  additional infrastructure and presentation concerns from the feature-level hotspots
+  without changing routes, CSS selectors, `data-*` hooks, request payloads, storage keys,
+  canvas draw order, or authentication behavior.
+- `ChartWorkspace` now imports cohesive chart layout, timeframe, venue, market type,
+  market-data transport/normalization, and account-tracking modules from
+  `features/chart/{lib,services,types}`. The stateful painter and pointer/keyboard
+  orchestration stay together because separating their shared coordinate environment
+  would create a broad, fragile parameter boundary.
+- `ScannerClient` delegates its header, notices, table-view bar, results table,
+  search-param/filter migration helpers, browser requests, and downloads to focused
+  feature-local modules. Filter state, presets, pagination, cancellation, and auth/session
+  coordination remain in the state owner.
+- `BacktesterResults` delegates symbols, trades, empty state, column definitions, and pure
+  result presentation to focused modules. Polling, recovery, cancellation, and exports
+  retain their existing owner and service contracts.
+- A minimal copy-owned shadcn/ui foundation now provides `Button`, `Input`, `cn`, and
+  registry configuration. Generic admin forms use legacy-compatible variants that render
+  the same native tags and preserve the existing CSS/focus contract. Default variants map
+  to the established product palette; domain-specific chart, scanner, and backtester
+  controls remain domain components.
+- Browser transport/storage modules are guarded with `client-only`, preventing a future
+  Server Component from importing DOM, local-storage, or relative-URL fetch behavior.
+  `ARCHITECTURE.md` records these boundaries and reconciles older auth/access prose with
+  the current OAuth-only, free-`1d`/free-drawings account policy.
+
+### Verification
+
+- Final root ESLint and TypeScript checks pass. All workspace tests pass, and all 12 app
+  test scripts pass, including scanner/export, replay, strategy, symbol-expression,
+  layout-sync, stock-provider, backtester proxy, and MCP coverage.
+- The workspace production build passes. The Next.js production build compiles, lints,
+  type-checks, and generates all 22 static pages successfully.
+- The complete Chromium Playwright run produced 89 passes and 14 failures. An isolated
+  detached worktree at the exact pre-phase-two commit
+  `6157e6eb3a7c895475371ecbc0d8a220750be9d4` produced the same 25 focused results — 11
+  passes and the identical 14 failing titles — proving there are no refactor-only browser
+  regressions. The two custom-indicator failures are existing unmocked account-sync 401
+  console assertions; the remaining signed-out/Strategy Lab expectations predate the
+  documented account/free-tier policy.
+- Passing browser coverage includes admin, backtester, replay, scanner, drawing anchors,
+  indicator pane sizing, and stock-symbol behavior. Final DevTools checks on `/`,
+  `/scanner`, `/backtester`, and `/admin` at desktop and 390×844 mobile sizes found no
+  warning/error console entries, failed same-origin resource requests, or document-level
+  horizontal overflow. The chart canvas rendered at real dimensions, scanner results and
+  auth walls rendered, and admin form tags, required/autocomplete semantics, focus order,
+  and mobile containment remained intact.
+- The expected existing multiple-lockfile, missing Next ESLint plugin, and Node
+  module-type warnings remain unchanged. Generated Playwright traces/results were removed,
+  task-started browser tabs and servers were closed, and `.env` plus `AGENTS.md` were not
+  modified.
+
+### Review outcome
+
+An independent read-only diff review found no current behavior, route, state, import/export,
+or admin styling regression. Its two preventive findings — incomplete shadcn semantic
+colors and unenforced browser-only service boundaries — were addressed and revalidated.
+The remaining large chart state owner is deliberate, documented debt rather than an
+untested mechanical split.
+
+---
+
 # Behavior-Preserving Next.js Architecture Refactor
 
 Goal: reorganize the production Next.js application into explicit feature modules, leave App Router files focused on routing/composition, improve TypeScript and dependency hygiene, and preserve every existing route, DOM/CSS contract, interaction, calculation, request/response shape, persistence key, and server/client boundary.

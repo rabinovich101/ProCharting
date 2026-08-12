@@ -175,6 +175,21 @@ html[data-backtester-theme='light'] {
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  /* shadcn/ui primitives use the product palette without creating a second
+     visual system. Fallbacks keep generic controls complete outside themed
+     feature roots; chart-scoped tokens take over automatically inside them. */
+  --color-primary: var(--accent, #c2ef4e);
+  --color-primary-foreground: var(--accent-contrast, #150f23);
+  --color-secondary: var(--surface-2, #271d3e);
+  --color-secondary-foreground: var(--text-strong, #fffaff);
+  --color-muted: var(--surface-2, #271d3e);
+  --color-muted-foreground: var(--text-muted, #bdb8c0);
+  --color-accent: var(--surface-3, #362d59);
+  --color-accent-foreground: var(--text-strong, #fffaff);
+  --color-destructive: var(--negative, #fa7faa);
+  --color-border: var(--border-subtle, rgba(207, 207, 219, 0.16));
+  --color-input: var(--border-strong, rgba(121, 98, 140, 0.48));
+  --color-ring: var(--focus-ring, #9dc1f5);
   /* Motion. Canonical source: design/tokens.css. Theme-independent, so :root —
      the same reason the type tokens live here rather than on .chart-terminal. */
   --motion-fast: 120ms ease;

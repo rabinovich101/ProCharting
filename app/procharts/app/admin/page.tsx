@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { verifyAdminCookieValue } from "../../lib/admin-access";
 import { ADMIN_SESSION_COOKIE, sanitizeAdminNextPath } from "../../lib/admin-session";
 import { AdminShell } from "./admin-shell";
@@ -93,14 +95,16 @@ export default async function AdminLoginPage({ searchParams }: AdminLoginPagePro
           <input name="next" type="hidden" value={nextPath} />
           <label>
             <span>Username</span>
-            <input autoComplete="username" autoFocus name="username" required type="text" />
+            <Input autoComplete="username" autoFocus name="username" required type="text" variant="legacy" />
           </label>
           <label>
             <span>Password</span>
-            <input autoComplete="current-password" name="password" required type="password" />
+            <Input autoComplete="current-password" name="password" required type="password" variant="legacy" />
           </label>
           {statusMessage && <span className="admin-login-status">{statusMessage}</span>}
-          <button type="submit">Enter admin</button>
+          <Button type="submit" variant="legacy">
+            Enter admin
+          </Button>
         </form>
       </section>
     </AdminShell>
