@@ -120,14 +120,38 @@ const numberValue = (value: unknown) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const fetchJson = async (url: string): Promise<unknown> => {
-  const response = await fetch(url, { cache: 'no-store' });
+const waitForSignal = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const handleAbort = () =>
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException('Scanner request cancelled.', 'AbortError'),
+      );
+    signal.addEventListener('abort', handleAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', handleAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', handleAbort);
+        reject(error);
+      },
+    );
+  });
+};
+
+const fetchJson = async (url: string, signal?: AbortSignal): Promise<unknown> => {
+  const response = await fetch(url, { cache: 'no-store', signal });
   const data: unknown = await response.json();
   if (!response.ok) throw new Error(`Market provider returned HTTP ${response.status}.`);
   return data;
 };
 
-const fetchTradingViewStocks = async (): Promise<unknown> => {
+const fetchTradingViewStocks = async (signal?: AbortSignal): Promise<unknown> => {
   const response = await fetch(TRADINGVIEW_STOCK_SCAN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -141,30 +165,42 @@ const fetchTradingViewStocks = async (): Promise<unknown> => {
       range: [0, 20_000],
     }),
     cache: 'no-store',
+    signal,
   });
   const data: unknown = await response.json();
   if (!response.ok) throw new Error(`TradingView scanner returned HTTP ${response.status}.`);
   return data;
 };
 
-const withCachedRows = async (key: string, ttlMs: number, load: () => Promise<ScannerRow[]>) => {
+const withCachedRows = async (
+  key: string,
+  ttlMs: number,
+  load: () => Promise<ScannerRow[]>,
+  options: { allowStale?: boolean; signal?: AbortSignal } = {},
+) => {
+  options.signal?.throwIfAborted();
   const now = Date.now();
   const cached = memoryCache.get(key);
   if (cached && cached.expiresAt > now) return cached.rows;
 
-  const redisCached = await redisJsonCache.get<ScannerRow[]>(`scanner:${key}`);
+  const redisCached = await waitForSignal(
+    redisJsonCache.get<ScannerRow[]>(`scanner:${key}`),
+    options.signal,
+  );
   if (redisCached) {
     memoryCache.set(key, { expiresAt: now + ttlMs, rows: redisCached });
     return redisCached;
   }
 
   try {
-    const rows = await load();
+    const rows = await waitForSignal(load(), options.signal);
+    options.signal?.throwIfAborted();
     memoryCache.set(key, { expiresAt: now + ttlMs, rows });
-    await redisJsonCache.set(`scanner:${key}`, rows, ttlMs);
+    await waitForSignal(redisJsonCache.set(`scanner:${key}`, rows, ttlMs), options.signal);
     return rows;
   } catch (error) {
-    if (cached) return cached.rows;
+    if (options.signal?.aborted) throw error;
+    if (options.allowStale !== false && cached) return cached.rows;
     throw error;
   }
 };
@@ -219,16 +255,20 @@ export const normalizeBinanceScannerRows = (
   });
 };
 
-const loadBinanceMarket = (config: BinanceMarketConfig) =>
+const loadBinanceMarket = (
+  config: BinanceMarketConfig,
+  signal?: AbortSignal,
+  allowStale = true,
+) =>
   withCachedRows(config.key, CRYPTO_CACHE_MS, async () => {
     const [exchangeInfo, tickers] = await Promise.all([
-      fetchJson(config.exchangeInfoUrl),
-      fetchJson(config.tickerUrl),
+      fetchJson(config.exchangeInfoUrl, signal),
+      fetchJson(config.tickerUrl, signal),
     ]);
     return normalizeBinanceScannerRows(tickers, exchangeInfo, config);
-  });
+  }, { allowStale, signal });
 
-const loadBybitInstruments = async (category: BybitMarketConfig['category']) => {
+const loadBybitInstruments = async (category: BybitMarketConfig['category'], signal?: AbortSignal) => {
   const instruments: unknown[] = [];
   let cursor = '';
 
@@ -237,7 +277,7 @@ const loadBybitInstruments = async (category: BybitMarketConfig['category']) => 
     url.searchParams.set('category', category);
     url.searchParams.set('limit', '1000');
     if (cursor) url.searchParams.set('cursor', cursor);
-    const payload = await fetchJson(url.toString());
+    const payload = await fetchJson(url.toString(), signal);
     if (!isRecord(payload) || numberValue(payload.retCode) !== 0 || !isRecord(payload.result) || !Array.isArray(payload.result.list)) {
       throw new Error('Bybit returned an unexpected instruments payload.');
     }
@@ -296,26 +336,32 @@ export const normalizeBybitScannerRows = (
   });
 };
 
-const loadBybitMarket = (config: BybitMarketConfig) =>
+const loadBybitMarket = (
+  config: BybitMarketConfig,
+  signal?: AbortSignal,
+  allowStale = true,
+) =>
   withCachedRows(config.key, CRYPTO_CACHE_MS, async () => {
     const tickerUrl = new URL('https://api.bybit.com/v5/market/tickers');
     tickerUrl.searchParams.set('category', config.category);
     const [instruments, tickers] = await Promise.all([
-      loadBybitInstruments(config.category),
-      fetchJson(tickerUrl.toString()),
+      loadBybitInstruments(config.category, signal),
+      fetchJson(tickerUrl.toString(), signal),
     ]);
     return normalizeBybitScannerRows(tickers, instruments, config);
-  });
+  }, { allowStale, signal });
 
 const mapWithConcurrency = async <T, R>(
   values: readonly T[],
   concurrency: number,
   mapper: (value: T) => Promise<R>,
+  signal?: AbortSignal,
 ) => {
   const results = new Array<R>(values.length);
   let nextIndex = 0;
   const workers = Array.from({ length: Math.min(concurrency, values.length) }, async () => {
     while (nextIndex < values.length) {
+      signal?.throwIfAborted();
       const index = nextIndex++;
       results[index] = await mapper(values[index]!);
     }
@@ -324,17 +370,26 @@ const mapWithConcurrency = async <T, R>(
   return results;
 };
 
-const loadYahooGroup = (assetGroup: 'stocks' | 'indices') =>
-  withCachedRows(`yahoo-${assetGroup}`, YAHOO_CACHE_MS, async () => {
+const loadYahooGroup = (
+  assetGroup: 'stocks' | 'indices',
+  options: { signal?: AbortSignal; strict?: boolean } = {},
+) =>
+  withCachedRows(`yahoo-${assetGroup}${options.strict ? ':strict' : ''}`, YAHOO_CACHE_MS, async () => {
     const now = Date.now();
     const seeds = assetGroup === 'stocks'
       ? STOCK_SEEDS.map((seed) => ({ ...seed }))
       : INDEX_SEEDS.map(([symbol, name, exchange]) => ({ symbol, name, exchange, color: '#2962ff' }));
+    let unavailable = 0;
     const results = await mapWithConcurrency(seeds, 6, async (seed): Promise<ScannerRow | null> => {
       try {
-        const chart = await fetchYahooChartData(seed.symbol, '1d', now, now - YAHOO_LOOKBACK_MS);
+        const chart = await fetchYahooChartData(seed.symbol, '1d', now, now - YAHOO_LOOKBACK_MS, {
+          signal: options.signal,
+        });
         const latest = chart.candles[chart.candles.length - 1];
-        if (!latest) return null;
+        if (!latest) {
+          unavailable += 1;
+          return null;
+        }
         const price = chart.meta.regularMarketPrice ?? latest.close;
         const previous = getPreviousClose(chart.candles, chart.meta.chartPreviousClose) ?? price;
         const volume = chart.meta.regularMarketVolume ?? latest.volume;
@@ -357,19 +412,24 @@ const loadYahooGroup = (assetGroup: 'stocks' | 'indices') =>
           quoteVolume: price * volume,
           color: seed.color,
         };
-      } catch {
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        unavailable += 1;
         return null;
       }
-    });
+    }, options.signal);
+    if (options.strict && unavailable > 0) {
+      throw new Error(`${unavailable} ${assetGroup} symbols are temporarily unavailable.`);
+    }
     return results.filter((row): row is ScannerRow => row !== null);
-  });
+  }, { allowStale: !options.strict, signal: options.signal });
 
-const loadTradingViewStocks = () =>
+const loadTradingViewStocks = (signal?: AbortSignal, allowStale = true) =>
   withCachedRows('tradingview-stocks:v2', TRADINGVIEW_STOCK_CACHE_MS, async () => {
-    const rows = normalizeTradingViewStockRows(await fetchTradingViewStocks());
+    const rows = normalizeTradingViewStockRows(await fetchTradingViewStocks(signal));
     if (rows.length === 0) throw new Error('TradingView returned no stock scanner rows.');
     return rows;
-  });
+  }, { allowStale, signal });
 
 type TechnicalsBySymbol = Record<string, Record<string, number>>;
 type TechnicalsCacheEntry = { expiresAt: number; values: TechnicalsBySymbol };
@@ -397,7 +457,7 @@ const writeTechnicalsMemoryCache = (key: string, entry: TechnicalsCacheEntry) =>
   }
 };
 
-const fetchTradingViewTechnicals = async (columns: readonly string[]): Promise<unknown> => {
+const fetchTradingViewTechnicals = async (columns: readonly string[], signal?: AbortSignal): Promise<unknown> => {
   const response = await fetch(TRADINGVIEW_STOCK_SCAN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -411,6 +471,7 @@ const fetchTradingViewTechnicals = async (columns: readonly string[]): Promise<u
       range: [0, 20_000],
     }),
     cache: 'no-store',
+    signal,
   });
   const data: unknown = await response.json();
   if (!response.ok) throw new Error(`TradingView scanner returned HTTP ${response.status}.`);
@@ -419,12 +480,27 @@ const fetchTradingViewTechnicals = async (columns: readonly string[]): Promise<u
 
 const loadTradingViewTechnicals = async (
   columns: readonly string[],
+  signal?: AbortSignal,
 ): Promise<TechnicalsBySymbol> => {
   const sorted = Array.from(new Set(columns)).slice(0, SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS).sort();
   const key = `tradingview-technicals:${sorted.join(',')}`;
   const now = Date.now();
   const cached = readTechnicalsMemoryCache(key, now);
-  if (cached) return cached;
+  if (cached) {
+    signal?.throwIfAborted();
+    return cached;
+  }
+  if (signal) {
+    const values = normalizeTradingViewTechnicals(await fetchTradingViewTechnicals(sorted, signal), sorted);
+    if (Object.keys(values).length === 0) {
+      throw new Error('TradingView returned no technical indicator rows.');
+    }
+    writeTechnicalsMemoryCache(key, {
+      expiresAt: Date.now() + TRADINGVIEW_STOCK_CACHE_MS,
+      values,
+    });
+    return values;
+  }
   const inFlight = technicalsInFlight.get(key);
   if (inFlight) return inFlight;
   if (technicalsInFlight.size >= TRADINGVIEW_TECHNICAL_CACHE_MAX_ENTRIES) {
@@ -453,9 +529,10 @@ const loadTradingViewTechnicals = async (
 const withStockTechnicals = async (
   rows: ScannerRow[],
   indicatorColumns: readonly string[],
+  signal?: AbortSignal,
 ): Promise<ScannerRow[]> => {
   if (indicatorColumns.length === 0) return rows;
-  const technicals = await loadTradingViewTechnicals(indicatorColumns);
+  const technicals = await loadTradingViewTechnicals(indicatorColumns, signal);
   let mergedRows = 0;
   const rowsWithTechnicals = rows.map((row) => {
     const values = technicals[row.symbol];
@@ -472,25 +549,41 @@ export const loadScannerAssetGroup = async (
   group: ScannerAssetGroup,
   indicatorColumns: readonly string[] = [],
   requiresIndicatorData = indicatorColumns.length > 0,
+  options: { signal?: AbortSignal; strict?: boolean } = {},
 ): Promise<ScannerRow[]> => {
   if (group === 'stocks') {
     try {
-      return await withStockTechnicals(await loadTradingViewStocks(), indicatorColumns);
+      return await withStockTechnicals(
+        await loadTradingViewStocks(options.signal, !options.strict),
+        indicatorColumns,
+        options.signal,
+      );
     } catch (error) {
-      if (requiresIndicatorData) throw error;
-      return loadYahooGroup('stocks');
+      if (options.signal?.aborted || requiresIndicatorData || options.strict) throw error;
+      return loadYahooGroup('stocks', options);
     }
   }
   if (requiresIndicatorData) {
     throw new Error('Technical indicator filters are currently available for stocks only.');
   }
-  if (group === 'indices') return loadYahooGroup(group);
+  if (group === 'indices') return loadYahooGroup(group, options);
   const configs = group === 'spot'
     ? [BINANCE_MARKETS[0]!, BYBIT_MARKETS[0]!]
     : [...BINANCE_MARKETS.slice(1), ...BYBIT_MARKETS.slice(1)];
   const results = await Promise.allSettled(
-    configs.map((config) => 'exchangeInfoUrl' in config ? loadBinanceMarket(config) : loadBybitMarket(config)),
+    configs.map((config) =>
+      'exchangeInfoUrl' in config
+        ? loadBinanceMarket(config, options.signal, !options.strict)
+        : loadBybitMarket(config, options.signal, !options.strict),
+    ),
   );
+  options.signal?.throwIfAborted();
+  if (
+    options.strict &&
+    results.some((result) => result.status === 'rejected' || result.value.length === 0)
+  ) {
+    throw new Error(`The complete ${group} scanner universe is temporarily unavailable.`);
+  }
   const rows = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
   if (rows.length === 0) throw new Error(`No ${group} scanner providers are available.`);
   return rows;

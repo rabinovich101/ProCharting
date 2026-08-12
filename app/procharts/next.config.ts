@@ -2,6 +2,7 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["dejavu-fonts-ttf", "pdfkit"],
   // Turbopack infers its root from the nearest lockfile and can wander outside
   // the repo (there is a stray package-lock.json in $HOME), which breaks the
   // relative imports into `packages/` — e.g. lib/strategy.ts → packages/proscript.

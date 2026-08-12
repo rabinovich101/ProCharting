@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { scannerFilterIdentity, type ScannerFieldFilter, type ScannerRow } from '../lib/scanner';
+import {
+  createScannerCsv,
+  createScannerPdf,
+  scannerExportFilename,
+} from '../lib/scannerReport.server';
+import {
+  formatScannerTableValue,
+  parseScannerExportColumns,
+  SCANNER_PDF_MAX_COLUMNS,
+  scannerExportRowLimit,
+  serializeScannerExportColumns,
+  type ScannerTableColumn,
+} from '../lib/scannerTable';
+
+const row: ScannerRow = {
+  id: 'STOCK:TEST',
+  symbol: 'TEST',
+  name: ' \t=München 日本',
+  assetGroup: 'stocks',
+  venue: 'stocks',
+  market: 'NASDAQ',
+  currency: 'USD',
+  price: 210,
+  change: 2.5,
+  changePercent: 1.2,
+  high: 212,
+  low: 205,
+  volume: 50_000_000,
+  quoteVolume: 10_500_000_000,
+  technicals: { 'SRR@15:15': 212.1 },
+};
+
+const visibleColumns: ScannerTableColumn[] = [
+  { key: 'symbol', label: 'Symbol', format: 'text' },
+  { key: 'price', label: 'Price', format: 'price' },
+  { key: 'changePercent', label: 'Change', sublabel: '1D', format: 'percent' },
+];
+
+test('serializes visible columns and keeps provider text inert in CSV', async () => {
+  const columns = parseScannerExportColumns(serializeScannerExportColumns(visibleColumns), []);
+  assert.ok(columns);
+  assert.deepEqual(
+    columns.map((column) => column.key),
+    ['symbol', 'name', 'price', 'changePercent'],
+  );
+
+  const csv = await createScannerCsv({
+    rows: [row],
+    columns,
+    title: 'All markets',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+  });
+  assert.ok(csv.startsWith('\uFEFF"Symbol","Name","Price","Change (1D)"\r\n'));
+  assert.match(csv, /"TEST","' \t=München 日本","210 USD","\+1\.20%"/);
+});
+
+test('uses the server-owned format for provider text columns', () => {
+  const columns = parseScannerExportColumns(
+    [{ key: 'name', label: 'Name', format: 'ratio' }],
+    [],
+  );
+  assert.ok(columns);
+  assert.equal(columns[0]?.format, 'text');
+});
+
+test('hardens provider currency appended to a numeric display', async () => {
+  const csv = await createScannerCsv({
+    rows: [{ ...row, change: 1, currency: '+WEBSERVICE("https://evil.invalid")' }],
+    columns: [{ key: 'change', label: 'Change', format: 'change' }],
+    title: 'All markets',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+  });
+  assert.match(csv, /"'\+1 \+WEBSERVICE\(""https:\/\/evil\.invalid""\)"/);
+});
+
+test('reconnects a serialized S/R column to its active filter', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'srResistanceDistance',
+    operator: 'between',
+    value: '0',
+    valueTo: '2',
+    length: '15',
+    length2: '15',
+    timeframe: '1D',
+  };
+  const columns = parseScannerExportColumns(
+    [
+      {
+        key: 'srResistanceDistance',
+        label: '% to R',
+        sublabel: '15/15 1D',
+        format: 'percent',
+        levelFilterIdentity: scannerFilterIdentity(filter),
+      },
+    ],
+    [filter],
+  );
+  assert.ok(columns);
+  assert.equal(formatScannerTableValue(row, columns[0]), '+1.00%');
+});
+
+test('accepts the current Custom and Income statement view columns', () => {
+  const columns = parseScannerExportColumns(
+    [
+      { key: 'sector', label: 'Sector', format: 'text' },
+      { key: 'revenueGrowth', label: 'Revenue growth', format: 'percent' },
+    ],
+    [],
+  );
+  assert.ok(columns);
+  assert.deepEqual(
+    columns.map((column) => column.key),
+    ['sector', 'revenueGrowth'],
+  );
+});
+
+test('accepts every dynamic S/R column a valid scanner state can display', () => {
+  const filters = Array.from(
+    { length: 100 },
+    (_, index): ScannerFieldFilter => ({
+      field: index % 2 === 0 ? 'srResistanceDistance' : 'srSupportDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '2',
+      length: String((index % 100) + 1),
+      length2: String(((index + 1) % 100) + 1),
+      timeframe: '1D',
+    }),
+  );
+  const serialized = serializeScannerExportColumns([
+    ...visibleColumns,
+    ...filters.map(
+      (filter): ScannerTableColumn => ({
+        key: filter.field as 'srResistanceDistance' | 'srSupportDistance',
+        label: filter.field === 'srResistanceDistance' ? '% to R' : '% to S',
+        format: 'percent',
+        levelFilterIdentity: scannerFilterIdentity(filter),
+      }),
+    ),
+  ]);
+  const columns = parseScannerExportColumns(serialized, filters);
+  assert.ok(columns);
+  assert.equal(columns.length, 104);
+});
+
+test('bounds report work by both rows and selected cells', () => {
+  assert.equal(scannerExportRowLimit('csv', 13), 50_000);
+  assert.equal(scannerExportRowLimit('pdf', 13), 2_000);
+  assert.equal(scannerExportRowLimit('csv', 104), 19_230);
+  assert.equal(scannerExportRowLimit('pdf', 104), 769);
+  assert.equal(SCANNER_PDF_MAX_COLUMNS, 16);
+});
+
+test('stops CSV generation when its request is cancelled', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    createScannerCsv(
+      {
+        rows: [row],
+        columns: visibleColumns,
+        title: 'All markets',
+        viewLabel: 'Custom',
+        generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+      },
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  );
+});
+
+test('creates a Unicode-capable PDF and a deterministic safe filename', async () => {
+  const columns = parseScannerExportColumns(serializeScannerExportColumns(visibleColumns), []);
+  assert.ok(columns);
+  const generatedAt = new Date('2026-08-12T10:20:30.000Z');
+  const reportRows = Array.from({ length: 80 }, (_, index) => ({
+    ...row,
+    id: `${row.id}:${index}`,
+    symbol: `${row.symbol}${index + 1}`,
+  }));
+  const pdf = await createScannerPdf({
+    rows: reportRows,
+    columns,
+    title: 'Momentum leaders',
+    viewLabel: 'Custom',
+    generatedAt,
+  });
+
+  assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
+  assert.ok(pdf.byteLength > 2_000);
+  assert.ok((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length > 1);
+  assert.equal(scannerExportFilename('pdf', generatedAt), 'procharts-scanner-20260812-102030Z.pdf');
+});
+
+test('stops PDF generation when its request is cancelled', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    createScannerPdf(
+      {
+        rows: [row],
+        columns: visibleColumns,
+        title: 'All markets',
+        viewLabel: 'Custom',
+        generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+      },
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  );
+});
