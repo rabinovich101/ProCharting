@@ -4,6 +4,8 @@ import { test } from 'node:test';
 
 import {
   STRATEGY_METRICS_SCHEMA_VERSION,
+  compileProScript,
+  runCompiledProScript,
   type StrategyMetrics,
   type StrategySideStatistics,
   type StrategyTrade,
@@ -19,6 +21,7 @@ import {
   BacktestStorageError,
   BacktestValidationError,
   BacktestWorker,
+  cancelBacktestRun,
   claimBacktestRun,
   createBacktestApi,
   createBacktestRun,
@@ -744,7 +747,7 @@ test('worker compiles once, resumes only missing targets, and writes metrics wit
   let runCalls = 0;
   let claimCalls = 0;
   const writes: BacktestResultWrite[] = [];
-  let finalized: { cancelled: boolean } | null = null;
+  let finalized: { cancelled: boolean; portfolioInitialCapital: number | undefined } | null = null;
   const run = claimed();
   const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
   const worker = new BacktestWorker(db, {
@@ -763,16 +766,17 @@ test('worker compiles once, resumes only missing targets, and writes metrics wit
         writes.push(write);
         return true;
       },
-      finalize: async (_run, _worker, cancelled) => {
-        finalized = { cancelled };
+      finalize: async (_run, _worker, cancelled, portfolioInitialCapital) => {
+        finalized = { cancelled, portfolioInitialCapital };
       },
       fail: async () => assert.fail('valid source must not fail the run'),
-      compile: () => {
+      compile: (source) => {
         compileCalls += 1;
-        return {} as never;
+        return compileProScript(source);
       },
-      run: () => {
+      run: (program) => {
         runCalls += 1;
+        assert.equal(program.initialCapital, 5_000);
         return execution(metrics({ profitFactor: Number.POSITIVE_INFINITY }), [strategyTrade()]);
       },
     },
@@ -786,7 +790,130 @@ test('worker compiles once, resumes only missing targets, and writes metrics wit
   assert.equal(writes[0]!.metrics?.profitFactor, null);
   assert.equal(writes[0]!.metrics?.profitFactorState, 'infinite');
   assert.deepEqual(writes[0]!.trades, [strategyTrade()]);
-  assert.deepEqual(finalized, { cancelled: false });
+  assert.deepEqual(finalized, { cancelled: false, portfolioInitialCapital: 10_000 });
+});
+
+test('portfolio capital stays in USD across target allocation, P&L, and partial summaries', async () => {
+  const source = `strategy "USD portfolio"
+initial_capital = 10000
+commission = 0
+slippage = 0
+position_size = 50%
+enter long when close > 0`;
+  const candles = [
+    { time: Date.UTC(2026, 0, 5), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+    { time: Date.UTC(2026, 0, 6), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+    { time: Date.UTC(2026, 0, 7), open: 10, high: 11, low: 10, close: 11, volume: 100 },
+  ];
+  const writes: BacktestResultWrite[] = [];
+  let portfolioInitialCapital: number | undefined;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          strategySource: source,
+          progress: { total: 2, completed: 0, succeeded: 0, failed: 0 },
+        }),
+      pendingTargets: async () => [
+        { ordinal: 0, symbol: 'AAPL' },
+        { ordinal: 1, symbol: 'MSFT' },
+      ],
+      renew: async () => ({ cancellationRequested: false }),
+      loadCandles: async () => candles,
+      record: async (_id, _worker, _lease, write) => {
+        writes.push(write);
+        return true;
+      },
+      finalize: async (_run, _worker, _cancelled, initialCapital) => {
+        portfolioInitialCapital = initialCapital;
+      },
+      fail: async () => assert.fail('valid USD portfolio run must not fail'),
+      compile: compileProScript,
+      run: runCompiledProScript,
+    },
+  });
+
+  await worker.runOnce();
+
+  assert.equal(portfolioInitialCapital, 10_000);
+  assert.equal(writes.length, 2);
+  for (const write of writes) {
+    assert.equal(write.metrics?.initialCapital, 5_000);
+    assert.equal(write.metrics?.netProfit, 250);
+    assert.equal(write.metrics?.netProfitPercent, 5);
+    assert.equal(write.trades[0]?.quantity, 250);
+    assert.equal(write.trades[0]?.netPnl, 250);
+  }
+
+  const complete = summarizeBacktestResults(2, writes, portfolioInitialCapital);
+  assert.equal(complete.netProfit, 500);
+  assert.equal(complete.capitalWeightedReturnPercent, 5);
+
+  const partial = summarizeBacktestResults(
+    2,
+    [writes[0]!, { status: 'error', metrics: null }],
+    portfolioInitialCapital,
+  );
+  assert.equal(partial.netProfit, 250);
+  assert.equal(partial.capitalWeightedReturnPercent, 2.5);
+});
+
+test('cancelling before execution keeps the full USD budget in the final summary', async () => {
+  let finalized: { cancelled: boolean; initialCapital: number | undefined } | null = null;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      finalizeExpiredCancellations: async () => {},
+      claim: async () => claimed(),
+      pendingTargets: async () => [{ ordinal: 0, symbol: 'AAPL' }],
+      renew: async () => ({ cancellationRequested: true }),
+      loadCandles: async () => assert.fail('cancelled target must not load candles'),
+      record: async () => assert.fail('cancelled target must not be stored'),
+      finalize: async (_run, _worker, cancelled, initialCapital) => {
+        finalized = { cancelled, initialCapital };
+      },
+      fail: async () => assert.fail('cancellation is not a run failure'),
+      compile: compileProScript,
+      run: () => assert.fail('cancelled target must not execute'),
+    },
+  });
+
+  await worker.runOnce();
+  assert.deepEqual(finalized, { cancelled: true, initialCapital: 10_000 });
+});
+
+test('legacy runs resume with their original independent per-symbol capital', async () => {
+  let executedInitialCapital = 0;
+  let finalizedInitialCapital: number | undefined = Number.NaN;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      finalizeExpiredCancellations: async () => {},
+      claim: async () => claimed({ engineVersion: 'proscript-v1' }),
+      pendingTargets: async () => [{ ordinal: 1, symbol: 'MSFT' }],
+      renew: async () => ({ cancellationRequested: false }),
+      loadCandles: async () => [
+        { time: Date.UTC(2026, 0, 5), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+        { time: Date.UTC(2026, 0, 6), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+      ],
+      record: async () => true,
+      finalize: async (_run, _worker, _cancelled, initialCapital) => {
+        finalizedInitialCapital = initialCapital;
+      },
+      fail: async () => assert.fail('supported legacy runs must remain resumable'),
+      compile: compileProScript,
+      run: (program) => {
+        executedInitialCapital = program.initialCapital;
+        return execution();
+      },
+    },
+  });
+
+  await worker.runOnce();
+  assert.equal(executedInitialCapital, 10_000);
+  assert.equal(finalizedInitialCapital, undefined);
 });
 
 test('worker loads two guard rows and still executes the requested completed aggregate depth', async () => {
@@ -2210,25 +2337,118 @@ test('finalization atomically stores the summary and strips internal sketches be
   assert.doesNotMatch(JSON.stringify(summary), /returnQuantileSketch|centroids/);
 });
 
-test('expired cancellations and failed runs strip internal sketches behind their terminal fence', async () => {
-  let cancellationSql = '';
+test('queued cancellation persists a terminal summary immediately', async () => {
+  let persistedSummary: Record<string, unknown> | null = null;
+  const cancelledAt = new Date('2026-01-02T00:00:00.000Z');
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      if (text.startsWith('update public.strategy_backtest_runs')) {
+        return {
+          rowCount: 1,
+          rows: [
+            storedRunRow({
+              status: 'cancelled',
+              cancel_requested_at: cancelledAt,
+              completed_at: cancelledAt,
+            }),
+          ],
+        };
+      }
+      if (text.includes('select status, metrics from public.strategy_backtest_results')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('with finalized as')) {
+        persistedSummary = JSON.parse(String(values?.[4])) as Record<string, unknown>;
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes('select * from public.strategy_backtest_runs')) {
+        return {
+          rowCount: 1,
+          rows: [
+            storedRunRow({
+              status: 'cancelled',
+              summary: persistedSummary,
+              cancel_requested_at: cancelledAt,
+              completed_at: cancelledAt,
+            }),
+          ],
+        };
+      }
+      assert.fail(`Unexpected queued-cancellation query: ${text}`);
+    },
+  } as unknown as Db;
+
+  const cancelled = await cancelBacktestRun(db, resource().id);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.summary?.netProfit, 0);
+  assert.equal(cancelled.summary?.capitalWeightedReturnPercent, 0);
+  assert.equal(persistedSummary?.summarySchemaVersion, 2);
+});
+
+test('expired cancellation persists partial v2 P&L against the full USD budget', async () => {
+  const source = `strategy "Cancelled USD portfolio"
+initial_capital = 10000
+commission = 0
+slippage = 0
+position_size = 50%
+enter long when close > 0`;
+  const candles = [
+    { time: Date.UTC(2026, 0, 5), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+    { time: Date.UTC(2026, 0, 6), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+    { time: Date.UTC(2026, 0, 7), open: 10, high: 11, low: 10, close: 11, volume: 100 },
+  ];
+  const sleeveProgram = { ...compileProScript(source), initialCapital: 5_000 };
+  const persisted = normalizeStrategyMetrics(runCompiledProScript(sleeveProgram, candles).metrics);
+  const cancelledAt = new Date('2026-01-08T00:00:00.000Z');
+  const queries: Array<{ text: string; values: unknown[] | undefined }> = [];
   const cancellationDb = {
-    query: async (text: string) => {
-      cancellationSql = text;
-      return { rowCount: 1, rows: [] };
+    query: async (text: string, values?: unknown[]) => {
+      queries.push({ text, values });
+      if (text.startsWith('update public.strategy_backtest_runs')) {
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes("where status = 'cancelled'")) {
+        return {
+          rowCount: 1,
+          rows: [
+            storedRunRow({
+              status: 'cancelled',
+              strategy_source: source,
+              target_count: 2,
+              completed_count: 1,
+              succeeded_count: 1,
+              cancel_requested_at: cancelledAt,
+              completed_at: cancelledAt,
+            }),
+          ],
+        };
+      }
+      if (text.includes('select status, metrics from public.strategy_backtest_results')) {
+        return { rowCount: 1, rows: [{ status: 'success', metrics: persisted }] };
+      }
+      if (text.includes('with finalized as')) return { rowCount: 1, rows: [] };
+      assert.fail(`Unexpected expired-cancellation query: ${text}`);
     },
   } as unknown as Db;
 
   await finalizeExpiredCancelledRuns(cancellationDb);
-  assert.match(cancellationSql, /with finalized as/);
-  assert.match(cancellationSql, /status = 'running'/);
-  assert.match(cancellationSql, /returning id/);
+  assert.match(queries[0]!.text, /status = 'running'/);
+  assert.match(queries[1]!.text, /status = 'cancelled'/);
+  assert.match(queries[1]!.text, /summary is null/);
+  assert.match(queries[3]!.text, /with finalized as/);
+  assert.match(queries[3]!.text, /status = 'cancelled' and summary is null/);
   assert.match(
-    cancellationSql,
+    queries[3]!.text,
     /set metrics = result\.metrics #- '\{tradeStatistics,returnQuantileSketch\}'/,
   );
-  assert.match(cancellationSql, /from finalized/);
+  assert.match(queries[3]!.text, /from finalized/);
+  assert.deepEqual(queries[3]!.values?.slice(0, 4), [resource().id, 1, 1, 0]);
+  const summary = JSON.parse(String(queries[3]!.values?.[4])) as Record<string, unknown>;
+  assert.equal(summary.netProfit, 250);
+  assert.equal(summary.capitalWeightedReturnPercent, 2.5);
+});
 
+test('failed runs strip internal sketches behind their terminal fence', async () => {
   let failureSql = '';
   let failureValues: unknown[] | undefined;
   const failureDb = {

@@ -1,3 +1,90 @@
+# Backtester USD Portfolio Capital
+
+Goal: make ProScript `initial_capital` on `/backtester` represent one total USD
+portfolio budget, rather than silently multiplying that budget by the number of
+requested stocks, and verify every Net Profit amount and percentage from execution
+through presentation.
+
+## Investigation and invariants
+
+- The ProScript engine already interprets `initial_capital` as account currency for
+  one execution: position notional is `equity * position_size`, share quantity is
+  `notional / entryPrice`, and dollar P&L is `priceChange * quantity` less commissions.
+- The durable worker currently reuses that unchanged program for every target, so a
+  `$10,000` source run over ten stocks simulates `$100,000` of independent capital and
+  sums those ten accounts into the USD Net Profit tile.
+- Treat the configured value as one frozen USD budget. Divide it equally by the
+  requested target count before each per-symbol execution, then apply `position_size`
+  inside that allocation. Fractional shares remain supported by the existing engine.
+- A failed, cancelled, or not-yet-processed target keeps its allocation as idle cash:
+  it contributes zero P&L, while the overall Net Profit percentage retains the full
+  configured portfolio capital as its denominator.
+- Preserve per-symbol return percentages, trade statistics, cache-only execution,
+  target ordering, resume/idempotency, API shapes, and all completed historical runs.
+  Version the changed durable execution semantics so an active legacy run can resume
+  without mixing old per-stock capital with new portfolio allocation.
+- Keep the single-symbol Strategy Lab and MCP `backtest_proscript` behavior unchanged;
+  their one execution already uses the configured USD capital correctly.
+
+## Checklist
+
+- [x] Trace `initial_capital` from ProScript compilation through position quantity,
+      trade P&L, durable per-symbol execution, summary aggregation, and UI formatting.
+- [x] Identify the multiplication bug and define total-budget, failed-slice, and
+      backward-compatibility semantics.
+- [x] Add version-aware portfolio-capital allocation to the durable worker while
+      preserving legacy run resumption.
+- [x] Make aggregate Net Profit percentage use the frozen total USD capital for the new
+      engine semantics, including partial, failed, and cancelled runs.
+- [x] Add focused deterministic tests proving a `$10,000` two-stock run allocates
+      `$5,000` per stock, sums exact dollar P&L, and reports return against `$10,000`.
+- [x] Update the shared `/backtester` Language guide, market-data documentation, and
+      `ARCHITECTURE.md` with the USD portfolio-capital contract and engine version.
+- [x] Run focused formatting, lint, TypeScript, market-data/backtester tests, and the
+      production build; fix only regressions caused by this task.
+- [x] Verify `/backtester` with Playwright and browser DevTools, including the guide,
+      Net Profit money/percentage presentation, console, and failed requests.
+- [x] Remove task-created browser/test artifacts and stop task-started processes.
+- [x] Independently review the math and final diff, run `git diff --check`, complete the
+      review below, commit the task-only changes, push, and report preserved pre-existing
+      worktree changes separately.
+
+## Review
+
+Implementation and verification completed on 2026-08-12.
+
+- Durable `proscript-v2` runs now treat `initial_capital` as one total USD portfolio
+  budget. Each frozen target receives an equal sleeve and `position_size` is applied
+  inside that sleeve. Net Profit remains summed USD trade P&L, while its percentage
+  is measured against the full configured budget; failed, cancelled, and unprocessed
+  sleeves therefore remain cash rather than disappearing from the denominator.
+- Active `proscript-v1` runs remain resumable with their original full-capital-per-symbol
+  execution and successful-row denominator, so a recovered run cannot mix capital
+  models. Completed historical runs remain unchanged and must be rerun for v2 results.
+- Cancellation finalization now covers every durable path. Queued cancellations persist
+  a terminal zero summary immediately, and stale cancelled runs rebuild counters and
+  summary from stored rows before internal trade sketches are stripped. The recovery is
+  idempotent behind `status = 'cancelled' and summary is null`.
+- The Overview exposes the engine version and distinct v2/legacy disclosures, and the
+  Language guide, service README, and architecture contract explain the USD equal-sleeve
+  model and its static—not synchronized portfolio-equity—scope.
+- Deterministic coverage proves `$10,000` over two targets with `position_size = 50%`
+  creates `$5,000` sleeves, buys 250 shares at `$10`, earns `$250` per successful sleeve
+  at `$11`, reports `$500 / $10,000 = 5%` when both succeed, and `$250 / $10,000 = 2.5%`
+  when one slice fails or a partially completed run is recovered after cancellation.
+- The full market-data suite passes with 137 passes and one intentional host-dependent
+  skip. Market-data TypeScript/build, the complete app test suite, app TypeScript,
+  focused ESLint, the Next production build, and the full Chromium Backtester Playwright
+  suite pass. Final browser/DevTools-style inspection showed `Net Profit $1,000.00 10.00%`,
+  `proscript-v2`, the USD guide/disclosure, no overflow, and no actionable console,
+  page, response, or request errors.
+- Two independent read-only reviews confirmed the allocation math, v1 compatibility,
+  and cancellation concurrency/idempotency after the stale-cancellation gap found by
+  the first final review was fixed. Temporary screenshots/results, browser sessions,
+  and the task-started server were removed; `.env` and `AGENTS.md` were not changed.
+
+---
+
 # Next.js Architecture Refactor — Phase 2
 
 Goal: continue from the completed route-to-feature move and finish the remaining

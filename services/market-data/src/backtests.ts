@@ -33,11 +33,16 @@ export const BACKTEST_MAX_SELECTED_SYMBOLS = 500;
 export const BACKTEST_MAX_SOURCE_BYTES = 100_000;
 export const BACKTEST_MAX_PAGE_SIZE = 250;
 export const BACKTEST_FULL_MIN_COVERAGE = 0.9;
-export const BACKTEST_ENGINE_VERSION = 'proscript-v1';
+export const BACKTEST_ENGINE_VERSION = 'proscript-v2';
 export const BACKTEST_SUMMARY_SCHEMA_VERSION = 2;
 export const BACKTEST_DEFAULT_MAX_ACTIVE_SELECTED_RUNS = 8;
 export const BACKTEST_DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 export const BACKTEST_DEFAULT_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
+const BACKTEST_LEGACY_ENGINE_VERSION = 'proscript-v1';
+const BACKTEST_SUPPORTED_ENGINE_VERSIONS = new Set([
+  BACKTEST_LEGACY_ENGINE_VERSION,
+  BACKTEST_ENGINE_VERSION,
+]);
 
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1046,12 +1051,18 @@ export const cancelBacktestRun = async (db: Db, id: string): Promise<BacktestRun
             completed_at = case when status = 'queued' then now() else completed_at end,
             updated_at = now()
       where id = $1
-        and status in ('queued', 'running')
+        and (
+          status in ('queued', 'running')
+          or (status = 'cancelled' and cancel_requested_at is not null and summary is null)
+        )
       returning *`,
     [id],
   );
   const row = result.rows[0] as BacktestRunRow | undefined;
-  return row ? mapRun(row) : getBacktestRun(db, id);
+  if (!row) return getBacktestRun(db, id);
+  if (row.status !== 'cancelled') return mapRun(row);
+  await finalizeCancelledBacktestRun(db, row);
+  return getBacktestRun(db, id);
 };
 
 export interface BacktestApi {
@@ -1180,28 +1191,32 @@ export const claimBacktestRun = async (
 
 export const finalizeExpiredCancelledRuns = async (db: Db): Promise<void> => {
   await db.query(
-    `with finalized as (
-       update public.strategy_backtest_runs
-          set status = 'cancelled',
-              completed_at = coalesce(completed_at, now()),
-              lease_owner = null,
-              lease_expires_at = null,
-              updated_at = now()
-        where cancel_requested_at is not null
-          and (
-            status = 'queued'
-            or (
-              status = 'running'
-              and coalesce(lease_expires_at, '-infinity'::timestamptz) < now()
-            )
+    `update public.strategy_backtest_runs
+        set status = 'cancelled',
+            completed_at = coalesce(completed_at, now()),
+            lease_owner = null,
+            lease_expires_at = null,
+            updated_at = now()
+      where cancel_requested_at is not null
+        and (
+          status = 'queued'
+          or (
+            status = 'running'
+            and coalesce(lease_expires_at, '-infinity'::timestamptz) < now()
           )
-        returning id
-     )
-     update public.strategy_backtest_results as result
-        set metrics = result.metrics #- '{tradeStatistics,returnQuantileSketch}'
-       from finalized
-      where result.run_id = finalized.id and result.metrics is not null`,
+        )`,
   );
+  const pending = await db.query(
+    `select *
+       from public.strategy_backtest_runs
+      where status = 'cancelled'
+        and cancel_requested_at is not null
+        and summary is null
+      order by completed_at, id`,
+  );
+  for (const row of pending.rows as BacktestRunRow[]) {
+    await finalizeCancelledBacktestRun(db, row);
+  }
 };
 
 export const deleteExpiredBacktestRuns = async (
@@ -1609,6 +1624,7 @@ const summarizeSidePerformance = (
 export const summarizeBacktestResults = (
   requested: number,
   stored: readonly StoredBacktestResult[],
+  portfolioInitialCapital?: number,
 ): BacktestSummary => {
   const successful = stored.filter((row) => row.status === 'success');
   const metrics = successful.flatMap((row) => {
@@ -1616,7 +1632,13 @@ export const summarizeBacktestResults = (
     return parsed ? [parsed] : [];
   });
   const failed = stored.filter((row) => row.status === 'error').length;
-  const initialCapital = metrics.reduce((sum, entry) => sum + entry.initialCapital, 0);
+  const successfulInitialCapital = metrics.reduce((sum, entry) => sum + entry.initialCapital, 0);
+  const initialCapital =
+    portfolioInitialCapital !== undefined &&
+    Number.isFinite(portfolioInitialCapital) &&
+    portfolioInitialCapital > 0
+      ? portfolioInitialCapital
+      : successfulInitialCapital;
   const netProfit = metrics.reduce((sum, entry) => sum + entry.netProfit, 0);
   const totalTrades = metrics.reduce((sum, entry) => sum + entry.totalTrades, 0);
   const winningTrades = metrics.reduce((sum, entry) => sum + entry.winningTrades, 0);
@@ -1747,14 +1769,42 @@ export const summarizeBacktestResults = (
   };
 };
 
+const finalizeCancelledBacktestRun = async (db: Db, row: BacktestRunRow): Promise<void> => {
+  const stored = await loadStoredBacktestResults(db, row.id);
+  const portfolioInitialCapital =
+    row.engine_version === BACKTEST_ENGINE_VERSION
+      ? compileProScript(row.strategy_source).initialCapital
+      : undefined;
+  const summary = summarizeBacktestResults(row.target_count, stored, portfolioInitialCapital);
+  const completed = summary.succeeded + summary.failed;
+  await db.query(
+    `with finalized as (
+       update public.strategy_backtest_runs
+          set completed_count = $2,
+              succeeded_count = $3,
+              failed_count = $4,
+              summary = $5::jsonb,
+              updated_at = now()
+        where id = $1 and status = 'cancelled' and summary is null
+        returning id
+     )
+     update public.strategy_backtest_results as result
+        set metrics = result.metrics #- '{tradeStatistics,returnQuantileSketch}'
+       from finalized
+      where result.run_id = finalized.id and result.metrics is not null`,
+    [row.id, completed, summary.succeeded, summary.failed, JSON.stringify(summary)],
+  );
+};
+
 const finalizeBacktestRun = async (
   db: Db,
   run: ClaimedBacktestRun,
   workerId: string,
   cancelled: boolean,
+  portfolioInitialCapital?: number,
 ): Promise<void> => {
   const stored = await loadStoredBacktestResults(db, run.id);
-  const summary = summarizeBacktestResults(run.progress.total, stored);
+  const summary = summarizeBacktestResults(run.progress.total, stored, portfolioInitialCapital);
   const completed = summary.succeeded + summary.failed;
   const status: BacktestRunStatus = cancelled
     ? 'cancelled'
@@ -2098,7 +2148,12 @@ export interface BacktestWorkerDependencies {
     leaseMs: number,
     write: BacktestResultWrite,
   ): Promise<boolean>;
-  finalize(run: ClaimedBacktestRun, workerId: string, cancelled: boolean): Promise<void>;
+  finalize(
+    run: ClaimedBacktestRun,
+    workerId: string,
+    cancelled: boolean,
+    portfolioInitialCapital?: number,
+  ): Promise<void>;
   fail(id: string, workerId: string, error: unknown): Promise<void>;
   compile(source: string): CompiledProScript;
   run(
@@ -2175,7 +2230,8 @@ export class BacktestWorker {
       },
       record: (id, workerId, leaseMs, write) =>
         recordBacktestResult(db, id, workerId, leaseMs, write),
-      finalize: (run, workerId, cancelled) => finalizeBacktestRun(db, run, workerId, cancelled),
+      finalize: (run, workerId, cancelled, portfolioInitialCapital) =>
+        finalizeBacktestRun(db, run, workerId, cancelled, portfolioInitialCapital),
       fail: (id, workerId, error) => failBacktestRun(db, id, workerId, error),
       compile: compileProScript,
       run: (program, candles) => runCompiledProScript(program, candles),
@@ -2224,7 +2280,7 @@ export class BacktestWorker {
   }
 
   private async process(run: ClaimedBacktestRun): Promise<void> {
-    if (run.engineVersion !== BACKTEST_ENGINE_VERSION) {
+    if (!BACKTEST_SUPPORTED_ENGINE_VERSIONS.has(run.engineVersion)) {
       await this.dependencies.fail(
         run.id,
         this.workerId,
@@ -2234,6 +2290,7 @@ export class BacktestWorker {
       );
       return;
     }
+    const usesPortfolioCapital = run.engineVersion === BACKTEST_ENGINE_VERSION;
     let program: CompiledProScript;
     try {
       // Compilation is deliberately once per claimed run, never once per symbol.
@@ -2242,6 +2299,14 @@ export class BacktestWorker {
       await this.dependencies.fail(run.id, this.workerId, error);
       return;
     }
+
+    const portfolioInitialCapital = usesPortfolioCapital ? program.initialCapital : undefined;
+    const executionProgram = usesPortfolioCapital
+      ? {
+          ...program,
+          initialCapital: program.initialCapital / Math.max(1, run.progress.total),
+        }
+      : program;
 
     const targets = await this.dependencies.pendingTargets(run.id);
     const expectedBars =
@@ -2260,7 +2325,7 @@ export class BacktestWorker {
       const control = await this.dependencies.renew(run.id, this.workerId, this.leaseMs);
       if (!control) return;
       if (control.cancellationRequested) {
-        await this.dependencies.finalize(run, this.workerId, true);
+        await this.dependencies.finalize(run, this.workerId, true, portfolioInitialCapital);
         return;
       }
 
@@ -2283,7 +2348,7 @@ export class BacktestWorker {
               : 'Fewer than two completed cached candles were available.',
           );
         }
-        const execution = this.dependencies.run(program, candles);
+        const execution = this.dependencies.run(executionProgram, candles);
         const metrics = normalizeStrategyMetrics(execution.metrics);
         write = {
           symbol: target.symbol,
@@ -2319,7 +2384,12 @@ export class BacktestWorker {
 
     const control = await this.dependencies.renew(run.id, this.workerId, this.leaseMs);
     if (!control) return;
-    await this.dependencies.finalize(run, this.workerId, control.cancellationRequested);
+    await this.dependencies.finalize(
+      run,
+      this.workerId,
+      control.cancellationRequested,
+      portfolioInitialCapital,
+    );
   }
 }
 

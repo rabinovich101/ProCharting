@@ -78,6 +78,7 @@ export interface BacktesterSummary {
 
 export interface BacktesterRun {
   id: string;
+  engineVersion: string;
   scope: BacktesterScope | null;
   state: BacktesterRunState;
   total: number;
@@ -493,6 +494,7 @@ const normalizeRun = (payload: unknown): BacktesterRun => {
 
   return {
     id,
+    engineVersion: readString(record, ['engineVersion', 'engine_version']),
     scope:
       rawScope === 'full' || rawScope === 'all'
         ? 'all'

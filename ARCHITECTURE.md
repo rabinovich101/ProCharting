@@ -779,11 +779,14 @@ boundary; derived hourly aggregates retain the extra one-hour constituent guard.
 Legacy null-window runs retain their original completion rules so an active durable
 run cannot mix engine semantics across a deployment. Dated weekly/monthly reads
 canonicalize and deduplicate provider rows by period before execution.
-Every success row starts with the configured independent capital; aggregates use
-successful rows only, pool profit/loss and wins/trades, report exact median symbol
-return and worst single-symbol drawdown, and are explicitly not a pooled portfolio
-or combined equity curve. Per-row bars and history bounds remain visible because
-listings and cache coverage may differ.
+For current `proscript-v2` runs, `initial_capital` is one total USD portfolio
+budget. The worker divides it by the frozen requested-target count and runs every
+symbol with that equal slice; `position_size` is then applied inside the slice.
+Failed, cancelled, or unprocessed slices remain idle cash with zero P&L. Aggregates
+pool profit/loss and wins/trades from successful rows, report exact median symbol
+return and worst single-symbol drawdown, and form a static equal-allocation model,
+not a synchronized combined equity curve. Per-row bars and history bounds remain
+visible because listings and cache coverage may differ.
 
 #### Trade-quality Overview contract
 
@@ -791,22 +794,23 @@ The advanced Overview is one canonical scorecard rather than a second progress
 view. The always-visible operational tape owns Processed, Progress, Successful,
 and Failed; Overview retains only state, remaining work, elapsed time, and ETA
 before the scorecard's performance and trade-quality measures. `Net Profit`
-includes its return on summed independent initial capital, so the old
+includes its return on the one frozen USD initial-capital budget, so the old
 capital-weighted-mean tile is not repeated. `Win rate` and `Profit factor`
 replace their former "combined" tiles. The universe section retains `Profitable symbols`, exact
 `Median symbol return`, and worst single-symbol drawdown because those describe
 the cross-symbol distribution, not the pooled trade distribution.
 
-All trade-quality aggregates pool closed trades from **successful symbols only**;
-failed symbols contribute to run status but not to any denominator. End-of-data
-liquidations remain closed trades. A zero-P&L trade counts in Total trades, counts
+All trade-quality aggregates pool closed trades from **successful symbols only**.
+Failed symbols contribute to run status and keep their allocation as idle cash in
+the Net Profit percentage denominator, but do not enter symbol or trade ratios.
+End-of-data liquidations remain closed trades. A zero-P&L trade counts in Total trades, counts
 as neither a winner nor a loser, and remains in the win-rate, average-return,
 median-return, expectancy, holding-period, and side denominators. The scorecard
 uses these definitions:
 
 | Measure                         | Definition and scope                                                                                                                                                                                                   |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Net Profit                      | `sum(netPnl)` across all pooled trades. Its percentage detail is `sum(netPnl) / sum(initialCapital) * 100`, where each successful symbol contributes its independently configured initial capital.                     |
+| Net Profit                      | `sum(netPnl)` across all pooled trades. Its percentage detail is `sum(netPnl) / initial_capital * 100`, where `initial_capital` is the full frozen USD budget and failed/unprocessed allocations remain cash.          |
 | Total / winning / losing trades | Count every closed trade; winner means `netPnl > 0`, loser means `netPnl < 0`, and flat means `netPnl = 0`.                                                                                                            |
 | Win rate                        | `winningTrades / totalTrades * 100`; flat trades therefore remain in the denominator.                                                                                                                                  |
 | Average winner / loser          | `sum(positive netPnl) / winningTrades` and `sum(negative netPnl) / losingTrades`. The loser remains negative. Percentage details use the same subsets' arithmetic mean trade returns.                                  |
@@ -837,12 +841,18 @@ finalized per-symbol metrics document in the same finalization transaction, and
 are never exposed by result APIs. The terminal summary persists only the median
 value and whether it is estimated.
 
-This is a JSONB contract evolution: ProScript metrics and durable summaries carry
-schema version 2, while the existing tables and columns remain valid. It requires
-no SQL migration and does not change `BACKTEST_ENGINE_VERSION` from
-`proscript-v1`, because trade execution semantics and strategy reproducibility
-remain on the same engine boundary. A missing metrics version is legacy v1. If
-even one successful row in a run lacks the complete v2 sufficient statistics,
+ProScript metrics and durable summaries retain JSONB schema version 2, and the
+existing tables and columns remain valid. The total-USD allocation changes durable
+execution semantics, so new runs use `BACKTEST_ENGINE_VERSION = proscript-v2`.
+The worker recognizes active `proscript-v1` jobs and resumes them with their
+original independent per-symbol capital and successful-row return denominator;
+this preserves already-written rows instead of mixing capital models. Completed
+historical summaries remain unchanged, unsupported versions still fail safely, and
+no SQL migration is required. Queued cancellations persist a terminal summary
+immediately, and stale cancellation recovery rebuilds counters and the summary from
+stored rows before removing internal sketches, so worker loss cannot bypass the
+versioned capital denominator. A missing metrics version is legacy v1. If even one
+successful row in a run lacks the complete v2 sufficient statistics,
 v2-dependent return distribution, extrema, R, streak, holding-period, and
 directional fields are unavailable (`null`, rendered `—`) rather than reported
 as zero or as a misleading partial aggregate. Values derivable from v1 rows—Net
