@@ -54,6 +54,13 @@ ensure_market_data_url_env() {
   fi
 }
 
+# The production app is reachable only through Cloudflare Tunnel, which
+# overwrites this header at the trusted edge before forwarding to localhost.
+# Other deployments must opt into the header their own proxy sanitizes.
+configure_backtester_client_ip_header() {
+  export BACKTESTER_TRUSTED_CLIENT_IP_HEADER="${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-cf-connecting-ip}"
+}
+
 # Keep the Compose invocation identical for start and failure diagnostics.
 market_data_compose() {
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
@@ -106,7 +113,21 @@ validate_universe_payload() {
 }
 
 probe_market_data_service() {
-  curl -fsS "http://127.0.0.1:${MARKET_DATA_PORT}/health" >/dev/null &&
+  market_data_compose exec -T market-data node --input-type=module -e '
+    const { PythonRunnerClient } = await import("./dist/services/market-data/src/python-runner.js");
+    const socketPath = process.env.PYTHON_RUNNER_SOCKET_PATH;
+    if (!socketPath) process.exit(1);
+    const compiler = new PythonRunnerClient(
+      { socketPath },
+      { timeoutMs: Number(process.env.PYTHON_RUNNER_TIMEOUT_MS || 2000) },
+    );
+    const program = await compiler.compile(`from procharting import strategy, enter_long
+strategy("Deploy readiness")
+enter_long(close > open)`);
+    if (program.title !== "Deploy readiness") process.exit(1);
+  ' \
+      >/dev/null &&
+    curl -fsS "http://127.0.0.1:${MARKET_DATA_PORT}/health" >/dev/null &&
     curl -fsS "http://127.0.0.1:${MARKET_DATA_PORT}/backtests/universe?q=&offset=0&limit=1" |
       validate_universe_payload
 }
@@ -116,6 +137,8 @@ dump_market_data_diagnostics() {
   market_data_compose ps >&2 || true
   echo "Market-data logs (last 120 lines):" >&2
   market_data_compose logs --tail=120 market-data >&2 || true
+  echo "Python compiler logs (last 120 lines):" >&2
+  market_data_compose logs --tail=120 python-runner >&2 || true
 }
 
 # Starts (or rebuilds) the market-data lake container next to the Supabase
@@ -219,6 +242,7 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 ensure_market_data_url_env
+configure_backtester_client_ip_header
 
 for local_env_file in .env.local .env.production.local; do
   if [[ -f "$local_env_file" ]]; then

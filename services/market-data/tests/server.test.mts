@@ -4,10 +4,11 @@ import http from 'node:http';
 import { test } from 'node:test';
 import { Readable } from 'node:stream';
 
-import { createServer } from '../src/server.ts';
+import { BACKTEST_CREATE_MAX_BODY_BYTES, createServer } from '../src/server.ts';
 import {
   BacktestCapacityError,
   BacktestConflictError,
+  BacktestDependencyError,
   type BacktestApi,
   type BacktestRunResource,
 } from '../src/backtests.ts';
@@ -17,6 +18,7 @@ const backtestRun = (): BacktestRunResource => ({
   id: '11111111-1111-4111-8111-111111111111',
   scope: 'selected',
   status: 'queued',
+  strategyLanguage: 'proscript',
   strategyHash: 'a'.repeat(64),
   engineVersion: 'proscript-v1',
   timeframe: '1d',
@@ -58,6 +60,122 @@ test('backtest queue capacity is exposed as a retryable 429', async () => {
     });
     assert.equal(response.status, 429);
     assert.equal(response.headers.get('retry-after'), '30');
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('Python compiler outages are exposed as a retryable 503', async () => {
+  const backtests = {
+    universe: () => assert.fail('not used'),
+    create: async () => {
+      throw new BacktestDependencyError('Python strategy validation service is unavailable.');
+    },
+    get: async () => assert.fail('not used'),
+    results: async () => assert.fail('not used'),
+    trades: async () => assert.fail('not used'),
+    cancel: async () => assert.fail('not used'),
+  } as unknown as BacktestApi;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, { backtests });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/backtests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('retry-after'), '30');
+    assert.deepEqual(await response.json(), {
+      error: 'Python strategy validation service is unavailable.',
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('backtest create bodies are rejected at the service boundary before parsing or admission', async () => {
+  let createCalls = 0;
+  const backtests = {
+    universe: () => assert.fail('not used'),
+    create: async () => {
+      createCalls += 1;
+      return backtestRun();
+    },
+  } as unknown as BacktestApi;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, { backtests });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/backtests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(BACKTEST_CREATE_MAX_BODY_BYTES + 1),
+    });
+    assert.equal(response.status, 413);
+    assert.match(String(((await response.json()) as { error?: unknown }).error), /131,072 bytes/);
+    assert.equal(createCalls, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('health fails when the configured Python compiler cannot complete a real compile', async () => {
+  let pythonReady = false;
+  const backtests = {
+    pythonReady: async () => pythonReady,
+  } as unknown as BacktestApi;
+  const db = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  const server = createServer(db, { backtests });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const unhealthy = await fetch(`${origin}/health`);
+    assert.equal(unhealthy.status, 503);
+    assert.deepEqual(await unhealthy.json(), { ok: false, db: 'up', python: 'down' });
+
+    pythonReady = true;
+    const healthy = await fetch(`${origin}/health`);
+    assert.equal(healthy.status, 200);
+    assert.deepEqual(await healthy.json(), { ok: true, db: 'up', python: 'up' });
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
@@ -161,66 +279,70 @@ test('external ingest rejects an invalid row instead of silently storing a parti
   }
 });
 
-test('disconnecting a candles client aborts the in-flight upstream request', { timeout: 3_000 }, async () => {
-  const originalFetch = globalThis.fetch;
-  let upstreamCalls = 0;
-  let markStarted!: () => void;
-  let markAborted!: () => void;
-  const upstreamStarted = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
-  const upstreamAborted = new Promise<void>((resolve) => {
-    markAborted = resolve;
-  });
-
-  globalThis.fetch = ((_input, init) => {
-    upstreamCalls += 1;
-    markStarted();
-    const signal = init?.signal;
-    return new Promise<Response>((_resolve, reject) => {
-      if (!signal) {
-        reject(new Error('Expected an upstream abort signal.'));
-        return;
-      }
-      const rejectAbort = () => {
-        markAborted();
-        reject(signal.reason);
-      };
-      if (signal.aborted) rejectAbort();
-      else signal.addEventListener('abort', rejectAbort, { once: true });
+test(
+  'disconnecting a candles client aborts the in-flight upstream request',
+  { timeout: 3_000 },
+  async () => {
+    const originalFetch = globalThis.fetch;
+    let upstreamCalls = 0;
+    let markStarted!: () => void;
+    let markAborted!: () => void;
+    const upstreamStarted = new Promise<void>((resolve) => {
+      markStarted = resolve;
     });
-  }) as typeof fetch;
-
-  const db = {
-    query: async () => ({ rowCount: 0, rows: [] }),
-  } as unknown as Db;
-  const server = createServer(db);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  let clientRequest: http.ClientRequest | null = null;
-
-  try {
-    const address = server.address();
-    assert.ok(address && typeof address === 'object');
-    clientRequest = http.get(
-      `http://127.0.0.1:${address.port}/candles?venue=indices&symbol=%5EGSPC&interval=1d&limit=10`,
-    );
-    clientRequest.on('error', () => {
-      // Expected when the test intentionally disconnects before a response.
+    const upstreamAborted = new Promise<void>((resolve) => {
+      markAborted = resolve;
     });
 
-    await upstreamStarted;
-    clientRequest.destroy();
-    await upstreamAborted;
-    assert.equal(upstreamCalls, 1, 'disconnect cancellation must not start an upstream retry');
-  } finally {
-    clientRequest?.destroy();
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-    globalThis.fetch = originalFetch;
-  }
-});
+    globalThis.fetch = ((_input, init) => {
+      upstreamCalls += 1;
+      markStarted();
+      const signal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        if (!signal) {
+          reject(new Error('Expected an upstream abort signal.'));
+          return;
+        }
+        const rejectAbort = () => {
+          markAborted();
+          reject(signal.reason);
+        };
+        if (signal.aborted) rejectAbort();
+        else signal.addEventListener('abort', rejectAbort, { once: true });
+      });
+    }) as typeof fetch;
+
+    const db = {
+      query: async () => ({ rowCount: 0, rows: [] }),
+    } as unknown as Db;
+    const server = createServer(db);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    let clientRequest: http.ClientRequest | null = null;
+
+    try {
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      clientRequest = http.get(
+        `http://127.0.0.1:${address.port}/candles?venue=indices&symbol=%5EGSPC&interval=1d&limit=10`,
+      );
+      clientRequest.on('error', () => {
+        // Expected when the test intentionally disconnects before a response.
+      });
+
+      await upstreamStarted;
+      clientRequest.destroy();
+      await upstreamAborted;
+      assert.equal(upstreamCalls, 1, 'disconnect cancellation must not start an upstream retry');
+    } finally {
+      clientRequest?.destroy();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+      globalThis.fetch = originalFetch;
+    }
+  },
+);
 
 test('backtest HTTP routes expose the documented universe/job/results/trades/export/cancel contract', async () => {
   const calls: Array<{ name: string; value: unknown }> = [];

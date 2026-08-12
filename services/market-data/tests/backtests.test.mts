@@ -17,6 +17,7 @@ import {
   BACKTEST_TRADE_SORTS,
   BacktestCapacityError,
   BacktestConflictError,
+  BacktestDependencyError,
   BacktestNotFoundError,
   BacktestStorageError,
   BacktestValidationError,
@@ -46,6 +47,10 @@ import type { Db } from '../src/db.ts';
 import { INTERVAL_MS, INTERVALS } from '../src/intervals.ts';
 import { parseBacktestUniverse } from '../src/universe.ts';
 import { aggregateCandles } from '../src/upstream/stocks.ts';
+import {
+  PYTHON_BACKTEST_ENGINE_VERSION,
+  PythonStrategyValidationError,
+} from '../src/python-runner.ts';
 
 const sideStatistics = (
   overrides: Partial<StrategySideStatistics> = {},
@@ -177,6 +182,7 @@ const resource = (overrides: Partial<BacktestRunResource> = {}): BacktestRunReso
   id: '11111111-1111-4111-8111-111111111111',
   scope: 'selected',
   status: 'running',
+  strategyLanguage: 'proscript',
   strategyHash: 'a'.repeat(64),
   engineVersion: BACKTEST_ENGINE_VERSION,
   timeframe: '1d',
@@ -198,6 +204,7 @@ const resource = (overrides: Partial<BacktestRunResource> = {}): BacktestRunReso
 const claimed = (overrides: Partial<ClaimedBacktestRun> = {}): ClaimedBacktestRun => ({
   ...resource(),
   strategySource: 'strategy "test"\nenter long when close > 0',
+  loweredStrategySource: null,
   ...overrides,
 });
 
@@ -205,7 +212,9 @@ const storedRunRow = (overrides: Record<string, unknown> = {}): Record<string, u
   id: '11111111-1111-4111-8111-111111111111',
   scope: 'selected',
   status: 'queued',
+  strategy_language: 'proscript',
   strategy_source: 'strategy "test"\nenter long when close > 0',
+  lowered_strategy_source: null,
   strategy_hash: createHash('sha256')
     .update('strategy "test"\nenter long when close > 0')
     .digest('hex'),
@@ -249,6 +258,7 @@ test('create validation freezes selected targets and accepts every interval for 
   );
   assert.deepEqual(selected.targets, ['AAPL', 'MSFT']);
   assert.equal(selected.input.asOf, 123_456);
+  assert.equal(selected.input.strategyLanguage, 'proscript');
   assert.equal(selected.input.startTime, null);
   assert.equal(selected.input.endTime, null);
 
@@ -323,6 +333,36 @@ test('create validation freezes selected targets and accepts every interval for 
         123_456,
       ),
     (error) => error instanceof BacktestValidationError && /future/.test(error.message),
+  );
+  const python = parseCreateBacktestInput(
+    {
+      scope: 'selected',
+      strategyLanguage: 'python',
+      symbols: ['AAPL'],
+      strategySource: 'from procharting import strategy',
+      timeframe: '1d',
+      requestedBars: 100,
+    },
+    universe,
+    123_456,
+  );
+  assert.equal(python.input.strategyLanguage, 'python');
+  assert.throws(
+    () =>
+      parseCreateBacktestInput(
+        {
+          scope: 'full',
+          strategyLanguage: 'python',
+          universeVersion: universe.version,
+          strategySource: 'from procharting import strategy',
+          timeframe: '1d',
+          requestedBars: 100,
+        },
+        universe,
+        123_456,
+      ),
+    (error) =>
+      error instanceof BacktestValidationError && /selected symbols only/.test(error.message),
   );
 });
 
@@ -400,6 +440,106 @@ test('invalid ProScript is rejected before a durable run is inserted', async () 
       error instanceof BacktestValidationError && /Invalid strategySource/.test(error.message),
   );
   assert.equal(queryCalls, 0);
+});
+
+test('Python admission atomically persists the exact accepted lowered ProScript', async () => {
+  const pythonSource = 'from procharting import strategy, enter_long\nstrategy("Frozen")';
+  const loweredSource = 'strategy "Frozen"\ninitial_capital = 25000\nenter long when close > 0';
+  let compilerCalls = 0;
+  let insertValues: unknown[] | undefined;
+  const client = {
+    query: async (text: string, values?: unknown[]) => {
+      if (/count\(\*\)/.test(text)) return { rowCount: 1, rows: [{ count: 0 }] };
+      if (text.includes('select * from inserted_run')) {
+        insertValues = values;
+        return {
+          rowCount: 1,
+          rows: [
+            storedRunRow({
+              id: values?.[0],
+              strategy_language: values?.[12],
+              strategy_source: values?.[2],
+              lowered_strategy_source: values?.[13],
+              strategy_hash: values?.[3],
+              engine_version: values?.[4],
+            }),
+          ],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+    release: () => {},
+  };
+  const db = {
+    query: async () => ({ rowCount: 1, rows: [{ count: 0 }] }),
+    connect: async () => client,
+  } as unknown as Db;
+
+  const run = await createBacktestRun(
+    db,
+    {
+      scope: 'selected',
+      strategyLanguage: 'python',
+      symbols: ['AAPL'],
+      universeVersion: 'test-version',
+      strategySource: pythonSource,
+      timeframe: '1d',
+      requestedBars: 100,
+      asOf: 123_456,
+    },
+    ['AAPL'],
+    8,
+    {
+      engineVersion: PYTHON_BACKTEST_ENGINE_VERSION,
+      compile: async () => {
+        compilerCalls += 1;
+        return compileProScript(loweredSource);
+      },
+    },
+  );
+
+  assert.equal(compilerCalls, 1);
+  assert.equal(run.strategyLanguage, 'python');
+  assert.equal(run.engineVersion, PYTHON_BACKTEST_ENGINE_VERSION);
+  assert.equal(insertValues?.[2], pythonSource);
+  assert.equal(insertValues?.[12], 'python');
+  assert.equal(insertValues?.[13], loweredSource);
+});
+
+test('Python runs fail closed before insertion unless the isolated compiler accepts them', async () => {
+  let queryCalls = 0;
+  const db = {
+    query: async () => {
+      queryCalls += 1;
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+  const input = {
+    scope: 'selected',
+    strategyLanguage: 'python',
+    symbols: ['AAPL'],
+    universeVersion: 'test-version',
+    strategySource: 'import os',
+    timeframe: '1d',
+    requestedBars: 100,
+    asOf: 123_456,
+  } as const;
+
+  await assert.rejects(
+    createBacktestRun(db, input, ['AAPL']),
+    (error) => error instanceof BacktestDependencyError && /not configured/.test(error.message),
+  );
+  await assert.rejects(
+    createBacktestRun(db, input, ['AAPL'], 8, {
+      engineVersion: PYTHON_BACKTEST_ENGINE_VERSION,
+      compile: async () => {
+        throw new PythonStrategyValidationError('Import "os" is not allowed.');
+      },
+    }),
+    (error) =>
+      error instanceof BacktestValidationError && /Import "os" is not allowed/.test(error.message),
+  );
+  assert.equal(queryCalls, 1, 'the cheap queue preflight may read, but validation must not insert');
 });
 
 test('profit-factor serialization distinguishes finite, infinite, and undefined values', () => {
@@ -791,6 +931,91 @@ test('worker compiles once, resumes only missing targets, and writes metrics wit
   assert.equal(writes[0]!.metrics?.profitFactorState, 'infinite');
   assert.deepEqual(writes[0]!.trades, [strategyTrade()]);
   assert.deepEqual(finalized, { cancelled: false, portfolioInitialCapital: 10_000 });
+});
+
+test('worker executes the frozen lowered Python source and preserves portfolio capital', async () => {
+  let proscriptCompileCalls = 0;
+  let finalizedCapital: number | undefined;
+  const loweredSource =
+    'strategy "Frozen Python"\ninitial_capital = 10000\nenter long when close > 0';
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          engineVersion: PYTHON_BACKTEST_ENGINE_VERSION,
+          strategyLanguage: 'python',
+          strategySource: 'this original Python must never reach ProScript',
+          loweredStrategySource: loweredSource,
+        }),
+      compile: (source) => {
+        proscriptCompileCalls += 1;
+        assert.equal(source, loweredSource);
+        return compileProScript(source);
+      },
+      pendingTargets: async () => [],
+      renew: async () => ({ cancellationRequested: false }),
+      finalize: async (_run, _workerId, _cancelled, capital) => {
+        finalizedCapital = capital;
+      },
+      fail: async () => {
+        throw new Error('Python compilation should not fail.');
+      },
+    },
+  });
+
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(proscriptCompileCalls, 1);
+  assert.equal(finalizedCapital, 10_000);
+});
+
+test('worker fails closed when a Python run has no frozen lowered source', async () => {
+  let failure = '';
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () =>
+        claimed({
+          engineVersion: PYTHON_BACKTEST_ENGINE_VERSION,
+          strategyLanguage: 'python',
+          loweredStrategySource: null,
+        }),
+      fail: async (_id, _workerId, error) => {
+        failure = error instanceof Error ? error.message : String(error);
+      },
+    },
+  });
+
+  assert.equal(await worker.runOnce(), true);
+  assert.match(failure, /missing its frozen lowered strategy source/);
+});
+
+test('worker fails closed when frozen language and engine metadata disagree', async () => {
+  let failure = '';
+  let compiled = false;
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const worker = new BacktestWorker(db, {
+    dependencies: {
+      cleanupExpiredRuns: async () => 0,
+      finalizeExpiredCancellations: async () => {},
+      claim: async () => claimed({ strategyLanguage: 'python' }),
+      compile: () => {
+        compiled = true;
+        return {} as never;
+      },
+      fail: async (_id, _workerId, error) => {
+        failure = error instanceof Error ? error.message : String(error);
+      },
+    },
+  });
+
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(compiled, false);
+  assert.match(failure, /does not match/);
 });
 
 test('portfolio capital stays in USD across target allocation, P&L, and partial summaries', async () => {
@@ -2057,7 +2282,10 @@ test('every sortable trade column maps to a fixed expression and nothing else do
   }
   for (const [index, column] of columns.entries()) {
     const pagedSql = seen[index]!.match(PAGED_SUBQUERY)?.[1];
-    assert.ok(pagedSql?.includes(`order by ${BACKTEST_TRADE_SORTS[column]} asc nulls last`), column);
+    assert.ok(
+      pagedSql?.includes(`order by ${BACKTEST_TRADE_SORTS[column]} asc nulls last`),
+      column,
+    );
   }
 });
 
@@ -2205,6 +2433,7 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
               id: values![0],
               scope: values![1],
               status: 'queued',
+              strategy_language: values![12],
               strategy_source: values![2],
               strategy_hash: values![3],
               engine_version: values![4],
@@ -2262,6 +2491,8 @@ test('run creation is atomic and lease/result SQL is fenced and idempotent', asy
     asOf,
     'v1',
     2,
+    'proscript',
+    null,
     ['AAPL', 'MSFT'],
   ]);
 
@@ -2446,6 +2677,112 @@ enter long when close > 0`;
   const summary = JSON.parse(String(queries[3]!.values?.[4])) as Record<string, unknown>;
   assert.equal(summary.netProfit, 250);
   assert.equal(summary.capitalWeightedReturnPercent, 2.5);
+});
+
+test('Python cancellation recovery uses its frozen lowering, never the original Python', async () => {
+  const loweredSource = `strategy "Cancelled frozen Python"
+initial_capital = 10000
+commission = 0
+slippage = 0
+position_size = 50%
+enter long when close > 0`;
+  const candles = [
+    { time: Date.UTC(2026, 0, 5), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+    { time: Date.UTC(2026, 0, 6), open: 10, high: 10, low: 10, close: 10, volume: 100 },
+    { time: Date.UTC(2026, 0, 7), open: 10, high: 11, low: 10, close: 11, volume: 100 },
+  ];
+  const persisted = normalizeStrategyMetrics(
+    runCompiledProScript({ ...compileProScript(loweredSource), initialCapital: 5_000 }, candles)
+      .metrics,
+  );
+  const cancelledAt = new Date('2026-01-08T00:00:00.000Z');
+  let finalizationValues: unknown[] | undefined;
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      if (text.startsWith('update public.strategy_backtest_runs')) {
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes("where status = 'cancelled'")) {
+        return {
+          rowCount: 1,
+          rows: [
+            storedRunRow({
+              status: 'cancelled',
+              strategy_language: 'python',
+              strategy_source: 'raise RuntimeError("must never execute or compile")',
+              lowered_strategy_source: loweredSource,
+              engine_version: PYTHON_BACKTEST_ENGINE_VERSION,
+              target_count: 2,
+              completed_count: 1,
+              succeeded_count: 1,
+              cancel_requested_at: cancelledAt,
+              completed_at: cancelledAt,
+            }),
+          ],
+        };
+      }
+      if (text.includes('select status, metrics from public.strategy_backtest_results')) {
+        return { rowCount: 1, rows: [{ status: 'success', metrics: persisted }] };
+      }
+      if (text.includes('with finalized as')) {
+        finalizationValues = values;
+        return { rowCount: 1, rows: [] };
+      }
+      assert.fail(`Unexpected Python cancellation query: ${text}`);
+    },
+  } as unknown as Db;
+
+  await finalizeExpiredCancelledRuns(db);
+  const summary = JSON.parse(String(finalizationValues?.[4])) as Record<string, unknown>;
+  assert.equal(summary.netProfit, 250);
+  assert.equal(summary.capitalWeightedReturnPercent, 2.5);
+});
+
+test('invalid cancelled metadata is bounded and cannot starve later recovery rows', async () => {
+  const secondRunId = '22222222-2222-4222-8222-222222222222';
+  const finalizations: Array<{ id: unknown; error: unknown }> = [];
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      if (text.startsWith('update public.strategy_backtest_runs')) {
+        return { rowCount: 2, rows: [] };
+      }
+      if (text.includes("where status = 'cancelled'")) {
+        return {
+          rowCount: 2,
+          rows: [
+            storedRunRow({
+              status: 'cancelled',
+              strategy_language: 'python',
+              strategy_source: 'original Python is inert',
+              lowered_strategy_source: 'not valid ProScript',
+              engine_version: PYTHON_BACKTEST_ENGINE_VERSION,
+              cancel_requested_at: new Date('2026-01-08T00:00:00.000Z'),
+            }),
+            storedRunRow({
+              id: secondRunId,
+              status: 'cancelled',
+              cancel_requested_at: new Date('2026-01-08T00:00:01.000Z'),
+            }),
+          ],
+        };
+      }
+      if (text.includes('select status, metrics from public.strategy_backtest_results')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('with finalized as')) {
+        finalizations.push({ id: values?.[0], error: values?.[5] });
+        return { rowCount: 1, rows: [] };
+      }
+      assert.fail(`Unexpected corrupt-cancellation query: ${text}`);
+    },
+  } as unknown as Db;
+
+  await finalizeExpiredCancelledRuns(db);
+  assert.equal(finalizations.length, 2);
+  assert.equal(finalizations[0]?.id, resource().id);
+  assert.match(String(finalizations[0]?.error), /invalid frozen strategy metadata/i);
+  assert.equal(finalizations[1]?.id, secondRunId);
+  assert.equal(finalizations[1]?.error, null);
 });
 
 test('failed runs strip internal sketches behind their terminal fence', async () => {

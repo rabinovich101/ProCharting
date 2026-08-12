@@ -12,6 +12,7 @@ const exportRouteModuleUrl = new URL(
   '../app/api/backtester/runs/[id]/export/[format]/route.ts',
   import.meta.url,
 );
+const createRouteModuleUrl = new URL('../app/api/backtester/runs/route.ts', import.meta.url);
 const backtesterServiceModuleUrl = new URL('../lib/backtester-service.ts', import.meta.url);
 
 registerHooks({
@@ -41,6 +42,11 @@ const loadExportRoute = async (cacheKey: string) => {
     request: Request,
     context: { params: Promise<{ format: string; id: string }> },
   ) => Promise<Response>;
+};
+
+const loadCreateRoute = async (cacheKey: string) => {
+  const route = await import(`${createRouteModuleUrl.href}?test=${encodeURIComponent(cacheKey)}`);
+  return route.POST as (request: Request) => Promise<Response>;
 };
 
 test('shared run id validation preserves the strict route contract', async () => {
@@ -109,6 +115,540 @@ test('backtester proxy preserves queue retry guidance', async () => {
     await new Promise<void>((resolve, reject) => {
       service.close((error) => (error ? reject(error) : resolve()));
     });
+  }
+});
+
+test('an unconfigured backtester proxy cancels an unread POST body', async () => {
+  let bodyCancelled = false;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  delete process.env.MARKET_DATA_URL;
+
+  try {
+    const { proxyBacktesterService } = await import(
+      `${backtesterServiceModuleUrl.href}?test=unconfigured-body-cancellation`
+    );
+    const response = await proxyBacktesterService({
+      method: 'POST',
+      path: '/backtests',
+      request: new Request('http://app.test/api/backtester/runs', {
+        body: new ReadableStream<Uint8Array>({
+          cancel() {
+            bodyCancelled = true;
+          },
+        }),
+        duplex: 'half',
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      } as RequestInit & { duplex: 'half' }),
+    });
+
+    assert.equal(response.status, 503);
+    assert.equal(bodyCancelled, true);
+  } finally {
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+  }
+});
+
+test('backtester proxy aborts a slow incoming body at the shared request deadline', async () => {
+  let bodyCancelled = false;
+  let fetchCalls = 0;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  const originalTimeout = process.env.MARKET_DATA_TIMEOUT_MS;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  process.env.MARKET_DATA_TIMEOUT_MS = '25';
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return Response.json({ error: 'Unexpected upstream request.' }, { status: 500 });
+  };
+
+  try {
+    const { proxyBacktesterService } = await import(
+      `${backtesterServiceModuleUrl.href}?test=slow-incoming-body-timeout`
+    );
+    const request = new Request('http://app.test/api/backtester/runs', {
+      body: new ReadableStream<Uint8Array>({
+        cancel() {
+          bodyCancelled = true;
+        },
+      }),
+      duplex: 'half',
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    } as RequestInit & { duplex: 'half' });
+    const response = await Promise.race([
+      proxyBacktesterService({ method: 'POST', path: '/backtests', request }),
+      new Promise<never>((_resolve, reject) => {
+        setTimeout(() => reject(new Error('Slow request body escaped the proxy deadline.')), 500);
+      }),
+    ]);
+
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      error: 'The advanced backtesting service timed out.',
+    });
+    assert.equal(bodyCancelled, true);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+    if (originalTimeout === undefined) delete process.env.MARKET_DATA_TIMEOUT_MS;
+    else process.env.MARKET_DATA_TIMEOUT_MS = originalTimeout;
+  }
+});
+
+test('backtester proxy rejects an oversized stream without awaiting client cancellation', async () => {
+  let fetchCalls = 0;
+  let cancelCalled = false;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return Response.json({ error: 'Unexpected upstream request.' }, { status: 500 });
+  };
+
+  try {
+    const { proxyBacktesterService } = await import(
+      `${backtesterServiceModuleUrl.href}?test=oversized-cancellation`
+    );
+    const request = new Request('http://app.test/api/backtester/runs', {
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(128 * 1024 + 1));
+        },
+        cancel() {
+          cancelCalled = true;
+          return new Promise<void>(() => {});
+        },
+      }),
+      duplex: 'half',
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    } as RequestInit & { duplex: 'half' });
+    const response = await Promise.race([
+      proxyBacktesterService({ method: 'POST', path: '/backtests', request }),
+      new Promise<never>((_resolve, reject) => {
+        setTimeout(() => reject(new Error('Oversized body waited for client cancellation.')), 500);
+      }),
+    ]);
+
+    assert.equal(response.status, 413);
+    assert.equal(cancelCalled, true);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+  }
+});
+
+test('backtest creation requires a verified bearer session and rejects declared oversized bodies first', async () => {
+  let fetchCalls = 0;
+  let anonymousBodyCancelled = false;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return Response.json({ error: 'Unexpected request.' }, { status: 500 });
+  };
+
+  try {
+    const POST = await loadCreateRoute('create-auth-required');
+    const anonymous = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: new ReadableStream<Uint8Array>({
+          cancel() {
+            anonymousBodyCancelled = true;
+          },
+        }),
+        duplex: 'half',
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      } as RequestInit & { duplex: 'half' }),
+    );
+    assert.equal(anonymous.status, 401);
+    assert.deepEqual(await anonymous.json(), { error: 'Log in to create a backtest run.' });
+    assert.equal(anonymousBodyCancelled, true);
+
+    const oversized = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: '{}',
+        headers: {
+          authorization: 'Bearer ignored-before-auth',
+          'content-length': String(128 * 1024 + 1),
+          'content-type': 'application/json',
+        },
+        method: 'POST',
+      }),
+    );
+    assert.equal(oversized.status, 413);
+    assert.match(String(((await oversized.json()) as { error?: unknown }).error), /131,072 bytes/);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+  }
+});
+
+test('untrusted forwarded IP headers cannot bypass pre-authentication throttling', async () => {
+  let authCalls = 0;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const originalTrustedHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  process.env.SUPABASE_URL = 'http://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  globalThis.fetch = async (input) => {
+    if (String(input).startsWith('http://supabase.test/auth/v1/user')) {
+      authCalls += 1;
+      return Response.json({ message: 'Invalid token.' }, { status: 401 });
+    }
+    return Response.json({ error: 'Unexpected upstream request.' }, { status: 500 });
+  };
+
+  try {
+    const POST = await loadCreateRoute('untrusted-forwarded-addresses');
+    for (let index = 0; index < 20; index += 1) {
+      const response = await POST(
+        new Request('http://app.test/api/backtester/runs', {
+          body: '{}',
+          headers: {
+            authorization: `Bearer bogus-${index}`,
+            'content-type': 'application/json',
+            'x-forwarded-for': `198.51.100.${index + 1}`,
+          },
+          method: 'POST',
+        }),
+      );
+      assert.equal(response.status, 401);
+    }
+    const limited = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: '{}',
+        headers: {
+          authorization: 'Bearer bogus-overflow',
+          'cf-connecting-ip': '203.0.113.90',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.91',
+          'x-real-ip': '203.0.113.92',
+        },
+        method: 'POST',
+      }),
+    );
+    assert.equal(limited.status, 429);
+    assert.equal(authCalls, 20);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+    if (originalSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalSupabaseUrl;
+    if (originalSupabaseKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    else process.env.SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
+    if (originalTrustedHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalTrustedHeader;
+  }
+});
+
+test('backtest authentication is bounded per IP and globally before Supabase admission', async () => {
+  let authCalls = 0;
+  const authResolvers: Array<(response: Response) => void> = [];
+  const authWaiters: Array<{ target: number; resolve: () => void }> = [];
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const originalTrustedHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  process.env.SUPABASE_URL = 'http://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-forwarded-for';
+
+  const waitForAuthCalls = (target: number): Promise<void> => {
+    if (authCalls >= target) return Promise.resolve();
+    return new Promise((resolve) => authWaiters.push({ resolve, target }));
+  };
+  const rejectPendingAuthentication = () => {
+    for (const resolve of authResolvers.splice(0)) {
+      resolve(Response.json({ message: 'Invalid token.' }, { status: 401 }));
+    }
+  };
+  globalThis.fetch = async (input) => {
+    if (String(input).startsWith('http://supabase.test/auth/v1/user')) {
+      authCalls += 1;
+      for (let index = authWaiters.length - 1; index >= 0; index -= 1) {
+        const waiter = authWaiters[index];
+        if (waiter && authCalls >= waiter.target) {
+          authWaiters.splice(index, 1);
+          waiter.resolve();
+        }
+      }
+      return new Promise<Response>((resolve) => authResolvers.push(resolve));
+    }
+    return Response.json({ error: 'Unexpected upstream request.' }, { status: 500 });
+  };
+
+  const createRequest = (ip: string, token: string) =>
+    new Request('http://app.test/api/backtester/runs', {
+      body: '{}',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-forwarded-for': ip,
+      },
+      method: 'POST',
+    });
+
+  try {
+    const POST = await loadCreateRoute('pre-auth-limits');
+    const sameIpPending = [
+      POST(createRequest('203.0.113.80', 'bogus-1')),
+      POST(createRequest('203.0.113.80', 'bogus-2')),
+    ];
+    await waitForAuthCalls(2);
+    const sameIpLimited = await POST(createRequest('203.0.113.80', 'bogus-3'));
+    assert.equal(sameIpLimited.status, 429);
+    assert.equal(sameIpLimited.headers.get('retry-after'), '60');
+    assert.equal(authCalls, 2);
+    rejectPendingAuthentication();
+    assert.deepEqual(
+      await Promise.all(sameIpPending.map(async (response) => (await response).status)),
+      [401, 401],
+    );
+
+    const globalPending = Array.from({ length: 8 }, (_value, index) =>
+      POST(createRequest(`198.51.100.${index + 1}`, `distributed-${index}`)),
+    );
+    await waitForAuthCalls(10);
+    const globalLimited = await POST(createRequest('198.51.100.99', 'distributed-overflow'));
+    assert.equal(globalLimited.status, 429);
+    assert.equal(authCalls, 10);
+    rejectPendingAuthentication();
+    assert.deepEqual(
+      await Promise.all(globalPending.map(async (response) => (await response).status)),
+      Array(8).fill(401),
+    );
+
+    for (let index = 0; index < 20; index += 1) {
+      const pending = POST(createRequest('192.0.2.50', `serial-${index}`));
+      await waitForAuthCalls(11 + index);
+      rejectPendingAuthentication();
+      assert.equal((await pending).status, 401);
+    }
+    const attemptLimited = await POST(createRequest('192.0.2.50', 'serial-overflow'));
+    assert.equal(attemptLimited.status, 429);
+    assert.equal(authCalls, 30);
+  } finally {
+    rejectPendingAuthentication();
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+    if (originalSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalSupabaseUrl;
+    if (originalSupabaseKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    else process.env.SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
+    if (originalTrustedHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalTrustedHeader;
+  }
+});
+
+test('authentication outages are retryable and distinct from expired sessions', async () => {
+  let bodyCancelled = false;
+  let authCalls = 0;
+  const originalConsoleError = console.error;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  process.env.SUPABASE_URL = 'http://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  console.error = () => {};
+  globalThis.fetch = async (input) => {
+    if (String(input).startsWith('http://supabase.test/auth/v1/user')) {
+      authCalls += 1;
+      throw new TypeError('Simulated authentication network outage.');
+    }
+    return Response.json({ error: 'Unexpected upstream request.' }, { status: 500 });
+  };
+
+  try {
+    const POST = await loadCreateRoute('authentication-outage');
+    const response = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: new ReadableStream<Uint8Array>({
+          cancel() {
+            bodyCancelled = true;
+          },
+        }),
+        duplex: 'half',
+        headers: {
+          authorization: 'Bearer valid-looking-session',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.12',
+        },
+        method: 'POST',
+      } as RequestInit & { duplex: 'half' }),
+    );
+
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      error: 'Backtest authentication is temporarily unavailable.',
+    });
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('retry-after'), '30');
+    assert.equal(authCalls, 1);
+    assert.equal(bodyCancelled, true);
+  } finally {
+    console.error = originalConsoleError;
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+    if (originalSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalSupabaseUrl;
+    if (originalSupabaseKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    else process.env.SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
+  }
+});
+
+test('verified backtest creation forwards only a bounded body to market-data', async () => {
+  let authCalls = 0;
+  let upstreamCalls = 0;
+  let upstreamBody = '';
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  process.env.SUPABASE_URL = 'http://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('http://supabase.test/auth/v1/user')) {
+      authCalls += 1;
+      return Response.json({
+        id: '00000000-0000-4000-8000-0000000000e2',
+        aud: 'authenticated',
+        role: 'authenticated',
+      });
+    }
+    upstreamCalls += 1;
+    upstreamBody = String(init?.body ?? '');
+    assert.equal(new Headers(init?.headers).get('authorization'), null);
+    return Response.json({ id: '11111111-1111-4111-8111-111111111111' }, { status: 202 });
+  };
+
+  try {
+    const POST = await loadCreateRoute('verified-create');
+    const payload = JSON.stringify({ strategyLanguage: 'python', strategySource: 'safe' });
+    const response = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: payload,
+        headers: {
+          authorization: 'Bearer valid-session',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10',
+        },
+        method: 'POST',
+      }),
+    );
+    assert.equal(response.status, 202);
+    assert.equal(authCalls, 1);
+    assert.equal(upstreamCalls, 1);
+    assert.equal(upstreamBody, payload);
+
+    const oversizedResponse = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: 'x'.repeat(128 * 1024 + 1),
+        headers: {
+          authorization: 'Bearer valid-session',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10',
+        },
+        method: 'POST',
+      }),
+    );
+    assert.equal(oversizedResponse.status, 413);
+    assert.equal(authCalls, 2);
+    assert.equal(upstreamCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+    if (originalSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalSupabaseUrl;
+    if (originalSupabaseKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    else process.env.SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
+  }
+});
+
+test('verified backtest creation is rate limited per account before compiler admission', async () => {
+  let upstreamCalls = 0;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  process.env.SUPABASE_URL = 'http://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  globalThis.fetch = async (input) => {
+    if (String(input).startsWith('http://supabase.test/auth/v1/user')) {
+      return Response.json({
+        id: '00000000-0000-4000-8000-0000000000e3',
+        aud: 'authenticated',
+        role: 'authenticated',
+      });
+    }
+    upstreamCalls += 1;
+    return Response.json({ id: `run-${upstreamCalls}` }, { status: 202 });
+  };
+
+  try {
+    const POST = await loadCreateRoute('create-rate-limit');
+    for (let index = 0; index < 8; index += 1) {
+      const response = await POST(
+        new Request('http://app.test/api/backtester/runs', {
+          body: '{}',
+          headers: {
+            authorization: 'Bearer valid-session',
+            'content-type': 'application/json',
+            'x-forwarded-for': '203.0.113.11',
+          },
+          method: 'POST',
+        }),
+      );
+      assert.equal(response.status, 202);
+    }
+    const limited = await POST(
+      new Request('http://app.test/api/backtester/runs', {
+        body: '{}',
+        headers: {
+          authorization: 'Bearer valid-session',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.11',
+        },
+        method: 'POST',
+      }),
+    );
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('retry-after'), '60');
+    assert.equal(upstreamCalls, 8);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+    if (originalSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalSupabaseUrl;
+    if (originalSupabaseKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    else process.env.SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
   }
 });
 

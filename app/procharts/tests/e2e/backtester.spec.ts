@@ -143,6 +143,8 @@ interface MockOptions {
   exportPreflightStatus?: 409 | 503;
   legacySummary?: boolean;
   processedOnCreate?: number;
+  rejectMaliciousPython?: boolean;
+  returnedStrategyLanguage?: string;
   resultTotal?: number;
   statusNotFoundCount?: number;
   terminalStatus?: 'completed' | 'partial';
@@ -157,6 +159,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
   await signInAsTestUser(page);
 
   const createBodies: Array<Record<string, unknown>> = [];
+  const createAuthorizations: string[] = [];
   const exportRequests: Array<{
     format: 'csv' | 'pdf';
     method: string;
@@ -188,7 +191,14 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
 
   const statusResource = () => ({
     id: currentRunId,
-    engineVersion: options.legacySummary ? 'proscript-v1' : 'proscript-v2',
+    engineVersion:
+      (options.returnedStrategyLanguage ?? createBodies.at(-1)?.strategyLanguage) === 'python'
+        ? 'python-ast-v1+proscript-v2'
+        : options.legacySummary
+          ? 'proscript-v1'
+          : 'proscript-v2',
+    strategyLanguage:
+      options.returnedStrategyLanguage ?? createBodies.at(-1)?.strategyLanguage ?? 'proscript',
     scope: createBodies.at(-1)?.scope ?? 'selected',
     status: currentStatus,
     universeVersion: UNIVERSE_VERSION,
@@ -363,8 +373,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
         : screenSymbols;
       const filtered = query
         ? banded.filter(
-            (stock) =>
-              stock.symbol.includes(query) || stock.name.toUpperCase().includes(query),
+            (stock) => stock.symbol.includes(query) || stock.name.toUpperCase().includes(query),
           )
         : banded;
       await route.fulfill({
@@ -382,6 +391,21 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     if (url.pathname === '/api/backtester/runs' && request.method() === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>;
       createBodies.push(body);
+      createAuthorizations.push(request.headers()['authorization'] ?? '');
+      if (
+        options.rejectMaliciousPython &&
+        body.strategyLanguage === 'python' &&
+        String(body.strategySource).includes('import os')
+      ) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'Invalid Python strategySource: Import "os" is not allowed.',
+          }),
+        });
+        return;
+      }
       currentRunId = String(body.requestId ?? currentRunId);
       requestedTotal =
         body.scope === 'full'
@@ -551,6 +575,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
   });
 
   return {
+    createAuthorizations,
     createBodies,
     exportRequests,
     resultRequests,
@@ -639,6 +664,134 @@ test.describe('advanced backtester', () => {
     }));
     expect(shortViewport.background).toBe('rgb(248, 245, 251)');
     expect(shortViewport.scrollHeight).toBeGreaterThan(shortViewport.clientHeight);
+  });
+
+  test('runs selected-symbol Python beta through the sandbox contract and preserves drafts', async ({
+    page,
+  }) => {
+    const mocks = await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      rejectMaliciousPython: true,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+
+    const proscriptEditor = page.getByLabel('ProScript strategy source');
+    const proscriptDraft = `${await proscriptEditor.inputValue()}\n# preserved ProScript draft`;
+    await proscriptEditor.fill(proscriptDraft);
+    await page.getByRole('radio', { name: /^All / }).check();
+    await page.getByRole('radio', { name: 'Python Beta' }).check();
+    await expect(page.getByText('Python beta · AST-only')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Selected 1' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: /^All / })).toBeDisabled();
+
+    const pythonEditor = page.getByLabel('Python strategy source');
+    await expect(pythonEditor).toHaveValue(/from procharting import strategy/);
+    await pythonEditor.fill('import os');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: /Run backtest on 1 symbol/ }).click();
+    const maliciousSourceError = page.getByRole('alert').filter({ hasText: 'Backtest error' });
+    await expect(maliciousSourceError).toContainText('Import "os" is not allowed');
+    await expect(maliciousSourceError).toBeInViewport();
+    await expect(page.getByRole('tab', { name: 'Results', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.getByRole('button', { name: 'Restore example' }).click();
+    const pythonDraft = `${await pythonEditor.inputValue()}\n# preserved draft`;
+    await pythonEditor.fill(pythonDraft);
+    await page.getByRole('radio', { name: 'ProScript' }).check();
+    await expect(page.getByLabel('ProScript strategy source')).toHaveValue(proscriptDraft);
+    await page.getByRole('radio', { name: 'Python Beta' }).check();
+    await expect(pythonEditor).toHaveValue(pythonDraft);
+
+    await page.getByRole('tab', { name: 'Python guide' }).click();
+    await expect(page.getByText(/User code is never executed/)).toBeVisible();
+    await page.getByRole('button', { name: /Run backtest on 1 symbol/ }).click();
+
+    await expect.poll(() => mocks.createBodies.length).toBe(2);
+    expect(mocks.createBodies[1]).toMatchObject({
+      scope: 'selected',
+      strategyLanguage: 'python',
+      symbols: ['AAPL'],
+    });
+    expect(mocks.createAuthorizations).toEqual([
+      'Bearer e2e-access-token',
+      'Bearer e2e-access-token',
+    ]);
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(page.getByText('Python (AST-only beta)')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          language: window.localStorage.getItem('procharting.backtester.language.v1'),
+          proscriptSource: window.localStorage.getItem('procharting.proscript.source.v1'),
+          pythonSource: window.localStorage.getItem('procharting.python-strategy.source.v1'),
+        })),
+      )
+      .toEqual({ language: 'python', proscriptSource: proscriptDraft, pythonSource: pythonDraft });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+    const languageGroup = page.getByRole('group', { name: 'Strategy language' });
+    await expect(languageGroup).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Restore example' })).toBeInViewport();
+    const editorHeaderLayout = await languageGroup.evaluate((group) => {
+      const header = group.parentElement;
+      const bounds = header?.getBoundingClientRect();
+      return {
+        clientWidth: header?.clientWidth ?? -1,
+        left: bounds?.left ?? -1,
+        right: bounds?.right ?? -1,
+        scrollWidth: header?.scrollWidth ?? -1,
+      };
+    });
+    expect(editorHeaderLayout.left).toBeGreaterThanOrEqual(0);
+    expect(editorHeaderLayout.right).toBeLessThanOrEqual(390);
+    expect(editorHeaderLayout.scrollWidth).toBeLessThanOrEqual(editorHeaderLayout.clientWidth);
+
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Python Beta' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: /^All / })).toBeDisabled();
+    await expect(page.getByLabel('Python strategy source')).toHaveValue(pythonDraft);
+    await expect(page.getByText('Python beta · AST-only')).toHaveText('Python beta · AST-only');
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(page.getByText('Python (AST-only beta)')).toBeVisible();
+    expect(mocks.createBodies).toHaveLength(2);
+
+    await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+    await page.getByLabel('Python strategy source').fill('');
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.localStorage.getItem('procharting.python-strategy.source.v1')),
+      )
+      .toBe('');
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Python Beta' })).toBeChecked();
+    await expect(page.getByLabel('Python strategy source')).toHaveValue('');
+    await expect(page.getByRole('button', { name: /Run backtest on 1 symbol/ })).toBeDisabled();
+  });
+
+  test('rejects an unsupported run language instead of silently treating it as ProScript', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      returnedStrategyLanguage: 'pyhton',
+    });
+    await page.goto('/backtester?symbol=AAPL');
+
+    await page.getByRole('button', { name: /Run backtest on 1 symbol/ }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Backtest error' })).toContainText(
+      'unsupported strategy language: "pyhton"',
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.localStorage.getItem('procharting.backtester.current-run.v1')),
+      )
+      .toBeNull();
   });
 
   test('searches and selects a valid one-character ticker', async ({ page }) => {
@@ -856,7 +1009,10 @@ test.describe('advanced backtester', () => {
       maximum: surface.scrollHeight - surface.clientHeight,
       top: surface.scrollTop,
     }));
-    await page.mouse.wheel(0, scrollBeforeWheel.top >= scrollBeforeWheel.maximum / 2 ? -2_000 : 2_000);
+    await page.mouse.wheel(
+      0,
+      scrollBeforeWheel.top >= scrollBeforeWheel.maximum / 2 ? -2_000 : 2_000,
+    );
     await expect
       .poll(() => selectorSurface.evaluate((surface) => surface.scrollTop))
       .not.toBe(scrollBeforeWheel.top);
@@ -911,9 +1067,7 @@ test.describe('advanced backtester', () => {
       'aria-pressed',
       'true',
     );
-    await expect(status).toContainText(
-      '121 matches in S&P 500 · cap greater than or equal $500B',
-    );
+    await expect(status).toContainText('121 matches in S&P 500 · cap greater than or equal $500B');
     await expect(dialog.getByRole('checkbox')).toHaveCount(100);
 
     // Every condition from the screener's Manual setup is offered here.
@@ -1670,9 +1824,7 @@ test.describe('advanced backtester', () => {
       const header = table.getByRole('columnheader', { name: label, exact: true });
       await header.getByRole('button').click();
       await expect(header).toHaveAttribute('aria-sort', expected);
-      await expect
-        .poll(() => mocks.tradeRequests.at(-1)?.sort)
-        .toBe(sort);
+      await expect.poll(() => mocks.tradeRequests.at(-1)?.sort).toBe(sort);
       await expect
         .poll(() => mocks.tradeRequests.at(-1)?.direction)
         .toBe(expected === 'ascending' ? 'asc' : 'desc');

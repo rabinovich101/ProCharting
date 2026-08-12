@@ -602,6 +602,76 @@ false clean or a false error can never block a run. The inline Strategy Lab on `
 still uses the plain textarea in `StrategyLab.tsx`; the editor reads its geometry
 from CSS custom properties so adopting it there is a swap, not a port.
 
+**Sandboxed Python beta.** `/backtester` also exposes Python for selected-symbol
+runs. This is intentionally not a general Python runtime: the dedicated
+`services/python-runner` process parses source with Python's `ast`, accepts only
+the documented direct-import `procharting` SDK and bounded literal/series/rule
+grammar, then renders ProScript. User source is never passed to `exec`, `eval`,
+bytecode compilation, an import loader, a shell, or a subprocess. Attributes,
+subscripts, arbitrary calls/imports, functions, classes, loops, comprehensions,
+async syntax, reflection, filesystem/network APIs, and dunder names have no
+accepted AST path. Source characters/lines/nodes, expression depth, lookbacks,
+series, rules, request bodies, and responses are independently bounded.
+
+The compiler receives only source text—never candles, credentials, database
+access, user identity, or host paths. In Compose it has `network_mode: none` and
+no published port. It serves HTTP over a Unix-domain socket in a dedicated named
+volume; market-data mounts that volume read-only, so the compiler has no route to
+market-data's HTTP mutation surface. It runs as UID 10001 with a read-only root
+filesystem, a small `noexec` tmpfs, every Linux capability dropped,
+`no-new-privileges`, an init process, and CPU, memory, PID, concurrency, and log
+limits. Market-data is the only client: it uses a short abort timeout, bounds and
+validates the Unix-socket HTTP response, pins `python-ast-v1`, and recompiles the
+lowered source with the authoritative ProScript compiler before accepting it.
+Compiler validation errors are 400s; a busy, unavailable, incompatible, or
+semantically invalid compiler response is a retryable 503 before insertion.
+
+The public Next.js create route is an authenticated admission boundary, not
+just a UI proxy. It verifies the browser's Supabase bearer token server-side,
+but first reserves a bounded per-IP/global authentication-attempt and
+authentication-concurrency slot, so invalid bearer traffic cannot create an
+unbounded number of Supabase requests. Client-supplied forwarding headers are
+ignored by default: `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` must name the single
+header a deployment's trusted edge overwrites, otherwise all traffic shares the
+fail-closed `unknown` bucket. The VM deploy selects Cloudflare's sanitized
+`cf-connecting-ip` because the app is loopback-only behind Cloudflare Tunnel.
+After verification the route applies one-active-create-per-account plus bounded
+per-account, per-IP, process-concurrency, and global-window limits before
+market-data or the Python compiler can be reached. Expired or invalid sessions
+return 401, while an authentication-service timeout or outage is a retryable 503.
+Both the Next proxy and market-data independently
+stream and cap create bodies at 128 KiB; a forged `Content-Length` cannot bypass
+the streaming limit. The proxy's request deadline covers the incoming body read
+as well as the upstream call, cancels a stalled reader on abort, and releases the
+reserved create slot in all outcomes. The verified bearer token is never
+forwarded to market-data. MCP clients that use a public
+`PROCHARTING_API_URL` may supply the same account credential through
+`PROCHARTING_ACCESS_TOKEN`; the app-mode client sends that credential only over
+HTTPS or loopback HTTP. Trusted deployments can continue to use the private
+`MARKET_DATA_URL` service path directly.
+
+`strategy_language` is frozen durable identity and participates in idempotency.
+Python admission stores both the original Python and the exact, authoritatively
+validated ProScript lowering in the same transaction as the run and targets.
+Workers and cancellation recovery compile only that frozen lowering; they never
+contact the Python compiler, so compiler outages or upgrades cannot change an
+already queued run. Python runs use `python-ast-v1+proscript-v2`, while their
+actual candles, USD capital allocation, broker simulation, metrics, trades,
+exports, and recovery remain the existing ProScript v2 path. The API rejects
+Python full-universe requests, and migration `014_strategy_backtest_python.sql`
+enforces the language allowlist, selected-only Python scope, and source shape
+(Python requires a lowering; ProScript forbids one) in PostgreSQL. Readiness
+requires the canonical validated constraints plus the exact text/nullability/
+default contracts of both language columns. Migration 014 repairs nullable or
+wrong-default drift before setting `strategy_language` back to non-null
+`proscript` by default. `/health` also performs a real pinned Python-to-ProScript
+compile whenever the compiler is configured, so a dead or incompatible socket
+marks market-data unready instead of leaving only Python creates broken. The
+worker fails a run whose frozen language and engine version disagree. ProScript
+remains the default; browser storage keeps independent language drafts, and
+restored runs restore their frozen language. MCP durable tools explicitly submit
+ProScript and do not expose the beta Python surface.
+
 The browser stores the source and current durable run id, polls compact
 progress/results, and requests the separate closed-trade ledger only while the
 Trades tab is active. Trade pages are capped at 100 rows, support symbol search,
@@ -716,9 +786,14 @@ calendar day without allowing unfinished candles from today. Migration
 `011_strategy_backtest_trades.sql` adds `strategy_backtest_trades`, keyed by
 `(run_id, symbol, trade_ordinal)`, with one compact JSONB engine payload per closed
 trade and cascading ownership through the per-symbol result. Legacy runs have no
-rows in this table and therefore expose an honest empty trade ledger. A
+rows in this table and therefore expose an honest empty trade ledger. Migration
+`014_strategy_backtest_python.sql` adds the non-null `strategy_language` identity
+and nullable `lowered_strategy_source`, defaults historical and omitted-language
+rows to `proscript`, and enforces the language allowlist, Python's selected-only
+scope, and the one-source-versus-two-source shape described above. A
 market-data-service worker atomically leases queued
-or stale-running jobs, compiles the frozen strategy once, resumes by skipping
+or stale-running jobs, compiles the frozen ProScript source once, resumes by
+skipping
 idempotently persisted `(run_id, symbol)` rows, and writes each result plus all of
 its trades in the same lease-fenced SQL statement before updating progress. The
 service exposes those rows through bounded `GET /backtests/:id/trades` pages; the
@@ -732,9 +807,11 @@ a 400 rather than a silently unsorted page. Every ordering ends in
 `target.ordinal, trade_ordinal`, making it a total order so equal values cannot
 appear on two pages. The paging subquery still reads only the primary-key columns
 unless a JSONB column is the sort key, so the default page costs what it always
-did. Cancellation stops
-scheduling after the active symbol and preserves completed rows. A partial unique
-index permits only one queued/running full-US job
+did. Cancellation stops scheduling after the active symbol and preserves
+completed rows. Cancellation recovery treats corrupt frozen
+language/engine/source metadata as a bounded integrity failure for that row and
+continues scanning later cancellations, so one poison record cannot starve the
+recovery queue. A partial unique index permits only one queued/running full-US job
 across service replicas. Redis is not used because production Redis persistence is
 disabled. Selected admission uses a transaction-scoped PostgreSQL advisory lock and
 defaults to eight queued/running jobs across replicas; excess requests receive 429,
@@ -1761,6 +1838,10 @@ configuration such as `NEXT_PUBLIC_SUPABASE_URL`,
 server-only `REDIS_URL`. It must not contain Supabase server secrets such as
 service-role keys, JWT secrets,
 Postgres passwords, or OAuth client secrets.
+`BACKTESTER_TRUSTED_CLIENT_IP_HEADER` may override the VM deploy's
+`cf-connecting-ip` default only when a replacement trusted proxy strips and
+rewrites that header; it must never point at a header accepted directly from
+public clients.
 The file is owned by `root:ooo` with mode `0640` so the self-hosted Actions
 runner user can source it during deploy while other local users cannot read it.
 VM deployment applies project Supabase migrations before PM2 is stopped when a

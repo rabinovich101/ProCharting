@@ -11,6 +11,55 @@ import {
 import type { BacktestRunResource, BacktestSummary } from '../src/backtests.ts';
 
 const generatedAt = new Date('2026-08-08T12:34:56.000Z');
+const LEGACY_CSV_HEADERS = [
+  'record_type',
+  'run_id',
+  'run_state',
+  'generated_at_utc',
+  'created_at_utc',
+  'scope',
+  'timeframe',
+  'engine_version',
+  'strategy_hash',
+  'requested_bars',
+  'start_time_utc',
+  'end_before_utc',
+  'as_of_utc',
+  'started_at_utc',
+  'finished_at_utc',
+  'universe_version',
+  'run_error',
+  'total_symbols',
+  'processed_symbols',
+  'successful_symbols',
+  'failed_symbols',
+  'metric',
+  'metric_value',
+  'ordinal',
+  'symbol',
+  'status',
+  'bars',
+  'range_start_utc',
+  'range_end_utc',
+  'net_return_percent',
+  'buy_hold_return_percent',
+  'excess_return_percent',
+  'max_drawdown_percent',
+  'total_trades',
+  'win_rate_percent',
+  'profit_factor',
+  'error',
+  'trade_ordinal',
+  'side',
+  'entry_time_utc',
+  'exit_time_utc',
+  'quantity',
+  'entry_price',
+  'exit_price',
+  'total_commission',
+  'net_pnl',
+  'exit_reason',
+] as const;
 
 const completeSummary = (): BacktestSummary => ({
   summarySchemaVersion: 2,
@@ -69,6 +118,7 @@ const backtestRun = (overrides: Partial<BacktestRunResource> = {}): BacktestRunR
   id: '11111111-1111-4111-8111-111111111111',
   scope: 'selected',
   status: 'partial',
+  strategyLanguage: 'proscript',
   strategyHash: 'a'.repeat(64),
   engineVersion: 'proscript-v1',
   timeframe: '1d',
@@ -172,6 +222,15 @@ const parseCsv = (value: string): Array<Record<string, string>> => {
   );
 };
 
+const csvHeaders = (value: string): string[] => {
+  const headerEnd = value.indexOf('\r\n');
+  assert.notEqual(headerEnd, -1, 'CSV must terminate its header row');
+  return value
+    .slice(0, headerEnd)
+    .replace(/^\uFEFF/u, '')
+    .split(',');
+};
+
 const csvFixture = () => {
   const results: BacktestExportResultRow[] = [
     {
@@ -261,6 +320,13 @@ test('CSV export includes complete metadata, summary, symbol results, and trade 
     csv.startsWith('\uFEFFrecord_type,run_id,'),
     'CSV should include an Excel-friendly BOM',
   );
+  const headers = csvHeaders(csv);
+  assert.deepEqual(
+    headers.slice(0, -1),
+    LEGACY_CSV_HEADERS,
+    'adding strategy language must not move any existing positional CSV column',
+  );
+  assert.equal(headers.at(-1), 'strategy_language');
 
   const rows = parseCsv(csv);
   const report = rows.find((row) => row.record_type === 'report');
@@ -269,6 +335,7 @@ test('CSV export includes complete metadata, summary, symbol results, and trade 
   assert.equal(report.run_state, 'partial');
   assert.equal(report.generated_at_utc, generatedAt.toISOString());
   assert.equal(report.created_at_utc, run.createdAt);
+  assert.equal(report.strategy_language, 'proscript');
   assert.equal(report.engine_version, run.engineVersion);
   assert.equal(report.strategy_hash, run.strategyHash);
   assert.equal(report.start_time_utc, '2024-01-01T00:00:00.000Z');
@@ -304,6 +371,29 @@ test('CSV export includes complete metadata, summary, symbol results, and trade 
   assert.equal(tradeRows[0]!.exit_reason, '\'-1+1, "manual"\nПривет');
   assert.equal(tradeRows[1]!.exit_reason, 'Target, filled');
   assert.equal(tradeRows[1]!.net_pnl, '-1.5', 'negative numeric values must remain numeric');
+});
+
+test('CSV export appends Python language metadata without changing prior columns', async () => {
+  const { results, trades } = csvFixture();
+  const controller = new AbortController();
+  const resource = createBacktestExportFromSource(
+    backtestRun({
+      strategyLanguage: 'python',
+      engineVersion: 'python-ast-v1+proscript-v2',
+    }),
+    'csv',
+    exportSource(results, trades),
+    controller.signal,
+    generatedAt,
+  );
+  const csv = (await collectStream(resource.stream)).toString('utf8');
+
+  assert.deepEqual(csvHeaders(csv).slice(0, -1), LEGACY_CSV_HEADERS);
+  assert.equal(csvHeaders(csv).at(-1), 'strategy_language');
+  const report = parseCsv(csv).find((row) => row.record_type === 'report');
+  assert.ok(report);
+  assert.equal(report.strategy_language, 'python');
+  assert.equal(report.engine_version, 'python-ast-v1+proscript-v2');
 });
 
 test('CSV export explicitly identifies a legacy report whose detailed trade ledger is unavailable', async () => {

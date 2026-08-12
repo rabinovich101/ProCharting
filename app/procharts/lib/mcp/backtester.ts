@@ -71,6 +71,25 @@ export const isBacktesterConfigured = (): boolean =>
 const timeoutMs = (): number =>
   Number(process.env.PROCHARTING_MCP_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
 
+const appAccessToken = (): string | null => process.env.PROCHARTING_ACCESS_TOKEN?.trim() || null;
+
+const isLoopbackHostname = (hostname: string): boolean => {
+  const normalized = hostname.toLowerCase();
+  if (normalized === 'localhost' || normalized === 'localhost.' || normalized === '[::1]') {
+    return true;
+  }
+
+  const octets = normalized.split('.');
+  return (
+    octets.length === 4 &&
+    octets[0] === '127' &&
+    octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
+  );
+};
+
+const canSendAppAccessToken = (url: URL): boolean =>
+  url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHostname(url.hostname));
+
 const readError = async (response: Response): Promise<string> => {
   try {
     const body = (await response.json()) as { error?: unknown };
@@ -90,6 +109,12 @@ const raiseForStatus = async (response: Response, id?: string): Promise<never> =
   const serviceError = await readError(response);
   if (response.status === 400) {
     throw new Error(serviceError || 'The backtester rejected the request.');
+  }
+  if (response.status === 401) {
+    throw new Error(
+      serviceError ||
+        'The ProCharting app requires a signed-in access token. Set PROCHARTING_ACCESS_TOKEN or use a trusted MARKET_DATA_URL.',
+    );
   }
   if (response.status === 404) {
     throw new Error(
@@ -129,6 +154,13 @@ interface BacktesterRequest {
 const backtesterFetch = async <T>({ path, query, body, runId }: BacktesterRequest): Promise<T> => {
   const base = resolveBacktesterBase();
   const url = new URL(`${base.origin}${path}`);
+  const accessToken = base.style === 'app' ? appAccessToken() : null;
+  if (accessToken && !canSendAppAccessToken(url)) {
+    throw new Error(
+      'Refusing to send PROCHARTING_ACCESS_TOKEN over non-loopback HTTP. Use an HTTPS ' +
+        'PROCHARTING_API_URL, a loopback app URL for local development, or a trusted MARKET_DATA_URL.',
+    );
+  }
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== '') url.searchParams.set(key, String(value));
   }
@@ -140,6 +172,7 @@ const backtesterFetch = async <T>({ path, query, body, runId }: BacktesterReques
       cache: 'no-store',
       headers: {
         accept: 'application/json',
+        ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       method: body === undefined ? 'GET' : 'POST',
@@ -176,6 +209,7 @@ export interface BacktesterRunResource {
   id: string;
   scope: 'selected' | 'full';
   status: BacktesterRunStatus;
+  strategyLanguage?: 'proscript' | 'python';
   strategyHash: string;
   engineVersion: string;
   timeframe: string;
@@ -241,6 +275,7 @@ export interface CreateBacktesterRunBody {
   scope: 'selected' | 'full';
   symbols?: string[];
   universeVersion?: string;
+  strategyLanguage?: 'proscript' | 'python';
   strategySource: string;
   timeframe: string;
   requestedBars: number;
