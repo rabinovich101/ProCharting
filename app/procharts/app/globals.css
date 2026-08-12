@@ -6595,20 +6595,12 @@ button.watchlist-advanced-row:hover {
   padding: 6px 8px;
 }
 
-.admin-brand-mark {
-  align-items: center;
-  background: linear-gradient(145deg, var(--admin-green), #d8ff9c);
-  border: 1px solid color-mix(in srgb, var(--admin-green) 70%, #ffffff);
-  border-radius: 8px;
-  color: #111617;
-  display: inline-flex;
+.admin-brand-logo {
+  display: block;
   flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: var(--type-body-dense-size);
-  font-weight: var(--type-control-weight);
   height: 42px;
-  justify-content: center;
-  width: 42px;
+  object-fit: contain;
+  width: 148px;
 }
 
 .admin-brand strong,

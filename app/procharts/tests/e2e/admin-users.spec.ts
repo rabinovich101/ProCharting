@@ -59,6 +59,16 @@ test.describe("admin users panel", () => {
 
     await expect(page.getByRole("heading", { name: "User administration" })).toBeVisible();
     await expect(page.getByRole("link", { name: /ProCharting Admin/ })).toBeVisible();
+    const logo = page.locator(".admin-brand-logo");
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveAttribute("src", "/procharts_logo_transparent_vector.svg");
+    await expect
+      .poll(() =>
+        logo.evaluate(
+          (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
     await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible();
     await expect(page.getByRole("link", { name: /Users/ })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("link", { name: /Settings/ })).toBeVisible();

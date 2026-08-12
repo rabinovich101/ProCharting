@@ -46,7 +46,12 @@ export function AdminTopbar({ active }: { active: AdminSection }) {
   return (
     <header className="admin-topbar">
       <Link className="admin-brand" href="/admin/users">
-        <span className="admin-brand-mark">PC</span>
+        <img
+          className="admin-brand-logo"
+          src="/procharts_logo_transparent_vector.svg"
+          alt=""
+          draggable={false}
+        />
         <span>
           <strong>ProCharting Admin</strong>
           <small>Operations console</small>
