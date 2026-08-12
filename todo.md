@@ -190,6 +190,53 @@ Implementation and verification completed on 2026-08-12.
 
 ---
 
+# Shared Transparent Logo Follow-up
+
+Goal: remove the Scanner and Backtester logo backgrounds so the logo renders transparently like the main chart, and make every route consume one shared logo definition instead of repeating the asset path and image markup.
+
+## Investigation and invariants
+
+- Four route-level consumers render the same asset: Chart, Scanner, Backtester, and Admin.
+- Scanner and Backtester are the only consumers with an added dark frame; their page headers are otherwise light.
+- Preserve each consumer's existing dimensions, responsive sizing, decorative semantics, page labels, and navigation.
+- Keep the vector readable on light surfaces with the existing main-chart drop-shadow treatment, without adding a filled background.
+
+## Checklist
+
+- [x] Inventory every current logo consumer and its sizing/contrast behavior.
+- [x] Add one shared `ProChartingLogo` component backed by one exported asset-path constant.
+- [x] Migrate Chart, Scanner, Backtester, and Admin to the shared logo component.
+- [x] Remove Scanner and Backtester frame wrappers/backgrounds while preserving responsive dimensions.
+- [x] Update `ARCHITECTURE.md` with the shared brand component boundary.
+- [x] Run focused ESLint, TypeScript, tests, and the production build.
+- [x] Verify all four routes at desktop and mobile sizes with Playwright/DevTools, including transparent backgrounds, image decode, requests, and overflow.
+- [x] Remove browser/test artifacts and stop task-started processes.
+- [x] Review the final diff, run `git diff --check`, commit, push, and confirm a clean worktree.
+
+## Review
+
+Implementation and verification completed on 2026-08-12.
+
+- Added `components/brand-logo.tsx`, which owns the only runtime image element
+  and `PROCHARTING_LOGO_SRC` asset-path constant. Chart, Scanner, Backtester,
+  and Admin now pass only their sizing class to `ProChartingLogo`.
+- Removed the Scanner and Backtester frame elements, filled backgrounds,
+  padding, and rounded corners. Their transparent images retain the main
+  chart's outline shadow so the white vector lettering remains legible on the
+  light headers; desktop and mobile dimensions are unchanged.
+- Focused ESLint, the full app TypeScript check, Scanner tests, Backtester CSV
+  tests, the production build, the Admin Playwright suite (7/7), and the
+  focused main-chart logo Playwright test (1/1) pass.
+- Browser checks at 1440×900 and 390×844 confirmed transparent image and parent
+  backgrounds for Scanner and Backtester, successful 2100×520 SVG decoding,
+  no horizontal overflow, and HTTP 200/304 logo responses. The main chart
+  remained transparent; authenticated Admin rendering was verified by its
+  passing login suite.
+- The browser session and task-started production server were closed, and the
+  temporary visual-QA screenshot was deleted.
+
+---
+
 # Backtester CSV Symbol Import
 
 Goal: let a trader import a scanner-exported CSV in the backtester symbol picker and use its stock symbols as the exact selected-symbol universe for the next run.

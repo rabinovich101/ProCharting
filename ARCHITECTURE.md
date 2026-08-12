@@ -33,11 +33,12 @@ symbols, trades, and empty states are separate components backed by pure
 keeps authentication and rendering in the route module while its server-only
 Supabase query/model boundary is co-located beside it.
 
-All route-level product headers use the single public vector asset
-`app/procharts/public/procharts_logo_transparent_vector.svg`. The chart renders
-it directly on its dark canvas; Scanner and Backtester keep their feature-local
-header styles and place the same transparent vector on a compact dark frame for
-contrast, while the dark Admin top bar renders it directly. Context labels such
+All route-level product headers render the shared
+`app/procharts/components/brand-logo.tsx` component, whose single
+`PROCHARTING_LOGO_SRC` constant owns the public vector asset path. Chart,
+Scanner, Backtester, and Admin supply only their feature-local sizing class; the
+logo stays transparent on every surface, with Scanner and Backtester using the
+main chart's outline shadow for contrast on light headers. Context labels such
 as Screener, Advanced backtesting, and Admin remain page-owned rather than being
 embedded in a second brand treatment.
 

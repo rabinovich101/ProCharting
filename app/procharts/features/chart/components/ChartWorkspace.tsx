@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { ProChartingLogo } from '@/components/brand-logo';
 import {
   INDICATOR_DEFINITIONS,
   INDICATOR_MA_TYPE_OPTIONS,
@@ -19630,12 +19631,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         )}
         {showPrimaryChartLogo && (
           <div className="chart-brand-badge" aria-hidden="true">
-            <img
-              className="chart-brand-logo"
-              src="/procharts_logo_transparent_vector.svg"
-              alt=""
-              draggable={false}
-            />
+            <ProChartingLogo className="chart-brand-logo" />
           </div>
         )}
       </div>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ProChartingLogo } from "@/components/brand-logo";
 
 type AdminSection = "users" | "settings";
 
@@ -46,12 +47,7 @@ export function AdminTopbar({ active }: { active: AdminSection }) {
   return (
     <header className="admin-topbar">
       <Link className="admin-brand" href="/admin/users">
-        <img
-          className="admin-brand-logo"
-          src="/procharts_logo_transparent_vector.svg"
-          alt=""
-          draggable={false}
-        />
+        <ProChartingLogo className="admin-brand-logo" />
         <span>
           <strong>ProCharting Admin</strong>
           <small>Operations console</small>

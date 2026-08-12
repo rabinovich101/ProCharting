@@ -39,21 +39,16 @@
   display: flex;
   gap: 9px;
 }
-.brandLogoFrame {
-  align-items: center;
-  background: #07111f;
-  border-radius: 6px;
-  display: flex;
-  height: 32px;
-  justify-content: center;
-  padding: 3px 7px;
-  width: 122px;
-}
 .brandLogo {
   display: block;
-  height: 100%;
+  filter:
+    drop-shadow(0 0 1px rgba(2, 8, 23, 0.98))
+    drop-shadow(0 0 2px rgba(2, 8, 23, 0.88))
+    drop-shadow(0 0 3px rgba(22, 184, 234, 0.36));
+  flex: 0 0 auto;
+  height: 32px;
   object-fit: contain;
-  width: 100%;
+  width: 122px;
 }
 .brandLockup div {
   display: grid;
@@ -1118,7 +1113,7 @@
     height: 48px;
     padding: 0 12px;
   }
-  .brandLogoFrame {
+  .brandLogo {
     height: 28px;
     width: 106px;
   }
