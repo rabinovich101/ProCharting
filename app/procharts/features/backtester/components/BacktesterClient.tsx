@@ -11,6 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { ProChartingLogo } from '@/components/brand-logo';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
 import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscriptDiagnostics';
 import { ProScriptEditor } from '@/features/strategy/components/ProScriptEditor';
@@ -796,14 +797,7 @@ function BacktesterWorkspace() {
             accent action share a 48px band (design/DESIGN.md § Workbench). */}
         <header className={`${labStyles.header} ${styles.workbenchHeader}`}>
           <div className={styles.brandLockup}>
-            <span aria-hidden="true" className={styles.brandLogoFrame}>
-              <img
-                className={styles.brandLogo}
-                src="/procharts_logo_transparent_vector.svg"
-                alt=""
-                draggable={false}
-              />
-            </span>
+            <ProChartingLogo className={styles.brandLogo} />
           </div>
           <span aria-hidden="true" className={styles.railDivider} />
           <div className={labStyles.titleGroup}>

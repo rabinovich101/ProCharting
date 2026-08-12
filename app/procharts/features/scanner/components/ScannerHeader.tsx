@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import { ProChartingLogo } from '@/components/brand-logo';
 
 import styles from '../scanner.module.css';
 
@@ -6,14 +7,7 @@ export function ScannerHeader() {
   return (
     <header className={styles.topbar}>
       <div className={styles.brandLockup}>
-        <span className={styles.brandLogoFrame} aria-hidden="true">
-          <img
-            className={styles.brandLogo}
-            src="/procharts_logo_transparent_vector.svg"
-            alt=""
-            draggable={false}
-          />
-        </span>
+        <ProChartingLogo className={styles.brandLogo} />
         <div>
           <span>Screener</span>
         </div>

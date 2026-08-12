@@ -61,23 +61,16 @@
   min-width: 0;
 }
 
-.brandLogoFrame {
-  align-items: center;
-  background: #07111f;
-  border-radius: var(--radius-md);
-  display: flex;
-  flex: 0 0 auto;
-  height: 30px;
-  justify-content: center;
-  padding: 3px 7px;
-  width: 114px;
-}
-
 .brandLogo {
   display: block;
-  height: 100%;
+  filter:
+    drop-shadow(0 0 1px rgba(2, 8, 23, 0.98))
+    drop-shadow(0 0 2px rgba(2, 8, 23, 0.88))
+    drop-shadow(0 0 3px rgba(22, 184, 234, 0.36));
+  flex: 0 0 auto;
+  height: 30px;
   object-fit: contain;
-  width: 100%;
+  width: 114px;
 }
 
 /* The page's one type anchor. StrategyLab sizes its inline title at 14px because
@@ -1743,7 +1736,7 @@
     display: none;
   }
 
-  .brandLogoFrame {
+  .brandLogo {
     height: 26px;
     width: 98px;
   }
