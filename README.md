@@ -149,6 +149,16 @@ as Codex, Claude Code, Claude Desktop, Cursor, Kimi Code, and other
 MCP-compatible tools. It uses the same market-data and ProScript engines as the
 chart application.
 
+The public hosted endpoint is:
+
+```text
+https://procharts.thefiscalwire.com/api/mcp
+```
+
+It requires no repository checkout, local build, Node.js installation, API key,
+or authentication. See [Public Hosted Installation](#public-hosted-installation)
+for the quickest setup. Public availability does not change the license terms.
+
 ### Available Tools
 
 | Tool                 | Purpose                                                                                                       |
@@ -160,15 +170,15 @@ chart application.
 The tools below drive the durable multi-symbol backtester behind `/backtester`
 and need a configured host — see [Durable Backtester Tools](#durable-backtester-tools).
 
-| Tool                       | Purpose                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list.                              |
-| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id.   |
-| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                        |
-| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.      |
-| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                        |
-| `cancel_us_backtest`       | Request cancellation of a run.                                                                               |
-| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                         |
+| Tool                       | Purpose                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list.                            |
+| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id. |
+| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                     |
+| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.    |
+| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                     |
+| `cancel_us_backtest`       | Request cancellation of a run.                                                                            |
+| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                       |
 
 `backtest_proscript` is synchronous and tests one symbol, returning full detail
 including an equity curve. `start_us_backtest` is asynchronous and tests up to
@@ -185,20 +195,20 @@ existing sandboxed, no-`eval` execution boundary.
 The seven `*_us_*` tools talk to a market-data service over HTTP, so they are
 advertised only where they can actually run:
 
-| Environment                                                     | Tools listed                                          |
-| ----------------------------------------------------------------- | -------------------------------------------------------- |
-| Nothing set                                                     | The three core tools, plus `screen_us_stocks` and the guide |
-| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL`                  | …plus the three read-only run tools                      |
-| …and `PROCHARTING_MCP_ENABLE_RUNS=1`                            | …plus `start_us_backtest` and `cancel_us_backtest`        |
-| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`                      | …and `start_us_backtest` accepts `scope: "full"`          |
+| Environment                                    | Tools listed                                                |
+| ---------------------------------------------- | ----------------------------------------------------------- |
+| Nothing set                                    | The three core tools, plus `screen_us_stocks` and the guide |
+| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL` | …plus the three read-only run tools                         |
+| …and `PROCHARTING_MCP_ENABLE_RUNS=1`           | …plus `start_us_backtest` and `cancel_us_backtest`          |
+| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`     | …and `start_us_backtest` accepts `scope: "full"`            |
 
-| Variable                          | Meaning                                                                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `PROCHARTING_API_URL`             | A ProCharting deployment, for example `https://procharts.thefiscalwire.com`.                    |
-| `MARKET_DATA_URL`                 | A self-hosted market-data service. Takes precedence when both are set.                          |
-| `PROCHARTING_MCP_ENABLE_RUNS`     | `1` allows starting and cancelling runs. Starting a run is the only write these tools perform.  |
+| Variable                            | Meaning                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `PROCHARTING_API_URL`               | A ProCharting deployment, for example `https://procharts.thefiscalwire.com`.                                |
+| `MARKET_DATA_URL`                   | A self-hosted market-data service. Takes precedence when both are set.                                      |
+| `PROCHARTING_MCP_ENABLE_RUNS`       | `1` allows starting and cancelling runs. Starting a run is the only write these tools perform.              |
 | `PROCHARTING_MCP_ENABLE_FULL_SCOPE` | `1` allows whole-universe runs. Only one may be active across a deployment, and 1d is the finest timeframe. |
-| `PROCHARTING_MCP_TIMEOUT_MS`      | Per-request timeout. Defaults to 20000.                                                         |
+| `PROCHARTING_MCP_TIMEOUT_MS`        | Per-request timeout. Defaults to 20000.                                                                     |
 
 **A durable run sends the strategy source to the configured host.** That is
 inherent — the run is executed and stored there. The other tools keep the local
@@ -206,7 +216,7 @@ stdio guarantee below. Point `MARKET_DATA_URL` at your own service if the source
 must not leave your infrastructure.
 
 ```bash
-claude mcp add procharting \
+claude mcp add procharting-local \
   --env PROCHARTING_API_URL=https://procharts.thefiscalwire.com \
   --env PROCHARTING_MCP_ENABLE_RUNS=1 \
   -- node /absolute/path/to/ProCharting/packages/mcp/dist/index.js
@@ -214,15 +224,106 @@ claude mcp add procharting \
 
 ### Choose a Transport
 
-| Transport   | Best for                                             | Requirements                                       | Data path                                                                                            |
-| ----------- | ---------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Local stdio | Development, privacy, and self-hosted workflows      | Repository checkout, Node.js, and a one-time build | Strategy code and computation stay on your machine; market requests go directly to public providers. The durable backtester tools are the exception — see [Durable Backtester Tools](#durable-backtester-tools). |
-| Hosted HTTP | Fast setup and clients without local process support | A client that supports streamable HTTP MCP         | Tool arguments are sent to the configured ProCharting host.                                          |
+| Transport   | Best for                                                  | Requirements                               | Data path                                                                                                                                                                                                        |
+| ----------- | --------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosted HTTP | Recommended public setup with no clone, build, or API key | A client that supports Streamable HTTP MCP | Tool arguments are sent to the public ProCharting host.                                                                                                                                                          |
+| Local stdio | Development, strategy privacy, and self-hosted workflows  | Repository checkout, Node.js, and a build  | Strategy code and computation stay on your machine; market requests go directly to public providers. The durable backtester tools are the exception — see [Durable Backtester Tools](#durable-backtester-tools). |
 
 Do not configure both transports under the same server name. Use local stdio
 when strategies or parameters should not be sent to a hosted service.
 
-### Local Installation (Recommended)
+### Public Hosted Installation
+
+**Recommended — no clone or build required.**
+
+The hosted endpoint is public, stateless, and uses the Streamable HTTP MCP
+transport:
+
+```text
+https://procharts.thefiscalwire.com/api/mcp
+```
+
+This is a protocol endpoint, not a web page; opening it directly in a browser
+may show a blank, long-lived response. Register the URL in an MCP client.
+
+Run the commands below from any directory. `mcp add` creates the client
+registration; `mcp get` only displays a registration that already exists.
+
+#### Connect Codex
+
+The terminal command requires the Codex CLI to be installed and available on
+your `PATH`. If `codex --version` reports `command not found`, install the
+[Codex CLI](https://developers.openai.com/codex/cli/). On macOS or Linux, the
+official standalone installer is:
+
+```bash
+curl -fsSL https://chatgpt.com/codex/install.sh | sh
+```
+
+Open a new terminal, then register and verify the public server:
+
+```bash
+codex --version
+codex mcp add procharting \
+  --url https://procharts.thefiscalwire.com/api/mcp
+codex mcp get procharting
+```
+
+Codex stores the registration in `~/.codex/config.toml`, shared by the Codex
+CLI, desktop app, and IDE extension on the same host. Restart an active client
+after adding the server, then run `/mcp` inside Codex to confirm that
+`procharting` is enabled.
+
+You can also add it without the CLI in the ChatGPT desktop app: open
+**Settings → MCP servers → Add server**, enter `procharting` as the name,
+choose **Streamable HTTP**, enter the public endpoint URL above, save, and
+restart the app.
+
+#### Connect Claude Code
+
+Use `user` scope so the public server is available from every directory:
+
+```bash
+claude mcp add --scope user --transport http procharting \
+  https://procharts.thefiscalwire.com/api/mcp
+claude mcp get procharting
+```
+
+Start a new Claude Code session, then run `/mcp` to confirm that `procharting`
+is connected.
+
+#### Connect Another MCP Client
+
+For clients that accept remote MCP configuration as JSON, merge this entry
+into the existing `mcpServers` object:
+
+```json
+{
+  "mcpServers": {
+    "procharting": {
+      "url": "https://procharts.thefiscalwire.com/api/mcp"
+    }
+  }
+}
+```
+
+The client must support Streamable HTTP MCP. Native and server-side clients can
+connect directly; a browser page cannot call the endpoint cross-origin. For a
+self-hosted deployment, replace the hostname with the HTTPS origin serving
+ProCharting and keep `/api/mcp` as the path.
+
+The public deployment currently exposes the core scan, validation, and
+single-symbol backtest tools plus the read-only durable-backtester tools. It
+does not allow starting or cancelling durable multi-symbol runs. Those write
+tools remain opt-in for a self-hosted or local stdio configuration as described
+in [Durable Backtester Tools](#durable-backtester-tools).
+
+If `procharting` is already registered as a local stdio server, either keep
+that registration and use `procharting-public` as the hosted name, or remove it
+intentionally before adding the public endpoint. Existing
+`procharting-remote` registrations continue to work and do not need renaming.
+
+### Local Installation (Privacy and Self-Hosting)
 
 #### Prerequisites
 
@@ -252,28 +353,28 @@ From the repository root on macOS or Linux:
 
 ```bash
 MCP_ENTRY="$(pwd)/packages/mcp/dist/index.js"
-codex mcp add procharting -- node "$MCP_ENTRY"
-codex mcp get procharting
+codex mcp add procharting-local -- node "$MCP_ENTRY"
+codex mcp get procharting-local
 ```
 
 From PowerShell on Windows:
 
 ```powershell
 $McpEntry = (Resolve-Path ".\packages\mcp\dist\index.js").Path
-codex mcp add procharting -- node "$McpEntry"
-codex mcp get procharting
+codex mcp add procharting-local -- node "$McpEntry"
+codex mcp get procharting-local
 ```
 
 Restart the Codex desktop app or IDE extension after adding the server. For the
 Codex CLI, start a new session. Run `/mcp` inside Codex to confirm that
-`procharting` is enabled.
+`procharting-local` is enabled.
 
 Codex stores shared MCP configuration in `~/.codex/config.toml`. To configure
 the server manually, add the following and replace the placeholder with an
 absolute path:
 
 ```toml
-[mcp_servers.procharting]
+[mcp_servers.procharting-local]
 command = "node"
 args = ["/absolute/path/to/ProCharting/packages/mcp/dist/index.js"]
 enabled = true
@@ -290,20 +391,21 @@ From the repository root on macOS or Linux:
 
 ```bash
 MCP_ENTRY="$(pwd)/packages/mcp/dist/index.js"
-claude mcp add procharting -- node "$MCP_ENTRY"
-claude mcp get procharting
+claude mcp add procharting-local -- node "$MCP_ENTRY"
+claude mcp get procharting-local
 ```
 
 From PowerShell on Windows:
 
 ```powershell
 $McpEntry = (Resolve-Path ".\packages\mcp\dist\index.js").Path
-claude mcp add procharting -- node "$McpEntry"
-claude mcp get procharting
+claude mcp add procharting-local -- node "$McpEntry"
+claude mcp get procharting-local
 ```
 
-Start a new Claude Code session, then run `/mcp` to confirm that `procharting`
-is connected. A server added during a session is picked up by the next one.
+Start a new Claude Code session, then run `/mcp` to confirm that
+`procharting-local` is connected. A server added during a session is picked up
+by the next one.
 
 Claude Code stores the registration in one of three scopes, selected with
 `--scope`:
@@ -326,7 +428,7 @@ Open the client's MCP settings and merge this server into its existing
 ```json
 {
   "mcpServers": {
-    "procharting": {
+    "procharting-local": {
       "command": "node",
       "args": ["/absolute/path/to/ProCharting/packages/mcp/dist/index.js"]
     }
@@ -339,61 +441,25 @@ example `C:\\Users\\you\\ProCharting\\packages\\mcp\\dist\\index.js`.
 The settings location and restart action vary by client; preserve any other MCP
 servers already present in the file.
 
-### Hosted Installation (No Local Build)
-
-The public ProCharting deployment exposes a stateless streamable-HTTP endpoint:
-
-```text
-https://procharts.thefiscalwire.com/api/mcp
-```
-
-Add it to Codex with a distinct name:
-
-```bash
-codex mcp add procharting-remote \
-  --url https://procharts.thefiscalwire.com/api/mcp
-codex mcp get procharting-remote
-```
-
-Add it to Claude Code with the HTTP transport:
-
-```bash
-claude mcp add --transport http procharting-remote \
-  https://procharts.thefiscalwire.com/api/mcp
-claude mcp get procharting-remote
-```
-
-For clients that accept remote MCP configuration as JSON:
-
-```json
-{
-  "mcpServers": {
-    "procharting-remote": {
-      "url": "https://procharts.thefiscalwire.com/api/mcp"
-    }
-  }
-}
-```
-
-The client must support the streamable HTTP MCP transport. For a self-hosted
-deployment, replace the hostname with the HTTPS origin serving the ProCharting
-app and keep `/api/mcp` as the path.
-
 ### Verify the Installation
 
-Check the Codex registration:
+Check the public Codex registration:
 
 ```bash
 codex mcp list
 codex mcp get procharting
 ```
 
-Check the Claude Code registration, which also reports connection health:
+Check the public Claude Code registration, which also reports connection
+health:
 
 ```bash
 claude mcp list
 claude mcp get procharting
 ```
+
+For a local stdio registration, replace `procharting` with
+`procharting-local` in those commands.
 
 For a protocol-level local check, open the server with the official MCP
 Inspector and confirm that the tools are listed — five with no environment set,
@@ -409,15 +475,16 @@ Then try prompts such as:
 - `Use ProCharting to scan crypto spot markets for RSI below 30.`
 - `Validate this ProScript strategy and explain every compiler error: ...`
 - `Backtest this ProScript strategy on BTCUSDT using Binance daily candles: ...`
-- `Take the Nasdaq 100 above $200B, backtest this strategy on daily bars, and show me the ten best symbols: ...`
+- `Screen the Nasdaq 100 for companies above $200B and show me the first ten symbols.`
 
 For the safest strategy workflow, call `validate_proscript` before
 `backtest_proscript`.
 
 ### Update or Remove the Server
 
-Rebuild after pulling a new version. The client registration does not need to
-change while the checkout remains at the same path:
+The public hosted registration requires no local update. For a local stdio
+installation, rebuild after pulling a new version. Its registration does not
+need to change while the checkout remains at the same path:
 
 ```bash
 git pull --ff-only
@@ -425,19 +492,20 @@ pnpm install --frozen-lockfile
 pnpm --filter procharting-mcp build
 ```
 
-Restart clients that keep the stdio process running. To remove either Codex
-registration:
+Restart clients that keep the stdio process running. To remove the public or
+local Codex registration:
 
 ```bash
 codex mcp remove procharting
-codex mcp remove procharting-remote
+codex mcp remove procharting-local
 ```
 
-To remove either Claude Code registration, passing the scope it was added with:
+To remove the public or local Claude Code registration, pass the scope used
+when it was added:
 
 ```bash
-claude mcp remove procharting -s local
-claude mcp remove procharting-remote -s local
+claude mcp remove procharting --scope user
+claude mcp remove procharting-local --scope local
 ```
 
 For other clients, remove the corresponding entry from `mcpServers` and
@@ -445,21 +513,22 @@ restart the client.
 
 ### MCP Troubleshooting
 
-| Problem                                                | Fix                                                                                                                             |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `node` or `pnpm` is not found                          | Install Node.js 18+ and enable pnpm with `corepack enable`, then open a new terminal.                                           |
-| The client reports `ENOENT` or cannot start the server | Run the MCP build command and configure the absolute path to `packages/mcp/dist/index.js`.                                      |
-| The server is configured but its tools are missing     | Restart the desktop app or IDE extension, or start a new CLI session, then check `/mcp`.                                        |
-| The repository was moved or renamed                    | Remove the old registration and add it again using the new absolute path.                                                       |
-| Claude Code does not list the server in another folder | The default `local` scope is per project. Re-add it with `--scope user` to reach it from any directory.                         |
-| A backtest times out                                   | Increase the client's MCP tool timeout. The Codex example above uses 120 seconds.                                               |
-| Market data requests fail                              | Confirm internet access and retry later; upstream public providers can rate-limit requests or experience outages.               |
-| A client rejects the hosted URL                        | Confirm that the client supports streamable HTTP MCP. Otherwise use the local stdio transport.                                  |
-| JSON configuration does not load                       | Validate the JSON, escape Windows backslashes, and merge the entry without replacing the client's existing `mcpServers` object. |
-| `The durable US-stock backtester is not configured`    | Set `PROCHARTING_API_URL` or `MARKET_DATA_URL` in the server's environment. See [Durable Backtester Tools](#durable-backtester-tools).                                     |
-| `start_us_backtest` is missing or refuses to run       | Set `PROCHARTING_MCP_ENABLE_RUNS=1`, and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1` for whole-universe runs. Both are off by default because starting a run is a write.        |
-| A durable run reports many failed symbols              | The cache holds less than 90% of the requested bars for those symbols. Lower `bars`, or call `list_us_backtest_results` with `status: "error"` to see which ones.         |
-| Results come back with a `warning` about ranking       | The market-data service predates result sorting and answered in symbol order. Upgrade it, or page through the run.                                                        |
+| Problem                                                | Fix                                                                                                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `codex` is not found                                   | Install the Codex CLI using the official link in Public Hosted Installation, open a new terminal, and run `codex --version`.                                       |
+| `node` or `pnpm` is not found                          | Install Node.js 18+ and enable pnpm with `corepack enable`, then open a new terminal.                                                                              |
+| The client reports `ENOENT` or cannot start the server | Run the MCP build command and configure the absolute path to `packages/mcp/dist/index.js`.                                                                         |
+| The server is configured but its tools are missing     | Restart the desktop app or IDE extension, or start a new CLI session, then check `/mcp`.                                                                           |
+| The repository was moved or renamed                    | Remove the old registration and add it again using the new absolute path.                                                                                          |
+| Claude Code does not list the server in another folder | The default `local` scope is per project. Re-add it with `--scope user` to reach it from any directory.                                                            |
+| A backtest times out                                   | Increase the client's MCP tool timeout. The Codex example above uses 120 seconds.                                                                                  |
+| Market data requests fail                              | Confirm internet access and retry later; upstream public providers can rate-limit requests or experience outages.                                                  |
+| A client rejects the hosted URL                        | Confirm that the client supports streamable HTTP MCP. Otherwise use the local stdio transport.                                                                     |
+| JSON configuration does not load                       | Validate the JSON, escape Windows backslashes, and merge the entry without replacing the client's existing `mcpServers` object.                                    |
+| `The durable US-stock backtester is not configured`    | Set `PROCHARTING_API_URL` or `MARKET_DATA_URL` in the server's environment. See [Durable Backtester Tools](#durable-backtester-tools).                             |
+| `start_us_backtest` is missing or refuses to run       | Set `PROCHARTING_MCP_ENABLE_RUNS=1`, and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1` for whole-universe runs. Both are off by default because starting a run is a write. |
+| A durable run reports many failed symbols              | The cache holds less than 90% of the requested bars for those symbols. Lower `bars`, or call `list_us_backtest_results` with `status: "error"` to see which ones.  |
+| Results come back with a `warning` about ranking       | The market-data service predates result sorting and answered in symbol order. Upgrade it, or page through the run.                                                 |
 
 Using the MCP server does not grant additional ProCharting license rights.
 
