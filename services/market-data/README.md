@@ -97,13 +97,16 @@ delisted constituents.
 
 ### Performance Overview contract
 
-The Overview pools closed trades from successful symbols only. Failed symbols
-remain visible in run progress but do not enter performance denominators;
-end-of-data exits do. Each successful symbol still starts with independent
-capital, so Net Profit is summed net trade P&L and its percentage is
-`sum(netPnl) / sum(initialCapital) * 100`, not a combined portfolio equity curve.
-The cross-symbol `Profitable symbols`, exact `Median symbol return`, and worst
-symbol drawdown remain separate from the trade-level scorecard.
+The Overview pools closed trades from successful symbols only. ProScript
+`initial_capital` is one total USD portfolio budget: the worker divides it equally
+by the frozen requested-symbol count before running each symbol, and then applies
+`position_size` to that slice. Failed, cancelled, or unprocessed slices remain idle
+cash. Net Profit is summed net trade P&L and its percentage is therefore
+`sum(netPnl) / initial_capital * 100`, even for partial runs. This is a static
+equal-allocation model, not a synchronized combined equity curve. The cross-symbol
+`Profitable symbols`, exact `Median symbol return`, and worst symbol drawdown remain
+separate from the trade-level scorecard; failed symbols do not enter those or other
+symbol/trade denominators.
 
 Trade metrics use the following definitions:
 
@@ -136,17 +139,23 @@ finalization removes them from per-symbol metrics while persisting only the
 median and estimate flag in the summary.
 
 These additions are version 2 of the metrics/summary JSONB documents. Existing
-tables require no SQL migration, and `BACKTEST_ENGINE_VERSION` remains
-`proscript-v1` because execution behavior has not been versioned anew. Missing
-metrics-version markers identify legacy v1 rows. If any successful result in a
-run lacks the full v2 sufficient statistics, v2-dependent return distribution,
-extrema, R, streak, holding-period, and directional fields are `null` (shown as
-`—`) instead of zero or a partial aggregate. Net Profit, trade/win/loss counts,
-win rate, Profit Factor, average winner/loser money, and Expectancy remain
-derivable from v1 rows, alongside the older symbol-distribution fields. The UI
-also keeps progress/status counters in their existing strip and presents each
-performance metric once, so old capital-weighted, combined win-rate, and combined
-profit-factor cards are not duplicated.
+tables require no SQL migration. The total-USD allocation changes durable
+execution semantics, so new runs use `BACKTEST_ENGINE_VERSION = proscript-v2`.
+The worker can still resume `proscript-v1` jobs with their original independent
+per-symbol capital and successful-row denominator, preventing a partially stored
+run from mixing capital models; completed historical summaries remain unchanged.
+Queued cancellations persist a zero terminal summary immediately. If a worker dies
+after cancellation, stale-run recovery rebuilds the summary from stored rows before
+removing internal sketches, retaining the full v2 USD denominator. Missing
+metrics-version markers identify legacy v1 JSONB rows. If any successful
+result in a run lacks the full v2 sufficient statistics, v2-dependent return
+distribution, extrema, R, streak, holding-period, and directional fields are
+`null` (shown as `—`) instead of zero or a partial aggregate. Net Profit,
+trade/win/loss counts, win rate, Profit Factor, average winner/loser money, and
+Expectancy remain derivable from v1 rows, alongside the older symbol-distribution
+fields. The UI also keeps progress/status counters in their existing strip and
+presents each performance metric once, so old capital-weighted, combined win-rate,
+and combined profit-factor cards are not duplicated.
 
 ## How gap-filling works
 

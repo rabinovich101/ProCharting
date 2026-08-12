@@ -51,11 +51,16 @@ export const BACKTESTER_GUIDE_SECTIONS: readonly BacktesterGuideSection[] = [
     body:
       'Jobs execute every completed provider bar already in the market-data cache and never fetch ' +
       'during a run. Signals are evaluated at bar close and fill at the next bar open. ' +
+      'ProScript initial_capital is one total USD portfolio budget, divided equally across ' +
+      'every requested symbol before position_size is applied. Failed or unprocessed symbol ' +
+      'allocations remain idle cash, so the Net Profit percentage uses the full configured ' +
+      'budget. ' +
       `Full-universe latest-data runs require ${BACKTESTER_FULL_MIN_COVERAGE_PERCENT}% of Bars. ` +
       'For a dated run, a scheduled US-session estimate sets only the minimum total cached-row ' +
       'count; it does not filter sessions, normalize providers, or prove regular-session ' +
       'completeness. Provider/session composition can differ by symbol, especially intraday. ' +
-      'Insufficient symbols stay visible as failed rows and are excluded from summary ratios.',
+      'Insufficient symbols stay visible as failed rows and are excluded from symbol and trade ' +
+      'ratios.',
   },
 ];
 

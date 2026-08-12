@@ -188,6 +188,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
 
   const statusResource = () => ({
     id: currentRunId,
+    engineVersion: options.legacySummary ? 'proscript-v1' : 'proscript-v2',
     scope: createBodies.at(-1)?.scope ?? 'selected',
     status: currentStatus,
     universeVersion: UNIVERSE_VERSION,
@@ -1098,6 +1099,12 @@ test.describe('advanced backtester', () => {
     await expect(metric('Average R multiple')).toContainText('32 with risk');
     await expect(metric('Average holding period')).toContainText('8.5 bars');
     await expect(metric('Average holding period')).toContainText('1.0d');
+    await expect(page.getByText('Engine', { exact: true }).locator('..')).toContainText(
+      'proscript-v2',
+    );
+    await expect(
+      page.getByText(/independent equal slice of the total USD initial capital/),
+    ).toBeVisible();
 
     const comparison = page.getByRole('table', { name: 'Long vs short performance' });
     const longRow = comparison.getByRole('row', { name: /^Long/ });
@@ -1264,6 +1271,12 @@ test.describe('advanced backtester', () => {
       page.getByText(
         'Detailed trade statistics are unavailable for this legacy run. Run it again to populate them.',
       ),
+    ).toBeVisible();
+    await expect(page.getByText('Engine', { exact: true }).locator('..')).toContainText(
+      'proscript-v1',
+    );
+    await expect(
+      page.getByText(/Legacy run: each symbol used the full configured capital/),
     ).toBeVisible();
 
     const unavailableLabels = [

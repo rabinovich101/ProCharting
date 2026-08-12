@@ -200,6 +200,7 @@ const runStatusTone = (run: BacktesterRun | null) => {
 
 const mergeRunSnapshot = (current: BacktesterRun | null, next: BacktesterRun): BacktesterRun => ({
   ...next,
+  engineVersion: next.engineVersion || current?.engineVersion || '',
   scope: next.scope ?? current?.scope ?? null,
   timeframe: next.timeframe || current?.timeframe || '',
   requestedBars: next.requestedBars || current?.requestedBars || 0,

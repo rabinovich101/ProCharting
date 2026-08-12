@@ -97,6 +97,7 @@ export function OverviewPanel({
 
       <dl className={labStyles.properties}>
         <Property label="Run ID" value={run.id} />
+        <Property label="Engine" value={run.engineVersion || '—'} />
         <Property label="Timeframe" value={run.timeframe || '—'} />
         {hasCustomDateRange ? (
           <>
@@ -119,10 +120,13 @@ export function OverviewPanel({
       </dl>
 
       <p className={styles.quantDisclosure}>
-        Each symbol uses independent capital. Trade statistics pool successful rows only; streaks
-        are the maximum observed per symbol, and drawdown is the worst single-symbol result rather
-        than a combined equity curve. Date windows bound cached provider bars as stored; they do not
-        create point-in-time universe membership or normalize provider sessions.
+        {run.engineVersion === 'proscript-v1'
+          ? 'Legacy run: each symbol used the full configured capital independently. Run this strategy again to use one total USD budget with equal symbol slices. '
+          : 'Each symbol uses an independent equal slice of the total USD initial capital. Failed or unprocessed slices remain cash in the Net Profit return. '}
+        Trade statistics pool successful rows only; streaks are the maximum observed per symbol, and
+        drawdown is the worst single-symbol result rather than a combined equity curve. Date windows
+        bound cached provider bars as stored; they do not create point-in-time universe membership
+        or normalize provider sessions.
       </p>
     </div>
   );
