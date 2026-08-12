@@ -1,5 +1,42 @@
 # ProCharting Architecture
 
+## Repository and Next.js module boundaries
+
+ProCharting is a pnpm monorepo with three intentionally different ownership
+layers:
+
+- `app/procharts` is the Next.js 15 App Router application. Files under `app/`
+  own route contracts, metadata, layouts, middleware, and route handlers; they
+  do not own the interactive page implementations.
+- `app/procharts/features/<domain>` owns cohesive application features. The
+  chart, scanner, backtester, authentication, strategy, and indicator domains
+  keep their client components, feature-local CSS, presentation helpers,
+  configuration, and browser persistence at this layer. Imports flow from
+  `app` to `features` to shared `lib` infrastructure. Features use direct
+  imports instead of barrels so client/server boundaries remain visible.
+- `packages/*` and `services/market-data` retain their existing independent
+  build, public API, worker/renderer, and deployment boundaries. Application
+  feature organization does not leak into these lower-level packages or the
+  separately deployed data service.
+
+The `/`, `/scanner`, and `/backtester` route pages are thin Server Component
+composition modules. Their interactive implementations remain client-owned by
+`ChartWorkspace`, `ScannerClient`, and `BacktesterClient`, preserving the
+original hydration boundaries. Scanner preset storage is isolated under
+`features/scanner/lib` with the existing `procharting.scannerPresets` key and
+merge semantics. Backtester request/polling/cancellation orchestration remains
+in `BacktesterClient`, while its stateless result panels live in
+`BacktesterResults`. The admin users route keeps authentication and rendering in
+the route module while its server-only Supabase query/model boundary is
+co-located beside it.
+
+`ChartWorkspace` intentionally remains the largest application module. Only
+presentation components with explicit, stateless prop boundaries have been
+extracted; chart state, rendering, persistence, and interaction orchestration
+remain together where splitting them would risk changing DOM, canvas, timing,
+or saved-layout behavior. Further decomposition should proceed one tested
+responsibility at a time rather than by line count.
+
 ## Market Data Lake (services/market-data)
 
 A standalone Dockerized service owns historical OHLCV storage for **stocks and
@@ -430,7 +467,7 @@ which parked the label 220px from its checkbox.
 
 ## Custom ProScript Indicators
 
-The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/components/indicators/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.
+The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for every visitor, including signed-out users, and the catalog refreshes on initial load and whenever Indicators opens. Built-in indicators and community reads remain public; only the catalog write is account-gated.
 
 `app/procharts/lib/strategy.ts` remains the single safe ProScript runtime. In addition to strategy programs, ProScript v1 now accepts a dedicated indicator program: one `indicator "Name"` declaration, optional `overlay = true|false`, bounded named-series assignments over the same expression grammar strategies use, and one to five ordered `plot <series>` statements. Indicator and strategy programs share source, line, series, lookback, bar, candle-validation, warm-up, and numeric-series behavior, while their compilers reject each other's statements. Indicator programs produce numeric plots only and retain the same no-`eval` security boundary: scripts cannot access JavaScript, DOM, network, storage, wall clock, randomness, or mutable application state.
 
@@ -465,7 +502,7 @@ The broker model accepts validated, strictly ascending, unique OHLCV candles. In
 
 `stop_loss` and `trailing_stop` add resting protective exits, written as `<multiple> * <series>` or `<percent>%`. Unlike rules, they trigger inside the bar rather than at the next open, and a bar that gaps through the level fills at the open instead of the unreachable stop price, which is reported as a `stop` exit. `stop_loss` measures from the fill price and `trailing_stop` from the best close since entry; when both are declared the tighter level governs, so the trail takes over once it passes the initial stop. The unit series is sampled once, at the bar *before* the fill — the signal bar — because the order is placed at the fill bar's open and that bar's own value is not yet knowable; reading it would be lookahead. Results contain the equity/drawdown series, completed trade ledger, direction-neutral performance metrics, buy-and-hold comparison, exposure, tested bar count, and the exact strategy properties needed to interpret the run.
 
-`app/procharts/components/strategy/StrategyLab.tsx` is deliberately a
+`app/procharts/features/strategy/components/StrategyLab.tsx` is deliberately a
 single-symbol chart boundary again. It receives the active `ChartPaneState`
 symbol, timeframe, and loaded candles; removes an unelapsed newest candle; and
 auto-runs only when the completed-candle snapshot changes, so live ticks do not
@@ -477,7 +514,7 @@ universe selection or batch state.
 
 ### Dedicated advanced backtester
 
-`app/procharts/app/backtester/` is the selected/full-universe product
+`app/procharts/features/backtester/` is the selected/full-universe product
 surface. It keeps the ProScript editor and a bounded comparison workspace on a
 dedicated route, uses mobile Editor/Results tabs below 680px, and reaches the
 service only through `/api/backtester/*` proxy routes. Universe search accepts
@@ -505,7 +542,7 @@ backtest window, which the dialog states. With no filter active the picker still
 uses the proxied `/api/backtester/universe` path unchanged.
 
 **Editor and local diagnostics.** The source field is
-`components/strategy/ProScriptEditor.tsx`, the design system's `code-editor`: a
+`features/strategy/components/ProScriptEditor.tsx`, the design system's `code-editor`: a
 non-wrapping textarea on a fixed 21px row height, over a scroll-synced line-number
 gutter and a single positioned row wash. Both are moved by writing a `translateY`
 straight to the DOM on the textarea's `scroll` event — re-rendering 400 gutter rows
@@ -543,8 +580,8 @@ consumes: one 48px
 with a sticky first column that casts its own hairline; `metric-tile` with exactly
 one `-primary` emphasis band per pane; `code-editor` for the source pane; and
 `empty-state` / `error-banner` / `pager`.
-`app/backtester/backtester.module.css` implements that spec and overrides
-`components/strategy/StrategyLab.module.css` by import order — the shared module is
+`features/backtester/backtester.module.css` implements that spec and overrides
+`features/strategy/components/StrategyLab.module.css` by import order — the shared module is
 never edited, because `/`'s inline Strategy Lab loads it too. Three token groups
 were promoted for this surface: `--positive-dense`/`--negative-dense`/`--warn-dense`
 (ledger luminances that hold 4.5:1 at 11px on paper, aliasing the chart tones on
@@ -803,7 +840,7 @@ The Plus control follows the crosshair price at the active axis and is also expo
 ## Time-Axis Label Hierarchy
 
 The standalone chart app creates its timeline ticks in
-`app/procharts/app/page.tsx` and renders them onto the main price
+`app/procharts/features/chart/components/ChartWorkspace.tsx` and renders them onto the main price
 canvas or the final indicator pane's shared bottom axis. Each tick carries a
 calendar-aware emphasis level: year labels at annual/January boundaries and
 month labels at the first displayed day of a month. Both canvas paths render
@@ -821,7 +858,7 @@ Ratio expression parsing accepts user-friendly mixed legs such as `BTC/AAPL` by 
 
 ## Recent Ratio Expression Chart Note
 
-Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `app/procharts/app/page.tsx` backed by pure helpers in `app/procharts/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
+Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `app/procharts/features/chart/components/ChartWorkspace.tsx` backed by pure helpers in `app/procharts/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
 
 ## Asset Detail Standards
 
@@ -939,6 +976,12 @@ and perpetual crypto futures in one query. Selecting a row returns to `/` with
 the existing internal symbol id in the `symbol` query parameter, and the chart
 applies that symbol to the first pane after saved-layout hydration. Provider
 prefixes therefore remain owned by the chart's established routing model.
+
+The scanner client keeps state, effects, request construction, migration, and export
+orchestration in `features/scanner/components/ScannerClient.tsx`. Its static labels,
+filter catalogs, table views, preset definitions, and pure display helpers live in the
+feature-local `features/scanner/lib/scanner-config.ts`; dynamic earnings-date presets
+remain lazy and are calculated only when their filter editor requests them.
 
 `app/procharts/app/api/scanner/route.ts` is the browser's paginated scanner-data
 boundary. It parses the legacy price, daily/24-hour change, and traded-value
@@ -1289,7 +1332,7 @@ local copy or blocks market scanning.
 
 ## Recent Stock Symbol Note
 
-Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `app/procharts/app/page.tsx`. The sibling endpoints under `app/procharts/app/api/stocks` keep Yahoo Finance as the symbol-search, daily-history, snapshot, and SSE-polling provider. Intraday history for Alpaca-compatible US equity symbols uses Alpaca's authenticated IEX bars so the existing `endTime` pagination can continue past Yahoo's roughly 60-day intraday boundary to the IEX history floor (July 2020); missing credentials or a failed Alpaca request falls back to Yahoo, while indices and international symbols always remain on Yahoo. The browser candle payload and routing contract do not change. Yahoo 4H/8H/12H aggregation remains available on the fallback path, and the stock SSE relay continues polling Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
+Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `app/procharts/features/chart/components/ChartWorkspace.tsx`. The sibling endpoints under `app/procharts/app/api/stocks` keep Yahoo Finance as the symbol-search, daily-history, snapshot, and SSE-polling provider. Intraday history for Alpaca-compatible US equity symbols uses Alpaca's authenticated IEX bars so the existing `endTime` pagination can continue past Yahoo's roughly 60-day intraday boundary to the IEX history floor (July 2020); missing credentials or a failed Alpaca request falls back to Yahoo, while indices and international symbols always remain on Yahoo. The browser candle payload and routing contract do not change. Yahoo 4H/8H/12H aggregation remains available on the fallback path, and the stock SSE relay continues polling Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Finnhub profile lookup enriches selected stock names/logos, while the asset-details boundary uses Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
 
 The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
 
@@ -1364,7 +1407,7 @@ readout is live, the history is not.
 ## Price Tick Flash
 
 Polled quotes flash their direction when the number changes: `PriceFlash` in
-`app/page.tsx` wraps the value, remembers the previous one in a ref, and sets an
+`features/chart/components/ChartWorkspace.tsx` wraps the value, remembers the previous one in a ref, and sets an
 `is-up`/`is-down` class on change. A component rather than a hook, so it works inside
 the watchlist row map and a re-render that does not move the price costs nothing.
 Applied to watchlist row prices (table and compact) and the right-bar details quotes
@@ -1402,7 +1445,7 @@ layout, credentials, auth, Redis schema, or renderer-package boundary changes.
 
 ## Recent Volume Footprint Note
 
-The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/app/page.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 
 ## Recent Chart Interaction Note
@@ -1440,7 +1483,7 @@ handle, so price and oscillator canvases stay separate rows with visible
 TradingView-style divider instead canvas-drawn whitespace.
 
 Initial chart loads, symbol/timeframe changes, and the Reset action share the
-same app-local view-range initializer in `app/procharts/app/page.tsx`.
+same app-local view-range initializer in `app/procharts/features/chart/components/ChartWorkspace.tsx`.
 That initializer fits the full loaded candle set plus the existing right-side
 future-bar offset. While this fit-all range remains active, the history
 backfill effect keeps requesting older pages and expands the same range until
@@ -1455,7 +1498,7 @@ manual zoom/pan state otherwise remain independent of default/reset behavior.
 Bar replay rewinds the chart to a chosen bar and steps forward through history.
 Pure logic lives in `app/procharts/lib/replay.ts` (unit-tested by
 `app/procharts/tests/replay.test.mts`); state, chrome and canvas marks live in
-`app/procharts/app/page.tsx`.
+`app/procharts/features/chart/components/ChartWorkspace.tsx`.
 
 **Truncate on read, never on write.** `pane.candles` is read by roughly two hundred
 call sites and written by a bounded set — the initial fetch, the history backfill, and
@@ -1553,7 +1596,7 @@ without coupling analytics to chart rendering or market-data code.
 
 The standalone app also owns Symbol search metadata for Binance spot pairs.
 Curated pairs and dynamically fetched `/api/binance/tickers` pairs are
-normalized into `SymbolSearchOption` records in `app/page.tsx`. The
+normalized into `SymbolSearchOption` records in `features/chart/components/ChartWorkspace.tsx`. The
 `/api/binance/tickers` route joins Binance exchangeInfo symbols with Binance's
 public asset metadata so fetched pairs carry the base asset's official
 `logoUrl`/`fullLogoUrl` when Binance publishes one. Those Binance image URLs
@@ -1569,7 +1612,7 @@ column also uses the same proxy to render Binance's hosted exchange favicon inst
 of a generated letter badge, with the letter kept as the fallback.
 
 Canvas drawings in the standalone app are browser-local chart annotations, not
-saved-layout state. `app/page.tsx` persists the `ChartDrawing[]` collection under
+saved-layout state. `features/chart/components/ChartWorkspace.tsx` persists the `ChartDrawing[]` collection under
 the standalone `procharting.drawings` localStorage key, hydrates it on page load,
 and flushes the latest state during normal edits and browser refresh/pagehide.
 
@@ -2108,7 +2151,7 @@ stale package contents even after `npm pack` produced a correct tarball.
 
 `app/procharts` is a standalone Next.js app used for visual browser
 verification of a live Binance market chart. Its main chart route lives in
-`app/procharts/app/page.tsx`, the Binance REST candle proxy lives in
+`app/procharts/features/chart/components/ChartWorkspace.tsx`, the Binance REST candle proxy lives in
 `app/procharts/app/api/binance/route.ts`, and the live spot ticker
 universe is exposed through `app/procharts/app/api/binance/tickers/route.ts`.
 
@@ -2119,7 +2162,7 @@ than a direct example of the packaged renderer architecture.
 
 The standalone app's TradingView-style desktop Layout setup control is also a
 local QA-harness feature. The right-side layout panel defines grouped split
-layouts in `app/page.tsx`; selecting one applies the same grid definition to the
+layouts in `features/chart/components/ChartWorkspace.tsx`; selecting one applies the same grid definition to the
 chart stage. Every visible layout cell renders through the shared `ChartPane`
 component and owns an indexed chart session: symbol, timeframe, candles,
 loading/error state, live-feed status, crosshair, drag state, logical view
@@ -2152,11 +2195,11 @@ The chart app supports:
   Donchian Channels, WMA, Momentum, Rate of Change, Accumulation/Distribution,
   ATR, Bollinger %B, and Bollinger BandWidth.
 - Header command SVG icons are registered in the local `HeaderIcon` map in
-  `app/page.tsx`; shared toolbar, left-rail, and icon-picker styling in
+  `features/chart/components/ChartWorkspace.tsx`; shared toolbar, left-rail, and icon-picker styling in
   `app/globals.css` standardizes stroke weight, hover plates, and active states
   around that local map plus `lucide-react` controls. Chart-style selector
   glyphs remain CSS-drawn per option in `app/globals.css`.
-- The drawing Icons tab catalog in `app/icon-data.ts` is generated by
+- The drawing Icons tab catalog in `features/chart/data/icon-data.ts` is generated by
   `scripts/gen-icon-data.mjs` from `@phosphor-icons/core` regular SVG
   assets. The generator scales Phosphor's 256 viewBox paths into the app's
   existing 0 0 24 SVG contract and preserves stable `icon:` glyph ids for
@@ -2368,7 +2411,7 @@ The chart app supports:
   for price, volume, and oscillator autoscale grow with the visible bar count
   (two entries per candle plus one per visible indicator line per candle), so
   `Math.min(...arr)` overflows the call stack on dense timeframes. The
-  `minOf`/`maxOf` loop helpers in `app/page.tsx` are mandatory for any min/max
+  `minOf`/`maxOf` loop helpers in `features/chart/components/ChartWorkspace.tsx` are mandatory for any min/max
   over a per-bar array; the remaining spread calls are all over bounded arrays
   (layout options, text lines, drawing anchors).
 - Pane-aware crosshair geometry: `drawChart` records the main price pane,
@@ -2643,9 +2686,9 @@ Current performance vs TradingView lightweight-charts:
 
 ## Canvas Rasterization Note
 
-`app/procharts/app/page.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
+`app/procharts/features/chart/components/ChartWorkspace.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
 ## Recent Time Price Opportunity Note
-standalone chart app now includes `time-price-opportunity` chart style in `app/procharts/app/page.tsx`. Rendering remains app-local on main price canvas: `app/procharts/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+standalone chart app now includes `time-price-opportunity` chart style in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Rendering remains app-local on main price canvas: `app/procharts/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 ## Design System Layer (design/)
 
@@ -2730,8 +2773,8 @@ form anywhere in the product.
 
 Three mechanisms, all funnelling into one dialog:
 
-- `openAuthPanel(mode, actionLabel)` in `app/page.tsx` sets `authMode` and renders
-  `components/auth/AuthDialog.tsx`, whose copy reads *"Sign up to use {actionLabel}."*
+- `openAuthPanel(mode, actionLabel)` in `features/chart/components/ChartWorkspace.tsx` sets `authMode` and renders
+  `features/auth/components/AuthDialog.tsx`, whose copy reads *"Sign up to use {actionLabel}."*
   `requireAuthenticatedAction` (toolbar panels/quick actions, keyed by
   `ACCOUNT_ONLY_HEADER_PANELS` / `AUTH_ACTION_LABELS`) and `requireWatchlistAuth`
   (watchlist mutations) are the two named wrappers; everything else calls `openAuthPanel`
@@ -2740,7 +2783,7 @@ Three mechanisms, all funnelling into one dialog:
   on `IndicatorsDropdown`) dims the copy to 45%, appends a lock glyph, and keeps the row
   clickable — the click is what opens the dialog. `pointer-events: none` would swallow the
   prompt. Spec: `design/DESIGN.md § Menus → menu-item -locked`.
-- **`AuthGate`** (`components/auth/AuthGate.tsx`) wraps a whole route. It renders the real
+- **`AuthGate`** (`features/auth/components/AuthGate.tsx`) wraps a whole route. It renders the real
   page behind `filter: blur(6px)` + `inert` + `aria-hidden` and floats a card over it.
   Route-level middleware is not an option: the Supabase session lives in `localStorage`
   (plain `createClient`, no `@supabase/ssr` cookies), so the server cannot see it —
@@ -2754,9 +2797,9 @@ Extracted so the three pages agree:
   Two GoTrue clients on one page make Supabase warn about duplicate storage listeners.
 - `lib/auth/authProviders.ts` — `AuthMode`, `AuthOAuthProvider`, `AUTH_OAUTH_PROVIDERS`.
 - `lib/auth/useSupabaseAuthUser.ts` — `{ user, resolved, supabase }` for pages outside the
-  chart terminal. `app/page.tsx` keeps its own richer session effect because it also emits
+  chart terminal. `features/chart/components/ChartWorkspace.tsx` keeps its own richer session effect because it also emits
   analytics events.
-- `components/auth/AuthDialog.tsx` / `components/auth/AuthGate.tsx`.
+- `features/auth/components/AuthDialog.tsx` / `features/auth/components/AuthGate.tsx`.
 
 ### The `authResolved` rule
 

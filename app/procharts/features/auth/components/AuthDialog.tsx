@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 
-import { getSupabaseBrowserClient } from '../../lib/auth/supabaseBrowserClient';
+import { getSupabaseBrowserClient } from '../lib/supabaseBrowserClient';
 import {
   AUTH_OAUTH_PROVIDERS,
   type AuthMode,
   type AuthOAuthProvider,
-} from '../../lib/auth/authProviders';
+} from '../lib/authProviders';
 
 interface AuthDialogProps {
   mode: AuthMode;

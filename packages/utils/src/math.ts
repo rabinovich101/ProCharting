@@ -117,27 +117,27 @@ export const Mat4 = {
 
   translate(out: Mat4, v: Vec3): Mat4 {
     const m = out.m;
-    m[12] = m[0]! * v.x + m[4]! * v.y + m[8]! * v.z + m[12]!;
-    m[13] = m[1]! * v.x + m[5]! * v.y + m[9]! * v.z + m[13]!;
-    m[14] = m[2]! * v.x + m[6]! * v.y + m[10]! * v.z + m[14]!;
-    m[15] = m[3]! * v.x + m[7]! * v.y + m[11]! * v.z + m[15]!;
+    m[12] = (m[0] as number) * v.x + (m[4] as number) * v.y + (m[8] as number) * v.z + (m[12] as number);
+    m[13] = (m[1] as number) * v.x + (m[5] as number) * v.y + (m[9] as number) * v.z + (m[13] as number);
+    m[14] = (m[2] as number) * v.x + (m[6] as number) * v.y + (m[10] as number) * v.z + (m[14] as number);
+    m[15] = (m[3] as number) * v.x + (m[7] as number) * v.y + (m[11] as number) * v.z + (m[15] as number);
     return out;
   },
 
   scale(out: Mat4, v: Vec3): Mat4 {
     const m = out.m;
-    m[0] = m[0]! * v.x;
-    m[1] = m[1]! * v.x;
-    m[2] = m[2]! * v.x;
-    m[3] = m[3]! * v.x;
-    m[4] = m[4]! * v.y;
-    m[5] = m[5]! * v.y;
-    m[6] = m[6]! * v.y;
-    m[7] = m[7]! * v.y;
-    m[8] = m[8]! * v.z;
-    m[9] = m[9]! * v.z;
-    m[10] = m[10]! * v.z;
-    m[11] = m[11]! * v.z;
+    m[0] = (m[0] as number) * v.x;
+    m[1] = (m[1] as number) * v.x;
+    m[2] = (m[2] as number) * v.x;
+    m[3] = (m[3] as number) * v.x;
+    m[4] = (m[4] as number) * v.y;
+    m[5] = (m[5] as number) * v.y;
+    m[6] = (m[6] as number) * v.y;
+    m[7] = (m[7] as number) * v.y;
+    m[8] = (m[8] as number) * v.z;
+    m[9] = (m[9] as number) * v.z;
+    m[10] = (m[10] as number) * v.z;
+    m[11] = (m[11] as number) * v.z;
     return out;
   },
 };
@@ -148,11 +148,11 @@ export function douglasPeucker(points: Vec2[], tolerance: number): Vec2[] {
   let maxDistance = 0;
   let maxIndex = 0;
 
-  const first = points[0]!;
-  const last = points[points.length - 1]!;
+  const first = points[0] as Vec2;
+  const last = points[points.length - 1] as Vec2;
 
   for (let i = 1; i < points.length - 1; i++) {
-    const distance = perpendicularDistance(points[i]!, first, last);
+    const distance = perpendicularDistance(points[i] as Vec2, first, last);
     if (distance > maxDistance) {
       maxDistance = distance;
       maxIndex = i;

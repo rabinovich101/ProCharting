@@ -406,10 +406,10 @@ const STRATEGY_TIMEFRAME_MS: Record<string, number> = {
   '1w': 7 * 24 * 60 * 60_000,
 };
 
-const toEpochMilliseconds = (time: number) =>
+const toEpochMilliseconds = (time: number): number =>
   Math.abs(time) < 10_000_000_000 ? time * 1000 : time;
 
-const getCandleCloseTime = (time: number, timeframe: string) => {
+const getCandleCloseTime = (time: number, timeframe: string): number => {
   const start = toEpochMilliseconds(time);
   if (timeframe === '1M') {
     const date = new Date(start);
@@ -553,9 +553,10 @@ class ExpressionParser {
   parse(emptyMessage = 'A rule needs a condition after "when".'): Expression {
     if (this.tokens.length === 0) throw new ProScriptError(emptyMessage, this.line);
     const expression = this.parseConditional();
-    if (this.peek()) {
+    const unexpectedToken = this.peek();
+    if (unexpectedToken) {
       throw new ProScriptError(
-        `Unexpected token "${this.peek()!.value}" in expression.`,
+        `Unexpected token "${unexpectedToken.value}" in expression.`,
         this.line,
       );
     }
@@ -739,38 +740,38 @@ class ExpressionParser {
     return { kind: 'series', name: token.value };
   }
 
-  private assertKnownSeries(name: string) {
+  private assertKnownSeries(name: string): void {
     if (!this.knownSeries.has(name)) {
       throw new ProScriptError(`Unknown series "${name}". Define it above this rule.`, this.line);
     }
   }
 
-  private peek() {
+  private peek(): Token | undefined {
     return this.tokens[this.index];
   }
 
-  private matchIdentifier(value: string) {
+  private matchIdentifier(value: string): boolean {
     const token = this.peek();
     if (token?.kind !== 'identifier' || token.value !== value) return false;
     this.index += 1;
     return true;
   }
 
-  private matchPunctuation(value: string) {
+  private matchPunctuation(value: string): boolean {
     const token = this.peek();
     if (token?.kind !== 'punctuation' || token.value !== value) return false;
     this.index += 1;
     return true;
   }
 
-  private expectPunctuation(value: string) {
+  private expectPunctuation(value: string): void {
     if (!this.matchPunctuation(value)) {
       throw new ProScriptError(`Expected "${value}" in expression.`, this.line);
     }
   }
 }
 
-const stripComment = (source: string) => {
+const stripComment = (source: string): string => {
   let quote: '"' | "'" | null = null;
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index];
@@ -792,7 +793,7 @@ const parseSettingValue = (
   minimum: number,
   maximum: number,
   allowPercent = true,
-) => {
+): number => {
   const match = source.trim().match(/^(\d+(?:\.\d*)?|\.\d+)\s*(%)?$/);
   if (!match) throw new ProScriptError(`${label} must be a number.`, line);
   if (!allowPercent && match[2])
@@ -804,7 +805,7 @@ const parseSettingValue = (
   return value;
 };
 
-const readProScriptLines = (source: string) => {
+const readProScriptLines = (source: string): string[] => {
   if (source.length > MAX_SOURCE_LENGTH) {
     throw new ProScriptError(
       `Source is limited to ${MAX_SOURCE_LENGTH.toLocaleString()} characters.`,
@@ -833,7 +834,7 @@ const parseSeriesDefinition = ({
   knownSeries: Set<string>;
   reservedNames: Set<string>;
   programKind: 'strategy' | 'indicator';
-}) => {
+}): boolean => {
   const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
   if (!match) return false;
 
@@ -1132,7 +1133,7 @@ export const compileProScriptIndicator = (source: string): CompiledProScriptIndi
   };
 };
 
-const calculateSma = (source: readonly number[], length: number) => {
+const calculateSma = (source: readonly number[], length: number): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
   let sum = 0;
   let invalidCount = 0;
@@ -1154,7 +1155,7 @@ const calculateSma = (source: readonly number[], length: number) => {
   return output;
 };
 
-const calculateEma = (source: readonly number[], length: number) => {
+const calculateEma = (source: readonly number[], length: number): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
   const alpha = 2 / (length + 1);
   let seedSum = 0;
@@ -1187,7 +1188,7 @@ const calculateEma = (source: readonly number[], length: number) => {
   return output;
 };
 
-const calculateRsi = (source: readonly number[], length: number) => {
+const calculateRsi = (source: readonly number[], length: number): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
   let gainSum = 0;
   let lossSum = 0;
@@ -1195,7 +1196,7 @@ const calculateRsi = (source: readonly number[], length: number) => {
   let averageGain = Number.NaN;
   let averageLoss = Number.NaN;
 
-  const toRsi = (gain: number, loss: number) => {
+  const toRsi = (gain: number, loss: number): number => {
     if (gain === 0 && loss === 0) return 50;
     if (loss === 0) return 100;
     if (gain === 0) return 0;
@@ -1239,7 +1240,7 @@ const calculateRsi = (source: readonly number[], length: number) => {
 };
 
 /** Wilder's smoothing: SMA seed, then `(previous * (n - 1) + value) / n`. */
-const calculateRma = (source: readonly number[], length: number) => {
+const calculateRma = (source: readonly number[], length: number): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
   let seedSum = 0;
   let seedCount = 0;
@@ -1272,7 +1273,7 @@ const calculateRma = (source: readonly number[], length: number) => {
 };
 
 /** Pine's `ta.tr(true)`: the first bar falls back to high − low. */
-const calculateTrueRange = (candles: readonly StrategyCandle[]) => {
+const calculateTrueRange = (candles: readonly StrategyCandle[]): number[] => {
   const output = new Array<number>(candles.length).fill(Number.NaN);
 
   for (let index = 0; index < candles.length; index += 1) {
@@ -1292,7 +1293,11 @@ const calculateTrueRange = (candles: readonly StrategyCandle[]) => {
   return output;
 };
 
-const calculateExtreme = (source: readonly number[], length: number, wantHighest: boolean) => {
+const calculateExtreme = (
+  source: readonly number[],
+  length: number,
+  wantHighest: boolean,
+): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
 
   for (let index = length - 1; index < source.length; index += 1) {
@@ -1321,7 +1326,7 @@ const calculateExtreme = (source: readonly number[], length: number, wantHighest
  * the bars that pass the mask, exactly like Pine pushing into an array under an
  * `if`. The window must still be fully elapsed before any value is produced.
  */
-const calculatePercentile = (source: readonly number[], length: number, rank: number) => {
+const calculatePercentile = (source: readonly number[], length: number, rank: number): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
   const scratch = new Float64Array(length);
 
@@ -1351,12 +1356,12 @@ interface ExpressionContext {
 }
 
 /** A value counts as true only when it is a real number other than zero. */
-const truthy = (value: number) => Number.isFinite(value) && value !== 0;
+const truthy = (value: number): boolean => Number.isFinite(value) && value !== 0;
 
-const constantArgument = (expression: Expression) =>
+const constantArgument = (expression: Expression): number =>
   expression.kind === 'number' ? expression.value : Number.NaN;
 
-const compareValues = (operator: ComparisonOperator, left: number, right: number) => {
+const compareValues = (operator: ComparisonOperator, left: number, right: number): number => {
   // Matches v1: a non-finite operand makes the comparison false rather than
   // throwing, so warm-up bars simply do not fire rules.
   if (!Number.isFinite(left) || !Number.isFinite(right)) return 0;
@@ -1368,7 +1373,7 @@ const compareValues = (operator: ComparisonOperator, left: number, right: number
   return left !== right ? 1 : 0;
 };
 
-const applyArithmetic = (operator: ArithmeticOperator, left: number, right: number) => {
+const applyArithmetic = (operator: ArithmeticOperator, left: number, right: number): number => {
   if (operator === '+') return left + right;
   if (operator === '-') return left - right;
   if (operator === '*') return left * right;
@@ -1498,7 +1503,7 @@ const materialize = (expression: Expression, context: ExpressionContext): number
   return output;
 };
 
-const validateCandles = (candles: readonly StrategyCandle[]) => {
+const validateCandles = (candles: readonly StrategyCandle[]): void => {
   if (candles.length < 2) throw new ProScriptError('At least two historical bars are required.');
   if (candles.length > MAX_BARS) {
     throw new ProScriptError(`A run is limited to ${MAX_BARS.toLocaleString()} bars.`);
@@ -1553,7 +1558,7 @@ const buildSeriesContext = (
 const buildSeries = (
   program: { series: readonly SeriesDefinition[] },
   candles: readonly StrategyCandle[],
-) => buildSeriesContext(program, candles).series;
+): Record<string, number[]> => buildSeriesContext(program, candles).series;
 
 export const runProScriptIndicator = (
   source: string,
@@ -1604,7 +1609,7 @@ const applySlippage = (
   side: StrategySide,
   isEntry: boolean,
   slippagePercent: number,
-) => {
+): number => {
   const adverseUp = (side === 'long' && isEntry) || (side === 'short' && !isEntry);
   const factor = 1 + (adverseUp ? 1 : -1) * (slippagePercent / 100);
   return price * factor;
@@ -1779,16 +1784,20 @@ export const runCompiledProScript = (
     position = null;
   };
 
-  const ruleFires = (ruleIndex: number, candleIndex: number) =>
+  const ruleFires = (ruleIndex: number, candleIndex: number): boolean =>
     truthy(ruleValues[ruleIndex][candleIndex]);
 
-  const matchingRule = (action: StrategyRule['action'], side: StrategySide, candleIndex: number) =>
+  const matchingRule = (
+    action: StrategyRule['action'],
+    side: StrategySide,
+    candleIndex: number,
+  ): StrategyRule | undefined =>
     program.rules.find(
       (rule, ruleIndex) =>
         rule.action === action && rule.side === side && ruleFires(ruleIndex, candleIndex),
     );
 
-  const recordEquity = (candleIndex: number) => {
+  const recordEquity = (candleIndex: number): void => {
     const candle = candles[candleIndex];
     const unrealized = position
       ? (candle.close - position.entryPrice) *
@@ -1966,7 +1975,7 @@ export const runCompiledProScript = (
   const finalEquity = balance;
   const netProfit = finalEquity - program.initialCapital;
   const firstClose = candles[0].close;
-  const lastClose = candles.at(-1)!.close;
+  const lastClose = candles[candles.length - 1].close;
   const buyAndHoldReturnPercent = (lastClose / firstClose - 1) * 100;
   const buyAndHoldReturn = program.initialCapital * (buyAndHoldReturnPercent / 100);
   const maxDrawdown = Math.max(...equityCurve.map((point) => point.drawdown));

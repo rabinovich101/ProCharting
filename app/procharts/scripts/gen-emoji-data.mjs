@@ -1,4 +1,4 @@
-// Generates app/emoji-data.ts from the Unicode emoji-test.txt grouped list.
+// Generates features/chart/data/emoji-data.ts from the Unicode emoji-test.txt grouped list.
 // Mirrors TradingView's "Icon" tool emoji catalog: full Unicode set, grouped
 // into 8 categories, skin-tone variants and the Component group dropped.
 //
@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const inputPath = process.argv[2] || '/tmp/emoji-test.txt';
-const outputPath = join(__dirname, '..', 'app', 'emoji-data.ts');
+const outputPath = join(__dirname, '..', 'features', 'chart', 'data', 'emoji-data.ts');
 
 // Unicode group name -> our TradingView-style category id.
 const GROUP_TO_CATEGORY = {

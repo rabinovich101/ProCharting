@@ -66,7 +66,11 @@ export class WebSocketClient extends EventEmitter<WebSocketEvents> {
     this.emit('error', event);
   }
   
-  private async handleMessage(event: MessageEvent): Promise<void> {
+  private async handleMessage(event: MessageEvent<unknown>): Promise<void> {
+    if (!(event.data instanceof ArrayBuffer) && typeof event.data !== 'string') {
+      return;
+    }
+
     let data: ArrayBuffer | string = event.data;
     
     // Handle compression if enabled
@@ -76,16 +80,22 @@ export class WebSocketClient extends EventEmitter<WebSocketEvents> {
     
     // Convert to appropriate format
     if (this.options.protocol === 'json' && data instanceof ArrayBuffer) {
-      data = this.decoder!.decode(data);
+      if (!this.decoder) {
+        throw new Error('JSON decoder not initialized');
+      }
+      data = this.decoder.decode(data);
     }
     
     this.emit('message', data);
   }
   
-  private async decompress(data: ArrayBuffer): Promise<ArrayBuffer> {
+  private async decompress(data: ArrayBuffer | string): Promise<ArrayBuffer | string> {
     switch (this.options.compression) {
       case 'gzip': {
-        const stream = new Response(data).body!;
+        const stream = new Response(data).body;
+        if (!stream) {
+          throw new Error('Failed to read compressed response body');
+        }
         const decompressed = stream.pipeThrough(new DecompressionStream('gzip'));
         const buffer = await new Response(decompressed).arrayBuffer();
         return buffer;
@@ -114,8 +124,10 @@ export class WebSocketClient extends EventEmitter<WebSocketEvents> {
   
   private flushMessageQueue(): void {
     while (this.messageQueue.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
-      const message = this.messageQueue.shift()!;
-      this.ws.send(message);
+      const message = this.messageQueue.shift();
+      if (message) {
+        this.ws.send(message);
+      }
     }
   }
   
@@ -144,7 +156,10 @@ export class WebSocketClient extends EventEmitter<WebSocketEvents> {
   }
   
   private scheduleReconnect(): void {
-    const reconnect = this.options.reconnect!;
+    const reconnect = this.options.reconnect;
+    if (!reconnect) {
+      return;
+    }
     const baseDelay = reconnect.delay ?? 1000;
     const maxDelay = reconnect.maxDelay ?? 30000;
     

@@ -1336,7 +1336,7 @@
 
 /* Market cap reads like the screener's Manual setup: a boxed field per part,
    micro-cap label stacked over the control. Same anatomy as
-   `app/scanner/scanner.module.css .editorField`, on this page's tokens. */
+   `features/scanner/scanner.module.css .editorField`, on this page's tokens. */
 .capFields {
   align-items: center;
   display: flex;

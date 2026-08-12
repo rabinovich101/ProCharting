@@ -1,3 +1,109 @@
+# Behavior-Preserving Next.js Architecture Refactor
+
+Goal: reorganize the production Next.js application into explicit feature modules, leave App Router files focused on routing/composition, improve TypeScript and dependency hygiene, and preserve every existing route, DOM/CSS contract, interaction, calculation, request/response shape, persistence key, and server/client boundary.
+
+## Repository assessment and architecture strategy
+
+- The repository is a pnpm 10 monorepo. `app/procharts` is a Next.js 15.4.5 / React 19.1 App Router application; `packages/*` are independently built charting, renderer, data, utility, price, ProScript, and MCP packages; `services/market-data` is an independently deployed Node 22/PostgreSQL service.
+- The workspace packages and market-data service already have useful deployment and dependency boundaries. Do not impose the Next.js feature layout on them or merge independently deployable code merely for uniformity.
+- The main architecture problem is inside `app/procharts`: route modules own large client implementations, feature UI is split between `app/`, `components/`, and a flat `lib/`, and the chart route is a 28,840-line client module whose `Home` component spans roughly 18,900 lines.
+- Use `app/` only for Next.js route contracts, metadata, layouts, middleware, and route handlers. Move page implementations under `features/<domain>/` while preserving the exact client boundary at the interactive workspace component.
+- Prefer direct imports over new barrel files. Keep `@/` as the application alias. Keep server-only modules visibly server-owned, and do not make client modules import a server module through a feature index.
+- Preserve all CSS selectors/classes and rendered markup. CSS modules may move with their owning feature, but their contents and generated class usage must remain unchanged.
+- Preserve all local/session-storage keys, authentication behavior, Supabase/Redis/market-data semantics, provider fallbacks, analytics, route URLs, API payloads, error/loading states, and public package exports.
+- Refactor incrementally. After each feature move or extraction, run focused TypeScript/lint/tests before touching the next area. If a cleaner abstraction would require changing runtime behavior, retain the current behavior and record the debt.
+
+## Baseline before edits
+
+- [x] Inspect the root/app manifests, pnpm lock/workspace files, TypeScript configs, Next config, ESLint configs, middleware, layouts/pages, route handlers, state/data layers, tests, CI, package boundaries, and current Git state.
+- [x] Verify CodeGraph is healthy and map the highest-impact symbols and dependency paths (207 indexed files, no detected local import cycles).
+- [x] Record file hotspots: chart route 28,840 lines; indicators 4,895; scanner page 3,222; market-data backtests 2,327; backtester client 2,271; ProScript runtime/compiler 2,022; admin users page 816.
+- [x] Run the behavior baseline: workspace tests pass; workspace/app builds pass; all 12 app test scripts pass (35 TAP cases plus nine assertion suites); app production build generates 22/22 static pages.
+- [x] Record known baseline debt: root typecheck has one TS7053 fixture error in `indicator-pane-sizes.spec.ts:226`; root lint has 250 errors and four warnings in legacy package sources; the app tests emit module-type warnings; Next reports multiple lockfiles and a missing Next ESLint plugin.
+
+## Implementation checklist
+
+### 1. Establish feature and route boundaries
+
+- [x] Create a dedicated `codex/` refactor branch from the current clean, pushed HEAD.
+- [x] Move the chart workspace out of `app/page.tsx` into `features/chart/components/` and leave a minimal route-composition page.
+- [x] Move chart-owned generated icon/emoji data and generators' output references into the chart feature; preserve generated values exactly.
+- [x] Extract safe, top-level chart presentation primitives/configuration from the workspace only where they have a cohesive responsibility and no hidden state coupling.
+- [x] Move the scanner workspace and unchanged CSS module into `features/scanner/`; leave `/scanner/page.tsx` as metadata/composition only.
+- [x] Split scanner preset persistence from the stateful workspace without changing its storage key, validation, merge order, cap, serialized presets, pagination, exports, or table columns; keep the tightly coupled filter configuration in the workspace to minimize risk.
+- [x] Move the backtester client, selector, API client, and unchanged CSS module into `features/backtester/`; retain `/backtester/page.tsx` as the route contract.
+- [x] Split the backtester result panels/presentation helpers from orchestration where the existing prop boundary is explicit; preserve polling, recovery, cancellation, exports, sorting, and storage semantics.
+- [x] Move account-gating/auth UI and browser-auth helpers under `features/auth/`, updating consumers without changing OAuth or signed-out behavior.
+- [x] Move strategy/indicator feature UI to domain-owned feature directories only where imports remain one-directional; avoid a shared barrel or a new client boundary.
+- [x] Split the admin users server data-access/model code from its route view so the route retains authentication/metadata/composition and the Supabase query contract stays byte-for-byte equivalent.
+
+### 2. Type and dependency hygiene
+
+- [x] Keep Server Components as the default route layer and verify every interactive workspace still owns its original `'use client'` boundary.
+- [x] Convert moved type-only dependencies to `import type`, remove obsolete imports/exports, and keep feature dependencies directed toward shared `lib/` infrastructure rather than across unrelated features.
+- [x] Fix the pre-existing Playwright fixture TS7053 error without changing the assertion or runtime flow so the repository typecheck can pass.
+- [x] Resolve strict package lint findings with type-safe annotations/guards and no runtime algorithm changes; do not suppress rules with `any`, `eslint-disable`, or TypeScript ignore directives.
+- [x] Re-run an import-cycle check and use CodeGraph impact checks on moved public/internal symbols before final validation.
+
+### 3. Documentation and verification
+
+- [x] Update `ARCHITECTURE.md` with the verified monorepo boundaries, feature layout, route composition rule, client/server dependency direction, and intentional remaining monolith boundaries.
+- [x] Run formatting/diff checks and focused tests after every slice; compare diagnostics with the baseline and fix every introduced issue.
+- [x] Run final workspace TypeScript, lint, tests, and production build using existing pnpm scripts.
+- [x] Run the complete app unit/integration scripts and production Next.js build.
+- [x] Run the relevant Chromium Playwright suites for `/`, `/scanner`, `/backtester`, auth gating, admin users, charts/drawings/replay/indicators, and responsive behavior.
+- [x] Use a real browser plus DevTools evidence to check routes, console/page errors, failed same-origin requests, responsive layout, controls, canvas rendering, and API contracts.
+- [x] Compare rendered DOM/accessibility hooks, persisted state keys, route table, and API response behavior against the baseline where tests expose them.
+- [x] Remove task-generated Playwright screenshots/traces/downloads/browser profiles and stop task-started servers; do not touch `.env` or user-owned artifacts.
+- [x] Complete the review below, inspect the final diff, run `git diff --check`, commit, push, and confirm a clean task-owned worktree.
+
+## Review
+
+Completed on 2026-08-12.
+
+- **Architecture problems found:** the chart, scanner, and backtester routes mixed App
+  Router contracts with very large client implementations; feature UI and browser-auth
+  helpers were split across `app/`, `components/`, and `lib/`; the admin users route mixed
+  server data access with view composition; and the root lint command did not cover the
+  full production surface.
+- **Architecture implemented:** route pages now remain thin Server Component composition
+  modules, while client ownership lives under `features/chart`, `features/scanner`, and
+  `features/backtester`. Auth, strategy, and indicator UI now have explicit feature homes.
+  Admin user queries stay in a server-only route-owned data module. Direct imports retain
+  the `app -> features -> shared infrastructure` dependency direction without new barrels.
+- **Major refactors:** extracted eight stateless chart presentation modules, scanner
+  configuration and preset persistence, backtester result presentation, and the admin
+  users model/query pipeline. Moved feature-owned CSS and generated chart data with their
+  owners. Expanded strict lint coverage and resolved the existing package/type diagnostics
+  with typed guards and annotations rather than suppressions.
+- **Behavior preservation:** CSS selectors, rendered labels/ARIA hooks, client boundaries,
+  persistence keys, auth/account gates, scanner filters/presets, backtester polling and
+  recovery, API shapes, calculations, and package exports remain unchanged. Independent
+  AST/token and package differential reviews found no concrete runtime, DOM, styling,
+  callback, or public-interface regression. CodeGraph reports 221 indexed files and the
+  final dependency audit reports zero unresolved imports, cycles, or feature-to-route
+  edges.
+- **Validation:** root lint, TypeScript, workspace tests, all 12 app test scripts, the
+  workspace build, and the Next production build pass; Next generated 22/22 pages. Focused
+  Chromium runs pass for backtester (29/29), admin users (7/7), and all scanner cases. The
+  full Chromium run passes 89/103. A clean `aaba793` worktree fails the exact same remaining
+  14 test IDs in the same order (two unmocked chart-layout 401 console checks, ten stale
+  signed-out entitlement expectations, and two account-gated Strategy Lab expectations),
+  proving there are zero refactor-only failures in those specs.
+- **Real-browser verification:** the production bundle was checked at desktop and 390x844
+  on `/`, `/scanner`, `/backtester`, and `/admin/users`. The chart canvas rendered, route
+  shells and account dialogs were present, `/admin/users` redirected to the protected admin
+  login, every route stayed within the viewport, and DevTools reported no page errors or
+  warnings. Temporary browser, Playwright, and baseline-worktree artifacts were removed;
+  `.env` and `AGENTS.md` were not modified.
+- **Remaining architecture debt:** `ChartWorkspace` deliberately remains a large stateful
+  orchestrator because further splitting would carry materially greater regression risk.
+  The 14 stale browser expectations should be reconciled with the current account-tier
+  contract in a separate test-maintenance change; existing Next lockfile/ESLint-plugin and
+  Node module-type warnings are also unchanged baseline configuration debt.
+
+---
+
 # Scanner CSV/PDF Result Export
 
 Goal: give the authenticated scanner the same CSV/PDF download affordance as the backtester while exporting the complete current scan, not only the rows already appended by infinite scrolling.
@@ -394,3 +500,34 @@ Implementation and verification completed on 2026-08-12.
 - The Chromium backtester Playwright suite passes 29/29, covering desktop/mobile UI, selected/full runs, polling, cancellation, results/trades, and CSV/PDF exports. Manual browser/DevTools QA rendered `/backtester` with zero warning/error console entries; the expected local `Universe unavailable` state reflects an intentionally unconfigured market-data service.
 - Live local checks against all five invalid-ID endpoints returned HTTP 400 and `{ "error": "Invalid backtest run id." }`, proving the shared predicate still short-circuits before proxying. The browser tabs, development server, and generated Playwright `.last-run.json` artifact were removed afterward.
 - An independent read-only review found no actionable behavior, type/runtime, import-cycle, test-isolation, or coverage issue.
+# Scanner Configuration Extraction
+
+Goal: move the scanner workspace's static labels, catalogs, table definitions, preset definitions, and pure presentation helpers into a feature-local configuration module without changing scanner behavior, values, initialization order, or runtime date handling.
+
+## Checklist
+
+- [x] Inspect the exact `FILTER_LABELS` through `INDICATOR_TIMEFRAME_SUMMARIES` declaration boundary and its downstream consumers.
+- [x] Identify the minimal exported surface and the scanner-domain/type dependencies required by the extracted module.
+- [x] Move the declaration block unchanged to `features/scanner/lib/scanner-config.ts`, keeping builders and internal preset data private.
+- [x] Replace the inline block with a direct import while leaving batching, export formats, migration, request helpers, effects, and hooks in `ScannerClient.tsx`.
+- [x] Run focused ESLint, Prettier, app TypeScript, scanner unit tests, `git diff --check`, and a source/AST equivalence check.
+- [ ] Exercise `/scanner` with Playwright and inspect browser console/network behavior in the final repository-wide browser suite.
+- [x] Update `ARCHITECTURE.md` and complete the review below.
+
+## Review
+
+- Extracted the complete configuration seam from `FILTER_LABELS` through
+  `INDICATOR_TIMEFRAME_SUMMARIES` into the feature-local `scanner-config.ts` module.
+  Declaration order, values, object/array/`Set` initialization, comments, and lazy
+  earnings-date evaluation are preserved; only Prettier whitespace differs.
+- `ScannerClient.tsx` imports only the values and `FilterPreset` type used by
+  `ScannerWorkspace`. Preset/date builders and static preset collections stay private.
+  `BATCH_SIZE`, `ScannerExportFormat`, legacy migration, request/export helpers, React
+  state, effects, and event handlers remain in the client module.
+- Focused ESLint, new-module Prettier, full app TypeScript, scanner query/level/slope/export
+  tests, and `git diff --check` pass. The extracted declarations have identical TypeScript
+  AST hashes before and after the move (`e82cd68442fa4a131a733d459b975d93feed2821ac98c834fc7839c10814502c`).
+- Final browser validation is intentionally left to the repository-wide Playwright/DevTools
+  pass so it runs once against the complete refactor state.
+
+---

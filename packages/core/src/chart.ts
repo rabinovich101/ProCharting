@@ -1,4 +1,4 @@
-import type { Chart, ChartOptions, ChartEventMap, ChartGridControlId, ConnectionOptions, InteractionOptions, Renderer, RenderableSeries, RenderTheme, Series, SeriesOptions } from '@procharting/types';
+import type { Chart, ChartOptions, ChartEventMap, ChartGridControlId, ConnectionOptions, InteractionOptions, Renderer, RenderableOverlay, RenderableSeries, RenderTheme, Series, SeriesOptions } from '@procharting/types';
 import type { StreamingOptions } from '@procharting/types';
 import { EventEmitter, type EventHandler } from '@procharting/utils';
 import { createCssGridLayout, getBottomControlAt, getGridArea, resolveGridOptions, type CssGridLayout, type GridHitArea } from './grid-layout';
@@ -12,6 +12,10 @@ type ChartEventPayloadMap = {
 
 type NumericRecord = Record<string, unknown>;
 type DragMode = 'none' | 'time-pan' | 'price-scale';
+type RealtimeUpdateMessage = {
+  symbol: string;
+  data: { close?: unknown };
+};
 
 type RenderSeriesStyle = {
   color?: string;
@@ -42,7 +46,7 @@ const DARK_RENDER_THEME: RenderTheme = {
 
 export function createChart(container: HTMLElement | string, options: ChartOptions = {}): Chart {
   const element = typeof container === 'string' 
-    ? document.querySelector<HTMLElement>(container)! 
+    ? document.querySelector<HTMLElement>(container)
     : container;
     
   if (!element) {
@@ -107,7 +111,7 @@ class ChartImpl implements Chart {
     this.updateCanvasSize();
     
     // Initialize renderer
-    this.initializeRenderer();
+    void this.initializeRenderer();
     
     // Setup resize observer
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -683,8 +687,8 @@ class ChartImpl implements Chart {
     return typeof value === 'number' && Number.isFinite(value) ? value : 0;
   }
   
-  private createOverlays(): any[] {
-    const overlays: any[] = [];
+  private createOverlays(): RenderableOverlay[] {
+    const overlays: RenderableOverlay[] = [];
     
     // Add crosshair overlay if enabled and mouse is over chart
     if (
@@ -797,19 +801,22 @@ class ChartImpl implements Chart {
     
     for (const series of this.series.values()) {
       if (Array.isArray(series.options.data)) {
-        const data = series.options.data as any[];
-        for (const point of data) {
-          if (point.time !== undefined) {
-            minX = Math.min(minX, point.time);
-            maxX = Math.max(maxX, point.time);
+        for (const point of series.options.data) {
+          const time = this.readOptionalNumberField(point, 'time');
+          const value = this.readOptionalNumberField(point, 'value');
+          const high = this.readOptionalNumberField(point, 'high');
+          const low = this.readOptionalNumberField(point, 'low');
+          if (time !== undefined) {
+            minX = Math.min(minX, time);
+            maxX = Math.max(maxX, time);
           }
-          if (point.value !== undefined) {
-            minY = Math.min(minY, point.value);
-            maxY = Math.max(maxY, point.value);
+          if (value !== undefined) {
+            minY = Math.min(minY, value);
+            maxY = Math.max(maxY, value);
           }
-          if (point.high !== undefined && point.low !== undefined) {
-            minY = Math.min(minY, point.low);
-            maxY = Math.max(maxY, point.high);
+          if (high !== undefined && low !== undefined) {
+            minY = Math.min(minY, low);
+            maxY = Math.max(maxY, high);
           }
         }
       }
@@ -844,17 +851,19 @@ class ChartImpl implements Chart {
     
     for (const series of this.series.values()) {
       if (Array.isArray(series.options.data)) {
-        const data = series.options.data as any[];
-        for (const point of data) {
-          const time = point.time || point.x;
-          if (time >= this.viewState.dataMinX && time <= this.viewState.dataMaxX) {
-            if (point.value !== undefined) {
-              minY = Math.min(minY, point.value);
-              maxY = Math.max(maxY, point.value);
+        for (const point of series.options.data) {
+          const time = this.readOptionalNumberField(point, 'time') || this.readOptionalNumberField(point, 'x');
+          if (time !== undefined && time >= this.viewState.dataMinX && time <= this.viewState.dataMaxX) {
+            const value = this.readOptionalNumberField(point, 'value');
+            const high = this.readOptionalNumberField(point, 'high');
+            const low = this.readOptionalNumberField(point, 'low');
+            if (value !== undefined) {
+              minY = Math.min(minY, value);
+              maxY = Math.max(maxY, value);
             }
-            if (point.high !== undefined && point.low !== undefined) {
-              minY = Math.min(minY, point.low);
-              maxY = Math.max(maxY, point.high);
+            if (high !== undefined && low !== undefined) {
+              minY = Math.min(minY, low);
+              maxY = Math.max(maxY, high);
             }
           }
         }
@@ -867,6 +876,15 @@ class ChartImpl implements Chart {
       this.viewState.dataMinY = minY - padding;
       this.viewState.dataMaxY = maxY + padding;
     }
+  }
+
+  private readOptionalNumberField(point: unknown, field: string): number | undefined {
+    if (typeof point !== 'object' || point === null) {
+      return undefined;
+    }
+
+    const value = (point as NumericRecord)[field];
+    return typeof value === 'number' ? value : undefined;
   }
   
   updateInteractions(options: Partial<InteractionOptions>): void {
@@ -920,7 +938,7 @@ class ChartImpl implements Chart {
       } else {
         // Handle JSON messages
         try {
-          const message = JSON.parse(data);
+          const message = JSON.parse(data) as unknown;
           this.handleJSONUpdate(message);
         } catch (error) {
           console.error('Failed to parse message:', error);
@@ -930,7 +948,7 @@ class ChartImpl implements Chart {
     
     // Handle connection events
     this.wsClient.on('open', () => {
-      console.log('WebSocket connected');
+      /* @__PURE__ */ window.console.log('WebSocket connected');
       // Subscribe to symbols from all series
       const symbols: string[] = [];
       for (const series of this.series.values()) {
@@ -945,34 +963,38 @@ class ChartImpl implements Chart {
     });
     
     this.wsClient.on('close', () => {
-      console.log('WebSocket disconnected');
+      /* @__PURE__ */ window.console.log('WebSocket disconnected');
     });
     
     this.wsClient.on('reconnecting', ({ attempt, delay }) => {
-      console.log(`Reconnecting... Attempt ${attempt}, delay ${delay}ms`);
+      /* @__PURE__ */ window.console.log(`Reconnecting... Attempt ${attempt}, delay ${delay}ms`);
     });
     
     // Connect
     this.wsClient.connect();
   }
   
-  private handleRealtimeUpdate(message: any): void {
+  private handleRealtimeUpdate(message: unknown): void {
+    if (!isRealtimeUpdateMessage(message)) {
+      return;
+    }
+    const { symbol, data } = message;
+
     // Find series by symbol
     for (const series of this.series.values()) {
-      if (series.options.name === message.symbol) {
+      if (series.options.name === symbol) {
         // Update series data with new values
-        const data = message.data;
         if (data.close !== undefined) {
           // TODO: Update series data efficiently
-          console.log('Realtime update:', message.symbol, data);
+          /* @__PURE__ */ window.console.log('Realtime update:', symbol, data);
         }
       }
     }
   }
   
-  private handleJSONUpdate(message: any): void {
+  private handleJSONUpdate(message: unknown): void {
     // Handle JSON format updates
-    if (message.type === 'update' && message.data) {
+    if (isRecord(message) && message['type'] === 'update' && message['data']) {
       this.handleRealtimeUpdate(message);
     }
   }
@@ -1015,19 +1037,30 @@ class SeriesImpl<T extends SeriesOptions> implements Series<T> {
   
   appendData(data: T['data'][0]): void {
     if (Array.isArray(this.options.data)) {
-      (this.options.data as any[]).push(data);
+      const seriesData = this.options.data as Array<T['data'][number]>;
+      seriesData.push(data);
       this.chart.resetView();
     }
   }
   
   updateLast(data: Partial<T['data'][0]>): void {
     if (Array.isArray(this.options.data) && this.options.data.length > 0) {
+      const seriesData = this.options.data as Array<T['data'][number]>;
       const lastIndex = this.options.data.length - 1;
-      (this.options.data as any[])[lastIndex] = {
-        ...(this.options.data as any[])[lastIndex],
+      const previous = seriesData[lastIndex] as T['data'][number];
+      seriesData[lastIndex] = {
+        ...previous,
         ...data
-      };
+      } as T['data'][number];
       this.chart.resetView();
     }
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isRealtimeUpdateMessage(value: unknown): value is RealtimeUpdateMessage {
+  return isRecord(value) && typeof value['symbol'] === 'string' && isRecord(value['data']);
 }

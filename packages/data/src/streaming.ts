@@ -5,8 +5,13 @@ import { DataBuffer } from './buffer';
 type StreamingEvents = {
   data: ArrayBuffer;
   error: Error;
-  end: void;
+  end: ReturnType<() => void>;
 };
+
+interface StreamingPoint {
+  readonly time?: unknown;
+  readonly value?: unknown;
+}
 
 export class StreamingDataSource extends EventEmitter<StreamingEvents> {
   private buffer: DataBuffer;
@@ -91,10 +96,11 @@ export class StreamingDataSource extends EventEmitter<StreamingEvents> {
     const buffer = new ArrayBuffer(batch.length * 8);
     const view = new DataView(buffer);
     
-    batch.forEach((item: any, i) => {
+    batch.forEach((item, i) => {
+      const point = item as StreamingPoint;
       const offset = i * 8;
-      view.setFloat32(offset, item.time || 0, true);
-      view.setFloat32(offset + 4, item.value || 0, true);
+      view.setFloat32(offset, (point.time as number) || 0, true);
+      view.setFloat32(offset + 4, (point.value as number) || 0, true);
     });
     
     return buffer;

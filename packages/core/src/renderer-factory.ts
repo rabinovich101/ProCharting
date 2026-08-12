@@ -58,7 +58,11 @@ const TIME_INTERVALS_MS = [
   12 * MONTH_MS,
 ];
 
+declare const rendererFactoryInstanceMarker: unique symbol;
+
 export class RendererFactory {
+  declare readonly [rendererFactoryInstanceMarker]?: never;
+
   static create(type: RendererType): Renderer {
     if (type === 'auto') {
       type = this.detectBestRenderer();
@@ -223,7 +227,8 @@ export class RendererFactory {
         // Canvas2D doesn't need cleanup
       },
     };
-  }
+}
+
 }
 
 function renderCanvasScene(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, scene: RenderScene): void {

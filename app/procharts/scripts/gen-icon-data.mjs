@@ -1,4 +1,4 @@
-// Generates app/icon-data.ts from @phosphor-icons/core regular SVG assets.
+// Generates features/chart/data/icon-data.ts from @phosphor-icons/core regular SVG assets.
 // The app stores static SVG strings so the same icon can render in picker
 // previews and be baked into canvas image data URLs.
 
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = join(__dirname, '..');
 const phosphorRegularDir = join(appDir, 'node_modules', '@phosphor-icons', 'core', 'assets', 'regular');
-const outputPath = join(appDir, 'app', 'icon-data.ts');
+const outputPath = join(appDir, 'features', 'chart', 'data', 'icon-data.ts');
 
 const CATEGORY_ORDER = [
   {

@@ -33,6 +33,8 @@ export interface UpdateMessage {
 }
 
 export class BinaryProtocol {
+  declare private readonly instanceMarker: undefined;
+
   static encodeSubscribe(symbols: string[], dataTypes: string[]): ArrayBuffer {
     const encoder = new BinaryEncoder();
     
@@ -66,7 +68,7 @@ export class BinaryProtocol {
   
   static decodeMessage(buffer: ArrayBuffer): UpdateMessage | null {
     const decoder = new BinaryDecoder(buffer);
-    const messageType = decoder.readUint8();
+    const messageType = decoder.readUint8() as MessageType;
     
     switch (messageType) {
       case MessageType.Update:

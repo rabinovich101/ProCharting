@@ -81,6 +81,16 @@ export function createVertexArray(gl: WebGL2RenderingContext): WebGLVertexArrayO
   return vao;
 }
 
+export function getRequiredValue<T>(
+  value: T | null | undefined,
+  description: string,
+): T {
+  if (value === null || value === undefined) {
+    throw new Error(`${description} not found`);
+  }
+  return value;
+}
+
 export function setVertexAttribute(
   gl: WebGL2RenderingContext,
   location: number,

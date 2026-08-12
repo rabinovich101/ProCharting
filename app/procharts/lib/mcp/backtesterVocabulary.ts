@@ -3,7 +3,7 @@
  *
  * `app/procharts` cannot import from `services/market-data`: different tsconfig,
  * different runtime, and `packages/mcp/build.mjs` only aliases `@/` into the
- * app. `app/backtester/api.ts` already restates the trade-sort whitelist for the
+ * app. `features/backtester/api.ts` already restates the trade-sort whitelist for the
  * same reason. Keeping the lists in their own dependency-free module lets the
  * service's own test suite import them and assert they still match
  * `INTERVALS`, `BACKTEST_TRADE_SORTS`, and `BACKTEST_RESULT_SORTS`

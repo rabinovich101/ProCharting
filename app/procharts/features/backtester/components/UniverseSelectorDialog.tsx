@@ -12,7 +12,7 @@ import {
   screenBacktesterUniverse,
   searchBacktesterUniverse,
   type UniverseSecurity,
-} from './api';
+} from '../api';
 import { parseScannerNumber } from '@/lib/scanner';
 import {
   formatMarketCap,
@@ -25,7 +25,7 @@ import {
   type MarketCapOperator,
   type UniverseIndexId,
 } from '@/lib/universeFilters';
-import styles from './backtester.module.css';
+import styles from '../backtester.module.css';
 
 interface UniverseSelectorDialogProps {
   open: boolean;
