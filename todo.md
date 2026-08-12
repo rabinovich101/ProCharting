@@ -1,3 +1,32 @@
+# Public Hosted MCP Installation
+
+Goal: make ProCharting's already-public Streamable HTTP MCP endpoint the clearest default installation path so Codex and Claude users can connect from any directory without cloning, building, or running the repository locally.
+
+## Checklist
+
+- [x] Confirm the current Codex Streamable HTTP configuration syntax in official OpenAI documentation.
+- [x] Trace the hosted `/api/mcp` route and confirm the architecture already defines it as a public, stateless endpoint.
+- [x] Verify the production endpoint with MCP initialize, tool discovery, and a harmless read-only tool call.
+- [x] Rewrite the README MCP installation flow so public hosted setup comes first, `add` is clearly installation, `get` is clearly verification, and Claude uses user scope.
+- [x] Keep local stdio installation as the explicit privacy/self-hosting alternative and make local/hosted server naming consistent.
+- [x] Validate every documented Codex and Claude command against the installed CLI help without changing persistent user configuration.
+- [x] Run focused MCP tests/build checks and browser/DevTools verification against the public deployment.
+- [x] Decide whether `ARCHITECTURE.md` needs an update; avoid duplicating information if its public-endpoint contract is already complete.
+- [x] Complete the review below, remove generated browser artifacts, commit, push, and confirm a clean worktree.
+
+## Review
+
+Completed on 2026-08-12.
+
+- The production endpoint `https://procharts.thefiscalwire.com/api/mcp` is publicly reachable without authentication. The official MCP JavaScript client negotiated the protocol, discovered eight tools, and completed `get_us_backtest_guide` with `isError: false`.
+- `README.md` now makes hosted Streamable HTTP the recommended installation, explains that `mcp add` registers and `mcp get` only inspects, documents the official Codex CLI prerequisite, and gives Claude `user` scope so the registration works from every directory.
+- The canonical hosted name is `procharting`; local stdio examples now use `procharting-local`. Existing `procharting-remote` registrations remain valid, and the migration/collision note prevents users from overwriting an existing local registration accidentally.
+- The public write boundary is explicit: scan, validation, single-symbol backtesting, and read-only durable tools are public; starting and cancelling durable multi-symbol runs stay opt-in. Public availability does not alter ProCharting's license.
+- `ARCHITECTURE.md` already described the public stateless route. Its transport paragraph now records the newly verified CORS boundary: native/server MCP clients connect directly, while browser JavaScript needs a server-side connector.
+- Verification passed: 18 focused MCP durable-tool tests; the stdio MCP bundle build; an external initialize/tools-list/tool-call protocol probe; a non-persistent Codex Streamable HTTP config parse; Prettier and `git diff --check`; and a production Playwright plus Chrome DevTools Protocol smoke with HTTP 200, one rendered canvas, no bad same-origin responses, no non-cancelled request failures, and no page errors. Camoufox was also attempted, but its safety layer stopped on the optional Cloudflare analytics hostname failing DNS resolution; the same-origin Playwright/CDP verification was unaffected.
+
+---
+
 # TradingView Right Price-Scale Typography Parity
 
 Goal: make the right-side price scale and live-price badge use the same deliberate color and typographic weight as TradingView, while preserving ProCharting's existing scale geometry, up/down colors, responsiveness, and saved settings.
