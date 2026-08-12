@@ -562,6 +562,19 @@ Membership is present-day; runs do not reconstruct index composition during the
 backtest window, which the dialog states. With no filter active the picker still
 uses the proxied `/api/backtester/universe` path unchanged.
 
+**CSV selection import.** `features/backtester/csvSymbols.ts` is a pure,
+client-safe parser for scanner CSV exports and common Symbol/Ticker header
+aliases. `UniverseSelectorDialog` rejects files above 50 MiB before reading,
+then consumes parsed rows incrementally within the scanner's 128-column and
+50,000-row export bounds. It normalizes TradingView class shares such as
+`BRK.B` to Yahoo's `BRK-B`, deduplicates valid symbols in file order, and
+replaces only the dialog's local draft; page-level selection still changes
+solely through Apply. Optional name/exchange cells appear in the review list,
+and duplicate, invalid, and over-limit counts appear in the import receipt.
+Failures preserve the prior draft. Import never uploads the file or changes an
+API contract: `BacktesterClient` sends the same ordered `symbols` array to
+`/api/backtester/runs`, with the existing 500-symbol selected-run cap.
+
 **Editor and local diagnostics.** The source field is
 `features/strategy/components/ProScriptEditor.tsx`, the design system's `code-editor`: a
 non-wrapping textarea on a fixed 21px row height, over a scroll-synced line-number

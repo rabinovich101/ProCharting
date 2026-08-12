@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
@@ -25,6 +26,7 @@ import {
   type MarketCapOperator,
   type UniverseIndexId,
 } from '@/lib/universeFilters';
+import { BACKTESTER_CSV_MAX_BYTES, parseBacktesterCsvSymbols } from '../csvSymbols';
 import styles from '../backtester.module.css';
 
 interface UniverseSelectorDialogProps {
@@ -38,6 +40,15 @@ interface UniverseSelectorDialogProps {
 const SEARCH_LIMIT = 50;
 const MAX_SELECTED_SYMBOLS = 500;
 const RESULT_PAGE_SIZE = 100;
+
+interface CsvImportReceipt {
+  dataRows: number;
+  duplicateRows: number;
+  fileName: string;
+  invalidRows: number;
+  overflowRows: number;
+  selectedCount: number;
+}
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -83,10 +94,14 @@ export function UniverseSelectorDialog({
   const searchId = useId();
   const resultsId = useId();
   const statusId = useId();
+  const csvImportTitleId = useId();
+  const csvImportHintId = useId();
   const indexGroupId = useId();
   const capGroupId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const csvImportAttemptRef = useRef(0);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCancelRef = useRef(onCancel);
   const [query, setQuery] = useState('');
@@ -101,6 +116,9 @@ export function UniverseSelectorDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showSelected, setShowSelected] = useState(false);
+  const [csvImportPending, setCsvImportPending] = useState(false);
+  const [csvImportError, setCsvImportError] = useState('');
+  const [csvImportReceipt, setCsvImportReceipt] = useState<CsvImportReceipt | null>(null);
 
   // Memoized so a re-render with the same typed condition does not refetch.
   const capFilter = useMemo(
@@ -117,6 +135,8 @@ export function UniverseSelectorDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    csvImportAttemptRef.current += 1;
+
     if (open) {
       setQuery('');
       setIndexFilter(null);
@@ -130,6 +150,9 @@ export function UniverseSelectorDialog({
       setLoading(false);
       setError('');
       setShowSelected(false);
+      setCsvImportPending(false);
+      setCsvImportError('');
+      setCsvImportReceipt(null);
       previousFocusRef.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (!dialog.open) dialog.showModal();
@@ -210,7 +233,13 @@ export function UniverseSelectorDialog({
   const visibleStocks = showSelected ? draft : results.slice(0, visibleCount);
   const hiddenCount = showSelected ? 0 : Math.max(0, results.length - visibleCount);
 
+  const clearCsvImportFeedback = () => {
+    setCsvImportError('');
+    setCsvImportReceipt(null);
+  };
+
   const toggleStock = (stock: UniverseSecurity) => {
+    clearCsvImportFeedback();
     setDraft((current) => {
       if (current.some((item) => item.symbol === stock.symbol)) {
         return current.filter((item) => item.symbol !== stock.symbol);
@@ -223,6 +252,7 @@ export function UniverseSelectorDialog({
   // Results arrive sorted by market cap descending, so a truncated bulk add is
   // the largest N of the match set rather than an arbitrary slice.
   const addAllResults = () => {
+    clearCsvImportFeedback();
     const known = new Set(draft.map((item) => item.symbol));
     const merged = [...draft];
     let added = 0;
@@ -239,6 +269,67 @@ export function UniverseSelectorDialog({
         ? `Added ${added.toLocaleString('en-US')} of ${results.length.toLocaleString('en-US')} matches, largest by market cap. The selection is capped at ${MAX_SELECTED_SYMBOLS}; narrow with a market cap filter.`
         : `Added ${added.toLocaleString('en-US')} ${added === 1 ? 'symbol' : 'symbols'}.`,
     );
+  };
+
+  const importCsv = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+
+    const attempt = ++csvImportAttemptRef.current;
+    setCsvImportError('');
+    setCsvImportReceipt(null);
+
+    if (file.size > BACKTESTER_CSV_MAX_BYTES) {
+      setCsvImportPending(false);
+      setCsvImportError(
+        `Choose a CSV file that is ${BACKTESTER_CSV_MAX_BYTES / (1024 * 1024)} MiB or smaller.`,
+      );
+      return;
+    }
+
+    setCsvImportPending(true);
+
+    try {
+      const csv = await file.text();
+      if (attempt !== csvImportAttemptRef.current) return;
+      const parsed = parseBacktesterCsvSymbols(csv, MAX_SELECTED_SYMBOLS);
+
+      const knownStocks = new Map(
+        [...results, ...draft].map((stock) => [stock.symbol, stock] as const),
+      );
+      const importedStocks = parsed.symbols.map((entry): UniverseSecurity => {
+        const known = knownStocks.get(entry.symbol);
+        return {
+          symbol: entry.symbol,
+          name: entry.name || known?.name || entry.symbol,
+          exchange: entry.exchange || known?.exchange || 'CSV import',
+          ...(known?.type ? { type: known.type } : {}),
+          ...(known?.marketCap ? { marketCap: known.marketCap } : {}),
+        };
+      });
+
+      setDraft(importedStocks);
+      setQuery('');
+      setBulkNotice('');
+      setError('');
+      setShowSelected(true);
+      setCsvImportReceipt({
+        dataRows: parsed.dataRows,
+        duplicateRows: parsed.duplicateRows,
+        fileName: file.name,
+        invalidRows: parsed.invalidRows,
+        overflowRows: parsed.overflowRows,
+        selectedCount: importedStocks.length,
+      });
+    } catch (importError) {
+      if (attempt !== csvImportAttemptRef.current) return;
+      setCsvImportError(getErrorMessage(importError));
+    } finally {
+      if (attempt === csvImportAttemptRef.current) {
+        setCsvImportPending(false);
+      }
+    }
   };
 
   const containTabFocus = (event: ReactKeyboardEvent<HTMLDialogElement>) => {
@@ -296,6 +387,34 @@ export function UniverseSelectorDialog({
               : results.length === SEARCH_LIMIT
                 ? `Showing the first ${SEARCH_LIMIT} matches. Refine the search for more.`
                 : `${results.length} ${results.length === 1 ? 'match' : 'matches'}.`;
+  const csvImportSkippedSummary = csvImportReceipt
+    ? [
+        csvImportReceipt.duplicateRows > 0
+          ? `${csvImportReceipt.duplicateRows.toLocaleString('en-US')} duplicate ${csvImportReceipt.duplicateRows === 1 ? 'row' : 'rows'} skipped`
+          : '',
+        csvImportReceipt.invalidRows > 0
+          ? `${csvImportReceipt.invalidRows.toLocaleString('en-US')} invalid ${csvImportReceipt.invalidRows === 1 ? 'row' : 'rows'} skipped`
+          : '',
+        csvImportReceipt.overflowRows > 0
+          ? `${csvImportReceipt.overflowRows.toLocaleString('en-US')} over the 500-symbol limit skipped`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  const csvImportSummary = csvImportReceipt
+    ? [
+        `${csvImportReceipt.selectedCount.toLocaleString('en-US')} selected from ${csvImportReceipt.dataRows.toLocaleString('en-US')} data ${csvImportReceipt.dataRows === 1 ? 'row' : 'rows'}`,
+        csvImportSkippedSummary,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  const csvImportLiveMessage = csvImportPending
+    ? 'Reading CSV file…'
+    : csvImportReceipt
+      ? `${csvImportReceipt.fileName} imported.${csvImportSkippedSummary ? ` ${csvImportSkippedSummary}.` : ''}`
+      : '';
 
   return (
     <dialog
@@ -348,10 +467,70 @@ export function UniverseSelectorDialog({
           >
             Show selected ({draft.length})
           </button>
-          <button disabled={draft.length === 0} onClick={() => setDraft([])} type="button">
+          <button
+            disabled={draft.length === 0}
+            onClick={() => {
+              clearCsvImportFeedback();
+              setDraft([]);
+            }}
+            type="button"
+          >
             Clear
           </button>
         </div>
+
+        <section className={styles.csvImportRow} aria-labelledby={csvImportTitleId}>
+          <div className={styles.csvImportCopy}>
+            <strong id={csvImportTitleId}>Import scanner CSV</strong>
+            <span id={csvImportHintId}>
+              Replace the current selection from a Symbol or Ticker column. Up to 500 stocks;
+              maximum file size 50 MiB.
+            </span>
+          </div>
+          <input
+            accept=".csv,text/csv"
+            aria-describedby={csvImportHintId}
+            aria-label="Stock symbol CSV file"
+            className={styles.csvFileInput}
+            onChange={(event) => void importCsv(event)}
+            ref={csvFileInputRef}
+            tabIndex={-1}
+            type="file"
+          />
+          <button
+            aria-describedby={csvImportHintId}
+            aria-disabled={csvImportPending}
+            aria-busy={csvImportPending}
+            className={styles.csvImportButton}
+            onClick={() => {
+              if (!csvImportPending) csvFileInputRef.current?.click();
+            }}
+            type="button"
+          >
+            {csvImportPending ? 'Reading CSV…' : 'Choose CSV file'}
+          </button>
+          <span
+            aria-atomic="true"
+            aria-live="polite"
+            className={styles.csvImportLive}
+          >
+            {csvImportLiveMessage}
+          </span>
+          {csvImportPending ? (
+            <p aria-hidden="true" className={styles.csvImportReceipt}>
+              <span>Reading CSV file…</span>
+            </p>
+          ) : csvImportReceipt ? (
+            <p aria-hidden="true" className={styles.csvImportReceipt}>
+              <strong title={csvImportReceipt.fileName}>{csvImportReceipt.fileName}</strong>
+              <span>{csvImportSummary}</span>
+            </p>
+          ) : csvImportError ? (
+            <p className={styles.csvImportError} role="alert">
+              {csvImportError}
+            </p>
+          ) : null}
+        </section>
 
         <div className={styles.selectorFilters}>
           <div className={styles.filterGroup}>
@@ -522,7 +701,7 @@ export function UniverseSelectorDialog({
           </button>
           <button
             className={styles.primaryButton}
-            disabled={draft.length === 0}
+            disabled={csvImportPending || draft.length === 0}
             onClick={() => onApply(draft)}
             type="button"
           >
