@@ -2,7 +2,7 @@ import type { RenderScene, RenderableSeries } from '@procharting/types';
 import type { Mat4 } from '@procharting/utils';
 import type { ShaderManager } from '../shaders/shader-manager';
 import type { BufferManager } from '../buffer-manager';
-import { createVertexArray } from '../utils';
+import { createVertexArray, getRequiredValue } from '../utils';
 
 export class LineRenderer {
   private vao: WebGLVertexArrayObject | null = null;
@@ -74,16 +74,27 @@ export class LineRenderer {
     gl.bindVertexArray(this.vao);
     
     // Setup vertex attributes
-    const vertexBuffer = this.bufferManager.getBuffer('line_vertices')!;
+    const vertexBuffer = getRequiredValue(
+      this.bufferManager.getBuffer('line_vertices'),
+      'Line vertex buffer',
+    );
+    const positionAttribute = getRequiredValue(
+      program.attributes['a_position'],
+      'Line position attribute',
+    );
+    const directionAttribute = getRequiredValue(
+      program.attributes['a_direction'],
+      'Line direction attribute',
+    );
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
     
     // Position attribute
-    gl.enableVertexAttribArray(program.attributes['a_position']!);
-    gl.vertexAttribPointer(program.attributes['a_position']!, 2, gl.FLOAT, false, 12, 0);
+    gl.enableVertexAttribArray(positionAttribute);
+    gl.vertexAttribPointer(positionAttribute, 2, gl.FLOAT, false, 12, 0);
     
     // Direction attribute
-    gl.enableVertexAttribArray(program.attributes['a_direction']!);
-    gl.vertexAttribPointer(program.attributes['a_direction']!, 1, gl.FLOAT, false, 12, 8);
+    gl.enableVertexAttribArray(directionAttribute);
+    gl.vertexAttribPointer(directionAttribute, 1, gl.FLOAT, false, 12, 8);
     
     // Set uniforms
     this.shaderManager.setUniformMatrix4fv(program, 'u_projection', projection.m);
@@ -111,7 +122,10 @@ export class LineRenderer {
     this.shaderManager.setUniform1f(program, 'u_opacity', series.style.strokeOpacity || 1);
     
     // Draw
-    const indexBuffer = this.bufferManager.getBuffer('line_indices')!;
+    const indexBuffer = getRequiredValue(
+      this.bufferManager.getBuffer('line_indices'),
+      'Line index buffer',
+    );
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
     

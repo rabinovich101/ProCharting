@@ -60,7 +60,7 @@
     "dev": "pnpm -r --parallel dev",
     "test": "pnpm -r test",
     "bench": "pnpm -r bench",
-    "lint": "eslint packages/*/src app/procharts/app --ext .ts,.tsx",
+    "lint": "eslint packages/*/src app/procharts/app app/procharts/features app/procharts/lib app/procharts/middleware.ts --ext .ts,.tsx",
     "typecheck": "pnpm run typecheck:packages && pnpm run typecheck:test",
     "typecheck:packages": "pnpm --filter './packages/*' exec tsc -p tsconfig.json --noEmit --composite false --incremental false --pretty false",
     "typecheck:test": "tsc -p app/procharts/tsconfig.json --noEmit --pretty false",

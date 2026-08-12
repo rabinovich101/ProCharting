@@ -2,7 +2,7 @@ import type { RenderScene, RenderableSeries } from '@procharting/types';
 import type { Mat4 } from '@procharting/utils';
 import type { ShaderManager } from '../shaders/shader-manager';
 import type { BufferManager } from '../buffer-manager';
-import { createVertexArray, setVertexAttribute } from '../utils';
+import { createVertexArray, getRequiredValue, setVertexAttribute } from '../utils';
 
 export class CandlestickRenderer {
   private vao: WebGLVertexArrayObject | null = null;
@@ -83,36 +83,51 @@ export class CandlestickRenderer {
     gl.bindVertexArray(this.vao);
     
     // Setup vertex attributes
-    const quadBuffer = this.bufferManager.getBuffer('candlestick_quad')!;
-    const instanceBuffer = this.bufferManager.getBuffer('candlestick_instances')!;
+    const quadBuffer = getRequiredValue(
+      this.bufferManager.getBuffer('candlestick_quad'),
+      'Candlestick quad buffer',
+    );
+    const instanceBuffer = getRequiredValue(
+      this.bufferManager.getBuffer('candlestick_instances'),
+      'Candlestick instance buffer',
+    );
+    const positionAttribute = getRequiredValue(
+      program.attributes['a_position'],
+      'Candlestick position attribute',
+    );
+    const uvAttribute = getRequiredValue(program.attributes['a_uv'], 'Candlestick UV attribute');
+    const timeAttribute = getRequiredValue(program.attributes['a_time'], 'Candlestick time attribute');
+    const ohlcAttribute = getRequiredValue(program.attributes['a_ohlc'], 'Candlestick OHLC attribute');
+    const volumeAttribute = program.attributes['a_volume'] as number;
+    const instanceIdAttribute = program.attributes['a_instanceId'] as number;
     
     // Quad attributes (per vertex)
-    setVertexAttribute(gl, program.attributes['a_position']!, quadBuffer, 2, gl.FLOAT, false, 16, 0);
-    setVertexAttribute(gl, program.attributes['a_uv']!, quadBuffer, 2, gl.FLOAT, false, 16, 8);
+    setVertexAttribute(gl, positionAttribute, quadBuffer, 2, gl.FLOAT, false, 16, 0);
+    setVertexAttribute(gl, uvAttribute, quadBuffer, 2, gl.FLOAT, false, 16, 8);
     
     // Instance attributes (per instance)
     const instanceStride = 28; // 7 floats * 4 bytes
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     
     // Time
-    gl.enableVertexAttribArray(program.attributes['a_time']!);
-    gl.vertexAttribPointer(program.attributes['a_time']!, 1, gl.FLOAT, false, instanceStride, 0);
-    gl.vertexAttribDivisor(program.attributes['a_time']!, 1);
+    gl.enableVertexAttribArray(timeAttribute);
+    gl.vertexAttribPointer(timeAttribute, 1, gl.FLOAT, false, instanceStride, 0);
+    gl.vertexAttribDivisor(timeAttribute, 1);
     
     // OHLC
-    gl.enableVertexAttribArray(program.attributes['a_ohlc']!);
-    gl.vertexAttribPointer(program.attributes['a_ohlc']!, 4, gl.FLOAT, false, instanceStride, 4);
-    gl.vertexAttribDivisor(program.attributes['a_ohlc']!, 1);
+    gl.enableVertexAttribArray(ohlcAttribute);
+    gl.vertexAttribPointer(ohlcAttribute, 4, gl.FLOAT, false, instanceStride, 4);
+    gl.vertexAttribDivisor(ohlcAttribute, 1);
     
     // Volume
-    gl.enableVertexAttribArray(program.attributes['a_volume']!);
-    gl.vertexAttribPointer(program.attributes['a_volume']!, 1, gl.FLOAT, false, instanceStride, 20);
-    gl.vertexAttribDivisor(program.attributes['a_volume']!, 1);
+    gl.enableVertexAttribArray(volumeAttribute);
+    gl.vertexAttribPointer(volumeAttribute, 1, gl.FLOAT, false, instanceStride, 20);
+    gl.vertexAttribDivisor(volumeAttribute, 1);
     
     // Instance ID
-    gl.enableVertexAttribArray(program.attributes['a_instanceId']!);
-    gl.vertexAttribPointer(program.attributes['a_instanceId']!, 1, gl.FLOAT, false, instanceStride, 24);
-    gl.vertexAttribDivisor(program.attributes['a_instanceId']!, 1);
+    gl.enableVertexAttribArray(instanceIdAttribute);
+    gl.vertexAttribPointer(instanceIdAttribute, 1, gl.FLOAT, false, instanceStride, 24);
+    gl.vertexAttribDivisor(instanceIdAttribute, 1);
     
     // Set uniforms
     this.shaderManager.setUniformMatrix4fv(program, 'u_projection', projection.m);
@@ -141,7 +156,10 @@ export class CandlestickRenderer {
     this.shaderManager.setUniform1f(program, 'u_opacity', 1);
     
     // Draw instanced
-    const indexBuffer = this.bufferManager.getBuffer('candlestick_indices')!;
+    const indexBuffer = getRequiredValue(
+      this.bufferManager.getBuffer('candlestick_indices'),
+      'Candlestick index buffer',
+    );
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, this.instanceCount);
     

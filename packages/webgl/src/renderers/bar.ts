@@ -2,7 +2,7 @@ import type { RenderScene, RenderableSeries } from '@procharting/types';
 import type { Mat4 } from '@procharting/utils';
 import type { ShaderManager } from '../shaders/shader-manager';
 import type { BufferManager } from '../buffer-manager';
-import { createVertexArray, setVertexAttribute } from '../utils';
+import { createVertexArray, getRequiredValue, setVertexAttribute } from '../utils';
 
 export class BarRenderer {
   private vao: WebGLVertexArrayObject | null = null;
@@ -88,35 +88,43 @@ export class BarRenderer {
     gl.bindVertexArray(this.vao);
     
     // Setup vertex attributes
-    const quadBuffer = this.bufferManager.getBuffer('bar_quad')!;
-    const instanceBuffer = this.bufferManager.getBuffer('bar_instances')!;
+    const quadBuffer = getRequiredValue(this.bufferManager.getBuffer('bar_quad'), 'Bar quad buffer');
+    const instanceBuffer = getRequiredValue(
+      this.bufferManager.getBuffer('bar_instances'),
+      'Bar instance buffer',
+    );
+    const positionAttribute = getRequiredValue(program.attributes['a_position'], 'Bar position attribute');
+    const timeAttribute = getRequiredValue(program.attributes['a_time'], 'Bar time attribute');
+    const valueAttribute = getRequiredValue(program.attributes['a_value'], 'Bar value attribute');
+    const colorAttribute = getRequiredValue(program.attributes['a_color'], 'Bar color attribute');
+    const instanceIdAttribute = program.attributes['a_instanceId'] as number;
     
     // Quad attributes (per vertex)
-    setVertexAttribute(gl, program.attributes['a_position']!, quadBuffer, 2, gl.FLOAT, false, 8, 0);
+    setVertexAttribute(gl, positionAttribute, quadBuffer, 2, gl.FLOAT, false, 8, 0);
     
     // Instance attributes (per instance)
     const instanceStride = 16; // 4 floats * 4 bytes
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     
     // Time
-    gl.enableVertexAttribArray(program.attributes['a_time']!);
-    gl.vertexAttribPointer(program.attributes['a_time']!, 1, gl.FLOAT, false, instanceStride, 0);
-    gl.vertexAttribDivisor(program.attributes['a_time']!, 1);
+    gl.enableVertexAttribArray(timeAttribute);
+    gl.vertexAttribPointer(timeAttribute, 1, gl.FLOAT, false, instanceStride, 0);
+    gl.vertexAttribDivisor(timeAttribute, 1);
     
     // Value
-    gl.enableVertexAttribArray(program.attributes['a_value']!);
-    gl.vertexAttribPointer(program.attributes['a_value']!, 1, gl.FLOAT, false, instanceStride, 4);
-    gl.vertexAttribDivisor(program.attributes['a_value']!, 1);
+    gl.enableVertexAttribArray(valueAttribute);
+    gl.vertexAttribPointer(valueAttribute, 1, gl.FLOAT, false, instanceStride, 4);
+    gl.vertexAttribDivisor(valueAttribute, 1);
     
     // Color
-    gl.enableVertexAttribArray(program.attributes['a_color']!);
-    gl.vertexAttribPointer(program.attributes['a_color']!, 1, gl.FLOAT, false, instanceStride, 8);
-    gl.vertexAttribDivisor(program.attributes['a_color']!, 1);
+    gl.enableVertexAttribArray(colorAttribute);
+    gl.vertexAttribPointer(colorAttribute, 1, gl.FLOAT, false, instanceStride, 8);
+    gl.vertexAttribDivisor(colorAttribute, 1);
     
     // Instance ID
-    gl.enableVertexAttribArray(program.attributes['a_instanceId']!);
-    gl.vertexAttribPointer(program.attributes['a_instanceId']!, 1, gl.FLOAT, false, instanceStride, 12);
-    gl.vertexAttribDivisor(program.attributes['a_instanceId']!, 1);
+    gl.enableVertexAttribArray(instanceIdAttribute);
+    gl.vertexAttribPointer(instanceIdAttribute, 1, gl.FLOAT, false, instanceStride, 12);
+    gl.vertexAttribDivisor(instanceIdAttribute, 1);
     
     // Set uniforms
     this.shaderManager.setUniformMatrix4fv(program, 'u_projection', projection.m);
@@ -144,7 +152,7 @@ export class BarRenderer {
     this.shaderManager.setUniform1f(program, 'u_opacity', 1);
     
     // Draw instanced
-    const indexBuffer = this.bufferManager.getBuffer('bar_indices')!;
+    const indexBuffer = getRequiredValue(this.bufferManager.getBuffer('bar_indices'), 'Bar index buffer');
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, this.instanceCount);
     

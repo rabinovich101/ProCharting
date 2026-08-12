@@ -2,8 +2,8 @@
 
 import { useState, type ReactNode } from 'react';
 
-import { useSupabaseAuthUser } from '../../lib/auth/useSupabaseAuthUser';
-import type { AuthMode } from '../../lib/auth/authProviders';
+import { useSupabaseAuthUser } from '../lib/useSupabaseAuthUser';
+import type { AuthMode } from '../lib/authProviders';
 import { AuthDialog } from './AuthDialog';
 
 interface AuthGateProps {

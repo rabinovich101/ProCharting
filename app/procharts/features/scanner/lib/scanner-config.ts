@@ -1,0 +1,1131 @@
+import {
+  SCANNER_DATE_FILTER_FIELDS,
+  SCANNER_NUMERIC_FILTER_FIELDS,
+  SCANNER_PIVOT_BARS_DEFAULT,
+  SCANNER_TARGET_LENGTHS,
+  SCANNER_TARGET_LINES,
+  isScannerIndicatorField,
+  isScannerLevelField,
+  isScannerPercentOperator,
+  isScannerSlopeFilterActive,
+  scannerTargetDefaultLength,
+  scannerTargetDefaultLine,
+  type ScannerFieldFilter,
+  type ScannerFilterField,
+  type ScannerFilterOperator,
+  type ScannerFilterTarget,
+  type ScannerIndicatorField,
+  type ScannerIndicatorTimeframe,
+  type ScannerMovingAverageField,
+  type ScannerTableView,
+} from '@/lib/scanner';
+import type { ScannerTableColumn } from '@/lib/scannerTable';
+
+const FILTER_LABELS: Record<ScannerFilterField, string> = {
+  price: 'Price',
+  changePercent: 'Change %',
+  change: 'Change',
+  volume: 'Volume',
+  quoteVolume: 'Traded value',
+  high: 'Day high',
+  low: 'Day low',
+  open: 'Open',
+  market: 'Market',
+  currency: 'Currency / quote',
+  sector: 'Sector',
+  industry: 'Industry',
+  country: 'Country',
+  averageVolume10d: 'Average volume (10D)',
+  averageVolume30d: 'Average volume (30D)',
+  relativeVolume: 'Relative volume',
+  relativeVolume10d: 'Relative volume',
+  volatility: 'Volatility (1D)',
+  gapPercent: 'Gap %',
+  changeFromOpenPercent: 'Change from open %',
+  premarketChangePercent: 'Pre-market change %',
+  postmarketChangePercent: 'Post-market change %',
+  premarketVolume: 'Pre-market volume',
+  postmarketVolume: 'Post-market volume',
+  marketCap: 'Market capitalization',
+  enterpriseValue: 'Enterprise value',
+  floatShares: 'Float shares',
+  sharesOutstanding: 'Shares outstanding',
+  employees: 'Employees',
+  peRatio: 'P/E ratio (TTM)',
+  priceToBook: 'Price to book',
+  priceToSales: 'Price to sales',
+  priceToFreeCashFlow: 'Price to free cash flow',
+  evToEbitda: 'EV / EBITDA',
+  evToRevenue: 'EV / revenue',
+  epsDiluted: 'Diluted EPS (TTM)',
+  epsGrowth: 'Diluted EPS growth %',
+  totalRevenue: 'Revenue',
+  revenueGrowth: 'Revenue growth %',
+  grossProfit: 'Gross profit',
+  grossProfitGrowth: 'Gross profit growth %',
+  netIncome: 'Net income',
+  netIncomeGrowth: 'Net income growth %',
+  grossMargin: 'Gross margin %',
+  operatingMargin: 'Operating margin %',
+  netMargin: 'Net margin %',
+  roe: 'Return on equity %',
+  roa: 'Return on assets %',
+  roic: 'Return on invested capital %',
+  debtToEquity: 'Debt to equity',
+  currentRatio: 'Current ratio',
+  quickRatio: 'Quick ratio',
+  dividendYield: 'Dividend yield %',
+  dividendPerShare: 'Dividend per share',
+  payoutRatio: 'Dividend payout ratio %',
+  beta1y: 'Beta (1Y)',
+  performance1w: 'Performance (1W)',
+  performance1m: 'Performance (1M)',
+  performance3m: 'Performance (3M)',
+  performance6m: 'Performance (6M)',
+  performance1y: 'Performance (1Y)',
+  performanceYtd: 'Performance (YTD)',
+  sma20: 'Simple Moving Average (SMA)',
+  sma50: 'Simple Moving Average (SMA)',
+  sma200: 'Simple Moving Average (SMA)',
+  ema20: 'Exponential Moving Average (EMA)',
+  ema50: 'Exponential Moving Average (EMA)',
+  ema200: 'Exponential Moving Average (EMA)',
+  sma: 'Simple Moving Average (SMA)',
+  smaCross: 'SMA Cross',
+  ema: 'Exponential Moving Average (EMA)',
+  emaCross: 'EMA Cross',
+  hma: 'Hull Moving Average (HMA)',
+  vwma: 'Volume-Weighted Moving Average (VWMA)',
+  vwap: 'Volume-Weighted Average Price (VWAP)',
+  rsi: 'Relative Strength Index (RSI)',
+  macd: 'MACD Level (MACD)',
+  macdSignal: 'MACD Signal',
+  atr: 'Average True Range (ATR)',
+  atrPercent: 'Average True Range Percent (ATR %)',
+  srResistanceDistance: 'Distance to resistance (S/R Breaks) %',
+  srSupportDistance: 'Distance to support (S/R Breaks) %',
+  analystRating: 'Analyst rating',
+  earningsNextDate: 'Next earnings date',
+  earningsDate: 'Most recent earnings date',
+};
+
+const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
+  {
+    title: 'Security info',
+    fields: ['market', 'currency', 'sector', 'industry', 'country'],
+  },
+  {
+    title: 'Market data',
+    fields: [
+      'price',
+      'changePercent',
+      'change',
+      'open',
+      'high',
+      'low',
+      'volume',
+      'quoteVolume',
+      'averageVolume10d',
+      'averageVolume30d',
+      'relativeVolume',
+      'volatility',
+      'gapPercent',
+      'changeFromOpenPercent',
+    ],
+  },
+  {
+    title: 'Extended hours · Stocks',
+    fields: [
+      'premarketChangePercent',
+      'premarketVolume',
+      'postmarketChangePercent',
+      'postmarketVolume',
+    ],
+  },
+  {
+    title: 'Performance · Stocks',
+    fields: [
+      'performance1w',
+      'performance1m',
+      'performance3m',
+      'performance6m',
+      'performanceYtd',
+      'performance1y',
+      'beta1y',
+    ],
+  },
+  {
+    title: 'Technicals · Stocks',
+    fields: [
+      'atr',
+      'atrPercent',
+      'ema',
+      'emaCross',
+      'hma',
+      'macd',
+      'macdSignal',
+      'rsi',
+      'sma',
+      'smaCross',
+      'srResistanceDistance',
+      'srSupportDistance',
+      'vwap',
+      'vwma',
+    ],
+  },
+  {
+    title: 'Company size · Stocks',
+    fields: ['marketCap', 'enterpriseValue', 'floatShares', 'sharesOutstanding', 'employees'],
+  },
+  {
+    title: 'Valuation · Stocks',
+    fields: [
+      'peRatio',
+      'priceToBook',
+      'priceToSales',
+      'priceToFreeCashFlow',
+      'evToEbitda',
+      'evToRevenue',
+    ],
+  },
+  {
+    title: 'Growth · Stocks',
+    fields: [
+      'epsDiluted',
+      'epsGrowth',
+      'totalRevenue',
+      'revenueGrowth',
+      'grossProfit',
+      'grossProfitGrowth',
+      'netIncome',
+      'netIncomeGrowth',
+    ],
+  },
+  {
+    title: 'Profitability · Stocks',
+    fields: ['grossMargin', 'operatingMargin', 'netMargin', 'roe', 'roa', 'roic'],
+  },
+  {
+    title: 'Balance sheet · Stocks',
+    fields: ['debtToEquity', 'currentRatio', 'quickRatio'],
+  },
+  {
+    title: 'Dividends · Stocks',
+    fields: ['dividendYield', 'dividendPerShare', 'payoutRatio'],
+  },
+  { title: 'Analyst · Stocks', fields: ['analystRating'] },
+  {
+    title: 'Earnings dates · Stocks',
+    fields: ['earningsNextDate', 'earningsDate'],
+  },
+];
+
+const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
+  'price',
+  'changePercent',
+  'marketCap',
+  'peRatio',
+  'epsGrowth',
+  'dividendYield',
+  'sector',
+  'analystRating',
+  'performance1m',
+  'revenueGrowth',
+  'roe',
+  'beta1y',
+  'earningsDate',
+  'earningsNextDate',
+  'relativeVolume',
+  'ema',
+  'emaCross',
+  'smaCross',
+  'atrPercent',
+  'srResistanceDistance',
+  'srSupportDistance',
+];
+
+const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
+  price: 'Price',
+  changePercent: 'Chg %',
+  marketCap: 'Mkt cap',
+  peRatio: 'P/E',
+  epsGrowth: 'EPS dil growth',
+  dividendYield: 'Div yield %',
+  sector: 'Sector',
+  analystRating: 'Analyst rating',
+  performance1m: 'Perf %',
+  revenueGrowth: 'Revenue growth',
+  roe: 'ROE',
+  beta1y: 'Beta',
+  earningsDate: 'Recent earnings date',
+  earningsNextDate: 'Upcoming earnings date',
+  relativeVolume: 'Rel vol',
+  relativeVolume10d: 'Rel vol',
+  ema: 'EMA',
+  emaCross: 'EMA Cross',
+  smaCross: 'SMA Cross',
+  atr: 'ATR',
+  atrPercent: 'ATR %',
+  srResistanceDistance: '% to R',
+  srSupportDistance: '% to S',
+};
+
+const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
+  { id: 'custom', label: 'Custom' },
+  { id: 'overview', label: 'Overview' },
+  { id: 'performance', label: 'Performance' },
+  { id: 'technicals', label: 'Technicals' },
+  { id: 'extendedHours', label: 'Extended hours' },
+  { id: 'valuation', label: 'Valuation' },
+  { id: 'dividends', label: 'Dividends' },
+  { id: 'profitability', label: 'Profitability' },
+  { id: 'incomeStatement', label: 'Income statement' },
+];
+
+const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
+  custom: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'changePercent',
+      label: 'Chg %',
+      format: 'percent',
+      numeric: true,
+      sort: 'changePercent',
+      tone: 'change',
+    },
+    {
+      key: 'performance1w',
+      label: 'Chg %',
+      sublabel: '1W',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    {
+      key: 'performance1m',
+      label: 'Chg %',
+      sublabel: '1M',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'volume', label: 'Vol', format: 'compact', numeric: true, sort: 'volume' },
+    { key: 'relativeVolume10d', label: 'Rel vol', format: 'ratio', numeric: true },
+    {
+      key: 'marketCap',
+      label: 'Mkt cap',
+      format: 'compactCurrency',
+      numeric: true,
+      sort: 'marketCap',
+    },
+    { key: 'peRatio', label: 'P/E', format: 'ratio', numeric: true, sort: 'peRatio' },
+    { key: 'epsDiluted', label: 'EPS dil', sublabel: 'TTM', format: 'price', numeric: true },
+    { key: 'sector', label: 'Sector', format: 'text' },
+    { key: 'analystRating', label: 'Analyst rating', format: 'analyst', tone: 'analyst' },
+  ],
+  overview: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'assetGroup', label: 'Type', format: 'text' },
+    { key: 'market', label: 'Market', format: 'text' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'changePercent',
+      label: 'Change %',
+      format: 'percent',
+      numeric: true,
+      sort: 'changePercent',
+      tone: 'change',
+    },
+    { key: 'change', label: 'Change', format: 'change', numeric: true, tone: 'change' },
+    { key: 'volume', label: 'Volume', format: 'compact', numeric: true, sort: 'volume' },
+    {
+      key: 'quoteVolume',
+      label: 'Traded value',
+      format: 'compactCurrency',
+      numeric: true,
+      sort: 'quoteVolume',
+    },
+    { key: 'high', label: 'High', format: 'price', numeric: true },
+    { key: 'low', label: 'Low', format: 'price', numeric: true },
+  ],
+  performance: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'changePercent',
+      label: 'Today',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'performance1w', label: '1W', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance1m', label: '1M', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance3m', label: '3M', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance6m', label: '6M', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performanceYtd', label: 'YTD', format: 'percent', numeric: true, tone: 'change' },
+    { key: 'performance1y', label: '1Y', format: 'percent', numeric: true, tone: 'change' },
+  ],
+  technicals: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    { key: 'rsi', label: 'RSI', sublabel: '14', format: 'ratio', numeric: true },
+    { key: 'sma20', label: 'SMA', sublabel: '20', format: 'price', numeric: true },
+    { key: 'sma50', label: 'SMA', sublabel: '50', format: 'price', numeric: true },
+    { key: 'sma200', label: 'SMA', sublabel: '200', format: 'price', numeric: true },
+    { key: 'ema20', label: 'EMA', sublabel: '20', format: 'price', numeric: true },
+    { key: 'ema50', label: 'EMA', sublabel: '50', format: 'price', numeric: true },
+    { key: 'macd', label: 'MACD', format: 'ratio', numeric: true },
+    { key: 'macdSignal', label: 'Signal', format: 'ratio', numeric: true },
+  ],
+  extendedHours: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'premarketChangePercent',
+      label: 'Pre-market %',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'premarketVolume', label: 'Pre-market vol', format: 'compact', numeric: true },
+    {
+      key: 'postmarketChangePercent',
+      label: 'Post-market %',
+      format: 'percent',
+      numeric: true,
+      tone: 'change',
+    },
+    { key: 'postmarketVolume', label: 'Post-market vol', format: 'compact', numeric: true },
+  ],
+  valuation: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    {
+      key: 'marketCap',
+      label: 'Market cap',
+      format: 'compactCurrency',
+      numeric: true,
+      sort: 'marketCap',
+    },
+    { key: 'enterpriseValue', label: 'Enterprise value', format: 'compactCurrency', numeric: true },
+    { key: 'peRatio', label: 'P/E', format: 'ratio', numeric: true, sort: 'peRatio' },
+    { key: 'priceToBook', label: 'P/B', format: 'ratio', numeric: true },
+    { key: 'priceToSales', label: 'P/S', format: 'ratio', numeric: true },
+    { key: 'priceToFreeCashFlow', label: 'P/FCF', format: 'ratio', numeric: true },
+    { key: 'evToEbitda', label: 'EV/EBITDA', format: 'ratio', numeric: true },
+  ],
+  dividends: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
+    { key: 'dividendYield', label: 'Dividend yield', format: 'percent', numeric: true },
+    { key: 'dividendPerShare', label: 'Dividend/share', format: 'price', numeric: true },
+    { key: 'payoutRatio', label: 'Payout ratio', format: 'percent', numeric: true },
+  ],
+  profitability: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'grossMargin', label: 'Gross margin', format: 'percent', numeric: true },
+    { key: 'operatingMargin', label: 'Operating margin', format: 'percent', numeric: true },
+    { key: 'netMargin', label: 'Net margin', format: 'percent', numeric: true },
+    { key: 'roe', label: 'ROE', format: 'percent', numeric: true },
+    { key: 'roa', label: 'ROA', format: 'percent', numeric: true },
+    { key: 'roic', label: 'ROIC', format: 'percent', numeric: true },
+  ],
+  incomeStatement: [
+    { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
+    { key: 'totalRevenue', label: 'Revenue', format: 'compactCurrency', numeric: true },
+    { key: 'revenueGrowth', label: 'Revenue growth', format: 'percent', numeric: true },
+    { key: 'grossProfit', label: 'Gross profit', format: 'compactCurrency', numeric: true },
+    { key: 'grossProfitGrowth', label: 'Gross profit growth', format: 'percent', numeric: true },
+    { key: 'netIncome', label: 'Net income', format: 'compactCurrency', numeric: true },
+    { key: 'netIncomeGrowth', label: 'Net income growth', format: 'percent', numeric: true },
+    { key: 'epsDiluted', label: 'Diluted EPS', format: 'price', numeric: true },
+    { key: 'epsGrowth', label: 'EPS growth', format: 'percent', numeric: true },
+  ],
+};
+
+const NUMERIC_FILTERS = new Set<ScannerFilterField>(SCANNER_NUMERIC_FILTER_FIELDS);
+const DATE_FILTERS = new Set<ScannerFilterField>(SCANNER_DATE_FILTER_FIELDS);
+const FILTER_DIALOG_ID = 'scanner-filter-dialog';
+const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
+  ...SCANNER_NUMERIC_FILTER_FIELDS,
+  ...SCANNER_DATE_FILTER_FIELDS,
+]);
+
+const filterInputType = (field: ScannerFilterField) => (DATE_FILTERS.has(field) ? 'date' : 'text');
+
+const filterInputPlaceholder = (field: ScannerFilterField) =>
+  DATE_FILTERS.has(field)
+    ? undefined
+    : isScannerIndicatorField(field)
+      ? 'Enter value'
+      : // The S/R distances are already percentages, so the K/M/B hint would only mislead.
+        isScannerLevelField(field)
+        ? '0, 2, -1…'
+        : NUMERIC_FILTERS.has(field)
+          ? '0, 1M, 1B…'
+          : 'Enter value';
+
+const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
+  gt: 'Greater than',
+  gte: 'Greater than or equal',
+  lt: 'Less than',
+  lte: 'Less than or equal',
+  eq: 'Equal to',
+  between: 'Between',
+  outside: 'Outside',
+  crosses: 'Crosses',
+  crossesUp: 'Crosses up',
+  crossesDown: 'Crosses down',
+  abovePercent: 'Above %',
+  belowPercent: 'Below %',
+  is: 'Is',
+  isNot: 'Is not',
+  contains: 'Contains',
+  missing: 'Is unavailable',
+};
+
+/** The condition wording TradingView uses inside a moving-average filter. */
+const MOVING_AVERAGE_OPERATOR_LABELS: Partial<Record<ScannerFilterOperator, string>> = {
+  gt: 'Above',
+  gte: 'Above or equal',
+  lt: 'Below',
+  lte: 'Below or equal',
+  eq: 'Equal',
+};
+
+const operatorLabel = (operator: ScannerFilterOperator, movingAverage: boolean) =>
+  (movingAverage ? MOVING_AVERAGE_OPERATOR_LABELS[operator] : undefined) ??
+  OPERATOR_LABELS[operator];
+
+/** The slope row's own wording: the average measured against its own past. */
+const SLOPE_OPERATOR_LABELS: Partial<Record<ScannerFilterOperator, string>> = {
+  gt: 'Higher than it was',
+  lt: 'Lower than it was',
+  abovePercent: 'Rose by %',
+  belowPercent: 'Fell by %',
+};
+
+const SLOPE_SUMMARY_LABELS: Partial<Record<ScannerFilterOperator, string>> = {
+  gt: 'higher than',
+  lt: 'lower than',
+  abovePercent: 'up',
+  belowPercent: 'down',
+};
+
+const TARGET_LABELS: Record<ScannerFilterTarget, string> = {
+  value: 'Value',
+  open: 'Open',
+  high: 'High',
+  low: 'Low',
+  price: 'Price',
+  bollingerBands: 'Bollinger Bands',
+  donchianChannels: 'Donchian channels',
+  ema: 'Exponential moving average',
+  hma: 'Hull moving average',
+  ichimokuCloud: 'Ichimoku cloud',
+  keltnerChannels: 'Keltner channels',
+  psar: 'Parabolic SAR',
+  sma: 'Simple moving average',
+  vwap: 'Volume-weighted average price',
+  vwma: 'Volume-weighted moving average',
+};
+
+/** Compact target wording for the filter chips, matching the summary style. */
+const TARGET_SHORT_LABELS: Record<ScannerFilterTarget, string> = {
+  value: '',
+  open: 'open',
+  high: 'high',
+  low: 'low',
+  price: 'price',
+  bollingerBands: 'BB',
+  donchianChannels: 'Donchian',
+  ema: 'EMA',
+  hma: 'HMA',
+  ichimokuCloud: 'Ichimoku',
+  keltnerChannels: 'Keltner',
+  psar: 'PSAR',
+  sma: 'SMA',
+  vwap: 'VWAP',
+  vwma: 'VWMA',
+};
+
+const TARGET_LINE_LABELS: Record<string, string> = {
+  upper: 'Upper',
+  basis: 'Basis',
+  middle: 'Middle',
+  lower: 'Lower',
+  conversion: 'Conversion line',
+  base: 'Base line',
+  lead1: 'Leading span A',
+  lead2: 'Leading span B',
+};
+
+/** Targets shown first, before the indicator group, exactly as in the reference. */
+const PRICE_TARGETS: ScannerFilterTarget[] = ['value', 'open', 'high', 'low', 'price'];
+
+const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
+  sma: 'SMA',
+  smaCross: 'SMA Cross',
+  ema: 'EMA',
+  emaCross: 'EMA Cross',
+  hma: 'HMA',
+  vwma: 'VWMA',
+  vwap: 'VWAP',
+  rsi: 'RSI',
+  macd: 'MACD',
+  macdSignal: 'MACD Signal',
+  atr: 'ATR',
+  atrPercent: 'ATR %',
+  relativeVolume: 'Rel vol',
+};
+
+interface FilterPreset {
+  id: string;
+  title: string;
+  description?: string;
+  filter: Pick<ScannerFieldFilter, 'operator' | 'value' | 'valueTo' | 'target' | 'targetLength'>;
+}
+
+interface FilterPresetSet {
+  title: string;
+  context?: string;
+  presets: FilterPreset[];
+  manualLabel?: string;
+}
+
+const filterPreset = (
+  id: string,
+  title: string,
+  description: string | undefined,
+  operator: ScannerFilterOperator,
+  value: string,
+  valueTo?: string,
+): FilterPreset => ({
+  id,
+  title,
+  description,
+  filter: { operator, value, ...(valueTo === undefined ? {} : { valueTo }) },
+});
+
+const MOVEMENT_PRESETS: FilterPreset[] = [
+  filterPreset('above-30', 'Above 30%', 'Exceptional up', 'gt', '30'),
+  filterPreset('above-20', 'Above 20%', 'Very strong up', 'gt', '20'),
+  filterPreset('above-10', 'Above 10%', 'Strong up', 'gt', '10'),
+  filterPreset('above-5', 'Above 5%', 'Moderate up', 'gt', '5'),
+  filterPreset('zero-to-5', '0% to 5%', 'Weak up', 'between', '0', '5'),
+  filterPreset('above-0', 'Above 0%', 'Up', 'gt', '0'),
+  filterPreset('below-0', 'Below 0%', 'Down', 'lt', '0'),
+  filterPreset('minus-5-to-0', '−5% to 0%', 'Weak down', 'between', '-5', '0'),
+  filterPreset('below-minus-5', 'Below −5%', 'Moderate down', 'lt', '-5'),
+  filterPreset('below-minus-10', 'Below −10%', 'Strong down', 'lt', '-10'),
+  filterPreset('below-minus-20', 'Below −20%', 'Severe down', 'lt', '-20'),
+  filterPreset('below-minus-30', 'Below −30%', 'Extreme down', 'lt', '-30'),
+];
+
+const GROWTH_PRESETS: FilterPreset[] = [
+  filterPreset('above-50', 'Above 50%', 'Exceptional growth', 'gt', '50'),
+  filterPreset('25-to-50', '25% to 50%', 'Strong growth', 'between', '25', '50'),
+  filterPreset('10-to-25', '10% to 25%', 'Moderate growth', 'between', '10', '25'),
+  filterPreset('5-to-10', '5% to 10%', 'Low growth', 'between', '5', '10'),
+  filterPreset('0-to-5', '0% to 5%', 'Minimal growth', 'between', '0', '5'),
+  filterPreset('above-0', 'Above 0%', 'Growth', 'gt', '0'),
+  filterPreset('below-0', 'Below 0%', 'Reduction', 'lt', '0'),
+];
+
+const SECTOR_OPTIONS = [
+  'Commercial services',
+  'Communications',
+  'Consumer durables',
+  'Consumer non-durables',
+  'Consumer services',
+  'Distribution services',
+  'Electronic technology',
+  'Energy minerals',
+  'Finance',
+  'Government',
+  'Health services',
+  'Health technology',
+  'Industrial services',
+  'Miscellaneous',
+  'Non-energy minerals',
+  'Process industries',
+  'Producer manufacturing',
+  'Retail trade',
+  'Technology services',
+  'Transportation',
+  'Utilities',
+] as const;
+
+const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPresetSet>> = {
+  price: {
+    title: 'Price',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-100', 'Above 100', 'High-priced stocks', 'gt', '100'),
+      filterPreset('10-to-100', '10 to 100', 'Mid-priced', 'between', '10', '100'),
+      filterPreset('10-and-below', '10 and below', 'Low-priced', 'lte', '10'),
+      filterPreset('5-and-below', '5 and below', 'Penny stocks', 'lte', '5'),
+    ],
+  },
+  changePercent: {
+    title: 'Price change %',
+    context: '1 day',
+    manualLabel: 'Manual setup',
+    presets: MOVEMENT_PRESETS,
+  },
+  marketCap: {
+    title: 'Market capitalization',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('mega', '200 B and above', 'Mega', 'gte', '200B'),
+      filterPreset('large', '10 B to 200 B', 'Large', 'between', '10B', '200B'),
+      filterPreset('mid', '2 B to 10 B', 'Mid', 'between', '2B', '10B'),
+      filterPreset('small', '300 M to 2 B', 'Small', 'between', '300M', '2B'),
+      filterPreset('micro', '50 M to 300 M', 'Micro', 'between', '50M', '300M'),
+      filterPreset('nano', '50 M and below', 'Nano', 'lte', '50M'),
+    ],
+  },
+  peRatio: {
+    title: 'Price to earnings ratio',
+    context: 'TTM',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('50-and-above', '50 and above', 'Extremely high', 'gte', '50'),
+      filterPreset('35-to-50', '35 to 50', 'Very high', 'between', '35', '50'),
+      filterPreset('25-to-35', '25 to 35', 'High', 'between', '25', '35'),
+      filterPreset('15-to-25', '15 to 25', 'Moderate', 'between', '15', '25'),
+      filterPreset('5-to-15', '5 to 15', 'Low', 'between', '5', '15'),
+      filterPreset('0-to-5', '0 to 5', 'Very low', 'between', '0', '5'),
+    ],
+  },
+  epsGrowth: {
+    title: 'Earnings per share diluted growth %',
+    context: 'TTM YoY',
+    manualLabel: 'Manual setup',
+    presets: GROWTH_PRESETS,
+  },
+  dividendYield: {
+    title: 'Dividend yield %',
+    context: 'Trailing 12 months',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-15', 'Above 15%', 'Exceptional', 'gt', '15'),
+      filterPreset('10-to-15', '10% to 15%', 'Very high', 'between', '10', '15'),
+      filterPreset('6-to-10', '6% to 10%', 'High', 'between', '6', '10'),
+      filterPreset('4-to-6', '4% to 6%', 'Moderate', 'between', '4', '6'),
+      filterPreset('2-to-4', '2% to 4%', 'Low', 'between', '2', '4'),
+      filterPreset('0-to-2', '0% to 2%', 'Very low', 'between', '0', '2'),
+      filterPreset('no-dividend', '0%', 'No dividend', 'eq', '0'),
+    ],
+  },
+  sector: {
+    title: 'Sector',
+    presets: SECTOR_OPTIONS.map((sector) =>
+      filterPreset(
+        sector.toLocaleLowerCase().replaceAll(' ', '-'),
+        sector,
+        undefined,
+        'is',
+        sector,
+      ),
+    ),
+  },
+  analystRating: {
+    title: 'Analyst rating',
+    presets: [
+      filterPreset('strong-buy', 'Strong buy', undefined, 'lte', '1.5'),
+      // TradingView returns recommendation averages with up to six decimals. These are the
+      // next representable bounds around the display thresholds, so no score falls in a gap.
+      filterPreset('buy', 'Buy', undefined, 'between', '1.5000000000000002', '2.5'),
+      filterPreset(
+        'neutral',
+        'Neutral',
+        undefined,
+        'between',
+        '2.5000000000000004',
+        '3.4999999999999996',
+      ),
+      filterPreset('sell', 'Sell', undefined, 'between', '3.5', '4.499999999999999'),
+      filterPreset('strong-sell', 'Strong sell', undefined, 'gte', '4.5'),
+      filterPreset('no-rating', 'No rating', undefined, 'missing', ''),
+    ],
+  },
+  performance1m: {
+    title: 'Performance %',
+    context: '1 month',
+    manualLabel: 'Manual setup',
+    presets: MOVEMENT_PRESETS,
+  },
+  revenueGrowth: {
+    title: 'Revenue growth %',
+    context: 'TTM YoY',
+    manualLabel: 'Manual setup',
+    presets: [
+      ...GROWTH_PRESETS,
+      filterPreset('minus-25-to-0', '−25% to 0%', 'Moderate reduction', 'between', '-25', '0'),
+      filterPreset(
+        'minus-50-to-minus-25',
+        '−50% to −25%',
+        'Strong reduction',
+        'between',
+        '-50',
+        '-25',
+      ),
+      filterPreset('below-minus-50', 'Below −50%', 'Severe reduction', 'lt', '-50'),
+    ],
+  },
+  roe: {
+    title: 'Return on equity %',
+    context: 'Trailing 12 months',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-30', 'Above 30%', 'Very high', 'gt', '30'),
+      filterPreset('20-to-30', '20% to 30%', 'High', 'between', '20', '30'),
+      filterPreset('10-to-20', '10% to 20%', 'Moderate', 'between', '10', '20'),
+      filterPreset('5-to-10', '5% to 10%', 'Low', 'between', '5', '10'),
+      filterPreset('0-to-5', '0% to 5%', 'Very low', 'between', '0', '5'),
+      filterPreset('above-0', 'Above 0%', 'Positive', 'gt', '0'),
+      filterPreset('0-and-below', '0% and below', 'Zero and negative', 'lte', '0'),
+      filterPreset('minus-15-to-0', '−15% to 0%', 'Moderate loss', 'between', '-15', '0'),
+      filterPreset(
+        'minus-30-to-minus-15',
+        '−30% to −15%',
+        'Substantial loss',
+        'between',
+        '-30',
+        '-15',
+      ),
+      filterPreset('below-minus-30', 'Below −30%', 'Severe loss', 'lt', '-30'),
+    ],
+  },
+  beta1y: {
+    title: 'Beta',
+    context: '1 year',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-1-5', 'Above 1.5', 'Very high volatility', 'gt', '1.5'),
+      filterPreset('1-1-to-1-5', '1.1 to 1.5', 'High volatility', 'between', '1.1', '1.5'),
+      filterPreset('0-9-to-1-1', '0.9 to 1.1', 'Near market volatility', 'between', '0.9', '1.1'),
+      filterPreset('0-5-to-0-9', '0.5 to 0.9', 'Low volatility', 'between', '0.5', '0.9'),
+      filterPreset('0-to-0-5', '0 to 0.5', 'Very low volatility', 'between', '0', '0.5'),
+      filterPreset('above-0', 'Above 0', 'Positive sensitivity', 'gt', '0'),
+      filterPreset('below-0', 'Below 0', 'Inverse sensitivity', 'lt', '0'),
+    ],
+  },
+};
+
+const localDate = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const shiftDate = (date: Date, days: number) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+
+const mondayOf = (date: Date) => {
+  const day = date.getDay() === 0 ? 7 : date.getDay();
+  return shiftDate(date, 1 - day);
+};
+
+const datePreset = (id: string, title: string, operator: 'eq' | 'between', from: Date, to?: Date) =>
+  filterPreset(id, title, undefined, operator, localDate(from), to ? localDate(to) : undefined);
+
+const earningsDatePresetSet = (
+  field: 'earningsDate' | 'earningsNextDate',
+  now = new Date(),
+): FilterPresetSet => {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const thisMonday = mondayOf(today);
+  if (field === 'earningsDate') {
+    return {
+      title: 'Recent earnings date',
+      manualLabel: 'Custom date range',
+      presets: [
+        datePreset('today', 'Current trading day', 'eq', today),
+        datePreset('previous-day', 'Previous day', 'eq', shiftDate(today, -1)),
+        datePreset(
+          'previous-5-days',
+          'Previous 5 days',
+          'between',
+          shiftDate(today, -5),
+          shiftDate(today, -1),
+        ),
+        datePreset('this-week', 'This week', 'between', thisMonday, today),
+        datePreset(
+          'previous-week',
+          'Previous week',
+          'between',
+          shiftDate(thisMonday, -7),
+          shiftDate(thisMonday, -1),
+        ),
+        datePreset(
+          'this-month',
+          'This month',
+          'between',
+          new Date(today.getFullYear(), today.getMonth(), 1),
+          today,
+        ),
+      ],
+    };
+  }
+
+  const thisSunday = shiftDate(thisMonday, 6);
+  const nextMonday = shiftDate(thisMonday, 7);
+  return {
+    title: 'Upcoming earnings date',
+    manualLabel: 'Custom date range',
+    presets: [
+      datePreset('today', 'Current trading day', 'eq', today),
+      datePreset('next-day', 'Next day', 'eq', shiftDate(today, 1)),
+      datePreset('next-5-days', 'Next 5 days', 'between', shiftDate(today, 1), shiftDate(today, 5)),
+      datePreset('this-week', 'This week', 'between', today, thisSunday),
+      datePreset('next-week', 'Next week', 'between', nextMonday, shiftDate(nextMonday, 6)),
+      datePreset(
+        'this-month',
+        'This month',
+        'between',
+        today,
+        new Date(today.getFullYear(), today.getMonth() + 1, 0),
+      ),
+    ],
+  };
+};
+
+const contextualFilterPresetSet = (field: ScannerFilterField): FilterPresetSet | null => {
+  if (field === 'earningsDate' || field === 'earningsNextDate') {
+    return earningsDatePresetSet(field);
+  }
+  return STATIC_FILTER_PRESET_SETS[field] ?? null;
+};
+
+/**
+ * The comparison averages a preset list offers: TradingView shows the two nearest standard
+ * long lengths that are not the one being configured (with length 50 that is 200 and 100).
+ */
+const PRESET_COMPARISON_LENGTHS = ['200', '100', '50', '20'];
+
+const movingAveragePresets = (field: ScannerMovingAverageField, length: string): FilterPreset[] => {
+  const label = INDICATOR_SHORT_LABELS[field];
+  const presets: FilterPreset[] = [
+    {
+      id: 'below-price',
+      title: 'Below Price',
+      description: 'Bullish bias',
+      filter: { operator: 'lt', value: '', target: 'price' },
+    },
+    {
+      id: 'below-price-0-10',
+      title: 'Below Price by 0% to 10%',
+      description: 'Bullish deviation',
+      filter: { operator: 'belowPercent', value: '0', valueTo: '10', target: 'price' },
+    },
+    {
+      id: 'below-price-10',
+      title: 'Below Price by 10% or more',
+      description: 'Large bullish deviation',
+      filter: { operator: 'belowPercent', value: '10', target: 'price' },
+    },
+    {
+      id: 'below-price-20',
+      title: 'Below Price by 20% or more',
+      description: 'Extreme bullish deviation',
+      filter: { operator: 'belowPercent', value: '20', target: 'price' },
+    },
+    {
+      id: 'above-price',
+      title: 'Above Price',
+      description: 'Bearish bias',
+      filter: { operator: 'gt', value: '', target: 'price' },
+    },
+    {
+      id: 'above-price-0-10',
+      title: 'Above Price by 0% to 10%',
+      description: 'Bearish deviation',
+      filter: { operator: 'abovePercent', value: '0', valueTo: '10', target: 'price' },
+    },
+    {
+      id: 'above-price-10',
+      title: 'Above Price by 10% or more',
+      description: 'Large bearish deviation',
+      filter: { operator: 'abovePercent', value: '10', target: 'price' },
+    },
+    {
+      id: 'above-price-20',
+      title: 'Above Price by 20% or more',
+      description: 'Extreme bearish deviation',
+      filter: { operator: 'abovePercent', value: '20', target: 'price' },
+    },
+    {
+      id: 'crosses-up-price',
+      title: 'Crosses up Price',
+      description: 'Bearish crossover',
+      filter: { operator: 'crossesUp', value: '', target: 'price' },
+    },
+    {
+      id: 'crosses-down-price',
+      title: 'Crosses down Price',
+      description: 'Bullish crossover',
+      filter: { operator: 'crossesDown', value: '', target: 'price' },
+    },
+  ];
+
+  const comparisons = SCANNER_TARGET_LENGTHS[field]
+    ? PRESET_COMPARISON_LENGTHS.filter(
+        (candidate) => candidate !== length && SCANNER_TARGET_LENGTHS[field]?.includes(candidate),
+      ).slice(0, 2)
+    : [];
+  const [slow, medium] = comparisons;
+  if (slow) {
+    presets.push(
+      {
+        id: `crosses-up-${slow}`,
+        title: `Crosses up ${label}, ${slow}`,
+        description: 'Golden cross',
+        filter: { operator: 'crossesUp', value: '', target: field, targetLength: slow },
+      },
+      {
+        id: `crosses-down-${slow}`,
+        title: `Crosses down ${label}, ${slow}`,
+        description: 'Death cross',
+        filter: { operator: 'crossesDown', value: '', target: field, targetLength: slow },
+      },
+    );
+  }
+  if (medium) {
+    presets.push(
+      {
+        id: `crosses-up-${medium}`,
+        title: `Crosses up ${label}, ${medium}`,
+        description: 'Intermediate bullish crossover',
+        filter: { operator: 'crossesUp', value: '', target: field, targetLength: medium },
+      },
+      {
+        id: `crosses-down-${medium}`,
+        title: `Crosses down ${label}, ${medium}`,
+        description: 'Intermediate bearish crossover',
+        filter: { operator: 'crossesDown', value: '', target: field, targetLength: medium },
+      },
+      {
+        id: `above-${medium}`,
+        title: `Above ${label}, ${medium}`,
+        description: 'Bullish alignment',
+        filter: { operator: 'gt', value: '', target: field, targetLength: medium },
+      },
+      {
+        id: `below-${medium}`,
+        title: `Below ${label}, ${medium}`,
+        description: 'Bearish alignment',
+        filter: { operator: 'lt', value: '', target: field, targetLength: medium },
+      },
+    );
+  }
+  return presets;
+};
+
+/** "SMA 200", "BB upper", "price" — the compared series, as it reads on a filter chip. */
+const targetSummary = (filter: ScannerFieldFilter): string => {
+  const target = filter.target ?? 'value';
+  const length = SCANNER_TARGET_LENGTHS[target]
+    ? (filter.targetLength ?? scannerTargetDefaultLength(target) ?? '')
+    : '';
+  const line = SCANNER_TARGET_LINES[target]
+    ? (TARGET_LINE_LABELS[filter.targetLine ?? scannerTargetDefaultLine(target) ?? ''] ?? '')
+    : '';
+  return [TARGET_SHORT_LABELS[target], length, line.toLocaleLowerCase()].filter(Boolean).join(' ');
+};
+
+const percentSummary = (filter: ScannerFieldFilter) =>
+  filter.valueTo ? `${filter.value}%–${filter.valueTo}%` : `${filter.value}% or more`;
+
+/** "15/15" — the pivot geometry an S/R level was built with. */
+const pivotBarsSummary = (filter: ScannerFieldFilter) =>
+  `${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}/${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`;
+
+/** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
+const slopeSummary = (filter: ScannerFieldFilter): string => {
+  if (!isScannerSlopeFilterActive(filter)) return '';
+  const operator = filter.slopeOperator!;
+  const bars = `${filter.slopeLookback} bars`;
+  if (!isScannerPercentOperator(operator)) {
+    return `and ${SLOPE_SUMMARY_LABELS[operator]} ${bars} ago`;
+  }
+  const band = filter.slopeValueTo
+    ? `${filter.slopeValue}%–${filter.slopeValueTo}%`
+    : `${filter.slopeValue}% or more`;
+  return `and ${SLOPE_SUMMARY_LABELS[operator]} ${band} over ${bars}`;
+};
+
+/** Finds the preset an existing filter came from, so editing reopens the same view. */
+const matchingPresetId = (
+  filter: ScannerFieldFilter,
+  presets: readonly FilterPreset[],
+): string | null =>
+  presets.find(
+    (preset) =>
+      preset.filter.operator === filter.operator &&
+      preset.filter.target === filter.target &&
+      (preset.filter.targetLength ?? '') === (filter.targetLength ?? '') &&
+      (preset.filter.value ?? '') === (filter.value ?? '') &&
+      (preset.filter.valueTo ?? '') === (filter.valueTo ?? ''),
+  )?.id ?? null;
+
+const CROSS_DIRECTION_LABELS = {
+  up: 'Crossed up',
+  down: 'Crossed down',
+} as const;
+
+const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
+  '1': '1 minute',
+  '5': '5 minutes',
+  '15': '15 minutes',
+  '30': '30 minutes',
+  '60': '1 hour',
+  '120': '2 hours',
+  '240': '4 hours',
+  '1D': '1 day',
+  '1W': '1 week',
+  '1M': '1 month',
+};
+
+const INDICATOR_TIMEFRAME_SUMMARIES: Record<ScannerIndicatorTimeframe, string> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '120': '2h',
+  '240': '4h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+};
+
+export {
+  COMPARABLE_FILTERS,
+  CROSS_DIRECTION_LABELS,
+  FILTER_CATALOG,
+  FILTER_DIALOG_ID,
+  FILTER_LABELS,
+  FILTER_RAIL_FIELDS,
+  FILTER_RAIL_LABELS,
+  INDICATOR_SHORT_LABELS,
+  INDICATOR_TIMEFRAME_LABELS,
+  INDICATOR_TIMEFRAME_SUMMARIES,
+  NUMERIC_FILTERS,
+  PRICE_TARGETS,
+  SLOPE_OPERATOR_LABELS,
+  TABLE_COLUMNS,
+  TABLE_VIEWS,
+  TARGET_LABELS,
+  TARGET_LINE_LABELS,
+  contextualFilterPresetSet,
+  filterInputPlaceholder,
+  filterInputType,
+  matchingPresetId,
+  movingAveragePresets,
+  operatorLabel,
+  percentSummary,
+  pivotBarsSummary,
+  slopeSummary,
+  targetSummary,
+  type FilterPreset,
+};

@@ -9,10 +9,16 @@ import { signInAsTestUser } from './support/session';
  * "same account, different machine" case where the browser has no local layouts at all.
  */
 
+interface ChartLayoutSnapshot {
+  panes?: Array<{
+    paneStackPercents?: number[];
+  }>;
+}
+
 interface ChartLayoutRow {
   client_id: string;
   name: string;
-  snapshot: Record<string, unknown>;
+  snapshot: ChartLayoutSnapshot;
   schema_version: number;
   is_autosave: boolean;
   deleted_at: string | null;

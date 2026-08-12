@@ -45,7 +45,7 @@ export const Platform = {
     if (!this.isWebGPUSupported()) return null;
 
     try {
-      const gpu = (navigator as any).gpu;
+      const gpu = (navigator as NavigatorWithGPU).gpu;
       const adapter = await gpu.requestAdapter();
       if (!adapter) return null;
 
@@ -95,19 +95,21 @@ export const Platform = {
     return match?.[1] ?? 'unknown';
   },
 
-  async checkFeatureSupport(): Promise<FeatureSupport> {
-    return {
-      webgpu: this.isWebGPUSupported(),
-      webgl2: this.isWebGL2Supported(),
-      sharedArrayBuffer: this.isSharedArrayBufferSupported(),
-      offscreenCanvas: this.isOffscreenCanvasSupported(),
-      webWorkers: typeof Worker !== 'undefined',
-      webAssembly: typeof WebAssembly !== 'undefined',
-      pointerEvents: 'PointerEvent' in window,
-      touchEvents: this.isTouchDevice(),
-      resizeObserver: 'ResizeObserver' in window,
-      intersectionObserver: 'IntersectionObserver' in window,
-    };
+  checkFeatureSupport(): Promise<FeatureSupport> {
+    return new Promise<FeatureSupport>((resolve) => {
+      resolve({
+        webgpu: this.isWebGPUSupported(),
+        webgl2: this.isWebGL2Supported(),
+        sharedArrayBuffer: this.isSharedArrayBufferSupported(),
+        offscreenCanvas: this.isOffscreenCanvasSupported(),
+        webWorkers: typeof Worker !== 'undefined',
+        webAssembly: typeof WebAssembly !== 'undefined',
+        pointerEvents: 'PointerEvent' in window,
+        touchEvents: this.isTouchDevice(),
+        resizeObserver: 'ResizeObserver' in window,
+        intersectionObserver: 'IntersectionObserver' in window,
+      });
+    });
   },
 };
 
@@ -116,6 +118,16 @@ interface GPUInfo {
   architecture: string;
   device: string;
   description: string;
+}
+
+interface NavigatorWithGPU extends Navigator {
+  readonly gpu: {
+    requestAdapter(): Promise<GPUAdapterWithInfo | null>;
+  };
+}
+
+interface GPUAdapterWithInfo {
+  requestAdapterInfo(): Promise<GPUInfo>;
 }
 
 interface MemoryInfo {

@@ -12,6 +12,8 @@ export interface WorkerResponse<T = unknown> {
   readonly error?: Error;
 }
 
+type WorkerSourceFunction = typeof Function.prototype;
+
 export class WorkerPool {
   private readonly workers: Worker[] = [];
   private readonly available: Worker[] = [];
@@ -31,7 +33,7 @@ export class WorkerPool {
   private initialize(): void {
     for (let i = 0; i < this.size; i++) {
       const worker = this.workerFactory();
-      worker.addEventListener('message', (event) => this.handleMessage(event));
+      worker.addEventListener('message', (event: MessageEvent<unknown>) => this.handleMessage(event));
       worker.addEventListener('error', (event) => this.handleError(event));
       this.workers.push(worker);
       this.available.push(worker);
@@ -70,11 +72,15 @@ export class WorkerPool {
         checkAvailable();
       });
     }
-    return this.available.pop()!;
+    const worker = this.available.pop();
+    if (!worker) {
+      throw new Error('No worker available');
+    }
+    return worker;
   }
 
-  private handleMessage(event: MessageEvent<WorkerResponse>): void {
-    const { id, type, data, error } = event.data;
+  private handleMessage(event: MessageEvent<unknown>): void {
+    const { id, type, data, error } = event.data as WorkerResponse;
     const pending = this.pending.get(id);
     
     if (!pending) return;
@@ -102,7 +108,7 @@ export class WorkerPool {
   }
 }
 
-export function createWorkerFromFunction(fn: Function): Worker {
+export function createWorkerFromFunction(fn: WorkerSourceFunction): Worker {
   const blob = new Blob([`
     self.addEventListener('message', async (event) => {
       const { id, type, data } = event.data;

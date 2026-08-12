@@ -43,7 +43,10 @@ export class ShaderManager {
     
     // Get attribute locations
     const attributes: Record<string, number> = {};
-    const numAttributes = gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES);
+    const numAttributes: unknown = gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES);
+    if (typeof numAttributes !== 'number') {
+      throw new Error(`Failed to read active attributes for shader '${name}'`);
+    }
     
     for (let i = 0; i < numAttributes; i++) {
       const info = gl.getActiveAttrib(program, i);
@@ -54,7 +57,10 @@ export class ShaderManager {
     
     // Get uniform locations
     const uniforms: Record<string, WebGLUniformLocation> = {};
-    const numUniforms = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+    const numUniforms: unknown = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+    if (typeof numUniforms !== 'number') {
+      throw new Error(`Failed to read active uniforms for shader '${name}'`);
+    }
     
     for (let i = 0; i < numUniforms; i++) {
       const info = gl.getActiveUniform(program, i);

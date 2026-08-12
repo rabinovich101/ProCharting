@@ -35,8 +35,9 @@ export class WebGL2Renderer implements Renderer {
     };
   }
 
-  async initialize(canvas: HTMLCanvasElement): Promise<void> {
-    this.canvas = canvas;
+  initialize(canvas: HTMLCanvasElement): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.canvas = canvas;
     
     const gl = canvas.getContext('webgl2', {
       alpha: false,
@@ -56,8 +57,12 @@ export class WebGL2Renderer implements Renderer {
     this.gl = gl;
     
     // Update capabilities based on actual limits
-    (this.capabilities as any).maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    (this.capabilities as any).maxVertices = gl.getParameter(gl.MAX_ELEMENTS_VERTICES);
+    const maxTextureSize: unknown = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    const maxVertices: unknown = gl.getParameter(gl.MAX_ELEMENTS_VERTICES);
+    if (typeof maxTextureSize !== 'number' || typeof maxVertices !== 'number') {
+      throw new Error('WebGL2 returned invalid renderer limits');
+    }
+    Object.assign(this.capabilities, { maxTextureSize, maxVertices });
     
     // Enable required extensions
     const extensions = [
@@ -91,14 +96,19 @@ export class WebGL2Renderer implements Renderer {
     this.updateProjectionMatrix();
     
     // Setup MSAA framebuffer
-    this.setupMSAA();
+      this.setupMSAA();
+      resolve();
+    });
   }
 
   private setupMSAA(): void {
     const gl = this.gl;
     
     // Check max samples
-    const maxSamples = gl.getParameter(gl.MAX_SAMPLES);
+    const maxSamples: unknown = gl.getParameter(gl.MAX_SAMPLES);
+    if (typeof maxSamples !== 'number') {
+      throw new Error('WebGL2 returned an invalid multisample limit');
+    }
     this.samples = Math.min(this.samples, maxSamples);
     
     if (this.samples <= 1) return; // No MSAA

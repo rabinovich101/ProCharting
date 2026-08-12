@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
-import type { WorkerMessage, WorkerResponse } from '@procharting/utils';
-import { BinaryDecoder, BinaryEncoder, douglasPeucker, Vec2 } from '@procharting/utils';
+import type { Vec2, WorkerMessage, WorkerResponse } from '@procharting/utils';
+import { BinaryDecoder, BinaryEncoder, douglasPeucker } from '@procharting/utils';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -48,8 +48,8 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
   }
 });
 
-function handleInit(data: any): { dataBuffer: SharedArrayBuffer; metadataBuffer: SharedArrayBuffer } {
-  const { bufferSize } = data;
+function handleInit(data: unknown): { dataBuffer: SharedArrayBuffer; metadataBuffer: SharedArrayBuffer } {
+  const bufferSize = readNumberField(data, 'bufferSize');
   
   // Create shared buffers
   if (typeof SharedArrayBuffer !== 'undefined') {
@@ -67,8 +67,9 @@ function handleInit(data: any): { dataBuffer: SharedArrayBuffer; metadataBuffer:
   throw new Error('SharedArrayBuffer not available');
 }
 
-function handleProcess(data: any): ArrayBuffer {
-  const { input, format } = data;
+function handleProcess(data: unknown): ArrayBuffer {
+  const input = readArrayBufferField(data, 'input');
+  const format = readRecord(data)['format'];
   
   if (format === 'binary') {
     // Process binary data
@@ -97,8 +98,10 @@ function handleProcess(data: any): ArrayBuffer {
   return input;
 }
 
-function handleDecimate(data: any): ArrayBuffer {
-  const { input, targetPoints, algorithm } = data;
+function handleDecimate(data: unknown): ArrayBuffer {
+  const input = readArrayBufferField(data, 'input');
+  const targetPoints = readNumberField(data, 'targetPoints');
+  const algorithm = readRecord(data)['algorithm'];
   
   // Decode points
   const decoder = new BinaryDecoder(input);
@@ -154,8 +157,9 @@ function handleDecimate(data: any): ArrayBuffer {
   return encoder.getBuffer();
 }
 
-function handleAggregate(data: any): ArrayBuffer {
-  const { input, interval } = data;
+function handleAggregate(data: unknown): ArrayBuffer {
+  const input = readArrayBufferField(data, 'input');
+  const interval = readNumberField(data, 'interval');
   
   // Decode OHLC data
   const decoder = new BinaryDecoder(input);
@@ -184,20 +188,24 @@ function handleAggregate(data: any): ArrayBuffer {
   
   for (const candle of candles) {
     const key = Math.floor(candle.time / interval) * interval;
-    if (!grouped.has(key)) {
-      grouped.set(key, []);
+    const group = grouped.get(key);
+    if (group) {
+      group.push(candle);
+    } else {
+      grouped.set(key, [candle]);
     }
-    grouped.get(key)!.push(candle);
   }
   
   // Aggregate each group
   const aggregated: typeof candles = [];
   
   for (const [time, group] of grouped) {
-    if (group.length === 0) continue;
+    const first = group[0];
+    const last = group[group.length - 1];
+    if (!first || !last) continue;
     
-    const open = group[0]!.open;
-    const close = group[group.length - 1]!.close;
+    const open = first.open;
+    const close = last.close;
     const high = Math.max(...group.map(c => c.high));
     const low = Math.min(...group.map(c => c.low));
     const volume = group.reduce((sum, c) => sum + c.volume, 0);
@@ -220,4 +228,27 @@ function handleAggregate(data: any): ArrayBuffer {
   }
   
   return encoder.getBuffer();
+}
+
+function readRecord(data: unknown): Record<string, unknown> {
+  if (typeof data !== 'object' || data === null) {
+    throw new TypeError('Worker message data must be an object');
+  }
+  return data as Record<string, unknown>;
+}
+
+function readNumberField(data: unknown, field: string): number {
+  const value = readRecord(data)[field];
+  if (typeof value !== 'number') {
+    throw new TypeError(`Worker message field ${field} must be a number`);
+  }
+  return value;
+}
+
+function readArrayBufferField(data: unknown, field: string): ArrayBuffer {
+  const value = readRecord(data)[field];
+  if (!(value instanceof ArrayBuffer)) {
+    throw new TypeError(`Worker message field ${field} must be an ArrayBuffer`);
+  }
+  return value;
 }

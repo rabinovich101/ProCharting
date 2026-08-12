@@ -30,7 +30,11 @@ let offscreenCanvas: OffscreenCanvas | null = null;
 let renderContext: WorkerGPUCanvasContext | WebGL2RenderingContext | null = null;
 let renderer: 'webgpu' | 'webgl2' | null = null;
 
-self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
+self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
+  void handleMessage(event);
+});
+
+async function handleMessage(event: MessageEvent<WorkerMessage>): Promise<void> {
   const { id, type, data, transfer } = event.data;
   
   try {
@@ -67,16 +71,20 @@ self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
     
     self.postMessage(response);
   }
-});
+}
 
-async function handleInit(data: any, transfer?: Transferable[]): Promise<void> {
-  const { rendererType } = data;
+async function handleInit(data: unknown, transfer?: Transferable[]): Promise<void> {
+  const rendererType = readRecord(data)['rendererType'];
+  if (rendererType !== 'webgpu' && rendererType !== 'webgl2') {
+    throw new TypeError('Unknown renderer type');
+  }
   
-  if (!transfer || !transfer[0]) {
+  const canvas = transfer?.[0];
+  if (!canvas) {
     throw new Error('No canvas transferred');
   }
   
-  offscreenCanvas = transfer[0] as OffscreenCanvas;
+  offscreenCanvas = canvas as OffscreenCanvas;
   renderer = rendererType;
   
   if (renderer === 'webgpu') {
@@ -98,8 +106,12 @@ async function initWebGPU(): Promise<void> {
   }
   
   const device = await adapter.requestDevice();
-  
-  const context = offscreenCanvas!.getContext('webgpu') as WorkerGPUCanvasContext | null;
+
+  const canvas = offscreenCanvas;
+  if (!canvas) {
+    throw new Error('Renderer canvas not initialized');
+  }
+  const context = canvas.getContext('webgpu') as WorkerGPUCanvasContext | null;
   if (!context) {
     throw new Error('Failed to get WebGPU context');
   }
@@ -115,7 +127,11 @@ async function initWebGPU(): Promise<void> {
 }
 
 function initWebGL2(): void {
-  const gl = offscreenCanvas!.getContext('webgl2', {
+  const canvas = offscreenCanvas;
+  if (!canvas) {
+    throw new Error('Renderer canvas not initialized');
+  }
+  const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
     depth: true,
@@ -133,12 +149,12 @@ function initWebGL2(): void {
   renderContext = gl;
 }
 
-function handleRender(data: any): void {
+function handleRender(data: unknown): void {
   if (!renderContext || !offscreenCanvas) {
     throw new Error('Renderer not initialized');
   }
   
-  const { scene } = data;
+  const scene = readRecord(data)['scene'];
   
   if (renderer === 'webgpu') {
     renderWebGPU(scene);
@@ -147,12 +163,12 @@ function handleRender(data: any): void {
   }
 }
 
-function renderWebGPU(_scene: any): void {
+function renderWebGPU(_scene: unknown): void {
   // TODO: Implement WebGPU rendering in worker
   // This would require porting the WebGPU renderer to work with OffscreenCanvas
 }
 
-function renderWebGL2(_scene: any): void {
+function renderWebGL2(_scene: unknown): void {
   const gl = renderContext as WebGL2RenderingContext;
   
   // Clear
@@ -163,11 +179,28 @@ function renderWebGL2(_scene: any): void {
   // This would require porting the WebGL2 renderer to work with OffscreenCanvas
 }
 
-function handleResize(data: any): void {
-  const { width, height } = data;
+function handleResize(data: unknown): void {
+  const record = readRecord(data);
+  const width = readNumberField(record, 'width');
+  const height = readNumberField(record, 'height');
   
   if (offscreenCanvas) {
     offscreenCanvas.width = width;
     offscreenCanvas.height = height;
   }
+}
+
+function readRecord(data: unknown): Record<string, unknown> {
+  if (typeof data !== 'object' || data === null) {
+    throw new TypeError('Worker message data must be an object');
+  }
+  return data as Record<string, unknown>;
+}
+
+function readNumberField(data: Record<string, unknown>, field: string): number {
+  const value = data[field];
+  if (typeof value !== 'number') {
+    throw new TypeError(`Worker message field ${field} must be a number`);
+  }
+  return value;
 }

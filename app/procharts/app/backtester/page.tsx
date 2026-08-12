@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { BacktesterClient } from './BacktesterClient';
+import { BacktesterClient } from '@/features/backtester/components/BacktesterClient';
 
 export const metadata: Metadata = {
   title: 'Advanced Backtesting | ProCharting',
