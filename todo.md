@@ -1,3 +1,56 @@
+# Compact Backtester Language Dropdown
+
+Goal: replace the side-by-side ProScript/Python language radios in the `/backtester`
+editor header with one compact native dropdown, saving horizontal space without changing
+language state, per-language drafts, Python scope restrictions, persistence, or run behavior.
+
+## Design and implementation plan
+
+- Preserve the existing backtester palette, typography, 28px dense-control height, and
+  native form behavior. The compact select is the only visual change; no new custom-menu
+  component, animation, dependency, or application state is needed.
+- Keep the visible option names `ProScript` and `Python Beta`, retain the accessible
+  `Strategy language` label, and reuse the current `handleStrategyLanguageChange` path so
+  switching to Python still forces selected-symbol scope and preserves both drafts.
+- Remove only the now-unused radio-specific language styling and update the Python browser
+  flow to exercise the select through its combobox semantics.
+
+## Checklist
+
+- [x] Inspect the current language control, shared dense-select styling, state handler,
+      responsive layout assertions, and browser coverage.
+- [x] Replace the language radio group with one accessible compact select.
+- [x] Remove obsolete language-switcher CSS and update the E2E interaction assertions.
+- [x] Run focused formatting, ESLint, TypeScript, and Backtester browser coverage.
+- [x] Inspect desktop/mobile layout and browser console/network behavior with Playwright
+      and DevTools-style diagnostics.
+- [x] Record the review, remove generated artifacts, commit, push, and confirm a clean tree.
+
+## Review
+
+Implementation and verification completed on 2026-08-13.
+
+- Replaced the two-button language fieldset with one native `select` using the existing
+  dense 28px form-control styling. Its accessible name remains `Strategy language`, and
+  the visible options remain `ProScript` and `Python Beta`.
+- The existing language-change handler is unchanged, so separate drafts, persisted
+  language, restored runs, selected-only Python behavior, diagnostics, and run clearing
+  retain the same state path. No API, service, or architecture boundary changed, so
+  `ARCHITECTURE.md` did not require an update.
+- Removed the now-unused language-radio CSS and changed the Python E2E flow to select
+  options through combobox semantics while retaining its draft, refresh, scope, malicious
+  input, and mobile containment assertions.
+- Focused Prettier, ESLint, TypeScript, and `git diff --check` pass. The targeted Python
+  browser flow passes 1/1, and the complete Chromium Backtester suite passes 32/32.
+- Manual browser inspection at 1280 x 800 and 390 x 844 confirmed the compact selector,
+  native option switching, correct Python source/guide state, and zero horizontal overflow
+  (`scrollWidth = innerWidth = 390`). Browser diagnostics reported no page or console
+  errors. The manual fixture intentionally had no market-data process, so its universe
+  request returned the expected 503; the routed Playwright flow completed without an
+  application failure.
+
+---
+
 # Backtester USD Portfolio Capital
 
 Goal: make ProScript `initial_capital` on `/backtester` represent one total USD

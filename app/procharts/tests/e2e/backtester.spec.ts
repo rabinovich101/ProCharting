@@ -679,7 +679,8 @@ test.describe('advanced backtester', () => {
     const proscriptDraft = `${await proscriptEditor.inputValue()}\n# preserved ProScript draft`;
     await proscriptEditor.fill(proscriptDraft);
     await page.getByRole('radio', { name: /^All / }).check();
-    await page.getByRole('radio', { name: 'Python Beta' }).check();
+    const languageSelect = page.getByRole('combobox', { name: 'Strategy language' });
+    await languageSelect.selectOption('python');
     await expect(page.getByText('Python beta · AST-only')).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Selected 1' })).toBeChecked();
     await expect(page.getByRole('radio', { name: /^All / })).toBeDisabled();
@@ -702,9 +703,9 @@ test.describe('advanced backtester', () => {
     await page.getByRole('button', { name: 'Restore example' }).click();
     const pythonDraft = `${await pythonEditor.inputValue()}\n# preserved draft`;
     await pythonEditor.fill(pythonDraft);
-    await page.getByRole('radio', { name: 'ProScript' }).check();
+    await languageSelect.selectOption('proscript');
     await expect(page.getByLabel('ProScript strategy source')).toHaveValue(proscriptDraft);
-    await page.getByRole('radio', { name: 'Python Beta' }).check();
+    await languageSelect.selectOption('python');
     await expect(pythonEditor).toHaveValue(pythonDraft);
 
     await page.getByRole('tab', { name: 'Python guide' }).click();
@@ -735,11 +736,10 @@ test.describe('advanced backtester', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('tab', { name: 'Editor', exact: true }).click();
-    const languageGroup = page.getByRole('group', { name: 'Strategy language' });
-    await expect(languageGroup).toBeInViewport();
+    await expect(languageSelect).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Restore example' })).toBeInViewport();
-    const editorHeaderLayout = await languageGroup.evaluate((group) => {
-      const header = group.parentElement;
+    const editorHeaderLayout = await languageSelect.evaluate((select) => {
+      const header = select.parentElement?.parentElement;
       const bounds = header?.getBoundingClientRect();
       return {
         clientWidth: header?.clientWidth ?? -1,
@@ -753,7 +753,7 @@ test.describe('advanced backtester', () => {
     expect(editorHeaderLayout.scrollWidth).toBeLessThanOrEqual(editorHeaderLayout.clientWidth);
 
     await page.reload();
-    await expect(page.getByRole('radio', { name: 'Python Beta' })).toBeChecked();
+    await expect(languageSelect).toHaveValue('python');
     await expect(page.getByRole('radio', { name: /^All / })).toBeDisabled();
     await expect(page.getByLabel('Python strategy source')).toHaveValue(pythonDraft);
     await expect(page.getByText('Python beta · AST-only')).toHaveText('Python beta · AST-only');
@@ -769,7 +769,7 @@ test.describe('advanced backtester', () => {
       )
       .toBe('');
     await page.reload();
-    await expect(page.getByRole('radio', { name: 'Python Beta' })).toBeChecked();
+    await expect(languageSelect).toHaveValue('python');
     await expect(page.getByLabel('Python strategy source')).toHaveValue('');
     await expect(page.getByRole('button', { name: /Run backtest on 1 symbol/ })).toBeDisabled();
   });

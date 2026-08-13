@@ -1141,31 +1141,22 @@ function BacktesterWorkspace() {
                     : 'ProScript strategy source'}
                 </label>
                 <span className={labStyles.paneHeaderSpacer} />
-                <fieldset
-                  aria-label="Strategy language"
-                  className={`${styles.scopeSwitcher} ${styles.languageSwitcher}`}
-                  disabled={activeRun || runActionPending || runRestorePending}
-                >
-                  <legend className={labStyles.srOnly}>Strategy language</legend>
-                  <label>
-                    <input
-                      checked={strategyLanguage === 'proscript'}
-                      name="backtester-language"
-                      onChange={() => handleStrategyLanguageChange('proscript')}
-                      type="radio"
-                    />
-                    <span>ProScript</span>
-                  </label>
-                  <label>
-                    <input
-                      checked={strategyLanguage === 'python'}
-                      name="backtester-language"
-                      onChange={() => handleStrategyLanguageChange('python')}
-                      type="radio"
-                    />
-                    <span>Python Beta</span>
-                  </label>
-                </fieldset>
+                <label className={styles.compactField} htmlFor={`${sourceId}-language`}>
+                  <span className={labStyles.srOnly}>Strategy language</span>
+                  <select
+                    disabled={activeRun || runActionPending || runRestorePending}
+                    id={`${sourceId}-language`}
+                    onChange={(event) =>
+                      handleStrategyLanguageChange(
+                        event.currentTarget.value as BacktesterStrategyLanguage,
+                      )
+                    }
+                    value={strategyLanguage}
+                  >
+                    <option value="proscript">ProScript</option>
+                    <option value="python">Python Beta</option>
+                  </select>
+                </label>
                 <button
                   className={`${labStyles.editorAction} ${styles.editorAction}`}
                   disabled={activeRun}
