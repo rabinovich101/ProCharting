@@ -901,6 +901,10 @@ function BacktesterWorkspace() {
           >
             {runActionPending ? 'Working…' : runButtonLabel}
           </button>
+          <Link aria-label="Open Python SDK documentation" className={styles.backLink} href="/docs">
+            <span aria-hidden="true">&lt;/&gt;</span>
+            <span>Python SDK</span>
+          </Link>
           <Link aria-label="Back to chart" className={styles.backLink} href="/">
             <span aria-hidden="true">←</span>
             <span>Back to chart</span>

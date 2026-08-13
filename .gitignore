@@ -7,6 +7,7 @@ dist/
 build/
 *.tsbuildinfo
 .tsbuildinfo
+app/procharts/public/_pagefind/
 
 # IDE
 .vscode/

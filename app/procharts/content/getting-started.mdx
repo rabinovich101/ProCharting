@@ -1,0 +1,137 @@
+---
+title: Getting started
+description: Build, run, and debug your first ProCharting Python strategy.
+---
+
+import { Callout, Steps } from 'nextra/components';
+
+# Getting started
+
+A strategy has four parts: imports, one `strategy()` declaration, named series, and order rules.
+Risk controls are optional. Everything is evaluated independently for each selected symbol.
+
+## 1. Configure the run
+
+<Steps>
+### Sign in and select Python Beta
+
+Open the [Backtester](/backtester). In the editor header, change **ProScript** to **Python Beta**.
+The editor preserves separate ProScript and Python drafts in your browser.
+
+### Select the symbols
+
+Choose **Selected stocks**, then use **Choose symbols** to build the run list. Python beta does not
+support the **All stocks** scope yet.
+
+### Choose the data window
+
+Set a timeframe and a bar count from `100` through `1000`. You can also add From and Through dates;
+those dates are interpreted in UTC. The Backtester does not load hidden candles from before the
+From date, so begin the range early enough to include indicator warm-up. For a strategy that can
+still signal and fill inside the requested window, keep the largest lookback below the requested
+bar count rather than using the compiler's larger syntax ceiling.
+
+</Steps>
+
+## 2. Declare the strategy
+
+```python
+from procharting import strategy
+
+strategy(
+    "My first strategy",
+    initial_capital=10000,
+    commission=0.10,
+    slippage=0.05,
+    position_size=100,
+)
+```
+
+Only the title is positional. The four settings are optional numeric literals:
+
+| Setting           | Meaning                                                  | Default |
+| ----------------- | -------------------------------------------------------- | ------: |
+| `initial_capital` | Total USD budget, split equally across selected symbols  | `10000` |
+| `commission`      | Commission percentage charged on entry and exit          |  `0.10` |
+| `slippage`        | Unfavorable price adjustment on every fill, in percent   |  `0.05` |
+| `position_size`   | Percentage of each symbol's sleeve allocated to an entry |   `100` |
+
+For example, a `$10,000` run over five symbols gives each symbol a `$2,000` sleeve. Failed or
+unprocessed sleeves remain idle cash, and the Overview return percentage keeps the full `$10,000`
+as its denominator.
+
+## 3. Build named series
+
+Base candle series are already available. Define derived series with simple assignments before you
+use them:
+
+```python
+from procharting import ema, rsi
+
+fast = ema(close, 12)
+slow = ema(close, 26)
+momentum = rsi(close, 14)
+```
+
+Assignments are evaluated for every bar. The compiler accepts whole-number lookbacks from `1`
+through `2000`, but the Backtester currently supplies at most `1000` bars per run. A lookback equal
+to the run size becomes available at best on the final bar; `rsi()` needs one additional candle.
+Cross rules also need a prior finite value, then a signal bar and a following bar for the fill.
+Leave several bars beyond warm-up rather than sizing the lookback to the full run. The compiler
+allows up to 32 named series.
+
+## 4. Add entry and exit rules
+
+```python
+from procharting import crossover, crossunder, enter_long, exit_long
+
+enter_long(crossover(fast, slow) and momentum < 70)
+exit_long(crossunder(fast, slow) or momentum > 80)
+```
+
+Conditions may combine arithmetic, comparisons, `and`, `or`, and `not`. A strategy needs at least
+one entry rule. When flat, the first matching entry rule in source order schedules a fill for the
+next bar's open.
+
+## 5. Add risk controls
+
+```python
+from procharting import atr, stop_loss, trailing_stop
+
+atr14 = atr(14)
+stop_loss(2 * atr14)
+trailing_stop(3)
+```
+
+`stop_loss(2 * atr14)` freezes a two-ATR distance from the signal bar when the position opens.
+`trailing_stop(3)` trails by 3% of the fill price. Each risk function can appear once.
+
+<Callout>
+  Risk calls configure the whole strategy, not one order rule. Put a referenced series assignment
+  above the risk call so it is defined when the compiler validates the script. A series-based risk
+  control applies to an entry only when its signal-bar value is finite and greater than zero.
+</Callout>
+
+## 6. Run and read the result
+
+Use **Ctrl/⌘ Enter** or select **Run**. The Backtester compiles the Python source once, freezes the
+engine version on the run, and applies the compiled program to each selected symbol.
+
+- **Overview** summarizes capital-weighted return, drawdown, win rate, profit factor, streaks, and
+  long/short performance.
+- **Symbols** shows each symbol's status and metrics.
+- **Trades** exposes entries, exits, quantities, net P&L, holding time, exit reason, and rule lines.
+- **CSV/PDF** export becomes available after a run has processed results.
+
+## Fix a validation error
+
+Errors are safe and source-located. Start with the first reported line and column. The most common
+causes are:
+
+- using an SDK name without importing it;
+- defining a series after the line that uses it;
+- passing a variable where a literal lookback is required;
+- using indexing such as `close[1]`, attributes, loops, functions, or third-party imports;
+- omitting `strategy()` or every entry rule.
+
+See [Language and safety](/docs/language-and-safety) for the complete accepted grammar and limits.

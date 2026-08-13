@@ -43,6 +43,7 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${rubik.variable} ${geistSans.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
     >
       <body className="antialiased">
         <Script

@@ -1,0 +1,143 @@
+---
+title: Examples
+description: Complete Python strategies that compile in the current ProCharting SDK.
+---
+
+import { Callout } from 'nextra/components';
+
+# Examples
+
+Every example below uses only the current AST-only SDK. Copy one into the
+[Backtester](/backtester), choose explicit symbols, and adjust parameters to fit the selected
+timeframe and available history.
+
+## EMA crossover
+
+A minimal long-only trend strategy and the default Python editor example.
+
+```python filename="ema-crossover.py" copy
+from procharting import strategy, ema, crossover, crossunder, enter_long, exit_long
+
+strategy(
+    "EMA crossover",
+    initial_capital=10000,
+    commission=0.10,
+    slippage=0.05,
+    position_size=100,
+)
+
+fast = ema(close, 12)
+slow = ema(close, 26)
+
+enter_long(crossover(fast, slow))
+exit_long(crossunder(fast, slow))
+```
+
+## RSI mean reversion
+
+Enters after weak momentum, exits after normalization, and protects the position with a percentage
+stop.
+
+```python filename="rsi-mean-reversion.py" copy
+from procharting import strategy, rsi, enter_long, exit_long, stop_loss
+
+strategy(
+    "RSI mean reversion",
+    commission=0.10,
+    slippage=0.05,
+    position_size=50,
+)
+
+rsi14 = rsi(close, 14)
+
+enter_long(rsi14 < 30)
+exit_long(rsi14 > 55)
+stop_loss(4)
+```
+
+## Long and short trend
+
+Uses opposite entry signals to reverse positions. Opposite entries take priority over same-side
+exit rules while a position is open.
+
+```python filename="long-short-trend.py" copy
+from procharting import (
+    strategy, ema, rsi, crossover, crossunder,
+    enter_long, exit_long, enter_short, exit_short, trailing_stop,
+)
+
+strategy("Long and short trend", position_size=75)
+
+fast = ema(close, 20)
+slow = ema(close, 50)
+momentum = rsi(close, 14)
+
+enter_long(crossover(fast, slow) and momentum < 70)
+exit_long(crossunder(fast, slow))
+enter_short(crossunder(fast, slow) and momentum > 30)
+exit_short(crossover(fast, slow))
+trailing_stop(5)
+```
+
+## Volume-confirmed trend
+
+Stores a boolean comparison as a named 1/0 series, then combines it with the cross signal.
+
+```python filename="volume-confirmed-trend.py" copy
+from procharting import strategy, ema, sma, crossover, crossunder, enter_long, exit_long
+
+strategy("Volume-confirmed trend", position_size=60)
+
+fast = ema(close, 20)
+slow = ema(close, 50)
+average_volume = sma(volume, 20)
+volume_confirmed = volume > average_volume * 1.5
+
+enter_long(crossover(fast, slow) and volume_confirmed)
+exit_long(crossunder(fast, slow))
+```
+
+## ATR-protected crossover
+
+Combines a fixed two-ATR stop with a wider trailing distance. Both ATR distances are sampled from
+the signal bar and frozen when the entry fills.
+
+```python filename="atr-protected-crossover.py" copy
+from procharting import (
+    strategy, ema, atr, crossover, crossunder,
+    enter_long, exit_long, stop_loss, trailing_stop,
+)
+
+strategy("ATR-protected crossover", commission=0.10, slippage=0.05)
+
+fast = ema(close, 12)
+slow = ema(close, 26)
+atr14 = atr(14)
+
+enter_long(crossover(fast, slow))
+exit_long(crossunder(fast, slow))
+stop_loss(2 * atr14)
+trailing_stop(3 * atr14)
+```
+
+## Percentile volume filter
+
+Uses the rolling 75th percentile instead of an average to identify unusually active bars.
+
+```python filename="percentile-volume-filter.py" copy
+from procharting import strategy, ema, percentile, crossover, crossunder, enter_long, exit_long
+
+strategy("Percentile volume filter", position_size=50)
+
+fast = ema(close, 10)
+slow = ema(close, 30)
+high_volume = percentile(volume, 50, 0.75)
+
+enter_long(crossover(fast, slow) and volume > high_volume)
+exit_long(crossunder(fast, slow))
+```
+
+<Callout type="warning">
+  Examples demonstrate syntax and engine behavior, not investment advice. Backtest results are
+  sensitive to symbol selection, timeframe, requested history, costs, and the chosen date window.
+</Callout>

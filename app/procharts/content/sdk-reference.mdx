@@ -1,0 +1,215 @@
+---
+title: SDK reference
+description: Every supported ProCharting Python strategy function, series, argument, and range.
+---
+
+import { Callout } from 'nextra/components';
+
+# SDK reference
+
+Every callable name must be imported directly from the virtual `procharting` module. Import only
+what the strategy uses; aliases, wildcard imports, duplicate imports, and other modules are not
+allowed.
+
+```python
+from procharting import strategy, ema, crossover, enter_long
+```
+
+The candle series (`open`, `high`, `low`, `close`, `volume`, and `bar_index`) are built in and are
+not imported.
+
+## `strategy()`
+
+```python
+strategy(
+    title,
+    initial_capital=10000,
+    commission=0.10,
+    slippage=0.05,
+    position_size=100,
+)
+```
+
+Declares the strategy and optional capital settings. Call it exactly once, before any order or risk
+call.
+
+| Argument          | Type and range                                                      | Meaning                                       |
+| ----------------- | ------------------------------------------------------------------- | --------------------------------------------- |
+| `title`           | one printable string literal, 1–80 UTF-16 code units after trimming | Name recorded with the compiled strategy      |
+| `initial_capital` | numeric literal, `1`–`1,000,000,000`                                | Total USD budget split equally across symbols |
+| `commission`      | numeric literal, `0`–`25`                                           | Percent charged on entry and exit notional    |
+| `slippage`        | numeric literal, `0`–`25`                                           | Unfavorable percent adjustment on every fill  |
+| `position_size`   | numeric literal, `0.01`–`100`                                       | Percent of the symbol sleeve used per entry   |
+
+The defaults are `10000`, `0.10`, `0.05`, and `100` respectively.
+`initial_capital` is one portfolio budget, not a budget repeated for every symbol. Each selected
+symbol receives an equal sleeve; failed or unprocessed sleeves remain idle cash in the aggregate
+return denominator.
+
+The trimmed title may contain single or double quotes, but not both quote styles in the same title.
+This restriction keeps the title representable in the lowered ProScript source.
+
+## Built-in series
+
+| Series      | Value on the current completed bar              |
+| ----------- | ----------------------------------------------- |
+| `open`      | Opening price                                   |
+| `high`      | Highest price                                   |
+| `low`       | Lowest price                                    |
+| `close`     | Closing price                                   |
+| `volume`    | Traded volume                                   |
+| `bar_index` | Zero-based position in the requested candle set |
+
+All derived series are defined with one simple assignment:
+
+```python
+price_average = (open + high + low + close) / 4
+```
+
+Names are ASCII, cannot contain `__`, and are checked case-insensitively against built-ins, SDK
+names, settings, previously defined series, and the lowerer's reserved words: `enter`, `exit`,
+`long`, `short`, `when`, and `na`. Definitions resolve from top to bottom.
+
+## Indicator functions
+
+Indicator calls return a series. Arguments are positional only. Every `length` is a whole-number
+literal from `1` through `2000`. This is the compiler limit; the Backtester run control currently
+requests only `100` through `1000` bars, so lookbacks must be shorter than that run window to warm
+up early enough for a normal next-open fill.
+
+### `sma(source, length)`
+
+Simple moving average over the most recent `length` values.
+
+```python
+average_volume = sma(volume, 20)
+```
+
+### `ema(source, length)`
+
+Exponential moving average of `source`.
+
+```python
+fast = ema(close, 12)
+```
+
+### `rsi(source, length)`
+
+Relative Strength Index for `source`, expressed from 0 to 100.
+
+```python
+momentum = rsi(close, 14)
+```
+
+### `rma(source, length)`
+
+Wilder's moving average. It is also the smoothing method used by `atr()`.
+
+```python
+smoothed_volume = rma(volume, 14)
+```
+
+### `highest(source, length)`
+
+Highest value in the current rolling window. The full window must have elapsed and every value in
+it must be finite; otherwise the result is unavailable on that bar.
+
+```python
+recent_high = highest(high, 20)
+```
+
+### `lowest(source, length)`
+
+Lowest value in the current rolling window. It uses the same complete, all-finite window rule as
+`highest()`.
+
+```python
+recent_low = lowest(low, 20)
+```
+
+### `atr(length)`
+
+Wilder-smoothed Average True Range calculated from the candle's high, low, and previous close.
+
+```python
+atr14 = atr(14)
+```
+
+### `percentile(source, length, rank)`
+
+Discrete rolling percentile. After the full window has elapsed, finite values are sorted in
+ascending order and the result uses index `min(floor(finite_count * rank), finite_count - 1)`.
+`rank` is a numeric literal from `0` through `1`; `0` selects the minimum and `1` selects the
+maximum. Non-finite values are skipped, but an all-non-finite window remains unavailable.
+
+```python
+volume_threshold = percentile(volume, 50, 0.75)
+```
+
+## Cross functions
+
+### `crossover(left, right)`
+
+True only when `left` is above `right` now and was less than or equal to it on the previous bar.
+All four values must be finite.
+
+### `crossunder(left, right)`
+
+True only when `left` is below `right` now and was greater than or equal to it on the previous bar.
+
+```python
+turns_up = crossover(fast, slow)
+turns_down = crossunder(fast, slow)
+```
+
+## Order functions
+
+Each order function accepts exactly one positional condition. Conditions can use `+`, `-`, `*`,
+`/`, `>`, `>=`, `<`, `<=`, `==`, `!=`, `and`, `or`, and `not`.
+
+| Function                 | Effect when its condition is true               |
+| ------------------------ | ----------------------------------------------- |
+| `enter_long(condition)`  | Schedule a long entry, or reverse an open short |
+| `exit_long(condition)`   | Schedule an exit from an open long              |
+| `enter_short(condition)` | Schedule a short entry, or reverse an open long |
+| `exit_short(condition)`  | Schedule an exit from an open short             |
+
+```python
+enter_long(crossover(fast, slow) and close > slow)
+exit_long(crossunder(fast, slow))
+```
+
+A program supports at most 16 order rules and must include at least one long or short entry.
+
+## Risk functions
+
+Risk functions configure every position opened by the strategy. Call each at most once, after
+`strategy()`.
+
+### `stop_loss(value)`
+
+Closes a position when price breaches its fixed protective level.
+
+```python
+stop_loss(3)          # 3% from the entry fill
+stop_loss(2 * atr14)  # two signal-bar ATRs from the entry fill
+```
+
+### `trailing_stop(value)`
+
+Tracks the most favorable completed close since entry and protects it by the configured distance.
+
+```python
+trailing_stop(5)          # 5% of the entry fill
+trailing_stop(2 * atr14)  # fixed two-ATR distance, trailed with favorable closes
+```
+
+`value` is either a finite number greater than zero (interpreted as a percentage), or a positive
+numeric literal multiplied on the **left** by a built-in or previously defined series.
+
+<Callout type="warning">
+  Write `2 * atr14`, not `atr14 * 2`. The restricted risk grammar accepts `number * known_series`
+  only. The series is sampled from the signal bar when the entry fills and that distance stays
+  frozen; the ATR itself does not expand or contract during the trade. If the sampled value is
+  unavailable, non-finite, or not greater than zero, that risk control is disabled for that entry.
+</Callout>
