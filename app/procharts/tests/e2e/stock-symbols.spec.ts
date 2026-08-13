@@ -577,9 +577,7 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
 });
 
-test('symbol search renders local SVG marks for branded and fallback exchanges', async ({
-  page,
-}) => {
+test('symbol search renders supplied SVG assets and the fallback vector', async ({ page }) => {
   await installMarketMocks(page);
   await page.goto('/');
 
@@ -589,38 +587,57 @@ test('symbol search renders local SVG marks for branded and fallback exchanges',
 
   const binanceRow = page.locator('.symbol-search-result').filter({ hasText: 'Binance' }).first();
   const bybitRow = page.locator('.symbol-search-result').filter({ hasText: 'Bybit' }).first();
-  await expect(binanceRow.locator('svg.exchange-mark')).toHaveAttribute(
-    'data-exchange-logo',
-    'binance',
-  );
-  await expect(bybitRow.locator('svg.exchange-mark')).toHaveAttribute(
-    'data-exchange-logo',
-    'bybit',
-  );
+  const binanceLogo = binanceRow.locator('img.exchange-mark');
+  const bybitLogo = bybitRow.locator('img.exchange-mark');
+  await expect(binanceLogo).toHaveAttribute('data-exchange-logo', 'binance');
+  await expect(binanceLogo).toHaveAttribute('src', '/exchanges/binance.svg');
+  await expect(bybitLogo).toHaveAttribute('data-exchange-logo', 'bybit');
+  await expect(bybitLogo).toHaveAttribute('src', '/exchanges/bybit.svg');
+  await expect
+    .poll(() =>
+      binanceLogo.evaluate(
+        (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+      ),
+    )
+    .toBe(true);
+  await expect
+    .poll(() =>
+      bybitLogo.evaluate(
+        (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+      ),
+    )
+    .toBe(true);
 
   await page.getByRole('tab', { name: 'Stocks' }).click();
   await searchInput.fill('apple');
 
   const results = page.getByRole('option');
   await expect(results).toHaveCount(3);
-  await expect(results.first().locator('svg.exchange-mark')).toHaveAttribute(
-    'data-exchange-logo',
-    'nasdaq',
-  );
-  await expect(results.nth(1).locator('svg.exchange-mark')).toHaveAttribute(
-    'data-exchange-logo',
-    'nyse',
-  );
+  const nasdaqLogo = results.first().locator('img.exchange-mark');
+  const nyseLogo = results.nth(1).locator('img.exchange-mark');
+  await expect(nasdaqLogo).toHaveAttribute('data-exchange-logo', 'nasdaq');
+  await expect(nasdaqLogo).toHaveAttribute('src', '/exchanges/nasdaq.svg');
+  await expect(nyseLogo).toHaveAttribute('data-exchange-logo', 'nyse');
+  await expect(nyseLogo).toHaveAttribute('src', '/exchanges/nyse.svg');
   await expect(results.last().locator('svg.exchange-mark')).toHaveAttribute(
     'data-exchange-logo',
     'generic',
   );
   await expect(results.last().locator('svg.exchange-mark text')).toHaveText('XE');
-  await expect(page.locator('.symbol-search-results .exchange-mark img')).toHaveCount(0);
+  await expect(results.last().locator('img.exchange-mark')).toHaveCount(0);
   expect(
     await page
       .locator('.symbol-search-results .exchange-mark')
-      .evaluateAll((marks) => marks.every((mark) => mark instanceof SVGSVGElement)),
+      .evaluateAll((marks) =>
+        marks.every(
+          (mark) =>
+            mark instanceof SVGSVGElement ||
+            (mark instanceof HTMLImageElement &&
+              mark.complete &&
+              mark.naturalWidth > 0 &&
+              mark.src.endsWith('.svg')),
+        ),
+      ),
   ).toBe(true);
 });
 

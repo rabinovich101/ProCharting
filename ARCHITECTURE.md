@@ -1790,11 +1790,12 @@ not issue crypto-logo requests. Missing or failed publisher images reveal a comp
 venue-aware vector glyph, so every symbol surface retains a visible icon without
 claiming that a generic mark is an official asset logo. The Symbol search exchange
 column is separate from those asset-logo rules: the local
-`features/chart/components/exchange-logo.tsx` component always renders an inline,
-accessibility-hidden SVG beside the visible exchange name. Binance, Bybit, Nasdaq,
-and NYSE label families have recognizable vector marks; every other Yahoo or future
-provider label receives a deterministic two-character SVG monogram and palette. No
-exchange mark depends on a remote favicon or image-decoding fallback.
+`features/chart/components/exchange-logo.tsx` component renders a decorative mark
+beside the visible exchange name. The user-owned files in `public/exchanges` provide
+the Binance, Bybit, Nasdaq, and NYSE SVGs, and the component maps each brand's spot,
+futures, index, and display-label aliases onto the same file. Every other Yahoo or
+future provider label receives a deterministic inline two-character SVG monogram and
+palette. No exchange mark depends on a third-party favicon.
 
 Canvas drawings in the standalone app are browser-local chart annotations, not
 saved-layout state. `features/chart/components/ChartWorkspace.tsx` persists the `ChartDrawing[]` collection under

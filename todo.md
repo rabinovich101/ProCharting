@@ -1217,3 +1217,70 @@ Implementation and verification completed on 2026-08-13.
 - Final scoped review found no unrelated source changes or remaining exchange-logo blocker. The
   implementation, tests, architecture note, and task record were committed and pushed together;
   the branch was clean afterward.
+
+---
+
+# User-Supplied Exchange SVG Integration
+
+Goal: replace the four temporary, hand-drawn exchange marks with the user's exact Binance, Bybit,
+Nasdaq, and NYSE SVG assets while preserving the universal Yahoo-venue fallback and existing search
+layout.
+
+## Investigation and decisions
+
+- The user supplied `binance.svg`, `bybit.svg`, `nasdaq.svg`, and `nyse.svg` under
+  `app/procharts/public/exchanges`. All four are valid standalone XML SVGs with `0 0 24 24`
+  viewBoxes, circular backgrounds, no fixed dimensions, text, scripts, linked images, or external
+  dependencies; each is smaller than 500 bytes.
+- The files will remain byte-for-byte unchanged. Their starting SHA-256 values are recorded during
+  validation and will be compared again after implementation.
+- The existing alias families remain correct: Binance covers spot, linear futures, and COIN-M;
+  Bybit covers spot, linear futures, and inverse; Nasdaq covers its display variants; NYSE covers
+  its prefixed and full-name variants.
+- The component will load these same-origin public SVGs as decorative images with empty alternative
+  text because the visible exchange name already supplies the accessible label. Unknown dynamic
+  Yahoo exchanges will continue to receive the deterministic inline SVG monogram.
+- The CSS-owned 18 x 18 footprint remains unchanged, so this is an asset-source replacement rather
+  than a dialog-layout redesign.
+
+## Checklist
+
+- [x] Map the four branded exchange families to the supplied `/exchanges/*.svg` assets.
+- [x] Remove the temporary hand-drawn branded paths without changing the generic SVG fallback.
+- [x] Preserve the user-supplied SVG bytes and verify their checksums after integration.
+- [x] Update focused Playwright assertions for asset URLs, successful image decoding, and fallback.
+- [x] Update `ARCHITECTURE.md` with public asset ownership and alias behavior.
+- [x] Run Prettier on the changed component and E2E block, focused ESLint, full app TypeScript, the
+      complete stock/symbol E2E spec, and `git diff --check`.
+- [x] Validate desktop and mobile result rows in Playwright and inspect DevTools console, network,
+      image decoding, dimensions, and overflow.
+- [x] Remove generated output, test artifacts, screenshots, and task-started browser/server state.
+- [x] Review the final scoped diff, complete the review below, commit, push, and confirm a clean
+      worktree.
+
+## Review
+
+Implementation and verification completed on 2026-08-13.
+
+- Replaced the temporary embedded Binance, Bybit, Nasdaq, and NYSE paths with the four supplied
+  public SVG files. Spot and derivative label variants continue resolving through the existing
+  brand-family matching, and unknown Yahoo labels retain the generic inline monogram.
+- The four SVG files remain byte-for-byte unchanged. Their final SHA-256 hashes match the starting
+  values: Binance `f7a5c918…a779`, Bybit `6b6fe31d…a87b`, Nasdaq `b18ed0c5…92da`, and NYSE
+  `79d17933…2648`; `xmllint` continues to accept all four.
+- The branded files render as decorative same-origin images with the visible exchange name retained
+  as the accessible text. Each file returns HTTP 200 with `image/svg+xml`, decodes successfully,
+  and renders at the CSS-owned 18 x 18 size.
+- Focused ESLint, full app TypeScript, `git diff --check`, and all 8 stock/symbol Chromium tests
+  pass. The component itself passes Prettier, and the changed E2E block matches Prettier output;
+  the test file still has unrelated pre-existing formatting differences outside this task's block.
+- Fresh 1280 x 720 and 390 x 844 inspection confirmed the supplied marks are crisp, generic badges
+  still render, and the dialog, every visible row, and the page have zero horizontal overflow. All
+  four public URLs were probed successfully. The only manual-session console errors were the local
+  environment's Google Analytics DNS failure and optional `/api/indicators` 503.
+- Browser state, task-started servers, `.next`, Playwright test results/report, and temporary visual
+  evidence were removed. The SVG files, `.env`, and `AGENTS.md` were not edited.
+- Final scoped review found no unrelated source change, unsafe SVG construct, accessibility
+  regression, broken alias, or remaining exchange-asset blocker. The component, tests,
+  architecture note, task record, and user-supplied files were committed and pushed together; the
+  branch was clean afterward.
