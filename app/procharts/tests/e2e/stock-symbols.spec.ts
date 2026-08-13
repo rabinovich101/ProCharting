@@ -136,6 +136,8 @@ const installMarketMocks = async (
       const tickers =
         requestUrl.pathname === '/api/binance/futures/tickers'
           ? [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }]
+          : requestUrl.pathname === '/api/bybit/tickers'
+            ? [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }]
           : [];
       await route.fulfill({
         body: JSON.stringify({ tickers }),
@@ -573,6 +575,53 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
   await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
+});
+
+test('symbol search renders local SVG marks for branded and fallback exchanges', async ({
+  page,
+}) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  const searchInput = page.getByLabel('Search symbols');
+  await searchInput.fill('BTCUSDT');
+
+  const binanceRow = page.locator('.symbol-search-result').filter({ hasText: 'Binance' }).first();
+  const bybitRow = page.locator('.symbol-search-result').filter({ hasText: 'Bybit' }).first();
+  await expect(binanceRow.locator('svg.exchange-mark')).toHaveAttribute(
+    'data-exchange-logo',
+    'binance',
+  );
+  await expect(bybitRow.locator('svg.exchange-mark')).toHaveAttribute(
+    'data-exchange-logo',
+    'bybit',
+  );
+
+  await page.getByRole('tab', { name: 'Stocks' }).click();
+  await searchInput.fill('apple');
+
+  const results = page.getByRole('option');
+  await expect(results).toHaveCount(3);
+  await expect(results.first().locator('svg.exchange-mark')).toHaveAttribute(
+    'data-exchange-logo',
+    'nasdaq',
+  );
+  await expect(results.nth(1).locator('svg.exchange-mark')).toHaveAttribute(
+    'data-exchange-logo',
+    'nyse',
+  );
+  await expect(results.last().locator('svg.exchange-mark')).toHaveAttribute(
+    'data-exchange-logo',
+    'generic',
+  );
+  await expect(results.last().locator('svg.exchange-mark text')).toHaveText('XE');
+  await expect(page.locator('.symbol-search-results .exchange-mark img')).toHaveCount(0);
+  expect(
+    await page
+      .locator('.symbol-search-results .exchange-mark')
+      .evaluateAll((marks) => marks.every((mark) => mark instanceof SVGSVGElement)),
+  ).toBe(true);
 });
 
 test('indices tab exposes Yahoo benchmarks and selects an index through the Yahoo route', async ({ page }) => {

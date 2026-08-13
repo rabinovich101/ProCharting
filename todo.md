@@ -1152,3 +1152,68 @@ Implementation and verification completed on 2026-08-13.
   Playwright coverage blocker. Generated Pagefind output, build output, Playwright traces/results,
   Python caches, browser tabs, and task-started servers were removed; `.env` and `AGENTS.md` were
   not modified.
+
+---
+
+# Symbol Search Exchange SVG Marks
+
+Goal: replace the blank/single-letter exchange dots in the main chart's symbol search with crisp,
+local inline SVG marks for every result, without changing symbol discovery, ranking, or selection.
+
+## Investigation and design decisions
+
+- `ChartWorkspace` already carries an `exchange` label on every `SymbolSearchOption`; the defect is
+  presentation-only. The result row renders a remote Binance favicon over a text fallback, while
+  all other venues receive only their first letter.
+- The remote Binance favicon currently paints as an empty yellow circle in the dialog. A local SVG
+  removes that network and image-decoding failure mode.
+- The symbol catalog includes Binance and Bybit spot/futures, NASDAQ and NYSE stocks, and many
+  international/index venue names returned by Yahoo Finance. The renderer therefore needs both
+  recognizable first-party-style marks for the dominant venues and a guaranteed SVG monogram for
+  arbitrary exchange labels.
+- Design direction: preserve the existing trading-workstation palette, typography, 18px footprint,
+  and four-column row layout. The signature detail is a compact family of high-contrast vector
+  venue marks: Binance diamond, Bybit split-B, Nasdaq ribbon, and NYSE bars. Long-tail venues use a
+  deterministic two-character SVG badge rather than an unreliable external logo.
+- Design critique: a single generic building icon would technically fill the blank but would erase
+  venue identity. The revised system spends detail on the four recurring brands and keeps the
+  exhaustive fallback restrained, legible, and visually consistent.
+
+## Checklist
+
+- [x] Add a focused `ExchangeLogo` component that always returns an inline SVG.
+- [x] Cover Binance, Bybit, Nasdaq, and NYSE families with recognizable local vector marks.
+- [x] Add stable label normalization, initials, and color selection for every other venue.
+- [x] Replace the remote favicon and letter fallback in symbol-search rows.
+- [x] Keep the exchange text label, row sizing, mobile behavior, and accessibility semantics intact.
+- [x] Add focused Playwright assertions for crypto, stock, and long-tail exchange SVGs.
+- [x] Update `ARCHITECTURE.md` with ownership and fallback behavior for exchange branding.
+- [x] Run formatting, focused lint, TypeScript, targeted automated tests, and `git diff --check`.
+- [x] Validate desktop and mobile symbol search in Playwright and inspect DevTools console/network,
+      SVG geometry, overflow, and removal of exchange-logo image requests.
+- [x] Remove screenshots/traces and stop task-started browser/server resources.
+- [x] Review the scoped diff, complete the review below, commit, push, and confirm a clean worktree.
+
+## Review
+
+Implementation and verification completed on 2026-08-13.
+
+- Added a local `ExchangeLogo` renderer and replaced the result row's remote Binance favicon plus
+  letter fallback. Binance, Bybit, Nasdaq, and NYSE families now use recognizable vector marks;
+  every other non-empty or future provider label receives a stable two-character SVG badge, while
+  an empty label still receives the visible `EX` fallback.
+- The adjacent exchange name remains the accessible text, so the decorative SVG is hidden from the
+  accessibility tree. Existing row columns, 18px mark size, result ranking, and selection behavior
+  are unchanged.
+- The new component passes Prettier. Focused ESLint, full app TypeScript, and `git diff --check`
+  pass. The complete stock/symbol Chromium spec passes 8/8, including the new Binance, Bybit,
+  Nasdaq, NYSE, XETRA fallback, inline-SVG, and no-image assertions.
+- Fresh Playwright inspection at 1280 x 720 and 390 x 844 confirmed crisp marks, 18 x 18 geometry,
+  no dialog/row/page horizontal overflow, and no exchange-favicon request. The manual local session
+  reported only environment-level Google Analytics DNS and optional `/api/indicators` availability
+  failures; the exchange rendering introduced no console or network error.
+- Browser tabs, screenshots/traces, test results, generated `.next` output, and task-started servers
+  were removed. `.env` and `AGENTS.md` were not modified.
+- Final scoped review found no unrelated source changes or remaining exchange-logo blocker. The
+  implementation, tests, architecture note, and task record were committed and pushed together;
+  the branch was clean afterward.
