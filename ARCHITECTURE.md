@@ -1789,8 +1789,12 @@ shared `lib/assetIcons.ts` CoinCap slug rules; stock, index, and expression rows
 not issue crypto-logo requests. Missing or failed publisher images reveal a compact
 venue-aware vector glyph, so every symbol surface retains a visible icon without
 claiming that a generic mark is an official asset logo. The Symbol search exchange
-column also uses the same proxy to render Binance's hosted exchange favicon instead
-of a generated letter badge, with the letter kept as the fallback.
+column is separate from those asset-logo rules: the local
+`features/chart/components/exchange-logo.tsx` component always renders an inline,
+accessibility-hidden SVG beside the visible exchange name. Binance, Bybit, Nasdaq,
+and NYSE label families have recognizable vector marks; every other Yahoo or future
+provider label receives a deterministic two-character SVG monogram and palette. No
+exchange mark depends on a remote favicon or image-decoding fallback.
 
 Canvas drawings in the standalone app are browser-local chart annotations, not
 saved-layout state. `features/chart/components/ChartWorkspace.tsx` persists the `ChartDrawing[]` collection under

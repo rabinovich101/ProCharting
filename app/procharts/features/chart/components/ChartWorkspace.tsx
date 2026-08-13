@@ -167,6 +167,7 @@ import {
   iconSvgDataUrl,
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
+import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorsDropdown } from './indicators-dropdown';
 import { LayoutOptionIcon } from './layout-option-icon';
@@ -2324,8 +2325,6 @@ const SYMBOL_SEARCH_TABS: Array<{ id: SymbolSearchCategory; label: string }> = [
   { id: 'options', label: 'Options' },
 ];
 
-const BINANCE_EXCHANGE_LOGO_URL =
-  '/api/binance/asset-logo?url=https%3A%2F%2Fbin.bnbstatic.com%2Fstatic%2Fimages%2Fcommon%2Ffavicon.ico';
 const withSymbolIcon = (option: SymbolSearchOption): SymbolSearchOption => ({
   ...option,
   iconUrl: option.iconUrl ?? getAssetIconUrl(option.base),
@@ -25582,21 +25581,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         </span>
                         <span className="symbol-result-exchange">
                           {option.exchange}
-                          <span className="exchange-mark" aria-hidden="true">
-                            <span className="exchange-mark-fallback">{option.exchange.slice(0, 1)}</span>
-                            {option.exchange.startsWith('Binance') && (
-                              <img
-                                src={BINANCE_EXCHANGE_LOGO_URL}
-                                alt=""
-                                loading="lazy"
-                                decoding="async"
-                                draggable={false}
-                                onError={(event) => {
-                                  event.currentTarget.style.display = 'none';
-                                }}
-                              />
-                            )}
-                          </span>
+                          <ExchangeLogo exchange={option.exchange} className="exchange-mark" />
                         </span>
                       </button>
                     );
