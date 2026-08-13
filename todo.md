@@ -1041,3 +1041,114 @@ Goal: move the scanner workspace's static labels, catalogs, table definitions, p
   pass so it runs once against the complete refactor state.
 
 ---
+
+# Python Strategy SDK Documentation
+
+Goal: add a source-backed, searchable Nextra documentation section for the Backtester Python
+strategy SDK, make it discoverable from the Backtester itself, and explain the real compiler and
+execution contracts without presenting the virtual `procharting` module as an installable Python
+package.
+
+## Investigation and decisions
+
+- The existing app is Next.js 15.4.5 with React 19.1.0. Nextra 4 supports Next.js 14+ and React
+  18+, so it can wrap the current `next.config.ts` without creating a second deployment. The exact
+  implementation pins Nextra and its docs theme to 4.2.17 because 4.6.1 strips App Router
+  `children` during layout-schema validation; Headless UI is pinned to 2.2.8 to avoid a React 19
+  Fragment-ref warning in search results.
+- The linked `shuding/nextra-docs-template` is the Pages Router starter; this implementation will
+  preserve its Nextra docs-theme structure while using Nextra's current App Router catch-all page,
+  content directory, page map, MDX component bridge, navbar, footer, sidebar, search, and TOC.
+- Documentation will live at `/docs` inside `app/procharts`, beside the Backtester deployment. This
+  keeps auth, hosting, repository links, and local development in one application.
+- The Python compiler is the source of truth. It accepts exactly 17 virtual SDK imports, six base
+  series, three top-level statement shapes, eight indicator functions, two crossing predicates,
+  four order functions, and two protective-risk functions. The docs will reflect the compiler's
+  exact arities, ranges, import rules, and limits.
+- The execution engine evaluates rules on completed bars and fills ordinary entries/exits at the
+  next bar's open. Stops can fill intrabar, gap through at the open, and series-based risk distances
+  are frozen from the signal bar. These details get their own execution-model page.
+- Python beta is selected-symbol-only and account-gated through the existing Backtester. The
+  `procharting` import is a virtual AST vocabulary inside the editor; there is no `pip install` and
+  user code is parsed/lowered rather than executed.
+- No first-party visual component or token is being introduced: the documentation shell is the
+  user-requested upstream Nextra docs theme, and the Backtester entry point will reuse the already
+  specified `backLink` workbench control. The design gallery and token files therefore remain
+  unchanged.
+
+## Content and information architecture
+
+- `/docs` — SDK overview, the source-to-backtest pipeline, minimal runnable strategy, and route into
+  the rest of the guide.
+- `/docs/getting-started` — Backtester workflow, strategy anatomy, running a selected-symbol test,
+  interpreting results, and correcting source-located validation errors.
+- `/docs/sdk-reference` — all built-in series, strategy settings, indicator/signal signatures,
+  order calls, and risk calls.
+- `/docs/execution-model` — bar timing, next-open fills, slippage/commission, reversals, stops,
+  trailing behavior, and end-of-data closure.
+- `/docs/language-and-safety` — supported Python grammar, rejected constructs, import behavior,
+  exact resource limits, and the AST-only security boundary.
+- `/docs/examples` — complete copyable long-only, long/short, volume-filtered, and ATR-risk examples
+  using only supported syntax.
+
+## Checklist
+
+- [x] Add pinned Nextra and Nextra docs-theme dependencies to the existing app workspace.
+- [x] Wrap the existing Next.js configuration with Nextra while preserving all current packages,
+      Turbopack root handling, and Supabase rewrites.
+- [x] Add the MDX component bridge, `/docs` catch-all route, route layout, metadata, page map, navbar,
+      footer, sidebar, search, and table of contents.
+- [x] Author the overview and getting-started pages from the current Backtester workflow.
+- [x] Author the complete SDK reference from `compiler.py` and the default strategy source.
+- [x] Author the execution-model page from `runCompiledProScript` behavior.
+- [x] Author the language/safety limits and copyable example pages.
+- [x] Reuse the Backtester header's existing secondary-link component to expose the docs without
+      adding a new visual primitive.
+- [x] Update `ARCHITECTURE.md` with the Nextra content boundary, route ownership, source-of-truth
+      relationship, and Backtester-to-docs navigation.
+- [x] Run formatting, focused lint, app TypeScript, Python compiler tests, the app test suite, and a
+      production Next.js build; fix regressions and separate any verified baseline failures.
+- [x] Run Playwright against desktop and mobile `/docs` pages and the Backtester docs link, then use
+      browser DevTools evidence to inspect console errors, page errors, failed requests, search,
+      sidebar navigation, theme behavior, code rendering, and responsive layout.
+- [x] Remove screenshots, traces, temporary clones, browser profiles, and task-started servers.
+- [x] Review the scoped diff, run `git diff --check`, complete the review below, commit, push, and
+      confirm the final branch/worktree is clean.
+
+## Review
+
+Implementation and verification completed on 2026-08-13.
+
+- Added a Nextra 4 documentation section to the existing Next.js application at `/docs`, with six
+  statically generated pages: Overview, Getting started, SDK reference, Execution model, Language
+  and safety, and Examples. The Backtester links directly to it, and the docs navbar links back to
+  the Backtester without leaking the Nextra light/dark class into the workbench.
+- The content is grounded in the Python AST compiler, ProScript engine, and durable market-data
+  worker. It documents the virtual—not pip-installable—`procharting` module, exact imports and
+  grammar, portfolio-capital sleeves, bar and lookback limits, next-open and protective fills,
+  risk-distance freezing, reserved names, UTF-16 limits, and the engine's discrete percentile
+  formula. A final source review clarified that warm-up starts at `From`, RSI needs an extra candle,
+  and crossing rules need prior finite values plus a later fill bar.
+- Nextra and `nextra-theme-docs` are pinned to `4.2.17` because `4.6.1` rejects/drops App Router
+  layout children. `@headlessui/react` is pinned to `2.2.8` to avoid its later Fragment-ref warning
+  under React 19. Pagefind `1.3.0` generates the search index after every production build, and the
+  E2E script builds first so search coverage also works from a clean checkout.
+- Prettier, focused ESLint, app TypeScript, the complete app test script, and all 39 Python
+  compiler/server tests pass. All six copyable strategies compile through the real AST compiler.
+  The production build generates all six docs routes, and Pagefind indexes six pages and 768 words.
+- Focused Chromium coverage passes 2/2. It verifies reciprocal Backtester navigation, every docs
+  page, sidebar and TOC links, code controls, GitHub edit paths, search-to-heading navigation,
+  persistent theme selection and theme cleanup, mobile navigation, overflow, console/page errors,
+  HTTP failures, and same-origin transport failures.
+- Fresh desktop (1280 x 720) and mobile (390 x 844) browser inspection confirmed readable dark-mode
+  contrast, usable code samples and navigation, search navigation to `trailing_stop(value)`, six
+  rendered example blocks, and no horizontal overflow. Fresh diagnostics contained only React's
+  development-tools informational message.
+- The final dependency audit reports one moderate, three high, and two critical findings in
+  pre-existing `hono`, `nanoid`, `next`, `postcss`, `sharp`, and `tar` paths. The committed pre-docs
+  lockfile has the identical six findings; Nextra, Headless UI, and Pagefind add none. The existing
+  Next.js/security upgrades should be handled separately from this documentation change.
+- Independent read-only reviews found no remaining SDK-content, navigation, dependency-scope, or
+  Playwright coverage blocker. Generated Pagefind output, build output, Playwright traces/results,
+  Python caches, browser tabs, and task-started servers were removed; `.env` and `AGENTS.md` were
+  not modified.

@@ -1,5 +1,13 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import nextra from "nextra";
+
+const withNextra = nextra({
+  contentDirBasePath: "/docs",
+  search: {
+    codeblocks: false,
+  },
+});
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["dejavu-fonts-ttf", "pdfkit"],
@@ -39,4 +47,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withNextra(nextConfig);

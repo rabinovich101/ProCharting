@@ -1,0 +1,108 @@
+---
+title: Execution model
+description: Understand signal timing, fills, costs, reversals, stops, and final position handling.
+---
+
+import { Callout } from 'nextra/components';
+
+# Execution model
+
+Python source is a front end to ProCharting's deterministic ProScript engine. Understanding when a
+condition is observed and when its order fills is essential to interpreting a backtest.
+
+## Completed-bar signals, next-open fills
+
+The engine materializes every series and rule over completed candles. A normal order follows this
+sequence:
+
+1. Candle `N` closes.
+2. The engine evaluates entry and exit conditions for candle `N`.
+3. A matching rule creates a pending action.
+4. The action fills at candle `N + 1`'s open, with configured slippage.
+
+This prevents the strategy from trading at a close that was not known before the signal bar
+completed.
+
+<Callout>
+  The final candle cannot create a next-open order because no next candle exists. An already-open
+  position is instead closed at the final candle's close with the exit reason `end-of-data`.
+</Callout>
+
+## Position and rule priority
+
+The engine holds at most one position per symbol. There is no pyramiding.
+
+- When flat, the first matching entry rule in source order wins.
+- While long, `enter_short()` has priority over `exit_long()` and schedules a short reversal.
+- While short, `enter_long()` has priority over `exit_short()` and schedules a long reversal.
+- A reversal closes the current position and opens the opposite side at the same next-bar open.
+- Exit rules for the side you do not hold have no effect.
+
+## Position sizing
+
+At entry, notional value is:
+
+`current cash × position_size / 100`
+
+Quantity is that notional divided by the slipped entry price. Entry commission is deducted
+immediately. Realized gross P&L and exit commission update cash when the position closes, so future
+entries size from the new balance.
+
+## Commission and slippage
+
+`commission` and `slippage` in `strategy()` are percentages, not decimal fractions.
+
+- `commission=0.10` means 0.10% on entry notional and another 0.10% on exit notional.
+- `slippage=0.05` moves every fill 0.05% against the strategy: buys become more expensive and sells
+  become cheaper.
+
+Net P&L includes both commissions. Return percentage is measured against the entry notional.
+
+## Fixed stops and trailing stops
+
+Protective stops are resting orders, so they are different from ordinary rules:
+
+- they can trigger inside the current candle instead of waiting for the next open;
+- a long stop is breached by the candle low, and a short stop by the candle high;
+- if the candle opens beyond the stop, the fill is the worse opening price, never an unreachable
+  stop price;
+- when both `stop_loss()` and `trailing_stop()` exist, the tighter level protects the position.
+
+### Percentage distance
+
+`stop_loss(3)` freezes a distance equal to 3% of the actual slipped entry price.
+
+### Series distance
+
+`stop_loss(2 * atr14)` samples `atr14` from the signal candle—the bar before the entry fill—and
+freezes two times that value for the life of the trade. Reading the fill candle would introduce
+lookahead because that candle has only just opened. If the sampled series value is unavailable,
+non-finite, or not greater than zero, that risk control is disabled for that entry rather than
+creating an invalid stop distance.
+
+### Trailing anchor
+
+A trailing stop begins with the signal bar's close. After entry, its anchor advances only with
+favorable completed closes: the highest close for a long or the lowest close for a short. The
+configured distance remains frozen.
+
+## Cross semantics
+
+`crossover(left, right)` requires:
+
+```text
+left[N] > right[N] and left[N - 1] <= right[N - 1]
+```
+
+`crossunder(left, right)` uses the inverse inequalities. Missing warm-up values suppress the signal;
+a cross fires only when all current and previous values are finite.
+
+## Warm-up and truthiness
+
+Rolling indicators produce unavailable values until enough history exists. Comparisons involving
+unavailable values do not fire. In rule conditions, a finite non-zero value is true; zero and
+non-finite values are false.
+
+Request enough candles to cover the longest indicator lookback plus the period you want to assess.
+For example, an EMA-200 strategy needs substantially more than 200 candles if you want a useful
+evaluation window after warm-up.

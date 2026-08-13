@@ -532,6 +532,10 @@ The broker model accepts validated, strictly ascending, unique OHLCV candles. In
 
 `stop_loss` and `trailing_stop` add resting protective exits, written as `<multiple> * <series>` or `<percent>%`. Unlike rules, they trigger inside the bar rather than at the next open, and a bar that gaps through the level fills at the open instead of the unreachable stop price, which is reported as a `stop` exit. `stop_loss` measures from the fill price and `trailing_stop` from the best close since entry; when both are declared the tighter level governs, so the trail takes over once it passes the initial stop. The unit series is sampled once, at the bar *before* the fill — the signal bar — because the order is placed at the fill bar's open and that bar's own value is not yet knowable; reading it would be lookahead. Results contain the equity/drawdown series, completed trade ledger, direction-neutral performance metrics, buy-and-hold comparison, exposure, tested bar count, and the exact strategy properties needed to interpret the run.
 
+If a sampled series distance is unavailable, non-finite, or not greater than
+zero, that individual risk control is disabled for the entry; the engine does
+not invent a fallback distance or reject the otherwise valid trade.
+
 `app/procharts/features/strategy/components/StrategyLab.tsx` is deliberately a
 single-symbol chart boundary again. It receives the active `ChartPaneState`
 symbol, timeframe, and loaded candles; removes an unelapsed newest candle; and
@@ -671,6 +675,48 @@ worker fails a run whose frozen language and engine version disagree. ProScript
 remains the default; browser storage keeps independent language drafts, and
 restored runs restore their frozen language. MCP durable tools explicitly submit
 ProScript and do not expose the beta Python surface.
+
+**Python SDK documentation.** The user-facing contract for that virtual SDK now
+lives with the app at `/docs`; it is not a second deployment and it does not turn
+`procharting` into an installable Python package. `app/procharts/next.config.ts`
+wraps the existing Next.js configuration with Nextra 4.2.17 while preserving the
+Turbopack monorepo root, external server packages, and Supabase rewrites.
+`app/procharts/app/docs/[[...mdxPath]]/page.tsx` is the App Router MDX catch-all,
+`app/procharts/app/docs/layout.tsx` owns only the nested Nextra docs theme, page
+map, search, sidebar, table of contents, repository links, and footer, and the
+root app layout continues to own global fonts, analytics, and application CSS.
+The route-local `docs.css` supplies Nextra's primary/background variables only
+while the docs shell exists, including for portaled desktop search results and
+the fixed mobile navigation. `DocsThemeBoundary` removes Nextra's HTML theme
+class and color-scheme style when navigation leaves `/docs`, preventing the
+docs preference from leaking into the Backtester or chart shell.
+The shared `app/procharts/mdx-components.tsx` bridge supplies the docs-theme MDX
+components. `contentDirBasePath: '/docs'` maps source files in
+`app/procharts/content/` to the public documentation paths; `_meta.ts` is the
+ordered navigation contract. Pagefind builds the static search index into
+`public/_pagefind` during the app's `postbuild` lifecycle, so the Docker build
+generates it before copying `public` into the runtime image rather than storing
+generated search artifacts in Git.
+
+The exact Nextra theme/core pin avoids the 4.6.1 layout-schema regression that
+rejects valid App Router children. Nextra's transitive Headless UI dependency is
+pinned directly at 2.2.8 because 2.2.9 and later forward a ref into a React
+Fragment when the search result set is frozen, producing React 19 console errors;
+the older compatible release keeps the same accessible Combobox contract without
+that invalid ref. These pins require browser search and theme regression testing
+before they are changed.
+
+The documentation is split by user task: overview, getting started, complete SDK
+reference, execution model, language/safety boundary, and compiler-checked
+examples. The compiler and engine remain authoritative:
+`services/python-runner/python_runner/compiler.py` defines accepted imports,
+grammar, arity, ranges, and limits; `packages/proscript/src/index.ts` defines
+bar timing, fill priority, costs, stops, and trade behavior. Documentation changes
+must be reviewed against those two sources whenever either contract changes.
+`BacktesterClient` exposes `/docs` through the existing workbench secondary-link
+control next to the run action, and the Nextra navigation links back to
+`/backtester`, making the route discoverable in both directions without adding a
+new auth or API boundary.
 
 The browser stores the source and current durable run id, polls compact
 progress/results, and requests the separate closed-trade ledger only while the
