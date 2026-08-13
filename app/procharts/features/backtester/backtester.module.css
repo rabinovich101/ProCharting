@@ -242,15 +242,6 @@
   opacity: 0.45;
 }
 
-.languageSwitcher {
-  flex: 0 0 auto;
-}
-
-.languageSwitcher span {
-  min-height: 26px;
-  padding: 0 var(--space-3);
-}
-
 .chooseSymbolsButton,
 .runContext button,
 .resultsToolbar button,
