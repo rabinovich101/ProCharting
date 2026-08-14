@@ -9,6 +9,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
@@ -143,8 +144,10 @@ import type { Candle } from '@/features/chart/types/market';
 import {
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
+  PRICE_PANE_STACK_ID,
   getPaneStackGridTemplateRows,
   normalizePaneStackSizes,
+  orderPaneStackSizes,
   paneStackSizesFromPercents,
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
@@ -171,6 +174,7 @@ import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorsDropdown } from './indicators-dropdown';
 import { LayoutOptionIcon } from './layout-option-icon';
+import { PaneControls } from './pane-controls';
 import {
   MARKET_SESSION_LABEL,
   MarketSessionGlyph,
@@ -7774,6 +7778,7 @@ export function ChartWorkspace() {
   const freehandDrawingRef = useRef<FreehandDrawingState | null>(null);
   const measureDrawingDragRef = useRef<MeasureDrawingDragState | null>(null);
   const drawingToolbarDragRef = useRef<DrawingToolbarDragState | null>(null);
+  const paneDoubleClickSuppressRef = useRef(Number.NEGATIVE_INFINITY);
   const drawingsRef = useRef<ChartDrawing[]>([]);
   // Latest geometry of each separate indicator sub-pane, written every painted frame.
   // Keyed by [paneIndex][indicatorId]; drawings on indicator panes convert between
@@ -8318,6 +8323,13 @@ export function ChartWorkspace() {
   const sharedIndicatorRequestIdRef = useRef(0);
   const [indicatorEditorOpen, setIndicatorEditorOpen] = useState(false);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
+  const [pricePaneRowIndexByPane, setPricePaneRowIndexByPane] = useState<Record<number, number>>({});
+  const [collapsedPaneRowIdsByPane, setCollapsedPaneRowIdsByPane] = useState<
+    Record<number, Set<string>>
+  >({});
+  const [maximizedPaneRowIdByPane, setMaximizedPaneRowIdByPane] = useState<
+    Record<number, string | null>
+  >({});
   // Bumped when a pane-divider drag ends, so the saved layout is written from a fresh
   // closure instead of the stale one the pointer handler captured.
   const [paneResizeCommitToken, setPaneResizeCommitToken] = useState(0);
@@ -9063,10 +9075,12 @@ export function ChartWorkspace() {
   const getIndicatorsForPane = (paneIndex: number) => paneIndicatorsByPane[paneIndex] ?? [];
   const getVisibleIndicatorsForPane = (paneIndex: number) =>
     getIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
-  const getVisibleOscillatorIndicatorsForPane = (paneIndex: number) =>
-    getVisibleIndicatorsForPane(paneIndex).filter(
+  const getOscillatorIndicatorsForPane = (paneIndex: number) =>
+    getIndicatorsForPane(paneIndex).filter(
       (indicator) => getIndicatorPane(indicator) === 'oscillator'
     );
+  const getVisibleOscillatorIndicatorsForPane = (paneIndex: number) =>
+    getOscillatorIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
@@ -9153,6 +9167,8 @@ export function ChartWorkspace() {
     };
   }, [activeSymbol, widgetbarPage]);
   const indicatorCount = getIndicatorsForPane(activePaneIndex).length;
+  const getOscillatorIndicatorIdsForPane = (paneIndex: number) =>
+    getOscillatorIndicatorsForPane(paneIndex).map((indicator) => indicator.id);
   const getVisibleOscillatorIndicatorIdsForPane = (paneIndex: number) =>
     getVisibleOscillatorIndicatorsForPane(paneIndex).map((indicator) => indicator.id);
   // Legend overlays position themselves from the pane rows' offsetTop, which is only
@@ -9173,6 +9189,102 @@ export function ChartWorkspace() {
   }, [oscillatorStackOrderKey]);
   const getPaneStackSizes = (paneIndex: number) =>
     normalizePaneStackSizes(indicatorPaneSizesByPane[paneIndex], getVisibleOscillatorIndicatorIdsForPane(paneIndex));
+  const getFullPaneStackRowOrder = (paneIndex: number) => {
+    const indicatorIds = getOscillatorIndicatorIdsForPane(paneIndex);
+    const priceRowIndex = clamp(
+      Math.round(pricePaneRowIndexByPane[paneIndex] ?? 0),
+      0,
+      indicatorIds.length
+    );
+    const orderedRowIds = [...indicatorIds];
+    orderedRowIds.splice(priceRowIndex, 0, PRICE_PANE_STACK_ID);
+    return orderedRowIds;
+  };
+  const getPaneStackRowOrder = (paneIndex: number) => {
+    const visibleRowIds = new Set(getVisibleOscillatorIndicatorIdsForPane(paneIndex));
+    return getFullPaneStackRowOrder(paneIndex).filter(
+      (rowId) => rowId === PRICE_PANE_STACK_ID || visibleRowIds.has(rowId)
+    );
+  };
+  const getCollapsedPaneRowIds = (paneIndex: number): ReadonlySet<string> =>
+    collapsedPaneRowIdsByPane[paneIndex] ?? new Set<string>();
+  const getValidMaximizedPaneRowId = (paneIndex: number) => {
+    const requestedRowId = maximizedPaneRowIdByPane[paneIndex] ?? null;
+    return requestedRowId && getPaneStackRowOrder(paneIndex).includes(requestedRowId)
+      ? requestedRowId
+      : null;
+  };
+  const getPaneTimeScaleOwnerRowId = (paneIndex: number) => {
+    const orderedRowIds = getPaneStackRowOrder(paneIndex);
+    const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
+    if (maximizedRowId) return maximizedRowId;
+
+    const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
+    return (
+      [...orderedRowIds].reverse().find((rowId) => !collapsedRowIds.has(rowId)) ??
+      PRICE_PANE_STACK_ID
+    );
+  };
+  const oscillatorAssignmentKey = paneIndicatorsByPane
+    .map((paneIndicators) =>
+      paneIndicators
+        .filter((indicator) => getIndicatorPane(indicator) === 'oscillator')
+        .map((indicator) => `${indicator.id}:${indicator.visible ? '1' : '0'}`)
+        .join(',')
+    )
+    .join('|');
+  useEffect(() => {
+    setPricePaneRowIndexByPane((current) => {
+      let changed = false;
+      const next: Record<number, number> = {};
+      for (let paneIndex = 0; paneIndex < paneCount; paneIndex += 1) {
+        if (current[paneIndex] === undefined) continue;
+        const nextIndex = clamp(
+          Math.round(current[paneIndex]!),
+          0,
+          getOscillatorIndicatorIdsForPane(paneIndex).length
+        );
+        next[paneIndex] = nextIndex;
+        changed ||= nextIndex !== current[paneIndex];
+      }
+      changed ||= Object.keys(next).length !== Object.keys(current).length;
+      return changed ? next : current;
+    });
+    setCollapsedPaneRowIdsByPane((current) => {
+      let changed = false;
+      const next: Record<number, Set<string>> = {};
+      for (let paneIndex = 0; paneIndex < paneCount; paneIndex += 1) {
+        const currentRows = current[paneIndex];
+        if (!currentRows) continue;
+        const visibleRows = new Set(getVisibleOscillatorIndicatorIdsForPane(paneIndex));
+        const nextRows = new Set([...currentRows].filter((rowId) => visibleRows.has(rowId)));
+        if (nextRows.size > 0) next[paneIndex] = nextRows;
+        changed ||= nextRows.size !== currentRows.size;
+      }
+      changed ||= Object.keys(next).length !== Object.keys(current).length;
+      return changed ? next : current;
+    });
+    setMaximizedPaneRowIdByPane((current) => {
+      let changed = false;
+      const next: Record<number, string | null> = {};
+      for (let paneIndex = 0; paneIndex < paneCount; paneIndex += 1) {
+        const rowId = current[paneIndex];
+        if (rowId === undefined) continue;
+        const validRowIds = new Set([
+          PRICE_PANE_STACK_ID,
+          ...getVisibleOscillatorIndicatorIdsForPane(paneIndex),
+        ]);
+        if (rowId !== null && !validRowIds.has(rowId)) {
+          changed = true;
+          continue;
+        }
+        next[paneIndex] = rowId;
+      }
+      changed ||= Object.keys(next).length !== Object.keys(current).length;
+      return changed ? next : current;
+    });
+    requestLegendRender();
+  }, [oscillatorAssignmentKey, paneCount]);
   const setIndicatorCanvasRef = (paneIndex: number, indicatorId: string, node: HTMLCanvasElement | null) => {
     const paneRefs = indicatorCanvasRefs.current[paneIndex] ?? {};
     if (node) {
@@ -9184,7 +9296,8 @@ export function ChartWorkspace() {
   };
   const handleIndicatorPaneResizeStart = (
     paneIndex: number,
-    dividerIndex: number,
+    beforeRowId: string,
+    afterRowId: string,
     event: ReactPointerEvent<HTMLButtonElement>
   ) => {
     const stack = indicatorPaneStackRefs.current[paneIndex];
@@ -9196,8 +9309,8 @@ export function ChartWorkspace() {
     const visibleOscillatorIndicatorIds = getVisibleOscillatorIndicatorIdsForPane(paneIndex);
     const startY = event.clientY;
     const startSizes = getPaneStackSizes(paneIndex);
-    const beforeStart = startSizes[dividerIndex];
-    const afterStart = startSizes[dividerIndex + 1];
+    const beforeStart = startSizes.find((size) => size.id === beforeRowId);
+    const afterStart = startSizes.find((size) => size.id === afterRowId);
     if (!beforeStart || !afterStart) return;
 
     event.preventDefault();
@@ -9205,8 +9318,10 @@ export function ChartWorkspace() {
     event.currentTarget.setPointerCapture?.(event.pointerId);
 
     const pairTotal = beforeStart.percent + afterStart.percent;
-    const beforeMin = dividerIndex === 0 ? MIN_PRICE_PANE_PERCENT : MIN_INDICATOR_PANE_PERCENT;
-    const afterMin = MIN_INDICATOR_PANE_PERCENT;
+    const beforeMin =
+      beforeRowId === PRICE_PANE_STACK_ID ? MIN_PRICE_PANE_PERCENT : MIN_INDICATOR_PANE_PERCENT;
+    const afterMin =
+      afterRowId === PRICE_PANE_STACK_ID ? MIN_PRICE_PANE_PERCENT : MIN_INDICATOR_PANE_PERCENT;
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
       const deltaPercent = ((moveEvent.clientY - startY) / rect.height) * 100;
@@ -9215,10 +9330,12 @@ export function ChartWorkspace() {
       setIndicatorPaneSizesByPane((current) => {
         const currentSizes = normalizePaneStackSizes(current[paneIndex], visibleOscillatorIndicatorIds);
         const nextSizes = currentSizes.map((size) => ({ ...size }));
-        if (!nextSizes[dividerIndex] || !nextSizes[dividerIndex + 1]) return current;
+        const beforeIndex = nextSizes.findIndex((size) => size.id === beforeRowId);
+        const afterIndex = nextSizes.findIndex((size) => size.id === afterRowId);
+        if (beforeIndex < 0 || afterIndex < 0) return current;
 
-        nextSizes[dividerIndex].percent = beforePercent;
-        nextSizes[dividerIndex + 1].percent = pairTotal - beforePercent;
+        nextSizes[beforeIndex]!.percent = beforePercent;
+        nextSizes[afterIndex]!.percent = pairTotal - beforePercent;
 
         return {
           ...current,
@@ -10939,10 +11056,95 @@ export function ChartWorkspace() {
     ]);
   };
 
+  const clearDrawingInteractionForSurface = (paneIndex: number, indicatorId?: string) => {
+    const matchesSurface = (
+      targetPaneIndex: number,
+      targetIndicatorId: string | null | undefined
+    ) =>
+      targetPaneIndex === paneIndex &&
+      (indicatorId === undefined || targetIndicatorId === indicatorId);
+    const selectedDrawing = drawingsRef.current.find(
+      (drawing) => drawing.id === selectedDrawingIdRef.current
+    );
+
+    if (
+      selectedDrawing &&
+      matchesSurface(selectedDrawing.paneIndex, selectedDrawing.indicatorId)
+    ) {
+      setSelectedDrawingId(null);
+      setActiveDrawingToolbarMenu(null);
+      setDrawingToolbarStatus('');
+      drawingToolbarDragRef.current = null;
+    }
+
+    const textEditor = drawingTextEditorRef.current;
+    if (textEditor && matchesSurface(textEditor.paneIndex, textEditor.indicatorId)) {
+      setDrawingTextEditor(null);
+    }
+
+    const drawingDrag = drawingDragRef.current;
+    if (
+      drawingDrag.mode !== 'none' &&
+      matchesSurface(drawingDrag.paneIndex, drawingDrag.indicatorId)
+    ) {
+      drawingDragRef.current = createDrawingDragState(paneIndex);
+    }
+  };
+
   const removeIndicator = (indicatorId: string) => {
+    const removedIndicator = activeIndicators.find((indicator) => indicator.id === indicatorId);
+    for (let paneIndex = 0; paneIndex < paneCount; paneIndex += 1) {
+      if (removedIndicator && isIndicatorAssignedToPane(removedIndicator, paneIndex)) {
+        clearDrawingInteractionForSurface(paneIndex, indicatorId);
+      }
+    }
     setAndPersistActiveIndicators(activeIndicators.filter((indicator) => indicator.id !== indicatorId));
     setSettingsTarget((current) => (current?.indicatorId === indicatorId ? null : current));
     setMoreTarget((current) => (current?.indicatorId === indicatorId ? null : current));
+    setCollapsedPaneRowIdsByPane((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [paneKey, rowIds] of Object.entries(current)) {
+        if (!rowIds.has(indicatorId)) continue;
+        const nextRowIds = new Set(rowIds);
+        nextRowIds.delete(indicatorId);
+        next[Number(paneKey)] = nextRowIds;
+        changed = true;
+      }
+      return changed ? next : current;
+    });
+    setMaximizedPaneRowIdByPane((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [paneKey, rowId] of Object.entries(current)) {
+        if (rowId !== indicatorId) continue;
+        delete next[Number(paneKey)];
+        changed = true;
+      }
+      return changed ? next : current;
+    });
+    if (removedIndicator && getIndicatorPane(removedIndicator) === 'oscillator') {
+      setPricePaneRowIndexByPane((current) => {
+        let changed = false;
+        const next = { ...current };
+        for (let paneIndex = 0; paneIndex < paneCount; paneIndex += 1) {
+          if (!isIndicatorAssignedToPane(removedIndicator, paneIndex)) continue;
+          const indicatorIds = getOscillatorIndicatorIdsForPane(paneIndex);
+          const indicatorIndex = indicatorIds.indexOf(indicatorId);
+          const priceRowIndex = clamp(
+            Math.round(current[paneIndex] ?? 0),
+            0,
+            indicatorIds.length
+          );
+          if (indicatorIndex >= 0 && indicatorIndex < priceRowIndex) {
+            next[paneIndex] = priceRowIndex - 1;
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    }
+    requestLegendRender();
     // Removing an indicator removes its pane — and, like TradingView, every drawing
     // that lived on that pane goes with it.
     setDrawings((current) => {
@@ -10950,10 +11152,6 @@ export function ChartWorkspace() {
       if (next.length === current.length) return current;
       persistDrawingsToStorage(next);
       return next;
-    });
-    setSelectedDrawingId((current) => {
-      const selected = drawingsRef.current.find((drawing) => drawing.id === current);
-      return selected?.indicatorId === indicatorId ? null : current;
     });
   };
 
@@ -11013,6 +11211,112 @@ export function ChartWorkspace() {
     [next[index], next[targetIndex]] = [next[targetIndex]!, next[index]!];
     setAndPersistActiveIndicators(next);
     setMoreTarget(null);
+  };
+
+  const movePaneRow = (paneIndex: number, rowId: string, direction: -1 | 1) => {
+    const orderedRowIds = getPaneStackRowOrder(paneIndex);
+    const currentIndex = orderedRowIds.indexOf(rowId);
+    const targetId = orderedRowIds[currentIndex + direction];
+    if (currentIndex < 0 || !targetId) return;
+
+    if (rowId === PRICE_PANE_STACK_ID || targetId === PRICE_PANE_STACK_ID) {
+      const crossedIndicatorId = rowId === PRICE_PANE_STACK_ID ? targetId : rowId;
+      const fullIndicatorIds = getOscillatorIndicatorIdsForPane(paneIndex);
+      const crossedIndicatorIndex = fullIndicatorIds.indexOf(crossedIndicatorId);
+      if (crossedIndicatorIndex < 0) return;
+      const nextPriceIndex =
+        rowId === PRICE_PANE_STACK_ID
+          ? crossedIndicatorIndex + (direction > 0 ? 1 : 0)
+          : crossedIndicatorIndex + (direction < 0 ? 1 : 0);
+      setPricePaneRowIndexByPane((current) => {
+        return {
+          ...current,
+          [paneIndex]: clamp(nextPriceIndex, 0, fullIndicatorIds.length),
+        };
+      });
+    } else {
+      moveIndicator(
+        rowId,
+        direction,
+        orderedRowIds.filter((id) => id !== PRICE_PANE_STACK_ID)
+      );
+    }
+
+    requestLegendRender();
+  };
+
+  const togglePaneRowCollapsed = (paneIndex: number, rowId: string) => {
+    if (rowId === PRICE_PANE_STACK_ID) return;
+
+    const enteringCollapsedState = !getCollapsedPaneRowIds(paneIndex).has(rowId);
+    if (enteringCollapsedState) {
+      clearDrawingInteractionForSurface(paneIndex, rowId);
+    }
+    setSettingsTarget(null);
+    setMoreTarget(null);
+    setCollapsedPaneRowIdsByPane((current) => {
+      const next = new Set(current[paneIndex] ?? []);
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
+      return { ...current, [paneIndex]: next };
+    });
+    setMaximizedPaneRowIdByPane((current) =>
+      current[paneIndex] === rowId ? { ...current, [paneIndex]: null } : current
+    );
+    requestLegendRender();
+  };
+
+  const togglePaneRowMaximized = (paneIndex: number, rowId: string) => {
+    const enteringMaximizedState = getValidMaximizedPaneRowId(paneIndex) !== rowId;
+    if (enteringMaximizedState) {
+      clearDrawingInteractionForSurface(paneIndex);
+    }
+    setSettingsTarget(null);
+    setMoreTarget(null);
+    setScaleSettingsPaneIndex(null);
+    setScaleSettingsSubmenu(null);
+    clearPriceScalePlusState();
+    setCollapsedPaneRowIdsByPane((current) => {
+      const currentRows = current[paneIndex];
+      if (!currentRows?.has(rowId)) return current;
+      const nextRows = new Set(currentRows);
+      nextRows.delete(rowId);
+      return { ...current, [paneIndex]: nextRows };
+    });
+    setMaximizedPaneRowIdByPane((current) => ({
+      ...current,
+      [paneIndex]: current[paneIndex] === rowId ? null : rowId,
+    }));
+    requestLegendRender();
+  };
+
+  const handlePaneRowDoubleClick = (
+    paneIndex: number,
+    rowId: string,
+    event: ReactMouseEvent<HTMLDivElement>
+  ) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      !target?.closest('canvas, .chart-pane-collapsed-header') ||
+      target.closest('.chart-pane-controls') ||
+      activeDrawingTool ||
+      railZoomActive ||
+      cursorTool === 'eraser' ||
+      performance.now() - paneDoubleClickSuppressRef.current < 500
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (
+      rowId !== PRICE_PANE_STACK_ID &&
+      (event.metaKey || getCollapsedPaneRowIds(paneIndex).has(rowId))
+    ) {
+      togglePaneRowCollapsed(paneIndex, rowId);
+      return;
+    }
+    if (!event.metaKey) togglePaneRowMaximized(paneIndex, rowId);
   };
 
   useEffect(() => {
@@ -14238,9 +14542,19 @@ export function ChartWorkspace() {
 
     if (area === 'outside') return;
 
+    if (
+      event.detail >= 2 &&
+      (activeDrawingTool || railZoomActive || replayRef.current?.picking || cursorTool === 'eraser')
+    ) {
+      paneDoubleClickSuppressRef.current = performance.now();
+    }
+
     // Replay start-point pick. Takes priority over every tool: while the bar picker is
     // armed the only thing a click on the plot can mean is "start here".
     if (replayRef.current?.picking && area === 'plot' && !surface) {
+      // The first click disarms picking. Remember that it consumed this gesture so the
+      // ensuing `dblclick` cannot see the updated state and maximize the price pane.
+      paneDoubleClickSuppressRef.current = performance.now();
       const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, 'off');
       if (!anchor?.time) return;
       event.preventDefault();
@@ -14503,6 +14817,7 @@ export function ChartWorkspace() {
     } else if (area === 'plot') {
       const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit) {
+        if (event.detail >= 2) paneDoubleClickSuppressRef.current = performance.now();
         setSelectedDrawingId(drawingHit.drawing.id);
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
@@ -16953,10 +17268,9 @@ export function ChartWorkspace() {
     const paneVisibleVolumeIndicator = paneVisibleIndicators.find(
       (indicator) => getIndicatorPane(indicator) === 'volume'
     );
-    const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
     const paneShowVolume = chartSettings.showVolumePane && paneVisibleVolumeIndicator !== undefined;
-    const hasExternalIndicatorPanes = paneVisibleOscillatorIndicators.length > 0;
-    const externalIndicatorBottomAxisHeight = hasExternalIndicatorPanes ? (canvasWidth < 520 ? 31 : 38) : 0;
+    const priceOwnsTimeScale = getPaneTimeScaleOwnerRowId(paneIndex) === PRICE_PANE_STACK_ID;
+    const externalIndicatorBottomAxisHeight = priceOwnsTimeScale ? 0 : canvasWidth < 520 ? 31 : 38;
     const initialPriceScaleBase = getPriceScaleBase(candles, viewRange);
     const initialAxisLabels = latestCandle
       ? [formatPriceForScale(latestCandle.close, priceScaleMode, initialPriceScaleBase, getPriceDecimals(pane.symbol, latestCandle.close))]
@@ -17170,11 +17484,18 @@ export function ChartWorkspace() {
     }
     const paneCell = canvas.closest<HTMLElement>('.chart-layout-cell');
     const plotLeftCssValue = `${Math.round(chartArea.left)}px`;
+    const priceAxisWidthCssValue = `${Math.round(rightAxisWidth)}px`;
     if (
       paneCell &&
       paneCell.style.getPropertyValue('--chart-plot-left') !== plotLeftCssValue
     ) {
       paneCell.style.setProperty('--chart-plot-left', plotLeftCssValue);
+    }
+    if (
+      paneCell &&
+      paneCell.style.getPropertyValue('--chart-price-axis-width') !== priceAxisWidthCssValue
+    ) {
+      paneCell.style.setProperty('--chart-price-axis-width', priceAxisWidthCssValue);
     }
 
     const scaleValueToY = (value: number) =>
@@ -18435,7 +18756,7 @@ case 'line-break':
       );
     }
 
-    if (!hasExternalIndicatorPanes) {
+    if (priceOwnsTimeScale) {
       ctx.textAlign = 'center';
       for (const tick of timeTicks) {
         const emphasized = tick.emphasis !== 'none';
@@ -18548,7 +18869,7 @@ case 'line-break':
         );
       }
 
-      if (!hasExternalIndicatorPanes) {
+      if (priceOwnsTimeScale) {
         const timeLabel = formatTime(timeForIndex(crosshairLogicalIndex), true);
         const timeLabelWidth = ctx.measureText(timeLabel).width + 18;
         const labelX = clamp(
@@ -18593,7 +18914,7 @@ case 'line-break':
         ctx.stroke();
         ctx.restore();
 
-        if (!hasExternalIndicatorPanes && timeScaleArea.height > 0) {
+        if (priceOwnsTimeScale && timeScaleArea.height > 0) {
           const badgeText = `Re: ${formatReplayBadgeDate(timeForIndex(crosshairPosition.logicalIndex))}`;
           ctx.font = getCanvasFont(axisFontSize);
           const badgeWidth = ctx.measureText(badgeText).width + 18;
@@ -18653,7 +18974,13 @@ case 'line-break':
   useEffect(() => {
     const animate = () => {
       canvasRefs.current.forEach((canvas, paneIndex) => {
-        if (canvas) {
+        const orderedRowIds = getPaneStackRowOrder(paneIndex);
+        const requestedMaximizedRowId = maximizedPaneRowIdByPane[paneIndex] ?? null;
+        const maximizedRowId =
+          requestedMaximizedRowId && orderedRowIds.includes(requestedMaximizedRowId)
+            ? requestedMaximizedRowId
+            : null;
+        if (canvas && (!maximizedRowId || maximizedRowId === PRICE_PANE_STACK_ID)) {
           drawChart(canvas, paneIndex, {
             updateInteractionBounds: true,
             crosshairPosition: getCurrentHoverMousePosition(paneIndex),
@@ -18662,15 +18989,30 @@ case 'line-break':
     });
     indicatorCanvasRefs.current.forEach((canvasByIndicatorId, paneIndex) => {
       const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
-      paneVisibleOscillatorIndicators.forEach((indicator, indicatorIndex) => {
+      const orderedRowIds = getPaneStackRowOrder(paneIndex);
+      const requestedMaximizedRowId = maximizedPaneRowIdByPane[paneIndex] ?? null;
+      const maximizedRowId =
+        requestedMaximizedRowId && orderedRowIds.includes(requestedMaximizedRowId)
+          ? requestedMaximizedRowId
+          : null;
+      const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
+      const timeScaleOwnerRowId = getPaneTimeScaleOwnerRowId(paneIndex);
+      paneVisibleOscillatorIndicators.forEach((indicator) => {
         const canvas = canvasByIndicatorId?.[indicator.id];
         if (!canvas) return;
+        const hiddenByPaneState =
+          collapsedRowIds.has(indicator.id) ||
+          (maximizedRowId !== null && maximizedRowId !== indicator.id);
+        if (hiddenByPaneState) {
+          delete indicatorPaneBoundsRefs.current[paneIndex]?.[indicator.id];
+          return;
+        }
 
-          drawIndicatorPaneCanvas(
+        drawIndicatorPaneCanvas(
           canvas,
           paneIndex,
           indicator,
-          indicatorIndex === paneVisibleOscillatorIndicators.length - 1,
+          timeScaleOwnerRowId === indicator.id,
           getCurrentHoverMousePosition(paneIndex)
         );
       });
@@ -18697,6 +19039,9 @@ case 'line-break':
     drawingTextEditor,
     activeIndicators,
     paneIndicatorSeries,
+    pricePaneRowIndexByPane,
+    collapsedPaneRowIdsByPane,
+    maximizedPaneRowIdByPane,
     theme,
     chartSettings,
     paneCount,
@@ -19115,6 +19460,9 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     }));
     setActiveIndicators(restoredIndicators);
     setIndicatorPaneSizesByPane(readSavedPaneStackSizes(layoutOption, paneSnapshots, restoredIndicators));
+    setPricePaneRowIndexByPane({});
+    setCollapsedPaneRowIdsByPane({});
+    setMaximizedPaneRowIdByPane({});
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
@@ -19356,6 +19704,9 @@ const removeSavedChartLayout = (layoutId: string) => {
 const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   if (!requireAuthenticatedAction('templates')) return;
 
+  setPricePaneRowIndexByPane({});
+  setCollapsedPaneRowIdsByPane({});
+  setMaximizedPaneRowIdByPane({});
   setAndPersistActiveIndicators(
     template.indicators.map((indicator, index) => ({
       ...indicator,
@@ -20435,6 +20786,13 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     // Its legend is portalled into that pane's stack (see return) so it sits at
     // the pane's top-left like TradingView — not floating in the price pane.
     const visiblePaneOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
+    const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
+    const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
+    const renderedPaneOscillatorIndicators = visiblePaneOscillatorIndicators.filter(
+      (indicator) =>
+        !collapsedRowIds.has(indicator.id) &&
+        (maximizedRowId === null || maximizedRowId === indicator.id)
+    );
     const oscillatorGroupIds = visiblePaneOscillatorIndicators.map((indicator) => indicator.id);
     const oscillatorIdSet = new Set(oscillatorGroupIds);
     const indicatorPaneStack = indicatorPaneStackRefs.current[paneIndex] ?? null;
@@ -20612,7 +20970,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const oscillatorLegendPortals = indicatorPaneStack
     ? createPortal(
         <>
-          {visiblePaneOscillatorIndicators.map((indicator) => {
+          {renderedPaneOscillatorIndicators.map((indicator) => {
             const rowNode = oscillatorRowNodes[indicator.id];
             if (!rowNode) return null;
 
@@ -25965,59 +26323,152 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               const hoverState = getPaneHoverState(paneIndex);
               const paneStackSizes = getPaneStackSizes(paneIndex);
               const visiblePaneOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
-              const indicatorPanes = visiblePaneOscillatorIndicators.map((indicator, indicatorIndex) => (
-              <Fragment key={`${paneIndex}-${indicator.id}`}>
-                <button
-                  type="button"
-                  className="chart-pane-resize-handle"
-                  aria-label={`Resize ${getIndicatorLegendName(indicator, pane.symbol)} pane`}
-                  onPointerDown={(event) => handleIndicatorPaneResizeStart(paneIndex, indicatorIndex, event)}
-                />
-                <div
-                  className="chart-pane-row chart-indicator-pane-row"
-                  data-indicator-id={indicator.id}
-                  ref={(node) => {
-                    const store = (indicatorPaneRowRefs.current[paneIndex] ??= {});
-                    store[indicator.id] = node;
-                    if (node) requestLegendRender();
-                  }}
-                >
-                  <canvas
-                    ref={(node) => setIndicatorCanvasRef(paneIndex, indicator.id, node)}
-                    className="chart-canvas chart-indicator-canvas"
-                    aria-label={`${getIndicatorLegendName(indicator, pane.symbol)} indicator pane`}
-                    data-cursor-tool={cursorTool}
-                    data-active-drawing-tool={activeDrawingTool ?? ''}
-                    data-pointer-area={hoverState.indicatorId === indicator.id ? hoverState.pointerArea : 'outside'}
-                    data-drawings-count={getIndicatorPaneDrawingCount(paneIndex, indicator.id)}
-                    style={{ cursor: getCursorToolCanvasCursor() }}
-                    onMouseDown={(event) =>
-                        handleMouseDown(paneIndex, event, {
-                          indicatorId: indicator.id,
-                          isLast: indicatorIndex === visiblePaneOscillatorIndicators.length - 1,
-                        })
-                    }
-                    onMouseUp={handleMouseUp}
-                    onMouseMove={(event) =>
-                        handleIndicatorPaneMouseMove(
-                          paneIndex,
-                          indicator.id,
-                          indicatorIndex === visiblePaneOscillatorIndicators.length - 1,
-                          event
-                        )
-                    }
-                    onMouseLeave={(event) => handleIndicatorPaneMouseLeave(paneIndex, event)}
-                    onWheel={(event) =>
-                        handleWheel(paneIndex, event, {
-                          indicatorId: indicator.id,
-                          isLast: indicatorIndex === visiblePaneOscillatorIndicators.length - 1,
-                        })
+              const orderedRowIds = getPaneStackRowOrder(paneIndex);
+              const orderedPaneStackSizes = orderPaneStackSizes(paneStackSizes, orderedRowIds);
+              const collapsedRowIds = new Set(
+                [...getCollapsedPaneRowIds(paneIndex)].filter((rowId) => orderedRowIds.includes(rowId))
+              );
+              const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
+              const timeScaleOwnerRowId = getPaneTimeScaleOwnerRowId(paneIndex);
+              const rowOrderById = new Map(
+                orderedRowIds.map((rowId, visualIndex) => [rowId, visualIndex * 2])
+              );
+              const indicatorById = new Map(
+                visiblePaneOscillatorIndicators.map((indicator) => [indicator.id, indicator])
+              );
+              const getPaneRowLabel = (rowId: string) =>
+                rowId === PRICE_PANE_STACK_ID
+                  ? formatSymbol(pane.symbol, symbolSearchOptions)
+                  : getIndicatorLegendName(indicatorById.get(rowId)!, pane.symbol);
+              const paneResizeHandles = orderedRowIds.slice(1).map((afterRowId, boundaryIndex) => {
+                const beforeRowId = orderedRowIds[boundaryIndex]!;
+                const disabled =
+                  maximizedRowId !== null ||
+                  collapsedRowIds.has(beforeRowId) ||
+                  collapsedRowIds.has(afterRowId);
+
+                return (
+                  <button
+                    key={`${paneIndex}-${beforeRowId}-${afterRowId}-resize`}
+                    type="button"
+                    className="chart-pane-resize-handle"
+                    style={{ order: boundaryIndex * 2 + 1 }}
+                    disabled={disabled}
+                    aria-label={`Resize ${getPaneRowLabel(beforeRowId)} and ${getPaneRowLabel(afterRowId)} panes`}
+                    onPointerDown={(event) =>
+                      handleIndicatorPaneResizeStart(
+                        paneIndex,
+                        beforeRowId,
+                        afterRowId,
+                        event
+                      )
                     }
                   />
-                  {renderDrawingTextEditor(paneIndex, indicator.id)}
-                </div>
-              </Fragment>
-            ));
+                );
+              });
+              const indicatorPanes = (
+                <>
+                  {paneResizeHandles}
+                  {visiblePaneOscillatorIndicators.map((indicator) => {
+                    const visualIndex = orderedRowIds.indexOf(indicator.id);
+                    const collapsed = collapsedRowIds.has(indicator.id);
+                    const hiddenByMaximize =
+                      maximizedRowId !== null && maximizedRowId !== indicator.id;
+                    const ownsTimeScale = timeScaleOwnerRowId === indicator.id;
+                    const indicatorName = getIndicatorLegendName(indicator, pane.symbol);
+
+                    return (
+                      <div
+                        key={`${paneIndex}-${indicator.id}`}
+                        className="chart-pane-row chart-indicator-pane-row"
+                        data-pane-row={indicator.id}
+                        data-indicator-id={indicator.id}
+                        data-collapsed={collapsed ? 'true' : undefined}
+                        data-maximized={
+                          maximizedRowId === indicator.id ? 'true' : undefined
+                        }
+                        data-hidden-by-maximize={hiddenByMaximize ? 'true' : undefined}
+                        data-time-scale-owner={ownsTimeScale ? 'true' : undefined}
+                        style={{ order: rowOrderById.get(indicator.id) }}
+                        onDoubleClick={(event) =>
+                          handlePaneRowDoubleClick(paneIndex, indicator.id, event)
+                        }
+                        ref={(node) => {
+                          const store = (indicatorPaneRowRefs.current[paneIndex] ??= {});
+                          if (node) {
+                            store[indicator.id] = node;
+                            requestLegendRender();
+                          } else {
+                            delete store[indicator.id];
+                          }
+                        }}
+                      >
+                        <canvas
+                          ref={(node) => setIndicatorCanvasRef(paneIndex, indicator.id, node)}
+                          className="chart-canvas chart-indicator-canvas"
+                          aria-label={`${indicatorName} indicator pane`}
+                          data-cursor-tool={cursorTool}
+                          data-active-drawing-tool={activeDrawingTool ?? ''}
+                          data-pointer-area={
+                            hoverState.indicatorId === indicator.id
+                              ? hoverState.pointerArea
+                              : 'outside'
+                          }
+                          data-drawings-count={getIndicatorPaneDrawingCount(paneIndex, indicator.id)}
+                          style={{ cursor: getCursorToolCanvasCursor() }}
+                          onMouseDown={(event) =>
+                            handleMouseDown(paneIndex, event, {
+                              indicatorId: indicator.id,
+                              isLast: ownsTimeScale,
+                            })
+                          }
+                          onMouseUp={handleMouseUp}
+                          onMouseMove={(event) =>
+                            handleIndicatorPaneMouseMove(
+                              paneIndex,
+                              indicator.id,
+                              ownsTimeScale,
+                              event
+                            )
+                          }
+                          onMouseLeave={(event) =>
+                            handleIndicatorPaneMouseLeave(paneIndex, event)
+                          }
+                          onWheel={(event) =>
+                            handleWheel(paneIndex, event, {
+                              indicatorId: indicator.id,
+                              isLast: ownsTimeScale,
+                            })
+                          }
+                        />
+                        {collapsed && (
+                          <div className="chart-pane-collapsed-header">
+                            <span>{indicatorName}</span>
+                          </div>
+                        )}
+                        {!collapsed && !hiddenByMaximize &&
+                          renderDrawingTextEditor(paneIndex, indicator.id)}
+                        <PaneControls
+                          canMoveUp={visualIndex > 0}
+                          canMoveDown={visualIndex < orderedRowIds.length - 1}
+                          canDelete
+                          collapsed={collapsed}
+                          maximized={maximizedRowId === indicator.id}
+                          onMoveUp={() => movePaneRow(paneIndex, indicator.id, -1)}
+                          onMoveDown={() => movePaneRow(paneIndex, indicator.id, 1)}
+                          onDelete={() => removeIndicator(indicator.id)}
+                          onToggleCollapse={() =>
+                            togglePaneRowCollapsed(paneIndex, indicator.id)
+                          }
+                          onToggleMaximize={() =>
+                            togglePaneRowMaximized(paneIndex, indicator.id)
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </>
+              );
             const currentPriceRange = getCurrentPriceRange(paneIndex);
             const currentPriceToBarRatio = pane.lockedPriceToBarRatio ??
               (currentPriceRange ? getPriceToBarRatio(currentPriceRange, pane.viewRange) : null);
@@ -26039,7 +26490,33 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 canvasRef={(node) => {
                   canvasRefs.current[paneIndex] = node;
                 }}
-                stackStyle={{ gridTemplateRows: getPaneStackGridTemplateRows(paneStackSizes) }}
+                stackStyle={{
+                  gridTemplateRows: getPaneStackGridTemplateRows(orderedPaneStackSizes, {
+                    collapsedRowIds,
+                    maximizedRowId,
+                  }),
+                }}
+                priceRowOrder={rowOrderById.get(PRICE_PANE_STACK_ID)}
+                priceRowMaximized={maximizedRowId === PRICE_PANE_STACK_ID}
+                priceOwnsTimeScale={timeScaleOwnerRowId === PRICE_PANE_STACK_ID}
+                hasMaximizedRow={maximizedRowId !== null}
+                onPriceRowDoubleClick={(event) =>
+                  handlePaneRowDoubleClick(paneIndex, PRICE_PANE_STACK_ID, event)
+                }
+                paneControls={
+                  <PaneControls
+                    canMoveUp={orderedRowIds.indexOf(PRICE_PANE_STACK_ID) > 0}
+                    canMoveDown={
+                      orderedRowIds.indexOf(PRICE_PANE_STACK_ID) < orderedRowIds.length - 1
+                    }
+                    maximized={maximizedRowId === PRICE_PANE_STACK_ID}
+                    onMoveUp={() => movePaneRow(paneIndex, PRICE_PANE_STACK_ID, -1)}
+                    onMoveDown={() => movePaneRow(paneIndex, PRICE_PANE_STACK_ID, 1)}
+                    onToggleMaximize={() =>
+                      togglePaneRowMaximized(paneIndex, PRICE_PANE_STACK_ID)
+                    }
+                  />
+                }
                 className={`chart-price-scale-${pane.priceScaleAppearance.position}`}
                 indicatorPanes={indicatorPanes}
                 navigationControls={
@@ -26101,11 +26578,13 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
                     </div>
-                    <div
-                      className="chart-scale-settings"
-                      data-chart-scale-settings="true"
-                      data-price-scale-position={pane.priceScaleAppearance.position}
-                    >
+                    {(maximizedRowId === null ||
+                      maximizedRowId === PRICE_PANE_STACK_ID) && (
+                      <div
+                        className="chart-scale-settings"
+                        data-chart-scale-settings="true"
+                        data-price-scale-position={pane.priceScaleAppearance.position}
+                      >
                       <button
                         ref={(node) => {
                           scaleSettingsTriggerRefs.current[paneIndex] = node;
@@ -26569,7 +27048,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         </div>,
                         document.querySelector('.chart-terminal') ?? document.body
                       )}
-                    </div>
+                      </div>
+                    )}
                   </>
                 }
                 canvasProps={{

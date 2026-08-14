@@ -13,6 +13,9 @@ export const PRICE_PANE_STACK_ID = 'price';
 export const DEFAULT_INDICATOR_PANE_PERCENT = 22;
 export const MIN_PRICE_PANE_PERCENT = 36;
 export const MIN_INDICATOR_PANE_PERCENT = 10;
+// Fixed row height (px) for a collapsed pane: the slim header strip the restore
+// control lives in, like TradingView's collapsed panes.
+export const COLLAPSED_PANE_ROW_PX = 32;
 
 export const createDefaultPaneStackSizes = (indicatorIds: string[]): ChartPaneStackSize[] => {
   if (indicatorIds.length === 0) {
@@ -42,9 +45,12 @@ export const normalizePaneStackSizes = (
 ): ChartPaneStackSize[] => {
   const defaults = createDefaultPaneStackSizes(indicatorIds);
   const savedById = new Map(savedSizes?.map((size) => [size.id, size.percent]));
-  const sizes = defaults.map((defaultSize, index) => {
+  const sizes = defaults.map((defaultSize) => {
     const savedPercent = savedById.get(defaultSize.id);
-    const minPercent = index === 0 ? MIN_PRICE_PANE_PERCENT : MIN_INDICATOR_PANE_PERCENT;
+    const minPercent =
+      defaultSize.id === PRICE_PANE_STACK_ID
+        ? MIN_PRICE_PANE_PERCENT
+        : MIN_INDICATOR_PANE_PERCENT;
 
     return {
       id: defaultSize.id,
@@ -59,14 +65,62 @@ export const normalizePaneStackSizes = (
   return sizes.map((size) => ({ ...size, percent: (size.percent / total) * 100 }));
 };
 
-export const getPaneStackGridTemplateRows = (sizes: ChartPaneStackSize[]) =>
-  sizes
+/**
+ * Re-order the stack's sizes into display order. Sizes stay keyed by row id, so the
+ * price pane (`price`) and every indicator row keep their saved percentages no matter
+ * where the price row sits among the indicator rows. Falls back to the input order
+ * when the id lists disagree (defensive; the workspace always passes the same ids).
+ */
+export const orderPaneStackSizes = (
+  sizes: ChartPaneStackSize[],
+  orderedRowIds: string[]
+): ChartPaneStackSize[] => {
+  const sizeById = new Map(sizes.map((size) => [size.id, size]));
+  const ordered = orderedRowIds
+    .map((id) => sizeById.get(id))
+    .filter((size): size is ChartPaneStackSize => size !== undefined);
+  const orderedIdSet = new Set(orderedRowIds);
+  const hasEveryRowExactlyOnce =
+    sizeById.size === sizes.length &&
+    orderedRowIds.length === sizes.length &&
+    orderedIdSet.size === sizes.length &&
+    sizes.every((size) => orderedIdSet.has(size.id));
+
+  return hasEveryRowExactlyOnce ? ordered : sizes;
+};
+
+export interface PaneStackGridTemplateOptions {
+  /** Rows rendered as a fixed slim strip instead of their flexible percentage. */
+  collapsedRowIds?: ReadonlySet<string>;
+  /** The row filling the whole stack; every other row collapses to zero height. */
+  maximizedRowId?: string | null;
+}
+
+export const getPaneStackGridTemplateRows = (
+  sizes: ChartPaneStackSize[],
+  options?: PaneStackGridTemplateOptions
+) => {
+  const maximizedRowId =
+    options?.maximizedRowId && sizes.some((size) => size.id === options.maximizedRowId)
+      ? options.maximizedRowId
+      : null;
+
+  return sizes
     .flatMap((size, index) => {
-      const rowMin = index === 0 ? '160px' : '54px';
-      const row = `minmax(${rowMin}, ${Math.max(1, size.percent).toFixed(3)}fr)`;
-      return index < sizes.length - 1 ? [row, 'var(--chart-pane-gap-height)'] : [row];
+      let row: string;
+      if (maximizedRowId) {
+        row = size.id === maximizedRowId ? 'minmax(0, 1fr)' : 'minmax(0, 0fr)';
+      } else if (options?.collapsedRowIds?.has(size.id)) {
+        row = `${COLLAPSED_PANE_ROW_PX}px`;
+      } else {
+        const rowMin = size.id === PRICE_PANE_STACK_ID ? '160px' : '54px';
+        row = `minmax(${rowMin}, ${Math.max(1, size.percent).toFixed(3)}fr)`;
+      }
+      const gap = maximizedRowId ? '0px' : 'var(--chart-pane-gap-height)';
+      return index < sizes.length - 1 ? [row, gap] : [row];
     })
     .join(' ');
+};
 
 /**
  * Zip a layout's positional `paneStackPercents` back onto the pane's live row ids.

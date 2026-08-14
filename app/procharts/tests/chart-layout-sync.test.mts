@@ -11,10 +11,13 @@ import {
   type ChartLayoutSyncRow,
 } from '../lib/chartLayoutSync.ts';
 import {
+  COLLAPSED_PANE_ROW_PX,
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
   createDefaultPaneStackSizes,
+  getPaneStackGridTemplateRows,
   normalizePaneStackSizes,
+  orderPaneStackSizes,
   paneStackSizesFromPercents,
 } from '../lib/paneStackSizes.ts';
 
@@ -263,5 +266,66 @@ assert.ok(Number.isFinite(poisoned[0]?.percent));
 // An unchanged stack survives a normalize round trip untouched.
 const stable = normalizePaneStackSizes(restored, ['rsi-777-0', 'macd-777-1']);
 assert.deepEqual(stable, restored);
+
+// --- Pane controls: display ordering, collapse, maximize ---------------------
+
+// orderPaneStackSizes re-keys the stack into display order (price moved between the
+// indicator rows) without touching the stored percentages.
+const ordered = orderPaneStackSizes(restored, ['rsi-777-0', 'price', 'macd-777-1']);
+assert.deepEqual(
+  ordered.map((size) => size.id),
+  ['rsi-777-0', 'price', 'macd-777-1']
+);
+assert.deepEqual(
+  ordered.map((size) => size.percent),
+  [restored[1]?.percent, restored[0]?.percent, restored[2]?.percent]
+);
+// A mismatched id list falls back to the input order.
+assert.deepEqual(orderPaneStackSizes(restored, ['rsi-777-0']), restored);
+assert.deepEqual(
+  orderPaneStackSizes(restored, ['rsi-777-0', 'rsi-777-0', 'macd-777-1']),
+  restored
+);
+assert.deepEqual(
+  orderPaneStackSizes(restored, ['price', 'rsi-777-0', 'rsi-777-0', 'unknown']),
+  restored
+);
+
+// The grid template follows display order and keeps the price row's larger minimum even
+// when the price row is no longer first.
+const reorderedTemplate = getPaneStackGridTemplateRows(ordered);
+assert.equal(
+  reorderedTemplate,
+  'minmax(54px, 30.000fr) var(--chart-pane-gap-height) ' +
+    'minmax(160px, 50.000fr) var(--chart-pane-gap-height) minmax(54px, 20.000fr)'
+);
+// Without options the output is byte-identical to the pre-controls helper.
+assert.equal(
+  getPaneStackGridTemplateRows(restored),
+  'minmax(160px, 50.000fr) var(--chart-pane-gap-height) ' +
+    'minmax(54px, 30.000fr) var(--chart-pane-gap-height) minmax(54px, 20.000fr)'
+);
+assert.equal(getPaneStackGridTemplateRows(restored, {}), getPaneStackGridTemplateRows(restored));
+
+// A collapsed row becomes a fixed slim strip; its saved percent is untouched for restore.
+const collapsedTemplate = getPaneStackGridTemplateRows(restored, {
+  collapsedRowIds: new Set(['rsi-777-0']),
+});
+assert.equal(
+  collapsedTemplate,
+  'minmax(160px, 50.000fr) var(--chart-pane-gap-height) ' +
+    `${COLLAPSED_PANE_ROW_PX}px var(--chart-pane-gap-height) minmax(54px, 20.000fr)`
+);
+
+// A maximized row takes the whole stack: other rows and the gaps collapse to zero.
+const maximizedTemplate = getPaneStackGridTemplateRows(restored, { maximizedRowId: 'macd-777-1' });
+assert.equal(maximizedTemplate, 'minmax(0, 0fr) 0px minmax(0, 0fr) 0px minmax(0, 1fr)');
+const maximizedPriceTemplate = getPaneStackGridTemplateRows(restored, { maximizedRowId: 'price' });
+assert.equal(maximizedPriceTemplate, 'minmax(0, 1fr) 0px minmax(0, 0fr) 0px minmax(0, 0fr)');
+// An unknown maximize target is ignored rather than zeroing the whole stack.
+assert.equal(
+  getPaneStackGridTemplateRows(restored, { maximizedRowId: 'nope' }),
+  getPaneStackGridTemplateRows(restored)
+);
 
 console.log('chart-layout-sync tests passed');

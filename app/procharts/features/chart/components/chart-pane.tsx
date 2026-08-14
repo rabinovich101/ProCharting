@@ -1,4 +1,10 @@
-import type { CanvasHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react';
+import type {
+  CanvasHTMLAttributes,
+  CSSProperties,
+  MouseEventHandler,
+  ReactNode,
+  Ref,
+} from 'react';
 
 interface ChartPaneCell {
   column: string;
@@ -15,7 +21,13 @@ export interface ChartPaneProps {
   stackRef?: Ref<HTMLDivElement>;
   children: ReactNode;
   indicatorPanes?: ReactNode;
+  paneControls?: ReactNode;
   navigationControls?: ReactNode;
+  priceRowOrder?: number;
+  priceRowMaximized?: boolean;
+  priceOwnsTimeScale?: boolean;
+  hasMaximizedRow?: boolean;
+  onPriceRowDoubleClick?: MouseEventHandler<HTMLDivElement>;
   className?: string;
   style?: CSSProperties;
   stackStyle?: CSSProperties;
@@ -31,7 +43,13 @@ export function ChartPane({
   stackRef,
   children,
   indicatorPanes,
+  paneControls,
   navigationControls,
+  priceRowOrder,
+  priceRowMaximized = false,
+  priceOwnsTimeScale = false,
+  hasMaximizedRow = false,
+  onPriceRowDoubleClick,
   className = '',
   style,
   stackStyle,
@@ -52,10 +70,26 @@ export function ChartPane({
         gridRow: cell.row,
       }}
     >
-      <div className="chart-pane-stack" ref={stackRef} style={stackStyle}>
-        <div className="chart-pane-row chart-price-pane-row">
+      <div
+        className="chart-pane-stack"
+        ref={stackRef}
+        style={stackStyle}
+        data-has-maximized={hasMaximizedRow ? 'true' : undefined}
+      >
+        <div
+          className="chart-pane-row chart-price-pane-row"
+          data-pane-row="price"
+          data-maximized={priceRowMaximized ? 'true' : undefined}
+          data-time-scale-owner={priceOwnsTimeScale ? 'true' : undefined}
+          data-hidden-by-maximize={
+            hasMaximizedRow && !priceRowMaximized ? 'true' : undefined
+          }
+          style={{ order: priceRowOrder }}
+          onDoubleClick={onPriceRowDoubleClick}
+        >
           <canvas {...canvasProps} ref={canvasRef} className={canvasClassName} />
           {children}
+          {paneControls}
         </div>
         {indicatorPanes}
         {navigationControls}
