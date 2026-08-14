@@ -8,6 +8,7 @@ import {
   collectScannerIndicatorColumns,
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
+  collectScannerVolumeLevelRequests,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
@@ -21,6 +22,7 @@ import {
   scannerFilterIdentity,
   scannerIndicatorColumn,
   scannerLevelColumn,
+  scannerVolumeLevelColumn,
   scannerSlopeColumn,
   stripScannerLocalFilters,
   stripScannerSlopes,
@@ -113,6 +115,8 @@ assert.equal(scannerIndicatorColumn('ema', '9', '60', 1), 'EMA9[1]|60');
 assert.equal(scannerIndicatorColumn('rsi', '21', '1M'), 'RSI21|1M');
 assert.equal(scannerIndicatorColumn('rsi', '14', '1D'), 'RSI');
 assert.equal(scannerIndicatorColumn('macd', undefined, '5'), 'MACD.macd|5');
+assert.equal(scannerIndicatorColumn('adx', undefined, '1D'), 'ADX');
+assert.equal(scannerIndicatorColumn('adx', undefined, '1W'), 'ADX|1W');
 assert.equal(scannerIndicatorColumn('atrPercent', '14', '120'), 'ATR|120');
 assert.equal(
   scannerIndicatorColumn('relativeVolume', undefined, '60'),
@@ -504,6 +508,31 @@ const defaults = parseScannerSearchParams(new URLSearchParams());
 assert.deepEqual(defaults.assetGroups, ['stocks']);
 assert.equal(defaults.sort, 'quoteVolume');
 assert.equal(defaults.limit, 50);
+
+// ADX is TradingView's fixed native series: timeframe changes the column, but no invented
+// length parameter is accepted.
+const adxRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { ADX: 18, 'ADX|1W': 27 } },
+  { ...rows[2]!, technicals: { ADX: 32, 'ADX|1W': 22 } },
+];
+const strongAdx = { field: 'adx', operator: 'gte', value: '25', timeframe: '1D' } as const;
+assert.equal(isScannerFieldFilter(strongAdx), true);
+assert.equal(isScannerFieldFilter({ ...strongAdx, length: '14' }), false);
+assert.deepEqual(collectScannerIndicatorColumns([strongAdx]), ['ADX']);
+assert.deepEqual(collectScannerIndicatorColumns([{ ...strongAdx, timeframe: '1W' }]), ['ADX|1W']);
+assert.deepEqual(
+  applyScannerQuery(adxRows, { ...defaults, fieldFilters: [strongAdx] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['NVDA'],
+);
+assert.deepEqual(
+  applyScannerQuery(adxRows, {
+    ...defaults,
+    fieldFilters: [{ ...strongAdx, timeframe: '1W' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
 
 const combined = parseScannerSearchParams(
   new URLSearchParams({
@@ -1572,6 +1601,82 @@ assert.deepEqual(
     new URLSearchParams({ filters: JSON.stringify([nearResistance]) }),
   ).fieldFilters,
   [nearResistance],
+);
+
+// --- S/R Vol levels: nearest volume-scored level on either side --------------------------
+const volumeLevelRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: { SRVR: 214.2, SRVS: 201.6, 'SRVR|1W': 216.3 },
+  },
+  { ...rows[2]!, technicals: { SRVR: 176.4, SRVS: 171 } },
+];
+const nearVolumeResistance = {
+  field: 'srVolumeResistanceDistance',
+  operator: 'between',
+  value: '0',
+  valueTo: '3',
+} as const;
+assert.equal(scannerVolumeLevelColumn('srVolumeResistanceDistance'), 'SRVR');
+assert.equal(scannerVolumeLevelColumn('srVolumeSupportDistance'), 'SRVS');
+assert.equal(scannerVolumeLevelColumn('srVolumeResistanceDistance', '1W'), 'SRVR|1W');
+assert.equal(isScannerLevelFilterActive(nearVolumeResistance), true);
+assertDistance(
+  resolveScannerLevelValue(volumeLevelRows[0]!, nearVolumeResistance),
+  2,
+  'AAPL to S/R Vol resistance',
+);
+assertDistance(
+  resolveScannerLevelValue(volumeLevelRows[1]!, nearVolumeResistance),
+  -2,
+  'NVDA through S/R Vol resistance',
+);
+assertDistance(
+  resolveScannerLevelValue(volumeLevelRows[0]!, {
+    ...nearVolumeResistance,
+    field: 'srVolumeSupportDistance',
+  }),
+  4,
+  'AAPL to S/R Vol support',
+);
+assert.deepEqual(
+  applyScannerQuery(volumeLevelRows, {
+    ...defaults,
+    fieldFilters: [nearVolumeResistance],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  collectScannerVolumeLevelRequests([
+    nearVolumeResistance,
+    { ...nearVolumeResistance, field: 'srVolumeSupportDistance' },
+    { ...nearVolumeResistance, timeframe: '1W' },
+  ]),
+  [{ timeframe: '1D' }, { timeframe: '1W' }],
+);
+assert.deepEqual(stripScannerLocalFilters([nearVolumeResistance]), []);
+assert.notEqual(
+  scannerFilterIdentity(nearVolumeResistance),
+  scannerFilterIdentity({ ...nearVolumeResistance, timeframe: '1W' }),
+);
+assert.equal(
+  scannerFilterIdentity(nearVolumeResistance),
+  scannerFilterIdentity({ ...nearVolumeResistance, value: '1', valueTo: '4' }),
+);
+assert.equal(isScannerFieldFilter(nearVolumeResistance), true);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '1M' }), true);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '3' }), false);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, length: '10' }), false);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, length2: '8' }), false);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, line: 'upper' }), false);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, target: 'price' }), false);
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, operator: 'crossesUp' }), false);
+assert.deepEqual(collectScannerIndicatorColumns([nearVolumeResistance]), []);
+assert.equal(hasActiveScannerIndicatorFilters([nearVolumeResistance]), false);
+assert.deepEqual(
+  parseScannerSearchParams(new URLSearchParams({ filters: JSON.stringify([nearVolumeResistance]) }))
+    .fieldFilters,
+  [nearVolumeResistance],
 );
 
 // Outside is the complement of between, on plain values.

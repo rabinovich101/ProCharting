@@ -4,31 +4,40 @@ import { getAlpacaHeaders } from '@/app/api/stocks/_lib';
 import {
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
+  collectScannerVolumeLevelRequests,
   filterScannerRows,
   stripScannerLocalFilters,
   type ScannerIndicatorTimeframe,
   type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
-import { requiredLevelBars, scannerLevelValues } from '@/lib/scannerLevels';
+import type { Candle } from '@/lib/indicators';
+import {
+  requiredLevelBars,
+  requiredVolumeLevelBars,
+  scannerLevelValues,
+  scannerVolumeLevelValues,
+} from '@/lib/scannerLevels';
 import {
   requiredDailyBars,
   scannerSlopeValues,
   SCANNER_MAX_DAILY_BARS,
 } from '@/lib/scannerSlope';
+import {
+  ALPACA_MAX_PAGES,
+  ALPACA_PAGE_BARS,
+  assertScannerAlpacaPaginationComplete,
+  scannerAlpacaChunkSize,
+} from '@/lib/scannerBarSizing';
 
 /**
  * Daily bars for the conditions TradingView cannot serve as a column: the slope of an average
- * against its own past, because its columns stop at `[2]`, and the S/R Breaks levels, because
- * it has no pivot column at all. Every value a condition compares comes out of this one store,
- * never mixed with a TradingView column, so a source skew can never decide the comparison.
+ * against its own past, because its columns stop at `[2]`, and the S/R level families, because
+ * TradingView exposes neither the pivot nor volume-scored levels as scanner columns. Every value
+ * a condition compares comes out of this one store, never mixed with a TradingView column, so a
+ * source skew can never decide the comparison.
  */
 const ALPACA_BARS_URL = 'https://data.alpaca.markets/v2/stocks/bars';
-/** Alpaca answers with at most this many bars per page, counted across every symbol asked for. */
-const ALPACA_PAGE_BARS = 10_000;
-const ALPACA_MAX_PAGES = 4;
-/** Symbols per request: enough to fill a page, few enough to keep the URL sane. */
-const ALPACA_MAX_SYMBOLS_PER_REQUEST = 50;
 const DAILY_BAR_CACHE_MS = 60 * 60 * 1000;
 const DAILY_BAR_CACHE_MAX_SYMBOLS = 8_000;
 
@@ -66,14 +75,6 @@ const CALENDAR_DAYS_PER_BAR: Record<ScannerIndicatorTimeframe, number> = {
   '1M': 31,
 };
 
-/**
- * Alpaca counts its page budget across every symbol in the request, and an intraday window
- * sized off the regular session comes back fuller than that because of extended-hours bars.
- * Sizing the chunk on this rather than on the bars actually wanted keeps a chunk inside its
- * pages instead of truncating the tail of the symbol list.
- */
-const PAGE_HEADROOM = 3;
-
 /** A rate limit is a "come back", so it is waited out rather than failed on. */
 const ALPACA_MAX_RETRIES = 3;
 const ALPACA_RETRY_BASE_MS = 1_000;
@@ -91,11 +92,14 @@ const STOCK_SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 
 interface CachedBars {
   expiresAt: number;
-  /** Index-aligned with `closes`; only the pivot levels read them. */
+  /** Every series is index-aligned; S/R Vol consumes the full candle. */
+  times: number[];
+  opens: number[];
   highs: number[];
   lows: number[];
   /** Empty means the provider has no history for the symbol — cached so it is not re-asked. */
   closes: number[];
+  volumes: number[];
   /**
    * How many bars the fetch that filled this entry asked for. A shorter answer than that is
    * the provider's whole history, not a partial one — Alpaca's tape starts in 2016, so a
@@ -120,14 +124,24 @@ let warmInFlight = false;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The three series a symbol contributes, index-aligned bar for bar. */
+/** The complete candle series a symbol contributes, index-aligned bar for bar. */
 interface DailyBars {
+  times: number[];
+  opens: number[];
   highs: number[];
   lows: number[];
   closes: number[];
+  volumes: number[];
 }
 
-const emptyBars = (): DailyBars => ({ highs: [], lows: [], closes: [] });
+const emptyBars = (): DailyBars => ({
+  times: [],
+  opens: [],
+  highs: [],
+  lows: [],
+  closes: [],
+  volumes: [],
+});
 
 /** One symbol's series at one timeframe. A 1H pivot must never read a 1D bar. */
 const cacheKey = (symbol: string, timeframe: ScannerIndicatorTimeframe) => `${symbol}|${timeframe}`;
@@ -146,7 +160,14 @@ const readCachedBars = (
       entry !== undefined &&
       (entry.closes.length === 0 || entry.closes.length >= bars || entry.fetchedFor >= bars);
     if (entry && entry.expiresAt > now && complete) {
-      cached.set(symbol, { highs: entry.highs, lows: entry.lows, closes: entry.closes });
+      cached.set(symbol, {
+        times: entry.times,
+        opens: entry.opens,
+        highs: entry.highs,
+        lows: entry.lows,
+        closes: entry.closes,
+        volumes: entry.volumes,
+      });
       continue;
     }
     missing.push(symbol);
@@ -184,14 +205,29 @@ const parseAlpacaBars = (
     const values = emptyBars();
     for (const bar of bars) {
       if (!isRecord(bar)) continue;
+      const time = typeof bar.t === 'number' ? bar.t : Date.parse(String(bar.t ?? ''));
+      const open = Number(bar.o);
       const high = Number(bar.h);
       const low = Number(bar.l);
       const close = Number(bar.c);
-      // A bar missing any leg is dropped whole, so the three series stay index-aligned.
-      if (!(high > 0) || !(low > 0) || !(close > 0)) continue;
+      const volume = Number(bar.v);
+      // A bar missing any leg is dropped whole, so every local calculation sees aligned candles.
+      if (
+        !Number.isFinite(time) ||
+        !(open > 0) ||
+        !(high > 0) ||
+        !(low > 0) ||
+        !(close > 0) ||
+        !Number.isFinite(volume) ||
+        volume < 0
+      )
+        continue;
+      values.times.push(time);
+      values.opens.push(open);
       values.highs.push(high);
       values.lows.push(low);
       values.closes.push(close);
+      values.volumes.push(volume);
     }
     if (values.closes.length > 0) parsed.set(symbol.toUpperCase(), values);
   }
@@ -280,14 +316,19 @@ const fetchAlpacaBars = async (
     const parsed = parseAlpacaBars((await response.json()) as unknown);
     for (const [symbol, values] of parsed.bars) {
       const existing = fetched.get(symbol) ?? emptyBars();
+      existing.times.push(...values.times);
+      existing.opens.push(...values.opens);
       existing.highs.push(...values.highs);
       existing.lows.push(...values.lows);
       existing.closes.push(...values.closes);
+      existing.volumes.push(...values.volumes);
       fetched.set(symbol, existing);
     }
     nextPageToken = parsed.nextPageToken;
     if (!nextPageToken) break;
   }
+
+  assertScannerAlpacaPaginationComplete(nextPageToken);
 
   return fetched;
 };
@@ -299,15 +340,6 @@ const chunk = <Value>(values: readonly Value[], size: number): Value[][] => {
   }
   return chunks;
 };
-
-const alpacaChunkSize = (bars: number) =>
-  Math.max(
-    1,
-    Math.min(
-      ALPACA_MAX_SYMBOLS_PER_REQUEST,
-      Math.floor(ALPACA_PAGE_BARS / Math.max(bars * PAGE_HEADROOM, 1)),
-    ),
-  );
 
 /**
  * Fetches the symbols that are not cached yet and caches everything it learns, including the
@@ -323,7 +355,7 @@ const loadBars = async (
 ): Promise<void> => {
   const headers = getAlpacaHeaders();
   if (!headers) throw new Error('These conditions need Alpaca credentials for historical bars.');
-  const chunkSize = alpacaChunkSize(bars);
+  const chunkSize = scannerAlpacaChunkSize(bars, timeframe);
   const chunks = chunk(symbols, chunkSize);
   let unresolved = 0;
   let lastFailure: unknown = null;
@@ -348,9 +380,12 @@ const loadBars = async (
           symbol,
           timeframe,
           {
+            times: values.times.slice(-SCANNER_MAX_DAILY_BARS),
+            opens: values.opens.slice(-SCANNER_MAX_DAILY_BARS),
             highs: values.highs.slice(-SCANNER_MAX_DAILY_BARS),
             lows: values.lows.slice(-SCANNER_MAX_DAILY_BARS),
             closes: values.closes.slice(-SCANNER_MAX_DAILY_BARS),
+            volumes: values.volumes.slice(-SCANNER_MAX_DAILY_BARS),
           },
           bars,
         );
@@ -383,6 +418,16 @@ const warmBars = (
     });
 };
 
+const toCandles = (bars: DailyBars): Candle[] =>
+  bars.closes.map((close, index) => ({
+    time: bars.times[index]!,
+    open: bars.opens[index]!,
+    high: bars.highs[index]!,
+    low: bars.lows[index]!,
+    close,
+    volume: bars.volumes[index]!,
+  }));
+
 /**
  * Attaches every locally rebuilt value a query needs — slopes, S/R levels, or both — to the
  * rows that can carry it. Only the rows the rest of the query already keeps are resolved,
@@ -399,7 +444,12 @@ export const resolveScannerLocalSeries = async (
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
-  if (slopeRequests.length === 0 && levelRequests.length === 0) {
+  const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
+  if (
+    slopeRequests.length === 0 &&
+    levelRequests.length === 0 &&
+    volumeLevelRequests.length === 0
+  ) {
     return { rows: [...rows], warnings: [] };
   }
 
@@ -419,6 +469,9 @@ export const resolveScannerLocalSeries = async (
   for (const request of levelRequests) {
     need(request.timeframe, requiredLevelBars([request]));
   }
+  for (const request of volumeLevelRequests) {
+    need(request.timeframe, requiredVolumeLevelBars([request]));
+  }
 
   if (options.complete && symbols.length > SCANNER_MAX_COMPLETE_LOCAL_CANDIDATES) {
     throw new ScannerLocalSeriesLimitError(
@@ -434,7 +487,7 @@ export const resolveScannerLocalSeries = async (
     const { missing } = readCachedBars(symbols, bars, timeframe);
     missingByTimeframe.set(timeframe, missing);
     estimatedProviderRequests +=
-      Math.ceil(missing.length / alpacaChunkSize(bars)) *
+      Math.ceil(missing.length / scannerAlpacaChunkSize(bars, timeframe)) *
       ALPACA_MAX_PAGES *
       ALPACA_FETCH_ATTEMPTS_PER_PAGE *
       ALPACA_FEED_ATTEMPT_MULTIPLIER;
@@ -483,6 +536,10 @@ export const resolveScannerLocalSeries = async (
       for (const request of levelRequests) {
         if (request.timeframe !== timeframe) continue;
         Object.assign(values, scannerLevelValues(bars.highs, bars.lows, request));
+      }
+      for (const request of volumeLevelRequests) {
+        if (request.timeframe !== timeframe) continue;
+        Object.assign(values, scannerVolumeLevelValues(toCandles(bars), request));
       }
     }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];

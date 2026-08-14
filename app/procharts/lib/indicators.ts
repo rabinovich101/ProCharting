@@ -1219,6 +1219,16 @@ export interface VolumeSupportResistanceOptions {
   fibWeight: number;
 }
 
+/** Shared computational defaults used by both the chart catalog and the scanner. */
+export const VOLUME_SUPPORT_RESISTANCE_DEFAULTS = {
+  pivotBars: 10,
+  maxLevels: 8,
+  minScore: 1,
+  lookbackBars: 300,
+  mergePercent: 0.5,
+  fibWeightPercent: 30,
+} as const;
+
 const SR_MAX_LEVELS = 20;
 const SR_TOUCH_CAP = 5;
 const SR_REJECTION_CAP = 4;
@@ -4384,12 +4394,12 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     pane: 'price',
     formula: 'vwsr',
     defaults: {
-      period: 10,
-      period2: 8,
-      period3: 1,
-      period4: 300,
-      percent: 0.5,
-      multiplier: 30,
+      period: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.pivotBars,
+      period2: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.maxLevels,
+      period3: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.minScore,
+      period4: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.lookbackBars,
+      percent: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.mergePercent,
+      multiplier: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.fibWeightPercent,
       color: '#f23645',
       secondaryColor: '#089981',
     },

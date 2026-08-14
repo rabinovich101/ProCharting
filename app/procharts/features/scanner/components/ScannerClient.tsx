@@ -33,6 +33,7 @@ import {
   SCANNER_FILTER_TARGETS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
+  isScannerBreakLevelField,
   isScannerCrossField,
   isScannerCrossOperator,
   isScannerComparableIndicatorField,
@@ -43,7 +44,9 @@ import {
   isScannerMovingAverageField,
   isScannerPercentOperator,
   isScannerRangeOperator,
+  isScannerResistanceLevelField,
   isScannerSlopeField,
+  isScannerVolumeLevelField,
   parseScannerNumber,
   parseScannerPivotBars,
   parseScannerPresetDefinition,
@@ -100,10 +103,10 @@ import {
   filterInputPlaceholder,
   filterInputType,
   matchingPresetId,
+  levelParametersSummary,
   movingAveragePresets,
   operatorLabel,
   percentSummary,
-  pivotBarsSummary,
   slopeSummary,
   targetSummary,
   type FilterPreset,
@@ -530,11 +533,19 @@ function ScannerWorkspace() {
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
-    } else if (isScannerLevelField(field)) {
+    } else if (isScannerBreakLevelField(field)) {
       setEditingLine('');
       // The pivot geometry: Left Bars and Right Bars, on the indicator's own defaults.
       setEditingLength(existing?.length ?? SCANNER_PIVOT_BARS_DEFAULT);
       setEditingLength2(existing?.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
+      setEditingTimeframe(
+        (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
+          SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
+    } else if (isScannerVolumeLevelField(field)) {
+      setEditingLength('');
+      setEditingLength2('');
+      setEditingLine('');
       setEditingTimeframe(
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
@@ -624,7 +635,7 @@ function ScannerWorkspace() {
     if (needsValue && !value && !slope) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
     if (
-      isScannerLevelField(editingField) &&
+      isScannerBreakLevelField(editingField) &&
       (parseScannerPivotBars(editingLength) === null ||
         parseScannerPivotBars(editingLength2) === null)
     )
@@ -648,11 +659,12 @@ function ScannerWorkspace() {
             timeframe: editingTimeframe,
           }
         : {}),
-      // The pivot bars ride in the same slots as an indicator's lengths, and the levels are
-      // rebuilt on whichever timeframe the chip asks for.
-      ...(isScannerLevelField(editingField)
+      // S/R Breaks carries its pivot geometry; both local level families carry timeframe.
+      ...(isScannerBreakLevelField(editingField)
         ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
-        : {}),
+        : isScannerVolumeLevelField(editingField)
+          ? { timeframe: editingTimeframe }
+          : {}),
       ...(comparesSeries
         ? {
             target,
@@ -795,7 +807,7 @@ function ScannerWorkspace() {
     if (isScannerLevelField(filter.field)) {
       return [
         label,
-        pivotBarsSummary(filter),
+        levelParametersSummary(filter),
         INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
         suffix,
       ]
@@ -823,7 +835,12 @@ function ScannerWorkspace() {
     .map((filter) => ({
       key: filter.field as ScannerLevelField,
       label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
-      sublabel: `${pivotBarsSummary(filter)} ${INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)]}`,
+      sublabel: [
+        levelParametersSummary(filter),
+        INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
+      ]
+        .filter(Boolean)
+        .join(' '),
       format: 'percent' as const,
       numeric: true,
       levelFilterIdentity: scannerFilterIdentity(filter),
@@ -922,7 +939,7 @@ function ScannerWorkspace() {
   /** An S/R level is being edited but one of its pivot bars is not a usable whole number. */
   const editingPivotBarsIncomplete = Boolean(
     editingField &&
-      isScannerLevelField(editingField) &&
+      isScannerBreakLevelField(editingField) &&
       (parseScannerPivotBars(editingLength) === null ||
         parseScannerPivotBars(editingLength2) === null),
   );
@@ -1312,7 +1329,7 @@ function ScannerWorkspace() {
                           </label>
                         </div>
                       )}
-                      {isScannerLevelField(editingField) && (
+                      {isScannerBreakLevelField(editingField) && (
                         <div className={styles.indicatorParameters} aria-label="Pivot parameters">
                           <label className={styles.parameterField}>
                             <span>Left bars</span>
@@ -1334,6 +1351,26 @@ function ScannerWorkspace() {
                               onChange={(event) => setEditingLength2(event.target.value)}
                             />
                           </label>
+                          <label className={styles.parameterField}>
+                            <span>Timeframe</span>
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                              }
+                            >
+                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                      {isScannerVolumeLevelField(editingField) && (
+                        <div className={styles.indicatorParameters} aria-label="S/R Vol parameters">
                           <label className={styles.parameterField}>
                             <span>Timeframe</span>
                             <select
@@ -1677,7 +1714,7 @@ function ScannerWorkspace() {
                                 Fast and slow lengths must be different.
                               </p>
                             )}
-                          {isScannerLevelField(editingField) &&
+                          {isScannerBreakLevelField(editingField) &&
                             (editingPivotBarsIncomplete ? (
                               <p className={styles.numericHint}>
                                 Left and right bars must be whole bars, 1–{SCANNER_MAX_PIVOT_BARS}.
@@ -1685,14 +1722,26 @@ function ScannerWorkspace() {
                             ) : (
                               <p className={styles.numericHint}>
                                 Distance from the last price to the most recent confirmed pivot{' '}
-                                {editingField === 'srResistanceDistance' ? 'high' : 'low'}, with{' '}
+                                {isScannerResistanceLevelField(editingField) ? 'high' : 'low'}, with{' '}
                                 {editingLength} bars left and {editingLength2} right, rebuilt from{' '}
                                 {INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]} bars exactly as
                                 the S/R Breaks indicator draws it. Positive means the level is still{' '}
-                                {editingField === 'srResistanceDistance' ? 'above' : 'below'} price;
-                                negative means price already broke it.
+                                {isScannerResistanceLevelField(editingField) ? 'above' : 'below'}{' '}
+                                price; negative means price already broke it.
                               </p>
                             ))}
+                          {isScannerVolumeLevelField(editingField) && (
+                            <p className={styles.numericHint}>
+                              Distance from the last price to the nearest volume-scored{' '}
+                              {isScannerResistanceLevelField(editingField)
+                                ? 'resistance above'
+                                : 'support below'}{' '}
+                              the last bar, rebuilt from{' '}
+                              {INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]} OHLCV bars with the
+                              built-in S/R Vol defaults. Positive means the level is still ahead;
+                              negative means price already crossed it.
+                            </p>
+                          )}
                           {NUMERIC_FILTERS.has(editingField) &&
                             !isScannerIndicatorField(editingField) &&
                             !isScannerLevelField(editingField) && (

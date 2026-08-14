@@ -6,7 +6,7 @@ import {
   isScannerLevelFilterActive,
   normalizeScannerFieldFilters,
   resolveScannerLevelValue,
-  scannerLevelTimeframe,
+  scannerFilterIdentity,
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
@@ -132,10 +132,7 @@ const scannerLevelSummary = (
     const value = resolveScannerLevelValue(row, filter);
     if (value === undefined) continue;
     const sameField = active.filter((other) => other.field === filter.field);
-    const key =
-      sameField.length > 1
-        ? `${filter.field}:${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}:${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}:${scannerLevelTimeframe(filter)}`
-        : filter.field;
+    const key = sameField.length > 1 ? scannerFilterIdentity(filter) : filter.field;
     summary[key] = Number(value.toFixed(4));
   }
   return summary;
@@ -910,6 +907,9 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'bars (default 15/15), timeframe picks the bars the levels are rebuilt on (default 1D), ' +
       'they are US stocks only, and "within 2% of breaking out on the weekly" is ' +
       '{field: "srResistanceDistance", operator: "between", value: "0", valueTo: "2", timeframe: "1W"}. ' +
+      'srVolumeResistanceDistance and srVolumeSupportDistance use the same signed-distance ' +
+      'semantics for the nearest levels drawn by S/R Vol with its built-in defaults; timeframe ' +
+      'selects their OHLCV bars and no length parameter is accepted. ' +
       'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
       'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
@@ -950,7 +950,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 type: 'string',
                 enum: [...SCANNER_INDICATOR_TIMEFRAMES],
                 description:
-                  'Optional indicator timeframe, and the bars the S/R levels are rebuilt on. Defaults to 1D.',
+                  'Optional indicator timeframe, and the bars the S/R Breaks or S/R Vol levels are rebuilt on. Defaults to 1D.',
               },
               line: {
                 type: 'string',

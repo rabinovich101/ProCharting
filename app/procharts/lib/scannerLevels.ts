@@ -1,5 +1,15 @@
-import { calculatePivotPointsFromSeries } from './indicators';
-import { scannerLevelColumn, type ScannerLevelRequest } from './scanner';
+import {
+  calculatePivotPointsFromSeries,
+  calculateVolumeSupportResistance,
+  VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
+  type Candle,
+} from './indicators';
+import {
+  scannerLevelColumn,
+  scannerVolumeLevelColumn,
+  type ScannerLevelRequest,
+  type ScannerVolumeLevelRequest,
+} from './scanner';
 import { SCANNER_MAX_DAILY_BARS } from './scannerSlope';
 
 /**
@@ -21,6 +31,17 @@ export const requiredLevelBars = (requests: readonly ScannerLevelRequest[]): num
     const window = (request.leftBars + request.rightBars + 1) * LEVEL_WINDOWS + 10;
     return Math.max(bars, Math.min(SCANNER_MAX_DAILY_BARS, window));
   }, 0);
+
+/** Extra history lets Wilder ATR settle before the indicator's 300-bar scoring window. */
+const VOLUME_LEVEL_WARMUP_BARS = 100;
+
+export const requiredVolumeLevelBars = (requests: readonly ScannerVolumeLevelRequest[]): number =>
+  requests.length === 0
+    ? 0
+    : Math.min(
+        SCANNER_MAX_DAILY_BARS,
+        VOLUME_SUPPORT_RESISTANCE_DEFAULTS.lookbackBars + VOLUME_LEVEL_WARMUP_BARS,
+      );
 
 /**
  * The level a trader can see right now, under the request's synthetic column keys.
@@ -54,5 +75,40 @@ export const scannerLevelValues = (
     scannerLevelColumn(field, request.leftBars, request.rightBars, request.timeframe);
   if (resistance !== undefined) values[column('srResistanceDistance')] = resistance;
   if (support !== undefined) values[column('srSupportDistance')] = support;
+  return values;
+};
+
+/** The nearest default S/R Vol level on either side, from exactly the levels the chart draws. */
+export const scannerVolumeLevelValues = (
+  candles: Candle[],
+  request: ScannerVolumeLevelRequest,
+): Record<string, number> => {
+  const defaults = VOLUME_SUPPORT_RESISTANCE_DEFAULTS;
+  const levels = calculateVolumeSupportResistance(candles, {
+    pivotBars: defaults.pivotBars,
+    mergePercent: defaults.mergePercent,
+    maxLevels: defaults.maxLevels,
+    minScore: defaults.minScore,
+    lookbackBars: defaults.lookbackBars,
+    fibWeight: defaults.fibWeightPercent / 100,
+  });
+  const resistance = levels
+    .filter((level) => level.kind === 'resistance')
+    .reduce<
+      number | undefined
+    >((nearest, level) => (nearest === undefined || level.price < nearest ? level.price : nearest), undefined);
+  const support = levels
+    .filter((level) => level.kind === 'support')
+    .reduce<
+      number | undefined
+    >((nearest, level) => (nearest === undefined || level.price > nearest ? level.price : nearest), undefined);
+
+  const values: Record<string, number> = {};
+  if (resistance !== undefined) {
+    values[scannerVolumeLevelColumn('srVolumeResistanceDistance', request.timeframe)] = resistance;
+  }
+  if (support !== undefined) {
+    values[scannerVolumeLevelColumn('srVolumeSupportDistance', request.timeframe)] = support;
+  }
   return values;
 };

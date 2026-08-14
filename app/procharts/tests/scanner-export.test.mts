@@ -31,7 +31,7 @@ const row: ScannerRow = {
   low: 205,
   volume: 50_000_000,
   quoteVolume: 10_500_000_000,
-  technicals: { 'SRR@15:15': 212.1 },
+  technicals: { 'SRR@15:15': 212.1, SRVR: 214.2 },
 };
 
 const visibleColumns: ScannerTableColumn[] = [
@@ -103,6 +103,30 @@ test('reconnects a serialized S/R column to its active filter', () => {
   );
   assert.ok(columns);
   assert.equal(formatScannerTableValue(row, columns[0]), '+1.00%');
+});
+
+test('reconnects a serialized S/R Vol column to its timeframe-specific filter', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'srVolumeResistanceDistance',
+    operator: 'between',
+    value: '0',
+    valueTo: '3',
+    timeframe: '1D',
+  };
+  const columns = parseScannerExportColumns(
+    [
+      {
+        key: 'srVolumeResistanceDistance',
+        label: 'Vol % to R',
+        sublabel: '1D',
+        format: 'percent',
+        levelFilterIdentity: scannerFilterIdentity(filter),
+      },
+    ],
+    [filter],
+  );
+  assert.ok(columns);
+  assert.equal(formatScannerTableValue(row, columns[0]), '+2.00%');
 });
 
 test('accepts the current Custom and Income statement view columns', () => {
