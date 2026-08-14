@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { ProChartingLogo } from '@/components/brand-logo';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
+import { BACKTESTER_MAX_BARS } from '@/lib/mcp/backtesterVocabulary';
 import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscriptDiagnostics';
 import { ProScriptEditor } from '@/features/strategy/components/ProScriptEditor';
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
@@ -67,7 +68,6 @@ const DIAGNOSTIC_DEBOUNCE_MS = 220;
 const CREATE_RECOVERY_DELAYS_MS = [0, 250, 750, 1_500, 3_000] as const;
 const RESULT_PAGE_SIZE = 100;
 const MIN_BARS = 100;
-const MAX_BARS = 1_000;
 const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,29}$/;
 
 const EMPTY_UNIVERSE: UniverseResponse = {
@@ -255,7 +255,7 @@ function BacktesterWorkspace() {
   const [selectedSymbols, setSelectedSymbols] = useState<UniverseSecurity[]>([]);
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [timeframe, setTimeframe] = useState<BacktesterTimeframe>('1d');
-  const [bars, setBars] = useState(MAX_BARS);
+  const [bars, setBars] = useState(TIMEFRAME_RECOMMENDED_BARS['1d']);
   const [fromDate, setFromDate] = useState('');
   const [throughDate, setThroughDate] = useState('');
   const [universe, setUniverse] = useState<UniverseResponse>(EMPTY_UNIVERSE);
@@ -320,8 +320,9 @@ function BacktesterWorkspace() {
     !runActionPending &&
     !dateRangeError &&
     source.trim().length > 0 &&
+    Number.isInteger(bars) &&
     bars >= MIN_BARS &&
-    bars <= MAX_BARS &&
+    bars <= BACKTESTER_MAX_BARS &&
     (strategyLanguage !== 'python' || scope === 'selected') &&
     (scope === 'all' ? Boolean(universe.version && universe.total > 0) : selectedCount > 0);
 
@@ -975,10 +976,10 @@ function BacktesterWorkspace() {
             </label>
 
             <label className={styles.compactField}>
-              <span>Bars</span>
+              <span>Max bars</span>
               <input
                 disabled={activeRun || runActionPending || runRestorePending}
-                max={MAX_BARS}
+                max={BACKTESTER_MAX_BARS}
                 min={MIN_BARS}
                 onChange={(event) => handleBarsChange(Number(event.target.value))}
                 step={100}
@@ -1001,7 +1002,7 @@ function BacktesterWorkspace() {
                 UTC range
               </span>
               <span className={styles.dateRangeHint} id={dateRangeHintId}>
-                Optional · inclusive · Bars cap
+                Optional · inclusive · max bars within range
               </span>
             </span>
             <label className={`${styles.compactField} ${styles.dateField}`}>
@@ -1046,8 +1047,9 @@ function BacktesterWorkspace() {
                 {fromDate
                   ? 'The dated 90% gate uses a scheduled US-session estimate only as a minimum total-row floor; it does not filter sessions or prove regular-session completeness. '
                   : 'Symbols need at least 90% of Bars. '}
-                Provider/session mix may differ by symbol, especially intraday. Bars caps each
-                symbol · {dateRangeContext} · Current US listings · {timeframe} · universe{' '}
+                Provider/session mix may differ by symbol, especially intraday. Max bars applies
+                inside the range for each symbol · {dateRangeContext} · Current US listings ·{' '}
+                {timeframe} · universe{' '}
                 {run?.universeVersion || universe.version || 'loading'}
               </span>
             ) : (

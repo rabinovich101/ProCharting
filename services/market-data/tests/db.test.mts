@@ -52,6 +52,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,
@@ -87,6 +88,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   assert.match(queries[0]!, /trade\.trade/);
   assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
   assert.match(queries[1]!, /strategy_backtest_runs_date_window/);
+  assert.match(queries[1]!, /strategy_backtest_runs_bars_v2/);
   assert.match(queries[1]!, /strategy_backtest_runs_language/);
   assert.match(queries[1]!, /strategy_backtest_runs_python_selected_scope/);
   assert.match(queries[1]!, /strategy_backtest_runs_lowered_source/);
@@ -108,6 +110,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: false,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,
@@ -130,6 +133,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: false,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,
@@ -152,6 +156,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: false,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,
@@ -165,6 +170,29 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   } as unknown as Db;
   assert.equal(await healthCheck(missingDateWindowDb), false);
 
+  const missingLargeBarWindowDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                large_bar_windows_ready: false,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingLargeBarWindowDb), false);
+
   const missingStrategyLanguageConstraintDb = {
     query: async (text: string) =>
       text.includes('pg_catalog.pg_constraint')
@@ -174,6 +202,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: false,
@@ -196,6 +225,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,
@@ -218,6 +248,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,
@@ -240,6 +271,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,

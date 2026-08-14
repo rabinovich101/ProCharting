@@ -1099,7 +1099,7 @@ test.describe('advanced backtester', () => {
     expect(symbols.slice(0, 3)).toEqual(['AAPL', 'S000', 'S001']);
   });
 
-  test('searches a capped universe, runs selected symbols, and polls to completion', async ({
+  test('searches a capped universe, runs 15,000 dated bars, and polls to completion', async ({
     page,
   }) => {
     const mocks = await installBacktesterMocks(page, { completeOnPoll: true, resultTotal: 2 });
@@ -1124,10 +1124,12 @@ test.describe('advanced backtester', () => {
     await dialog.getByRole('button', { name: 'Apply 2' }).click();
 
     await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
-    await page.getByLabel('Bars').fill('700');
+    await page.getByLabel('Max bars').fill('15000');
     await page.getByLabel('From').fill('2024-01-02');
     await page.getByLabel('Through').fill('2024-12-31');
-    await page.getByRole('button', { name: 'Run backtest on 2 symbols' }).click();
+    const runButton = page.getByRole('button', { name: 'Run backtest on 2 symbols' });
+    await expect(runButton).toBeEnabled();
+    await runButton.click();
     await expect(page.getByRole('progressbar', { name: 'Backtest progress' })).toBeVisible();
 
     await expect.poll(() => mocks.createBodies.length).toBe(1);
@@ -1136,7 +1138,7 @@ test.describe('advanced backtester', () => {
       symbols: ['AAPL', 'T000'],
       universeVersion: UNIVERSE_VERSION,
       timeframe: '1w',
-      requestedBars: 700,
+      requestedBars: 15_000,
       startTime: Date.UTC(2024, 0, 2),
       endTime: Date.UTC(2025, 0, 1),
     });
@@ -1167,7 +1169,7 @@ test.describe('advanced backtester', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Complete' })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Selected 2' })).toBeChecked();
     await expect(page.getByLabel('Timeframe')).toHaveValue('1w');
-    await expect(page.getByLabel('Bars')).toHaveValue('700');
+    await expect(page.getByLabel('Max bars')).toHaveValue('15000');
     await expect(page.getByLabel('From')).toHaveValue('2024-01-02');
     await expect(page.getByLabel('Through')).toHaveValue('2024-12-31');
     await expect(page.getByText('From (UTC)', { exact: true }).locator('..')).toContainText(
@@ -1175,6 +1177,9 @@ test.describe('advanced backtester', () => {
     );
     await expect(page.getByText('Through (UTC)', { exact: true }).locator('..')).toContainText(
       'Dec 31, 2024',
+    );
+    await expect(page.getByText('Bars cap', { exact: true }).locator('..')).toContainText(
+      '15,000',
     );
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
       'aria-selected',
@@ -1510,7 +1515,7 @@ test.describe('advanced backtester', () => {
     await page.goto('/backtester?symbol=AAPL&timeframe=1M');
 
     const timeframe = page.getByLabel('Timeframe');
-    const bars = page.getByLabel('Bars');
+    const bars = page.getByLabel('Max bars');
     await expect(timeframe).toHaveValue('1M');
     await expect(bars).toHaveValue('120');
     await timeframe.selectOption('30m');
@@ -1610,7 +1615,7 @@ test.describe('advanced backtester', () => {
         .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)),
     ).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h', '1d', '1w', '1M']);
     await timeframe.selectOption('1m');
-    await page.getByLabel('Bars').fill('500');
+    await page.getByLabel('Max bars').fill('500');
     await page.getByRole('button', { name: 'Run backtest on 12,690 symbols' }).click();
 
     await expect.poll(() => mocks.createBodies.length).toBe(1);
@@ -1645,7 +1650,7 @@ test.describe('advanced backtester', () => {
     await expect.poll(() => mocks.getStatusCalls()).toBeGreaterThan(statusCallsBeforeReload);
     await expect(page.getByRole('radio', { name: 'All 12,690' })).toBeChecked();
     await expect(page.getByLabel('Timeframe')).toHaveValue('1M');
-    await expect(page.getByLabel('Bars')).toHaveValue('500');
+    await expect(page.getByLabel('Max bars')).toHaveValue('500');
   });
 
   test('shows an accessible trade ledger with Strategy Lab columns and normalized trade tones', async ({

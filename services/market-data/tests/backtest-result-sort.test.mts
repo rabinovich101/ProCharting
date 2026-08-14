@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   BACKTEST_ENGINE_VERSION,
+  BACKTEST_MAX_BARS,
   BACKTEST_RESULT_SORTS,
   BACKTEST_TRADE_SORTS,
   getBacktestResults,
@@ -12,6 +13,7 @@ import {
 } from '../src/backtests.ts';
 import { INTERVALS } from '../src/intervals.ts';
 import {
+  BACKTESTER_MAX_BARS,
   BACKTESTER_RESULT_SORTS,
   BACKTESTER_TIMEFRAMES,
   BACKTESTER_TRADE_SORTS,
@@ -184,6 +186,7 @@ test('the MCP vocabulary matches the service whitelists it duplicates', () => {
   // different runtime, and the stdio bundler only aliases `@/` into the app. The
   // MCP tool schemas therefore restate these lists, and this is what keeps the
   // restatement honest.
+  assert.equal(BACKTESTER_MAX_BARS, BACKTEST_MAX_BARS);
   assert.deepEqual([...BACKTESTER_RESULT_SORTS], Object.keys(BACKTEST_RESULT_SORTS));
   assert.deepEqual([...BACKTESTER_TRADE_SORTS], Object.keys(BACKTEST_TRADE_SORTS));
   assert.deepEqual([...BACKTESTER_TIMEFRAMES], [...INTERVALS]);

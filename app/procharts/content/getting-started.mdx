@@ -25,11 +25,11 @@ support the **All stocks** scope yet.
 
 ### Choose the data window
 
-Set a timeframe and a bar count from `100` through `1000`. You can also add From and Through dates;
+Set a timeframe and a maximum bar count from `100` through `100000`. You can also add From and Through dates;
 those dates are interpreted in UTC. The Backtester does not load hidden candles from before the
 From date, so begin the range early enough to include indicator warm-up. For a strategy that can
-still signal and fill inside the requested window, keep the largest lookback below the requested
-bar count rather than using the compiler's larger syntax ceiling.
+still signal and fill inside the requested window, keep the largest lookback comfortably below the
+requested bar count so the strategy has room to warm up and fill.
 
 </Steps>
 
@@ -74,7 +74,7 @@ momentum = rsi(close, 14)
 ```
 
 Assignments are evaluated for every bar. The compiler accepts whole-number lookbacks from `1`
-through `2000`, but the Backtester currently supplies at most `1000` bars per run. A lookback equal
+through `2000`, while the Backtester can supply up to `100000` cached bars per symbol. A lookback equal
 to the run size becomes available at best on the final bar; `rsi()` needs one additional candle.
 Cross rules also need a prior finite value, then a signal bar and a following bar for the fill.
 Leave several bars beyond warm-up rather than sizing the lookback to the full run. The compiler

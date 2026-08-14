@@ -858,7 +858,10 @@ rows in this table and therefore expose an honest empty trade ledger. Migration
 `014_strategy_backtest_python.sql` adds the non-null `strategy_language` identity
 and nullable `lowered_strategy_source`, defaults historical and omitted-language
 rows to `proscript`, and enforces the language allowlist, Python's selected-only
-scope, and the one-source-versus-two-source shape described above. A
+scope, and the one-source-versus-two-source shape described above. Migration
+`015_strategy_backtest_large_bar_windows.sql` replaces the original 1,000-bar
+database check with the ProScript runtime's existing 100,000-bar absolute ceiling;
+the versioned constraint name lets readiness reject a service/schema mismatch. A
 market-data-service worker atomically leases queued
 or stale-running jobs, compiles the frozen ProScript source once, resumes by
 skipping
@@ -886,12 +889,13 @@ defaults to eight queued/running jobs across replicas; excess requests receive 4
 and the app proxy preserves the service's `Retry-After` guidance.
 Terminal runs default to 30-day retention and are deleted in bounded, hourly batches
 with target/result/trade cascades.
-Market-data readiness checks both the durable table/column contract and that the
-retired daily-only constraint is absent, so a skipped/stale migration fails `/health`
-before a non-daily job can reach PostgreSQL as a raw constraint error.
+Market-data readiness checks the durable table/column contract, the versioned
+large-window constraint, and that the retired daily-only constraint is absent, so
+a skipped/stale migration fails `/health` before a job can reach PostgreSQL as a
+raw constraint error.
 
 Full-universe runs support `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`,
-`1d`, `1w`, and `1M`, remain capped at 1,000 bars per symbol, and are cache-only:
+`1d`, `1w`, and `1M`, remain capped at 100,000 bars per symbol, and are cache-only:
 the worker reads `market_candles` directly and records missing/insufficient cached
 history as a symbol failure instead of invoking request-time Yahoo/Alpaca gap-fill.
 Legacy latest-N runs require 90% of the requested bar count. Date-window runs use
@@ -900,7 +904,7 @@ estimate for the frozen window, including ordinary holidays, observed holidays,
 early closes, Eastern DST, partial-today completion, and derived-hour bucket
 alignment. The compact calendar is a scheduled-session heuristic and does not model
 exceptional exchange closures. Short windows are therefore not compared with an
-unrelated 1,000-bar request. This estimate sets only a minimum total cached-row
+unrelated maximum-bar request. This estimate sets only a minimum total cached-row
 admission floor: ProScript executes every completed provider candle already stored
 in `market_candles`, including off-session rows. It neither filters or normalizes
 sessions nor proves regular-session completeness. Provider/session composition can
@@ -918,7 +922,10 @@ Selected runs use the same durable path with at most 500 symbols. All inputs fre
 the universe version, strategy source/hash, timeframe, bar count, optional UTC
 window, and `asOf` cutoff. A window is filtered before the trailing per-symbol Bars
 cap, and ProScript receives no hidden pre-window warm-up rows, so it cannot create
-trades before From. In date-window mode, daily rows become safe at the next UTC
+trades before From. The UI and durable API admit up to 100,000, which is the engine's
+absolute compatibility guard; it is intentionally not higher because execution
+materializes per-bar series and equity arrays in worker memory. In date-window mode,
+daily rows become safe at the next UTC
 midnight, weekly rows at Saturday 00:00 UTC, and monthly rows at the next month
 boundary; derived hourly aggregates retain the extra one-hour constituent guard.
 Legacy null-window runs retain their original completion rules so an active durable

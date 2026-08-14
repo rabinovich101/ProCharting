@@ -73,8 +73,8 @@ names, settings, previously defined series, and the lowerer's reserved words: `e
 ## Indicator functions
 
 Indicator calls return a series. Arguments are positional only. Every `length` is a whole-number
-literal from `1` through `2000`. This is the compiler limit; the Backtester run control currently
-requests only `100` through `1000` bars, so lookbacks must be shorter than that run window to warm
+literal from `1` through `2000`. This is the compiler limit; the Backtester run control accepts
+`100` through `100000` bars, so lookbacks must be shorter than that run window to warm
 up early enough for a normal next-open fill.
 
 ### `sma(source, length)`

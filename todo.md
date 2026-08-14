@@ -1,69 +1,95 @@
-# TODO: TradingView-style technical indicator scanner filters
+# TODO: Flexible long-range backtester history
 
-Goal: make Bollinger Bands a first-class stock-scanner filter matching the supplied
-TradingView recording, and expose the other already provider-backed channel/overlay
-indicators through the same scanner contract without adding a parallel calculation path.
+Goal: remove the durable backtester’s 1,000-bar bottleneck, support practical
+15,000+ bar runs up to the strategy engine’s existing 100,000-bar safety ceiling,
+and prove that explicit UTC date ranges and the requested bar maximum select the
+same deterministic candle window.
 
 ## Implementation checklist
 
-- [x] 1. Inspect the recording and existing scanner architecture
-  - Confirmed the reference is a filter builder, not an added result-table column.
-  - Confirmed the app already supports parameterized technical filters and has hidden
-    provider mappings for Bollinger Bands, Donchian Channels, Keltner Channels,
-    Ichimoku Cloud, and Parabolic SAR as moving-average comparison targets.
-  - Verified TradingView's served Bollinger columns for length 20 and 50, including
-    `BB.upper_50`, `BB.basis_50`, and `BB.lower_50` plus timeframe/history modifiers.
-- [x] 2. Extend the shared scanner indicator contract
-  - Promote Bollinger Bands, Donchian Channels, Keltner Channels, Ichimoku Cloud, and
-    Parabolic SAR to validated first-class indicator fields.
-  - Add a source-line parameter for multi-line indicators, while keeping `targetLine`
-    independent for indicator-to-indicator comparisons.
-  - Map source values, previous-bar values, timeframes, Bollinger 20/50 lengths,
-    dynamic provider-column collection, identity/deduplication, and filtering through
-    the existing `ScannerFieldFilter` pipeline.
-- [x] 3. Add the TradingView-style scanner UI flow
-  - Add the new fields to the searchable Technicals catalog and surface Bollinger Bands
-    on the quick filter rail.
-  - Add curated Bollinger presets from the recording before Manual setup.
-  - Add source plot, length, timeframe, condition, target, target length/plot, and value
-    controls using the existing scanner popover and design-system recipes.
-  - Restore every parameter correctly when an applied chip is reopened.
-- [x] 4. Keep all scanner entry points on the same contract
-  - Preserve URL and saved-preset round trips through shared validation.
-  - Pass the new source-line parameter through the `scan_market` MCP handler.
-- [x] 5. Add regression coverage
-  - [x] Unit-test raw TradingView column names, validation, column budgeting, comparisons,
-        crosses, identities, parsing, and evaluation for the new indicators.
-  - [x] Add a focused Playwright flow for discovery, presets, Manual setup, applying a
-        Bollinger filter, result filtering, and editor restoration.
-- [x] 6. Update architecture documentation
-  - Document the promoted indicator family, Bollinger length/plot mapping, shared
-    comparison semantics, and stock-only provider constraint in `ARCHITECTURE.md`.
-- [x] 7. Verify implementation quality
-  - Run scanner unit tests, scanner export/related suites, TypeScript, lint, and build
-    checks in proportion to the changed surface.
-  - Run the scanner in Playwright with devtools evidence, test the primary interaction
-    end to end, check console/network failures, and visually compare the reference and
-    implementation at the same desktop state.
-  - Save a passing `design-qa.md`, then remove temporary screenshots/video frames and
-    stop temporary development processes.
-- [x] 8. Review and publish
-  - Review the final diff for unrelated edits, update this checklist/review, commit,
-    push, and leave the worktree clean.
+- [x] 1. Trace the complete bar/date pipeline and establish the real constraints
+  - Confirmed the UI sends paired inclusive From/Through dates as UTC-midnight
+    `startTime` and exclusive-next-midnight `endTime` values.
+  - Confirmed the worker freezes those dates, reads only cached candles through the
+    cutoff, filters completed candles to `[startTime, endTime)`, and takes the latest
+    `requestedBars` inside that range.
+  - Located all three 1,000-bar enforcement points: the UI input, service validation,
+    and `strategy_backtest_runs_bars` PostgreSQL constraint.
+  - Confirmed the ProScript runtime already permits 100,000 candles and the database
+    loader uses a bounded `LIMIT`, making 100,000 the smallest consistent existing
+    system ceiling rather than a new arbitrary limit.
+
+- [x] 2. Expand the durable contract without changing date-window semantics
+  - Raise the UI and market-data service maximum from 1,000 to 100,000 bars.
+  - Keep recommendations as lightweight defaults while allowing manual values such
+    as 15,000, and retain integer/min/max validation at both boundaries.
+  - Keep Bars as the trailing per-symbol maximum inside an optional UTC range so the
+    range and count remain deterministic even when symbols have different cache depth.
+  - Adjust user-facing copy so the larger ceiling and date/count relationship are
+    clear in the editor and run summary.
+
+- [x] 3. Migrate and guard the database contract
+  - Add a forward-only migration replacing the 1,000-bar check with a validated
+    2–100,000 constraint; do not rewrite historical migrations.
+  - Extend readiness capability checks so an old database schema cannot accept a
+    service binary that advertises large runs and then fail during insertion.
+  - Add focused database/readiness coverage for the new migration capability.
+
+- [x] 4. Add regression coverage for large and date-correlated windows
+  - Verify service admission accepts 15,000 and 100,000 while rejecting 100,001.
+  - Exercise a synthetic range longer than 15,000 candles and assert the result is
+    exactly the latest 15,000 completed candles inside the inclusive UI date range,
+    with no candle before From or after Through.
+  - Verify the worker passes the expanded bounded limit into cached-history loading
+    and persists accurate `barsUsed`, `historyStart`, and `historyEnd` values.
+  - Cover the UI/API payload so 15,000 plus From/Through reaches the create endpoint
+    without browser-native max validation or client gating.
+
+- [x] 5. Update durable backtester documentation
+  - Update `ARCHITECTURE.md` and the market-data service contract to record the
+    100,000-bar ceiling, migration/readiness requirement, and exact date-window rule.
+  - Keep unrelated architecture and historical implementation notes unchanged.
+
+- [x] 6. Verify code quality and long-window behavior
+  - Run focused market-data backtester/database tests, app tests, TypeScript, lint,
+    and production builds in proportion to the changed surfaces.
+  - Run at least one synthetic 100,000-candle engine/worker check and a real cached
+    backtest over the longest practical period (15,000+ requested bars where data
+    exists), accepting partial/error symbol outcomes while checking recorded bounds.
+  - Test the actual Backtester page with browser automation and devtools/network
+    inspection: enter 15,000+, submit paired dates, inspect the POST payload/response,
+    wait for a terminal result where practical, and check console/network failures.
+
+- [x] 7. Review and publish
+  - Review the final diff for scope, update this checklist and the Review section,
+    remove browser/test artifacts and stop temporary processes.
+  - Commit the focused change, push the current branch, and leave the worktree clean.
 
 ## Review
 
-- Added first-class provider-backed Bollinger Bands, Donchian Channels, Keltner Channels,
-  Ichimoku Cloud, and Parabolic SAR filters without adding a second calculation path.
-- Bollinger Bands now exposes the recording's preset-first workflow, 20/50 lengths,
-  source Plot, timeframe, manual comparisons, independent target length/plot, compact chip
-  summary, and complete editor restoration.
-- Shared API, saved-filter, URL, and `scan_market` validation all carry the source `line`
-  independently from `targetLine`; provider mapping and filtering remain stock-only.
-- Regression coverage verifies exact provider columns, history/timeframe modifiers,
-  validation, column budgeting, current/cross evaluation, identity/deduplication, URL state,
-  all five catalog entries, the ten Bollinger presets, filtered rows, and restored controls.
-- Verification passed: scanner unit tests; scanner export tests (10/10); TypeScript; ESLint;
-  production Next.js build; focused Chromium Playwright E2E; console/page/network checks; and
-  1914 × 1012 full/focused visual comparison (`design-qa.md`: `final result: passed`).
-- Temporary video frames, screenshots, Playwright traces/results, and dev servers were cleaned.
+- Raised the shared UI/MCP/service ceiling to `100000` while keeping the normal
+  daily default at `1000`. The control now says **Max bars** and explains that
+  the cap is applied inside the selected date range for each symbol.
+- Added migration `015_strategy_backtest_large_bar_windows.sql` with the validated
+  `strategy_backtest_runs_bars_v2` constraint. Readiness now fails closed until
+  that versioned database contract is present.
+- Preserved the deterministic UTC rule: From is inclusive midnight, Through is
+  converted to exclusive next-day midnight, candles are filtered to
+  `[startTime, endTime)`, and the latest requested bars inside that range execute.
+- Added admission boundaries for `15000`, `100000`, and `100001`; a 15,000-candle
+  worker run now also proves persisted `barsUsed`, `historyStart`, and `historyEnd`.
+  A separate synthetic ProScript smoke executed all 100,000 candles successfully.
+- Verification passed:
+  - market-data: 168 tests, 167 passed, 1 host-only `flock` skip, 0 failed; build passed;
+  - app unit/integration suite, root TypeScript, and root lint passed;
+  - production Next build and documentation generation passed;
+  - Backtester Chromium E2E: 32/32 passed after the final selector cleanup;
+  - agent-browser/devtools accepted both 15,000 and 100,000 over
+    `1970-01-01` through `2026-08-14`, and recorded `startTime = 0` plus exclusive
+    `endTime = 2026-08-15T00:00:00.000Z` in each POST with no page errors.
+- Production correctly required an authenticated account, so no unauthenticated
+  live cached job was created. The local devtools POST used an intentionally fake
+  session and ended at the expected 401 authentication boundary; service worker,
+  selection, persistence, and browser request behavior were verified independently.
+- Final diff review found no unrelated edits or remaining stale 1,000-bar contract
+  text. Browser/test artifacts and temporary processes were removed before publish.
