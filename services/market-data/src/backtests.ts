@@ -34,7 +34,7 @@ import {
 } from './python-runner.ts';
 import type { BacktestUniverseCatalog, BacktestUniversePage } from './universe.ts';
 
-export const BACKTEST_MAX_BARS = 1_000;
+export const BACKTEST_MAX_BARS = 100_000;
 export const BACKTEST_MAX_SELECTED_SYMBOLS = 500;
 export const BACKTEST_MAX_SOURCE_BYTES = 100_000;
 export const BACKTEST_MAX_PAGE_SIZE = 250;

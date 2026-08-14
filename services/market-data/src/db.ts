@@ -97,6 +97,13 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
        exists (
          select 1
            from run_constraints
+          where conname = 'strategy_backtest_runs_bars_v2'
+            and contype = 'c'
+            and convalidated
+       ) as large_bar_windows_ready,
+       exists (
+         select 1
+           from run_constraints
           where conname = 'strategy_backtest_runs_language'
             and contype = 'c'
             and convalidated
@@ -135,6 +142,7 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
       | {
           all_timeframes_ready?: boolean;
           date_windows_ready?: boolean;
+          large_bar_windows_ready?: boolean;
           strategy_language_column_ready?: boolean;
           lowered_source_column_ready?: boolean;
           strategy_languages_ready?: boolean;
@@ -146,6 +154,7 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
     return (
       capabilityRow?.all_timeframes_ready === true &&
       capabilityRow.date_windows_ready === true &&
+      capabilityRow.large_bar_windows_ready === true &&
       capabilityRow.strategy_language_column_ready === true &&
       capabilityRow.lowered_source_column_ready === true &&
       capabilityRow.strategy_languages_ready === true &&

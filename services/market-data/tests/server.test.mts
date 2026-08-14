@@ -149,6 +149,7 @@ test('health fails when the configured Python compiler cannot complete a real co
               {
                 all_timeframes_ready: true,
                 date_windows_ready: true,
+                large_bar_windows_ready: true,
                 strategy_language_column_ready: true,
                 lowered_source_column_ready: true,
                 strategy_languages_ready: true,

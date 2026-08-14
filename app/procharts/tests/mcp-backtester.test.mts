@@ -530,12 +530,12 @@ test('duplicate and lower-case symbols collapse to the service vocabulary', asyn
         symbols: [' aapl ', 'AAPL', 'msft'],
         source: SOURCE,
         timeframe: '1d',
-        bars: 99_999,
+        bars: 999_999,
       }),
     );
     const body = stub.calls.at(-1)!.body as { symbols: string[]; requestedBars: number };
     assert.deepEqual(body.symbols, ['AAPL', 'MSFT']);
-    assert.equal(body.requestedBars, 1_000);
+    assert.equal(body.requestedBars, 100_000);
   } finally {
     await stub.close();
   }

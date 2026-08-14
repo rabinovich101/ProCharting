@@ -63,7 +63,7 @@ export type BacktesterTradeSort = (typeof BACKTESTER_TRADE_SORTS)[number];
 /** `BACKTEST_MAX_SELECTED_SYMBOLS`. */
 export const BACKTESTER_MAX_SYMBOLS = 500;
 /** `BACKTEST_MAX_BARS`. */
-export const BACKTESTER_MAX_BARS = 1_000;
+export const BACKTESTER_MAX_BARS = 100_000;
 /** `BACKTEST_MAX_PAGE_SIZE`. */
 export const BACKTESTER_MAX_PAGE_SIZE = 250;
 /** `BACKTEST_MAX_SOURCE_BYTES`. */

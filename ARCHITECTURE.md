@@ -858,7 +858,10 @@ rows in this table and therefore expose an honest empty trade ledger. Migration
 `014_strategy_backtest_python.sql` adds the non-null `strategy_language` identity
 and nullable `lowered_strategy_source`, defaults historical and omitted-language
 rows to `proscript`, and enforces the language allowlist, Python's selected-only
-scope, and the one-source-versus-two-source shape described above. A
+scope, and the one-source-versus-two-source shape described above. Migration
+`015_strategy_backtest_large_bar_windows.sql` replaces the original 1,000-bar
+database check with the ProScript runtime's existing 100,000-bar absolute ceiling;
+the versioned constraint name lets readiness reject a service/schema mismatch. A
 market-data-service worker atomically leases queued
 or stale-running jobs, compiles the frozen ProScript source once, resumes by
 skipping
@@ -886,12 +889,13 @@ defaults to eight queued/running jobs across replicas; excess requests receive 4
 and the app proxy preserves the service's `Retry-After` guidance.
 Terminal runs default to 30-day retention and are deleted in bounded, hourly batches
 with target/result/trade cascades.
-Market-data readiness checks both the durable table/column contract and that the
-retired daily-only constraint is absent, so a skipped/stale migration fails `/health`
-before a non-daily job can reach PostgreSQL as a raw constraint error.
+Market-data readiness checks the durable table/column contract, the versioned
+large-window constraint, and that the retired daily-only constraint is absent, so
+a skipped/stale migration fails `/health` before a job can reach PostgreSQL as a
+raw constraint error.
 
 Full-universe runs support `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `8h`, `12h`,
-`1d`, `1w`, and `1M`, remain capped at 1,000 bars per symbol, and are cache-only:
+`1d`, `1w`, and `1M`, remain capped at 100,000 bars per symbol, and are cache-only:
 the worker reads `market_candles` directly and records missing/insufficient cached
 history as a symbol failure instead of invoking request-time Yahoo/Alpaca gap-fill.
 Legacy latest-N runs require 90% of the requested bar count. Date-window runs use
@@ -900,7 +904,7 @@ estimate for the frozen window, including ordinary holidays, observed holidays,
 early closes, Eastern DST, partial-today completion, and derived-hour bucket
 alignment. The compact calendar is a scheduled-session heuristic and does not model
 exceptional exchange closures. Short windows are therefore not compared with an
-unrelated 1,000-bar request. This estimate sets only a minimum total cached-row
+unrelated maximum-bar request. This estimate sets only a minimum total cached-row
 admission floor: ProScript executes every completed provider candle already stored
 in `market_candles`, including off-session rows. It neither filters or normalizes
 sessions nor proves regular-session completeness. Provider/session composition can
@@ -918,7 +922,10 @@ Selected runs use the same durable path with at most 500 symbols. All inputs fre
 the universe version, strategy source/hash, timeframe, bar count, optional UTC
 window, and `asOf` cutoff. A window is filtered before the trailing per-symbol Bars
 cap, and ProScript receives no hidden pre-window warm-up rows, so it cannot create
-trades before From. In date-window mode, daily rows become safe at the next UTC
+trades before From. The UI and durable API admit up to 100,000, which is the engine's
+absolute compatibility guard; it is intentionally not higher because execution
+materializes per-bar series and equity arrays in worker memory. In date-window mode,
+daily rows become safe at the next UTC
 midnight, weekly rows at Saturday 00:00 UTC, and monthly rows at the next month
 boundary; derived hourly aggregates retain the extra one-hour constituent guard.
 Legacy null-window runs retain their original completion rules so an active durable
@@ -932,6 +939,49 @@ pool profit/loss and wins/trades from successful rows, report exact median symbo
 return and worst single-symbol drawdown, and form a static equal-allocation model,
 not a synchronized combined equity curve. Per-row bars and history bounds remain
 visible because listings and cache coverage may differ.
+
+#### External execution oracle
+
+The engine has also been checked independently against
+`kernc/backtesting.py==0.6.6` at tag commit
+`9c2b8e1c99f3a860883222ba8d6d5b5cac3a932d`. The next upstream commit changes
+shared-memory sizing only, so its broker and statistics behavior is identical to
+current master as of that comparison. A disposable Python environment consumed
+the exact same strictly ascending OHLCV bytes and UTC timestamps as ProScript.
+With fixed whole-unit sizing, next-open market fills, explicit pre-final-bar exits,
+and aligned commission, long and short fixtures matched on entry/exit bars and
+times, prices, quantity, gross/net P&L, fees, holding duration, full per-bar equity,
+normalized drawdown, final equity, return, trade count, and win rate. The same
+contract held for a 15,000-daily-bar window from 1980-01-01 through 2021-01-24 and
+a 100,000-hourly-bar window from 2000-01-01 through 2011-05-29 15:00 UTC. In every
+case the reported window endpoints were the first and last supplied candles, and
+each trade timestamp was exactly the timestamp at its reported bar index.
+
+A stricter repeat over that 15,000-bar daily window produced 750 alternating
+long/short trades. All 750 sides, entry/exit indexes, UTC timestamps, and holding
+periods were exact. The largest absolute differences were `1.53e-8` units of
+fractional quantity, `$3.53e-7` per-trade net P&L, and `$5.42e-5` across the full
+15,000-point equity curve (`2.53e-9` relative); final equity was
+`21381.94668696481` versus `21381.94663284001`. Return differed by `5.42e-7`
+percentage points and P&L-normalized profit factor by `5.73e-9`. A separate
+commission-bearing 12-trade audit, supplied the same per-entry fractional
+quantities, reduced the maximum equity-curve difference to `5.82e-11` and final
+equity difference to `2.91e-11`. These are floating-point/quantity-quantization
+residue, not different fills or accounting outcomes.
+
+The reference is an oracle, not a runtime dependency: its AGPL package, integer
+sizing model, and several deliberate semantic differences do not define this
+engine. ProScript sizes fractionally from balance and configured position percent;
+the reference floors relative sizing to whole units. ProScript applies adverse
+slippage at both entry and exit, while reference `spread` adjusts entry only.
+ProScript closes an open position at the final close; the reference omits it by
+default and its optional finalization follows next-open rules. ProScript exposure
+uses the half-open interval `[entryBar, exitBar)`, while the reference includes the
+exit bar. Reference max drawdown is negative rather than positive, and reference
+profit factor is return-weighted while ProScript pools dollar P&L (an all-winning
+sample is respectively `NaN` and JSON `null`). Comparisons must normalize those
+definitions explicitly rather than treating their expected differences as engine
+regressions.
 
 #### Trade-quality Overview contract
 

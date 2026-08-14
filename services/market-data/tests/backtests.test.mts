@@ -14,6 +14,7 @@ import {
 import {
   BACKTEST_ENGINE_VERSION,
   BACKTEST_FULL_MIN_COVERAGE,
+  BACKTEST_MAX_BARS,
   BACKTEST_TRADE_SORTS,
   BacktestCapacityError,
   BacktestConflictError,
@@ -261,6 +262,39 @@ test('create validation freezes selected targets and accepts every interval for 
   assert.equal(selected.input.strategyLanguage, 'proscript');
   assert.equal(selected.input.startTime, null);
   assert.equal(selected.input.endTime, null);
+
+  assert.equal(BACKTEST_MAX_BARS, 100_000);
+  for (const requestedBars of [15_000, 100_000]) {
+    const largeRun = parseCreateBacktestInput(
+      {
+        scope: 'selected',
+        symbols: ['AAPL'],
+        strategySource: 'strategy "test"',
+        timeframe: '1m',
+        requestedBars,
+      },
+      universe,
+      123_456,
+    );
+    assert.equal(largeRun.input.requestedBars, requestedBars);
+  }
+  assert.throws(
+    () =>
+      parseCreateBacktestInput(
+        {
+          scope: 'selected',
+          symbols: ['AAPL'],
+          strategySource: 'strategy "test"',
+          timeframe: '1m',
+          requestedBars: BACKTEST_MAX_BARS + 1,
+        },
+        universe,
+        123_456,
+      ),
+    (error) =>
+      error instanceof BacktestValidationError &&
+      new RegExp(`from 2 to ${String(BACKTEST_MAX_BARS)}`).test(error.message),
+  );
 
   assert.deepEqual(INTERVALS, [
     '1m',
@@ -1141,10 +1175,11 @@ test('legacy runs resume with their original independent per-symbol capital', as
   assert.equal(finalizedInitialCapital, undefined);
 });
 
-test('worker loads two guard rows and still executes the requested completed aggregate depth', async () => {
+test('worker loads two guard rows and executes a 15,000-bar completed aggregate window', async () => {
+  const requestedBars = 15_000;
   const boundary = Date.UTC(2026, 6, 1, 16);
-  const ascending = [-16, -12, -8, -4, 0].map((hours, index) => ({
-    time: boundary + hours * INTERVAL_MS['1h'],
+  const ascending = Array.from({ length: requestedBars + 2 }, (_, index) => ({
+    time: boundary + (index - requestedBars - 1) * INTERVAL_MS['4h'],
     open: index + 1,
     high: index + 1,
     low: index + 1,
@@ -1152,7 +1187,8 @@ test('worker loads two guard rows and still executes the requested completed agg
     volume: 1,
   }));
   let selectedLimit = 0;
-  let executedCloses: number[] = [];
+  let executedWindow: { count: number; first: number; last: number } | null = null;
+  let recorded: BacktestResultWrite | null = null;
   const db = {
     query: async (text: string, values?: unknown[]) => {
       assert.match(text, /from public\.market_candles/);
@@ -1167,26 +1203,47 @@ test('worker loads two guard rows and still executes the requested completed agg
       claim: async () =>
         claimed({
           timeframe: '4h',
-          requestedBars: 3,
+          requestedBars,
           asOf: boundary + 30 * 60_000,
           progress: { total: 1, completed: 0, succeeded: 0, failed: 0 },
         }),
       pendingTargets: async () => [{ ordinal: 0, symbol: 'AAPL' }],
       renew: async () => ({ cancellationRequested: false }),
-      record: async () => true,
+      record: async (_id, _worker, _lease, write) => {
+        recorded = write;
+        return true;
+      },
       finalize: async () => {},
       fail: async () => assert.fail('the guarded cache window must remain executable'),
       compile: () => ({}) as never,
       run: (_program, candles) => {
-        executedCloses = candles.map((candle) => candle.close);
+        executedWindow = {
+          count: candles.length,
+          first: candles[0]!.close,
+          last: candles.at(-1)!.close,
+        };
         return execution();
       },
     },
   });
 
   await worker.runOnce();
-  assert.equal(selectedLimit, 5);
-  assert.deepEqual(executedCloses, [1, 2, 3]);
+  assert.equal(selectedLimit, requestedBars + 2);
+  assert.deepEqual(executedWindow, { count: requestedBars, first: 1, last: requestedBars });
+  assert.deepEqual(
+    recorded && {
+      status: recorded.status,
+      barsUsed: recorded.barsUsed,
+      historyStart: recorded.historyStart,
+      historyEnd: recorded.historyEnd,
+    },
+    {
+      status: 'success',
+      barsUsed: requestedBars,
+      historyStart: ascending[0]!.time,
+      historyEnd: ascending[requestedBars - 1]!.time,
+    },
+  );
 });
 
 test('worker queries through the historical window end instead of the later frozen cutoff', async () => {
@@ -1597,6 +1654,32 @@ test('dated execution retains every completed cached provider row regardless of 
   );
 });
 
+test('dated execution selects the latest 15,000 completed bars inside the UTC window', () => {
+  const requestedBars = 15_000;
+  const start = Date.UTC(2026, 0, 1);
+  const end = start + 11 * INTERVAL_MS['1d'];
+  const windowBars = (end - start) / INTERVAL_MS['1m'];
+  const candles = Array.from({ length: windowBars + 2 }, (_, index) => {
+    const time = start - INTERVAL_MS['1m'] + index * INTERVAL_MS['1m'];
+    return { time, open: index, high: index, low: index, close: index, volume: 1 };
+  });
+
+  const selected = selectCompletedBacktestCandles(
+    candles,
+    '1m',
+    requestedBars,
+    end,
+    start,
+    end,
+  );
+
+  assert.equal(windowBars, 15_840);
+  assert.equal(selected.length, requestedBars);
+  assert.equal(selected[0]!.time, end - requestedBars * INTERVAL_MS['1m']);
+  assert.equal(selected.at(-1)!.time, end - INTERVAL_MS['1m']);
+  assert.ok(selected.every((candle) => candle.time >= start && candle.time < end));
+});
+
 test('legacy weekly runs keep their original timestamp-plus-seven-day close rule', () => {
   const candle = {
     time: Date.UTC(2026, 7, 3, 13, 30),
@@ -1762,12 +1845,12 @@ test('date-window estimation stops at the requested cap across decades', () => {
   assert.equal(
     estimateExpectedBacktestBars(
       '1m',
-      1_000,
+      15_000,
       Date.UTC(1970, 0, 2),
       Date.UTC(2026, 7, 9),
       Date.UTC(2026, 7, 8, 12),
     ),
-    1_000,
+    15_000,
   );
   assert.equal(
     estimateExpectedBacktestBars(

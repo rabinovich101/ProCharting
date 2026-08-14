@@ -94,8 +94,10 @@ composition can therefore differ across symbols, especially intraday; actual row
 counts and history bounds expose but cannot remove that comparison limitation.
 Intraday provider retention and cache depth can also be shorter than daily history.
 Bars remains the trailing per-symbol maximum inside a date window; no pre-window
-candles are passed to ProScript. The 1,000-bar cap, single active full-universe job,
-lease recovery, and cancellation are unchanged. Each successful result now persists
+candles are passed to ProScript. The absolute bar ceiling is 100,000, matching the
+existing ProScript runtime guard; actual history can be shorter when the lake has
+less completed cached data. The single active full-universe job, lease recovery,
+and cancellation are unchanged. Each successful result now persists
 its normalized metrics and closed trades atomically; `GET /backtests/:id/trades`
 serves that ledger in target/trade order with bounded paging and optional symbol
 search. Migration
@@ -106,11 +108,13 @@ cascading per-trade ledger, and `/health` fails until the durable relation/colum
 exist and the daily-only constraint is absent.
 
 The UI starts each interval with a practical recommendation instead of assuming
-1,000 bars are equally available everywhere: 500 for `30m`/`12h`, 900 for `8h`,
+the maximum is equally available everywhere: 500 for `30m`/`12h`, 900 for `8h`,
 520 for `1w`, 120 for `1M`, and 1,000 for the remaining intervals. A trader-entered
-bar count is preserved when the interval changes. These are defaults, not new
-limits; the UI still accepts 100–1,000 bars and the durable service contract
-remains 2–1,000.
+bar count is preserved when the interval changes. These are defaults, not limits;
+the UI accepts 100–100,000 bars and the durable service contract accepts
+2–100,000. Migration `015_strategy_backtest_large_bar_windows.sql` replaces the
+original database check with that same ceiling, and readiness fails until its
+versioned constraint is present.
 
 Because `4h`/`8h`/`12h` stock rows can be derived from epoch-bucketed hourly
 constituents, advanced backtests wait one additional hour before treating those

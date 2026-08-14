@@ -1,69 +1,120 @@
-# TODO: TradingView-style technical indicator scanner filters
+# TODO: Compare ProCharting with `kernc/backtesting.py`
 
-Goal: make Bollinger Bands a first-class stock-scanner filter matching the supplied
-TradingView recording, and expose the other already provider-backed channel/overlay
-indicators through the same scanner contract without adding a parallel calculation path.
+Goal: independently cross-check ProScript trade execution and headline metrics
+against a pinned `backtesting.py` reference using identical deterministic OHLCV,
+including a 100,000-bar run, without adding a Python dependency to production or
+normal CI.
 
-## Implementation checklist
+## Comparison checklist
 
-- [x] 1. Inspect the recording and existing scanner architecture
-  - Confirmed the reference is a filter builder, not an added result-table column.
-  - Confirmed the app already supports parameterized technical filters and has hidden
-    provider mappings for Bollinger Bands, Donchian Channels, Keltner Channels,
-    Ichimoku Cloud, and Parabolic SAR as moving-average comparison targets.
-  - Verified TradingView's served Bollinger columns for length 20 and 50, including
-    `BB.upper_50`, `BB.basis_50`, and `BB.lower_50` plus timeframe/history modifiers.
-- [x] 2. Extend the shared scanner indicator contract
-  - Promote Bollinger Bands, Donchian Channels, Keltner Channels, Ichimoku Cloud, and
-    Parabolic SAR to validated first-class indicator fields.
-  - Add a source-line parameter for multi-line indicators, while keeping `targetLine`
-    independent for indicator-to-indicator comparisons.
-  - Map source values, previous-bar values, timeframes, Bollinger 20/50 lengths,
-    dynamic provider-column collection, identity/deduplication, and filtering through
-    the existing `ScannerFieldFilter` pipeline.
-- [x] 3. Add the TradingView-style scanner UI flow
-  - Add the new fields to the searchable Technicals catalog and surface Bollinger Bands
-    on the quick filter rail.
-  - Add curated Bollinger presets from the recording before Manual setup.
-  - Add source plot, length, timeframe, condition, target, target length/plot, and value
-    controls using the existing scanner popover and design-system recipes.
-  - Restore every parameter correctly when an applied chip is reopened.
-- [x] 4. Keep all scanner entry points on the same contract
-  - Preserve URL and saved-preset round trips through shared validation.
-  - Pass the new source-line parameter through the `scan_market` MCP handler.
-- [x] 5. Add regression coverage
-  - [x] Unit-test raw TradingView column names, validation, column budgeting, comparisons,
-        crosses, identities, parsing, and evaluation for the new indicators.
-  - [x] Add a focused Playwright flow for discovery, presets, Manual setup, applying a
-        Bollinger filter, result filtering, and editor restoration.
-- [x] 6. Update architecture documentation
-  - Document the promoted indicator family, Bollinger length/plot mapping, shared
-    comparison semantics, and stock-only provider constraint in `ARCHITECTURE.md`.
-- [x] 7. Verify implementation quality
-  - Run scanner unit tests, scanner export/related suites, TypeScript, lint, and build
-    checks in proportion to the changed surface.
-  - Run the scanner in Playwright with devtools evidence, test the primary interaction
-    end to end, check console/network failures, and visually compare the reference and
-    implementation at the same desktop state.
-  - Save a passing `design-qa.md`, then remove temporary screenshots/video frames and
-    stop temporary development processes.
-- [x] 8. Review and publish
-  - Review the final diff for unrelated edits, update this checklist/review, commit,
-    push, and leave the worktree clean.
+- [x] 1. Establish the comparison boundary
+  - Confirm the ProScript engine's next-open order timing, explicit reversal/exit
+    behavior, fractional quantity calculation, commission/slippage application,
+    end-of-data handling, and metric definitions.
+  - Resolve the current `kernc/backtesting.py` default branch and inspect the
+    matching broker/statistics semantics before choosing fixtures.
+  - Compare only behavior that can be configured equivalently; record intentional
+    differences instead of hiding them behind loose tolerances.
+
+- [x] 2. Pin and isolate the reference runtime
+  - Create a disposable virtual environment outside the repository.
+  - Install and record the exact stable `backtesting` version and upstream commit
+    used for the comparison.
+  - Keep generated packages, caches, fixtures, and output outside the worktree and
+    remove them when verification is complete.
+
+- [x] 3. Build deterministic equivalent fixtures
+  - Feed both engines identical strictly ascending OHLCV with the same timestamps.
+  - Use explicit bar-number entry/exit rules so indicator implementations and
+    warm-up policies cannot influence the result.
+  - Align initial cash, fixed executable quantity, next-open fills, long/short
+    direction, commission, exclusivity, hedging, and trade finalization; probe
+    spread/slippage separately because the engines apply it at different events.
+  - Include a compact ledger fixture plus a 15,000-bar and 100,000-bar scale case.
+
+- [x] 4. Compare results at ledger and metric level
+  - Compare entry/exit bar and timestamp, side, quantity, prices, gross/net P&L,
+    commissions, holding duration, final equity, return, trade count, win rate,
+    profit factor, and drawdown after normalizing naming/sign conventions.
+  - Use exact equality for integer/time/count fields and only a documented
+    floating-point tolerance for arithmetic results.
+  - Investigate every mismatch to a root semantic or implementation cause.
+
+- [x] 5. Preserve stable findings
+  - Add the smallest useful ProScript regression assertion if the external result
+    establishes a portable invariant; do not make the normal test suite depend on
+    Python or `backtesting.py`.
+  - Update `ARCHITECTURE.md` with the pinned comparison, confirmed parity surface,
+    and intentional non-parity where that knowledge helps future maintainers.
+  - Existing focused tests already lock next-open timing, cost accounting, and
+    15,000-bar/date-window selection, so retain those instead of adding a duplicate
+    Python-derived fixture.
+
+- [x] 6. Verify and publish
+  - Run the external comparison repeatedly from a clean disposable environment.
+  - Run affected ProScript/market-data tests, TypeScript, lint, production build,
+    and the required Backtester Playwright check.
+  - Review the final diff, remove temporary artifacts/processes, commit, push, and
+    leave the branch/worktree clean and synchronized.
 
 ## Review
 
-- Added first-class provider-backed Bollinger Bands, Donchian Channels, Keltner Channels,
-  Ichimoku Cloud, and Parabolic SAR filters without adding a second calculation path.
-- Bollinger Bands now exposes the recording's preset-first workflow, 20/50 lengths,
-  source Plot, timeframe, manual comparisons, independent target length/plot, compact chip
-  summary, and complete editor restoration.
-- Shared API, saved-filter, URL, and `scan_market` validation all carry the source `line`
-  independently from `targetLine`; provider mapping and filtering remain stock-only.
-- Regression coverage verifies exact provider columns, history/timeframe modifiers,
-  validation, column budgeting, current/cross evaluation, identity/deduplication, URL state,
-  all five catalog entries, the ten Bollinger presets, filtered rows, and restored controls.
-- Verification passed: scanner unit tests; scanner export tests (10/10); TypeScript; ESLint;
-  production Next.js build; focused Chromium Playwright E2E; console/page/network checks; and
-  1914 × 1012 full/focused visual comparison (`design-qa.md`: `final result: passed`).
-- Temporary video frames, screenshots, Playwright traces/results, and dev servers were cleaned.
+- Pinned the oracle to `backtesting==0.6.6`, tag commit
+  `9c2b8e1c99f3a860883222ba8d6d5b5cac3a932d`, in a disposable `/tmp` virtual
+  environment. Current upstream master has identical broker/statistics semantics.
+- Passed exact long and short commission oracles. Both engines produced next-open
+  fills at bars 2 and 5, quantity 90, and final equity of $10,881.10 (long) and
+  $10,882.90 (short). Ledger fields, complete per-bar equity curves, normalized
+  drawdown, returns, trade counts, and UTC timestamps matched within `1e-8`
+  absolute / `1e-10` relative tolerance.
+- Passed a 15,000-daily-bar comparison from 1980-01-01 through 2021-01-24 and a
+  100,000-hourly-bar comparison from 2000-01-01 through 2011-05-29 15:00 UTC.
+  Each reported first/last timestamp and each entry/exit timestamp mapped exactly
+  to the corresponding input bar; both scale cases ended at $12,250 equity.
+- Confirmed intentional non-parity: ProScript slippage is adverse on entry and
+  exit while reference spread affects entry only; reference exposure includes the
+  exit bar; relative sizing, end-of-data liquidation, drawdown sign, profit-factor
+  weighting, and undefined-value representation also differ by design.
+- Verification passed: ProScript strategy tests; all 168 market-data checks (167
+  passed, one host-only `flock` skip); TypeScript; ESLint; package build; Next.js
+  production build; the focused Playwright 15,000-bar dated-submit flow; and an
+  independent browser/devtools check showing a valid `100000` value with
+  `max=100000`, correlated reciprocal UTC date bounds, and no page errors.
+- Removed the reference virtual environment, scripts, browser session, Playwright
+  result, and development server. No Python package or generated oracle artifact
+  remains in the repository.
+
+## Accuracy recheck
+
+- [x] Reconfirm which fields are legitimately comparable and which require an
+  explicit semantic normalization.
+- [x] Run a fresh 15,000-bar, hundreds-of-trades comparison from byte-identical
+  OHLCV and report maximum error by field instead of only final values.
+- [x] Repeat the compact exact-ledger and 100,000-bar scale oracles to ensure the
+  earlier result is reproducible.
+- [x] Re-run the Backtester dated-bar Playwright flow and inspect browser/devtools
+  errors at the 100,000-bar input ceiling.
+- [x] Record the measured accuracy, clean disposable artifacts, commit, push, and
+  leave the worktree synchronized.
+
+### Accuracy recheck results
+
+- The repeated 750-trade oracle had zero mismatches across side, entry/exit bar,
+  UTC timestamp, holding period, and the 376-win / 144-loss / 230-flat outcome
+  counts. Maximum errors were `1.42e-14` for prices, `1.53e-8` for fractional
+  quantity, `$3.53e-7` per-trade net P&L, and `$5.42e-5` over every point of the
+  15,000-bar equity curve (`2.53e-9` relative).
+- Final equity was `21381.94668696481` versus `21381.94663284001`; return differed
+  by `5.42e-7` percentage points, max drawdown by `2.53e-11` percentage points,
+  and P&L-normalized profit factor by `5.73e-9`.
+- An independent commission-bearing 12-trade audit had zero discrete mismatches,
+  `$9.09e-12` maximum per-trade net-P&L error, `5.82e-11` maximum equity-curve
+  error, and `2.91e-11` final-equity error.
+- The exact long/short commission fixtures still had zero full-equity-curve error.
+  The repeated 100,000-hourly-bar fixture had `1.82e-12` maximum equity error.
+- The dated 15,000-bar Playwright submission passed again. Browser/devtools showed
+  `100000` as a valid value with `max=100000`, retained the 1980-01-01 through
+  2021-01-24 range with reciprocal date constraints, and reported no page errors.
+- ProScript tests, TypeScript, ESLint, and diff validation passed. Both disposable
+  Python environments, the browser session, Playwright output, and development
+  server were removed before publication.
