@@ -11,6 +11,7 @@ import {
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
   SCANNER_FILTER_TARGETS,
+  SCANNER_INDICATOR_LINE_VALUES,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
@@ -174,6 +175,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
             ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
             ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
             ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
+            ...(typeof candidate.line === 'string' ? { line: candidate.line } : {}),
             ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
             ...(typeof candidate.targetLength === 'string'
               ? { targetLength: candidate.targetLength }
@@ -898,16 +900,18 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Numeric filter values accept plain numbers or K/M/B/T suffixes (for example "100M"). ' +
       'Numeric operators: gt, gte, lt, lte, eq, between (between requires valueTo). ' +
       'Text operators for market/currency/sector/industry/country: is, isNot, contains. ' +
-      'Moving averages (sma, ema, hma, vwma, vwap) additionally accept outside, crosses, ' +
-      'crossesUp, crossesDown, abovePercent and belowPercent, and can be compared against a ' +
-      'target series instead of a number. ' +
+      'Comparable indicators (sma, ema, hma, vwma, vwap, bollingerBands, ' +
+      'donchianChannels, keltnerChannels, ichimokuCloud, psar) additionally accept outside, ' +
+      'crosses, crossesUp, crossesDown, abovePercent and belowPercent, and can be compared ' +
+      'against a target series instead of a number. ' +
       'srResistanceDistance and srSupportDistance screen how far the last price is from the ' +
       'S/R Breaks levels, as a signed percentage of price: positive while the break is still ' +
       'ahead, negative once price has crossed it. Their length/length2 are the pivot Left/Right ' +
       'bars (default 15/15), timeframe picks the bars the levels are rebuilt on (default 1D), ' +
       'they are US stocks only, and "within 2% of breaking out on the weekly" is ' +
       '{field: "srResistanceDistance", operator: "between", value: "0", valueTo: "2", timeframe: "1W"}. ' +
-      'Technical indicator filters support length/timeframe parameters and stock assets. ' +
+      'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
+      'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
     inputSchema: {
       type: 'object',
@@ -948,18 +952,26 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 description:
                   'Optional indicator timeframe, and the bars the S/R levels are rebuilt on. Defaults to 1D.',
               },
+              line: {
+                type: 'string',
+                enum: [...SCANNER_INDICATOR_LINE_VALUES],
+                description:
+                  'Source plot of a multi-line indicator: upper/basis/lower, upper/middle/lower, or conversion/base/lead1/lead2.',
+              },
               target: {
                 type: 'string',
                 enum: [...SCANNER_FILTER_TARGETS],
                 description:
-                  'Series a moving average is compared against. Defaults to "value" (the typed number).',
+                  'Series a comparable indicator is measured against. Defaults to "value" (the typed number).',
               },
               targetLength: {
                 type: 'string',
-                description: 'Length of the target, when the target is sma, ema or hma.',
+                description:
+                  'Length of the target, when the target is sma, ema, hma or bollingerBands.',
               },
               targetLine: {
                 type: 'string',
+                enum: [...SCANNER_INDICATOR_LINE_VALUES],
                 description:
                   'Line of a multi-line target: upper/basis/lower, upper/middle/lower, or conversion/base/lead1/lead2.',
               },
@@ -989,6 +1001,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           },
           description:
             'Field filters, for example {field: "rsi", operator: "lt", value: "30", length: "14", timeframe: "1D"}, ' +
+            '{field: "bollingerBands", line: "lower", operator: "crossesUp", value: "", length: "20", target: "price", timeframe: "1D"}, ' +
             '{field: "sma", operator: "crossesUp", value: "", length: "50", target: "sma", targetLength: "200", timeframe: "1D"} ' +
             'for a golden cross, {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}, ' +
             'or {field: "sma", operator: "belowPercent", value: "5", valueTo: "10", length: "150", target: "price", ' +

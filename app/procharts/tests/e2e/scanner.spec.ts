@@ -47,6 +47,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 179,
       'EMA26[1]|60': 180,
+      // BB(50) on 1h is 10% wide from lower to upper, inside the manual 5%-15% band.
+      'BB.upper_50|60': 220,
+      'BB.lower_50|60': 200,
       // S/R Breaks levels: resistance 1% above the 210 close, support 5% below it. A tighter
       // pivot geometry puts resistance further away, and the weekly series is its own answer
       // again, so both the bars and the timeframe change what the filter reads.
@@ -95,6 +98,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 181,
       'EMA26[1]|60': 180,
+      // NVIDIA's wider BB(50) spread falls outside the same 5%-15% comparison.
+      'BB.upper_50|60': 220,
+      'BB.lower_50|60': 170,
       // Already 1% through its resistance, and 10% clear of support.
       'SRR@15:15': 178.2,
       'SRS@15:15': 162,
@@ -1004,6 +1010,107 @@ test('discovers canonical indicator names and restores indicator parameters', as
   await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
   await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gt');
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('190');
+});
+
+test('builds and restores a Bollinger Bands comparison from the filter catalog', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  const search = catalog.getByRole('searchbox', { name: 'Search available filters' });
+  for (const indicator of [
+    'Donchian Channels',
+    'Keltner Channels',
+    'Ichimoku Cloud',
+    'Parabolic SAR',
+  ]) {
+    await search.fill(indicator);
+    await expect(catalog.getByRole('button', { name: indicator, exact: true })).toBeVisible();
+  }
+  await search.fill('Bollinger');
+  const bollingerFilter = catalog.getByRole('button', { name: 'Bollinger Bands', exact: true });
+  await expect(bollingerFilter).toBeVisible();
+  await bollingerFilter.click();
+
+  const editor = page.getByRole('dialog', { name: 'Bollinger Bands filter' });
+  const presets = editor.getByLabel('Preset conditions');
+  const presetTitles = [
+    'Upper below Price',
+    'Upper below Price by 0% to 5%',
+    'Upper crosses down Price',
+    'Basis below Price',
+    'Basis above Price',
+    'Lower crosses up Price',
+    'Lower above Price by 0% to 5%',
+    'Lower above Price',
+    'Upper above Lower by 100% or more',
+    'Upper above Lower by 0% to 20%',
+  ];
+  for (const title of presetTitles) {
+    await expect(presets.getByText(title, { exact: true })).toBeVisible();
+  }
+
+  await editor.getByRole('combobox', { name: 'Length' }).selectOption('50');
+  await editor.getByRole('combobox', { name: 'Timeframe' }).selectOption('60');
+  await editor.getByRole('combobox', { name: 'Plot' }).selectOption('upper');
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('abovePercent');
+  await editor
+    .getByRole('combobox', { name: 'Target', exact: true })
+    .selectOption('bollingerBands');
+  await editor.getByRole('combobox', { name: 'Target length' }).selectOption('50');
+  await editor.getByRole('combobox', { name: 'Target line' }).selectOption('lower');
+  await editor.getByRole('textbox', { name: 'From percent' }).fill('5');
+  await editor.getByRole('textbox', { name: 'To percent' }).fill('15');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'bollingerBands');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'bollingerBands',
+      operator: 'abovePercent',
+      value: '5',
+      length: '50',
+      line: 'upper',
+      timeframe: '60',
+      target: 'bollingerBands',
+      targetLength: '50',
+      targetLine: 'lower',
+      valueTo: '15',
+    },
+  ]);
+
+  const chip = page.getByRole('button', {
+    name: 'BB 50 upper 1h above BB 50 lower by 5%–15%',
+  });
+  await expect(chip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await chip.click();
+  const restored = page.getByRole('dialog', { name: 'Bollinger Bands filter' });
+  await expect(restored.getByRole('combobox', { name: 'Length', exact: true })).toHaveValue('50');
+  await expect(restored.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
+  await expect(restored.getByRole('combobox', { name: 'Plot' })).toHaveValue('upper');
+  await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('abovePercent');
+  await expect(restored.getByRole('combobox', { name: 'Target', exact: true })).toHaveValue(
+    'bollingerBands',
+  );
+  await expect(restored.getByRole('combobox', { name: 'Target length' })).toHaveValue('50');
+  await expect(restored.getByRole('combobox', { name: 'Target line' })).toHaveValue('lower');
+  await expect(restored.getByRole('textbox', { name: 'From percent' })).toHaveValue('5');
+  await expect(restored.getByRole('textbox', { name: 'To percent' })).toHaveValue('15');
 });
 
 test('applies a TradingView preset condition from the moving-average filter', async ({ page }) => {

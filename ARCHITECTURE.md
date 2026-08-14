@@ -1242,10 +1242,11 @@ final Blob download.
 
 Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
+`bollingerBands`, `donchianChannels`, `keltnerChannels`, `ichimokuCloud`, `psar`,
 `rsi`, `macd`, `macdSignal`, `atr`, and `atrPercent`, plus timeframe-aware
 `relativeVolume`. `ScannerFieldFilter` carries optional validated `length` and
 `timeframe` parameters; SMA Cross and EMA Cross also use `length2` for the slow
-average.
+average, while a multi-line overlay uses `line` to select its source plot.
 
 Selectable lengths are bounded by what TradingView serves, not by preference.
 `MOVING_AVERAGE_LENGTHS` in `lib/scanner.ts` mirrors the provider's full moving-average
@@ -1260,8 +1261,12 @@ provider grid ever moves. Supporting arbitrary integers would require computing 
 averages locally from bar history (Alpaca for stocks) rather than reading provider
 columns. The other averages have narrower grids for the same reason: Hull is served only
 at `9 20 200` (`HullMA9`), while VWMA and VWAP have no length variants at all and are sent
-as the bare `VWMA` and `VWAP` columns. RSI is likewise pinned to `2 3 4 5 7 9 10 14 20 21
-30` (14 is sent as the bare `RSI` column), and ATR is 14-only. Daily values
+as the bare `VWMA` and `VWAP` columns. Bollinger Bands exposes the served 20- and
+50-period variants: 20 uses `BB.upper`, `BB.basis`, and `BB.lower`, while 50 adds
+the `_50` suffix before any history or timeframe modifier. Donchian 20, Keltner,
+Ichimoku, and Parabolic SAR are fixed provider calculations and therefore expose no
+invented length control. RSI is likewise pinned to `2 3 4 5 7 9 10 14 20 21 30`
+(14 is sent as the bare `RSI` column), and ATR is 14-only. Daily values
 already present in the base TradingView
 stock payload are read directly; an active non-base calculation is mapped to its
 TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim
@@ -1287,15 +1292,18 @@ departs from exact equality, while excluding a pair that merely remains above
 or below. The stable chart id remains `ma-cross` for saved-layout compatibility,
 while its user-facing name and line labels identify the calculation as SMA Cross.
 
-The five moving averages — `sma`, `ema`, `hma`, `vwma`, `vwap` — additionally compare
+The five moving averages plus Bollinger Bands, Donchian Channels, Keltner Channels,
+Ichimoku Cloud, and Parabolic SAR form the comparable-indicator family. Each can compare
 against a **target series** rather than only a typed number, mirroring TradingView's own
-moving-average filter. `ScannerFieldFilter.target` selects the other side (`value`, the
+technical-filter builder. `ScannerFieldFilter.target` selects the other side (`value`, the
 bar's `open`/`high`/`low`/`price`, or one of `bollingerBands`, `donchianChannels`, `ema`,
 `hma`, `ichimokuCloud`, `keltnerChannels`, `psar`, `sma`, `vwap`, `vwma`), with
 `targetLength` for the parameterized averages and `targetLine` choosing which line of a
 multi-line target (`BB.upper/basis/lower`, `DonchCh20.Upper/Middle/Lower`,
-`KltChnl.upper/basis/lower`, `Ichimoku.CLine/BLine/Lead1/Lead2`). Alongside
-`gt/gte/lt/lte/eq/between` the averages accept `outside`, `crosses`, `crossesUp`,
+`KltChnl.upper/basis/lower`, `Ichimoku.CLine/BLine/Lead1/Lead2`). The source's `line`
+and the target's `targetLine` are independent, so a rule such as Bollinger upper against
+Bollinger lower cannot overwrite either side. Alongside `gt/gte/lt/lte/eq/between` the
+comparable indicators accept `outside`, `crosses`, `crossesUp`,
 `crossesDown`, `abovePercent` and `belowPercent`. Crosses request the `[1]` history offset
 for both sides and fire only on the bar the difference changes sign, the same rule the
 `smaCross`/`emaCross` fields use. The percentage conditions measure the one-sided deviation
@@ -1308,7 +1316,9 @@ Price targets on the default
 timeframe read straight off the already-normalized row, so only other timeframes and the
 previous bar cost an extra column. `matchesScannerFieldFilter` in `lib/scanner.ts` is the
 single evaluator, shared by `applyScannerQuery`, the `scan_market` MCP handler and the e2e
-route mock, so no surface can drift from another.
+route mock, so no surface can drift from another. These provider-backed technical fields
+remain stock-only: scans that select only crypto groups cannot resolve them, and the query
+path never substitutes a local approximation.
 
 The scanner UI opens a moving-average filter on TradingView's preset list — a searchable
 set of sixteen named conditions (`Below Price` / *Bullish bias* through `Below SMA, 100` /
@@ -1321,6 +1331,15 @@ draws — under a hint naming the direction and the open-ended case. The preset 
 its own one-click percentage conditions (`Below Price by 0% to 10%`, `… by 20% or more`),
 so the common bands stay one tap away while any other band is typed. Averages without a length grid (VWMA, VWAP) list
 only the ten price-relative presets.
+
+Bollinger Bands uses the same preset-first flow with the 20/50 length, source Plot, and
+timeframe controls kept visible above the list. Its curated rules mirror the supplied
+TradingView scanner flow: upper/basis/lower comparisons with Price, percentage proximity,
+crosses, and upper-versus-lower width bands. `Manual setup` exposes the shared condition,
+target, target length, and independent target-plot controls. Donchian, Keltner, Ichimoku,
+and Parabolic SAR are searchable in the Technicals catalog and open directly in that manual
+editor because the reference supplies no preset vocabulary for them. Reopening a chip
+restores every source and target parameter from the same serialized filter contract.
 
 The curated stock-screening subjects on the starter rail use the same preset-list surface
 but own field-specific definitions rather than falling through to one generic editor.

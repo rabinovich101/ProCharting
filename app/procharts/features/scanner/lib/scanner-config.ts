@@ -97,6 +97,11 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   hma: 'Hull Moving Average (HMA)',
   vwma: 'Volume-Weighted Moving Average (VWMA)',
   vwap: 'Volume-Weighted Average Price (VWAP)',
+  bollingerBands: 'Bollinger Bands',
+  donchianChannels: 'Donchian Channels',
+  keltnerChannels: 'Keltner Channels',
+  ichimokuCloud: 'Ichimoku Cloud',
+  psar: 'Parabolic SAR',
   rsi: 'Relative Strength Index (RSI)',
   macd: 'MACD Level (MACD)',
   macdSignal: 'MACD Signal',
@@ -159,11 +164,16 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
     fields: [
       'atr',
       'atrPercent',
+      'bollingerBands',
+      'donchianChannels',
       'ema',
       'emaCross',
       'hma',
+      'ichimokuCloud',
+      'keltnerChannels',
       'macd',
       'macdSignal',
+      'psar',
       'rsi',
       'sma',
       'smaCross',
@@ -240,6 +250,7 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'emaCross',
   'smaCross',
   'atrPercent',
+  'bollingerBands',
   'srResistanceDistance',
   'srSupportDistance',
 ];
@@ -266,6 +277,11 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   smaCross: 'SMA Cross',
   atr: 'ATR',
   atrPercent: 'ATR %',
+  bollingerBands: 'BB',
+  donchianChannels: 'Donchian',
+  keltnerChannels: 'Keltner',
+  ichimokuCloud: 'Ichimoku',
+  psar: 'PSAR',
   srResistanceDistance: '% to R',
   srSupportDistance: '% to S',
 };
@@ -572,6 +588,11 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   hma: 'HMA',
   vwma: 'VWMA',
   vwap: 'VWAP',
+  bollingerBands: 'BB',
+  donchianChannels: 'Donchian',
+  keltnerChannels: 'Keltner',
+  ichimokuCloud: 'Ichimoku',
+  psar: 'PSAR',
   rsi: 'RSI',
   macd: 'MACD',
   macdSignal: 'MACD Signal',
@@ -584,7 +605,10 @@ interface FilterPreset {
   id: string;
   title: string;
   description?: string;
-  filter: Pick<ScannerFieldFilter, 'operator' | 'value' | 'valueTo' | 'target' | 'targetLength'>;
+  filter: Pick<
+    ScannerFieldFilter,
+    'operator' | 'value' | 'valueTo' | 'line' | 'target' | 'targetLength' | 'targetLine'
+  >;
 }
 
 interface FilterPresetSet {
@@ -1021,6 +1045,97 @@ const movingAveragePresets = (field: ScannerMovingAverageField, length: string):
   return presets;
 };
 
+/** Bollinger's reference presets choose the source plot as part of the one-click rule. */
+const bollingerBandsPresets = (length: string): FilterPreset[] => [
+  {
+    id: 'upper-below-price',
+    title: 'Upper below Price',
+    description: 'Upper band proximity',
+    filter: { line: 'upper', operator: 'lt', value: '', target: 'price' },
+  },
+  {
+    id: 'upper-below-price-0-5',
+    title: 'Upper below Price by 0% to 5%',
+    description: 'Mild upper band proximity',
+    filter: {
+      line: 'upper',
+      operator: 'belowPercent',
+      value: '0',
+      valueTo: '5',
+      target: 'price',
+    },
+  },
+  {
+    id: 'upper-crosses-down-price',
+    title: 'Upper crosses down Price',
+    description: 'Upper-band breakout',
+    filter: { line: 'upper', operator: 'crossesDown', value: '', target: 'price' },
+  },
+  {
+    id: 'basis-below-price',
+    title: 'Basis below Price',
+    description: 'Bullish bias',
+    filter: { line: 'basis', operator: 'lt', value: '', target: 'price' },
+  },
+  {
+    id: 'basis-above-price',
+    title: 'Basis above Price',
+    description: 'Bearish bias',
+    filter: { line: 'basis', operator: 'gt', value: '', target: 'price' },
+  },
+  {
+    id: 'lower-crosses-up-price',
+    title: 'Lower crosses up Price',
+    description: 'Lower-band breakdown',
+    filter: { line: 'lower', operator: 'crossesUp', value: '', target: 'price' },
+  },
+  {
+    id: 'lower-above-price-0-5',
+    title: 'Lower above Price by 0% to 5%',
+    description: 'Lower band proximity',
+    filter: {
+      line: 'lower',
+      operator: 'abovePercent',
+      value: '0',
+      valueTo: '5',
+      target: 'price',
+    },
+  },
+  {
+    id: 'lower-above-price',
+    title: 'Lower above Price',
+    description: 'Lower band overextension',
+    filter: { line: 'lower', operator: 'gt', value: '', target: 'price' },
+  },
+  {
+    id: 'upper-above-lower-100',
+    title: 'Upper above Lower by 100% or more',
+    description: 'High volatility',
+    filter: {
+      line: 'upper',
+      operator: 'abovePercent',
+      value: '100',
+      target: 'bollingerBands',
+      targetLength: length,
+      targetLine: 'lower',
+    },
+  },
+  {
+    id: 'upper-above-lower-0-20',
+    title: 'Upper above Lower by 0% to 20%',
+    description: 'Compressed volatility',
+    filter: {
+      line: 'upper',
+      operator: 'abovePercent',
+      value: '0',
+      valueTo: '20',
+      target: 'bollingerBands',
+      targetLength: length,
+      targetLine: 'lower',
+    },
+  },
+];
+
 /** "SMA 200", "BB upper", "price" — the compared series, as it reads on a filter chip. */
 const targetSummary = (filter: ScannerFieldFilter): string => {
   const target = filter.target ?? 'value';
@@ -1062,8 +1177,10 @@ const matchingPresetId = (
   presets.find(
     (preset) =>
       preset.filter.operator === filter.operator &&
+      (preset.filter.line ?? '') === (filter.line ?? '') &&
       preset.filter.target === filter.target &&
       (preset.filter.targetLength ?? '') === (filter.targetLength ?? '') &&
+      (preset.filter.targetLine ?? '') === (filter.targetLine ?? '') &&
       (preset.filter.value ?? '') === (filter.value ?? '') &&
       (preset.filter.valueTo ?? '') === (filter.valueTo ?? ''),
   )?.id ?? null;
@@ -1121,6 +1238,7 @@ export {
   filterInputPlaceholder,
   filterInputType,
   matchingPresetId,
+  bollingerBandsPresets,
   movingAveragePresets,
   operatorLabel,
   percentSummary,
