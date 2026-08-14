@@ -957,6 +957,18 @@ a 100,000-hourly-bar window from 2000-01-01 through 2011-05-29 15:00 UTC. In eve
 case the reported window endpoints were the first and last supplied candles, and
 each trade timestamp was exactly the timestamp at its reported bar index.
 
+A stricter repeat over that 15,000-bar daily window produced 750 alternating
+long/short trades. All 750 sides, entry/exit indexes, UTC timestamps, and holding
+periods were exact. The largest absolute differences were `1.53e-8` units of
+fractional quantity, `$3.53e-7` per-trade net P&L, and `$5.42e-5` across the full
+15,000-point equity curve (`2.53e-9` relative); final equity was
+`21381.94668696481` versus `21381.94663284001`. Return differed by `5.42e-7`
+percentage points and P&L-normalized profit factor by `5.73e-9`. A separate
+commission-bearing 12-trade audit, supplied the same per-entry fractional
+quantities, reduced the maximum equity-curve difference to `5.82e-11` and final
+equity difference to `2.91e-11`. These are floating-point/quantity-quantization
+residue, not different fills or accounting outcomes.
+
 The reference is an oracle, not a runtime dependency: its AGPL package, integer
 sizing model, and several deliberate semantic differences do not define this
 engine. ProScript sizes fractionally from balance and configured position percent;

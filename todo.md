@@ -83,3 +83,38 @@ normal CI.
 - Removed the reference virtual environment, scripts, browser session, Playwright
   result, and development server. No Python package or generated oracle artifact
   remains in the repository.
+
+## Accuracy recheck
+
+- [x] Reconfirm which fields are legitimately comparable and which require an
+  explicit semantic normalization.
+- [x] Run a fresh 15,000-bar, hundreds-of-trades comparison from byte-identical
+  OHLCV and report maximum error by field instead of only final values.
+- [x] Repeat the compact exact-ledger and 100,000-bar scale oracles to ensure the
+  earlier result is reproducible.
+- [x] Re-run the Backtester dated-bar Playwright flow and inspect browser/devtools
+  errors at the 100,000-bar input ceiling.
+- [x] Record the measured accuracy, clean disposable artifacts, commit, push, and
+  leave the worktree synchronized.
+
+### Accuracy recheck results
+
+- The repeated 750-trade oracle had zero mismatches across side, entry/exit bar,
+  UTC timestamp, holding period, and the 376-win / 144-loss / 230-flat outcome
+  counts. Maximum errors were `1.42e-14` for prices, `1.53e-8` for fractional
+  quantity, `$3.53e-7` per-trade net P&L, and `$5.42e-5` over every point of the
+  15,000-bar equity curve (`2.53e-9` relative).
+- Final equity was `21381.94668696481` versus `21381.94663284001`; return differed
+  by `5.42e-7` percentage points, max drawdown by `2.53e-11` percentage points,
+  and P&L-normalized profit factor by `5.73e-9`.
+- An independent commission-bearing 12-trade audit had zero discrete mismatches,
+  `$9.09e-12` maximum per-trade net-P&L error, `5.82e-11` maximum equity-curve
+  error, and `2.91e-11` final-equity error.
+- The exact long/short commission fixtures still had zero full-equity-curve error.
+  The repeated 100,000-hourly-bar fixture had `1.82e-12` maximum equity error.
+- The dated 15,000-bar Playwright submission passed again. Browser/devtools showed
+  `100000` as a valid value with `max=100000`, retained the 1980-01-01 through
+  2021-01-24 range with reciprocal date constraints, and reported no page errors.
+- ProScript tests, TypeScript, ESLint, and diff validation passed. Both disposable
+  Python environments, the browser session, Playwright output, and development
+  server were removed before publication.
