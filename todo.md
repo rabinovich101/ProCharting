@@ -118,3 +118,71 @@ normal CI.
 - ProScript tests, TypeScript, ESLint, and diff validation passed. Both disposable
   Python environments, the browser session, Playwright output, and development
   server were removed before publication.
+
+## Completed-results presentation
+
+Goal: use the pinned `backtesting.py` result report as an information-hierarchy
+reference so a completed ProCharting run answers outcome, benchmark, risk, and
+trade-quality questions in that order, without copying its visual design or
+claiming portfolio metrics that ProCharting does not calculate.
+
+- [x] 1. Audit the existing completed-run experience
+  - Capture the current Overview and Symbols result states in the in-app browser.
+  - Inventory the summary, per-symbol benchmark, risk, trade-quality, run-window,
+    and ledger values already returned by the API.
+  - Record hierarchy, scanning, responsive, and accessibility issues before
+    choosing the smallest UI change.
+
+- [x] 2. Align the result hierarchy with the reference vocabulary
+  - Lead with the run outcome and capital-weighted return.
+  - Keep buy-and-hold/excess return at the per-symbol level where it is actually
+    calculated, and make that benchmark relationship easy to find.
+  - Present drawdown as single-symbol risk, and trade count/win rate/profit factor
+    as trade quality; do not imply annualized, combined-equity, Sharpe, exposure,
+    or other metrics absent from the ProCharting result model.
+  - Keep run identity, engine, timeframe, bar cap, and actual UTC window as
+    supporting context after the decision metrics.
+
+- [x] 3. Implement the focused result-presentation change
+  - Reuse the existing Backtester components, metric ledger, styles, and language
+    rather than introducing a new visual system.
+  - Preserve legacy/partial-run fallbacks and accessible names for unavailable
+    values.
+  - Keep Symbols and Trades as the detailed benchmark and execution ledgers.
+
+- [x] 4. Protect behavior and document the architecture
+  - Add or update focused automated coverage for the completed-result hierarchy,
+    benchmark labels, date/bar context, and unavailable/legacy states.
+  - Update `ARCHITECTURE.md` with the presentation boundary between aggregate
+    summary metrics and per-symbol benchmark/risk values.
+
+- [x] 5. Verify and publish
+  - Run focused tests, TypeScript, lint, and the production build.
+  - Re-test a completed long-window result in the in-app browser with Playwright,
+    inspect desktop/mobile layout and browser/devtools errors, and compare the
+    finished screen against the captured before state.
+  - Remove browser artifacts/processes, review the diff, commit, push, and leave
+    the branch/worktree clean and synchronized.
+
+### Completed-results review
+
+- Reordered the completed Overview around Outcome, Universe outcome & risk,
+  Trade quality, Long vs short performance, and supporting Run & data window
+  context, using `backtesting.py` as a question-order reference without claiming
+  metrics ProCharting does not calculate.
+- Kept requested dates/bar caps separate from each symbol's actual UTC history.
+  Intraday endpoints include UTC time, and the 390px Symbols ledger preserves
+  Bars used plus Actual history through internal scrolling without document
+  overflow.
+- A modern all-failed run now keeps coverage while marking performance
+  unavailable; it no longer renders empty-set zeroes as measured results or calls
+  the run legacy. Compact directional P&L uses four significant digits and exposes
+  the exact two-decimal amount to assistive technology and hover users.
+- Verification passed: the focused browser sweeps; all 35 Backtester
+  Playwright tests, including the 15,000-bar dated run and new intraday/mobile and
+  incomplete-statistics/all-failed cases; TypeScript; ESLint; the Next.js
+  production build; and diff validation. The final in-app-browser DevTools log
+  contained no warnings or errors.
+- The external `backtesting.py==0.6.6` numerical oracle was not rerun because this
+  follow-up changes presentation only; its recorded 15,000/100,000-bar parity and
+  quantified tolerances remain unchanged.

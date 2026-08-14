@@ -46,7 +46,7 @@ const MONEY_FORMATTER = new Intl.NumberFormat('en-US', {
 
 const COMPACT_MONEY_FORMATTER = new Intl.NumberFormat('en-US', {
   currency: 'USD',
-  maximumFractionDigits: 1,
+  maximumSignificantDigits: 4,
   notation: 'compact',
   signDisplay: 'exceptZero',
   style: 'currency',
@@ -68,6 +68,8 @@ const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
   year: 'numeric',
 });
+
+const DATE_ONLY_HISTORY_TIMEFRAMES = new Set(['1d', '1w', '1M']);
 
 const NUMBER_FORMATTER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
@@ -124,6 +126,18 @@ export const formatDate = (value: string | null) => {
     Number.isFinite(numeric) && Math.abs(numeric) < 10_000_000_000 ? numeric * 1_000 : numeric;
   const date = new Date(Number.isFinite(epoch) ? epoch : value);
   return Number.isNaN(date.getTime()) ? value : DATE_FORMATTER.format(date);
+};
+
+export const formatHistoryTimestamp = (value: string | null, timeframe: string) => {
+  if (!value) return '—';
+  const numeric = Number(value);
+  const epoch =
+    Number.isFinite(numeric) && Math.abs(numeric) < 10_000_000_000 ? numeric * 1_000 : numeric;
+  const date = new Date(Number.isFinite(epoch) ? epoch : value);
+  if (Number.isNaN(date.getTime())) return value;
+  return DATE_ONLY_HISTORY_TIMEFRAMES.has(timeframe)
+    ? DATE_FORMATTER.format(date)
+    : DATE_TIME_FORMATTER.format(date);
 };
 
 export const formatTradeTimestamp = (value: number) => {

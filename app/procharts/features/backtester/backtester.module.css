@@ -582,6 +582,15 @@
   text-transform: uppercase;
 }
 
+.metricSectionNote {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.45;
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+}
+
 .metricSection .metricGrid {
   border-bottom: 0;
 }
@@ -1688,18 +1697,6 @@
 /* ---------------------------------------------------------------------------
  * Responsive — drop elements, never shrink type below the floor.
  * ------------------------------------------------------------------------- */
-
-@media (max-width: 1180px) {
-  /* History reads as a second copy of the date range already in the rail. */
-  .resultTable thead th:nth-child(4),
-  .resultTable tbody td:nth-child(4) {
-    display: none;
-  }
-
-  .resultTable {
-    min-width: 1080px;
-  }
-}
 
 @media (max-width: 980px) {
   .runContext {

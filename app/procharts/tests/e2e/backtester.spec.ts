@@ -32,13 +32,17 @@ const screenSymbols = Array.from({ length: 620 }, (_, index) => ({
   marketCap: (620 - index) * 1_000_000_000,
 }));
 
-const makeResult = (index: number) => ({
+const makeResult = (
+  index: number,
+  historyStart = Date.parse('2022-01-03'),
+  historyEnd = Date.parse('2026-08-06'),
+) => ({
   ordinal: index,
   symbol: `T${String(index).padStart(3, '0')}`,
   status: index === 3 ? 'error' : 'success',
   barsUsed: 1_000,
-  historyStart: Date.parse('2022-01-03'),
-  historyEnd: Date.parse('2026-08-06'),
+  historyStart,
+  historyEnd,
   metrics: {
     netProfitPercent: index % 2 === 0 ? 12.5 : -3.25,
     buyAndHoldReturnPercent: 5,
@@ -137,17 +141,21 @@ const installRoutedDownloadShim = (page: Page) =>
 
 interface MockOptions {
   abortCreateResponse?: boolean;
+  allSymbolsFail?: boolean;
   averageHoldingMilliseconds?: number;
   completeOnCreate?: boolean;
   completeOnPoll?: boolean;
   exportPreflightStatus?: 409 | 503;
+  incompleteCurrentSummary?: boolean;
   legacySummary?: boolean;
   processedOnCreate?: number;
   rejectMaliciousPython?: boolean;
+  resultHistoryEnd?: number;
+  resultHistoryStart?: number;
   returnedStrategyLanguage?: string;
   resultTotal?: number;
   statusNotFoundCount?: number;
-  terminalStatus?: 'completed' | 'partial';
+  terminalStatus?: 'completed' | 'failed' | 'partial';
   tradeResponseDelayMs?: number;
   tradeTotal?: number;
   tradesFollowProgress?: boolean;
@@ -183,7 +191,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     : 'running';
   let requestedTotal = 1;
   let currentCompleted = options.processedOnCreate ?? (options.completeOnCreate ? 1 : 0);
-  let currentSucceeded = currentCompleted;
+  let currentSucceeded = options.allSymbolsFail ? 0 : currentCompleted;
   let currentRunId = 'run-1';
   const resultTotal = options.resultTotal ?? 2;
   const tradeTotal = options.tradeTotal ?? 4;
@@ -214,65 +222,81 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
       failed: Math.max(0, currentCompleted - currentSucceeded),
     },
     summary:
-      currentStatus === 'completed'
-        ? options.legacySummary
+      currentStatus === 'completed' || currentStatus === 'failed' || currentStatus === 'partial'
+        ? options.allSymbolsFail
           ? {
-              profitable: Math.max(0, currentSucceeded - 1),
-              capitalWeightedReturnPercent: 6.2,
-              medianReturnPercent: 5.1,
-              worstDrawdownPercent: 8.4,
-              totalTrades: currentSucceeded * 24,
-              winRatePercent: 58.3,
-              profitFactor: 1.42,
-            }
-          : {
               schemaVersion: 2,
-              trade_statistics_complete: true,
-              netProfit: 12_345.67,
-              profitable: Math.max(0, currentSucceeded - 1),
-              capitalWeightedReturnPercent: 6.2,
-              medianReturnPercent: 5.1,
-              worstDrawdownPercent: 8.4,
-              totalTrades: 48,
-              winningTrades: 29,
-              losing_trades: 19,
-              winRatePercent: 60.42,
-              profitFactor: 1.82,
-              averageWinner: { netProfit: 420.5, returnPercent: 2.4 },
-              averageLoser: { net_profit: -180.25, return_percent: -1.1 },
-              largestWinner: { netProfit: 1_200, returnPercent: 7.5 },
-              largest_loser: { net_profit: -730, return_percent: -4.3 },
-              averageTradeReturnPercent: 0.42,
-              median_trade_return_percent: 0.31,
-              medianTradeReturnEstimated: true,
-              expectancy: 92.4,
-              average_r_multiple: 0.84,
-              rMultipleTrades: 32,
-              maxConsecutiveWins: 6,
-              max_consecutive_losses: 3,
-              averageHoldingBars: 8.5,
-              average_holding_milliseconds: options.averageHoldingMilliseconds ?? 86_400_000,
-              longPerformance: {
-                netProfit: 15_000,
-                totalTrades: 30,
-                winningTrades: 20,
-                losingTrades: 10,
-                winRatePercent: 66.67,
-                averageReturnPercent: 0.72,
-                profitFactor: null,
-                profitFactorState: 'infinite',
-              },
-              short_performance: {
-                net_profit: -2_654.33,
-                total_trades: 18,
-                winning_trades: 8,
-                losing_trades: 10,
-                win_rate_percent: 44.44,
-                average_return_percent: -0.18,
-                profit_factor: null,
-                profit_factor_state: 'undefined',
-              },
+              trade_statistics_complete: false,
+              netProfit: 0,
+              profitable: 0,
+              capitalWeightedReturnPercent: 0,
+              medianReturnPercent: 0,
+              worstDrawdownPercent: 0,
+              totalTrades: 0,
+              winningTrades: 0,
+              losingTrades: 0,
+              winRatePercent: 0,
+              profitFactor: null,
+              profitFactorState: 'undefined',
             }
+          : options.legacySummary
+            ? {
+                profitable: Math.max(0, currentSucceeded - 1),
+                capitalWeightedReturnPercent: 6.2,
+                medianReturnPercent: 5.1,
+                worstDrawdownPercent: 8.4,
+                totalTrades: currentSucceeded * 24,
+                winRatePercent: 58.3,
+                profitFactor: 1.42,
+              }
+            : {
+                schemaVersion: 2,
+                trade_statistics_complete: !options.incompleteCurrentSummary,
+                netProfit: 12_345.67,
+                profitable: Math.max(0, currentSucceeded - 1),
+                capitalWeightedReturnPercent: 6.2,
+                medianReturnPercent: 5.1,
+                worstDrawdownPercent: 8.4,
+                totalTrades: 48,
+                winningTrades: 29,
+                losing_trades: 19,
+                winRatePercent: 60.42,
+                profitFactor: 1.82,
+                averageWinner: { netProfit: 420.5, returnPercent: 2.4 },
+                averageLoser: { net_profit: -180.25, return_percent: -1.1 },
+                largestWinner: { netProfit: 1_200, returnPercent: 7.5 },
+                largest_loser: { net_profit: -730, return_percent: -4.3 },
+                averageTradeReturnPercent: 0.42,
+                median_trade_return_percent: 0.31,
+                medianTradeReturnEstimated: true,
+                expectancy: 92.4,
+                average_r_multiple: 0.84,
+                rMultipleTrades: 32,
+                maxConsecutiveWins: 6,
+                max_consecutive_losses: 3,
+                averageHoldingBars: 8.5,
+                average_holding_milliseconds: options.averageHoldingMilliseconds ?? 86_400_000,
+                longPerformance: {
+                  netProfit: 15_000,
+                  totalTrades: 30,
+                  winningTrades: 20,
+                  losingTrades: 10,
+                  winRatePercent: 66.67,
+                  averageReturnPercent: 0.72,
+                  profitFactor: null,
+                  profitFactorState: 'infinite',
+                },
+                short_performance: {
+                  net_profit: options.incompleteCurrentSummary ? null : -2_654.33,
+                  total_trades: 18,
+                  winning_trades: 8,
+                  losing_trades: 10,
+                  win_rate_percent: 44.44,
+                  average_return_percent: -0.18,
+                  profit_factor: null,
+                  profit_factor_state: 'undefined',
+                },
+              }
         : null,
   });
 
@@ -416,7 +440,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
       currentCompleted =
         options.processedOnCreate ??
         (options.completeOnCreate ? requestedTotal : Math.min(1, requestedTotal));
-      currentSucceeded = currentCompleted;
+      currentSucceeded = options.allSymbolsFail ? 0 : currentCompleted;
       if (options.abortCreateResponse) {
         await route.abort('failed');
         return;
@@ -456,7 +480,20 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
       const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 100));
       resultRequests.push({ offset, limit });
       const rows = Array.from({ length: resultTotal }, (_, index) => {
-        if (currentStatus !== 'cancelled' || index < currentCompleted) return makeResult(index);
+        if (currentStatus !== 'cancelled' || index < currentCompleted) {
+          const row = makeResult(index, options.resultHistoryStart, options.resultHistoryEnd);
+          return options.allSymbolsFail
+            ? {
+                ...row,
+                barsUsed: 0,
+                error: `Mock market-data failure for ${row.symbol}`,
+                historyEnd: null,
+                historyStart: null,
+                metrics: null,
+                status: 'error',
+              }
+            : row;
+        }
         return {
           ordinal: index,
           symbol: `T${String(index).padStart(3, '0')}`,
@@ -1172,38 +1209,50 @@ test.describe('advanced backtester', () => {
     await expect(page.getByLabel('Max bars')).toHaveValue('15000');
     await expect(page.getByLabel('From')).toHaveValue('2024-01-02');
     await expect(page.getByLabel('Through')).toHaveValue('2024-12-31');
-    await expect(page.getByText('From (UTC)', { exact: true }).locator('..')).toContainText(
-      'Jan 02, 2024',
-    );
-    await expect(page.getByText('Through (UTC)', { exact: true }).locator('..')).toContainText(
-      'Dec 31, 2024',
-    );
-    await expect(page.getByText('Bars cap', { exact: true }).locator('..')).toContainText(
-      '15,000',
-    );
+    await expect(
+      page.getByText('Requested from (UTC)', { exact: true }).locator('..'),
+    ).toContainText('Jan 02, 2024');
+    await expect(
+      page.getByText('Requested through (UTC)', { exact: true }).locator('..'),
+    ).toContainText('Dec 31, 2024');
+    await expect(
+      page.getByText('Maximum bars / symbol', { exact: true }).locator('..'),
+    ).toContainText('15,000');
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
   });
 
-  test('presents completed trade-quality metrics once with long and short context', async ({
-    page,
-  }) => {
+  test('presents completed results in outcome, risk, and trade-quality order', async ({ page }) => {
     await installBacktesterMocks(page, { completeOnCreate: true });
     await page.goto('/backtester?symbol=AAPL');
     await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
 
     await expect(page.getByRole('status').filter({ hasText: 'Complete' })).toBeVisible();
     await page.getByRole('tab', { name: 'Overview' }).click();
-    await expect(page.getByText('Data window', { exact: true }).locator('..')).toContainText(
-      'Latest 1,000 bars',
+    const overview = page.getByRole('tabpanel', { name: 'Overview' });
+    await expect(page.getByText('Requested window', { exact: true }).locator('..')).toContainText(
+      'Latest 1,000 bars / symbol',
     );
-    await expect(page.getByText('From (UTC)', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Through (UTC)', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Requested from (UTC)', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Requested through (UTC)', { exact: true })).toHaveCount(0);
+    await expect(overview.getByRole('heading', { level: 3 })).toHaveText([
+      'Outcome',
+      'Universe outcome & risk',
+      'Trade quality',
+      'Long vs short performance',
+      'Run & data window',
+    ]);
 
     const metricLabels = [
-      'Net Profit',
+      'Net profit',
+      'Capital-weighted return',
+      'Successful symbols',
+      'Failed symbols',
+      'Profitable symbols',
+      'Median symbol return',
+      'Worst single-symbol drawdown',
       'Total trades',
       'Winning trades',
       'Losing trades',
@@ -1212,13 +1261,13 @@ test.describe('advanced backtester', () => {
       'Average loser',
       'Largest winner',
       'Largest loser',
-      'Average return/trade',
-      'Median return/trade',
-      'Profit factor',
-      'Expectancy',
+      'Average return / trade',
+      'Median return / trade',
+      'P&L profit factor',
+      'Expectancy / trade',
       'Average R multiple',
-      'Consecutive wins',
-      'Consecutive losses',
+      'Max consecutive wins',
+      'Max consecutive losses',
       'Average holding period',
       'Long vs short performance',
     ];
@@ -1248,12 +1297,16 @@ test.describe('advanced backtester', () => {
     }
 
     const metric = (label: string) => page.getByText(label, { exact: true }).locator('..');
-    await expect(metric('Net Profit')).toContainText('$12,345.67');
-    await expect(metric('Net Profit')).toContainText('6.20%');
+    await expect(metric('Net profit')).toContainText('$12,345.67');
+    await expect(metric('Capital-weighted return')).toContainText('6.20%');
+    await expect(metric('Successful symbols')).toContainText('1');
+    await expect(metric('Successful symbols')).toContainText('of 1');
+    await expect(metric('Failed symbols')).toContainText('0');
+    await expect(metric('Worst single-symbol drawdown')).toContainText('8.40%');
     await expect(metric('Average loser')).toContainText('-$180.25');
     await expect(metric('Average loser')).toContainText('-1.10%');
-    await expect(metric('Median return/trade')).toContainText('≈0.31%');
-    await expect(metric('Median return/trade')).toContainText('Estimated');
+    await expect(metric('Median return / trade')).toContainText('≈0.31%');
+    await expect(metric('Median return / trade')).toContainText('Estimated');
     await expect(metric('Average R multiple')).toContainText('0.84R');
     await expect(metric('Average R multiple')).toContainText('32 with risk');
     await expect(metric('Average holding period')).toContainText('8.5 bars');
@@ -1264,6 +1317,8 @@ test.describe('advanced backtester', () => {
     await expect(
       page.getByText(/independent equal slice of the total USD initial capital/),
     ).toBeVisible();
+    await expect(page.getByText(/Benchmark comparisons are per symbol/)).toBeVisible();
+    await expect(overview.locator('dt').filter({ hasText: 'Buy & hold' })).toHaveCount(0);
 
     const comparison = page.getByRole('table', { name: 'Long vs short performance' });
     const longRow = comparison.getByRole('row', { name: /^Long/ });
@@ -1274,9 +1329,44 @@ test.describe('advanced backtester', () => {
     await expect(longRow).toContainText('∞');
     await expect(longRow.getByLabel('Infinite')).toBeVisible();
     await expect(shortRow).toContainText('8W · 10L');
-    await expect(shortRow).toContainText('-$2.7K');
+    await expect(shortRow).toContainText('-$2.654K');
+    const shortNetProfit = shortRow.getByRole('cell').nth(1);
+    await expect(shortNetProfit).toHaveAttribute('title', '-$2,654.33');
+    await expect(shortNetProfit.getByLabel('-$2,654.33')).toBeVisible();
     await expect(shortRow).toContainText('-0.18%');
     await expect(shortRow.getByLabel('Not available')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Symbols' }).click();
+    const symbolTable = page.getByRole('table', {
+      name: 'Per-symbol advanced backtest comparison',
+    });
+    await expect(symbolTable.getByRole('columnheader')).toHaveText([
+      'Symbol',
+      'Status',
+      'Bars used',
+      'Actual history (UTC)',
+      'Strategy return',
+      'Buy & hold return',
+      'Excess vs buy & hold',
+      'Max drawdown',
+      'Trades',
+      'Win rate',
+      'P&L profit factor',
+      'Detail',
+    ]);
+    await expect(symbolTable.getByRole('row', { name: /^T000/ }).locator('td')).toHaveText([
+      'Complete',
+      '1,000',
+      'Jan 03, 2022 – Aug 06, 2026',
+      '12.50%',
+      '5.00%',
+      '7.50%',
+      '8.40%',
+      '24',
+      '58.30%',
+      '1.42',
+      'Open chart',
+    ]);
   });
 
   test('downloads completed CSV and PDF reports from same-origin export endpoints', async ({
@@ -1439,19 +1529,19 @@ test.describe('advanced backtester', () => {
     ).toBeVisible();
 
     const unavailableLabels = [
-      'Net Profit',
+      'Net profit',
       'Winning trades',
       'Losing trades',
       'Average winner',
       'Average loser',
       'Largest winner',
       'Largest loser',
-      'Average return/trade',
-      'Median return/trade',
-      'Expectancy',
+      'Average return / trade',
+      'Median return / trade',
+      'Expectancy / trade',
       'Average R multiple',
-      'Consecutive wins',
-      'Consecutive losses',
+      'Max consecutive wins',
+      'Max consecutive losses',
       'Average holding period',
     ];
     for (const label of unavailableLabels) {
@@ -1468,6 +1558,75 @@ test.describe('advanced backtester', () => {
     const comparison = page.getByRole('table', { name: 'Long vs short performance' });
     await expect(comparison.getByRole('row', { name: /^Long Not available$/ })).toBeVisible();
     await expect(comparison.getByRole('row', { name: /^Short Not available$/ })).toBeVisible();
+  });
+
+  test('explains incomplete current statistics and labels unavailable side P&L accessibly', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      incompleteCurrentSummary: true,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+
+    await expect(
+      page.getByText(
+        'Detailed trade statistics are incomplete because one or more successful symbol results do not include them. Run the backtest again to populate them.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/unavailable for this legacy run/)).toHaveCount(0);
+
+    const comparison = page.getByRole('table', { name: 'Long vs short performance' });
+    const shortNetProfit = comparison
+      .getByRole('row', { name: /^Short/ })
+      .getByRole('cell')
+      .nth(1);
+    await expect(shortNetProfit).toContainText('—');
+    await expect(shortNetProfit.getByLabel('Not available')).toBeVisible();
+  });
+
+  test('marks performance unavailable when every symbol fails without calling the run legacy', async ({
+    page,
+  }) => {
+    await installBacktesterMocks(page, {
+      allSymbolsFail: true,
+      completeOnCreate: true,
+      resultTotal: 1,
+      terminalStatus: 'failed',
+      tradeTotal: 0,
+    });
+    await page.goto('/backtester?symbol=AAPL');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'Error' })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Performance metrics are unavailable because no symbol completed successfully. Review Symbols for individual statuses and errors.',
+      ),
+    ).toBeVisible();
+
+    const netProfit = page.getByText('Net profit', { exact: true }).locator('..');
+    const weightedReturn = page.getByText('Capital-weighted return', { exact: true }).locator('..');
+    await expect(netProfit).toContainText('—');
+    await expect(netProfit.getByLabel('Not available')).toBeVisible();
+    await expect(netProfit).not.toContainText('$0.00');
+    await expect(weightedReturn).toContainText('—');
+    await expect(weightedReturn.getByLabel('Not available')).toBeVisible();
+    await expect(weightedReturn).not.toContainText('0.00%');
+    const successfulSymbols = page.getByText('Successful symbols', { exact: true }).locator('..');
+    await expect(successfulSymbols).toContainText('0');
+    await expect(successfulSymbols).toContainText('of 1');
+    await expect(page.getByText('Failed symbols', { exact: true }).locator('..')).toContainText(
+      '1',
+    );
+    await expect(page.getByRole('heading', { name: 'Universe outcome & risk' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Trade quality' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Long vs short performance' })).toHaveCount(0);
+    await expect(page.getByText(/Detailed trade statistics are unavailable/)).toHaveCount(0);
+    await expect(page.getByText(/Legacy run:/)).toHaveCount(0);
   });
 
   test('reconciles an ambiguous create response without creating a duplicate run', async ({
@@ -1973,6 +2132,57 @@ test.describe('advanced backtester', () => {
     ).toBe(true);
   });
 
+  test('keeps bars correlated with distinct intraday UTC history in the 390px symbols ledger', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installBacktesterMocks(page, {
+      completeOnCreate: true,
+      resultHistoryEnd: Date.UTC(2026, 7, 7, 20, 45),
+      resultHistoryStart: Date.UTC(2026, 7, 7, 14, 30),
+      resultTotal: 1,
+    });
+    await page.goto('/backtester?symbol=AAPL&timeframe=1m');
+    await page.getByRole('button', { name: 'Run backtest on 1 symbol' }).click();
+    await page.getByRole('tab', { name: 'Symbols', exact: true }).click();
+
+    const table = page.getByRole('table', {
+      name: 'Per-symbol advanced backtest comparison',
+    });
+    await expect(table.getByRole('columnheader', { name: 'Bars used' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Actual history (UTC)' })).toBeVisible();
+    const row = table.getByRole('row', { name: /^T000/ });
+    await expect(row.locator('td').nth(1)).toHaveText('1,000');
+    await expect(row.locator('td').nth(2)).toHaveText('Aug 07, 2026, 14:30 – Aug 07, 2026, 20:45');
+
+    const tableWrap = table.locator('..');
+    const layout = await tableWrap.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        clientWidth: element.clientWidth,
+        left: bounds.left,
+        overflowX: getComputedStyle(element).overflowX,
+        right: bounds.right,
+        scrollWidth: element.scrollWidth,
+      };
+    });
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(390);
+    expect(layout.scrollWidth).toBeGreaterThan(layout.clientWidth);
+    expect(['auto', 'scroll']).toContain(layout.overflowX);
+    expect(
+      await tableWrap.evaluate((element) => {
+        element.scrollLeft = element.scrollWidth;
+        return element.scrollLeft;
+      }),
+    ).toBeGreaterThan(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+  });
+
   test('keeps the completed trade-quality overview contained at 390px', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installBacktesterMocks(page, {
@@ -1988,21 +2198,25 @@ test.describe('advanced backtester', () => {
       page.getByText('Average holding period', { exact: true }).locator('..'),
     ).toContainText('0m');
 
-    const performanceGrid = page
-      .getByRole('heading', { name: 'Performance' })
+    const outcomeGrid = page
+      .getByRole('heading', { exact: true, name: 'Outcome' })
       .locator('..')
       .locator('dl');
     const tradeGrid = page
-      .getByRole('heading', { name: 'Trade profile' })
+      .getByRole('heading', { exact: true, name: 'Trade quality' })
       .locator('..')
       .locator('dl');
     const universeGrid = page
-      .getByRole('heading', { name: 'Universe distribution' })
+      .getByRole('heading', { exact: true, name: 'Universe outcome & risk' })
+      .locator('..')
+      .locator('dl');
+    const runContextGrid = page
+      .getByRole('heading', { exact: true, name: 'Run & data window' })
       .locator('..')
       .locator('dl');
     const comparison = page.getByRole('table', { name: 'Long vs short performance' });
 
-    for (const region of [performanceGrid, tradeGrid, universeGrid, comparison]) {
+    for (const region of [outcomeGrid, universeGrid, tradeGrid, comparison, runContextGrid]) {
       const layout = await region.evaluate((element) => {
         const bounds = element.getBoundingClientRect();
         return {
@@ -2018,13 +2232,19 @@ test.describe('advanced backtester', () => {
     }
 
     expect(
-      await performanceGrid.evaluate(
+      await outcomeGrid.evaluate(
         (element) => getComputedStyle(element).gridTemplateColumns.split(/\s+/).length,
       ),
     ).toBe(2);
 
     const requiredLabels = [
-      'Net Profit',
+      'Net profit',
+      'Capital-weighted return',
+      'Successful symbols',
+      'Failed symbols',
+      'Profitable symbols',
+      'Median symbol return',
+      'Worst single-symbol drawdown',
       'Total trades',
       'Winning trades',
       'Losing trades',
@@ -2033,13 +2253,13 @@ test.describe('advanced backtester', () => {
       'Average loser',
       'Largest winner',
       'Largest loser',
-      'Average return/trade',
-      'Median return/trade',
-      'Profit factor',
-      'Expectancy',
+      'Average return / trade',
+      'Median return / trade',
+      'P&L profit factor',
+      'Expectancy / trade',
       'Average R multiple',
-      'Consecutive wins',
-      'Consecutive losses',
+      'Max consecutive wins',
+      'Max consecutive losses',
       'Average holding period',
     ];
     const labelLayouts = await page.locator('dt').evaluateAll((elements, labels) => {

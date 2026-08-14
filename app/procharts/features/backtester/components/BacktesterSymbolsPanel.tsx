@@ -8,7 +8,7 @@ import type { BacktesterResultsPage, BacktesterRun } from '../api';
 import styles from '../backtester.module.css';
 import {
   INTEGER_FORMATTER,
-  formatDate,
+  formatHistoryTimestamp,
   formatPercent,
   formatProfitFactor,
   getTone,
@@ -111,15 +111,15 @@ export function SymbolsPanel({
               <tr>
                 <th scope="col">Symbol</th>
                 <th scope="col">Status</th>
-                <th scope="col">Bars</th>
-                <th scope="col">History</th>
-                <th scope="col">Net return</th>
-                <th scope="col">Buy &amp; hold</th>
-                <th scope="col">Excess</th>
-                <th scope="col">Max DD</th>
+                <th scope="col">Bars used</th>
+                <th scope="col">Actual history (UTC)</th>
+                <th scope="col">Strategy return</th>
+                <th scope="col">Buy &amp; hold return</th>
+                <th scope="col">Excess vs buy &amp; hold</th>
+                <th scope="col">Max drawdown</th>
                 <th scope="col">Trades</th>
                 <th scope="col">Win rate</th>
-                <th scope="col">PF</th>
+                <th scope="col">P&amp;L profit factor</th>
                 <th scope="col">Detail</th>
               </tr>
             </thead>
@@ -139,7 +139,7 @@ export function SymbolsPanel({
                   <td>{row.bars === null ? '—' : INTEGER_FORMATTER.format(row.bars)}</td>
                   <td>
                     {row.rangeStart || row.rangeEnd
-                      ? `${formatDate(row.rangeStart)} – ${formatDate(row.rangeEnd)}`
+                      ? `${formatHistoryTimestamp(row.rangeStart, runTimeframe)} – ${formatHistoryTimestamp(row.rangeEnd, runTimeframe)}`
                       : '—'}
                   </td>
                   <td data-tone={getTone(row.netReturnPercent)}>
