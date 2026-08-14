@@ -940,6 +940,37 @@ return and worst single-symbol drawdown, and form a static equal-allocation mode
 not a synchronized combined equity curve. Per-row bars and history bounds remain
 visible because listings and cache coverage may differ.
 
+#### External execution oracle
+
+The engine has also been checked independently against
+`kernc/backtesting.py==0.6.6` at tag commit
+`9c2b8e1c99f3a860883222ba8d6d5b5cac3a932d`. The next upstream commit changes
+shared-memory sizing only, so its broker and statistics behavior is identical to
+current master as of that comparison. A disposable Python environment consumed
+the exact same strictly ascending OHLCV bytes and UTC timestamps as ProScript.
+With fixed whole-unit sizing, next-open market fills, explicit pre-final-bar exits,
+and aligned commission, long and short fixtures matched on entry/exit bars and
+times, prices, quantity, gross/net P&L, fees, holding duration, full per-bar equity,
+normalized drawdown, final equity, return, trade count, and win rate. The same
+contract held for a 15,000-daily-bar window from 1980-01-01 through 2021-01-24 and
+a 100,000-hourly-bar window from 2000-01-01 through 2011-05-29 15:00 UTC. In every
+case the reported window endpoints were the first and last supplied candles, and
+each trade timestamp was exactly the timestamp at its reported bar index.
+
+The reference is an oracle, not a runtime dependency: its AGPL package, integer
+sizing model, and several deliberate semantic differences do not define this
+engine. ProScript sizes fractionally from balance and configured position percent;
+the reference floors relative sizing to whole units. ProScript applies adverse
+slippage at both entry and exit, while reference `spread` adjusts entry only.
+ProScript closes an open position at the final close; the reference omits it by
+default and its optional finalization follows next-open rules. ProScript exposure
+uses the half-open interval `[entryBar, exitBar)`, while the reference includes the
+exit bar. Reference max drawdown is negative rather than positive, and reference
+profit factor is return-weighted while ProScript pools dollar P&L (an all-winning
+sample is respectively `NaN` and JSON `null`). Comparisons must normalize those
+definitions explicitly rather than treating their expected differences as engine
+regressions.
+
 #### Trade-quality Overview contract
 
 The advanced Overview is one canonical scorecard rather than a second progress
