@@ -23,6 +23,7 @@ import {
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
+  SCANNER_INDICATOR_LINES,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
@@ -34,6 +35,7 @@ import {
   SCANNER_TARGET_LINES,
   isScannerCrossField,
   isScannerCrossOperator,
+  isScannerComparableIndicatorField,
   isScannerFieldFilterActive,
   isScannerIndicatorField,
   isScannerLevelField,
@@ -48,11 +50,13 @@ import {
   parseScannerSlopeLookback,
   resolveScannerLevelValue,
   scannerFilterIdentity,
+  scannerIndicatorDefaultLine,
   scannerLevelTimeframe,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
   serializeScannerPresetDefinition,
   type ScannerAssetGroup,
+  type ScannerComparableIndicatorField,
   type ScannerFieldFilter,
   type ScannerFilterField,
   type ScannerFilterOperator,
@@ -103,6 +107,7 @@ import {
   slopeSummary,
   targetSummary,
   type FilterPreset,
+  bollingerBandsPresets,
 } from '../lib/scanner-config';
 import {
   MAX_SCANNER_PRESETS,
@@ -150,6 +155,7 @@ function ScannerWorkspace() {
   const [editingValueTo, setEditingValueTo] = useState('');
   const [editingLength, setEditingLength] = useState('');
   const [editingLength2, setEditingLength2] = useState('');
+  const [editingLine, setEditingLine] = useState('');
   const [editingTimeframe, setEditingTimeframe] = useState<ScannerIndicatorTimeframe>(
     SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   );
@@ -516,6 +522,7 @@ function ScannerWorkspace() {
       : '';
     if (isScannerIndicatorField(field)) {
       setEditingLength(length);
+      setEditingLine(existing?.line ?? scannerIndicatorDefaultLine(field) ?? '');
       setEditingLength2(
         isScannerCrossField(field) ? (existing?.length2 ?? SCANNER_CROSS_DEFAULT_SLOW_LENGTH) : '',
       );
@@ -524,6 +531,7 @@ function ScannerWorkspace() {
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
     } else if (isScannerLevelField(field)) {
+      setEditingLine('');
       // The pivot geometry: Left Bars and Right Bars, on the indicator's own defaults.
       setEditingLength(existing?.length ?? SCANNER_PIVOT_BARS_DEFAULT);
       setEditingLength2(existing?.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
@@ -534,6 +542,7 @@ function ScannerWorkspace() {
     } else {
       setEditingLength('');
       setEditingLength2('');
+      setEditingLine('');
       setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     }
     setEditingSlopeOperator(isScannerSlopeField(field) ? (existing?.slopeOperator ?? '') : '');
@@ -541,12 +550,14 @@ function ScannerWorkspace() {
     setEditingSlopeValue(existing?.slopeValue ?? '');
     setEditingSlopeValueTo(existing?.slopeValueTo ?? '');
     const target = existing?.target ?? 'value';
-    setEditingTarget(isScannerMovingAverageField(field) ? target : 'value');
+    setEditingTarget(isScannerComparableIndicatorField(field) ? target : 'value');
     setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
     setEditingTargetLine(existing?.targetLine ?? scannerTargetDefaultLine(target) ?? '');
     const availablePresets = isScannerMovingAverageField(field)
       ? movingAveragePresets(field, length)
-      : (contextualFilterPresetSet(field)?.presets ?? []);
+      : field === 'bollingerBands'
+        ? bollingerBandsPresets(length)
+        : (contextualFilterPresetSet(field)?.presets ?? []);
     // Rail fields open on their subject presets. Catalog-created filters keep the raw editor,
     // and any existing custom condition reopens in the same manual view that built it.
     setEditingManual(
@@ -602,8 +613,8 @@ function ScannerWorkspace() {
     if (!editingField) return;
     const operator = overrides?.operator ?? editingOperator;
     const target = overrides?.target ?? editingTarget;
-    const movingAverage = isScannerMovingAverageField(editingField);
-    const comparesSeries = movingAverage && target !== 'value';
+    const comparableIndicator = isScannerComparableIndicatorField(editingField);
+    const comparesSeries = comparableIndicator && target !== 'value';
     const value = (overrides?.value ?? editingValue).trim();
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
     const needsValue =
@@ -626,6 +637,11 @@ function ScannerWorkspace() {
       ...(isScannerIndicatorField(editingField)
         ? {
             ...(editingLength ? { length: editingLength } : {}),
+            ...(SCANNER_INDICATOR_LINES[editingField]
+              ? {
+                  line: overrides?.line || editingLine || scannerIndicatorDefaultLine(editingField),
+                }
+              : {}),
             ...(isScannerCrossField(editingField) && editingLength2
               ? { length2: editingLength2 }
               : {}),
@@ -649,7 +665,10 @@ function ScannerWorkspace() {
                 }
               : {}),
             ...(SCANNER_TARGET_LINES[target]
-              ? { targetLine: editingTargetLine || scannerTargetDefaultLine(target) }
+              ? {
+                  targetLine:
+                    overrides?.targetLine || editingTargetLine || scannerTargetDefaultLine(target),
+                }
               : {}),
           }
         : {}),
@@ -702,8 +721,11 @@ function ScannerWorkspace() {
 
   const applyFilterPreset = (preset: FilterPreset) => {
     setEditingOperator(preset.filter.operator);
-    setEditingTarget(preset.filter.target ?? 'value');
-    setEditingTargetLength(preset.filter.targetLength ?? '');
+    setEditingLine(preset.filter.line ?? editingLine);
+    const target = preset.filter.target ?? 'value';
+    setEditingTarget(target);
+    setEditingTargetLength(preset.filter.targetLength ?? scannerTargetDefaultLength(target) ?? '');
+    setEditingTargetLine(preset.filter.targetLine ?? scannerTargetDefaultLine(target) ?? '');
     setEditingValue(preset.filter.value ?? '');
     setEditingValueTo(preset.filter.valueTo ?? '');
     applyFieldFilter(preset.filter);
@@ -750,15 +772,19 @@ function ScannerWorkspace() {
           : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
         : isScannerRangeOperator(filter.operator)
           ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
-          : `${operatorLabel(filter.operator, isScannerMovingAverageField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
+          : `${operatorLabel(filter.operator, isScannerComparableIndicatorField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
     if (isScannerIndicatorField(filter.field)) {
       const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
+      const line = filter.line
+        ? (TARGET_LINE_LABELS[filter.line] ?? filter.line).toLocaleLowerCase()
+        : '';
       const timeframe =
         (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
         SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
       return [
         INDICATOR_SHORT_LABELS[filter.field],
         length,
+        line,
         INDICATOR_TIMEFRAME_SUMMARIES[timeframe],
         suffix,
         slopeSummary(filter),
@@ -852,11 +878,17 @@ function ScannerWorkspace() {
 
   const movingAverageField: ScannerMovingAverageField | null =
     editingField && isScannerMovingAverageField(editingField) ? editingField : null;
+  const comparableIndicatorField: ScannerComparableIndicatorField | null =
+    editingField && isScannerComparableIndicatorField(editingField) ? editingField : null;
   const contextualPresetSet =
-    editingField && !movingAverageField ? contextualFilterPresetSet(editingField) : null;
+    editingField && !movingAverageField && editingField !== 'bollingerBands'
+      ? contextualFilterPresetSet(editingField)
+      : null;
   const availableEditingPresets = movingAverageField
     ? movingAveragePresets(movingAverageField, editingLength)
-    : (contextualPresetSet?.presets ?? []);
+    : editingField === 'bollingerBands'
+      ? bollingerBandsPresets(editingLength)
+      : (contextualPresetSet?.presets ?? []);
   const editingPresets = availableEditingPresets.filter((preset) =>
     `${preset.title} ${preset.description ?? ''}`
       .toLocaleLowerCase()
@@ -873,8 +905,8 @@ function ScannerWorkspace() {
   const editingDialogTitle =
     contextualPresetSet?.title ?? (editingField ? FILTER_LABELS[editingField] : 'Filters');
   const editingDialogContext = contextualPresetSet?.context;
-  const manualLabel = movingAverageField ? 'Manual setup' : contextualPresetSet?.manualLabel;
-  const editingComparesSeries = movingAverageField !== null && editingTarget !== 'value';
+  const manualLabel = comparableIndicatorField ? 'Manual setup' : contextualPresetSet?.manualLabel;
+  const editingComparesSeries = comparableIndicatorField !== null && editingTarget !== 'value';
   const editingNeedsValue =
     editingOperator !== 'missing' &&
     (!editingComparesSeries || isScannerPercentOperator(editingOperator));
@@ -1175,7 +1207,8 @@ function ScannerWorkspace() {
                                   openFilterEditor(
                                     field,
                                     undefined,
-                                    !isScannerMovingAverageField(field),
+                                    !isScannerMovingAverageField(field) &&
+                                      field !== 'bollingerBands',
                                   )
                                 }
                               >
@@ -1243,6 +1276,22 @@ function ScannerWorkspace() {
                               </select>
                             </label>
                           ) : null}
+                          {SCANNER_INDICATOR_LINES[editingField] && (
+                            <label className={styles.parameterField}>
+                              <span>Plot</span>
+                              <select
+                                aria-label="Plot"
+                                value={editingLine}
+                                onChange={(event) => setEditingLine(event.target.value)}
+                              >
+                                {SCANNER_INDICATOR_LINES[editingField]?.map((line) => (
+                                  <option key={line} value={line}>
+                                    {TARGET_LINE_LABELS[line] ?? line}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
                           <label className={styles.parameterField}>
                             <span>Timeframe</span>
                             <select
@@ -1387,7 +1436,7 @@ function ScannerWorkspace() {
                                     )
                                   }
                                 >
-                                  {(movingAverageField
+                                  {(comparableIndicatorField
                                     ? SCANNER_MOVING_AVERAGE_OPERATORS
                                     : COMPARABLE_FILTERS.has(editingField)
                                       ? (['gt', 'gte', 'lt', 'lte', 'eq', 'between'] as const)
@@ -1396,7 +1445,7 @@ function ScannerWorkspace() {
                                     <option key={operator} value={operator}>
                                       {operatorLabel(
                                         operator as ScannerFilterOperator,
-                                        movingAverageField !== null,
+                                        comparableIndicatorField !== null,
                                       )}
                                     </option>
                                   ))}
@@ -1431,15 +1480,15 @@ function ScannerWorkspace() {
                                   </div>
                                   <p className={styles.numericHint}>
                                     How far{' '}
-                                    {movingAverageField
-                                      ? INDICATOR_SHORT_LABELS[movingAverageField]
+                                    {comparableIndicatorField
+                                      ? INDICATOR_SHORT_LABELS[comparableIndicatorField]
                                       : 'the average'}{' '}
                                     sits {editingOperator === 'abovePercent' ? 'above' : 'below'}{' '}
                                     the target. Leave To empty to keep the band open-ended.
                                   </p>
                                 </>
                               )}
-                              {movingAverageField && (
+                              {comparableIndicatorField && (
                                 <div className={styles.targetFields}>
                                   <label className={styles.editorField}>
                                     <span>Target</span>

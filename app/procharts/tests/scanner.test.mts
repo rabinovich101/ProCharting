@@ -961,6 +961,252 @@ assert.equal(
 // A typed band costs no extra columns beyond the average itself.
 assert.deepEqual(collectScannerIndicatorColumns([belowPriceBand]), []);
 
+// --- Overlay indicators compared against price and one another --------------------------
+
+// Bollinger's 20-period columns are TradingView's bare names, while its 50-period variant
+// inserts `_50` before history and timeframe suffixes. The selected source plot is independent
+// of the period, timeframe, and historical bar.
+assert.equal(scannerIndicatorColumn('bollingerBands', '20', '1D', 0, 'upper'), 'BB.upper');
+assert.equal(scannerIndicatorColumn('bollingerBands', '20', '1W', 0, 'basis'), 'BB.basis|1W');
+assert.equal(scannerIndicatorColumn('bollingerBands', '50', '60', 1, 'lower'), 'BB.lower_50[1]|60');
+assert.equal(scannerIndicatorColumn('bollingerBands', undefined, '1D'), 'BB.upper');
+
+// The remaining overlays use TradingView's fixed provider columns, including their exact
+// capitalization. They still accept the scanner's timeframe and history suffixes.
+assert.equal(
+  scannerIndicatorColumn('donchianChannels', undefined, '60', 0, 'middle'),
+  'DonchCh20.Middle|60',
+);
+assert.equal(
+  scannerIndicatorColumn('donchianChannels', undefined, '1W', 1, 'lower'),
+  'DonchCh20.Lower[1]|1W',
+);
+assert.equal(
+  scannerIndicatorColumn('keltnerChannels', undefined, '120', 0, 'basis'),
+  'KltChnl.basis|120',
+);
+assert.equal(
+  scannerIndicatorColumn('ichimokuCloud', undefined, '1D', 0, 'conversion'),
+  'Ichimoku.CLine',
+);
+assert.equal(scannerIndicatorColumn('ichimokuCloud', undefined, '1D', 0, 'base'), 'Ichimoku.BLine');
+assert.equal(
+  scannerIndicatorColumn('ichimokuCloud', undefined, '240', 0, 'lead1'),
+  'Ichimoku.Lead1|240',
+);
+assert.equal(
+  scannerIndicatorColumn('ichimokuCloud', undefined, '1W', 1, 'lead2'),
+  'Ichimoku.Lead2[1]|1W',
+);
+assert.equal(scannerIndicatorColumn('psar', undefined, '1D'), 'P.SAR');
+assert.equal(scannerIndicatorColumn('psar', undefined, '60', 1), 'P.SAR[1]|60');
+
+// Only Bollinger exposes a selectable length, and every multi-line source validates its own
+// plot. Single-line P.SAR does not accept a stray source plot.
+assert.equal(
+  isScannerFieldFilter({
+    field: 'bollingerBands',
+    operator: 'gt',
+    value: '100',
+    length: '50',
+    line: 'lower',
+  }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({
+    field: 'bollingerBands',
+    operator: 'gt',
+    value: '100',
+    length: '21',
+    line: 'upper',
+  }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({
+    field: 'bollingerBands',
+    operator: 'gt',
+    value: '100',
+    length: '20',
+    line: 'middle',
+  }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({
+    field: 'donchianChannels',
+    operator: 'gt',
+    value: '100',
+    length: '20',
+    line: 'upper',
+  }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'psar', operator: 'gt', value: '100', line: 'value' }),
+  false,
+);
+
+const lowerBandVsUpperBand = {
+  field: 'bollingerBands',
+  operator: 'lt',
+  value: '',
+  length: '20',
+  line: 'lower',
+  target: 'bollingerBands',
+  targetLength: '50',
+  targetLine: 'upper',
+  timeframe: '60',
+} as const;
+assert.equal(isScannerFieldFilter(lowerBandVsUpperBand), true);
+// `line` selects the source and `targetLine` selects the target; neither leaks into the other.
+assert.deepEqual(collectScannerIndicatorColumns([lowerBandVsUpperBand]), [
+  'BB.lower|60',
+  'BB.upper_50|60',
+]);
+assert.deepEqual(
+  collectScannerIndicatorColumns([{ ...lowerBandVsUpperBand, operator: 'crossesUp' }]),
+  ['BB.lower|60', 'BB.upper_50|60', 'BB.lower[1]|60', 'BB.upper_50[1]|60'],
+);
+
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    {
+      field: 'bollingerBands',
+      operator: 'gt',
+      value: '0',
+      length: '50',
+      line: 'basis',
+      timeframe: '1W',
+    },
+    {
+      field: 'donchianChannels',
+      operator: 'gt',
+      value: '0',
+      line: 'lower',
+      timeframe: '60',
+    },
+    {
+      field: 'keltnerChannels',
+      operator: 'gt',
+      value: '0',
+      line: 'basis',
+      timeframe: '120',
+    },
+    {
+      field: 'ichimokuCloud',
+      operator: 'gt',
+      value: '0',
+      line: 'lead2',
+      timeframe: '1D',
+    },
+    { field: 'psar', operator: 'gt', value: '0', timeframe: '1W' },
+  ]),
+  ['BB.basis_50|1W', 'DonchCh20.Lower|60', 'KltChnl.basis|120', 'Ichimoku.Lead2', 'P.SAR|1W'],
+);
+
+const overlayRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: {
+      'BB.lower|60': 190,
+      'BB.upper_50|60': 205,
+      'BB.lower[1]|60': 210,
+      'BB.upper_50[1]|60': 205,
+      'DonchCh20.Middle': 205,
+      'KltChnl.lower': 198,
+      'Ichimoku.Lead2': 202,
+      'P.SAR': 203,
+    },
+  },
+  {
+    ...rows[2]!,
+    technicals: {
+      'BB.lower|60': 215,
+      'BB.upper_50|60': 205,
+      'BB.lower[1]|60': 200,
+      'BB.upper_50[1]|60': 205,
+      'DonchCh20.Middle': 195,
+      'KltChnl.lower': 190,
+      'Ichimoku.Lead2': 207,
+      'P.SAR': 212,
+    },
+  },
+];
+
+// Current-bar comparisons and both cross directions read the separately selected plots.
+assert.deepEqual(
+  applyScannerQuery(overlayRows, {
+    ...defaults,
+    fieldFilters: [lowerBandVsUpperBand],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(overlayRows, {
+    ...defaults,
+    fieldFilters: [{ ...lowerBandVsUpperBand, operator: 'crossesDown' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(overlayRows, {
+    ...defaults,
+    fieldFilters: [{ ...lowerBandVsUpperBand, operator: 'crossesUp' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+
+// Fixed-column overlays resolve from the technicals map just like parameterized indicators.
+for (const filter of [
+  { field: 'donchianChannels', operator: 'gt', value: '200', line: 'middle' },
+  { field: 'keltnerChannels', operator: 'gt', value: '195', line: 'lower' },
+  { field: 'ichimokuCloud', operator: 'lt', value: '205', line: 'lead2' },
+  { field: 'psar', operator: 'lt', value: '210' },
+] as const) {
+  assert.deepEqual(
+    applyScannerQuery(overlayRows, { ...defaults, fieldFilters: [filter] }).rows.map(
+      (row) => row.symbol,
+    ),
+    ['AAPL'],
+  );
+}
+
+// Source plot, source length, and target plot are all part of identity, while a changed
+// threshold/operator on the same two series is still a duplicate chip.
+assert.notEqual(
+  scannerFilterIdentity(lowerBandVsUpperBand),
+  scannerFilterIdentity({ ...lowerBandVsUpperBand, line: 'upper' }),
+);
+assert.notEqual(
+  scannerFilterIdentity(lowerBandVsUpperBand),
+  scannerFilterIdentity({ ...lowerBandVsUpperBand, length: '50' }),
+);
+assert.notEqual(
+  scannerFilterIdentity(lowerBandVsUpperBand),
+  scannerFilterIdentity({ ...lowerBandVsUpperBand, targetLine: 'lower' }),
+);
+assert.equal(
+  scannerFilterIdentity({ ...lowerBandVsUpperBand, line: 'upper' }),
+  scannerFilterIdentity({ ...lowerBandVsUpperBand, line: undefined }),
+);
+assert.deepEqual(
+  normalizeScannerFieldFilters([
+    lowerBandVsUpperBand,
+    { ...lowerBandVsUpperBand, operator: 'gt', value: '1' },
+    { ...lowerBandVsUpperBand, line: 'upper' },
+  ]),
+  [lowerBandVsUpperBand, { ...lowerBandVsUpperBand, line: 'upper' }],
+);
+
+// The browser's JSON URL state preserves source and target plots independently.
+assert.deepEqual(
+  parseScannerSearchParams(new URLSearchParams({ filters: JSON.stringify([lowerBandVsUpperBand]) }))
+    .fieldFilters,
+  [lowerBandVsUpperBand],
+);
+
 // --- Slope: the average against its own past -------------------------------------------
 // TradingView serves an average at the current bar and at [1]/[2] only, so both ends of a
 // slope are rebuilt from daily closes and carried under synthetic `@bars` keys. Apple's
