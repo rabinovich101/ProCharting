@@ -1,63 +1,105 @@
-# Scanner: S/R Vol distances and ADX
+# TradingView pane control buttons
 
-Goal: add the chart's volume-scored support/resistance indicator and ADX to the stock scanner
-without changing unrelated scanner behavior. S/R Vol screens the signed percentage distance to
-the nearest resistance/support that the built-in indicator draws with its default calculation;
-ADX screens TradingView's native ADX value. Both retain the scanner's existing timeframe choices.
+Goal: replicate TradingView's per-pane hover buttons (seen in the user's screen recording of
+tradingview.com) on every chart pane row in ProCharts — same buttons, same names/tooltips,
+same behavior:
+
+- **Move pane up** / **Move pane down** — reorder the pane in its stack (the price pane can
+  move below indicator panes and vice versa, exactly like TradingView).
+- **Delete pane** — indicator panes only; removes the indicator (existing `removeIndicator`).
+- **Collapse pane** (`⌘ + Double click`) — indicator panes only; shrinks the row to a slim
+  32px header strip; becomes **Restore pane**.
+- **Maximize pane** (`Double click`) — the pane fills the whole stack, others shrink to 0;
+  becomes **Restore pane**.
+- Buttons appear on pane hover at the pane's top-right, with 15×15 TradingView SVG icons
+  inside measured 26×26 controls and portalled tooltips that preserve the exact accessible
+  TradingView names and shortcut copy.
+
+## Verified TradingView spec (from live tradingview.com DOM)
+
+- Container top-right of each pane; buttons revealed on pane hover; SVG viewBox `0 0 15 15`.
+- Main (price) pane shows only Move down + Maximize; indicator panes show all five.
+- Top pane has no Move up, bottom pane has no Move down.
+- Tooltip names: "Move pane up", "Move pane down", "Delete pane", "Collapse pane"
+  (+ ⌘ + Double click), "Restore pane", "Maximize pane" (+ Double click).
+- Double-click on a pane toggles maximize; ⌘+double-click toggles collapse.
 
 ## Checklist
 
-- [x] 1. Extend the shared scanner contract
-  - Add `adx` as a provider-backed numeric indicator field mapped to the native `ADX` column.
-  - Add distinct S/R Vol resistance/support distance fields alongside the existing S/R Breaks
-    fields, keeping Breaks pivot parameters and S/R Vol fixed-default semantics separate.
-  - Update filter validation, identity, local-request collection, value resolution, and dynamic
-    result/export column contracts.
+- [x] 1. `lib/paneStackSizes.ts`: add `orderPaneStackSizes` (id-keyed reorder) and extend
+  `getPaneStackGridTemplateRows(sizes, { collapsedRowIds, maximizedRowId })` — collapsed rows
+  render as fixed 32px tracks, a maximized row takes `minmax(0, 1fr)` and all others
+  `minmax(0, 0fr)` with 0px gaps. Row minimums keyed by id (price = 160px) instead of index —
+  identical output for the existing price-first order. Unit tests in
+  `tests/chart-layout-sync.test.mts` for reorder/collapse/maximize/backward compat.
+- [x] 2. New `components/pane-controls.tsx`: `PaneControls` component with TradingView's exact
+  SVG paths (up/down arrows, trash, inward/outward chevrons, brackets) and exact action
+  names. Visibility rules per pane state (first/last row, price vs indicator, collapsed,
+  maximized).
+- [x] 3. `components/chart-pane.tsx`: new optional props `paneControls`, `priceRowOrder`,
+  `priceRowMaximized`, `priceOwnsTimeScale`, `hasMaximizedRow`, and
+  `onPriceRowDoubleClick` — rendered/applied on the price row only.
+- [x] 4. `ChartWorkspace.tsx` wiring:
+  - State (session-only, not persisted): `pricePaneRowIndexByPane`,
+    `collapsedPaneRowIdsByPane` (sets of indicator ids), and
+    `maximizedPaneRowIdByPane` (row id or null per chart pane).
+  - `getPaneStackRowOrder(paneIndex)` = visible oscillator ids with `price` spliced at the
+    stored index; CSS `order` on rows/handles does the visual reorder (DOM order untouched).
+  - `movePaneRow` — indicator↔indicator swaps delegate to existing `moveIndicator` (with the
+    visible oscillator id list, same as the legend menu); crossing the price row only moves
+    the stored price index.
+  - `handleIndicatorPaneResizeStart` switches from index pairs to row-id pairs so divider
+    drags resize the visually adjacent rows; handles next to collapsed rows get `disabled`.
+  - Collapsed rows render a slim header (indicator name) over the canvas; oscillator legend
+    overlays skip collapsed rows and rows hidden by a maximize; price legend hides while
+    another pane is maximized.
+  - Row `onDoubleClick`: plain = toggle maximize, ⌘ = toggle collapse (indicator rows);
+    ignored on controls/non-canvas targets, while a drawing tool is active, and right after a
+    drawing double-click (text editor/drag) via a suppression ref.
+  - All state changes call `requestLegendRender()` so legend tops track the new layout.
+- [x] 5. `app/globals.css`: `.chart-pane-controls` hover reveal, collapsed-header strip,
+  disabled resize-handle style, handle hiding under `data-has-maximized`, and alignment next
+  to either left or right price scale.
+- [x] 6. Close the remaining reference-fidelity gap: use the measured 26px control size and
+  reproduce TradingView's hover tooltip copy, including `Double click` for Maximize and
+  `⌘ + Double click` for Collapse while keeping the exact accessible action names.
+- [x] 7. Extend regression coverage for hide/show ordering reconciliation and active drawing
+  tools suppressing pane double-click maximize; rerun all focused pane-control Playwright
+  tests after the final implementation change.
+- [x] 8. Run final verification: pane-stack unit tests, TypeScript, lint, production build,
+  and proportionate broader tests. Inspect the running app in the in-app browser, exercise
+  all primary pane-control states, and check DevTools console errors.
+- [x] 9. Complete blocking visual QA: capture the same reference and implementation state at
+  the same viewport, build a combined comparison, resolve every P0/P1/P2 mismatch, and write
+  `design-qa.md` with `final result: passed`.
+- [x] 10. Update `ARCHITECTURE.md` with the discovered pane-stack behavior and finish this
+  file's Review section. Remove throwaway `tv-*.png`, Playwright result files, temporary
+  comparison files, and test processes while retaining the final cited design-QA evidence.
+- [x] 11. Review the final diff for task-only scope, commit it, push the tracked branch, and
+  confirm the worktree is clean.
 
-- [x] 2. Rebuild S/R Vol levels from scanner history
-  - Share the chart's computational defaults instead of duplicating magic numbers.
-  - Extend the Alpaca bar cache from HLC to complete OHLCV/time candles while preserving aligned
-    series and existing slope/S/R Breaks behavior.
-  - Calculate the same volume-ranked levels as the chart, select the nearest drawn level on each
-    side, and store them under timeframe-safe synthetic columns.
+## Notes / boundaries
 
-- [x] 3. Expose both indicators in scanner surfaces
-  - Add ADX and both S/R Vol distance fields to the Technicals catalog with clear labels.
-  - Add concise S/R Vol rail chips, a timeframe control, signed-distance guidance, filter-chip
-    summaries, and parameter-aware result columns.
-  - Update the scanner MCP schema/help and returned level summaries so API, UI, export, and MCP
-    users share the same field semantics.
-
-- [x] 4. Add focused regression coverage
-  - Cover ADX column collection, filtering, timeframe handling, and validation.
-  - Cover S/R Vol request deduplication, signed distances, identities, validation, filtering, and
-    parity with the chart indicator's drawn default levels.
-  - Cover scanner UI creation/restoration and visible result values for ADX and S/R Vol.
-
-- [x] 5. Document and verify
-  - Update `ARCHITECTURE.md` with the provider-backed ADX path and local OHLCV S/R Vol path.
-  - Run focused scanner/indicator/export tests, TypeScript, lint, and the production build.
-  - Run focused Playwright coverage and a browser/devtools desktop/mobile check; remove generated
-    screenshots, reports, sessions, and development processes afterward.
-
-- [x] 6. Review and publish
-  - Review the final diff for scope, data alignment, and scanner/export compatibility.
-  - Commit, push the current `codex/` branch, and leave the worktree clean and synchronized.
+- Row order (`pricePaneRowIndexByPane`), collapse and maximize are session-only, matching
+  TradingView's transient view state; persisted saved layouts keep positional
+  `paneStackPercents` untouched.
+- No "Manage panes" overflow button (not demoed in the video); the five core buttons only.
+- Tooltips use a body portal so the source-matched shortcut treatment is not clipped by pane
+  overflow; exact `aria-label` names and a native `title` fallback remain on every button.
 
 ## Review
 
-- Added TradingView-native ADX filtering with timeframe-aware `ADX` columns and no invented length.
-- Added S/R Vol resistance/support signed-distance filters using the chart's shared built-in defaults,
-  aligned OHLCV history, nearest drawn levels, dynamic result columns, exports, and MCP help.
-- Independent review found a one-minute Alpaca pagination edge case: request chunks are now capped
-  at five symbols and any still-paginated response is rejected instead of negative-caching unseen
-  symbols. Direct regression assertions cover sizing and the incomplete-page guard; a final live
-  five-symbol SIP check completed in four pages with no remaining token.
-- Removed incidental formatter-only churn before final review; the remaining diff is task-scoped.
-- Verification passed: scanner, scanner-levels, scanner-export, scanner-slope, shared-indicator, and
-  full indicator tests (111,434 checks), TypeScript, lint, and the production build.
-- Three focused Playwright flows passed for catalog discovery, ADX filtering, and S/R Vol filtering.
-  Agent-browser desktop/mobile QA found no horizontal overflow or runtime errors; the live ADX ≥ 25
-  flow returned HTTP 200 and narrowed 11,601 stocks to 3,882. Browser/server sessions and temporary
-  screenshots were removed. Expected warnings were limited to existing Next/package configuration
-  and the offline local-Supabase preset proxy used during Playwright.
+- Implemented the complete TradingView pane-control strip for price and oscillator rows:
+  legal Move up/down, indicator Delete, indicator Collapse/Restore, and Maximize/Restore,
+  including plain and Command double-click behavior.
+- Kept layout behavior coherent across reordering, hidden indicators, collapsed/maximized
+  rows, adjacent divider resizing, time-axis ownership, drawing selection/editor state, and
+  replay start-point picking. The presentation state is intentionally session-only.
+- Matched the measured reference at native density: 26×26 controls, 15px glyphs, 2px gaps,
+  exact labels, `Double click`, and the separate 27×18px Command keycap. `design-qa.md`
+  records the combined source/implementation evidence and ends with `final result: passed`.
+- Final verification passed: TypeScript, lint, all 13 unit-test scripts (57 TAP subtests),
+  production build, and the complete 16-test Chromium pane/replay suite. A fresh production
+  in-app-browser smoke verified Maximize/Restore and found no console warnings or errors.
+- Removed throwaway root captures, Playwright result files, and `/tmp` comparison files. The
+  final comparison artifacts referenced by `design-qa.md` are retained as QA evidence.

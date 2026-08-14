@@ -5618,6 +5618,160 @@ button.watchlist-advanced-row:hover {
   position: relative;
 }
 
+.chart-pane-row[data-hidden-by-maximize="true"] {
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.chart-pane-controls {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  right: calc(var(--chart-price-axis-width, 64px) + 6px);
+  top: 5px;
+  transition: opacity 100ms ease;
+  z-index: 28;
+}
+
+.chart-price-scale-left .chart-pane-controls {
+  right: 8px;
+}
+
+.chart-pane-row:hover > .chart-pane-controls,
+.chart-pane-controls:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chart-pane-controls button {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 86%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 26px;
+  justify-content: center;
+  padding: 0;
+  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
+  width: 26px;
+}
+
+.chart-pane-controls button:hover {
+  background: color-mix(in srgb, var(--surface-2) 88%, var(--surface-1));
+  border-color: color-mix(in srgb, var(--border-subtle) 96%, transparent);
+  color: var(--text-bright);
+}
+
+.chart-pane-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.chart-pane-controls svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.chart-pane-control-tooltip {
+  align-items: center;
+  background: #272727;
+  border-radius: 3px;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 18%);
+  color: #f0f3fa;
+  display: flex;
+  font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  padding: 5px 8px;
+  pointer-events: none;
+  position: fixed;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  z-index: 1000;
+}
+
+.chart-pane-control-tooltip::after {
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 4px solid #272727;
+  content: '';
+  left: 50%;
+  position: absolute;
+  top: 100%;
+  transform: translateX(-50%);
+}
+
+.chart-pane-control-tooltip-shortcut {
+  align-items: center;
+  border-left: 1px solid rgb(255 255 255 / 18%);
+  color: #b2b5be;
+  display: inline-flex;
+  margin-left: 8px;
+  padding-left: 8px;
+}
+
+.chart-pane-control-tooltip kbd {
+  align-items: center;
+  background: #4a4a4a;
+  border: 0;
+  border-radius: 2px;
+  color: #f0f3fa;
+  display: inline-flex;
+  font: inherit;
+  height: 18px;
+  justify-content: center;
+  margin: -3px 4px -3px 0;
+  min-width: 27px;
+  padding: 0 4px;
+}
+
+.chart-pane-controls[data-maximized="true"] button[data-pane-control="restore"] {
+  background: var(--text-bright);
+  border-color: var(--text-bright);
+  color: var(--surface-0);
+}
+
+.chart-pane-controls[data-maximized="true"] button[data-pane-control="restore"]:hover {
+  background: color-mix(in srgb, var(--text-bright) 88%, var(--text-muted));
+  color: var(--surface-0);
+}
+
+.chart-indicator-pane-row[data-collapsed="true"] .chart-canvas {
+  visibility: hidden;
+}
+
+.chart-indicator-pane-row[data-collapsed="true"] > .chart-pane-controls {
+  top: 2px;
+}
+
+.chart-pane-collapsed-header {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: 12px;
+  font-weight: 500;
+  inset: 0;
+  line-height: 1;
+  overflow: hidden;
+  padding: 0 calc(var(--chart-price-axis-width, 64px) + 42px) 0 8px;
+  position: absolute;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 4;
+}
+
+.chart-price-scale-left .chart-pane-collapsed-header {
+  padding-left: calc(var(--chart-price-axis-width, 64px) + 8px);
+  padding-right: 42px;
+}
+
 .chart-price-pane-row {
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--border-subtle) 84%, transparent);
 }
@@ -6018,6 +6172,16 @@ button.watchlist-advanced-row:hover {
 .chart-pane-resize-handle:focus-visible::before {
   background: var(--accent);
   opacity: 0.9;
+}
+
+.chart-pane-resize-handle:disabled {
+  cursor: default;
+  pointer-events: none;
+}
+
+.chart-pane-resize-handle:disabled::before,
+.chart-pane-stack[data-has-maximized="true"] > .chart-pane-resize-handle {
+  opacity: 0;
 }
 
 .chart-canvas {

@@ -137,6 +137,19 @@ const readLegendOhlc = async (page: Page) => {
 };
 
 test.describe('bar replay', () => {
+  test('selecting a replay bar with a double-click does not maximize the pane', async ({ page }) => {
+    await openChart(page);
+
+    await page.getByRole('button', { name: 'Bar replay' }).click();
+    await expect(replayBar(page)).toBeVisible();
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    await priceRow.locator('canvas').dblclick({ position: { x: 320, y: 220 } });
+
+    await expect(replayBar(page).getByRole('button', { name: 'Forward', exact: true })).toBeEnabled();
+    await expect(priceRow).not.toHaveAttribute('data-maximized', 'true');
+  });
+
   test('truncates the series at the start point and steps forward', async ({ page }) => {
     await openChart(page);
 

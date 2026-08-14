@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { signInAsTestUser } from './support/session';
 
+const COLLAPSED_PANE_ROW_PX_FOR_E2E = 32;
+
 /**
  * Dragging the RSI/MACD pane divider used to be forgotten on every refresh: the stack
  * percentages lived only in React state. They now ride along in the saved layout snapshot
@@ -132,6 +134,53 @@ const waitForOscillatorPanes = async (page: Page) => {
 const readStackTemplate = (page: Page) =>
   page.evaluate(() => document.querySelector<HTMLElement>('.chart-pane-stack')?.style.gridTemplateRows ?? '');
 
+const getVisualRowIds = (page: Page) =>
+  page.locator('.chart-pane-row').evaluateAll((rows) =>
+    rows
+      .map((row) => ({
+        id: row.getAttribute('data-pane-row') ?? '',
+        top: row.getBoundingClientRect().top,
+      }))
+      .filter((row) => getComputedStyle(document.querySelector(`[data-pane-row="${row.id}"]`)!).visibility !== 'hidden')
+      .sort((left, right) => left.top - right.top)
+      .map((row) => row.id),
+  );
+
+const hoverPaneRow = async (row: ReturnType<Page['locator']>) => {
+  const box = await row.boundingBox();
+  expect(box).not.toBeNull();
+  await row.hover({ position: { x: box!.width * 0.65, y: Math.min(10, box!.height / 2) } });
+};
+
+const expectPaneControls = async (
+  row: ReturnType<Page['locator']>,
+  expectedTitles: string[],
+) => {
+  await hoverPaneRow(row);
+  const controls = row.getByRole('toolbar', { name: 'Pane controls' });
+  await expect(controls).toBeVisible();
+  expect(
+    await controls
+      .getByRole('button')
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+  ).toEqual(expectedTitles);
+};
+
+const dragResizeHandle = async (page: Page, handleIndex: number, distance: number) => {
+  const handle = page.locator('.chart-pane-resize-handle').nth(handleIndex);
+  const box = await handle.boundingBox();
+  expect(box).not.toBeNull();
+
+  const x = box!.x + box!.width / 2;
+  const y = box!.y + box!.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 6; step += 1) {
+    await page.mouse.move(x, y + (distance * step) / 6);
+  }
+  await page.mouse.up();
+};
+
 /**
  * Adds RSI and MACD to the layout the app seeds on first run, so the chart comes back with
  * two oscillator panes. Written straight into the saved layout because the indicator picker
@@ -187,6 +236,280 @@ const openApp = async (page: Page, server: FakeLayoutServer) => {
 };
 
 test.describe('indicator pane sizes', () => {
+  test('pane hover controls match TradingView and follow visual row order', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    const rsiId = await page.locator('.chart-indicator-pane-row').nth(0).getAttribute('data-indicator-id');
+    const macdId = await page.locator('.chart-indicator-pane-row').nth(1).getAttribute('data-indicator-id');
+    expect(rsiId).toBeTruthy();
+    expect(macdId).toBeTruthy();
+    const rsiRow = page.locator(`[data-indicator-id="${rsiId}"]`);
+    const macdRow = page.locator(`[data-indicator-id="${macdId}"]`);
+
+    expect(await getVisualRowIds(page)).toEqual(['price', rsiId, macdId]);
+    await expectPaneControls(priceRow, ['Move pane down', 'Maximize pane']);
+    await expectPaneControls(rsiRow, [
+      'Move pane up',
+      'Move pane down',
+      'Delete pane',
+      'Collapse pane',
+      'Maximize pane',
+    ]);
+    await expectPaneControls(macdRow, [
+      'Move pane up',
+      'Delete pane',
+      'Collapse pane',
+      'Maximize pane',
+    ]);
+    await expect(macdRow).toHaveAttribute('data-time-scale-owner', 'true');
+
+    const collapseButton = rsiRow.getByRole('button', { name: 'Collapse pane' });
+    const collapseButtonBox = await collapseButton.boundingBox();
+    expect(Math.round(collapseButtonBox!.width)).toBe(26);
+    expect(Math.round(collapseButtonBox!.height)).toBe(26);
+    await hoverPaneRow(rsiRow);
+    await collapseButton.hover();
+    const collapseTooltip = page.getByRole('tooltip');
+    await expect(collapseTooltip).toHaveText(/Collapse pane\s*⌘\s*\+ Double click/);
+    const collapseKeycapBox = await collapseTooltip.locator('kbd').boundingBox();
+    expect(Math.round(collapseKeycapBox!.width)).toBe(27);
+    expect(Math.round(collapseKeycapBox!.height)).toBe(18);
+
+    const maximizeButton = rsiRow.getByRole('button', { name: 'Maximize pane' });
+    await expect(maximizeButton).toHaveAttribute('title', 'Maximize pane');
+    await maximizeButton.hover();
+    await expect(page.getByRole('tooltip')).toHaveText(/Maximize pane\s*Double click/);
+
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    expect(await getVisualRowIds(page)).toEqual([rsiId, 'price', macdId]);
+    await expectPaneControls(priceRow, ['Move pane up', 'Move pane down', 'Maximize pane']);
+
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    expect(await getVisualRowIds(page)).toEqual([rsiId, macdId, 'price']);
+    await expect(priceRow).toHaveAttribute('data-time-scale-owner', 'true');
+    await expect(macdRow).not.toHaveAttribute('data-time-scale-owner', 'true');
+
+    await hoverPaneRow(macdRow);
+    await macdRow.getByRole('button', { name: 'Move pane up' }).click();
+    expect(await getVisualRowIds(page)).toEqual([macdId, rsiId, 'price']);
+  });
+
+  test('hiding and showing an oscillator preserves the price row position', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    const rsiId = await page.locator('.chart-indicator-pane-row').nth(0).getAttribute('data-indicator-id');
+    const macdId = await page.locator('.chart-indicator-pane-row').nth(1).getAttribute('data-indicator-id');
+    const rsiRow = page.locator(`[data-indicator-id="${rsiId}"]`);
+    const rsiLegend = page.locator('.indicator-legend-row').filter({ hasText: 'RSI' }).first();
+
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    expect(await getVisualRowIds(page)).toEqual([rsiId, 'price', macdId]);
+
+    await rsiLegend.hover();
+    await rsiLegend.getByRole('button', { name: /^Hide / }).click();
+    await expect(rsiRow).toHaveCount(0);
+    expect(await getVisualRowIds(page)).toEqual(['price', macdId]);
+
+    await rsiLegend.hover();
+    await rsiLegend.getByRole('button', { name: /^Show / }).click();
+    await expect(rsiRow).toHaveCount(1);
+    expect(await getVisualRowIds(page)).toEqual([rsiId, 'price', macdId]);
+  });
+
+  test('an active drawing tool suppresses pane double-click maximize', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+    await page
+      .getByRole('menu', { name: 'Trend line tools' })
+      .getByRole('menuitemradio', { name: 'Trendline' })
+      .click();
+
+    await priceRow.locator('canvas').dblclick({ position: { x: 300, y: 180 } });
+    await expect(priceRow).not.toHaveAttribute('data-maximized', 'true');
+  });
+
+  test('pane state changes close hidden drawing UI without deleting drawings', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    const priceCanvas = priceRow.locator('canvas');
+    const rsiId = await page.locator('.chart-indicator-pane-row').nth(0).getAttribute('data-indicator-id');
+    expect(rsiId).toBeTruthy();
+    const rsiRow = page.locator(`[data-indicator-id="${rsiId}"]`);
+    const rsiCanvas = rsiRow.locator('canvas');
+    const drawingToolbar = page.getByRole('toolbar', { name: 'Selected drawing actions' });
+
+    await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+    await page
+      .getByRole('menu', { name: 'Trend line tools' })
+      .getByRole('menuitemradio', { name: 'Trendline' })
+      .click();
+    const rsiBox = await rsiCanvas.boundingBox();
+    expect(rsiBox).not.toBeNull();
+    await page.mouse.click(rsiBox!.x + rsiBox!.width * 0.32, rsiBox!.y + rsiBox!.height * 0.35);
+    await page.mouse.click(rsiBox!.x + rsiBox!.width * 0.62, rsiBox!.y + rsiBox!.height * 0.62);
+
+    await expect(rsiCanvas).toHaveAttribute('data-drawings-count', '1');
+    await expect(priceCanvas).not.toHaveAttribute('data-selected-drawing', '');
+    await expect(drawingToolbar).toBeVisible();
+
+    // Stable indicator ids keep both the drawing and its selection attached while moving.
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Move pane down' }).click();
+    await expect(rsiCanvas).toHaveAttribute('data-drawings-count', '1');
+    await expect(priceCanvas).not.toHaveAttribute('data-selected-drawing', '');
+    await expect(drawingToolbar).toBeVisible();
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Move pane up' }).click();
+
+    // Hiding the drawing surface closes its transient toolbar but preserves the drawing.
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Collapse pane' }).click();
+    await expect(rsiRow).toHaveAttribute('data-collapsed', 'true');
+    await expect(rsiCanvas).toHaveAttribute('data-drawings-count', '1');
+    await expect(priceCanvas).toHaveAttribute('data-selected-drawing', '');
+    await expect(drawingToolbar).toHaveCount(0);
+
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Restore pane' }).click();
+    await expect(rsiCanvas).toHaveAttribute('data-drawings-count', '1');
+    await expect(priceCanvas).toHaveAttribute('data-selected-drawing', '');
+
+    // The line returns at the same surface-relative geometry and can be selected again.
+    const restoredRsiBox = await rsiCanvas.boundingBox();
+    expect(restoredRsiBox).not.toBeNull();
+    await page.mouse.click(
+      restoredRsiBox!.x + restoredRsiBox!.width * 0.47,
+      restoredRsiBox!.y + restoredRsiBox!.height * 0.485,
+    );
+    await expect(priceCanvas).not.toHaveAttribute('data-selected-drawing', '');
+    await expect(drawingToolbar).toBeVisible();
+
+    // Maximizing any row changes the toolbar host, so the pane selection is dismissed.
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Maximize pane' }).click();
+    await expect(rsiRow).toHaveCSS('visibility', 'hidden');
+    await expect(rsiCanvas).toHaveAttribute('data-drawings-count', '1');
+    await expect(priceCanvas).toHaveAttribute('data-selected-drawing', '');
+    await expect(drawingToolbar).toHaveCount(0);
+
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Restore pane' }).click();
+    const maximizedRestoreRsiBox = await rsiCanvas.boundingBox();
+    expect(maximizedRestoreRsiBox).not.toBeNull();
+    await page.mouse.click(
+      maximizedRestoreRsiBox!.x + maximizedRestoreRsiBox!.width * 0.47,
+      maximizedRestoreRsiBox!.y + maximizedRestoreRsiBox!.height * 0.485,
+    );
+    await expect(drawingToolbar).toBeVisible();
+
+    // Delete remains destructive for the indicator's drawings and closes their UI.
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Delete pane' }).click();
+    await expect(rsiRow).toHaveCount(0);
+    await expect(drawingToolbar).toHaveCount(0);
+  });
+
+  test('collapse, maximize, double-click, restore, and delete keep pane state coherent', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const stack = page.locator('.chart-pane-stack');
+    const rsiId = await page.locator('.chart-indicator-pane-row').nth(0).getAttribute('data-indicator-id');
+    const macdId = await page.locator('.chart-indicator-pane-row').nth(1).getAttribute('data-indicator-id');
+    const rsiRow = page.locator(`[data-indicator-id="${rsiId}"]`);
+    const macdRow = page.locator(`[data-indicator-id="${macdId}"]`);
+
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Collapse pane' }).click();
+    await expect(rsiRow).toHaveAttribute('data-collapsed', 'true');
+    expect(Math.round((await rsiRow.boundingBox())!.height)).toBe(COLLAPSED_PANE_ROW_PX_FOR_E2E);
+    await expect(page.locator('.chart-pane-resize-handle:disabled')).toHaveCount(2);
+    await expectPaneControls(rsiRow, [
+      'Move pane up',
+      'Move pane down',
+      'Delete pane',
+      'Restore pane',
+    ]);
+    await rsiRow.getByRole('button', { name: 'Restore pane' }).click();
+    await expect(rsiRow).not.toHaveAttribute('data-collapsed', 'true');
+
+    await hoverPaneRow(macdRow);
+    await macdRow.getByRole('button', { name: 'Maximize pane' }).click();
+    await expect(stack).toHaveAttribute('data-has-maximized', 'true');
+    await expect(macdRow).toHaveAttribute('data-maximized', 'true');
+    await expect(page.locator('[data-pane-row="price"]')).toHaveCSS('visibility', 'hidden');
+    await expect(rsiRow).toHaveCSS('visibility', 'hidden');
+    await expectPaneControls(macdRow, [
+      'Move pane up',
+      'Delete pane',
+      'Collapse pane',
+      'Restore pane',
+    ]);
+    await macdRow.getByRole('button', { name: 'Restore pane' }).click();
+    await expect(stack).not.toHaveAttribute('data-has-maximized', 'true');
+
+    await rsiRow.locator('canvas').dblclick({ position: { x: 180, y: 80 } });
+    await expect(rsiRow).toHaveAttribute('data-maximized', 'true');
+    await rsiRow.locator('canvas').dblclick({ position: { x: 180, y: 80 } });
+    await expect(rsiRow).not.toHaveAttribute('data-maximized', 'true');
+
+    await rsiRow.locator('canvas').dblclick({ modifiers: ['Meta'], position: { x: 180, y: 80 } });
+    await expect(rsiRow).toHaveAttribute('data-collapsed', 'true');
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Delete pane' }).click();
+    await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(1);
+
+    await hoverPaneRow(macdRow);
+    await macdRow.getByRole('button', { name: 'Maximize pane' }).click();
+    await hoverPaneRow(macdRow);
+    await macdRow.getByRole('button', { name: 'Delete pane' }).click();
+    await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(0);
+    await expect(stack).not.toHaveAttribute('data-has-maximized', 'true');
+  });
+
+  test('a reordered divider resizes only its visually adjacent pane ids', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    const rsiId = await page.locator('.chart-indicator-pane-row').nth(0).getAttribute('data-indicator-id');
+    const macdId = await page.locator('.chart-indicator-pane-row').nth(1).getAttribute('data-indicator-id');
+    const rsiRow = page.locator(`[data-indicator-id="${rsiId}"]`);
+    const macdRow = page.locator(`[data-indicator-id="${macdId}"]`);
+
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    expect(await getVisualRowIds(page)).toEqual([rsiId, macdId, 'price']);
+
+    const priceHeightBefore = (await priceRow.boundingBox())!.height;
+    const rsiHeightBefore = (await rsiRow.boundingBox())!.height;
+    const macdHeightBefore = (await macdRow.boundingBox())!.height;
+    await dragResizeHandle(page, 0, 40);
+
+    expect((await rsiRow.boundingBox())!.height).toBeGreaterThan(rsiHeightBefore);
+    expect((await macdRow.boundingBox())!.height).toBeLessThan(macdHeightBefore);
+    expect(Math.abs((await priceRow.boundingBox())!.height - priceHeightBefore)).toBeLessThan(2);
+  });
+
   test('a resized RSI pane survives a refresh', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);
