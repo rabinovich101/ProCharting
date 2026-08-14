@@ -92,43 +92,51 @@ export function OverviewPanel({
       </div>
 
       {summary ? (
-        <SummaryMetrics panelId={panelId} summary={summary} />
+        <SummaryMetrics panelId={panelId} run={run} summary={summary} />
       ) : (
         <p className={styles.metricNotice}>Trade metrics appear when processing finishes.</p>
       )}
 
-      <dl className={labStyles.properties}>
-        <Property label="Run ID" value={run.id} />
-        <Property
-          label="Language"
-          value={run.strategyLanguage === 'python' ? 'Python (AST-only beta)' : 'ProScript'}
-        />
-        <Property label="Engine" value={run.engineVersion || '—'} />
-        <Property label="Timeframe" value={run.timeframe || '—'} />
-        {hasCustomDateRange ? (
-          <>
-            <Property label="From (UTC)" value={formatDate(run.startTime)} />
-            <Property
-              label="Through (UTC)"
-              value={formatDate(formatUtcThroughInput(run.endTime))}
-            />
-            <Property label="Bars cap" value={INTEGER_FORMATTER.format(run.requestedBars)} />
-          </>
-        ) : (
+      <section aria-labelledby={`${panelId}-run-context`} className={styles.metricSection}>
+        <h3 className={styles.metricSectionTitle} id={`${panelId}-run-context`}>
+          Run &amp; data window
+        </h3>
+        <dl className={labStyles.properties}>
+          <Property label="Run ID" value={run.id} />
           <Property
-            label="Data window"
-            value={`Latest ${INTEGER_FORMATTER.format(run.requestedBars)} bars`}
+            label="Language"
+            value={run.strategyLanguage === 'python' ? 'Python (AST-only beta)' : 'ProScript'}
           />
-        )}
-        <Property label="Universe version" value={run.universeVersion || '—'} />
-        <Property label="Started" value={formatDate(run.startedAt)} />
-        <Property label="Finished" value={formatDate(run.finishedAt)} />
-      </dl>
+          <Property label="Engine" value={run.engineVersion || '—'} />
+          <Property label="Timeframe" value={run.timeframe || '—'} />
+          {hasCustomDateRange ? (
+            <>
+              <Property label="Requested from (UTC)" value={formatDate(run.startTime)} />
+              <Property
+                label="Requested through (UTC)"
+                value={formatDate(formatUtcThroughInput(run.endTime))}
+              />
+              <Property
+                label="Maximum bars / symbol"
+                value={INTEGER_FORMATTER.format(run.requestedBars)}
+              />
+            </>
+          ) : (
+            <Property
+              label="Requested window"
+              value={`Latest ${INTEGER_FORMATTER.format(run.requestedBars)} bars / symbol`}
+            />
+          )}
+          <Property label="Universe version" value={run.universeVersion || '—'} />
+          <Property label="Started" value={formatDate(run.startedAt)} />
+          <Property label="Finished" value={formatDate(run.finishedAt)} />
+        </dl>
+      </section>
 
       <p className={styles.quantDisclosure}>
         {run.engineVersion === 'proscript-v1'
           ? 'Legacy run: each symbol used the full configured capital independently. Run this strategy again to use one total USD budget with equal symbol slices. '
-          : 'Each symbol uses an independent equal slice of the total USD initial capital. Failed or unprocessed slices remain cash in the Net Profit return. '}
+          : 'Each symbol uses an independent equal slice of the total USD initial capital. Failed or unprocessed slices remain cash in the capital-weighted return. '}
         Trade statistics pool successful rows only; streaks are the maximum observed per symbol, and
         drawdown is the worst single-symbol result rather than a combined equity curve. Date windows
         bound cached provider bars as stored; they do not create point-in-time universe membership
@@ -138,11 +146,20 @@ export function OverviewPanel({
   );
 }
 
-function SummaryMetrics({ panelId, summary }: { panelId: string; summary: BacktesterSummary }) {
-  const performanceId = `${panelId}-performance`;
+function SummaryMetrics({
+  panelId,
+  run,
+  summary,
+}: {
+  panelId: string;
+  run: BacktesterRun;
+  summary: BacktesterSummary;
+}) {
+  const outcomeId = `${panelId}-outcome`;
+  const universeId = `${panelId}-universe`;
   const tradesId = `${panelId}-trades`;
   const directionId = `${panelId}-direction`;
-  const universeId = `${panelId}-universe`;
+  const hasSuccessfulResults = run.succeeded > 0;
   const holdingDetail = formatHoldingDuration(summary.averageHoldingMilliseconds);
   const rMultipleDetail =
     summary.rMultipleTrades === null
@@ -151,146 +168,181 @@ function SummaryMetrics({ panelId, summary }: { panelId: string; summary: Backte
 
   return (
     <div className={styles.metricSections}>
-      {!summary.tradeStatisticsComplete ? (
+      {hasSuccessfulResults && !summary.tradeStatisticsComplete ? (
         <p className={styles.metricNotice} role="note">
-          Detailed trade statistics are unavailable for this legacy run. Run it again to populate
-          them.
+          {summary.summarySchemaVersion < 2
+            ? 'Detailed trade statistics are unavailable for this legacy run. Run it again to populate them.'
+            : 'Detailed trade statistics are incomplete because one or more successful symbol results do not include them. Run the backtest again to populate them.'}
         </p>
       ) : null}
 
       {/* Exactly one emphasis band per results pane — see DESIGN.md § Workbench. */}
-      <section
-        aria-labelledby={performanceId}
-        className={styles.metricSection}
-        data-emphasis="primary"
-      >
-        <h3 className={styles.metricSectionTitle} id={performanceId}>
-          Performance
+      <section aria-labelledby={outcomeId} className={styles.metricSection} data-emphasis="primary">
+        <h3 className={styles.metricSectionTitle} id={outcomeId}>
+          Outcome
         </h3>
         <dl className={`${labStyles.ledger} ${styles.metricGrid}`}>
           <Metric
-            detail={formatPercent(summary.capitalWeightedReturnPercent)}
-            label="Net Profit"
-            tone={getTone(summary.netProfit)}
-            value={formatMoney(summary.netProfit)}
+            label="Net profit"
+            tone={getTone(hasSuccessfulResults ? summary.netProfit : null)}
+            value={formatMoney(hasSuccessfulResults ? summary.netProfit : null)}
           />
           <Metric
-            label="Average return/trade"
-            tone={getTone(summary.averageTradeReturnPercent)}
-            value={formatPercent(summary.averageTradeReturnPercent)}
+            label="Capital-weighted return"
+            tone={getTone(hasSuccessfulResults ? summary.capitalWeightedReturnPercent : null)}
+            value={formatPercent(
+              hasSuccessfulResults ? summary.capitalWeightedReturnPercent : null,
+            )}
           />
           <Metric
-            detail={summary.medianTradeReturnEstimated ? 'Estimated' : undefined}
-            label="Median return/trade"
-            tone={getTone(summary.medianTradeReturnPercent)}
-            value={
-              summary.medianTradeReturnEstimated && summary.medianTradeReturnPercent !== null
-                ? `≈${formatPercent(summary.medianTradeReturnPercent)}`
-                : formatPercent(summary.medianTradeReturnPercent)
-            }
-          />
-          <Metric label="Profit factor" value={formatProfitFactor(summary.profitFactor)} />
-          <Metric
-            label="Expectancy"
-            tone={getTone(summary.expectancy)}
-            value={formatMoney(summary.expectancy)}
+            detail={`of ${formatCount(run.total)}`}
+            label="Successful symbols"
+            value={formatCount(run.succeeded)}
           />
           <Metric
-            detail={rMultipleDetail}
-            label="Average R multiple"
-            tone={getTone(summary.averageRMultiple)}
-            value={formatRMultiple(summary.averageRMultiple)}
+            label="Failed symbols"
+            tone={run.failed > 0 ? 'negative' : undefined}
+            value={formatCount(run.failed)}
           />
         </dl>
       </section>
 
-      <section aria-labelledby={tradesId} className={styles.metricSection}>
-        <h3 className={styles.metricSectionTitle} id={tradesId}>
-          Trade profile
-        </h3>
-        <dl className={`${labStyles.ledger} ${styles.metricGrid}`}>
-          <Metric label="Total trades" value={formatCount(summary.totalTrades)} />
-          <Metric label="Winning trades" value={formatCount(summary.winningTrades)} />
-          <Metric label="Losing trades" value={formatCount(summary.losingTrades)} />
-          <Metric label="Win rate" value={formatPercent(summary.winRatePercent)} />
-          <Metric
-            detail={
-              summary.averageWinnerReturnPercent === null
-                ? undefined
-                : formatPercent(summary.averageWinnerReturnPercent)
-            }
-            label="Average winner"
-            tone={getTone(summary.averageWinner)}
-            value={formatMoney(summary.averageWinner)}
-          />
-          <Metric
-            detail={
-              summary.averageLoserReturnPercent === null
-                ? undefined
-                : formatPercent(summary.averageLoserReturnPercent)
-            }
-            label="Average loser"
-            tone={getTone(summary.averageLoser)}
-            value={formatMoney(summary.averageLoser)}
-          />
-          <Metric
-            detail={
-              summary.largestWinnerReturnPercent === null
-                ? undefined
-                : formatPercent(summary.largestWinnerReturnPercent)
-            }
-            label="Largest winner"
-            tone={getTone(summary.largestWinner)}
-            value={formatMoney(summary.largestWinner)}
-          />
-          <Metric
-            detail={
-              summary.largestLoserReturnPercent === null
-                ? undefined
-                : formatPercent(summary.largestLoserReturnPercent)
-            }
-            label="Largest loser"
-            tone={getTone(summary.largestLoser)}
-            value={formatMoney(summary.largestLoser)}
-          />
-          <Metric label="Consecutive wins" value={formatCount(summary.maxConsecutiveWins)} />
-          <Metric label="Consecutive losses" value={formatCount(summary.maxConsecutiveLosses)} />
-          <Metric
-            detail={holdingDetail === '—' ? undefined : holdingDetail}
-            label="Average holding period"
-            value={
-              summary.averageHoldingBars === null
-                ? '—'
-                : `${summary.averageHoldingBars.toFixed(1)} bars`
-            }
-          />
-        </dl>
-      </section>
+      {!hasSuccessfulResults ? (
+        <p className={styles.metricNotice} role="note">
+          Performance metrics are unavailable because no symbol completed successfully. Review
+          Symbols for individual statuses and errors.
+        </p>
+      ) : (
+        <>
+          <section aria-labelledby={universeId} className={styles.metricSection}>
+            <h3 className={styles.metricSectionTitle} id={universeId}>
+              Universe outcome &amp; risk
+            </h3>
+            <p className={styles.metricSectionNote}>
+              Benchmark comparisons are per symbol. See Symbols for strategy return, buy &amp; hold
+              return, excess versus buy &amp; hold, bars used, and actual UTC history.
+            </p>
+            <dl className={`${labStyles.ledger} ${styles.metricGrid} ${styles.universeGrid}`}>
+              <Metric label="Profitable symbols" value={formatCount(summary.profitable)} />
+              <Metric
+                label="Median symbol return"
+                tone={getTone(summary.medianReturnPercent)}
+                value={formatPercent(summary.medianReturnPercent)}
+              />
+              <Metric
+                label="Worst single-symbol drawdown"
+                tone={summary.worstDrawdownPercent > 0 ? 'negative' : undefined}
+                value={formatPercent(summary.worstDrawdownPercent)}
+              />
+            </dl>
+          </section>
 
-      <DirectionComparison
-        headingId={directionId}
-        longPerformance={summary.longPerformance}
-        shortPerformance={summary.shortPerformance}
-      />
+          <section aria-labelledby={tradesId} className={styles.metricSection}>
+            <h3 className={styles.metricSectionTitle} id={tradesId}>
+              Trade quality
+            </h3>
+            <dl className={`${labStyles.ledger} ${styles.metricGrid}`}>
+              <Metric label="Total trades" value={formatCount(summary.totalTrades)} />
+              <Metric label="Win rate" value={formatPercent(summary.winRatePercent)} />
+              <Metric
+                label="P&amp;L profit factor"
+                value={formatProfitFactor(summary.profitFactor)}
+              />
+              <Metric
+                label="Expectancy / trade"
+                tone={getTone(summary.expectancy)}
+                value={formatMoney(summary.expectancy)}
+              />
+              <Metric
+                label="Average return / trade"
+                tone={getTone(summary.averageTradeReturnPercent)}
+                value={formatPercent(summary.averageTradeReturnPercent)}
+              />
+              <Metric
+                detail={summary.medianTradeReturnEstimated ? 'Estimated' : undefined}
+                label="Median return / trade"
+                tone={getTone(summary.medianTradeReturnPercent)}
+                value={
+                  summary.medianTradeReturnEstimated && summary.medianTradeReturnPercent !== null
+                    ? `≈${formatPercent(summary.medianTradeReturnPercent)}`
+                    : formatPercent(summary.medianTradeReturnPercent)
+                }
+              />
+              <Metric
+                detail={rMultipleDetail}
+                label="Average R multiple"
+                tone={getTone(summary.averageRMultiple)}
+                value={formatRMultiple(summary.averageRMultiple)}
+              />
+              <Metric
+                detail={holdingDetail === '—' ? undefined : holdingDetail}
+                label="Average holding period"
+                value={
+                  summary.averageHoldingBars === null
+                    ? '—'
+                    : `${summary.averageHoldingBars.toFixed(1)} bars`
+                }
+              />
+              <Metric label="Winning trades" value={formatCount(summary.winningTrades)} />
+              <Metric label="Losing trades" value={formatCount(summary.losingTrades)} />
+              <Metric
+                detail={
+                  summary.averageWinnerReturnPercent === null
+                    ? undefined
+                    : formatPercent(summary.averageWinnerReturnPercent)
+                }
+                label="Average winner"
+                tone={getTone(summary.averageWinner)}
+                value={formatMoney(summary.averageWinner)}
+              />
+              <Metric
+                detail={
+                  summary.averageLoserReturnPercent === null
+                    ? undefined
+                    : formatPercent(summary.averageLoserReturnPercent)
+                }
+                label="Average loser"
+                tone={getTone(summary.averageLoser)}
+                value={formatMoney(summary.averageLoser)}
+              />
+              <Metric
+                detail={
+                  summary.largestWinnerReturnPercent === null
+                    ? undefined
+                    : formatPercent(summary.largestWinnerReturnPercent)
+                }
+                label="Largest winner"
+                tone={getTone(summary.largestWinner)}
+                value={formatMoney(summary.largestWinner)}
+              />
+              <Metric
+                detail={
+                  summary.largestLoserReturnPercent === null
+                    ? undefined
+                    : formatPercent(summary.largestLoserReturnPercent)
+                }
+                label="Largest loser"
+                tone={getTone(summary.largestLoser)}
+                value={formatMoney(summary.largestLoser)}
+              />
+              <Metric
+                label="Max consecutive wins"
+                value={formatCount(summary.maxConsecutiveWins)}
+              />
+              <Metric
+                label="Max consecutive losses"
+                value={formatCount(summary.maxConsecutiveLosses)}
+              />
+            </dl>
+          </section>
 
-      <section aria-labelledby={universeId} className={styles.metricSection}>
-        <h3 className={styles.metricSectionTitle} id={universeId}>
-          Universe distribution
-        </h3>
-        <dl className={`${labStyles.ledger} ${styles.metricGrid} ${styles.universeGrid}`}>
-          <Metric label="Profitable symbols" value={formatCount(summary.profitable)} />
-          <Metric
-            label="Median symbol return"
-            tone={getTone(summary.medianReturnPercent)}
-            value={formatPercent(summary.medianReturnPercent)}
+          <DirectionComparison
+            headingId={directionId}
+            longPerformance={summary.longPerformance}
+            shortPerformance={summary.shortPerformance}
           />
-          <Metric
-            label="Worst symbol DD"
-            tone={summary.worstDrawdownPercent > 0 ? 'negative' : undefined}
-            value={formatPercent(summary.worstDrawdownPercent)}
-          />
-        </dl>
-      </section>
+        </>
+      )}
     </div>
   );
 }
@@ -359,6 +411,8 @@ function DirectionRow({
   const wins = formatCount(performance.winningTrades);
   const losses = formatCount(performance.losingTrades);
   const netProfit = formatCompactMoney(performance.netProfit);
+  const exactNetProfit = formatMoney(performance.netProfit);
+  const exactNetProfitLabel = exactNetProfit === '—' ? undefined : exactNetProfit;
   const averageReturn = formatSignedPercent(performance.averageTradeReturnPercent);
   const profitFactor = formatProfitFactor(performance.profitFactor);
 
@@ -371,8 +425,8 @@ function DirectionRow({
           {wins}W · {losses}L
         </small>
       </td>
-      <td data-tone={getTone(performance.netProfit)} title={formatMoney(performance.netProfit)}>
-        <AccessibleValue value={netProfit} />
+      <td data-tone={getTone(performance.netProfit)} title={exactNetProfit}>
+        <AccessibleValue ariaLabel={exactNetProfitLabel} value={netProfit} />
       </td>
       <td>
         <AccessibleValue value={formatPercent(performance.winRatePercent)} />
@@ -418,8 +472,8 @@ export function GuidePanel({
   );
 }
 
-function AccessibleValue({ value }: { value: string }) {
-  return <span aria-label={accessibleValueLabel(value)}>{value}</span>;
+function AccessibleValue({ ariaLabel, value }: { ariaLabel?: string; value: string }) {
+  return <span aria-label={ariaLabel ?? accessibleValueLabel(value)}>{value}</span>;
 }
 
 export function Metric({
