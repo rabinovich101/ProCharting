@@ -13,9 +13,28 @@
 
 import assert from 'node:assert/strict';
 
+import {
+  assertScannerAlpacaPaginationComplete,
+  scannerAlpacaChunkSize,
+} from '../lib/scannerBarSizing';
 import { computeIndicatorSeries, type Candle } from '../lib/indicators';
-import { scannerLevelColumn } from '../lib/scanner';
-import { requiredLevelBars, scannerLevelValues } from '../lib/scannerLevels';
+import { scannerLevelColumn, scannerVolumeLevelColumn } from '../lib/scanner';
+import {
+  requiredLevelBars,
+  requiredVolumeLevelBars,
+  scannerLevelValues,
+  scannerVolumeLevelValues,
+} from '../lib/scannerLevels';
+
+assert.equal(scannerAlpacaChunkSize(400, '1'), 5);
+assert.equal(scannerAlpacaChunkSize(1_300, '1'), 2);
+assert.equal(scannerAlpacaChunkSize(400, '1D'), 8);
+assert.equal(scannerAlpacaChunkSize(400, '1W'), 8);
+assert.doesNotThrow(() => assertScannerAlpacaPaginationComplete(null));
+assert.throws(
+  () => assertScannerAlpacaPaginationComplete('more-bars'),
+  /exceeded the 4-page chunk limit/,
+);
 
 /** The same seeded walk the indicator tests use, so both suites argue over the same shapes. */
 const makeCandles = (count: number, seed = 42): Candle[] => {
@@ -95,6 +114,67 @@ for (const [leftBars, rightBars] of [
     );
   }
 }
+
+// --- S/R Vol parity: nearest level on each side from the built-in defaults -----------------
+
+const chartVolumeLevels = (candles: Candle[]) => {
+  const computed = computeIndicatorSeries(
+    {
+      id: 'sr-volume-parity',
+      definitionId: 'sr-volume',
+      visible: true,
+      settings: {},
+    },
+    candles,
+  );
+  const finalValue = (values: Array<number | null>) => {
+    for (let index = values.length - 1; index >= 0; index -= 1) {
+      if (values[index] !== null) return values[index] as number;
+    }
+    return undefined;
+  };
+  const prices = (side: 'R' | 'S') =>
+    computed.lines
+      .filter((line) => line.label.startsWith(side))
+      .map((line) => finalValue(line.values))
+      .filter((value): value is number => value !== undefined);
+  const resistances = prices('R');
+  const supports = prices('S');
+  return {
+    resistance: resistances.length > 0 ? Math.min(...resistances) : undefined,
+    support: supports.length > 0 ? Math.max(...supports) : undefined,
+  };
+};
+
+for (const count of [450, 700]) {
+  const candles = makeCandles(count, 314 + count);
+  const scanner = scannerVolumeLevelValues(candles, { timeframe: '1D' });
+  const chart = chartVolumeLevels(candles);
+  assert.equal(
+    scanner[scannerVolumeLevelColumn('srVolumeResistanceDistance')],
+    chart.resistance,
+    `nearest S/R Vol resistance matches the chart over ${count} bars`,
+  );
+  assert.equal(
+    scanner[scannerVolumeLevelColumn('srVolumeSupportDistance')],
+    chart.support,
+    `nearest S/R Vol support matches the chart over ${count} bars`,
+  );
+}
+
+const weeklyVolumeCandles = makeCandles(450, 901);
+const weeklyVolume = scannerVolumeLevelValues(weeklyVolumeCandles, { timeframe: '1W' });
+assert.ok(
+  Object.keys(weeklyVolume).every((key) => key.endsWith('|1W')),
+  'S/R Vol values remain isolated by timeframe',
+);
+assert.equal(requiredVolumeLevelBars([]), 0);
+assert.equal(requiredVolumeLevelBars([{ timeframe: '1D' }]), 400);
+assert.equal(
+  requiredVolumeLevelBars([{ timeframe: '1D' }, { timeframe: '1W' }]),
+  400,
+  'each timeframe uses the same shared default lookback budget',
+);
 
 // --- The lag, spelled out on a hand-built series --------------------------------------------
 

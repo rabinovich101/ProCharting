@@ -114,10 +114,13 @@ export const SCANNER_FILTER_FIELDS = [
   'rsi',
   'macd',
   'macdSignal',
+  'adx',
   'atr',
   'atrPercent',
   'srResistanceDistance',
   'srSupportDistance',
+  'srVolumeResistanceDistance',
+  'srVolumeSupportDistance',
   'analystRating',
   'earningsNextDate',
   'earningsDate',
@@ -140,6 +143,7 @@ export const SCANNER_INDICATOR_FIELDS = [
   'rsi',
   'macd',
   'macdSignal',
+  'adx',
   'atr',
   'atrPercent',
   'relativeVolume',
@@ -271,6 +275,7 @@ export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly s
   rsi: ['2', '3', '4', '5', '7', '9', '10', '14', '20', '21', '30'],
   macd: [],
   macdSignal: [],
+  adx: [],
   atr: ['14'],
   atrPercent: ['14'],
   relativeVolume: [],
@@ -292,6 +297,7 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   rsi: '14',
   macd: '',
   macdSignal: '',
+  adx: '',
   atr: '14',
   atrPercent: '14',
   relativeVolume: '',
@@ -376,6 +382,7 @@ export const scannerIndicatorColumn = (
   }
   if (field === 'atr' || field === 'atrPercent') return `ATR${history}${suffix}`;
   if (field === 'relativeVolume') return `relative_volume_10d_calc${history}${suffix}`;
+  if (field === 'adx') return `ADX${history}${suffix}`;
   if (field === 'macd') return `MACD.macd${history}${suffix}`;
   return `MACD.signal${history}${suffix}`;
 };
@@ -733,11 +740,36 @@ export const SCANNER_MAX_SLOPE_LOOKBACK = 400;
  * the filter reads the gap to the level as a signed percentage: positive while the level is
  * still ahead of price, negative once price has broken through it.
  */
-export const SCANNER_LEVEL_FIELDS = ['srResistanceDistance', 'srSupportDistance'] as const;
+export const SCANNER_BREAK_LEVEL_FIELDS = ['srResistanceDistance', 'srSupportDistance'] as const;
+export type ScannerBreakLevelField = (typeof SCANNER_BREAK_LEVEL_FIELDS)[number];
+
+export const SCANNER_VOLUME_LEVEL_FIELDS = [
+  'srVolumeResistanceDistance',
+  'srVolumeSupportDistance',
+] as const;
+export type ScannerVolumeLevelField = (typeof SCANNER_VOLUME_LEVEL_FIELDS)[number];
+
+export const SCANNER_LEVEL_FIELDS = [
+  ...SCANNER_BREAK_LEVEL_FIELDS,
+  ...SCANNER_VOLUME_LEVEL_FIELDS,
+] as const;
 export type ScannerLevelField = (typeof SCANNER_LEVEL_FIELDS)[number];
 
 export const isScannerLevelField = (value: ScannerFilterField): value is ScannerLevelField =>
   SCANNER_LEVEL_FIELDS.includes(value as ScannerLevelField);
+
+export const isScannerBreakLevelField = (
+  value: ScannerFilterField,
+): value is ScannerBreakLevelField =>
+  SCANNER_BREAK_LEVEL_FIELDS.includes(value as ScannerBreakLevelField);
+
+export const isScannerVolumeLevelField = (
+  value: ScannerFilterField,
+): value is ScannerVolumeLevelField =>
+  SCANNER_VOLUME_LEVEL_FIELDS.includes(value as ScannerVolumeLevelField);
+
+export const isScannerResistanceLevelField = (value: ScannerLevelField) =>
+  value === 'srResistanceDistance' || value === 'srVolumeResistanceDistance';
 
 /** The indicator's own Left Bars / Right Bars defaults, and the cap one scan may ask for. */
 export const SCANNER_PIVOT_BARS_DEFAULT = '15';
@@ -758,7 +790,7 @@ export const parseScannerPivotBars = (value: string | undefined): number | null 
  * daily default for the same reason it is there.
  */
 export const scannerLevelColumn = (
-  field: ScannerLevelField,
+  field: ScannerBreakLevelField,
   leftBars: string | number = SCANNER_PIVOT_BARS_DEFAULT,
   rightBars: string | number = SCANNER_PIVOT_BARS_DEFAULT,
   timeframe?: string,
@@ -766,6 +798,15 @@ export const scannerLevelColumn = (
   `${field === 'srResistanceDistance' ? 'SRR' : 'SRS'}@${leftBars || SCANNER_PIVOT_BARS_DEFAULT}:${
     rightBars || SCANNER_PIVOT_BARS_DEFAULT
   }${indicatorTimeframeSuffix(timeframe)}`;
+
+/** Synthetic keys for the nearest default S/R Vol levels drawn on one timeframe. */
+export const scannerVolumeLevelColumn = (
+  field: ScannerVolumeLevelField,
+  timeframe?: string,
+): string =>
+  `${field === 'srVolumeResistanceDistance' ? 'SRVR' : 'SRVS'}${indicatorTimeframeSuffix(
+    timeframe,
+  )}`;
 
 /** The lookback is typed, so it is whole bars inside the cap or nothing. */
 export const parseScannerSlopeLookback = (value: string | undefined): number | null => {
@@ -863,10 +904,13 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'rsi',
   'macd',
   'macdSignal',
+  'adx',
   'atr',
   'atrPercent',
   'srResistanceDistance',
   'srSupportDistance',
+  'srVolumeResistanceDistance',
+  'srVolumeSupportDistance',
   'analystRating',
 ];
 export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
@@ -927,6 +971,10 @@ export interface ScannerSlopeRequest {
 export interface ScannerLevelRequest {
   leftBars: number;
   rightBars: number;
+  timeframe: ScannerIndicatorTimeframe;
+}
+
+export interface ScannerVolumeLevelRequest {
   timeframe: ScannerIndicatorTimeframe;
 }
 
@@ -1168,12 +1216,25 @@ export const collectScannerLevelRequests = (
 ): ScannerLevelRequest[] => {
   const requests = new Map<string, ScannerLevelRequest>();
   for (const filter of fieldFilters) {
-    if (!isScannerLevelFilterActive(filter)) continue;
+    if (!isScannerBreakLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
     const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
     const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
     if (leftBars === null || rightBars === null) continue;
     const timeframe = scannerLevelTimeframe(filter);
     requests.set(`${leftBars}:${rightBars}:${timeframe}`, { leftBars, rightBars, timeframe });
+  }
+  return Array.from(requests.values());
+};
+
+/** S/R Vol uses the chart's shared defaults, so only its timeframe distinguishes a request. */
+export const collectScannerVolumeLevelRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerVolumeLevelRequest[] => {
+  const requests = new Map<ScannerIndicatorTimeframe, ScannerVolumeLevelRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerVolumeLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
+    const timeframe = scannerLevelTimeframe(filter);
+    requests.set(timeframe, { timeframe });
   }
   return Array.from(requests.values());
 };
@@ -1194,16 +1255,23 @@ export const resolveScannerLevelValue = (
   filter: ScannerFieldFilter,
 ): number | undefined => {
   if (!isScannerLevelField(filter.field)) return undefined;
-  const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
-  const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
-  if (leftBars === null || rightBars === null) return undefined;
-  const level =
-    row.technicals?.[
-      scannerLevelColumn(filter.field, leftBars, rightBars, scannerLevelTimeframe(filter))
-    ];
+  let level: number | undefined;
+  if (isScannerBreakLevelField(filter.field)) {
+    const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
+    const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
+    if (leftBars === null || rightBars === null) return undefined;
+    level =
+      row.technicals?.[
+        scannerLevelColumn(filter.field, leftBars, rightBars, scannerLevelTimeframe(filter))
+      ];
+  } else {
+    level = row.technicals?.[scannerVolumeLevelColumn(filter.field, scannerLevelTimeframe(filter))];
+  }
   if (typeof level !== 'number' || !Number.isFinite(level)) return undefined;
   if (!Number.isFinite(row.price) || row.price <= 0) return undefined;
-  const distance = filter.field === 'srResistanceDistance' ? level - row.price : row.price - level;
+  const distance = isScannerResistanceLevelField(filter.field)
+    ? level - row.price
+    : row.price - level;
   return (distance / row.price) * 100;
 };
 
@@ -1241,7 +1309,7 @@ const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilte
 };
 
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
-  if (isScannerLevelField(filter.field)) {
+  if (isScannerBreakLevelField(filter.field)) {
     // Two S/R chips differ only by their geometry and timeframe, so both belong to the
     // identity or editing one would reopen — and removing one would delete — the other.
     return [
@@ -1250,6 +1318,9 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
       filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT,
       scannerLevelTimeframe(filter),
     ].join(':');
+  }
+  if (isScannerVolumeLevelField(filter.field)) {
+    return [filter.field, scannerLevelTimeframe(filter)].join(':');
   }
   if (!isScannerIndicatorField(filter.field)) return filter.field;
   if (isScannerCrossField(filter.field)) {
@@ -1303,12 +1374,25 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
     )
       return false;
-  } else if (isScannerLevelField(field)) {
+  } else if (isScannerBreakLevelField(field)) {
     // The pivot bars are ours to compute, so they are typed rather than picked off a served
     // grid — every whole number inside the cap is a geometry the levels can be rebuilt at.
     if (candidate.length !== undefined && parseScannerPivotBars(candidate.length) === null)
       return false;
     if (candidate.length2 !== undefined && parseScannerPivotBars(candidate.length2) === null)
+      return false;
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
+    if (candidate.line !== undefined) return false;
+  } else if (isScannerVolumeLevelField(field)) {
+    if (
+      candidate.length !== undefined ||
+      candidate.length2 !== undefined ||
+      candidate.line !== undefined
+    )
       return false;
     if (
       candidate.timeframe !== undefined &&

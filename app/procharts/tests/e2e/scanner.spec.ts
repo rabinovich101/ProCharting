@@ -50,6 +50,8 @@ const rows = [
       // BB(50) on 1h is 10% wide from lower to upper, inside the manual 5%-15% band.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 200,
+      ADX: 18,
+      'ADX|1W': 27,
       // S/R Breaks levels: resistance 1% above the 210 close, support 5% below it. A tighter
       // pivot geometry puts resistance further away, and the weekly series is its own answer
       // again, so both the bars and the timeframe change what the filter reads.
@@ -57,6 +59,10 @@ const rows = [
       'SRS@15:15': 199.5,
       'SRR@5:5': 220.5,
       'SRR@15:15|1W': 214.2,
+      // Nearest levels drawn by S/R Vol's built-in defaults.
+      SRVR: 214.2,
+      SRVS: 201.6,
+      'SRVR|1W': 216.3,
     },
     earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
@@ -101,9 +107,13 @@ const rows = [
       // NVIDIA's wider BB(50) spread falls outside the same 5%-15% comparison.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 170,
+      ADX: 32,
+      'ADX|1W': 22,
       // Already 1% through its resistance, and 10% clear of support.
       'SRR@15:15': 178.2,
       'SRS@15:15': 162,
+      SRVR: 176.4,
+      SRVS: 171,
     },
     earningsNextDate: Date.parse('2026-08-20'),
     color: '#76b900',
@@ -949,8 +959,11 @@ test('discovers canonical indicator names and restores indicator parameters', as
     'EMA Cross',
     'Relative Strength Index (RSI)',
     'MACD Level (MACD)',
+    'Average Directional Index (ADX)',
     'Average True Range (ATR)',
     'Average True Range Percent (ATR %)',
+    'Distance to resistance (S/R Vol) %',
+    'Distance to support (S/R Vol) %',
     'Relative volume',
   ];
   for (const name of canonicalNames) {
@@ -1484,6 +1497,84 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
   await invalid.getByRole('textbox', { name: 'Left bars' }).fill('0');
   await expect(invalid.getByText('Left and right bars must be whole bars, 1–100.')).toBeVisible();
   await expect(invalid.getByRole('button', { name: 'Apply' })).toBeDisabled();
+});
+
+test('screens the native ADX value on the selected timeframe', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'ADX', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Average Directional Index (ADX) filter' });
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+  await expect(editor.getByRole('combobox', { name: 'Length' })).toHaveCount(0);
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
+  await editor.getByRole('textbox', { name: 'Value' }).fill('25');
+  await editor.getByRole('button', { name: 'Apply' }).click();
+
+  await expect(page.getByRole('button', { name: 'ADX 1D greater than or equal 25' })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'ADX 1D greater than or equal 25' }).click();
+  const reopened = page.getByRole('dialog', {
+    name: 'Average Directional Index (ADX) filter',
+  });
+  await reopened.getByRole('combobox', { name: 'Timeframe' }).selectOption('1W');
+  await reopened.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: 'ADX 1W greater than or equal 25' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+});
+
+test('screens distance to the nearest default S/R Vol level', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Vol % to R', exact: true }).click();
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+  await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
+  await expect(editor.getByText('built-in S/R Vol defaults')).toBeVisible();
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('3');
+
+  const request = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'srVolumeResistanceDistance');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  expect(JSON.parse(new URL((await request).url()).searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'srVolumeResistanceDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '3',
+      timeframe: '1D',
+    },
+  ]);
+
+  await expect(page.getByRole('button', { name: 'Vol % to R 1D 0–3' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Vol % to R 1D' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+2.00%' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Vol % to R 1D 0–3' }).click();
+  const broken = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await broken.getByRole('textbox', { name: 'From', exact: true }).fill('-3');
+  await broken.getByRole('textbox', { name: 'To', exact: true }).fill('0');
+  await broken.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
 test('lays the S/R editor out like every other three-parameter filter', async ({ page }) => {

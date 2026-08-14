@@ -1314,7 +1314,7 @@ final Blob download.
 Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
 `bollingerBands`, `donchianChannels`, `keltnerChannels`, `ichimokuCloud`, `psar`,
-`rsi`, `macd`, `macdSignal`, `atr`, and `atrPercent`, plus timeframe-aware
+`rsi`, `macd`, `macdSignal`, `adx`, `atr`, and `atrPercent`, plus timeframe-aware
 `relativeVolume`. `ScannerFieldFilter` carries optional validated `length` and
 `timeframe` parameters; SMA Cross and EMA Cross also use `length2` for the slow
 average, while a multi-line overlay uses `line` to select its source plot.
@@ -1337,13 +1337,16 @@ as the bare `VWMA` and `VWAP` columns. Bollinger Bands exposes the served 20- an
 the `_50` suffix before any history or timeframe modifier. Donchian 20, Keltner,
 Ichimoku, and Parabolic SAR are fixed provider calculations and therefore expose no
 invented length control. RSI is likewise pinned to `2 3 4 5 7 9 10 14 20 21 30`
-(14 is sent as the bare `RSI` column), and ATR is 14-only. Daily values
+(14 is sent as the bare `RSI` column), ADX is TradingView's fixed native `ADX` series,
+and ATR is 14-only. Daily values
 already present in the base TradingView
 stock payload are read directly; an active non-base calculation is mapped to its
 TradingView column (for example `SMA50|60` or `RSI21|1W`) and fetched in one slim
 secondary scan containing only `name` plus the required columns. The response is
 normalized into a symbol-keyed `technicals` map and merged with the base stock
-rows before filtering. ATR uses TradingView's standard 14-period column, and
+rows before filtering. ADX uses `ADX` with the same optional timeframe suffix (`ADX|1W`),
+has no invented length selector, and remains provider-backed rather than being mixed with
+the chart's separately configurable DMI calculation. ATR uses TradingView's standard 14-period column, and
 ATR percent is derived as `ATR / price × 100`. Relative Volume keeps
 TradingView's fixed 10-session calculation, exposes timeframe only, reads daily
 `relative_volume_10d_calc` from the base row, and requests suffixed columns such
@@ -1453,10 +1456,14 @@ come from the same series** and are never mixed with a fetched column. The value
 `row.technicals` under synthetic `SMA150@0` / `SMA150@10` keys, which cannot collide with a
 TradingView column, and cost no column budget.
 
-`lib/scannerBars.ts` is the bar store: a process-local LRU of daily highs, lows and closes
+`lib/scannerBars.ts` is the bar store: a process-local LRU of complete, index-aligned
+time/open/high/low/close/volume candles
 per symbol (one hour, 8k symbols, negative results cached so symbols without history are not
-re-asked), filled through Alpaca's multi-symbol bars endpoint in chunks sized to one 10k-bar
-page. A bar missing any leg is dropped whole so the three series stay index-aligned. An
+re-asked), filled through Alpaca's multi-symbol bars endpoint in page-budgeted chunks. One-minute
+chunks are capped at five symbols because their fixed market-closure slack can return thousands
+of extended-hours bars per symbol; that keeps the request inside the four-page safety budget. A
+bar missing any leg is dropped whole so slope, pivot, and volume-level calculations
+cannot read different bar indices. An
 SMA needs `length + lookback` closes, an EMA three lengths more because it has no finite
 window, capped at 1300. `resolveScannerLocalSeries` runs after the rest of the query has
 already chosen its rows: it re-filters with the locally rebuilt conditions stripped, ranks
@@ -1509,7 +1516,9 @@ history, not a partial one, and without that the store would re-ask forever and 
 1M at all (Alpaca's tape starts in 2016, so a 196-bar monthly request cannot be filled). And
 a rate-limited request is retried with backoff, honouring `Retry-After`; a chunk that still
 will not answer is simply left unfilled for a later scan to retry, rather than failing the
-whole query — only a group where *nothing* came back throws.
+whole query — only a group where *nothing* came back throws. A response that still has a page
+token after the four-page cap is likewise rejected as incomplete, so symbols beyond a truncated
+page can never be mistaken for no-history symbols and negative-cached for an hour.
 
 `tests/scanner-levels.test.mts` runs the same bars through `scannerLevelValues` and through
 `computeIndicatorSeries('sr-breaks')` across four geometries and three histories and asserts
@@ -1519,6 +1528,32 @@ chart's own Yahoo history: ANET daily 189.82 / 135.13 vs 189.817 / 135.130, and 
 than the chart's Yahoo feed (which starts ~5 years back), so the scanner can confirm a monthly
 pivot the monthly chart has no room to draw — AAPL's 182.94 is a real bar high in both, but
 only Alpaca carries the 15 months to its left that confirm it.
+
+### S/R Vol levels: nearest volume-ranked support and resistance
+
+`srVolumeResistanceDistance` and `srVolumeSupportDistance` apply the same signed-distance
+contract to the chart's `sr-volume` indicator: positive while the nearest drawn resistance is
+above price or support is below it, negative after live price crosses that level. Unlike S/R
+Breaks, this indicator can draw several ranked levels on each side. The scanner therefore selects
+the closest resistance and closest support from the **same final level set the chart draws**, after
+its score threshold, distinct-zone removal, side alternation, and max-level cap have run; it never
+selects a discarded candidate merely because that candidate is closer.
+
+The calculation is local because TradingView has no scanner column for these levels. The chart
+catalog and scanner share `VOLUME_SUPPORT_RESISTANCE_DEFAULTS` (10-bar pivots, eight levels,
+minimum score 1, 300-bar window, 0.5% merge distance, 30% Fibonacci confirmation), so changing a
+computational default cannot move one surface without the other. The scanner intentionally exposes
+timeframe only: the compact filter uses the built-in indicator as shipped rather than introducing
+six more scanner-only parameter fields. Values ride under `SRVR` / `SRVS`, with the usual suffix
+for non-daily series (`SRVR|1W`), and cost no TradingView dynamic-column budget.
+
+Each requested timeframe fetches 400 complete Alpaca candles: the 300-bar scoring window plus 100
+earlier bars so Wilder ATR is settled at the start of that window. S/R Vol joins the same
+`resolveScannerLocalSeries` pass as slopes and S/R Breaks, sharing candidate narrowing, cache,
+timeframe grouping, background warming, export preflight, retries, and cancellation. The parity
+cases in `tests/scanner-levels.test.mts` run identical seeded OHLCV through the scanner resolver and
+`computeIndicatorSeries('sr-volume')`, then assert the nearest resistance/support match the chart's
+drawn lines.
 
 Exact duplicate calculations are collapsed, inactive filters do not request
 data, and each query/provider request is capped to sixteen distinct non-base

@@ -4,6 +4,7 @@ import {
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
+  isScannerBreakLevelField,
   isScannerIndicatorField,
   isScannerLevelField,
   isScannerPercentOperator,
@@ -105,10 +106,13 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   rsi: 'Relative Strength Index (RSI)',
   macd: 'MACD Level (MACD)',
   macdSignal: 'MACD Signal',
+  adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
   srResistanceDistance: 'Distance to resistance (S/R Breaks) %',
   srSupportDistance: 'Distance to support (S/R Breaks) %',
+  srVolumeResistanceDistance: 'Distance to resistance (S/R Vol) %',
+  srVolumeSupportDistance: 'Distance to support (S/R Vol) %',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -164,6 +168,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
     fields: [
       'atr',
       'atrPercent',
+      'adx',
       'bollingerBands',
       'donchianChannels',
       'ema',
@@ -179,6 +184,8 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'smaCross',
       'srResistanceDistance',
       'srSupportDistance',
+      'srVolumeResistanceDistance',
+      'srVolumeSupportDistance',
       'vwap',
       'vwma',
     ],
@@ -250,9 +257,12 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'emaCross',
   'smaCross',
   'atrPercent',
+  'adx',
   'bollingerBands',
   'srResistanceDistance',
   'srSupportDistance',
+  'srVolumeResistanceDistance',
+  'srVolumeSupportDistance',
 ];
 
 const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
@@ -277,6 +287,7 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   smaCross: 'SMA Cross',
   atr: 'ATR',
   atrPercent: 'ATR %',
+  adx: 'ADX',
   bollingerBands: 'BB',
   donchianChannels: 'Donchian',
   keltnerChannels: 'Keltner',
@@ -284,6 +295,8 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   psar: 'PSAR',
   srResistanceDistance: '% to R',
   srSupportDistance: '% to S',
+  srVolumeResistanceDistance: 'Vol % to R',
+  srVolumeSupportDistance: 'Vol % to S',
 };
 
 const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
@@ -596,6 +609,7 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   rsi: 'RSI',
   macd: 'MACD',
   macdSignal: 'MACD Signal',
+  adx: 'ADX',
   atr: 'ATR',
   atrPercent: 'ATR %',
   relativeVolume: 'Rel vol',
@@ -1155,6 +1169,10 @@ const percentSummary = (filter: ScannerFieldFilter) =>
 const pivotBarsSummary = (filter: ScannerFieldFilter) =>
   `${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}/${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`;
 
+/** S/R Breaks names its geometry; S/R Vol has one shared default calculation. */
+const levelParametersSummary = (filter: ScannerFieldFilter) =>
+  isScannerBreakLevelField(filter.field) ? pivotBarsSummary(filter) : '';
+
 /** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
 const slopeSummary = (filter: ScannerFieldFilter): string => {
   if (!isScannerSlopeFilterActive(filter)) return '';
@@ -1242,6 +1260,7 @@ export {
   movingAveragePresets,
   operatorLabel,
   percentSummary,
+  levelParametersSummary,
   pivotBarsSummary,
   slopeSummary,
   targetSummary,
