@@ -140,6 +140,15 @@ import {
   sendUserTrackingEvent,
   type UserTrackingEventType,
 } from '@/features/chart/services/user-tracking';
+import {
+  type ChartStyle,
+  type CursorToolId,
+  type WidgetbarPageId,
+} from '@/features/chart/state/chart-workspace-store';
+import {
+  ChartWorkspaceStoreProvider,
+  useChartWorkspaceStore,
+} from '@/features/chart/state/chart-workspace-store-provider';
 import type { Candle } from '@/features/chart/types/market';
 import {
   MIN_INDICATOR_PANE_PERCENT,
@@ -264,28 +273,6 @@ interface Palette {
   volume: string;
 }
 
-type ChartStyle =
-  | 'bars'
-  | 'candles'
-| 'hollow-candles'
-| 'volume-candles'
-| 'volume-footprint'
-| 'time-price-opportunity'
-| 'line'
-  | 'line-markers'
-  | 'step-line'
-  | 'area'
-  | 'hlc-area'
-  | 'baseline'
-  | 'columns'
-  | 'high-low'
-  | 'heikin-ashi'
-  | 'renko'
-  | 'line-break'
-  | 'kagi'
-  | 'point-figure'
-  | 'range';
-
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'renko',
   'line-break',
@@ -313,7 +300,6 @@ type FeedStatus = 'connecting' | 'live' | 'offline';
 type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
-type CursorToolId = 'cross' | 'dot' | 'arrow' | 'demonstration' | 'magic' | 'eraser';
 type DrawingToolId =
   | 'trend-line'
   | 'ray'
@@ -7404,7 +7390,6 @@ const getIndicatorLegendValues = ({
 
 // ===== TradingView right widget bar (watchlist / alerts / object tree / data window) =====
 // All icons below are TradingView's exact SVG paths captured from the live widget bar.
-type WidgetbarPageId = 'watchlist' | 'alerts' | 'objectTree';
 type WidgetbarAlertsTab = 'alerts' | 'log';
 type WidgetbarObjectTreeTab = 'tree' | 'data';
 
@@ -7713,6 +7698,14 @@ const WB_RAIL_EXTRAS: Array<{
 ];
 
 export function ChartWorkspace() {
+  return (
+    <ChartWorkspaceStoreProvider>
+      <ChartWorkspaceContent />
+    </ChartWorkspaceStoreProvider>
+  );
+}
+
+function ChartWorkspaceContent() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const indicatorCanvasRefs = useRef<Array<Record<string, HTMLCanvasElement | null>>>([]);
@@ -7828,10 +7821,13 @@ export function ChartWorkspace() {
   }, [chartPanes, replay, replaySubBars]);
 
   const [legendRenderVersion, setLegendRenderVersion] = useState(0);
-  const [activePaneIndex, setActivePaneIndex] = useState(0);
-  const [chartStyle, setChartStyle] = useState<ChartStyle>('candles');
+  const activePaneIndex = useChartWorkspaceStore((state) => state.activePaneIndex);
+  const setActivePaneIndex = useChartWorkspaceStore((state) => state.setActivePaneIndex);
+  const chartStyle = useChartWorkspaceStore((state) => state.chartStyle);
+  const setChartStyle = useChartWorkspaceStore((state) => state.setChartStyle);
   const [theme, setTheme] = useState<ThemeName>(DEFAULT_ACCOUNT_LAYOUT_THEME);
-  const [cursorTool, setCursorTool] = useState<CursorToolId>('cross');
+  const cursorTool = useChartWorkspaceStore((state) => state.cursorTool);
+  const setCursorTool = useChartWorkspaceStore((state) => state.setCursorTool);
   const [favoriteCursorTools, setFavoriteCursorTools] = useState<Partial<Record<CursorToolId, boolean>>>({});
   const [favoriteIndicatorIds, setFavoriteIndicatorIds] = useState<string[]>([]);
   const [valuesTooltipOnLongPress, setValuesTooltipOnLongPress] = useState(true);
@@ -7863,7 +7859,8 @@ export function ChartWorkspace() {
   const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   // TradingView right widget bar (watchlist / alerts / object tree + data window).
-  const [widgetbarPage, setWidgetbarPage] = useState<WidgetbarPageId | null>('watchlist');
+  const widgetbarPage = useChartWorkspaceStore((state) => state.widgetbarPage);
+  const setWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [strategyLabOpen, setStrategyLabOpen] = useState(false);

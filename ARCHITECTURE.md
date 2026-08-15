@@ -67,6 +67,21 @@ where splitting them would risk changing draw order, DOM, timing, or saved-layou
 behavior. Further decomposition should proceed one tested responsibility at a
 time rather than by line count.
 
+Low-frequency chart workspace UI state has a deliberately narrow extraction
+seam under `features/chart/state`. `ChartWorkspaceStoreProvider` creates one
+vanilla Zustand store per mounted workspace, and `ChartWorkspaceContent`
+subscribes through selectors to the first four shared fields: active pane,
+chart style, cursor tool, and widget-bar page. Actions accept both direct values
+and functional updates so pane clamping and toggle operations remain atomic.
+The provider scope preserves the previous reset-on-unmount lifecycle and avoids
+sharing mutable state between Next.js requests or multiple chart instances.
+
+The store is not a general cache or rendering bus. Candles, replay data, canvas
+and pointer refs, WebSocket/EventSource handles, transient dialogs, server data,
+and browser/account persistence remain with their existing owners. In
+particular, saved-layout restoration and autosave continue to call the same
+workspace setters; Zustand does not persist or hydrate a competing copy.
+
 ## Market Data Lake (services/market-data)
 
 A standalone Dockerized service owns historical OHLCV storage for **stocks and
