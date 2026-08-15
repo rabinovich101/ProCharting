@@ -60,8 +60,8 @@ export const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   'binance-coinm': 'Binance COIN-M Futures',
   'bybit-futures': 'Bybit Futures',
   'bybit-inverse': 'Bybit Inverse',
-  stocks: 'Yahoo Finance',
-  indices: 'Yahoo Finance',
+  stocks: 'Stocks',
+  indices: 'Indices',
   expression: 'Expression',
 };
 

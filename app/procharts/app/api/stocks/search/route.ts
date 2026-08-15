@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ results: cache.results });
   }
 
-  const redisCached = await redisJsonCache.get<YahooSearchResult[]>(`stocks:search:v3:${cacheKey}`);
+  const redisCached = await redisJsonCache.get<YahooSearchResult[]>(`stocks:search:v4:${cacheKey}`);
   if (redisCached) {
     cache = { query: cacheKey, fetchedAt: now, results: redisCached };
     return NextResponse.json({ results: redisCached });
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
       ...(iconUrls[result.symbol] ? { iconUrl: iconUrls[result.symbol] } : {}),
     }));
     cache = { query: cacheKey, fetchedAt: now, results };
-    await redisJsonCache.set(`stocks:search:v3:${cacheKey}`, results, CACHE_TTL_MS);
+    await redisJsonCache.set(`stocks:search:v4:${cacheKey}`, results, CACHE_TTL_MS);
     return NextResponse.json({ results });
   } catch {
     if (cache?.query === cacheKey) {
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(
-      { error: 'Failed to search Yahoo Finance stock symbols.' },
+      { error: 'Failed to search stock symbols.' },
       { status: 502 },
     );
   }

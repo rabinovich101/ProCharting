@@ -1,3 +1,5 @@
+import { isStockLogoIdentityMatch } from '../../../lib/stockIdentity.ts';
+
 export const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/chart';
 export const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
 export const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/global/scan';
@@ -175,7 +177,7 @@ export const parseTradingViewSearchLogoUrls = (
   const requestedSymbols = new Map(
     results.flatMap((result) => {
       const ticker = getTradingViewSearchTicker(result);
-      return ticker ? [[ticker, result.symbol] as const] : [];
+      return ticker ? [[ticker, result] as const] : [];
     }),
   );
   const rows =
@@ -189,10 +191,17 @@ export const parseTradingViewSearchLogoUrls = (
     const ticker = (row as { s?: unknown }).s;
     const fields = (row as { d?: unknown }).d;
     if (typeof ticker !== 'string' || !Array.isArray(fields)) continue;
-    const symbol = requestedSymbols.get(ticker);
+    const result = requestedSymbols.get(ticker);
     const logoId = fields[1];
-    if (!symbol || typeof logoId !== 'string' || !/^[a-z0-9/_-]+$/i.test(logoId)) continue;
-    iconUrls[symbol] = `${TRADINGVIEW_LOGO_CDN_URL}/${logoId}--big.svg`;
+    if (
+      !result ||
+      typeof logoId !== 'string' ||
+      !/^[a-z0-9/_-]+$/i.test(logoId) ||
+      !isStockLogoIdentityMatch(logoId, result.symbol, result.name)
+    ) {
+      continue;
+    }
+    iconUrls[result.symbol] = `${TRADINGVIEW_LOGO_CDN_URL}/${logoId}--big.svg`;
   }
 
   return iconUrls;
@@ -267,7 +276,7 @@ export const parseYahooSearchResults = (payload: unknown): YahooSearchResult[] =
       const exchange =
         (typeof quote.exchDisp === 'string' && quote.exchDisp) ||
         (typeof quote.exchange === 'string' && quote.exchange) ||
-        'Yahoo Finance';
+        (quoteType === 'INDEX' ? 'Index' : 'Stock');
 
       results.push({ symbol: rawSymbol, name, exchange, kind: quoteType === 'INDEX' ? 'index' : 'stock' });
       return results;
@@ -437,13 +446,13 @@ async function fetchYahooJson(url: URL, signal?: AbortSignal): Promise<unknown> 
   const body = await response.text();
 
   if (!response.ok) {
-    throw new Error(`Yahoo Finance request failed with ${response.status}.`);
+    throw new Error(`Stock data service request failed with ${response.status}.`);
   }
 
   try {
     return JSON.parse(body) as unknown;
   } catch (error) {
-    throw new Error('Yahoo Finance returned invalid JSON.', { cause: error });
+    throw new Error('Stock data service returned invalid JSON.', { cause: error });
   }
 }
 
@@ -548,12 +557,12 @@ export const deriveMarketSessionQuote = (
 
 const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData => {
   if (!payload || typeof payload !== 'object') {
-    throw new Error(`Yahoo Finance returned no chart data for ${symbol}.`);
+    throw new Error(`Stock data service returned no chart data for ${symbol}.`);
   }
 
   const chart = (payload as { chart?: unknown }).chart;
   if (!chart || typeof chart !== 'object') {
-    throw new Error(`Yahoo Finance returned no chart data for ${symbol}.`);
+    throw new Error(`Stock data service returned no chart data for ${symbol}.`);
   }
 
   const result = (chart as { result?: unknown }).result;
@@ -562,14 +571,14 @@ const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData =
     const error = (chart as { error?: { description?: unknown } }).error;
     const description =
       error && typeof error.description === 'string' ? error.description : 'unknown error';
-    throw new Error(`Yahoo Finance returned no chart data for ${symbol}: ${description}.`);
+    throw new Error(`Stock data service returned no chart data for ${symbol}: ${description}.`);
   }
 
   const timestamps = (firstResult as { timestamp?: unknown }).timestamp;
   const quote = (firstResult as { indicators?: { quote?: unknown } }).indicators?.quote;
   const values = Array.isArray(quote) ? quote[0] : undefined;
   if (!Array.isArray(timestamps) || !values || typeof values !== 'object') {
-    throw new Error(`Yahoo Finance returned an incomplete chart for ${symbol}.`);
+    throw new Error(`Stock data service returned an incomplete chart for ${symbol}.`);
   }
 
   const open = (values as { open?: unknown }).open;
@@ -659,7 +668,7 @@ const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData =
 
   candles.sort((left, right) => left.time - right.time);
   if (candles.length === 0) {
-    throw new Error(`Yahoo Finance returned no usable candles for ${symbol}.`);
+    throw new Error(`Stock data service returned no usable candles for ${symbol}.`);
   }
 
   return { candles, meta: parsedMeta };
