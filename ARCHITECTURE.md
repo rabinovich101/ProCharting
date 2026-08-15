@@ -532,6 +532,61 @@ at the final bar because the renderer centre-aligns label text on its bar, which
 axis clips. Rendering uses the existing line and
 marker contracts; no renderer code was added.
 
+## Automatic Trend Lines
+
+The `auto-trend-lines` catalog entry (formula `auto-trendlines`) is a price overlay backed by
+`calculateAutomaticTrendLines` in `app/procharts/lib/indicators.ts`. It models the strongest
+**currently valid** support and resistance geometry, not a history of every line that once fit and
+not a trading signal. Support candidates come only from confirmed pivot lows and resistance
+candidates only from confirmed pivot highs; the same symmetric `calculatePivotPointsHighLow`
+confirmation window is used on both sides, so an unfinished swing at the right edge never becomes
+an anchor. Geometry uses bar indices rather than timestamps, matching the chart's equal-width bars
+across market closures.
+
+Candidate generation is exhaustive and deterministic, but bounded. Every pair among at most 40
+anchor pivots per side proposes an exact line; the cap retains the newest 24 pivots and uniformly
+samples 16 older pivots so current structure does not erase long-duration structure. Consensus is
+still measured against every eligible pivot in the configured lookback. With the UI's 500-bar
+maximum, pair validation is bounded by `O(2 * 40² * lookback)` regardless of the total loaded
+history. Empty, short, flat-without-pivots, non-finite OHLC, or a candle whose body falls outside
+its high-low range returns no lines instead of forcing a guess or emitting invalid canvas
+coordinates. Prices may be zero or negative, as they can be for futures and spread series; ATR and
+price-relative tolerances use magnitudes and do not impose a positive-price assumption.
+The effective lookback minimum grows with pivot strength and required touch count, guaranteeing
+that the configured window is at least wide enough to hold independently clustered touches plus
+the right-side bars needed to confirm the newest pivot.
+
+The default confidence floor is three independent touches. Nearby pivot contacts are clustered by
+the pivot-strength window so one choppy revisit cannot impersonate several confirmations. Touch
+distance is normalized by 14-bar ATR (`ATR tolerance`, default `0.35`) with a price-relative epsilon
+for zero-range data. A candidate must also cover a meaningful span, have a recent touch, remain on
+the correct side of the current close, and project within six ATR of it. Rising, falling, and
+horizontal lines are all allowed; price integrity and consensus, rather than a hard-coded slope
+direction, decide whether the geometry is defensible.
+
+Validation starts at the earliest accepted touch and continues through the latest candle. A deep
+body penetration, two consecutive smaller body penetrations, one large wick penetration, or wick
+violations on more than ten percent of evaluated bars invalidates the candidate. This deliberately
+keeps an isolated small liquidity sweep while dropping a line price has structurally broken. Hard
+filters establish validity first; surviving candidates are ranked by touches, normalized fit,
+span, recency, wick integrity, and current-price proximity with explicit deterministic tie-breaks.
+Two-point non-maximum suppression compares projections both now and halfway back through their
+shared span, collapsing equivalent anchor pairs without merging genuinely converging lines.
+
+The strongest configurable number of lines per side is rendered through the existing
+`IndicatorLineSeries` contract: values stay null before the earliest accepted touch and the exact
+line extends only through the latest candle. Resistance uses the indicator's primary colour,
+support its secondary colour, while `R3` / `S4` labels and line width expose confirmation count.
+The shared trend-line option normalizer owns the calculator, legend, dialog, and persisted-input
+bounds, so the UI cannot describe or save a value different from the one used in computation.
+The dialog keeps incomplete keyboard input as a local string draft; valid values continue to apply
+live, while blur, Enter, or Ok clamps the final value and synchronizes any dependent lookback bound.
+Nothing new is persisted or drawn by the canvas layer—generic active-indicator settings, layout
+serialization, autoscaling, legends, and line rendering already cover the feature. Because the
+output describes validity at the latest candle, a broken or displaced line may disappear on the
+next computation; consumers must not interpret the back-projected visual segment as a historical
+signal that was knowable before its confirming touches occurred.
+
 ## Custom ProScript Indicators
 
 The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the chart's built-in and community indicator UI is account-gated; publication additionally requires a valid account session.

@@ -1,3 +1,76 @@
+# Add an automatic trend-line indicator
+
+Goal: add a built-in price-overlay indicator that identifies the strongest current support and
+resistance trend lines from OHLC candles, favors confirmed multi-touch structure, adapts its
+tolerance to volatility, rejects broken or duplicate candidates, and remains configurable and
+testable through the existing indicator engine and settings UI.
+
+## Checklist
+
+- [x] 1. Add a bounded, deterministic automatic-trend-line calculator using confirmed high/low
+  pivots, ATR-normalized tolerance, candle-body/wick validation, multi-touch scoring, recency and
+  span ranking, and geometric deduplication.
+- [x] 2. Register the calculator as the built-in `Auto Trend Lines` price overlay, expose focused
+  inputs for pivot strength, history, minimum touches, lines per side, and ATR tolerance, and map
+  resistance/support colors through the existing legend and settings contracts.
+- [x] 3. Add deterministic unit coverage for rising/falling structures, touch strength, breakout
+  invalidation, volatility scaling, candidate deduplication/caps, short/no-trend data, registry
+  computation, labels, and finite output.
+- [x] 4. Extend the focused Playwright indicator audit to add the new indicator, verify its legend
+  and settings controls, and prove the rendered chart remains nonblank and error-free.
+- [x] 5. Update `ARCHITECTURE.md` with the trend-line detection boundary, confirmation/scoring
+  rules, runtime bound, and the distinction between active structural lines and historical signals.
+- [x] 6. Run formatting, TypeScript, targeted ESLint, the indicator unit suite, focused Playwright,
+  and the production build; fix every task-related failure at its root cause.
+- [x] 7. Verify desktop and mobile behavior in a DevTools-backed browser, inspect settings and the
+  actual overlay, check runtime errors, and remove temporary screenshots and test artifacts.
+- [x] 8. Review the task-only diff, record the review below, commit, push, and confirm a clean
+  worktree.
+
+## Notes / boundaries
+
+- A line is derived only from pivots confirmed by bars on both sides. Pair enumeration is capped
+  to the most recent pivots inside a bounded lookback, so runtime stays predictable even when the
+  chart contains dense one-bar swings.
+- ATR-normalized tolerance makes the same defaults usable across instruments and price scales.
+  Candle bodies may not break a candidate; small isolated wick probes are tolerated, while large
+  or repeated violations invalidate it.
+- Touch count is the primary rank. Span, recent confirmation, current-price relevance, and fit
+  break ties; near-identical projections are collapsed before applying the per-side line cap.
+- The overlay represents trend structure that is valid at the latest candle. It is not a trading
+  signal or a guarantee of future support/resistance, and an invalidated line should disappear
+  instead of being kept as a stale historical decoration.
+- Existing drawings, manual trend-line tools, support/resistance indicators, persistence, pane
+  layout, and renderer contracts remain unchanged.
+
+## Review
+
+- Added the built-in `Auto Trend Lines` price overlay. It enumerates bounded confirmed-pivot pairs,
+  finds ATR-normalized multi-touch consensus, rejects structurally broken candidates, scores fit,
+  span, recency, integrity, and price relevance, deduplicates equivalent geometry, and renders the
+  strongest active support/resistance lines with touch-count labels and widths.
+- Centralized defaults and limits across calculation, legend, settings, and saved layouts. The
+  dialog preserves incomplete keyboard drafts, persists only normalized effective values, and
+  raises the lookback minimum when stronger pivots or more touches need a wider feasible window.
+  Strict OHLC validation rejects malformed candles while zero/negative futures or spread prices
+  remain supported.
+- Verification passed: the full `pnpm test` path (including 114,273 indicator checks), TypeScript,
+  targeted production/test ESLint, the focused authenticated Chromium workflow, the optimized
+  Next.js build, and `git diff --check`. The focused browser test proves live projected values,
+  character-by-character numeric entry, exact bounds, cross-field normalization, desktop/mobile
+  dialog fit, settings persistence, colors, a nonblank chart, and no page errors.
+- DevTools-backed live QA rendered a 2358×1342 chart canvas in a 1280×720 CSS viewport, exercised
+  chart navigation without console or page-error events, and confirmed the responsive shell after
+  the earlier desktop/mobile pass. The optional local indicators service remained unavailable and
+  authenticated E2E logged the expected local Supabase proxy warning; neither affected the chart.
+- Two independent task-only reviews found no remaining P0–P2 issues after adding falling-channel,
+  determinism, malformed/negative-price, isolated-wick, feasible-lookback, sequential-entry, and
+  genuine multi-structure line-cap regressions. CodeGraph limits calculator impact to the indicator
+  registry/compute path. A read-only Prettier check still flags the four touched legacy TypeScript
+  files, which were already not repository-wide Prettier-clean; no unrelated broad rewrite was made.
+
+---
+
 # Make symbol artwork circular
 
 Goal: render the command-bar symbol artwork as a true circle, matching the already-circular symbol

@@ -25,6 +25,7 @@ import {
   calculateZigZagSeries,
   calculatePivotPointsStandard,
   calculatePivotPointsHighLow,
+  calculateAutomaticTrendLines,
   calculateVolumeSupportResistance,
   hullMovingAverageValues,
   arnaudLegouxMovingAverageValues,
@@ -33,6 +34,10 @@ import {
   volumeWeightedMovingAverageValues,
   mcginleyDynamicValues,
   calculateVwapValues,
+  getIndicatorColorLabel,
+  getIndicatorLegendSuffix,
+  getIndicatorSettingLabel,
+  normalizeAutomaticTrendLineOptions,
   type Candle,
 } from '../lib/indicators';
 
@@ -639,6 +644,272 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
     candles
   );
 };
+
+// ---------- automatic trend lines ----------
+
+const makeTrendChannel = (count: number, slope: number, scale = 1): Candle[] => {
+  const start = Date.UTC(2024, 0, 1);
+
+  return Array.from({ length: count }, (_unused, index) => {
+    const center = 100 + slope * index;
+    const closeValue = center + Math.sin((index * Math.PI) / 6) * 3;
+    return {
+      time: start + index * 3_600_000,
+      open: closeValue * scale,
+      high: (closeValue + 1) * scale,
+      low: (closeValue - 1) * scale,
+      close: closeValue * scale,
+      volume: 1_000 + index,
+    };
+  });
+};
+
+const automaticTrendLineOptions = {
+  pivotBars: 2,
+  lookbackBars: 120,
+  minTouches: 3,
+  maxLinesPerSide: 4,
+  atrTolerance: 0.35,
+};
+
+{
+  const normalized = normalizeAutomaticTrendLineOptions({
+    pivotBars: 20,
+    lookbackBars: 30,
+    minTouches: 8,
+    maxLinesPerSide: 2,
+    atrTolerance: 0.35,
+  });
+  assert(
+    normalized.lookbackBars === 175,
+    `lookback expands to the shortest feasible eight-touch window, got ${normalized.lookbackBars}`,
+  );
+}
+
+{
+  const fixture = makeTrendChannel(97, 0.18);
+  const detected = calculateAutomaticTrendLines(fixture, automaticTrendLineOptions);
+  const supports = detected.filter((line) => line.kind === 'support');
+  const resistances = detected.filter((line) => line.kind === 'resistance');
+
+  assert(supports.length === 1, `rising channel deduplicates to one support, got ${supports.length}`);
+  assert(resistances.length === 1, `rising channel deduplicates to one resistance, got ${resistances.length}`);
+  assert(supports[0]?.slope > 0, 'rising pivot lows produce a rising support line');
+  assert(resistances[0]?.slope > 0, 'rising pivot highs produce a rising resistance line');
+  assert(
+    (supports[0]?.touches ?? 0) >= 6 && (resistances[0]?.touches ?? 0) >= 6,
+    'clean channel lines retain their independent multi-touch consensus',
+  );
+
+  detected.forEach((line) => {
+    assert(line.values.length === fixture.length, `${line.kind} output matches candle count`);
+    assert(
+      line.values.slice(0, line.firstIndex).every((value) => value === null),
+      `${line.kind} stays null before its first accepted touch`,
+    );
+    assert(
+      line.values.slice(line.firstIndex).every((value) => value !== null && Number.isFinite(value)),
+      `${line.kind} emits only finite projections after its first touch`,
+    );
+  });
+
+  const scaled = calculateAutomaticTrendLines(
+    makeTrendChannel(97, 0.18, 10),
+    automaticTrendLineOptions,
+  );
+  assert(
+    JSON.stringify(scaled.map((line) => [line.kind, line.anchorIndices])) ===
+      JSON.stringify(detected.map((line) => [line.kind, line.anchorIndices])),
+    'multiplying every OHLC price preserves selected line anchors',
+  );
+  assert(
+    JSON.stringify(calculateAutomaticTrendLines(fixture, automaticTrendLineOptions)) ===
+      JSON.stringify(detected),
+    'identical input produces byte-for-byte deterministic trend-line output',
+  );
+
+  const negativePriceFixture = fixture.map((candle) => ({
+    ...candle,
+    open: candle.open - 250,
+    high: candle.high - 250,
+    low: candle.low - 250,
+    close: candle.close - 250,
+  }));
+  const negativePriceLines = calculateAutomaticTrendLines(
+    negativePriceFixture,
+    automaticTrendLineOptions,
+  );
+  assert(
+    JSON.stringify(negativePriceLines.map((line) => [line.kind, line.anchorIndices])) ===
+      JSON.stringify(detected.map((line) => [line.kind, line.anchorIndices])),
+    'negative futures or spread prices preserve the selected trend-line structure',
+  );
+  assert(
+    negativePriceLines.every((line) => (line.values.at(-1) ?? 0) < 0),
+    'valid trend lines may project below zero',
+  );
+
+  const wickSweepFixture = fixture.map((candle) => ({ ...candle }));
+  const supportBeforeWickSweep = supports[0];
+  if (supportBeforeWickSweep) {
+    const sweepIndex = wickSweepFixture.length - 1;
+    const projected = supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * sweepIndex;
+    wickSweepFixture[sweepIndex] = {
+      ...wickSweepFixture[sweepIndex],
+      low: projected - 1,
+    };
+  }
+  const afterWickSweep = calculateAutomaticTrendLines(
+    wickSweepFixture,
+    automaticTrendLineOptions,
+  );
+  assert(
+    supportBeforeWickSweep !== undefined &&
+      afterWickSweep.some(
+        (line) =>
+          line.kind === 'support' &&
+          JSON.stringify(line.anchorIndices) === JSON.stringify(supportBeforeWickSweep.anchorIndices),
+      ),
+    'one isolated wick sweep does not invalidate otherwise intact support',
+  );
+
+  const falling = calculateAutomaticTrendLines(
+    makeTrendChannel(97, -0.18),
+    automaticTrendLineOptions,
+  );
+  assert(
+    falling.some((line) => line.kind === 'support' && line.slope < 0),
+    'falling pivot lows produce a falling support line',
+  );
+  assert(
+    falling.some((line) => line.kind === 'resistance' && line.slope < 0),
+    'falling pivot highs produce a falling resistance line',
+  );
+
+  const multiStructureFixture = makeTrendChannel(145, 0.08).map((candle, index) =>
+    index < 73
+      ? candle
+      : {
+          ...candle,
+          open: candle.open + 4,
+          high: candle.high + 4,
+          low: candle.low + 4,
+          close: candle.close + 4,
+        },
+  );
+  const multiStructureOptions = {
+    ...automaticTrendLineOptions,
+    lookbackBars: multiStructureFixture.length,
+  };
+  const uncappedStructures = calculateAutomaticTrendLines(
+    multiStructureFixture,
+    multiStructureOptions,
+  );
+  assert(
+    uncappedStructures.filter((line) => line.kind === 'support').length >= 2,
+    'line-cap fixture exposes multiple independently valid support structures',
+  );
+  const capped = calculateAutomaticTrendLines(multiStructureFixture, {
+    ...multiStructureOptions,
+    maxLinesPerSide: 1,
+  });
+  assert(
+    capped.filter((line) => line.kind === 'support').length <= 1 &&
+      capped.filter((line) => line.kind === 'resistance').length <= 1,
+    'per-side line cap is enforced after candidate deduplication',
+  );
+
+  const broken = fixture.map((candle) => ({ ...candle }));
+  const support = supports[0];
+  if (support) {
+    for (let index = fixture.length - 3; index < fixture.length; index += 1) {
+      const projected = support.intercept + support.slope * index;
+      broken[index] = {
+        ...broken[index],
+        open: projected - 8,
+        high: projected - 7,
+        low: projected - 9,
+        close: projected - 8,
+      };
+    }
+  }
+  const afterBreak = calculateAutomaticTrendLines(broken, automaticTrendLineOptions);
+  assert(
+    afterBreak.every((line) => line.kind !== 'support'),
+    'consecutive closes materially through support invalidate the stale line',
+  );
+
+  const computed = computeIndicatorSeries(
+    {
+      id: 'auto-trend-lines-fixture',
+      definitionId: 'auto-trend-lines',
+      visible: true,
+      settings: { ...getIndicatorDefinition('auto-trend-lines').defaults },
+    },
+    fixture,
+  );
+  assert(computed.lines.length >= 2, 'registered indicator renders detected support and resistance lines');
+  assert(
+    computed.lines.every((line) => /^([RS])\d+$/.test(line.label)),
+    'rendered line labels expose side and touch count',
+  );
+}
+
+{
+  const twoTouchFixture = makeTrendChannel(27, -0.18);
+  assert(
+    calculateAutomaticTrendLines(twoTouchFixture, automaticTrendLineOptions).length === 0,
+    'two-point coincidences do not pass the default three-touch confidence floor',
+  );
+
+  const flatFixture: Candle[] = Array.from({ length: 60 }, (_unused, index) => ({
+    time: Date.UTC(2024, 0, 1) + index * 3_600_000,
+    open: 100,
+    high: 100,
+    low: 100,
+    close: 100,
+    volume: 100,
+  }));
+  assert(
+    calculateAutomaticTrendLines(flatFixture, automaticTrendLineOptions).length === 0,
+    'flat data without confirmed pivots returns no forced trend line',
+  );
+  assert(
+    calculateAutomaticTrendLines(flatFixture.slice(0, 8), automaticTrendLineOptions).length === 0,
+    'short data returns no line without throwing',
+  );
+
+  const malformedFixture = makeTrendChannel(97, 0.18);
+  malformedFixture[30] = {
+    ...malformedFixture[30],
+    high: malformedFixture[30].close - 0.1,
+  };
+  assert(
+    calculateAutomaticTrendLines(malformedFixture, automaticTrendLineOptions).length === 0,
+    'malformed OHLC candles are rejected before pivot detection',
+  );
+
+  const definition = getIndicatorDefinition('auto-trend-lines');
+  assert(definition.formula === 'auto-trendlines' && definition.pane === 'price', 'catalog entry is a price overlay');
+  assert(getIndicatorSettingLabel('auto-trendlines', 'period') === 'Pivot strength', 'pivot setting label');
+  assert(getIndicatorSettingLabel('auto-trendlines', 'period2') === 'Lookback bars', 'lookback setting label');
+  assert(getIndicatorSettingLabel('auto-trendlines', 'period3') === 'Minimum touches', 'touch setting label');
+  assert(getIndicatorSettingLabel('auto-trendlines', 'period4') === 'Lines per side', 'line cap setting label');
+  assert(getIndicatorSettingLabel('auto-trendlines', 'multiplier') === 'ATR tolerance', 'tolerance setting label');
+  assert(getIndicatorColorLabel('auto-trendlines', 'color') === 'Resistance color', 'resistance color label');
+  assert(getIndicatorColorLabel('auto-trendlines', 'secondaryColor') === 'Support color', 'support color label');
+  assert(
+    getIndicatorLegendSuffix(definition, {
+      ...definition.defaults,
+      period: -10,
+      period2: 900,
+      period3: 99,
+      period4: -5,
+      multiplier: 99,
+    }) === '2 500 8 1 3 ATR',
+    'legend reports the exact bounded values used by the calculator',
+  );
+}
 
 {
   const computed = computeById('ema-ma');

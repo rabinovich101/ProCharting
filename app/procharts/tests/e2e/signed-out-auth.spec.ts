@@ -1505,6 +1505,133 @@ test('allows signed-out users to change symbols, chart type, and indicators', as
   await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
 });
 
+test('adds and configures the automatic trend-line overlay', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await installMarketMocks(page);
+  await signInAsTestUser(page);
+  await page.goto('/');
+  const { canvas } = await getReadyCanvasBox(page);
+  await page.getByRole('button', { name: 'Hide widget bar' }).click();
+
+  await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
+  const indicatorsMenu = page.locator('#indicators-menu');
+  const trendLineOption = indicatorsMenu.getByRole('menuitemcheckbox', {
+    name: /Auto Trend Lines Confirmed pivot trend lines ranked by structural strength Auto TL/,
+  });
+  await expect(trendLineOption).toBeVisible();
+  await trendLineOption.click();
+  await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const settingsButton = page.getByRole('button', { name: 'Settings for Auto Trend Lines' });
+  const legendRow = page.locator('.indicator-legend-row').filter({ has: settingsButton });
+  await expect(legendRow).toBeVisible();
+  await expect(legendRow.locator('.indicator-legend-title')).toContainText('Auto TL');
+  await expect.poll(() => legendRow.locator('.indicator-legend-value').count()).toBeGreaterThanOrEqual(2);
+  await expect(legendRow.locator('.indicator-legend-value').first()).not.toHaveText('-');
+
+  await settingsButton.focus();
+  await settingsButton.press('Enter');
+  const settingsDialog = page.getByRole('dialog', { name: 'Auto TL' });
+  await expect(settingsDialog).toBeVisible();
+  const pivotStrengthControl = settingControlByLabel(settingsDialog, 'Pivot strength');
+  const lookbackControl = settingControlByLabel(settingsDialog, 'Lookback bars');
+  const minimumTouchesControl = settingControlByLabel(settingsDialog, 'Minimum touches');
+  const linesPerSideControl = settingControlByLabel(settingsDialog, 'Lines per side');
+  const atrToleranceControl = settingControlByLabel(settingsDialog, 'ATR tolerance');
+  await expect(pivotStrengthControl).toHaveValue('5');
+  await expect(pivotStrengthControl).toHaveAttribute('min', '2');
+  await expect(pivotStrengthControl).toHaveAttribute('max', '20');
+  await expect(lookbackControl).toHaveValue('250');
+  await expect(lookbackControl).toHaveAttribute('min', '30');
+  await expect(lookbackControl).toHaveAttribute('max', '500');
+  await expect(minimumTouchesControl).toHaveValue('3');
+  await expect(minimumTouchesControl).toHaveAttribute('min', '2');
+  await expect(minimumTouchesControl).toHaveAttribute('max', '8');
+  await expect(linesPerSideControl).toHaveValue('2');
+  await expect(linesPerSideControl).toHaveAttribute('min', '1');
+  await expect(linesPerSideControl).toHaveAttribute('max', '5');
+  await expect(atrToleranceControl).toHaveValue('0.35');
+  await expect(atrToleranceControl).toHaveAttribute('min', '0.1');
+  await expect(atrToleranceControl).toHaveAttribute('max', '3');
+  await expect(atrToleranceControl).toHaveAttribute('step', '0.05');
+
+  await pivotStrengthControl.fill('');
+  await pivotStrengthControl.pressSequentially('12');
+  await pivotStrengthControl.press('Enter');
+  await expect(pivotStrengthControl).toHaveValue('12');
+  await lookbackControl.fill('');
+  await lookbackControl.pressSequentially('100');
+  await lookbackControl.press('Enter');
+  await expect(lookbackControl).toHaveValue('100');
+  await settingsDialog.getByRole('button', { name: 'Defaults' }).click();
+  await expect(pivotStrengthControl).toHaveValue('5');
+  await expect(lookbackControl).toHaveValue('250');
+
+  await pivotStrengthControl.fill('99');
+  await pivotStrengthControl.press('Enter');
+  await expect(lookbackControl).toHaveAttribute('min', '101');
+  await lookbackControl.fill('1');
+  await lookbackControl.press('Enter');
+  await minimumTouchesControl.fill('99');
+  await minimumTouchesControl.press('Enter');
+  await linesPerSideControl.fill('0');
+  await linesPerSideControl.press('Enter');
+  await atrToleranceControl.fill('99');
+  await atrToleranceControl.press('Enter');
+  await expect(pivotStrengthControl).toHaveValue('20');
+  await expect(lookbackControl).toHaveValue('175');
+  await expect(lookbackControl).toHaveAttribute('min', '175');
+  await expect(minimumTouchesControl).toHaveValue('8');
+  await expect(linesPerSideControl).toHaveValue('1');
+  await expect(atrToleranceControl).toHaveValue('3');
+  await expect(legendRow.locator('.indicator-legend-title')).toContainText('20 175 8 1 3 ATR');
+
+  await settingsDialog.getByRole('tab', { name: 'Style' }).click();
+  await expect(settingControlByLabel(settingsDialog, 'Resistance color')).toBeVisible();
+  await expect(settingControlByLabel(settingsDialog, 'Support color')).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dialogBounds = await settingsDialog.evaluate((dialog) => {
+    const bounds = dialog.getBoundingClientRect();
+    return { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom };
+  });
+  expect(dialogBounds.left).toBeGreaterThanOrEqual(0);
+  expect(dialogBounds.right).toBeLessThanOrEqual(390);
+  expect(dialogBounds.top).toBeGreaterThanOrEqual(0);
+  expect(dialogBounds.bottom).toBeLessThanOrEqual(844);
+
+  await settingsDialog.getByRole('button', { name: 'Ok' }).click();
+  await expect(settingsDialog).toBeHidden();
+  await expect(canvas).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
+        const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
+        const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+        const layout = Array.isArray(layouts)
+          ? layouts.find((item: { id?: string }) => item.id === activeLayoutId)
+          : null;
+        const trendLineIndicator = layout?.indicators?.find(
+          (indicator: { definitionId?: string }) => indicator.definitionId === 'auto-trend-lines',
+        );
+        return trendLineIndicator
+          ? [
+              trendLineIndicator.settings?.period,
+              trendLineIndicator.settings?.period2,
+              trendLineIndicator.settings?.period3,
+              trendLineIndicator.settings?.period4,
+              trendLineIndicator.settings?.multiplier,
+            ]
+          : null;
+      }),
+    )
+    .toEqual([20, 175, 8, 1, 3]);
+  expect(pageErrors).toEqual([]);
+});
+
 test('persists added indicators in the active saved layout after refresh', async ({ page }) => {
   await openApp(page);
 
