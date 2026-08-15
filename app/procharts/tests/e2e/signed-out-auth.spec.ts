@@ -948,9 +948,6 @@ test.describe('signed-out chart access', () => {
     await expect(labelsItem).toBeVisible();
     await expect(linesItem).toBeVisible();
     await expect(
-      scaleSettingsMenu.getByRole('menuitemcheckbox', { name: 'Plus button', exact: true })
-    ).toBeVisible();
-    await expect(
       scaleSettingsMenu.getByRole('menuitem', { name: 'More settings…', exact: true })
     ).toBeVisible();
 
@@ -1169,7 +1166,6 @@ test.describe('signed-out chart access', () => {
         position: 'left',
         showLastPriceLabel: false,
         showLastPriceLine: false,
-        showPlusButton: false,
       };
       window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
       window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
@@ -1180,7 +1176,6 @@ test.describe('signed-out chart access', () => {
     await expect(canvas).toHaveAttribute('data-price-scale-position', 'left');
     await expect(canvas).toHaveAttribute('data-price-scale-last-label', 'false');
     await expect(canvas).toHaveAttribute('data-price-scale-last-line', 'false');
-    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'false');
 
     const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
     await scaleSettingsTrigger.click();
@@ -1188,86 +1183,23 @@ test.describe('signed-out chart access', () => {
     await expect(
       scaleSettingsMenu.getByRole('menuitem', { name: 'Move scale to right', exact: true })
     ).toBeVisible();
-    await expect(
-      scaleSettingsMenu.getByRole('menuitemcheckbox', { name: 'Plus button', exact: true })
-    ).toHaveAttribute('aria-checked', 'false');
   });
 
-  test('toggles and opens the crosshair price action plus control', async ({ page }) => {
+  test('does not show a price action plus control on chart hover or focus', async ({ page }) => {
     await openApp(page);
 
     const { box, canvas } = await getReadyCanvasBox(page);
-    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
-    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
-    const plusSetting = scaleSettingsMenu.getByRole('menuitemcheckbox', {
-      name: 'Plus button',
-      exact: true,
-    });
-
-    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'true');
-    await scaleSettingsTrigger.click();
-    await expect(plusSetting).toHaveAttribute('aria-checked', 'true');
-    await plusSetting.click();
-    await expect(scaleSettingsMenu).toBeHidden();
-    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'false');
-
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
     await expect(page.locator('[data-price-scale-plus-actions="true"]')).toHaveCount(0);
-
-    await scaleSettingsTrigger.click();
-    await expect(plusSetting).toHaveAttribute('aria-checked', 'false');
-    await plusSetting.click();
-    await expect(scaleSettingsMenu).toBeHidden();
-    await expect(canvas).toHaveAttribute('data-price-scale-plus-button', 'true');
-
-    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-    const plusActions = page.locator('[data-price-scale-plus-actions="true"]');
-    const plusButton = page.getByRole('button', { name: /^Open price actions at / });
-    await expect(plusActions).toBeVisible();
-    await expect(plusActions).toHaveAttribute('data-price-scale-position', 'right');
-    await expect(plusButton).toHaveAttribute('aria-expanded', 'false');
-    const plusActionsBounds = await plusActions.boundingBox();
-    expect(plusActionsBounds).not.toBeNull();
-    expect(plusActionsBounds!.x + plusActionsBounds!.width).toBeLessThan(box.x + box.width - 40);
-
-    await plusButton.click();
-    await expect(plusButton).toHaveAttribute('aria-expanded', 'true');
-    const priceActionsMenu = page.getByRole('menu', { name: /^Price actions at / });
-    await expect(priceActionsMenu).toBeVisible();
-    const drawLineAction = priceActionsMenu.getByRole('menuitem');
-    await expect(drawLineAction).toBeFocused();
-    await expect(drawLineAction).toContainText('Draw horizontal line at');
-    await expect(drawLineAction).not.toContainText('Alt + H');
-    const priceActionsBounds = await priceActionsMenu.boundingBox();
-    expect(priceActionsBounds).not.toBeNull();
-    expect(priceActionsBounds!.x).toBeGreaterThanOrEqual(0);
-    expect(priceActionsBounds!.y).toBeGreaterThanOrEqual(0);
-    expect(priceActionsBounds!.x + priceActionsBounds!.width).toBeLessThanOrEqual(
-      page.viewportSize()!.width
-    );
-    expect(priceActionsBounds!.y + priceActionsBounds!.height).toBeLessThanOrEqual(
-      page.viewportSize()!.height
-    );
-    await page.keyboard.press('Escape');
-    await expect(priceActionsMenu).toBeHidden();
-    await expect(plusButton).toHaveAttribute('aria-expanded', 'false');
-    await expect(plusButton).toBeFocused();
-
-    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45);
-    await expect(plusActions).toBeVisible();
-    await page.mouse.wheel(0, -120);
-    await expect(plusActions).toHaveCount(0);
-
     await canvas.focus();
-    await expect(plusButton).toBeVisible();
-    await plusButton.focus();
-    await plusButton.press('ArrowDown');
-    await expect(priceActionsMenu).toBeVisible();
-    await expect(drawLineAction).toBeFocused();
-    await drawLineAction.click();
-    const signupDialog = page.getByRole('dialog', { name: 'Sign up' });
-    await expect(signupDialog).toBeVisible();
-    await expect(signupDialog.getByText('Sign up to use drawing tools.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Open price actions at / })).toHaveCount(0);
+
+    const scaleSettingsTrigger = page.getByRole('button', { name: 'Price scale settings' });
+    await scaleSettingsTrigger.click();
+    const scaleSettingsMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+    await expect(
+      scaleSettingsMenu.getByRole('menuitemcheckbox', { name: 'Plus button', exact: true })
+    ).toHaveCount(0);
   });
 
   test('loads and fits complete paginated history by default', async ({ page }) => {
