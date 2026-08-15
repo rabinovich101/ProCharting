@@ -4,12 +4,14 @@ import { getAlpacaHeaders } from '@/app/api/stocks/_lib';
 import {
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
+  collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   filterScannerRows,
   stripScannerLocalFilters,
   type ScannerIndicatorTimeframe,
   type ScannerQuery,
   type ScannerRow,
+  type ScannerTrendlineRequest,
 } from '@/lib/scanner';
 import type { Candle } from '@/lib/indicators';
 import {
@@ -18,6 +20,7 @@ import {
   scannerLevelValues,
   scannerVolumeLevelValues,
 } from '@/lib/scannerLevels';
+import { requiredTrendlineBars, scannerTrendlineValues } from '@/lib/scannerTrendlines';
 import {
   requiredDailyBars,
   scannerSlopeValues,
@@ -429,6 +432,42 @@ const toCandles = (bars: DailyBars): Candle[] =>
   }));
 
 /**
+ * Trend-line detection enumerates every pair of up to forty anchors per side and validates each
+ * survivor bar by bar, which is orders of magnitude more work than a pivot or volume-level scan.
+ * The scanner pages a hundred rows at a time and re-runs the whole query for each page, so the
+ * result is memoized against the exact series it was computed from: same symbol, timeframe, bar
+ * count and last bar means the same lines. The bar store expires an hour ahead of this, so a
+ * stale entry cannot outlive the candles behind it.
+ */
+const TRENDLINE_CACHE_MAX_ENTRIES = 8_000;
+const trendlineCache = new Map<string, Record<string, number>>();
+
+const memoizedTrendlineValues = (
+  symbol: string,
+  bars: DailyBars,
+  request: ScannerTrendlineRequest,
+): Record<string, number> => {
+  const key = `${symbol}|${request.timeframe}|${bars.closes.length}|${
+    bars.times[bars.times.length - 1] ?? 0
+  }`;
+  const cached = trendlineCache.get(key);
+  if (cached) {
+    trendlineCache.delete(key);
+    trendlineCache.set(key, cached);
+    return cached;
+  }
+
+  const values = scannerTrendlineValues(toCandles(bars), request);
+  trendlineCache.set(key, values);
+  while (trendlineCache.size > TRENDLINE_CACHE_MAX_ENTRIES) {
+    const oldest = trendlineCache.keys().next().value;
+    if (!oldest) break;
+    trendlineCache.delete(oldest);
+  }
+  return values;
+};
+
+/**
  * Attaches every locally rebuilt value a query needs — slopes, S/R levels, or both — to the
  * rows that can carry it. Only the rows the rest of the query already keeps are resolved,
  * most-traded first, so the cost follows what the scan is actually about to show.
@@ -445,10 +484,12 @@ export const resolveScannerLocalSeries = async (
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
+  const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
   if (
     slopeRequests.length === 0 &&
     levelRequests.length === 0 &&
-    volumeLevelRequests.length === 0
+    volumeLevelRequests.length === 0 &&
+    trendlineRequests.length === 0
   ) {
     return { rows: [...rows], warnings: [] };
   }
@@ -471,6 +512,9 @@ export const resolveScannerLocalSeries = async (
   }
   for (const request of volumeLevelRequests) {
     need(request.timeframe, requiredVolumeLevelBars([request]));
+  }
+  for (const request of trendlineRequests) {
+    need(request.timeframe, requiredTrendlineBars([request]));
   }
 
   if (options.complete && symbols.length > SCANNER_MAX_COMPLETE_LOCAL_CANDIDATES) {
@@ -540,6 +584,10 @@ export const resolveScannerLocalSeries = async (
       for (const request of volumeLevelRequests) {
         if (request.timeframe !== timeframe) continue;
         Object.assign(values, scannerVolumeLevelValues(toCandles(bars), request));
+      }
+      for (const request of trendlineRequests) {
+        if (request.timeframe !== timeframe) continue;
+        Object.assign(values, memoizedTrendlineValues(row.symbol, bars, request));
       }
     }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];

@@ -113,6 +113,8 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   srSupportDistance: 'Distance to support (S/R Breaks) %',
   srVolumeResistanceDistance: 'Distance to resistance (S/R Vol) %',
   srVolumeSupportDistance: 'Distance to support (S/R Vol) %',
+  trendlineResistanceDistance: 'Distance to resistance (Auto Trend Lines) %',
+  trendlineSupportDistance: 'Distance to support (Auto Trend Lines) %',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -186,6 +188,8 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'srSupportDistance',
       'srVolumeResistanceDistance',
       'srVolumeSupportDistance',
+      'trendlineResistanceDistance',
+      'trendlineSupportDistance',
       'vwap',
       'vwma',
     ],
@@ -263,6 +267,8 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'srSupportDistance',
   'srVolumeResistanceDistance',
   'srVolumeSupportDistance',
+  'trendlineResistanceDistance',
+  'trendlineSupportDistance',
 ];
 
 const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
@@ -297,6 +303,8 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   srSupportDistance: '% to S',
   srVolumeResistanceDistance: 'Vol % to R',
   srVolumeSupportDistance: 'Vol % to S',
+  trendlineResistanceDistance: 'Trend % to R',
+  trendlineSupportDistance: 'Trend % to S',
 };
 
 const TABLE_VIEWS: Array<{ id: ScannerTableView; label: string }> = [
@@ -671,6 +679,29 @@ const GROWTH_PRESETS: FilterPreset[] = [
   filterPreset('below-0', 'Below 0%', 'Reduction', 'lt', '0'),
 ];
 
+/**
+ * The Auto Trend Line conditions worth one tap. The distance is signed the way every level
+ * filter is — positive while the line is still ahead of price, negative once price is through
+ * it — so approaching, crossing, and just-broken are three bands of one number plus the cross.
+ * The indicator deletes a line once price sustains a break, which is why the "past the line"
+ * bands stop at 5%: beyond that the geometry no longer exists to be measured against.
+ */
+const trendlinePresets = (kind: 'resistance' | 'support'): FilterPreset[] => [
+  filterPreset('within-1', 'Within 1% of the line', 'About to test it', 'between', '0', '1'),
+  filterPreset('within-2', 'Within 2% of the line', 'Approaching', 'between', '0', '2'),
+  filterPreset('within-5', 'Within 5% of the line', 'In range', 'between', '0', '5'),
+  filterPreset(
+    'crossing',
+    kind === 'resistance' ? 'Breaking out now' : 'Breaking down now',
+    'Crossing on this bar',
+    kind === 'resistance' ? 'crossesUp' : 'crossesDown',
+    '',
+  ),
+  filterPreset('just-through', 'Just broke through', 'Up to 3% past', 'between', '-3', '0'),
+  filterPreset('1-to-5-through', '1% to 5% past the line', 'Break has run', 'between', '-5', '-1'),
+  filterPreset('not-reached', 'Has not reached it', 'Line still ahead', 'gt', '0'),
+];
+
 const SECTOR_OPTIONS = [
   'Commercial services',
   'Communications',
@@ -850,6 +881,18 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
       filterPreset('above-0', 'Above 0', 'Positive sensitivity', 'gt', '0'),
       filterPreset('below-0', 'Below 0', 'Inverse sensitivity', 'lt', '0'),
     ],
+  },
+  trendlineResistanceDistance: {
+    title: 'Distance to the resistance trend line',
+    context: 'Auto Trend Lines',
+    manualLabel: 'Manual setup',
+    presets: trendlinePresets('resistance'),
+  },
+  trendlineSupportDistance: {
+    title: 'Distance to the support trend line',
+    context: 'Auto Trend Lines',
+    manualLabel: 'Manual setup',
+    presets: trendlinePresets('support'),
   },
 };
 

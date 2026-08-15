@@ -121,6 +121,8 @@ export const SCANNER_FILTER_FIELDS = [
   'srSupportDistance',
   'srVolumeResistanceDistance',
   'srVolumeSupportDistance',
+  'trendlineResistanceDistance',
+  'trendlineSupportDistance',
   'analystRating',
   'earningsNextDate',
   'earningsDate',
@@ -702,6 +704,23 @@ export const SCANNER_MOVING_AVERAGE_OPERATORS: readonly ScannerFilterOperator[] 
   'belowPercent',
 ];
 
+/**
+ * Conditions an Auto Trend Line filter offers. The numeric band screens how far price sits from
+ * the line; the crosses screen the bar price actually goes through it, which the horizontal S/R
+ * levels have no equivalent for because their distance already answers "has it broken".
+ */
+export const SCANNER_TRENDLINE_OPERATORS: readonly ScannerFilterOperator[] = [
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'eq',
+  'between',
+  'crosses',
+  'crossesUp',
+  'crossesDown',
+];
+
 export const isScannerCrossOperator = (operator: ScannerFilterOperator) =>
   operator === 'crosses' || operator === 'crossesUp' || operator === 'crossesDown';
 
@@ -749,9 +768,20 @@ export const SCANNER_VOLUME_LEVEL_FIELDS = [
 ] as const;
 export type ScannerVolumeLevelField = (typeof SCANNER_VOLUME_LEVEL_FIELDS)[number];
 
+/**
+ * The Auto Trend Lines levels. Same signed-distance contract as the two S/R families, on the
+ * sloped geometry the `auto-trend-lines` indicator draws rather than a horizontal pivot level.
+ */
+export const SCANNER_TRENDLINE_LEVEL_FIELDS = [
+  'trendlineResistanceDistance',
+  'trendlineSupportDistance',
+] as const;
+export type ScannerTrendlineLevelField = (typeof SCANNER_TRENDLINE_LEVEL_FIELDS)[number];
+
 export const SCANNER_LEVEL_FIELDS = [
   ...SCANNER_BREAK_LEVEL_FIELDS,
   ...SCANNER_VOLUME_LEVEL_FIELDS,
+  ...SCANNER_TRENDLINE_LEVEL_FIELDS,
 ] as const;
 export type ScannerLevelField = (typeof SCANNER_LEVEL_FIELDS)[number];
 
@@ -768,8 +798,15 @@ export const isScannerVolumeLevelField = (
 ): value is ScannerVolumeLevelField =>
   SCANNER_VOLUME_LEVEL_FIELDS.includes(value as ScannerVolumeLevelField);
 
+export const isScannerTrendlineLevelField = (
+  value: ScannerFilterField,
+): value is ScannerTrendlineLevelField =>
+  SCANNER_TRENDLINE_LEVEL_FIELDS.includes(value as ScannerTrendlineLevelField);
+
 export const isScannerResistanceLevelField = (value: ScannerLevelField) =>
-  value === 'srResistanceDistance' || value === 'srVolumeResistanceDistance';
+  value === 'srResistanceDistance' ||
+  value === 'srVolumeResistanceDistance' ||
+  value === 'trendlineResistanceDistance';
 
 /** The indicator's own Left Bars / Right Bars defaults, and the cap one scan may ask for. */
 export const SCANNER_PIVOT_BARS_DEFAULT = '15';
@@ -805,6 +842,28 @@ export const scannerVolumeLevelColumn = (
   timeframe?: string,
 ): string =>
   `${field === 'srVolumeResistanceDistance' ? 'SRVR' : 'SRVS'}${indicatorTimeframeSuffix(
+    timeframe,
+  )}`;
+
+/** Synthetic key for the nearest Auto Trend Line's price at the last bar. */
+export const scannerTrendlineColumn = (
+  field: ScannerTrendlineLevelField,
+  timeframe?: string,
+): string =>
+  `${field === 'trendlineResistanceDistance' ? 'ATLR' : 'ATLS'}${indicatorTimeframeSuffix(
+    timeframe,
+  )}`;
+
+/**
+ * Synthetic key for the same line one bar back, held as `close − line` rather than as a level.
+ * Only its sign is read, by the cross conditions, and keeping the subtraction on the side that
+ * owns both numbers means the evaluator never has to pair a stored level with a stored close.
+ */
+export const scannerTrendlinePreviousColumn = (
+  field: ScannerTrendlineLevelField,
+  timeframe?: string,
+): string =>
+  `${field === 'trendlineResistanceDistance' ? 'ATLRX' : 'ATLSX'}${indicatorTimeframeSuffix(
     timeframe,
   )}`;
 
@@ -911,6 +970,8 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'srSupportDistance',
   'srVolumeResistanceDistance',
   'srVolumeSupportDistance',
+  'trendlineResistanceDistance',
+  'trendlineSupportDistance',
   'analystRating',
 ];
 export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
@@ -975,6 +1036,10 @@ export interface ScannerLevelRequest {
 }
 
 export interface ScannerVolumeLevelRequest {
+  timeframe: ScannerIndicatorTimeframe;
+}
+
+export interface ScannerTrendlineRequest {
   timeframe: ScannerIndicatorTimeframe;
 }
 
@@ -1142,6 +1207,10 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
+  // A trend-line cross screens an event, so there is no number to type and nothing to wait for.
+  if (isScannerTrendlineLevelField(filter.field) && isScannerCrossOperator(filter.operator)) {
+    return true;
+  }
   if ((filter.target ?? 'value') !== 'value') {
     // Compared against another series: only the percentage bands still need a number.
     if (!isScannerPercentOperator(filter.operator)) return true;
@@ -1239,6 +1308,19 @@ export const collectScannerVolumeLevelRequests = (
   return Array.from(requests.values());
 };
 
+/** Auto Trend Lines likewise run on the indicator's own defaults, one geometry per timeframe. */
+export const collectScannerTrendlineRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerTrendlineRequest[] => {
+  const requests = new Map<ScannerIndicatorTimeframe, ScannerTrendlineRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerTrendlineLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
+    const timeframe = scannerLevelTimeframe(filter);
+    requests.set(timeframe, { timeframe });
+  }
+  return Array.from(requests.values());
+};
+
 /** The timeframe a level filter reads, defaulting the way every indicator filter does. */
 export const scannerLevelTimeframe = (filter: ScannerFieldFilter): ScannerIndicatorTimeframe =>
   SCANNER_INDICATOR_TIMEFRAMES.includes(filter.timeframe as ScannerIndicatorTimeframe)
@@ -1264,6 +1346,8 @@ export const resolveScannerLevelValue = (
       row.technicals?.[
         scannerLevelColumn(filter.field, leftBars, rightBars, scannerLevelTimeframe(filter))
       ];
+  } else if (isScannerTrendlineLevelField(filter.field)) {
+    level = row.technicals?.[scannerTrendlineColumn(filter.field, scannerLevelTimeframe(filter))];
   } else {
     level = row.technicals?.[scannerVolumeLevelColumn(filter.field, scannerLevelTimeframe(filter))];
   }
@@ -1273,6 +1357,34 @@ export const resolveScannerLevelValue = (
     ? level - row.price
     : row.price - level;
   return (distance / row.price) * 100;
+};
+
+/**
+ * The bar price goes through the line, rather than how far away it is. Read as the difference
+ * `price − line` changing sign between the previous bar and now — the same rule
+ * `matchesScannerTargetFilter` applies to `price crosses SMA50`, so a cross means one thing
+ * across the whole scanner. Because both sides subtract in that order, `crossesUp` on the
+ * resistance line is the breakout and `crossesDown` on the support line is the breakdown.
+ *
+ * The current side uses the live scanner price against the line at the last bar; the previous
+ * side was measured on the bars themselves and stored already differenced.
+ */
+const matchesScannerTrendlineCross = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  if (!isScannerTrendlineLevelField(filter.field)) return false;
+  const timeframe = scannerLevelTimeframe(filter);
+  const line = row.technicals?.[scannerTrendlineColumn(filter.field, timeframe)];
+  const previousDifference =
+    row.technicals?.[scannerTrendlinePreviousColumn(filter.field, timeframe)];
+  if (typeof line !== 'number' || !Number.isFinite(line)) return false;
+  if (typeof previousDifference !== 'number' || !Number.isFinite(previousDifference)) return false;
+  if (!Number.isFinite(row.price)) return false;
+
+  const currentDifference = row.price - line;
+  const crossedUp = previousDifference <= 0 && currentDifference > 0;
+  const crossedDown = previousDifference >= 0 && currentDifference < 0;
+  if (filter.operator === 'crossesUp') return crossedUp;
+  if (filter.operator === 'crossesDown') return crossedDown;
+  return crossedUp || crossedDown;
 };
 
 /**
@@ -1319,7 +1431,7 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
       scannerLevelTimeframe(filter),
     ].join(':');
   }
-  if (isScannerVolumeLevelField(filter.field)) {
+  if (isScannerVolumeLevelField(filter.field) || isScannerTrendlineLevelField(filter.field)) {
     return [filter.field, scannerLevelTimeframe(filter)].join(':');
   }
   if (!isScannerIndicatorField(filter.field)) return filter.field;
@@ -1387,7 +1499,8 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     )
       return false;
     if (candidate.line !== undefined) return false;
-  } else if (isScannerVolumeLevelField(field)) {
+  } else if (isScannerVolumeLevelField(field) || isScannerTrendlineLevelField(field)) {
+    // Both take the indicator exactly as it ships, so a timeframe is the only parameter.
     if (
       candidate.length !== undefined ||
       candidate.length2 !== undefined ||
@@ -1418,7 +1531,9 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
   return NUMERIC_FILTER_FIELDS.has(field)
     ? NUMERIC_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator) ||
         (isScannerComparableIndicatorField(field) &&
-          SCANNER_MOVING_AVERAGE_OPERATORS.includes(candidate.operator as ScannerFilterOperator))
+          SCANNER_MOVING_AVERAGE_OPERATORS.includes(candidate.operator as ScannerFilterOperator)) ||
+        (isScannerTrendlineLevelField(field) &&
+          SCANNER_TRENDLINE_OPERATORS.includes(candidate.operator as ScannerFilterOperator))
     : TEXT_FILTER_OPERATORS.has(candidate.operator as ScannerFilterOperator);
 };
 
@@ -1473,7 +1588,14 @@ const isScannerTargetedFilter = (candidate: Partial<ScannerFieldFilter>): boolea
   const operator = candidate.operator as ScannerFilterOperator;
   const comparesSeries = target !== undefined && target !== 'value';
   if (isScannerPercentOperator(operator) && !comparesSeries) return false;
-  if (isScannerCrossOperator(operator) && !comparesSeries) return false;
+  // A cross needs two series. For a comparable indicator the second one is the chosen target;
+  // for a trend line it is price against the line itself, which the field already names.
+  if (
+    isScannerCrossOperator(operator) &&
+    !comparesSeries &&
+    !isScannerTrendlineLevelField(field)
+  )
+    return false;
   if (isScannerRangeOperator(operator) && comparesSeries) return false;
   return true;
 };
@@ -1587,6 +1709,9 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   if (!isScannerFieldFilterActive(filter)) return true;
   if (isScannerCrossField(filter.field)) {
     return resolveScannerCrossDirection(row, filter) === filter.value;
+  }
+  if (isScannerTrendlineLevelField(filter.field) && isScannerCrossOperator(filter.operator)) {
+    return matchesScannerTrendlineCross(row, filter);
   }
   if ((filter.target ?? 'value') !== 'value') return matchesScannerTargetFilter(row, filter);
 

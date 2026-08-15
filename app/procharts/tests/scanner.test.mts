@@ -8,6 +8,7 @@ import {
   collectScannerIndicatorColumns,
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
+  collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
@@ -22,6 +23,8 @@ import {
   scannerFilterIdentity,
   scannerIndicatorColumn,
   scannerLevelColumn,
+  scannerTrendlineColumn,
+  scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
   scannerSlopeColumn,
   stripScannerLocalFilters,
@@ -1677,6 +1680,180 @@ assert.deepEqual(
   parseScannerSearchParams(new URLSearchParams({ filters: JSON.stringify([nearVolumeResistance]) }))
     .fieldFilters,
   [nearVolumeResistance],
+);
+
+// --- Auto Trend Lines: the same signed distance, plus the bar the line is broken ------------
+
+// AAPL sits under a resistance line it has not reached; NVDA is through one it was below last
+// bar. The `…X` companion is the previous bar's `close − line`, so its sign says which side
+// price came from.
+const trendlineRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: { ATLR: 220.5, ATLS: 199.5, ATLRX: 1.4, ATLSX: 8.2, 'ATLR|1W': 231 },
+  },
+  { ...rows[2]!, technicals: { ATLR: 178.2, ATLS: 162, ATLRX: -0.6, ATLSX: 14.5 } },
+];
+const nearTrendlineResistance = {
+  field: 'trendlineResistanceDistance',
+  operator: 'between',
+  value: '0',
+  valueTo: '2',
+} as const;
+assert.equal(scannerTrendlineColumn('trendlineResistanceDistance'), 'ATLR');
+assert.equal(scannerTrendlineColumn('trendlineSupportDistance'), 'ATLS');
+assert.equal(scannerTrendlineColumn('trendlineResistanceDistance', '1W'), 'ATLR|1W');
+assert.equal(scannerTrendlineColumn('trendlineResistanceDistance', '1D'), 'ATLR');
+assert.equal(scannerTrendlinePreviousColumn('trendlineResistanceDistance'), 'ATLRX');
+assert.equal(scannerTrendlinePreviousColumn('trendlineSupportDistance', '60'), 'ATLSX|60');
+
+// The distance reads exactly as the two S/R families do.
+assertDistance(
+  resolveScannerLevelValue(trendlineRows[0]!, nearTrendlineResistance),
+  5,
+  'AAPL to its resistance trend line',
+);
+assertDistance(
+  resolveScannerLevelValue(trendlineRows[1]!, nearTrendlineResistance),
+  -1,
+  'NVDA through its resistance trend line',
+);
+assertDistance(
+  resolveScannerLevelValue(trendlineRows[0]!, {
+    ...nearTrendlineResistance,
+    field: 'trendlineSupportDistance',
+  }),
+  5,
+  'AAPL to its support trend line',
+);
+assert.deepEqual(
+  applyScannerQuery(trendlineRows, {
+    ...defaults,
+    fieldFilters: [{ ...nearTrendlineResistance, value: '-2', valueTo: '0' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+  'a negative band is how a fresh break is asked for',
+);
+
+// The cross fires only on the bar the difference changes sign. NVDA was below its resistance
+// line and is now above it; AAPL was above its support line and has not left it.
+const trendlineBreakout = {
+  field: 'trendlineResistanceDistance',
+  operator: 'crossesUp',
+  value: '',
+} as const;
+assert.equal(isScannerFieldFilterActive(trendlineBreakout), true, 'a cross needs no typed value');
+assert.deepEqual(
+  applyScannerQuery(trendlineRows, { ...defaults, fieldFilters: [trendlineBreakout] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['NVDA'],
+);
+assert.deepEqual(
+  applyScannerQuery(trendlineRows, {
+    ...defaults,
+    fieldFilters: [{ ...trendlineBreakout, operator: 'crossesDown' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+  'AAPL sits below the resistance line it was above last bar',
+);
+assert.deepEqual(
+  applyScannerQuery(trendlineRows, {
+    ...defaults,
+    fieldFilters: [{ ...trendlineBreakout, operator: 'crosses' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL'],
+  'either direction counts',
+);
+// Support crosses read off the support line, which neither row is through.
+assert.equal(
+  applyScannerQuery(trendlineRows, {
+    ...defaults,
+    fieldFilters: [{ ...trendlineBreakout, field: 'trendlineSupportDistance' }],
+  }).total,
+  0,
+);
+assert.deepEqual(
+  applyScannerQuery(trendlineRows, {
+    ...defaults,
+    fieldFilters: [
+      { ...trendlineBreakout, field: 'trendlineSupportDistance', operator: 'crossesDown' },
+    ],
+  }).rows.map((row) => row.symbol),
+  [],
+  'a line price is still above has not been broken down',
+);
+
+// Sitting exactly on the line last bar still counts as coming from below, the same rule the
+// moving-average crosses use for a cross that departs from equality.
+assert.deepEqual(
+  applyScannerQuery(
+    [{ ...trendlineRows[1]!, technicals: { ...trendlineRows[1]!.technicals, ATLRX: 0 } }],
+    { ...defaults, fieldFilters: [trendlineBreakout] },
+  ).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// Without the previous bar there is no sign change to see, so nothing passes on a guess.
+assert.equal(
+  applyScannerQuery([{ ...rows[2]!, technicals: { ATLR: 178.2 } }], {
+    ...defaults,
+    fieldFilters: [trendlineBreakout],
+  }).total,
+  0,
+);
+// A weekly cross reads weekly keys only, so it cannot borrow the daily answer.
+assert.equal(
+  applyScannerQuery(trendlineRows, {
+    ...defaults,
+    fieldFilters: [{ ...trendlineBreakout, timeframe: '1W' }],
+  }).total,
+  0,
+);
+
+assert.deepEqual(
+  collectScannerTrendlineRequests([
+    nearTrendlineResistance,
+    { ...nearTrendlineResistance, field: 'trendlineSupportDistance' },
+    { ...nearTrendlineResistance, timeframe: '1W' },
+    trendlineBreakout,
+  ]),
+  [{ timeframe: '1D' }, { timeframe: '1W' }],
+  'one geometry per timeframe, crosses included',
+);
+assert.deepEqual(stripScannerLocalFilters([nearTrendlineResistance, trendlineBreakout]), []);
+assert.notEqual(
+  scannerFilterIdentity(nearTrendlineResistance),
+  scannerFilterIdentity({ ...nearTrendlineResistance, timeframe: '1W' }),
+);
+assert.equal(
+  scannerFilterIdentity(nearTrendlineResistance),
+  scannerFilterIdentity(trendlineBreakout),
+  'one chip per field and timeframe, whatever condition it carries',
+);
+
+// Validation: the crosses are the only operators these fields add, and there is still nothing
+// to parameterize beyond the timeframe.
+assert.equal(isScannerFieldFilter(nearTrendlineResistance), true);
+assert.equal(isScannerFieldFilter(trendlineBreakout), true);
+assert.equal(isScannerFieldFilter({ ...trendlineBreakout, operator: 'crossesDown' }), true);
+assert.equal(isScannerFieldFilter({ ...trendlineBreakout, operator: 'crosses' }), true);
+assert.equal(isScannerFieldFilter({ ...nearTrendlineResistance, timeframe: '1M' }), true);
+assert.equal(isScannerFieldFilter({ ...nearTrendlineResistance, timeframe: '3' }), false);
+assert.equal(isScannerFieldFilter({ ...nearTrendlineResistance, length: '10' }), false);
+assert.equal(isScannerFieldFilter({ ...nearTrendlineResistance, length2: '8' }), false);
+assert.equal(isScannerFieldFilter({ ...nearTrendlineResistance, line: 'upper' }), false);
+assert.equal(isScannerFieldFilter({ ...nearTrendlineResistance, target: 'price' }), false);
+assert.equal(isScannerFieldFilter({ ...trendlineBreakout, operator: 'outside' }), false);
+assert.equal(isScannerFieldFilter({ ...trendlineBreakout, operator: 'abovePercent' }), false);
+
+// The values are rebuilt locally, so they cost no TradingView column budget.
+assert.deepEqual(collectScannerIndicatorColumns([nearTrendlineResistance, trendlineBreakout]), []);
+assert.equal(hasActiveScannerIndicatorFilters([trendlineBreakout]), false);
+assert.deepEqual(
+  parseScannerSearchParams(
+    new URLSearchParams({ filters: JSON.stringify([nearTrendlineResistance, trendlineBreakout]) }),
+  ).fieldFilters,
+  [nearTrendlineResistance, trendlineBreakout],
 );
 
 // Outside is the complement of between, on plain values.

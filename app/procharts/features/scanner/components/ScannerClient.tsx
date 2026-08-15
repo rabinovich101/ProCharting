@@ -30,6 +30,7 @@ import {
   SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
+  SCANNER_TRENDLINE_OPERATORS,
   SCANNER_FILTER_TARGETS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
@@ -46,6 +47,7 @@ import {
   isScannerRangeOperator,
   isScannerResistanceLevelField,
   isScannerSlopeField,
+  isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
   parseScannerNumber,
   parseScannerPivotBars,
@@ -542,7 +544,8 @@ function ScannerWorkspace() {
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
-    } else if (isScannerVolumeLevelField(field)) {
+    } else if (isScannerVolumeLevelField(field) || isScannerTrendlineLevelField(field)) {
+      // Both use their indicator exactly as it ships, so only the timeframe is editable.
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
@@ -628,8 +631,13 @@ function ScannerWorkspace() {
     const comparesSeries = comparableIndicator && target !== 'value';
     const value = (overrides?.value ?? editingValue).trim();
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
+    // A trend-line cross screens an event, so it carries no typed number.
+    const trendlineCross =
+      isScannerTrendlineLevelField(editingField) && isScannerCrossOperator(operator);
     const needsValue =
-      operator !== 'missing' && (!comparesSeries || isScannerPercentOperator(operator));
+      operator !== 'missing' &&
+      !trendlineCross &&
+      (!comparesSeries || isScannerPercentOperator(operator));
     const slope = editingSlope(editingField);
     // A slope can carry the chip on its own, so the main condition may stay empty.
     if (needsValue && !value && !slope) return;
@@ -659,10 +667,10 @@ function ScannerWorkspace() {
             timeframe: editingTimeframe,
           }
         : {}),
-      // S/R Breaks carries its pivot geometry; both local level families carry timeframe.
+      // S/R Breaks carries its pivot geometry; every local level family carries timeframe.
       ...(isScannerBreakLevelField(editingField)
         ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
-        : isScannerVolumeLevelField(editingField)
+        : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
           ? { timeframe: editingTimeframe }
           : {}),
       ...(comparesSeries
@@ -708,7 +716,11 @@ function ScannerWorkspace() {
   /** Switching condition keeps the filter valid: crosses and % need a series to compare to. */
   const changeEditingOperator = (operator: ScannerFilterOperator) => {
     setEditingOperator(operator);
-    const needsSeries = isScannerCrossOperator(operator) || isScannerPercentOperator(operator);
+    // Only a comparable indicator crosses another series; a trend line is its own target.
+    const needsSeries =
+      editingField !== null &&
+      isScannerComparableIndicatorField(editingField) &&
+      (isScannerCrossOperator(operator) || isScannerPercentOperator(operator));
     if (needsSeries && editingTarget === 'value') changeEditingTarget('price');
     if (isScannerRangeOperator(operator) && editingTarget !== 'value') changeEditingTarget('value');
     // The percentage bounds are typed, so a value carried over from another condition
@@ -782,9 +794,12 @@ function ScannerWorkspace() {
         ? isScannerPercentOperator(filter.operator)
           ? `${filter.operator === 'abovePercent' ? 'above' : 'below'} ${targetSummary(filter)} by ${percentSummary(filter)}`
           : `${operatorLabel(filter.operator, true).toLocaleLowerCase()} ${targetSummary(filter)}`
-        : isScannerRangeOperator(filter.operator)
-          ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
-          : `${operatorLabel(filter.operator, isScannerComparableIndicatorField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
+        : // A trend-line cross has no number, so wording it as one would leave a dangling value.
+          isScannerTrendlineLevelField(filter.field) && isScannerCrossOperator(filter.operator)
+          ? operatorLabel(filter.operator, false).toLocaleLowerCase()
+          : isScannerRangeOperator(filter.operator)
+            ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
+            : `${operatorLabel(filter.operator, isScannerComparableIndicatorField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
     if (isScannerIndicatorField(filter.field)) {
       const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
       const line = filter.line
@@ -924,8 +939,15 @@ function ScannerWorkspace() {
   const editingDialogContext = contextualPresetSet?.context;
   const manualLabel = comparableIndicatorField ? 'Manual setup' : contextualPresetSet?.manualLabel;
   const editingComparesSeries = comparableIndicatorField !== null && editingTarget !== 'value';
+  /** A trend-line cross screens the bar price goes through the line, so there is nothing to type. */
+  const editingTrendlineCross = Boolean(
+    editingField &&
+      isScannerTrendlineLevelField(editingField) &&
+      isScannerCrossOperator(editingOperator),
+  );
   const editingNeedsValue =
     editingOperator !== 'missing' &&
+    !editingTrendlineCross &&
     (!editingComparesSeries || isScannerPercentOperator(editingOperator));
   const slopeField: ScannerSlopeField | null =
     editingField &&
@@ -1369,6 +1391,29 @@ function ScannerWorkspace() {
                           </label>
                         </div>
                       )}
+                      {isScannerTrendlineLevelField(editingField) && (
+                        <div
+                          className={styles.indicatorParameters}
+                          aria-label="Auto Trend Lines parameters"
+                        >
+                          <label className={styles.parameterField}>
+                            <span>Timeframe</span>
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                              }
+                            >
+                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
                       {isScannerVolumeLevelField(editingField) && (
                         <div className={styles.indicatorParameters} aria-label="S/R Vol parameters">
                           <label className={styles.parameterField}>
@@ -1475,9 +1520,11 @@ function ScannerWorkspace() {
                                 >
                                   {(comparableIndicatorField
                                     ? SCANNER_MOVING_AVERAGE_OPERATORS
-                                    : COMPARABLE_FILTERS.has(editingField)
-                                      ? (['gt', 'gte', 'lt', 'lte', 'eq', 'between'] as const)
-                                      : (['is', 'isNot', 'contains'] as const)
+                                    : isScannerTrendlineLevelField(editingField)
+                                      ? SCANNER_TRENDLINE_OPERATORS
+                                      : COMPARABLE_FILTERS.has(editingField)
+                                        ? (['gt', 'gte', 'lt', 'lte', 'eq', 'between'] as const)
+                                        : (['is', 'isNot', 'contains'] as const)
                                   ).map((operator) => (
                                     <option key={operator} value={operator}>
                                       {operatorLabel(
@@ -1740,6 +1787,27 @@ function ScannerWorkspace() {
                               {INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]} OHLCV bars with the
                               built-in S/R Vol defaults. Positive means the level is still ahead;
                               negative means price already crossed it.
+                            </p>
+                          )}
+                          {isScannerTrendlineLevelField(editingField) && (
+                            <p className={styles.numericHint}>
+                              {editingTrendlineCross
+                                ? `Fires on the bar price goes through the nearest ${
+                                    isScannerResistanceLevelField(editingField)
+                                      ? 'resistance'
+                                      : 'support'
+                                  } trend line, rebuilt from ${
+                                    INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]
+                                  } bars with the built-in Auto Trend Lines defaults.`
+                                : `Distance from the last price to the nearest ${
+                                    isScannerResistanceLevelField(editingField)
+                                      ? 'resistance'
+                                      : 'support'
+                                  } trend line, rebuilt from ${
+                                    INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]
+                                  } bars with the built-in Auto Trend Lines defaults. Positive means the line is still ahead; negative means price already broke through it.`}{' '}
+                              The indicator keeps only currently valid geometry, so a break it finds
+                              is always a fresh one.
                             </p>
                           )}
                           {NUMERIC_FILTERS.has(editingField) &&
