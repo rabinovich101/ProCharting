@@ -307,7 +307,6 @@ interface PriceScaleAppearance {
   showLastPriceLine: boolean;
   showPreviousCloseLine: boolean;
   showHighLowLines: boolean;
-  showPlusButton: boolean;
 }
 type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
 type FeedStatus = 'connecting' | 'live' | 'offline';
@@ -773,14 +772,6 @@ interface PaneHoverState {
   indicatorId: string | null;
 }
 
-interface PriceScalePlusTarget {
-  paneIndex: number;
-  price: number;
-  logicalIndex: number;
-  left: number;
-  top: number;
-}
-
 interface FloatingMenuPlacement {
   paneIndex: number;
   left: number;
@@ -1032,7 +1023,6 @@ const DEFAULT_PRICE_SCALE_APPEARANCE: PriceScaleAppearance = {
   showLastPriceLine: true,
   showPreviousCloseLine: false,
   showHighLowLines: false,
-  showPlusButton: true,
 };
 const createPriceScaleAppearance = (
   value?: Partial<PriceScaleAppearance>
@@ -1074,10 +1064,6 @@ const createPriceScaleAppearance = (
     typeof value?.showHighLowLines === 'boolean'
       ? value.showHighLowLines
       : DEFAULT_PRICE_SCALE_APPEARANCE.showHighLowLines,
-  showPlusButton:
-    typeof value?.showPlusButton === 'boolean'
-      ? value.showPlusButton
-      : DEFAULT_PRICE_SCALE_APPEARANCE.showPlusButton,
 });
 const PRICE_SCALE_LABEL_OPTIONS: ReadonlyArray<{
   key: PriceScaleAppearanceToggle | null;
@@ -8354,10 +8340,6 @@ export function ChartWorkspace() {
     useState<FloatingMenuPlacement | null>(null);
   const [scaleSettingsSubmenuPlacement, setScaleSettingsSubmenuPlacement] =
     useState<FloatingMenuPlacement | null>(null);
-  const [priceScalePlusTarget, setPriceScalePlusTarget] = useState<PriceScalePlusTarget | null>(null);
-  const [priceScalePlusMenuTarget, setPriceScalePlusMenuTarget] = useState<PriceScalePlusTarget | null>(null);
-  const [priceScalePlusMenuPlacement, setPriceScalePlusMenuPlacement] =
-    useState<FloatingMenuPlacement | null>(null);
   const scaleSettingsTriggerRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const scaleSettingsMenuRefs = useRef<Array<HTMLDivElement | null>>([]);
   const scaleSettingsSubmenuMenuRefs = useRef<
@@ -8366,13 +8348,6 @@ export function ChartWorkspace() {
   const scaleSettingsSubmenuTriggerRefs = useRef<
     Array<Partial<Record<'labels' | 'lines', HTMLButtonElement | null>>>
   >([]);
-  const priceScalePlusButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const priceScalePlusMenuRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const clearPriceScalePlusState = () => {
-    setPriceScalePlusTarget(null);
-    setPriceScalePlusMenuTarget(null);
-    setPriceScalePlusMenuPlacement(null);
-  };
   const closeScaleSettingsMenu = (paneIndex: number, restoreFocus = true) => {
     setScaleSettingsPaneIndex(null);
     setScaleSettingsSubmenu(null);
@@ -8746,120 +8721,6 @@ export function ChartWorkspace() {
       window.removeEventListener('scroll', positionMenus, true);
     };
   }, [scaleSettingsPaneIndex, scaleSettingsSubmenu]);
-  useEffect(() => {
-    if (!priceScalePlusMenuTarget) return;
-
-    const paneIndex = priceScalePlusMenuTarget.paneIndex;
-    const positionMenu = () => {
-      const button = priceScalePlusButtonRefs.current[paneIndex];
-      const menu = priceScalePlusMenuRefs.current[paneIndex];
-      if (!button || !menu) return;
-
-      const viewportMargin = 8;
-      const menuGap = 6;
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const viewportTop = Math.max(
-        viewportMargin,
-        (document.querySelector<HTMLElement>('.chart-topbar')?.getBoundingClientRect().bottom ?? 0) +
-          viewportMargin
-      );
-      const buttonBounds = button.getBoundingClientRect();
-      const menuWidth = Math.min(menu.offsetWidth || 250, viewportWidth - viewportMargin * 2);
-      const menuHeight = Math.min(
-        menu.scrollHeight || menu.offsetHeight || 46,
-        viewportHeight - viewportMargin * 2
-      );
-      const prefersRight =
-        paneStatesRef.current[paneIndex]?.priceScaleAppearance.position === 'left';
-      const rightLeft = buttonBounds.right + menuGap;
-      const leftLeft = buttonBounds.left - menuGap - menuWidth;
-      const preferredLeft = prefersRight ? rightLeft : leftLeft;
-      const oppositeLeft = prefersRight ? leftLeft : rightLeft;
-      const preferredFits =
-        preferredLeft >= viewportMargin &&
-        preferredLeft + menuWidth <= viewportWidth - viewportMargin;
-      const left = clamp(
-        preferredFits ? preferredLeft : oppositeLeft,
-        viewportMargin,
-        Math.max(viewportMargin, viewportWidth - viewportMargin - menuWidth)
-      );
-      const top = clamp(
-        buttonBounds.top - 5,
-        viewportTop,
-        Math.max(viewportTop, viewportHeight - viewportMargin - menuHeight)
-      );
-      const nextPlacement: FloatingMenuPlacement = {
-        paneIndex,
-        left,
-        top,
-        maxHeight: Math.max(1, viewportHeight - viewportTop - viewportMargin),
-      };
-      setPriceScalePlusMenuPlacement((current) =>
-        current &&
-        current.paneIndex === nextPlacement.paneIndex &&
-        current.left === nextPlacement.left &&
-        current.top === nextPlacement.top &&
-        current.maxHeight === nextPlacement.maxHeight
-          ? current
-          : nextPlacement
-      );
-    };
-    const placementFrame = window.requestAnimationFrame(positionMenu);
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (
-        !(event.target instanceof Element) ||
-        !event.target.closest(
-          '[data-price-scale-plus-actions], [data-price-scale-plus-menu]'
-        )
-      ) {
-        setPriceScalePlusMenuTarget(null);
-        setPriceScalePlusTarget(null);
-        setPriceScalePlusMenuPlacement(null);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      setPriceScalePlusMenuTarget(null);
-      setPriceScalePlusMenuPlacement(null);
-      window.requestAnimationFrame(() => priceScalePlusButtonRefs.current[paneIndex]?.focus());
-    };
-    const closeOnViewportChange = () => {
-      setPriceScalePlusMenuTarget(null);
-      setPriceScalePlusTarget(null);
-      setPriceScalePlusMenuPlacement(null);
-    };
-
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape, true);
-    window.addEventListener('resize', closeOnViewportChange);
-    window.addEventListener('scroll', closeOnViewportChange, true);
-    return () => {
-      window.cancelAnimationFrame(placementFrame);
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape, true);
-      window.removeEventListener('resize', closeOnViewportChange);
-      window.removeEventListener('scroll', closeOnViewportChange, true);
-    };
-  }, [priceScalePlusMenuTarget]);
-  useEffect(() => {
-    if (
-      !priceScalePlusMenuTarget ||
-      priceScalePlusMenuPlacement?.paneIndex !== priceScalePlusMenuTarget.paneIndex
-    ) {
-      return;
-    }
-
-    const paneIndex = priceScalePlusMenuTarget.paneIndex;
-    const focusFrame = window.requestAnimationFrame(() => {
-      priceScalePlusMenuRefs.current[paneIndex]
-        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
-        ?.focus();
-    });
-    return () => window.cancelAnimationFrame(focusFrame);
-  }, [priceScalePlusMenuTarget, priceScalePlusMenuPlacement]);
   if (supabaseRef.current === null) {
     supabaseRef.current = getSupabaseBrowserClient();
   }
@@ -10511,7 +10372,6 @@ export function ChartWorkspace() {
   };
 
   const resetView = (paneIndex = activePaneIndex) => {
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
       lockedPriceToBarRatio: null,
@@ -10926,7 +10786,6 @@ export function ChartWorkspace() {
 
   const zoomPaneView = (paneIndex: number, factor: number) => {
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => {
       if (pane.candles.length === 0) return pane;
 
@@ -10957,7 +10816,6 @@ export function ChartWorkspace() {
 
   const scrollPaneView = (paneIndex: number, direction: -1 | 1) => {
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => {
       if (pane.candles.length === 0) return pane;
 
@@ -11275,7 +11133,6 @@ export function ChartWorkspace() {
     setMoreTarget(null);
     setScaleSettingsPaneIndex(null);
     setScaleSettingsSubmenu(null);
-    clearPriceScalePlusState();
     setCollapsedPaneRowIdsByPane((current) => {
       const currentRows = current[paneIndex];
       if (!currentRows?.has(rowId)) return current;
@@ -11429,7 +11286,6 @@ export function ChartWorkspace() {
       ) {
         const paneIndex = activePaneIndexRef.current;
         setActivePaneIndex(paneIndex);
-        clearPriceScalePlusState();
         if (event.code === 'KeyI') {
           updatePaneState(paneIndex, (pane) => ({
             ...pane,
@@ -11558,7 +11414,6 @@ export function ChartWorkspace() {
     }
 
     const observer = new ResizeObserver(() => {
-      clearPriceScalePlusState();
       requestLegendRender();
     });
 
@@ -12960,7 +12815,6 @@ export function ChartWorkspace() {
   const toggleAutoPriceScale = (paneIndex: number) => {
     const currentPriceRange = getCurrentPriceRange(paneIndex);
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => {
       if (pane.lockedPriceToBarRatio || !currentPriceRange) return pane;
 
@@ -12975,7 +12829,6 @@ export function ChartWorkspace() {
   const togglePriceToBarRatioLock = (paneIndex: number) => {
     const currentPriceRange = getCurrentPriceRange(paneIndex);
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => {
       if (pane.lockedPriceToBarRatio) {
         return { ...pane, lockedPriceToBarRatio: null };
@@ -12993,7 +12846,6 @@ export function ChartWorkspace() {
 
   const toggleScalePriceChartOnly = (paneIndex: number) => {
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
       scalePriceChartOnly: !pane.scalePriceChartOnly,
@@ -13003,7 +12855,6 @@ export function ChartWorkspace() {
 
   const toggleInvertPriceScale = (paneIndex: number) => {
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
       invertPriceScale: !pane.invertPriceScale,
@@ -13013,7 +12864,6 @@ export function ChartWorkspace() {
 
   const selectPriceScaleMode = (paneIndex: number, priceScaleMode: PriceScaleMode) => {
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     if (paneStatesRef.current[paneIndex]?.priceScaleMode !== priceScaleMode) {
       setRailZoomHistory((history) => history.filter((entry) => entry.paneIndex !== paneIndex));
       setRailZoomActive(false);
@@ -13039,9 +12889,6 @@ export function ChartWorkspace() {
     closeMenu = true
   ) => {
     setActivePaneIndex(paneIndex);
-    if (key === 'showPlusButton') {
-      clearPriceScalePlusState();
-    }
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
       priceScaleAppearance: {
@@ -13069,7 +12916,6 @@ export function ChartWorkspace() {
 
   const movePriceScale = (paneIndex: number) => {
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
       priceScaleAppearance: {
@@ -14033,13 +13879,6 @@ export function ChartWorkspace() {
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
   };
-  const closePriceScalePlusMenu = (paneIndex: number, restoreFocus = true) => {
-    setPriceScalePlusMenuTarget(null);
-    setPriceScalePlusMenuPlacement(null);
-    if (restoreFocus) {
-      window.requestAnimationFrame(() => priceScalePlusButtonRefs.current[paneIndex]?.focus());
-    }
-  };
   const closeDrawingTextEditor = (commit = true) => {
     const editor = drawingTextEditorRef.current;
     if (!editor) return;
@@ -14333,7 +14172,6 @@ export function ChartWorkspace() {
   const applyMarqueeZoom = (paneIndex: number, a: ChartDrawingAnchor, b: ChartDrawingAnchor) => {
     const pane = paneStatesRef.current[paneIndex];
     if (!pane?.candles.length) return;
-    clearPriceScalePlusState();
 
     updatePaneState(paneIndex, (currentPane) => {
       const candleCount = currentPane.candles.length;
@@ -14387,7 +14225,6 @@ export function ChartWorkspace() {
     if (railZoomHistory.length === 0) return;
     const entry = railZoomHistory[railZoomHistory.length - 1];
 
-    clearPriceScalePlusState();
     setRailZoomActive(false);
     railZoomDragRef.current = null;
     setRailZoomMarquee(null);
@@ -14408,7 +14245,6 @@ export function ChartWorkspace() {
   ) => {
     const pane = paneStatesRef.current[paneIndex];
     setActivePaneIndex(paneIndex);
-    clearPriceScalePlusState();
     if (!pane?.candles.length) return;
     event.preventDefault();
 
@@ -14955,62 +14791,6 @@ export function ChartWorkspace() {
     updatePaneState(paneIndex, (pane) => ({ ...pane, dragMode: 'none' }));
   };
 
-  const createPriceScalePlusTarget = (
-    paneIndex: number,
-    price: number,
-    logicalIndex: number,
-    y: number
-  ): PriceScalePlusTarget | null => {
-    const pane = paneStatesRef.current[paneIndex];
-    const bounds = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
-    if (!pane || bounds.chartArea.width <= 0 || bounds.chartArea.height <= 0) return null;
-
-    return {
-      paneIndex,
-      price,
-      logicalIndex,
-      left: Math.round(
-        pane.priceScaleAppearance.position === 'left'
-          ? bounds.chartArea.left + 4
-          : bounds.chartArea.left + bounds.chartArea.width - 26
-      ),
-      top: Math.round(
-        clamp(
-          y - 11,
-          bounds.chartArea.top,
-          bounds.chartArea.top + bounds.chartArea.height - 22
-        )
-      ),
-    };
-  };
-
-  const showKeyboardPriceScalePlusTarget = (paneIndex: number) => {
-    const pane = paneStatesRef.current[paneIndex];
-    const bounds = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
-    const currentPriceRange = getCurrentPriceRange(paneIndex);
-    const latestCandle = pane?.candles[pane.candles.length - 1];
-    if (!pane?.priceScaleAppearance.showPlusButton || !latestCandle || !currentPriceRange) {
-      clearPriceScalePlusState();
-      return;
-    }
-
-    const currentScaleValue = getScaleValueForPrice(paneIndex, latestCandle.close);
-    const y = priceToChartY(
-      currentScaleValue,
-      currentPriceRange,
-      bounds.chartArea,
-      pane.invertPriceScale
-    );
-    setPriceScalePlusTarget(
-      createPriceScalePlusTarget(
-        paneIndex,
-        latestCandle.close,
-        pane.candles.length - 1,
-        y
-      )
-    );
-  };
-
   const handleMouseMove = (
     paneIndex: number,
     event: React.MouseEvent<HTMLCanvasElement>,
@@ -15272,42 +15052,6 @@ export function ChartWorkspace() {
       }
     }
 
-    if (
-      !surface &&
-      area === 'plot' &&
-      chartSettings.showCrosshair &&
-      pane.priceScaleAppearance.showPlusButton &&
-      dragStateRef.current.mode === 'none' &&
-      drawingDragRef.current.mode === 'none' &&
-      !activeDrawingTool &&
-      !priceScalePlusMenuTarget
-    ) {
-      const currentPriceRange = getCurrentPriceRange(paneIndex);
-      const snappedCrosshair = getSnappedCrosshairPosition(paneIndex, x);
-      if (currentPriceRange) {
-        const nextTarget = createPriceScalePlusTarget(
-          paneIndex,
-          getPriceAtY(paneIndex, y, currentPriceRange),
-          snappedCrosshair.logicalIndex,
-          y
-        );
-        setPriceScalePlusTarget((current) =>
-          current &&
-          nextTarget &&
-          current.paneIndex === nextTarget.paneIndex &&
-          current.logicalIndex === nextTarget.logicalIndex &&
-          current.left === nextTarget.left &&
-          current.top === nextTarget.top
-            ? current
-            : nextTarget
-        );
-      }
-    } else if (!priceScalePlusMenuTarget) {
-      setPriceScalePlusTarget((current) =>
-        current?.paneIndex === paneIndex ? null : current
-      );
-    }
-
     updateHover();
   };
 
@@ -15316,16 +15060,6 @@ export function ChartWorkspace() {
     event.currentTarget.dataset.pointerArea = 'outside';
     event.currentTarget.dataset.drawingHoverTarget = 'none';
     event.currentTarget.style.cursor = getCanvasCursorForState(dragStateRef.current.mode, 'outside');
-    const relatedTarget = event.relatedTarget;
-    if (
-      !priceScalePlusMenuTarget &&
-      (!(relatedTarget instanceof Element) ||
-        !relatedTarget.closest('[data-price-scale-plus-actions]'))
-    ) {
-      setPriceScalePlusTarget((current) =>
-        current?.paneIndex === paneIndex ? null : current
-      );
-    }
     handleMouseUp();
   };
 
@@ -17421,7 +17155,6 @@ export function ChartWorkspace() {
     const paddedPriceRange = maxPaddedPrice - minPaddedPrice || 1;
 
     if (updateInteractionBounds) {
-      const previousBounds = chartBoundsRefs.current[paneIndex];
       const nextBounds: ChartInteractionBounds = {
         minPrice: minPaddedPrice,
         maxPrice: maxPaddedPrice,
@@ -17430,57 +17163,7 @@ export function ChartWorkspace() {
         crosshairAreas,
         timeScaleArea,
       };
-      const priceScaleGeometryChanged =
-        !previousBounds ||
-        previousBounds.minPrice !== nextBounds.minPrice ||
-        previousBounds.maxPrice !== nextBounds.maxPrice ||
-        previousBounds.priceScaleBase !== nextBounds.priceScaleBase ||
-        previousBounds.chartArea.left !== nextBounds.chartArea.left ||
-        previousBounds.chartArea.top !== nextBounds.chartArea.top ||
-        previousBounds.chartArea.width !== nextBounds.chartArea.width ||
-        previousBounds.chartArea.height !== nextBounds.chartArea.height;
-
       chartBoundsRefs.current[paneIndex] = nextBounds;
-
-      if (priceScaleGeometryChanged) {
-        const repositionTarget = (
-          current: PriceScalePlusTarget | null,
-          forceUpdate = false
-        ) => {
-          if (!current || current.paneIndex !== paneIndex) return current;
-
-          const targetScaleValue = priceToScaleValue(
-            current.price,
-            priceScaleMode,
-            priceScaleBase
-          );
-          if (!Number.isFinite(targetScaleValue)) return null;
-
-          const nextTarget = createPriceScalePlusTarget(
-            paneIndex,
-            current.price,
-            current.logicalIndex,
-            priceToChartY(
-              targetScaleValue,
-              activePriceRange,
-              chartArea,
-              invertPriceScale
-            )
-          );
-          return !forceUpdate &&
-            nextTarget &&
-            nextTarget.left === current.left &&
-            nextTarget.top === current.top
-            ? current
-            : nextTarget;
-        };
-
-        setPriceScalePlusTarget((current) => repositionTarget(current));
-        setPriceScalePlusMenuTarget((current) => repositionTarget(current, true));
-        setPriceScalePlusMenuPlacement((current) =>
-          current?.paneIndex === paneIndex ? null : current
-        );
-      }
     }
     const paneCell = canvas.closest<HTMLElement>('.chart-layout-cell');
     const plotLeftCssValue = `${Math.round(chartArea.left)}px`;
@@ -17532,7 +17215,6 @@ export function ChartWorkspace() {
     canvas.dataset.priceScaleLastPriceFontWeight = PRICE_SCALE_FONT_WEIGHT;
     canvas.dataset.priceScaleLastLabel = priceScaleAppearance.showLastPriceLabel ? 'true' : 'false';
     canvas.dataset.priceScaleLastLine = priceScaleAppearance.showLastPriceLine ? 'true' : 'false';
-    canvas.dataset.priceScalePlusButton = priceScaleAppearance.showPlusButton ? 'true' : 'false';
     const candleSpacing = chartArea.width / Math.max(1, viewRange.candlesPerView);
     const candleWidth = clamp(candleSpacing * 0.64, 1, 12);
     const xForIndex = (index: number) => chartArea.left + (index - viewRange.startIndex + 0.5) * candleSpacing;
@@ -19143,16 +18825,6 @@ case 'line-break':
     setAuthMode(mode);
     setAuthActionLabel(actionLabel);
   };
-  const addHorizontalLineFromPriceScale = (target: PriceScalePlusTarget) => {
-    setActivePaneIndex(target.paneIndex);
-    clearPriceScalePlusState();
-
-    addCompletedDrawing(
-      createChartDrawing(target.paneIndex, 'horizontal-line', [
-        { logicalIndex: target.logicalIndex, price: target.price },
-      ])
-    );
-  };
   const requireAuthenticatedAction = (actionId: HeaderPanelKey | QuickActionId) => {
     if (isAuthenticated) return true;
 
@@ -19468,7 +19140,6 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     setDrawingToolbarStatus('');
 setPendingDrawing(null);
 setActiveDrawingTool(null);
-clearPriceScalePlusState();
 setChartPanes(restoredPanes);
 setActivePaneIndex(clamp(layout.activePaneIndex, 0, Math.max(0, layoutOption.cells.length - 1)));
 setPersistedActiveSavedLayoutId(layout.id);
@@ -24695,20 +24366,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     // Overlays sit on top of the drawn chart, so they read the same truncated series.
     const pane = displayPanes[paneIndex];
     if (!pane) return null;
-    const visiblePlusTarget =
-      priceScalePlusMenuTarget?.paneIndex === paneIndex
-        ? priceScalePlusMenuTarget
-        : priceScalePlusTarget?.paneIndex === paneIndex
-          ? priceScalePlusTarget
-          : null;
-    const plusPriceLabel = visiblePlusTarget
-      ? formatPriceForScale(
-          visiblePlusTarget.price,
-          pane.priceScaleMode,
-          chartBoundsRefs.current[paneIndex]?.priceScaleBase ?? 1
-        )
-      : '';
-    const plusMenuOpen = priceScalePlusMenuTarget?.paneIndex === paneIndex;
 
     return (
       <>
@@ -24717,88 +24374,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         {renderLegendContextMenu()}
         {renderSelectedDrawingToolbar(paneIndex)}
         {renderDrawingTextEditor(paneIndex)}
-
-        {visiblePlusTarget && pane.priceScaleAppearance.showPlusButton && (
-          <div
-            className="chart-scale-plus-actions"
-            data-price-scale-plus-actions="true"
-            data-price-scale-position={pane.priceScaleAppearance.position}
-            style={{ left: visiblePlusTarget.left, top: visiblePlusTarget.top }}
-            onMouseLeave={(event) => {
-              if (plusMenuOpen) return;
-              const relatedTarget = event.relatedTarget;
-              if (
-                !(relatedTarget instanceof Element) ||
-                !relatedTarget.closest('[data-price-scale-plus-actions]')
-              ) {
-                setPriceScalePlusTarget(null);
-              }
-            }}
-          >
-            <button
-              ref={(node) => {
-                priceScalePlusButtonRefs.current[paneIndex] = node;
-              }}
-              type="button"
-              className="chart-scale-plus-button"
-              aria-label={`Open price actions at ${plusPriceLabel}`}
-              aria-expanded={plusMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => {
-                if (plusMenuOpen) {
-                  closePriceScalePlusMenu(paneIndex, false);
-                } else {
-                  setPriceScalePlusMenuPlacement(null);
-                  setPriceScalePlusMenuTarget(visiblePlusTarget);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (!['ArrowDown', 'Enter', ' '].includes(event.key) || plusMenuOpen) return;
-                event.preventDefault();
-                setPriceScalePlusMenuPlacement(null);
-                setPriceScalePlusMenuTarget(visiblePlusTarget);
-              }}
-            >
-              <Plus aria-hidden="true" size={14} strokeWidth={2} />
-            </button>
-            {plusMenuOpen &&
-              createPortal(
-              <div
-                ref={(node) => {
-                  priceScalePlusMenuRefs.current[paneIndex] = node;
-                }}
-                className="chart-scale-plus-menu"
-                data-price-scale-plus-menu="true"
-                role="menu"
-                aria-label={`Price actions at ${plusPriceLabel}`}
-                style={
-                  priceScalePlusMenuPlacement?.paneIndex === paneIndex
-                    ? {
-                        left: priceScalePlusMenuPlacement.left,
-                        top: priceScalePlusMenuPlacement.top,
-                        maxHeight: priceScalePlusMenuPlacement.maxHeight,
-                      }
-                    : { visibility: 'hidden' }
-                }
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape') return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closePriceScalePlusMenu(paneIndex);
-                }}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => addHorizontalLineFromPriceScale(priceScalePlusMenuTarget!)}
-                >
-                  <span>Draw horizontal line at {plusPriceLabel}</span>
-                </button>
-              </div>,
-              document.querySelector('.chart-terminal') ?? document.body
-            )}
-          </div>
-        )}
 
         {railZoomMarquee &&
           railZoomMarquee.paneIndex === paneIndex &&
@@ -27017,23 +26592,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                             </div>,
                             document.querySelector('.chart-terminal') ?? document.body
                           )}
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitemcheckbox"
-                            aria-checked={pane.priceScaleAppearance.showPlusButton}
-                            tabIndex={-1}
-                            onClick={() =>
-                              togglePriceScaleAppearance(paneIndex, 'showPlusButton')
-                            }
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true">
-                              {pane.priceScaleAppearance.showPlusButton && (
-                                <Check size={17} strokeWidth={1.8} />
-                              )}
-                            </span>
-                            <span className="chart-scale-settings-label">Plus button</span>
-                          </button>
                           <div className="chart-scale-settings-separator" role="separator" />
                           <button
                             type="button"
@@ -27066,7 +26624,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   'data-price-scale-position': pane.priceScaleAppearance.position,
                   'data-price-scale-last-label': pane.priceScaleAppearance.showLastPriceLabel ? 'true' : 'false',
                   'data-price-scale-last-line': pane.priceScaleAppearance.showLastPriceLine ? 'true' : 'false',
-                  'data-price-scale-plus-button': pane.priceScaleAppearance.showPlusButton ? 'true' : 'false',
                   'data-price-scale-auto': autoPriceScale ? 'true' : 'false',
                   'data-price-to-bar-ratio': currentPriceToBarRatio?.toString() ?? '',
                   'data-price-to-bar-ratio-locked': pane.lockedPriceToBarRatio ? 'true' : 'false',
@@ -27081,7 +26638,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   style: { cursor: getCanvasCursor(paneIndex, pane) },
                   onFocus: () => {
                     setActivePaneIndex(paneIndex);
-                    showKeyboardPriceScalePlusTarget(paneIndex);
                   },
                   onMouseMove: (event) => handleMouseMove(paneIndex, event),
                   onMouseDown: (event) => handleMouseDown(paneIndex, event),
