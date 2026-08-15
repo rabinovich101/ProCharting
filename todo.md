@@ -14,7 +14,7 @@ marks, or fallback behavior.
 - [x] 4. Run formatting, TypeScript, targeted lint, focused Playwright, and production build checks.
 - [x] 5. Verify desktop and mobile rendering in the DevTools-backed browser, inspect runtime errors,
   and remove temporary screenshots/test artifacts.
-- [ ] 6. Review the task-only diff, update this review, commit, push, and confirm a clean worktree.
+- [x] 6. Review the task-only diff, update this review, commit, push, and confirm a clean worktree.
 
 ## Notes / boundaries
 
@@ -35,6 +35,7 @@ marks, or fallback behavior.
   added lines follow the local style.
 - An independent task-only diff review found no actionable issues and confirmed the selector affects
   only the command-bar symbol surface.
+- The implementation was committed and pushed to `codex/backtester-python` as `5f0119e`.
 
 ---
 
