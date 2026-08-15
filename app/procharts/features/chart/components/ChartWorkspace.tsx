@@ -17,6 +17,7 @@ import { createPortal } from 'react-dom';
 import { type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { ProChartingLogo } from '@/components/brand-logo';
 import {
+  AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   INDICATOR_DEFINITIONS,
   INDICATOR_MA_TYPE_OPTIONS,
   INDICATOR_SMOOTHING_OPTIONS,
@@ -27,6 +28,8 @@ import {
   getIndicatorLegendSuffix,
   getIndicatorPane,
   getIndicatorSettingLabel,
+  getAutomaticTrendLineMinimumLookbackBars,
+  normalizeAutomaticTrendLineOptions,
   PROSCRIPT_INDICATOR_DEFINITION_ID,
   sanitizePeriod,
   type ActiveIndicator,
@@ -700,6 +703,12 @@ interface IndicatorLegendTarget {
 }
 
 type IndicatorSettingsTab = 'inputs' | 'style' | 'visibility';
+type AutomaticTrendLineInputField =
+  | 'period'
+  | 'period2'
+  | 'period3'
+  | 'period4'
+  | 'multiplier';
 type IndicatorVisibilityRangeKey = 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
 
 interface IndicatorVisibilityRange {
@@ -8336,6 +8345,9 @@ function ChartWorkspaceContent() {
   const [paneResizeCommitToken, setPaneResizeCommitToken] = useState(0);
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
   const [indicatorSettingsTab, setIndicatorSettingsTab] = useState<IndicatorSettingsTab>('inputs');
+  const [automaticTrendLineInputDrafts, setAutomaticTrendLineInputDrafts] = useState<
+    Partial<Record<AutomaticTrendLineInputField, string>>
+  >({});
   const [indicatorVisibilityControls, setIndicatorVisibilityControls] =
     useState<IndicatorVisibilityControls>(createDefaultIndicatorVisibilityControls);
   const [indicatorStyleDialogOptions, setIndicatorStyleDialogOptions] =
@@ -11168,6 +11180,7 @@ function ChartWorkspaceContent() {
   };
 
   const resetIndicatorSettings = (indicatorId: string) => {
+    setAutomaticTrendLineInputDrafts({});
     setAndPersistActiveIndicators(
       activeIndicators.map((indicator) =>
         indicator.id === indicatorId ? { ...indicator, settings: {} } : indicator
@@ -19157,6 +19170,7 @@ case 'line-break':
     }
 
     indicatorSettingsSnapshotRef.current = null;
+    setAutomaticTrendLineInputDrafts({});
     setSettingsTarget(null);
     if (triggerIndicatorId) {
       window.requestAnimationFrame(() => indicatorSettingsTriggerRefs.current[triggerIndicatorId]?.focus());
@@ -19168,6 +19182,7 @@ case 'line-break':
       indicatorId: indicator.id,
       settings: { ...indicator.settings },
     };
+    setAutomaticTrendLineInputDrafts({});
     setIndicatorSettingsTab('inputs');
     setIndicatorVisibilityControls(createDefaultIndicatorVisibilityControls());
     setIndicatorStyleDialogOptions({
@@ -19847,6 +19862,100 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const definition = getIndicatorDefinition(indicator.definitionId);
     const settings = indicator.settings;
     const defaults = definition.defaults;
+    const automaticTrendLineOptions =
+      definition.formula === 'auto-trendlines'
+        ? normalizeAutomaticTrendLineOptions({
+            pivotBars: settings.period ?? defaults.period,
+            lookbackBars: settings.period2 ?? defaults.period2,
+            minTouches: settings.period3 ?? defaults.period3,
+            maxLinesPerSide: settings.period4 ?? defaults.period4,
+            atrTolerance: settings.multiplier ?? defaults.multiplier,
+          })
+        : null;
+    const periodLimits = automaticTrendLineOptions
+      ? AUTOMATIC_TREND_LINE_INPUT_LIMITS.pivotBars
+      : { min: 1, max: 500 };
+    const period2Limits = automaticTrendLineOptions
+      ? {
+          ...AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars,
+          min: getAutomaticTrendLineMinimumLookbackBars(
+            automaticTrendLineOptions.pivotBars,
+            automaticTrendLineOptions.minTouches,
+          ),
+        }
+      : { min: 1, max: 500 };
+    const period3Limits = automaticTrendLineOptions
+      ? AUTOMATIC_TREND_LINE_INPUT_LIMITS.minTouches
+      : { min: 1, max: 500 };
+    const period4Limits = automaticTrendLineOptions
+      ? AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLinesPerSide
+      : { min: 1, max: 500 };
+    const multiplierLimits = automaticTrendLineOptions
+      ? AUTOMATIC_TREND_LINE_INPUT_LIMITS.atrTolerance
+      : { min: 0.1, max: 100000, step: 0.1 };
+    const automaticTrendLineValues = automaticTrendLineOptions
+      ? {
+          period: automaticTrendLineOptions.pivotBars,
+          period2: automaticTrendLineOptions.lookbackBars,
+          period3: automaticTrendLineOptions.minTouches,
+          period4: automaticTrendLineOptions.maxLinesPerSide,
+          multiplier: automaticTrendLineOptions.atrTolerance,
+        }
+      : null;
+    const automaticTrendLineLimits = automaticTrendLineOptions
+      ? {
+          period: periodLimits,
+          period2: period2Limits,
+          period3: period3Limits,
+          period4: period4Limits,
+          multiplier: multiplierLimits,
+        }
+      : null;
+    const updateAutomaticTrendLineInput = (
+      field: AutomaticTrendLineInputField,
+      rawValue: string,
+      commit: boolean,
+    ) => {
+      if (!automaticTrendLineValues || !automaticTrendLineLimits) return;
+
+      setAutomaticTrendLineInputDrafts((current) => ({ ...current, [field]: rawValue }));
+      const numericValue = rawValue.trim() === '' ? Number.NaN : Number(rawValue);
+      const limits = automaticTrendLineLimits[field];
+      if (
+        !commit &&
+        (!Number.isFinite(numericValue) || numericValue < limits.min || numericValue > limits.max)
+      ) {
+        return;
+      }
+
+      const nextOptions = normalizeAutomaticTrendLineOptions({
+        pivotBars: field === 'period' ? numericValue : settings.period ?? defaults.period,
+        lookbackBars: field === 'period2' ? numericValue : settings.period2 ?? defaults.period2,
+        minTouches: field === 'period3' ? numericValue : settings.period3 ?? defaults.period3,
+        maxLinesPerSide:
+          field === 'period4' ? numericValue : settings.period4 ?? defaults.period4,
+        atrTolerance:
+          field === 'multiplier' ? numericValue : settings.multiplier ?? defaults.multiplier,
+      });
+      const nextSettings = {
+        period: nextOptions.pivotBars,
+        period2: nextOptions.lookbackBars,
+        period3: nextOptions.minTouches,
+        period4: nextOptions.maxLinesPerSide,
+        multiplier: nextOptions.atrTolerance,
+      };
+      updateIndicatorSettings(indicator.id, nextSettings);
+
+      if (commit) {
+        setAutomaticTrendLineInputDrafts({
+          period: String(nextSettings.period),
+          period2: String(nextSettings.period2),
+          period3: String(nextSettings.period3),
+          period4: String(nextSettings.period4),
+          multiplier: String(nextSettings.multiplier),
+        });
+      }
+    };
     const isFundamental = definition.formula === 'fundamental';
     const canEditPeriod = !isFundamental && (defaults.period !== undefined || settings.period !== undefined);
     const canEditPeriod2 = defaults.period2 !== undefined;
@@ -20235,10 +20344,28 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <span>{settingLabel('period')}</span>
             <input
               type="number"
-              min="1"
-              max="500"
-              value={sanitizePeriod(settings.period, defaults.period ?? 20)}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { period: Number(event.target.value) })}
+              min={periodLimits.min}
+              max={periodLimits.max}
+              value={
+                automaticTrendLineValues
+                  ? automaticTrendLineInputDrafts.period ?? String(automaticTrendLineValues.period)
+                  : sanitizePeriod(settings.period, defaults.period ?? 20)
+              }
+              onChange={(event) => {
+                if (automaticTrendLineValues) {
+                  updateAutomaticTrendLineInput('period', event.target.value, false);
+                } else {
+                  updateIndicatorSettings(indicator.id, { period: Number(event.target.value) });
+                }
+              }}
+              onBlur={(event) =>
+                automaticTrendLineValues
+                  ? updateAutomaticTrendLineInput('period', event.target.value, true)
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
+              }}
             />
           </label>
         )}
@@ -20247,10 +20374,28 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <span>{settingLabel('period2')}</span>
             <input
               type="number"
-              min="1"
-              max="500"
-              value={sanitizePeriod(settings.period2, defaults.period2 ?? 20)}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { period2: Number(event.target.value) })}
+              min={period2Limits.min}
+              max={period2Limits.max}
+              value={
+                automaticTrendLineValues
+                  ? automaticTrendLineInputDrafts.period2 ?? String(automaticTrendLineValues.period2)
+                  : sanitizePeriod(settings.period2, defaults.period2 ?? 20)
+              }
+              onChange={(event) => {
+                if (automaticTrendLineValues) {
+                  updateAutomaticTrendLineInput('period2', event.target.value, false);
+                } else {
+                  updateIndicatorSettings(indicator.id, { period2: Number(event.target.value) });
+                }
+              }}
+              onBlur={(event) =>
+                automaticTrendLineValues
+                  ? updateAutomaticTrendLineInput('period2', event.target.value, true)
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
+              }}
             />
           </label>
         )}
@@ -20259,10 +20404,28 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <span>{settingLabel('period3')}</span>
             <input
               type="number"
-              min="1"
-              max="500"
-              value={sanitizePeriod(settings.period3, defaults.period3 ?? 20)}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { period3: Number(event.target.value) })}
+              min={period3Limits.min}
+              max={period3Limits.max}
+              value={
+                automaticTrendLineValues
+                  ? automaticTrendLineInputDrafts.period3 ?? String(automaticTrendLineValues.period3)
+                  : sanitizePeriod(settings.period3, defaults.period3 ?? 20)
+              }
+              onChange={(event) => {
+                if (automaticTrendLineValues) {
+                  updateAutomaticTrendLineInput('period3', event.target.value, false);
+                } else {
+                  updateIndicatorSettings(indicator.id, { period3: Number(event.target.value) });
+                }
+              }}
+              onBlur={(event) =>
+                automaticTrendLineValues
+                  ? updateAutomaticTrendLineInput('period3', event.target.value, true)
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
+              }}
             />
           </label>
         )}
@@ -20271,10 +20434,28 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <span>{settingLabel('period4')}</span>
             <input
               type="number"
-              min="1"
-              max="500"
-              value={sanitizePeriod(settings.period4, defaults.period4 ?? 20)}
-              onChange={(event) => updateIndicatorSettings(indicator.id, { period4: Number(event.target.value) })}
+              min={period4Limits.min}
+              max={period4Limits.max}
+              value={
+                automaticTrendLineValues
+                  ? automaticTrendLineInputDrafts.period4 ?? String(automaticTrendLineValues.period4)
+                  : sanitizePeriod(settings.period4, defaults.period4 ?? 20)
+              }
+              onChange={(event) => {
+                if (automaticTrendLineValues) {
+                  updateAutomaticTrendLineInput('period4', event.target.value, false);
+                } else {
+                  updateIndicatorSettings(indicator.id, { period4: Number(event.target.value) });
+                }
+              }}
+              onBlur={(event) =>
+                automaticTrendLineValues
+                  ? updateAutomaticTrendLineInput('period4', event.target.value, true)
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
+              }}
             />
           </label>
         )}
@@ -20343,13 +20524,30 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <span>{settingLabel('multiplier')}</span>
             <input
               type="number"
-              min="0.1"
-              max="100000"
-              step="0.1"
-              value={settings.multiplier ?? defaults.multiplier ?? 2}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { multiplier: Number(event.target.value) })
+              min={multiplierLimits.min}
+              max={multiplierLimits.max}
+              step={multiplierLimits.step}
+              value={
+                automaticTrendLineValues
+                  ? automaticTrendLineInputDrafts.multiplier ??
+                    String(automaticTrendLineValues.multiplier)
+                  : settings.multiplier ?? defaults.multiplier ?? 2
               }
+              onChange={(event) => {
+                if (automaticTrendLineValues) {
+                  updateAutomaticTrendLineInput('multiplier', event.target.value, false);
+                } else {
+                  updateIndicatorSettings(indicator.id, { multiplier: Number(event.target.value) });
+                }
+              }}
+              onBlur={(event) =>
+                automaticTrendLineValues
+                  ? updateAutomaticTrendLineInput('multiplier', event.target.value, true)
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
+              }}
             />
           </label>
         )}
