@@ -1259,6 +1259,80 @@ test.describe('signed-out chart access', () => {
     await expect(page.locator('.instrument-legend-title')).toHaveText('BTC/USDT· 1m');
   });
 
+  test('keeps workspace UI state synchronized across pane, chart, cursor, and widget controls', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await installMarketMocks(page);
+    await page.route(
+      (url) => url.pathname.startsWith('/rest/v1/'),
+      async (route) => {
+        const isRead = route.request().method() === 'GET';
+        await route.fulfill({
+          body: isRead ? '[]' : '',
+          contentType: 'application/json',
+          status: isRead ? 200 : 204,
+        });
+      },
+    );
+    await signInAsTestUser(page);
+    await page.addInitScript(() => {
+      window.localStorage.setItem('procharting.chartLayouts', '[]');
+      window.localStorage.removeItem('procharting.activeChartLayoutId');
+    });
+    await page.goto('/');
+
+    await expect(page.getByRole('button', { name: 'Layout setup' })).toBeVisible();
+    await page.getByRole('button', { name: 'Layout setup' }).click();
+    await page.getByRole('menuitemradio', { name: '2 charts vertical split' }).click();
+
+    const paneCells = page.locator('.chart-layout-cell');
+    const secondPane = page.locator('.chart-layout-cell[data-pane-index="2"]');
+    const secondCanvas = secondPane.locator('canvas.chart-canvas');
+
+    await expect(paneCells).toHaveCount(2);
+    await secondCanvas.focus();
+    await expect(secondPane).toHaveAttribute('data-active', 'true');
+    await expect(secondPane).toHaveAttribute('aria-current', 'true');
+    await expect(secondCanvas).toHaveAttribute('data-active-pane', 'true');
+
+    const chartTypeButton = page.getByRole('button', { name: 'Chart type' });
+    await chartTypeButton.click();
+    await page.locator('#chartStyle-menu [data-menu-value="line"]').click();
+    await expect(chartTypeButton.locator('.trigger-label')).toHaveText('Line');
+    await chartTypeButton.click();
+    await expect(page.locator('#chartStyle-menu [data-menu-value="line"]')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Cursor tool, Cross' }).click();
+    await page
+      .getByRole('menu', { name: 'Cursors' })
+      .getByRole('menuitemradio', { name: 'Arrow' })
+      .click();
+    await expect(page.getByRole('button', { name: 'Cursor tool, Arrow' })).toBeVisible();
+    await expect(secondCanvas).toHaveAttribute('data-cursor-tool', 'arrow');
+
+    const widgetbar = page.getByRole('toolbar', { name: 'Widget bar' });
+    const alertsButton = widgetbar.getByRole('button', { name: 'Alerts' });
+    const widgetbarContainer = page.locator('.wb-container');
+
+    await alertsButton.click();
+    await expect(alertsButton).toHaveAttribute('data-active', 'true');
+    await expect(page.locator('.wb-page-alerts')).toBeVisible();
+    await expect(widgetbarContainer).toHaveAttribute('data-wb-open', 'true');
+
+    await page.getByRole('button', { name: 'Hide widget bar' }).click();
+    await expect(widgetbarContainer).toHaveAttribute('data-wb-open', 'false');
+    await expect(page.getByRole('button', { name: 'Show widget bar' })).toBeVisible();
+    await expect(secondPane).toHaveAttribute('data-active', 'true');
+    expect(pageErrors).toEqual([]);
+  });
+
   test('adds stable candle timestamps to persisted drawing anchors across timeframe changes', async ({ page }) => {
     await installMarketMocks(page);
     // Drawing is free for guests but the timeframe menu is not — `updateActiveTimeframe`

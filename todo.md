@@ -42,3 +42,58 @@ price labels, price-scale settings, and drawing tools unchanged.
   this task's diff.
 - In-app-browser QA passed at 1440×900 and 390×844. The chart and crosshair rendered normally,
   no plus control appeared, the setting was absent, and DevTools contained no warnings/errors.
+
+---
+
+# Introduce the first scoped Zustand workspace state slice
+
+Goal: make the first low-risk step toward decomposing `ChartWorkspace` by moving four
+low-frequency, cross-workspace UI values into a feature-local Zustand store without changing
+chart rendering, persistence, authentication gates, or user-visible behavior.
+
+## Checklist
+
+- [x] 1. Add Zustand as a direct `app/procharts` dependency and keep the existing lockfile
+  dependency graph deduplicated with `nextra-theme-docs`.
+- [x] 2. Add a per-mounted vanilla Zustand store and React provider for `activePaneIndex`,
+  `chartStyle`, `cursorTool`, and `widgetbarPage`, including value and functional setter support.
+- [x] 3. Migrate only those four `ChartWorkspace` state declarations to selector-based store
+  reads/actions; leave candles, replay buffers, canvas/pointer refs, network state, persistence,
+  dialogs, and server data in their current owners.
+- [x] 4. Add focused unit coverage for defaults, direct updates, functional updates, and store
+  instance isolation; add focused Playwright coverage for the migrated controls.
+- [x] 5. Update `ARCHITECTURE.md` with the scoped client-state boundary and explicit exclusions.
+- [x] 6. Run TypeScript, ESLint, focused unit tests, and focused Playwright tests.
+- [x] 7. Verify the chart in a real browser at desktop and mobile widths, exercise all four
+  migrated controls, and inspect DevTools for runtime errors or hydration warnings.
+- [x] 8. Review the task-only diff, remove temporary browser/test artifacts, commit, push, and
+  confirm the worktree is clean.
+
+## Notes / boundaries
+
+- The store is created once per mounted `ChartWorkspace`, not as a module singleton. This
+  preserves the previous reset-on-unmount behavior and avoids sharing mutable state across
+  Next.js requests or chart instances.
+- Store actions retain React-setter-compatible functional updates because pane clamping and
+  widget-bar toggles currently depend on them.
+- This first slice deliberately creates an extraction seam; it does not claim a rendering
+  optimization while `ChartWorkspace` remains the sole consumer of all four fields.
+
+## Review
+
+- Added `zustand@5.0.15` as a direct app dependency, deduplicated with the existing
+  `nextra-theme-docs` dependency, and kept the lockfile change limited to the root declaration.
+- Added a vanilla store factory plus React provider scoped to each mounted chart workspace.
+  Selector reads and updater-compatible actions now own active pane, chart style, cursor tool,
+  and widget-bar page; every existing consumer, saved-layout path, and auth gate remains intact.
+- Added a plain Node store regression test and an authenticated Chromium workflow covering
+  two-pane activation, chart-style selection, cursor selection, widget-page switching, and the
+  functional widget collapse update. The complete app unit suite, TypeScript check, focused
+  production ESLint, focused Playwright test, and optimized Next.js build passed.
+- In-app browser QA passed at 1440×900 and 390×844. Chart style and cursor state remained
+  synchronized through the responsive transition, the layout rendered correctly, and DevTools
+  reported no warnings or errors. The temporary viewport, browser tab, server, and Playwright
+  result file were cleaned up afterward.
+- Whole-file ESLint for `signed-out-auth.spec.ts` remains blocked by the pre-existing unused
+  `priceScaleLabelCountBeforeIndicators` variable outside this diff. Existing Next.js warnings
+  about multiple lockfiles and `experimental.turbo` also remain unchanged.

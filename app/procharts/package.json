@@ -10,10 +10,11 @@
     "start": "next start",
     "gen:icons": "node scripts/gen-icon-data.mjs",
     "lint": "next lint",
-    "test": "pnpm run test:strategy && pnpm run test:strategy-batch && pnpm run test:strategy-expressions && pnpm run test:shared-indicators && pnpm run test:replay && pnpm run test:symbol-expressions && pnpm run test:chart-layout-sync && pnpm run test:scanner && pnpm run test:scanner-export && pnpm run test:stock-provider && pnpm run test:backtester-csv && pnpm run test:backtester-service && pnpm run test:mcp-backtester",
+    "test": "pnpm run test:strategy && pnpm run test:strategy-batch && pnpm run test:strategy-expressions && pnpm run test:shared-indicators && pnpm run test:replay && pnpm run test:symbol-expressions && pnpm run test:chart-workspace-store && pnpm run test:chart-layout-sync && pnpm run test:scanner && pnpm run test:scanner-export && pnpm run test:stock-provider && pnpm run test:backtester-csv && pnpm run test:backtester-service && pnpm run test:mcp-backtester",
     "test:backtester-csv": "node --experimental-strip-types tests/backtester-csv.test.mts",
     "test:backtester-service": "node --experimental-strip-types tests/backtester-service.test.mts",
     "test:chart-layout-sync": "node --experimental-strip-types tests/chart-layout-sync.test.mts",
+    "test:chart-workspace-store": "node --experimental-strip-types tests/chart-workspace-store.test.mts",
     "test:mcp-backtester": "node --experimental-strip-types tests/mcp-backtester.test.mts",
     "test:scanner": "node --experimental-strip-types tests/scanner.test.mts",
     "test:scanner-export": "npx -y tsx --test tests/scanner-export.test.mts",
@@ -45,7 +46,8 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "redis": "5.11.0",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@phosphor-icons/core": "^2.1.1",
