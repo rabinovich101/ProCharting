@@ -142,6 +142,7 @@ export interface IndicatorSettings {
   fillColor?: string;
   histogramPositiveColor?: string;
   histogramNegativeColor?: string;
+  automaticTrendLineVersion?: number;
 }
 
 export type IndicatorCategory = 'Volume' | 'Trend' | 'Momentum' | 'Volatility' | 'Fundamental';
@@ -1124,15 +1125,18 @@ export interface AutomaticTrendLineOptions {
 
 export const AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS: AutomaticTrendLineOptions = {
   pivotBars: 5,
-  lookbackBars: 250,
+  lookbackBars: 750,
   minTouches: 3,
   maxLinesPerSide: 2,
   atrTolerance: 0.35,
 };
 
+export const AUTOMATIC_TREND_LINE_SETTINGS_VERSION = 2;
+const AUTOMATIC_TREND_LINE_LEGACY_DEFAULT_LOOKBACK = 250;
+
 export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
   pivotBars: { min: 2, max: 20 },
-  lookbackBars: { min: 30, max: 500 },
+  lookbackBars: { min: 30, max: 1500 },
   minTouches: { min: 2, max: 8 },
   maxLinesPerSide: { min: 1, max: 5 },
   atrTolerance: { min: 0.1, max: 3, step: 0.05 },
@@ -1187,6 +1191,30 @@ export const normalizeAutomaticTrendLineOptions = (
   };
 };
 
+export const migrateAutomaticTrendLineSettings = (
+  settings: IndicatorSettings,
+): IndicatorSettings => {
+  if ((settings.automaticTrendLineVersion ?? 1) >= AUTOMATIC_TREND_LINE_SETTINGS_VERSION) {
+    return { ...settings };
+  }
+
+  return {
+    ...settings,
+    ...(settings.period2 === AUTOMATIC_TREND_LINE_LEGACY_DEFAULT_LOOKBACK
+      ? { period2: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars }
+      : {}),
+    automaticTrendLineVersion: AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
+  };
+};
+
+export const migrateActiveIndicatorSettings = (indicator: ActiveIndicator): ActiveIndicator => ({
+  ...indicator,
+  settings:
+    indicator.definitionId === 'auto-trend-lines'
+      ? migrateAutomaticTrendLineSettings(indicator.settings)
+      : { ...indicator.settings },
+});
+
 export interface AutomaticTrendLine {
   kind: AutomaticTrendLineKind;
   touches: number;
@@ -1209,6 +1237,8 @@ interface AutomaticTrendLineCandidate extends Omit<AutomaticTrendLine, 'values'>
 const AUTO_TRENDLINE_MAX_PIVOTS_PER_SIDE = 40;
 const AUTO_TRENDLINE_RECENT_PIVOTS = 24;
 const AUTO_TRENDLINE_ATR_PERIOD = 14;
+const AUTO_TRENDLINE_RECOVERY_TOLERANCE_ATR = 0.35;
+const AUTO_TRENDLINE_MAX_EXCURSION_ATR = 1.5;
 
 const medianNumber = (values: number[]): number => {
   if (values.length === 0) return 0;
@@ -1246,7 +1276,8 @@ export const calculateAutomaticTrendLines = (
 ): AutomaticTrendLine[] => {
   const { pivotBars, lookbackBars, minTouches, maxLinesPerSide, atrTolerance } =
     normalizeAutomaticTrendLineOptions(options);
-  const minimumPairSpan = Math.max(pivotBars * 2, Math.round(lookbackBars * 0.04));
+  const windowBars = Math.min(lookbackBars, candles.length);
+  const minimumPairSpan = Math.max(pivotBars * 2, Math.round(windowBars * 0.04));
 
   if (
     candles.length < pivotBars * 2 + minimumPairSpan + 1 ||
@@ -1266,7 +1297,6 @@ export const calculateAutomaticTrendLines = (
 
   const lastIndex = candles.length - 1;
   const lookbackStart = Math.max(0, candles.length - lookbackBars);
-  const windowBars = lastIndex - lookbackStart + 1;
   const minimumTouchSpan = Math.max(pivotBars * 4, Math.round(windowBars * 0.1));
   const maximumTouchAge = Math.max(pivotBars * 3, Math.round(windowBars * 0.25));
   const trueRanges = trueRangeValues(candles);
@@ -1347,11 +1377,11 @@ export const calculateAutomaticTrendLines = (
         const lastTouchAge = lastIndex - lastTouch.index;
         if (touchSpan < minimumTouchSpan || lastTouchAge > maximumTouchAge) continue;
 
-        let consecutiveBodyBreaches = 0;
-        let wickBreaches = 0;
         let severitySum = 0;
         let evaluatedBars = 0;
+        let consecutiveCloseExcursions = 0;
         let invalid = false;
+        const maximumConsecutiveCloseExcursions = Math.min(5, pivotBars);
 
         for (let index = firstTouch.index; index <= lastIndex; index += 1) {
           const candle = candles[index];
@@ -1362,41 +1392,42 @@ export const calculateAutomaticTrendLines = (
           }
 
           const atr = atrAt(index);
-          const tolerance = toleranceAt(index, projected);
-          const bodyEdge =
-            kind === 'support'
-              ? Math.min(candle.open, candle.close)
-              : Math.max(candle.open, candle.close);
-          const bodyPenetration =
-            kind === 'support' ? projected - bodyEdge : bodyEdge - projected;
+          const recoveryTolerance = Math.max(
+            atr * AUTO_TRENDLINE_RECOVERY_TOLERANCE_ATR,
+            Math.abs(projected) * 1e-6,
+            1e-8,
+          );
+          const closePenetration =
+            kind === 'support' ? projected - candle.close : candle.close - projected;
           const wickPenetration =
             kind === 'support' ? projected - candle.low : candle.high - projected;
 
-          if (bodyPenetration > Math.max(2 * tolerance, 0.75 * atr)) {
-            invalid = true;
-            break;
-          }
-          consecutiveBodyBreaches = bodyPenetration > tolerance ? consecutiveBodyBreaches + 1 : 0;
-          if (consecutiveBodyBreaches >= 2 || wickPenetration > Math.max(4 * tolerance, 1.5 * atr)) {
+          if (wickPenetration > AUTO_TRENDLINE_MAX_EXCURSION_ATR * atr) {
             invalid = true;
             break;
           }
 
-          if (wickPenetration > tolerance) {
-            wickBreaches += 1;
-            severitySum += clampValue((wickPenetration - tolerance) / atr, 0, 1);
+          consecutiveCloseExcursions =
+            closePenetration > recoveryTolerance ? consecutiveCloseExcursions + 1 : 0;
+          if (consecutiveCloseExcursions > maximumConsecutiveCloseExcursions) {
+            invalid = true;
+            break;
+          }
+
+          if (wickPenetration > recoveryTolerance) {
+            severitySum += clampValue((wickPenetration - recoveryTolerance) / atr, 0, 1);
           }
           evaluatedBars += 1;
         }
 
-        if (invalid || evaluatedBars === 0 || wickBreaches / evaluatedBars > 0.1) continue;
+        if (invalid || evaluatedBars === 0) continue;
 
         const currentClose = candles[lastIndex].close;
         const currentAtr = atrAt(lastIndex);
-        const currentTolerance = toleranceAt(lastIndex, currentValue);
+        const currentExcursionAllowance = AUTO_TRENDLINE_MAX_EXCURSION_ATR * currentAtr;
         if (
-          (kind === 'support' && currentValue > currentClose + currentTolerance) ||
-          (kind === 'resistance' && currentValue < currentClose - currentTolerance) ||
+          (kind === 'support' && currentValue > currentClose + currentExcursionAllowance) ||
+          (kind === 'resistance' && currentValue < currentClose - currentExcursionAllowance) ||
           Math.abs(currentClose - currentValue) > 6 * currentAtr
         ) {
           continue;
@@ -2661,13 +2692,16 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     }
 
     case 'auto-trendlines': {
-      const trendLines = calculateAutomaticTrendLines(candles, {
-        pivotBars: period,
-        lookbackBars: period2,
-        minTouches: period3,
-        maxLinesPerSide: period4,
-        atrTolerance: multiplier,
-      });
+      const trendLines = calculateAutomaticTrendLines(
+        candles,
+        normalizeAutomaticTrendLineOptions({
+          pivotBars: settings.period ?? defaults.period,
+          lookbackBars: settings.period2 ?? defaults.period2,
+          minTouches: settings.period3 ?? defaults.period3,
+          maxLinesPerSide: settings.period4 ?? defaults.period4,
+          atrTolerance: settings.multiplier ?? defaults.multiplier,
+        }),
+      );
       if (trendLines.length === 0) return { lines: [], noData: true };
 
       return {
@@ -4079,6 +4113,7 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
       period3: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.minTouches,
       period4: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.maxLinesPerSide,
       multiplier: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.atrTolerance,
+      automaticTrendLineVersion: AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
       color: '#f23645',
       secondaryColor: '#089981',
     },

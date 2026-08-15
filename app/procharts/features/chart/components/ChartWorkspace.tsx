@@ -18,6 +18,7 @@ import { type Session, type SupabaseClient, type User } from '@supabase/supabase
 import { ProChartingLogo } from '@/components/brand-logo';
 import {
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
+  AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   INDICATOR_DEFINITIONS,
   INDICATOR_MA_TYPE_OPTIONS,
   INDICATOR_SMOOTHING_OPTIONS,
@@ -29,6 +30,7 @@ import {
   getIndicatorPane,
   getIndicatorSettingLabel,
   getAutomaticTrendLineMinimumLookbackBars,
+  migrateActiveIndicatorSettings,
   normalizeAutomaticTrendLineOptions,
   PROSCRIPT_INDICATOR_DEFINITION_ID,
   sanitizePeriod,
@@ -852,6 +854,24 @@ interface SavedChartLayout {
   drawings?: ChartDrawing[];
   panes: SavedChartPaneSnapshot[];
 }
+
+const hasPendingIndicatorSettingsMigration = (indicators: ActiveIndicator[]) =>
+  indicators.some(
+    (indicator) =>
+      indicator.definitionId === 'auto-trend-lines' &&
+      (indicator.settings.automaticTrendLineVersion ?? 1) <
+        AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
+  );
+const copyActiveIndicatorsWithMigrations = (indicators: ActiveIndicator[]) =>
+  indicators.map(migrateActiveIndicatorSettings);
+const copyIndicatorTemplateWithMigrations = (template: IndicatorTemplate): IndicatorTemplate => ({
+  ...template,
+  indicators: copyActiveIndicatorsWithMigrations(template.indicators),
+});
+const copySavedChartLayoutWithMigrations = (layout: SavedChartLayout): SavedChartLayout => ({
+  ...layout,
+  indicators: copyActiveIndicatorsWithMigrations(layout.indicators),
+});
 
 interface ChartSettingsState {
   showStatusLine: boolean;
@@ -7017,7 +7037,9 @@ const readStoredChartLayouts = (): SavedChartLayout[] => {
     const parsed = JSON.parse(raw) as unknown;
 
     return Array.isArray(parsed)
-      ? parsed.filter((layout): layout is SavedChartLayout => isChartLayoutSnapshot(layout))
+      ? parsed
+          .filter((layout): layout is SavedChartLayout => isChartLayoutSnapshot(layout))
+          .map(copySavedChartLayoutWithMigrations)
       : [];
   } catch {
     return [];
@@ -10302,14 +10324,23 @@ function ChartWorkspaceContent() {
       const parsedTemplates = JSON.parse(rawTemplates) as IndicatorTemplate[];
       if (!Array.isArray(parsedTemplates)) return;
 
-      setIndicatorTemplates(
-        parsedTemplates.filter(
-          (template) =>
-            typeof template.id === 'string' &&
-            typeof template.name === 'string' &&
-            Array.isArray(template.indicators)
-        )
+      const validTemplates = parsedTemplates.filter(
+        (template) =>
+          typeof template.id === 'string' &&
+          typeof template.name === 'string' &&
+          Array.isArray(template.indicators)
       );
+      const migrationNeeded = validTemplates.some((template) =>
+        hasPendingIndicatorSettingsMigration(template.indicators)
+      );
+      const migratedTemplates = validTemplates.map(copyIndicatorTemplateWithMigrations);
+      if (migrationNeeded) {
+        window.localStorage.setItem(
+          INDICATOR_TEMPLATE_STORAGE_KEY,
+          JSON.stringify(migratedTemplates)
+        );
+      }
+      setIndicatorTemplates(migratedTemplates);
     } catch {
       setIndicatorTemplates([]);
     }
@@ -10350,7 +10381,7 @@ function ChartWorkspaceContent() {
         window.localStorage.setItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY, 'done');
       }
 
-      const validLayouts = parsedLayouts
+      const validLayoutsBeforeMigration = parsedLayouts
         .filter(
           (layout) =>
             typeof layout.id === 'string' &&
@@ -10360,10 +10391,18 @@ function ChartWorkspaceContent() {
             Array.isArray(layout.indicators)
         )
         .slice(0, MAX_SAVED_CHART_LAYOUTS);
+      const layoutMigrationNeeded = validLayoutsBeforeMigration.some((layout) =>
+        hasPendingIndicatorSettingsMigration(layout.indicators)
+      );
+      const validLayouts = validLayoutsBeforeMigration.map(copySavedChartLayoutWithMigrations);
 
       if (validLayouts.length === 0) {
         seedDefaultSavedChartLayout();
         return;
+      }
+
+      if (layoutMigrationNeeded) {
+        window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(validLayouts));
       }
 
       const storedActiveLayoutId = window.localStorage.getItem(ACTIVE_CHART_LAYOUT_STORAGE_KEY);
@@ -19093,11 +19132,6 @@ case 'line-break':
       window.localStorage.removeItem(ACTIVE_CHART_LAYOUT_STORAGE_KEY);
     }
   };
-  const copyIndicatorsForSnapshot = (indicators: ActiveIndicator[]) =>
-    indicators.map((indicator) => ({
-      ...indicator,
-      settings: { ...indicator.settings },
-    }));
   const buildSavedChartLayout = (
     name: string,
     existingLayout?: SavedChartLayout,
@@ -19122,7 +19156,7 @@ case 'line-break':
       theme,
       layoutSync: { ...layoutSync },
       chartSettings: { ...chartSettings },
-      indicators: copyIndicatorsForSnapshot(indicatorsSnapshot),
+      indicators: copyActiveIndicatorsWithMigrations(indicatorsSnapshot),
       panes: visiblePaneSnapshots.length > 0 ? visiblePaneSnapshots : [createSavedPaneSnapshot(activePane)],
     };
   };
@@ -19251,7 +19285,7 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     setChartStyle(layout.chartStyle);
     setTheme(layout.theme);
     setChartSettings(normalizePersistedChartSettings(layout.chartSettings));
-    const restoredIndicators = copyIndicatorsForSnapshot(layout.indicators).map((indicator, index) => ({
+    const restoredIndicators = copyActiveIndicatorsWithMigrations(layout.indicators).map((indicator, index) => ({
       ...indicator,
       id: `${indicator.definitionId}-${restoreNonce}-${index}`,
     }));
@@ -19366,10 +19400,16 @@ const removeSavedChartLayout = (layoutId: string) => {
       if (cancelled || error || !data) return;
 
       const rows = data as ChartLayoutSyncRow[];
-      const remote = rows.flatMap((row) => {
+      const remoteBeforeMigration = rows.flatMap((row) => {
         const layout = fromChartLayoutRow<SavedChartLayout>(row);
         return layout ? [layout] : [];
       });
+      const remoteLayoutIdsNeedingMigration = new Set(
+        remoteBeforeMigration
+          .filter((layout) => hasPendingIndicatorSettingsMigration(layout.indicators))
+          .map((layout) => layout.id)
+      );
+      const remote = remoteBeforeMigration.map(copySavedChartLayoutWithMigrations);
       // A browser that only holds the first-run seed has nothing of the user's to defend,
       // so the account's layouts are taken wholesale. If the account is empty too the
       // merge comes back empty and the seed simply stays.
@@ -19388,7 +19428,10 @@ const removeSavedChartLayout = (layoutId: string) => {
       // push effect does not immediately echo the entire list back.
       const remoteById = new Map(remote.map((layout) => [layout.id, layout.updatedAt]));
       for (const layout of merged) {
-        if (remoteById.get(layout.id) === layout.updatedAt) {
+        if (
+          remoteById.get(layout.id) === layout.updatedAt &&
+          !remoteLayoutIdsNeedingMigration.has(layout.id)
+        ) {
           chartLayoutPushedUpdatedAtRef.current.set(layout.id, layout.updatedAt);
         }
       }
@@ -19472,8 +19515,12 @@ const removeSavedChartLayout = (layoutId: string) => {
     return () => window.clearTimeout(handle);
   }, [activeSavedLayoutId, authUser, savedChartLayouts]);
   const persistIndicatorTemplates = (templates: IndicatorTemplate[]) => {
-    setIndicatorTemplates(templates);
-    window.localStorage.setItem(INDICATOR_TEMPLATE_STORAGE_KEY, JSON.stringify(templates));
+    const migratedTemplates = templates.map(copyIndicatorTemplateWithMigrations);
+    setIndicatorTemplates(migratedTemplates);
+    window.localStorage.setItem(
+      INDICATOR_TEMPLATE_STORAGE_KEY,
+      JSON.stringify(migratedTemplates)
+    );
   };
   const saveIndicatorTemplate = () => {
     if (!requireAuthenticatedAction('templates')) return;
@@ -19484,10 +19531,7 @@ const removeSavedChartLayout = (layoutId: string) => {
       id: `template-${Date.now()}`,
       name,
       createdAt: Date.now(),
-      indicators: activeIndicators.map((indicator) => ({
-        ...indicator,
-        settings: { ...indicator.settings },
-      })),
+      indicators: copyActiveIndicatorsWithMigrations(activeIndicators),
     };
 
     persistIndicatorTemplates([nextTemplate, ...indicatorTemplates].slice(0, 8));
@@ -19504,10 +19548,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   setCollapsedPaneRowIdsByPane({});
   setMaximizedPaneRowIdByPane({});
   setAndPersistActiveIndicators(
-    template.indicators.map((indicator, index) => ({
+    copyActiveIndicatorsWithMigrations(template.indicators).map((indicator, index) => ({
       ...indicator,
       id: `${indicator.definitionId}-${Date.now()}-${index}`,
-      settings: { ...indicator.settings },
     }))
   );
   closeHeaderOverlays();
