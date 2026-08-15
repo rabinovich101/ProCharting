@@ -443,6 +443,8 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
   await expect(page.getByText('AAPL/ 1D')).toHaveCount(0);
   await expect(page.getByText('Vol · AAPL', { exact: true })).toBeVisible();
+  const symbolBadge = page.locator('.symbol-badge');
+  await expect(symbolBadge).toHaveCSS('border-radius', '50%');
   const chartBadge = page.locator('.chart-brand-badge');
   const chartLogo = chartBadge.locator('.chart-brand-logo');
   await expect(chartLogo).toBeVisible();
@@ -674,8 +676,11 @@ test('restored international stock resolves through exact symbol search', async 
   await searchResponse;
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('APC.DE');
-  const activeLogo = page.locator('.symbol-badge img');
+  const activeBadge = page.locator('.symbol-badge');
+  const activeLogo = activeBadge.locator('img');
+  await expect(activeBadge).toHaveCSS('border-radius', '50%');
   await expect(activeLogo).toHaveAttribute('src', APPLE_STOCK_LOGO_URL);
+  await expect(activeLogo).toHaveCSS('border-radius', '50%');
   await expect(activeLogo).toBeVisible();
   await expect(page.locator('.symbol-badge')).toHaveAttribute('data-symbol-logo-kind', 'stocks');
 });

@@ -1,3 +1,43 @@
+# Make symbol artwork circular
+
+Goal: render the command-bar symbol artwork as a true circle, matching the already-circular symbol
+search and watchlist badges, without changing badge dimensions, logo identity handling, exchange
+marks, or fallback behavior.
+
+## Checklist
+
+- [x] 1. Inspect every shared symbol-logo surface and confirm only the command-bar `.symbol-badge`
+  still uses a rounded-square radius while result and watchlist containers are already circular.
+- [x] 2. Change the shared command-bar badge radius to a circle with the smallest possible CSS edit.
+- [x] 3. Add a focused Playwright assertion that the selected stock badge computes to a circular
+  shape while its trusted logo remains loaded.
+- [x] 4. Run formatting, TypeScript, targeted lint, focused Playwright, and production build checks.
+- [x] 5. Verify desktop and mobile rendering in the DevTools-backed browser, inspect runtime errors,
+  and remove temporary screenshots/test artifacts.
+- [ ] 6. Review the task-only diff, update this review, commit, push, and confirm a clean worktree.
+
+## Notes / boundaries
+
+- This is a presentation-only CSS adjustment. Symbol identity, data providers, React structure, and
+  application architecture do not change, so `ARCHITECTURE.md` needs no update.
+
+## Review
+
+- Changed only the command-bar `.symbol-badge` radius from `6px` to `50%`; its existing square
+  dimensions, inherited image radius, and overflow clipping now produce a true circle without
+  changing search results, watchlists, exchange marks, or logo identity behavior.
+- Added deterministic Playwright coverage for both the active badge container and a loaded stock
+  image. TypeScript, targeted ESLint, two focused Playwright cases, and the production build pass.
+- Live AAPL checks at 1440×900 and 390×844 confirmed a 22×22 badge with `50%` container/image radii,
+  a loaded 56px-natural-width logo, and no page errors. Temporary screenshots and Playwright output
+  were removed. The repository-wide style of the touched legacy files is not currently
+  Prettier-clean, so the formatting check was kept read-only to avoid unrelated reformatting; all
+  added lines follow the local style.
+- An independent task-only diff review found no actionable issues and confirmed the selector affects
+  only the command-bar symbol surface.
+
+---
+
 # Restore stock logos and remove provider branding from the chart GUI
 
 Goal: ensure the active stock never renders a crypto or stale reused-ticker company image—including
