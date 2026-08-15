@@ -23,7 +23,7 @@ without changing the underlying market-data providers.
 - [x] 6. Run formatting, TypeScript, ESLint, focused unit tests, and focused Playwright coverage.
 - [x] 7. Verify the running chart at desktop and mobile widths in a real browser, inspect the
   restored stock logo and neutral labels visually, and confirm DevTools has no runtime errors.
-- [ ] 8. Review the task-only diff, remove temporary browser/test artifacts, commit, push, and
+- [x] 8. Review the task-only diff, remove temporary browser/test artifacts, commit, push, and
   confirm the worktree is clean.
 
 ## Notes / boundaries
@@ -53,6 +53,8 @@ without changing the underlying market-data providers.
   trusted logos, provider wording is absent, task-relevant requests succeed, and no page errors are
   reported. Expected unrelated local warnings remain for multiple lockfiles, deprecated Turbopack
   configuration, the unavailable test Supabase proxy, and the optional indicators service.
+- The implementation was committed and pushed to `codex/backtester-python` as `08b48a4`; temporary
+  Playwright and live-browser screenshots were removed before handoff.
 
 ---
 
