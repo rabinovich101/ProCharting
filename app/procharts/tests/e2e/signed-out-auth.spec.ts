@@ -1543,9 +1543,9 @@ test('adds and configures the automatic trend-line overlay', async ({ page }) =>
   await expect(pivotStrengthControl).toHaveValue('5');
   await expect(pivotStrengthControl).toHaveAttribute('min', '2');
   await expect(pivotStrengthControl).toHaveAttribute('max', '20');
-  await expect(lookbackControl).toHaveValue('250');
+  await expect(lookbackControl).toHaveValue('750');
   await expect(lookbackControl).toHaveAttribute('min', '30');
-  await expect(lookbackControl).toHaveAttribute('max', '500');
+  await expect(lookbackControl).toHaveAttribute('max', '1500');
   await expect(minimumTouchesControl).toHaveValue('3');
   await expect(minimumTouchesControl).toHaveAttribute('min', '2');
   await expect(minimumTouchesControl).toHaveAttribute('max', '8');
@@ -1567,7 +1567,7 @@ test('adds and configures the automatic trend-line overlay', async ({ page }) =>
   await expect(lookbackControl).toHaveValue('100');
   await settingsDialog.getByRole('button', { name: 'Defaults' }).click();
   await expect(pivotStrengthControl).toHaveValue('5');
-  await expect(lookbackControl).toHaveValue('250');
+  await expect(lookbackControl).toHaveValue('750');
 
   await pivotStrengthControl.fill('99');
   await pivotStrengthControl.press('Enter');
@@ -1624,12 +1624,74 @@ test('adds and configures the automatic trend-line overlay', async ({ page }) =>
               trendLineIndicator.settings?.period3,
               trendLineIndicator.settings?.period4,
               trendLineIndicator.settings?.multiplier,
+              trendLineIndicator.settings?.automaticTrendLineVersion,
             ]
           : null;
       }),
     )
-    .toEqual([20, 175, 8, 1, 3]);
+    .toEqual([20, 175, 8, 1, 3, 2]);
   expect(pageErrors).toEqual([]);
+});
+
+test('migrates legacy automatic trend-line templates before applying them', async ({ page }) => {
+  await installMarketMocks(page);
+  await signInAsTestUser(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'procharting.indicatorTemplates',
+      JSON.stringify([
+        {
+          id: 'legacy-trend-lines-template',
+          name: 'Legacy trend lines',
+          createdAt: Date.UTC(2026, 0, 1),
+          indicators: [
+            {
+              id: 'legacy-auto-trend-lines',
+              definitionId: 'auto-trend-lines',
+              visible: true,
+              settings: {
+                period: 5,
+                period2: 250,
+                period3: 3,
+                period4: 2,
+                multiplier: 0.35,
+                color: '#f23645',
+                secondaryColor: '#089981',
+              },
+            },
+          ],
+        },
+      ]),
+    );
+  });
+  await page.goto('/');
+  await getReadyCanvasBox(page);
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const raw = window.localStorage.getItem('procharting.indicatorTemplates');
+        const templates = raw ? JSON.parse(raw) : [];
+        const settings = templates[0]?.indicators?.[0]?.settings;
+        return [settings?.period2, settings?.automaticTrendLineVersion];
+      }),
+    )
+    .toEqual([750, 2]);
+
+  await page.getByRole('button', { name: 'Indicator templates' }).click();
+  await page.getByRole('menuitem', { name: 'Open template...' }).click();
+  await page.getByRole('menuitem', { name: /Legacy trend lines/ }).click();
+
+  const settingsButton = page.getByRole('button', { name: 'Settings for Auto Trend Lines' });
+  await expect(settingsButton).toBeVisible();
+  const legendRow = page.locator('.indicator-legend-row').filter({ has: settingsButton });
+  await expect(legendRow.locator('.indicator-legend-title')).toContainText(
+    'Auto TL 5 750 3 2 0.35 ATR',
+  );
+  await settingsButton.focus();
+  await settingsButton.press('Enter');
+  const settingsDialog = page.getByRole('dialog', { name: 'Auto TL' });
+  await expect(settingControlByLabel(settingsDialog, 'Lookback bars')).toHaveValue('750');
 });
 
 test('persists added indicators in the active saved layout after refresh', async ({ page }) => {

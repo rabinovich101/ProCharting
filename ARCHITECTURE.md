@@ -546,32 +546,43 @@ across market closures.
 Candidate generation is exhaustive and deterministic, but bounded. Every pair among at most 40
 anchor pivots per side proposes an exact line; the cap retains the newest 24 pivots and uniformly
 samples 16 older pivots so current structure does not erase long-duration structure. Consensus is
-still measured against every eligible pivot in the configured lookback. With the UI's 500-bar
-maximum, pair validation is bounded by `O(2 * 40² * lookback)` regardless of the total loaded
+still measured against every eligible pivot in the configured lookback. The 750-bar default can
+retain roughly three years of daily market structure, while the UI's 1500-bar maximum and fixed
+anchor cap keep pair validation bounded by `O(2 * 40² * lookback)` regardless of the total loaded
 history. Empty, short, flat-without-pivots, non-finite OHLC, or a candle whose body falls outside
 its high-low range returns no lines instead of forcing a guess or emitting invalid canvas
 coordinates. Prices may be zero or negative, as they can be for futures and spread series; ATR and
 price-relative tolerances use magnitudes and do not impose a positive-price assumption.
 The effective lookback minimum grows with pivot strength and required touch count, guaranteeing
 that the configured window is at least wide enough to hold independently clustered touches plus
-the right-side bars needed to confirm the newest pivot.
+the right-side bars needed to confirm the newest pivot. Pair-span thresholds use the number of
+candles actually available, not the configured 750-bar horizon, so a newly listed instrument is not
+silently held to a spacing requirement for history it does not have.
 
 The default confidence floor is three independent touches. Nearby pivot contacts are clustered by
 the pivot-strength window so one choppy revisit cannot impersonate several confirmations. Touch
 distance is normalized by 14-bar ATR (`ATR tolerance`, default `0.35`) with a price-relative epsilon
-for zero-range data. A candidate must also cover a meaningful span, have a recent touch, remain on
-the correct side of the current close, and project within six ATR of it. Rising, falling, and
-horizontal lines are all allowed; price integrity and consensus, rather than a hard-coded slope
-direction, decide whether the geometry is defensible.
+for zero-range data. This narrow contact tolerance is deliberately separate from the fixed maximum
+price-excursion allowance: changing how closely a pivot must fit cannot silently change what counts
+as a structural break. A candidate must also cover a meaningful span, have a recent touch, remain
+within 1.5 ATR of the correct side of the current close, and project within six ATR of it. Rising,
+falling, and horizontal lines are all allowed; price integrity and consensus, rather than a
+hard-coded slope direction, decide whether the geometry is defensible.
 
-Validation starts at the earliest accepted touch and continues through the latest candle. A deep
-body penetration, two consecutive smaller body penetrations, one large wick penetration, or wick
-violations on more than ten percent of evaluated bars invalidates the candidate. This deliberately
-keeps an isolated small liquidity sweep while dropping a line price has structurally broken. Hard
-filters establish validity first; surviving candidates are ranked by touches, normalized fit,
-span, recency, wick integrity, and current-price proximity with explicit deterministic tie-breaks.
-Two-point non-maximum suppression compares projections both now and halfway back through their
-shared span, collapsing equivalent anchor pairs without merging genuinely converging lines.
+Validation starts at the earliest accepted touch and continues through the latest candle. A wick
+may temporarily pass through the line by at most 1.5 ATR; any deeper excursion invalidates the
+candidate. Smaller body/wick crossings do not become touches and do not erase recovered structure,
+but their frequency and depth accumulate in the integrity penalty, so otherwise equivalent clean
+lines rank above repeatedly crossed ones. Excursion severity and recovery use a fixed 0.35 ATR
+structural band, independent from the configurable pivot-fit tolerance. Recovery is nevertheless
+required: more than `min(5, pivot strength)` consecutive closes beyond that band invalidate the
+line, even when every individual wick remains inside 1.5 ATR. This preserves isolated and separated
+META-like undercuts without allowing a sustained moderate break—or a widened pivot-fit setting—to
+keep stale geometry valid forever. Hard filters establish validity first; surviving candidates are
+ranked by touches, normalized fit, span, recency, wick integrity, and current-price proximity with
+explicit deterministic tie-breaks. Two-point non-maximum suppression compares projections both now
+and halfway back through their shared span, collapsing equivalent anchor pairs without merging
+genuinely converging lines.
 
 The strongest configurable number of lines per side is rendered through the existing
 `IndicatorLineSeries` contract: values stay null before the earliest accepted touch and the exact
@@ -579,6 +590,12 @@ line extends only through the latest candle. Resistance uses the indicator's pri
 support its secondary colour, while `R3` / `S4` labels and line width expose confirmation count.
 The shared trend-line option normalizer owns the calculator, legend, dialog, and persisted-input
 bounds, so the UI cannot describe or save a value different from the one used in computation.
+Saved settings carry a trend-line algorithm version. When layouts or indicator templates created by
+the original detector still contain its unversioned 250-bar default, the shared active-indicator
+copy path promotes that value once to the current 750-bar default; an explicitly versioned 250-bar
+user choice remains unchanged. Local ingestion rewrites upgraded layouts/templates immediately,
+and cloud-layout ingestion leaves upgraded rows eligible for the normal sync write-back, so the
+migration does not repeat indefinitely across sessions.
 The dialog keeps incomplete keyboard input as a local string draft; valid values continue to apply
 live, while blur, Enter, or Ok clamps the final value and synchronizes any dependent lookback bound.
 Nothing new is persisted or drawn by the canvas layer—generic active-indicator settings, layout

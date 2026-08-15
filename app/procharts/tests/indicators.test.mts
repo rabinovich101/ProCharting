@@ -37,6 +37,8 @@ import {
   getIndicatorColorLabel,
   getIndicatorLegendSuffix,
   getIndicatorSettingLabel,
+  migrateActiveIndicatorSettings,
+  migrateAutomaticTrendLineSettings,
   normalizeAutomaticTrendLineOptions,
   type Candle,
 } from '../lib/indicators';
@@ -673,6 +675,9 @@ const automaticTrendLineOptions = {
 };
 
 {
+  const defaults = normalizeAutomaticTrendLineOptions({});
+  assert(defaults.lookbackBars === 750, `default trend-line history is 750 bars, got ${defaults.lookbackBars}`);
+
   const normalized = normalizeAutomaticTrendLineOptions({
     pivotBars: 20,
     lookbackBars: 30,
@@ -683,6 +688,36 @@ const automaticTrendLineOptions = {
   assert(
     normalized.lookbackBars === 175,
     `lookback expands to the shortest feasible eight-touch window, got ${normalized.lookbackBars}`,
+  );
+  assert(
+    normalizeAutomaticTrendLineOptions({ lookbackBars: 99_999 }).lookbackBars === 1500,
+    'trend-line history remains bounded at 1500 bars',
+  );
+
+  const migratedLegacyDefaults = migrateAutomaticTrendLineSettings({ period2: 250 });
+  assert(
+    migratedLegacyDefaults.period2 === 750 &&
+      migratedLegacyDefaults.automaticTrendLineVersion === 2,
+    'unversioned saved trend lines migrate the former default lookback once',
+  );
+  const currentCustomSettings = migrateAutomaticTrendLineSettings({
+    period2: 250,
+    automaticTrendLineVersion: 2,
+  });
+  assert(
+    currentCustomSettings.period2 === 250,
+    'a current-version user-selected 250-bar lookback remains unchanged',
+  );
+  const migratedActiveIndicator = migrateActiveIndicatorSettings({
+    id: 'legacy-auto-trend-lines',
+    definitionId: 'auto-trend-lines',
+    visible: true,
+    settings: { period2: 250 },
+  });
+  assert(
+    migratedActiveIndicator.settings.period2 === 750 &&
+      migratedActiveIndicator.settings.automaticTrendLineVersion === 2,
+    'the shared active-indicator copy path migrates legacy layouts and templates',
   );
 }
 
@@ -773,6 +808,194 @@ const automaticTrendLineOptions = {
     'one isolated wick sweep does not invalidate otherwise intact support',
   );
 
+  assert(
+    JSON.stringify(supportBeforeWickSweep?.anchorIndices) === JSON.stringify([9, 93]),
+    `clean excursion fixture uses the expected support anchors, got ${supportBeforeWickSweep?.anchorIndices}`,
+  );
+  if (supportBeforeWickSweep) {
+    const excursionIndices = [14, 15, 26, 27, 38, 39, 50, 51, 62, 63, 74, 75];
+    const metaLikeExcursionFixture = fixture.map((candle) => ({ ...candle }));
+    const baselineAtr = averageTrueRangeValues(metaLikeExcursionFixture, 14);
+
+    excursionIndices.forEach((index) => {
+      const projected =
+        supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * index;
+      const atr = baselineAtr[index] ?? 1;
+      metaLikeExcursionFixture[index] = {
+        ...metaLikeExcursionFixture[index],
+        open: projected - atr,
+        high: projected + 0.3 * atr,
+        low: projected - 1.35 * atr,
+        close: projected - 0.9 * atr,
+      };
+    });
+
+    const excursionAtr = averageTrueRangeValues(metaLikeExcursionFixture, 14);
+    const excursionRatios = excursionIndices.map((index) => {
+      const projected =
+        supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * index;
+      const atr = excursionAtr[index] ?? 1;
+      const candle = metaLikeExcursionFixture[index];
+      return {
+        body: (projected - Math.min(candle.open, candle.close)) / atr,
+        wick: (projected - candle.low) / atr,
+      };
+    });
+    assert(
+      excursionRatios.every((ratio) => ratio.wick < 1.5),
+      'META-like repeated wick excursions remain inside the 1.5 ATR structural boundary',
+    );
+    assert(
+      excursionRatios.some((ratio) => ratio.body > 0.75),
+      'META-like fixture exercises body penetrations rejected by the former 0.75 ATR veto',
+    );
+
+    const afterRecoveredExcursions = calculateAutomaticTrendLines(
+      metaLikeExcursionFixture,
+      automaticTrendLineOptions,
+    );
+    const recoveredSupport = afterRecoveredExcursions.find(
+      (line) =>
+        line.kind === 'support' &&
+        JSON.stringify(line.anchorIndices) ===
+          JSON.stringify(supportBeforeWickSweep.anchorIndices),
+    );
+    assert(
+      recoveredSupport !== undefined && recoveredSupport.touches >= 8,
+      'repeated sub-1.5 ATR excursions retain the same multi-touch support structure',
+    );
+    assert(
+      recoveredSupport !== undefined && recoveredSupport.score < supportBeforeWickSweep.score,
+      'recovered excursions lower candidate integrity instead of scoring like a clean line',
+    );
+
+    const sustainedBreakFixture = fixture.map((candle) => ({ ...candle }));
+    const sustainedBreakIndices = [70, 71, 72];
+    const cleanAtr = averageTrueRangeValues(sustainedBreakFixture, 14);
+    sustainedBreakIndices.forEach((index) => {
+      const projected =
+        supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * index;
+      const atr = cleanAtr[index] ?? 1;
+      sustainedBreakFixture[index] = {
+        ...sustainedBreakFixture[index],
+        open: projected - 0.9 * atr,
+        high: projected + 0.3 * atr,
+        low: projected - 1.35 * atr,
+        close: projected - 0.9 * atr,
+      };
+    });
+    const sustainedBreakAtr = averageTrueRangeValues(sustainedBreakFixture, 14);
+    const sustainedBreakRatios = sustainedBreakIndices.map((index) => {
+      const projected =
+        supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * index;
+      const atr = sustainedBreakAtr[index] ?? 1;
+      return {
+        close: (projected - sustainedBreakFixture[index].close) / atr,
+        wick: (projected - sustainedBreakFixture[index].low) / atr,
+      };
+    });
+    assert(
+      sustainedBreakRatios.every((ratio) => ratio.close > 0.35 && ratio.wick < 1.5),
+      'sustained-break fixture crosses the recovery threshold without crossing the 1.5 ATR hard boundary',
+    );
+    const hasEquivalentSustainedSupport = (lines: ReturnType<typeof calculateAutomaticTrendLines>) =>
+      lines.some(
+        (line) =>
+          line.kind === 'support' &&
+          [20, 80].every((index) => {
+            const expected =
+              supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * index;
+            const projected = line.intercept + line.slope * index;
+            return Math.abs(projected - expected) <= 0.5 * (sustainedBreakAtr[index] ?? 1);
+          }),
+      );
+    const afterSustainedBreak = calculateAutomaticTrendLines(
+      sustainedBreakFixture,
+      automaticTrendLineOptions,
+    );
+    assert(
+      !hasEquivalentSustainedSupport(afterSustainedBreak),
+      'three consecutive moderate closes through support invalidate equivalent stale geometry',
+    );
+    [2, 3].forEach((widePivotTolerance) => {
+      assert(
+        !hasEquivalentSustainedSupport(
+          calculateAutomaticTrendLines(sustainedBreakFixture, {
+            ...automaticTrendLineOptions,
+            atrTolerance: widePivotTolerance,
+          }),
+        ),
+        `structural recovery remains fixed when pivot tolerance is widened to ${widePivotTolerance} ATR`,
+      );
+    });
+
+    const currentSweepFixture = metaLikeExcursionFixture.map((candle) => ({ ...candle }));
+    const currentIndex = currentSweepFixture.length - 1;
+    const currentProjected =
+      supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * currentIndex;
+    const currentAtrBeforeSweep = excursionAtr[currentIndex] ?? 1;
+    currentSweepFixture[currentIndex] = {
+      ...currentSweepFixture[currentIndex],
+      open: currentProjected - 0.8 * currentAtrBeforeSweep,
+      high: currentProjected + 0.3 * currentAtrBeforeSweep,
+      low: currentProjected - 1.35 * currentAtrBeforeSweep,
+      close: currentProjected - 0.9 * currentAtrBeforeSweep,
+    };
+    const currentSweepAtr = averageTrueRangeValues(currentSweepFixture, 14);
+    assert(
+      (currentProjected - currentSweepFixture[currentIndex].low) /
+          (currentSweepAtr[currentIndex] ?? 1) <
+        1.5,
+      'current-candle sweep remains inside the 1.5 ATR boundary after ATR is recomputed',
+    );
+    assert(
+      calculateAutomaticTrendLines(currentSweepFixture, automaticTrendLineOptions).some(
+        (line) =>
+          line.kind === 'support' &&
+          JSON.stringify(line.anchorIndices) ===
+            JSON.stringify(supportBeforeWickSweep.anchorIndices),
+      ),
+      'a current close temporarily below support remains eligible inside 1.5 ATR',
+    );
+
+    const deepExcursionFixture = metaLikeExcursionFixture.map((candle) => ({ ...candle }));
+    const deepIndex = 86;
+    const deepProjected =
+      supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * deepIndex;
+    const deepAtrBeforeSweep = excursionAtr[deepIndex] ?? 1;
+    deepExcursionFixture[deepIndex] = {
+      ...deepExcursionFixture[deepIndex],
+      open: deepProjected + 0.1 * deepAtrBeforeSweep,
+      high: deepProjected + 0.3 * deepAtrBeforeSweep,
+      low: deepProjected - 2.2 * deepAtrBeforeSweep,
+      close: deepProjected + 0.1 * deepAtrBeforeSweep,
+    };
+    const deepExcursionAtr = averageTrueRangeValues(deepExcursionFixture, 14);
+    assert(
+      (deepProjected - deepExcursionFixture[deepIndex].low) /
+          (deepExcursionAtr[deepIndex] ?? 1) >
+        1.5,
+      'deep excursion fixture crosses the 1.5 ATR structural boundary after ATR is recomputed',
+    );
+    const afterDeepExcursion = calculateAutomaticTrendLines(
+      deepExcursionFixture,
+      automaticTrendLineOptions,
+    );
+    assert(
+      !afterDeepExcursion.some(
+        (line) =>
+          line.kind === 'support' &&
+          [20, 80].every((index) => {
+            const expected =
+              supportBeforeWickSweep.intercept + supportBeforeWickSweep.slope * index;
+            const projected = line.intercept + line.slope * index;
+            return Math.abs(projected - expected) <= 0.5 * (deepExcursionAtr[index] ?? 1);
+          }),
+      ),
+      'a penetration beyond 1.5 ATR invalidates every approximately equivalent support geometry',
+    );
+  }
+
   const falling = calculateAutomaticTrendLines(
     makeTrendChannel(97, -0.18),
     automaticTrendLineOptions,
@@ -856,6 +1079,132 @@ const automaticTrendLineOptions = {
 }
 
 {
+  const shortDefaultFixture = makeTrendChannel(45, 0.18);
+  const shortDefaultLines = calculateAutomaticTrendLines(
+    shortDefaultFixture,
+    normalizeAutomaticTrendLineOptions({}),
+  );
+  const shortDefaultSupport = shortDefaultLines.find((line) => line.kind === 'support');
+  assert(
+    shortDefaultSupport !== undefined &&
+      shortDefaultLines.some((line) => line.kind === 'resistance'),
+    'the 750-bar default derives pair span from a newly listed symbol\'s available history',
+  );
+  assert(
+    shortDefaultSupport !== undefined &&
+      shortDefaultSupport.anchorIndices[1] - shortDefaultSupport.anchorIndices[0] <
+        Math.round(750 * 0.04),
+    'short-history support uses anchors that the former configured-lookback span would suppress',
+  );
+
+  const longHistoryFixture = makeTrendChannel(700, 0.08);
+  const longHistoryLines = calculateAutomaticTrendLines(
+    longHistoryFixture,
+    normalizeAutomaticTrendLineOptions({}),
+  );
+  assert(
+    longHistoryLines.some(
+      (line) => line.kind === 'support' && line.firstIndex < longHistoryFixture.length - 250,
+    ),
+    'the default history can retain support first confirmed more than 250 bars ago',
+  );
+
+  const computedLongHistory = computeIndicatorSeries(
+    {
+      id: 'auto-trend-lines-long-history',
+      definitionId: 'auto-trend-lines',
+      visible: true,
+      settings: { ...getIndicatorDefinition('auto-trend-lines').defaults },
+    },
+    longHistoryFixture,
+  );
+  assert(
+    computedLongHistory.lines.some((line) => {
+      const firstValueIndex = line.values.findIndex((value) => value !== null);
+      return firstValueIndex >= 0 && firstValueIndex < longHistoryFixture.length - 500;
+    }),
+    'registered indicator computation preserves the 750-bar lookback instead of applying the generic 500-period cap',
+  );
+
+  const oldMajorSupport = longHistoryLines.find(
+    (line) => line.kind === 'support' && line.firstIndex < 100,
+  );
+  assert(oldMajorSupport !== undefined, 'combined history fixture starts with an old major support');
+  if (oldMajorSupport) {
+    const combinedFixture = longHistoryFixture.map((candle) => ({ ...candle }));
+    const combinedBaseAtr = averageTrueRangeValues(combinedFixture, 14);
+    const combinedExcursionIndices = [120, 121, 360, 361];
+    combinedExcursionIndices.forEach((index) => {
+      const projected = oldMajorSupport.intercept + oldMajorSupport.slope * index;
+      const atr = combinedBaseAtr[index] ?? 1;
+      combinedFixture[index] = {
+        ...combinedFixture[index],
+        open: projected - 0.9 * atr,
+        high: projected + 0.3 * atr,
+        low: projected - 1.35 * atr,
+        close: projected - 0.9 * atr,
+      };
+    });
+    for (let index = 600; index < combinedFixture.length; index += 1) {
+      combinedFixture[index] = {
+        ...combinedFixture[index],
+        open: combinedFixture[index].open + 5,
+        high: combinedFixture[index].high + 5,
+        low: combinedFixture[index].low + 5,
+        close: combinedFixture[index].close + 5,
+      };
+    }
+
+    const combinedLines = calculateAutomaticTrendLines(
+      combinedFixture,
+      normalizeAutomaticTrendLineOptions({}),
+    );
+    const combinedAtr = averageTrueRangeValues(combinedFixture, 14);
+    assert(
+      combinedExcursionIndices.every((index) => {
+        const projected = oldMajorSupport.intercept + oldMajorSupport.slope * index;
+        const atr = combinedAtr[index] ?? 1;
+        return (
+          (projected - combinedFixture[index].close) / atr > 0.35 &&
+          (projected - combinedFixture[index].low) / atr < 1.5
+        );
+      }),
+      'combined-history undercuts cross the recovery band without exceeding 1.5 ATR',
+    );
+    const majorGeometrySurvives = combinedLines.some(
+      (line) =>
+        line.kind === 'support' &&
+        [100, 500].every((index) => {
+          const expected = oldMajorSupport.intercept + oldMajorSupport.slope * index;
+          const projected = line.intercept + line.slope * index;
+          return Math.abs(projected - expected) <= 0.2 * (combinedAtr[index] ?? 1);
+        }),
+    );
+    const newerLocalGeometrySurvives = combinedLines.some(
+      (line) =>
+        line.kind === 'support' &&
+        [620, 680].every((index) => {
+          const expected = oldMajorSupport.intercept + oldMajorSupport.slope * index + 5;
+          const projected = line.intercept + line.slope * index;
+          return Math.abs(projected - expected) <= 0.2 * (combinedAtr[index] ?? 1);
+        }),
+    );
+    assert(
+      combinedLines.filter((line) => line.kind === 'support').length === 2,
+      'combined long-history fixture exposes the old major and newer local supports under the default cap',
+    );
+    assert(
+      newerLocalGeometrySurvives,
+      'the shifted recent structure creates a genuinely competing local support',
+    );
+    assert(
+      majorGeometrySurvives,
+      'the old major support survives separated sub-1.5 ATR undercuts and newer competition',
+    );
+  }
+}
+
+{
   const twoTouchFixture = makeTrendChannel(27, -0.18);
   assert(
     calculateAutomaticTrendLines(twoTouchFixture, automaticTrendLineOptions).length === 0,
@@ -902,11 +1251,11 @@ const automaticTrendLineOptions = {
     getIndicatorLegendSuffix(definition, {
       ...definition.defaults,
       period: -10,
-      period2: 900,
+      period2: 9000,
       period3: 99,
       period4: -5,
       multiplier: 99,
-    }) === '2 500 8 1 3 ATR',
+    }) === '2 1500 8 1 3 ATR',
     'legend reports the exact bounded values used by the calculator',
   );
 }

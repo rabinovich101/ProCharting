@@ -1,3 +1,68 @@
+# Improve automatic trend lines from the META reference
+
+Goal: make `Auto Trend Lines` recover the major active structures shown in the supplied META
+recording by searching enough daily history and treating price movement through a line as a
+volatility-scaled excursion instead of an immediate structural break. Pivot contacts must remain
+precise, excursions up to `1.5 × ATR` must remain eligible but reduce line quality, and genuinely
+deeper breaks must still invalidate the candidate.
+
+## Checklist
+
+- [x] 1. Expand the default structural lookback from 250 to 750 bars and its configurable maximum
+  from 500 to 1500, migrate only unversioned saved instances still carrying the former default,
+  and preserve the existing bounded pivot sampling and deterministic runtime.
+- [x] 2. Decouple the tight ATR pivot-touch tolerance from line-break validation: keep exact
+  multi-touch anchors, allow wick/body excursions no deeper than `1.5 × ATR`, score repeated
+  excursions as lower integrity, and use the same allowance at the current candle.
+- [x] 3. Add deterministic regression coverage for repeated recovered sub-`1.5 × ATR` META-like
+  penetrations, a penetration beyond the boundary, the longer default history, normalized input
+  limits/legend values, and continued rejection of a material breakout.
+- [x] 4. Re-run the calculator against current META daily candles and compare selected line values,
+  anchors, spans, and touch counts with the supplied hand-drawn structures before accepting the
+  scoring behavior.
+- [x] 5. Update `ARCHITECTURE.md` with the longer bounded search horizon and the separate
+  touch-fit/maximum-excursion contracts.
+- [x] 6. Run the indicator unit suite, TypeScript, targeted ESLint, focused Playwright coverage, and
+  the production build; fix every task-related failure at its root cause.
+- [x] 7. Verify the live META overlay and settings at desktop/mobile sizes in a DevTools-backed
+  browser, inspect page/console errors, and remove the extracted video frames plus browser artifacts.
+- [x] 8. Review the task-only diff, record the review below, commit, push, and confirm a clean,
+  up-to-date worktree.
+
+## Notes / boundaries
+
+- `ATR tolerance` remains the narrow contact band used to decide whether a confirmed pivot is a
+  meaningful touch. The fixed `1.5 × ATR` allowance is only the maximum permissible excursion;
+  widening the touch band would manufacture weak contacts and false trend lines.
+- Repeated tolerated crossings are soft negative evidence through the existing integrity score.
+  They are not promoted to touches and cannot excuse a move beyond the hard excursion boundary;
+  a sustained run of closes through the fixed recovery band still invalidates stale structure.
+- This iteration continues to render trend lines that remain relevant at the latest candle. It does
+  not add historical broken segments, parallel-channel cloning, or future-time projections.
+
+## Review
+
+- Expanded the real structural search horizon to 750 bars by default (1500 maximum) and fixed the
+  registered computation path that previously re-capped the effective lookback at 500. Minimum
+  anchor spacing now uses available history, so new listings still produce defensible structures.
+- Separated exact pivot fit from structural validity. Wicks may recover inside the fixed 1.5 ATR
+  boundary and reduce integrity score; a deeper wick or more than `min(5, pivot strength)`
+  consecutive closes beyond the independent 0.35 ATR recovery band invalidates stale geometry.
+- Versioned the new defaults and centralized active-indicator migration across saved layouts,
+  cloud ingestion, snapshots, and indicator templates. Unversioned instances carrying the former
+  250-bar default upgrade once to 750, while a versioned user-selected 250 remains unchanged.
+- Current META daily data through 2026-08-14 still selects resistance at 674.90 and 676.95 plus
+  support at 525.91 and 547.29; the latter closely follows the user's shallow hand-drawn support.
+  Live desktop/mobile overlay QA and the final DevTools-backed META chart were nonblank and reported
+  no browser warnings or errors. Temporary video and Playwright artifacts were removed.
+- Verification passed: all 114,300 indicator checks, the complete `pnpm test` suite, TypeScript,
+  targeted production ESLint, two focused Chromium scenarios, the optimized production build, and
+  `git diff --check`. Two independent task-only reviews found no remaining P0–P2 issues after the
+  sustained-break, widened-tolerance, equivalent-geometry, short-history, long-history competition,
+  score-integrity, dispatcher, and template-migration regressions were added.
+
+---
+
 # Add an automatic trend-line indicator
 
 Goal: add a built-in price-overlay indicator that identifies the strongest current support and
