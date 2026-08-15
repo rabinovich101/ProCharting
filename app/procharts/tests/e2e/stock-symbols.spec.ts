@@ -2,6 +2,12 @@ import { expect, test, type Page, type Response } from '@playwright/test';
 
 import { signInAsTestUser } from './support/session';
 
+const APPLE_STOCK_LOGO_URL = 'https://s3-symbol-logo.tradingview.com/apple--big.svg';
+const BERKSHIRE_STOCK_LOGO_URL =
+  'https://s3-symbol-logo.tradingview.com/berkshire-hathaway--big.svg';
+const STALE_PURE_STORAGE_LOGO_URL =
+  'https://static2.finnhub.io/file/publicdatany/finnhubimage/stock_logo/PSTG.png';
+
 const createMockCandles = () => {
   const start = Date.UTC(2026, 0, 1, 0, 0, 0);
 
@@ -292,7 +298,7 @@ const installMarketMocks = async (
                 symbol: 'AAPL',
                 name: 'Apple Inc.',
                 exchange: 'NASDAQ',
-                iconUrl: 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+                iconUrl: APPLE_STOCK_LOGO_URL,
               },
               {
                 symbol: 'APLE',
@@ -305,9 +311,36 @@ const installMarketMocks = async (
                 symbol: 'APC.DE',
                 name: 'Apple Inc.',
                 exchange: 'XETRA',
-                iconUrl: 'https://s3-symbol-logo.tradingview.com/apple--big.svg',
+                iconUrl: APPLE_STOCK_LOGO_URL,
               },
             ]
+          : query === 'p'
+            ? [
+                {
+                  symbol: 'P',
+                  name: 'Everpure Inc.',
+                  exchange: 'NYSE',
+                  iconUrl: 'https://s3-symbol-logo.tradingview.com/pure-storage--big.svg',
+                },
+              ]
+          : query === 'apc.de'
+            ? [
+                {
+                  symbol: 'APC.DE',
+                  name: 'Apple Inc.',
+                  exchange: 'XETRA',
+                  iconUrl: APPLE_STOCK_LOGO_URL,
+                },
+              ]
+          : query === 'brk.b'
+            ? [
+                {
+                  symbol: 'BRK-B',
+                  name: 'Berkshire Hathaway Inc.',
+                  exchange: 'NYSE',
+                  iconUrl: BERKSHIRE_STOCK_LOGO_URL,
+                },
+              ]
           : query === 's&p'
             ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
           : [];
@@ -347,20 +380,45 @@ const installMarketMocks = async (
   await page.route(
     (url) => url.pathname === '/api/finnhub/profile',
     async (route) => {
+      const symbol = new URL(route.request().url()).searchParams.get('symbol');
       await route.fulfill({
         body: JSON.stringify({
-          profile: {
-            currency: 'USD',
-            exchange: 'NASDAQ',
-            logo: '',
-            name: 'Apple Inc',
-          },
+          profile:
+            symbol === 'P'
+              ? {
+                  currency: 'USD',
+                  exchange: 'NYSE',
+                  logo: STALE_PURE_STORAGE_LOGO_URL,
+                  name: 'Everpure Inc',
+                }
+              : {
+                  currency: 'USD',
+                  exchange: 'NASDAQ',
+                  logo: '',
+                  name: 'Apple Inc',
+                },
         }),
         contentType: 'application/json',
         status: 200,
       });
     },
   );
+};
+
+const restoreStockSymbol = async (page: Page, symbol: string) => {
+  await page.evaluate((restoredSymbol) => {
+    const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
+    const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
+    const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+    const layout = Array.isArray(layouts)
+      ? layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0]
+      : null;
+    if (!layout?.panes?.[0]) throw new Error('Expected a seeded chart layout.');
+
+    layout.panes[0].symbol = `STOCK:${restoredSymbol}`;
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+    window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
+  }, symbol);
 };
 
 test('stock symbol selection uses stock-specific display labels', async ({ page }) => {
@@ -577,6 +635,71 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
   await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
 });
 
+test('restored reused ticker rejects stale company logos', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+
+  await restoreStockSymbol(page, 'P');
+
+  const searchResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/stocks/search' && url.searchParams.get('q') === 'P';
+  });
+  const profileResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/finnhub/profile' && url.searchParams.get('symbol') === 'P';
+  });
+  await page.reload();
+  await Promise.all([searchResponse, profileResponse]);
+
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('P');
+  await expect(page.locator('.symbol-badge img')).toHaveCount(0);
+  await expect(page.locator('.symbol-badge .symbol-logo-fallback-label')).toHaveText('EV');
+  await expect(page.locator('.symbol-badge')).toHaveAttribute('data-symbol-logo-kind', 'stocks');
+  await expect(page.locator('body')).not.toContainText(/yahoo[\s-]*finance/i);
+});
+
+test('restored international stock resolves through exact symbol search', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+
+  await restoreStockSymbol(page, 'APC.DE');
+  const searchResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/stocks/search' && url.searchParams.get('q') === 'APC.DE';
+  });
+  await page.reload();
+  await searchResponse;
+
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('APC.DE');
+  const activeLogo = page.locator('.symbol-badge img');
+  await expect(activeLogo).toHaveAttribute('src', APPLE_STOCK_LOGO_URL);
+  await expect(activeLogo).toBeVisible();
+  await expect(page.locator('.symbol-badge')).toHaveAttribute('data-symbol-logo-kind', 'stocks');
+});
+
+test('restored class-share stock accepts the provider symbol separator', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+
+  await restoreStockSymbol(page, 'BRK.B');
+  const searchResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/stocks/search' && url.searchParams.get('q') === 'BRK.B';
+  });
+  await page.reload();
+  await searchResponse;
+
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('BRK.B');
+  const activeLogo = page.locator('.symbol-badge img');
+  await expect(activeLogo).toHaveAttribute('src', BERKSHIRE_STOCK_LOGO_URL);
+  await expect(activeLogo).toBeVisible();
+  await expect(page.locator('.symbol-badge')).toHaveAttribute('data-symbol-logo-kind', 'stocks');
+});
+
 test('symbol search renders supplied SVG assets and the fallback vector', async ({ page }) => {
   await installMarketMocks(page);
   await page.goto('/');
@@ -641,7 +764,7 @@ test('symbol search renders supplied SVG assets and the fallback vector', async 
   ).toBe(true);
 });
 
-test('indices tab exposes Yahoo benchmarks and selects an index through the Yahoo route', async ({ page }) => {
+test('indices tab exposes benchmarks and selects an index through the stock-data route', async ({ page }) => {
   await signInAsTestUser(page);
   await installMarketMocks(page);
   await page.goto('/');
@@ -661,11 +784,14 @@ test('indices tab exposes Yahoo benchmarks and selects an index through the Yaho
     'indices',
   );
   await expect(indexOption.locator('.symbol-result-badge img')).toHaveCount(0);
+  await expect(indexOption).not.toContainText(/yahoo[\s-]*finance/i);
+  await expect(page.locator('.symbol-search-dialog')).not.toContainText(/yahoo[\s-]*finance/i);
   await indexOption.click();
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('^GSPC');
   await expect(page.getByLabel('^GSPC 1D OHLC legend pane 1')).toBeVisible();
-  await expect(page.getByText('Indices · Yahoo Finance')).toBeVisible();
+  await expect(page.getByText('Indices · Market')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/yahoo[\s-]*finance/i);
   await expect(page.getByText('INDEX:^GSPC')).toHaveCount(0);
 });
 

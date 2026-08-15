@@ -112,7 +112,7 @@ export async function GET(request: Request) {
     request.signal.throwIfAborted();
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : 'Failed to fetch Yahoo Finance stock data.',
+        error: error instanceof Error ? error.message : 'Failed to fetch stock market data.',
       },
       { status: 502 },
     );

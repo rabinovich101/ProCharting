@@ -36,7 +36,7 @@ let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null =
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
   const chartData = await fetchYahooChartData(symbol, '1d', now, now - SNAPSHOT_LOOKBACK_MS);
   const latestCandle = chartData.candles[chartData.candles.length - 1];
-  if (!latestCandle) throw new Error(`Yahoo Finance returned no snapshot for ${symbol}.`);
+  if (!latestCandle) throw new Error(`Stock data service returned no snapshot for ${symbol}.`);
 
   const lastPrice = chartData.meta.regularMarketPrice ?? latestCandle.close;
   const previousClose =
@@ -101,7 +101,7 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(
-      { error: 'Failed to fetch Yahoo Finance stock snapshots.' },
+      { error: 'Failed to fetch stock snapshots.' },
       { status: 502 },
     );
   }

@@ -13,6 +13,11 @@ import {
   type StockCandle,
   type YahooChartData,
 } from '../app/api/stocks/_lib.ts';
+import {
+  isStockLogoIdentityMatch,
+  stockCompanyNamesMatch,
+  stockSymbolsMatch,
+} from '../lib/stockIdentity.ts';
 
 const originalFetch = globalThis.fetch;
 const originalAlpacaApiKey = process.env.ALPACA_API_KEY;
@@ -76,6 +81,85 @@ try {
   assert.equal(supportsAlpacaIntradayHistory('^GSPC', '30m'), false);
   assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), false);
   assert.equal(TRADINGVIEW_STOCK_SCAN_URL, 'https://scanner.tradingview.com/global/scan');
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://static2.finnhub.io/file/publicdatany/finnhubimage/stock_logo/PSTG.png',
+      'P',
+      'Everpure Inc.',
+    ),
+    false,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/at-and-t--big.svg',
+      'T',
+      'AT&T Inc.',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/3m--big.svg',
+      'MMM',
+      '3M Company',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/hp--big.svg',
+      'HPQ',
+      'HP Inc.',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/exxon--big.svg',
+      'XOM',
+      'Exxonmobil Holdings Corporation',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/procter-and-gamble--big.svg',
+      'PG',
+      'The Procter & Gamble Company',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/ford--big.svg',
+      'F',
+      'Ford Motor Company',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch(
+      'https://s3-symbol-logo.tradingview.com/unity--big.svg',
+      'U',
+      'Unity Software Inc.',
+    ),
+    true,
+  );
+  assert.equal(
+    isStockLogoIdentityMatch('https://example.com/assets/logo.png', 'PNG', 'PNG Energy Inc.'),
+    false,
+  );
+  assert.equal(stockCompanyNamesMatch('Everpure Inc. Class A', 'Everpure Inc'), true);
+  assert.equal(stockCompanyNamesMatch('Everpure Inc.', 'Pandora Media, Inc.'), false);
+  assert.equal(stockCompanyNamesMatch('AT&T Inc.', 'AT&T Corporation'), true);
+  assert.equal(stockCompanyNamesMatch('3M Company', '3M Co.'), true);
+  assert.equal(stockCompanyNamesMatch('HP Inc.', 'HP Incorporated'), true);
+  assert.equal(
+    stockCompanyNamesMatch('Exxonmobil Holdings Corporation', 'Exxon Mobil Corporation'),
+    true,
+  );
+  assert.equal(stockSymbolsMatch('BRK.B', 'BRK-B'), true);
+  assert.equal(stockSymbolsMatch('APC.DE', 'APC-DE'), false);
   assert.deepEqual(
     parseTradingViewSearchLogoUrls(
       {
@@ -87,6 +171,7 @@ try {
           { s: 'TSE:2788', d: ['2788', 'apple-international-co-ltd'] },
           { s: 'FWB:D90', d: ['D90', 'apple-international-co-ltd'] },
           { s: 'BCBA:AAPLC', d: ['AAPLC', 'apple'] },
+          { s: 'NYSE:P', d: ['P', 'pure-storage'] },
           { s: 'NASDAQ:BAD', d: ['BAD', '../unsafe'] },
           { s: 'NASDAQ:OTHER', d: ['OTHER', 'other'] },
         ],
@@ -99,6 +184,7 @@ try {
         { symbol: '2788.T', name: 'Apple International', exchange: 'Tokyo Stock Exchange', kind: 'stock' },
         { symbol: 'D90.F', name: 'Apple International', exchange: 'Frankfurt', kind: 'stock' },
         { symbol: 'AAPLC.BA', name: 'Apple Inc.', exchange: 'Buenos Aires', kind: 'stock' },
+        { symbol: 'P', name: 'Everpure Inc.', exchange: 'NYSE', kind: 'stock' },
         { symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' },
       ],
     ),

@@ -1,3 +1,61 @@
+# Restore stock logos and remove provider branding from the chart GUI
+
+Goal: ensure the active stock never renders a crypto or stale reused-ticker company image—including
+after a saved layout is restored—and uses a trusted issuer logo or safe stock fallback instead.
+Remove the words "Yahoo Finance" from all chart UI labels and browser-visible stock-data errors
+without changing the underlying market-data providers.
+
+## Checklist
+
+- [x] 1. Trace the stock search, logo enrichment, restored-symbol, and venue-label flows and
+  confirm restored stocks used the crypto fallback/icon path while ticker-only logo providers can
+  return stale artwork after a ticker is reassigned.
+- [x] 2. Move identity enrichment to the active-symbol lifecycle, insert a safe stock fallback,
+  restore the exact current listing through symbol search, cancel stale requests, and accept a
+  search/profile logo only when its issuer identity matches.
+- [x] 3. Replace provider-branded venue, index-description, fallback-exchange, and client-visible
+  stock API error text with neutral stock/index market wording while leaving provider routing and
+  internal technical documentation unchanged.
+- [x] 4. Add focused regression coverage for the reused `P` ticker, restored international stocks,
+  logo-identity validation, and open/closed GUI assertions proving provider branding is absent.
+- [x] 5. Update `ARCHITECTURE.md` with the active-stock identity enrichment boundary and neutral
+  presentation-label policy.
+- [x] 6. Run formatting, TypeScript, ESLint, focused unit tests, and focused Playwright coverage.
+- [x] 7. Verify the running chart at desktop and mobile widths in a real browser, inspect the
+  restored stock logo and neutral labels visually, and confirm DevTools has no runtime errors.
+- [ ] 8. Review the task-only diff, remove temporary browser/test artifacts, commit, push, and
+  confirm the worktree is clean.
+
+## Notes / boundaries
+
+- The remote chart/search/candle provider remains unchanged; this task changes identity
+  enrichment timing and presentation copy only.
+- Trusted search/Finnhub logo URLs remain preferred. Reused-ticker mismatches are deliberately
+  rejected; the generated company-initial stock badge is the safe fallback when no trusted logo
+  is available.
+- Crypto, futures, expression, saved-layout, authentication, and candle-routing behavior stay
+  outside this change.
+
+## Review
+
+- Added an active-stock identity lifecycle that restores the current issuer before using artwork,
+  rejects conflicting reused-ticker logos, aborts stale requests, supports class-share and
+  international symbols, and leaves a company-initial stock fallback when no image is trustworthy.
+- TradingView and Finnhub artwork is now checked against the current company identity. Regression
+  coverage includes the stale `P`/Pure Storage case plus `T`, `MMM`, `HPQ`, `XOM`, `PG`, `F`, `U`,
+  `BRK.B`, and `APC.DE` identity formats.
+- Removed provider-branded words from stock/index labels and browser-visible errors while keeping
+  internal provider routing unchanged. An independent final diff review found no remaining
+  actionable issues.
+- Verification passed: TypeScript, targeted ESLint, stock-provider tests, production build, all 11
+  stock-symbol Playwright tests, and a final focused reused-ticker Playwright run. Live desktop and
+  390×844 DevTools-backed browser checks confirmed `P` uses `EV` with no image, AAPL/XOM load their
+  trusted logos, provider wording is absent, task-relevant requests succeed, and no page errors are
+  reported. Expected unrelated local warnings remain for multiple lockfiles, deprecated Turbopack
+  configuration, the unavailable test Supabase proxy, and the optional indicators service.
+
+---
+
 # Remove the hover price-line plus button
 
 Goal: remove the crosshair-adjacent plus button and its price-action menu so hovering or

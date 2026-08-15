@@ -79,6 +79,11 @@ import {
   getAssetIconUrl,
   getTradingViewAssetIconUrl,
 } from '@/lib/assetIcons';
+import {
+  isStockLogoIdentityMatch,
+  stockCompanyNamesMatch,
+  stockSymbolsMatch,
+} from '@/lib/stockIdentity';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import {
   ASSET_DETAIL_STANDARDS,
@@ -2431,9 +2436,9 @@ const SYMBOL_SEARCH_OPTIONS: SymbolSearchOption[] = ([
 
 // Curated large-cap seed list for the Stocks tab. Kept separate from
 // SYMBOL_SEARCH_OPTIONS (which feeds WATCHLIST_DEFAULT_SYMBOLS into a section labeled
-// "Crypto") so stocks never leak into that default watchlist. No iconUrl here — logos are
-// backfilled lazily from Finnhub once a symbol is actually selected (see
-// backfillStockProfile), so SymbolLogo's existing fallback badge renders until then.
+// "Crypto") so stocks never leak into that default watchlist. No iconUrl here — the active
+// stock is identity-checked against exact search data before a search or profile logo is used,
+// so SymbolLogo's stock fallback renders until a trusted company image is available.
 const STOCK_SEED_OPTIONS: SymbolSearchOption[] = STOCK_SEEDS.map((entry) => ({
   symbol: `${STOCK_SYMBOL_PREFIX}${entry.symbol}`,
   base: entry.symbol,
@@ -2453,7 +2458,7 @@ const INDEX_SEED_SYMBOL_OPTIONS: SymbolSearchOption[] = INDEX_SEEDS.map(([symbol
   quote: '',
   name,
   exchange,
-  tags: ['index', 'indices', 'yahoo-finance'],
+  tags: ['index', 'indices', 'market'],
   categories: ['indices'],
   color: INDEX_SYMBOL_COLORS[index % INDEX_SYMBOL_COLORS.length]!,
 }));
@@ -6393,8 +6398,21 @@ const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption =>
       quote: '',
       name: ticker,
       exchange: VENUE_EXCHANGE_LABEL.indices,
-      tags: ['index', 'indices', 'yahoo-finance'],
+      tags: ['index', 'indices', 'market'],
       categories: ['indices'],
+      color: getGeneratedSymbolColor(symbol),
+    };
+  }
+
+  if (venue === 'stocks') {
+    return {
+      symbol,
+      base: ticker,
+      quote: '',
+      name: ticker,
+      exchange: VENUE_EXCHANGE_LABEL.stocks,
+      tags: ['stocks', 'equity'],
+      categories: ['stocks'],
       color: getGeneratedSymbolColor(symbol),
     };
   }
@@ -6557,7 +6575,7 @@ const getSymbolAssetType = (symbol: string): AssetType =>
 
 const getSymbolMarketDescription = (symbol: string) =>
   getSymbolVenue(symbol) === 'indices'
-    ? 'Indices · Yahoo Finance'
+    ? 'Indices · Market'
     : ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
 
 const getAssetStatusLabel = (assetType: AssetType) => {
@@ -6612,7 +6630,7 @@ const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; classNa
           <Coins />
         )}
         <span className="symbol-logo-fallback-label">
-          {getAssetIconFallback(option.base, option.symbol)}
+          {getAssetIconFallback(venue === 'stocks' ? option.name : option.base, option.symbol)}
         </span>
       </span>
       {iconUrl && (
@@ -8941,6 +8959,127 @@ function ChartWorkspaceContent() {
     getOscillatorIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
   useEffect(() => {
+    if (getSymbolVenue(activeSymbol) !== 'stocks') return;
+
+    const ticker = stripExchangePrefix(activeSymbol);
+    const controller = new AbortController();
+    type StockIdentity = {
+      exchange: string;
+      iconUrl?: string;
+      kind?: 'stock' | 'index';
+      name: string;
+      symbol: string;
+    };
+    const upsertStockIdentity = (identity: StockIdentity, iconUrl?: string) => {
+      setSymbolSearchOptions((current) => {
+        const optionIndex = current.findIndex((option) => option.symbol === activeSymbol);
+        const previous =
+          optionIndex >= 0
+            ? current[optionIndex]!
+            : createFallbackSymbolSearchOption(activeSymbol);
+        const trustedPreviousLogo =
+          previous.iconUrl &&
+          isStockLogoIdentityMatch(previous.iconUrl, ticker, identity.name)
+            ? previous.iconUrl
+            : undefined;
+        const next: SymbolSearchOption = {
+          symbol: activeSymbol,
+          base: ticker,
+          quote: '',
+          name: identity.name,
+          exchange: identity.exchange,
+          tags: ['stocks', 'equity'],
+          categories: ['stocks'],
+          color: previous.color,
+          ...(iconUrl || trustedPreviousLogo ? { iconUrl: iconUrl || trustedPreviousLogo } : {}),
+        };
+
+        if (optionIndex < 0) return [...current, next];
+        if (
+          previous.base === next.base &&
+          previous.quote === next.quote &&
+          previous.name === next.name &&
+          previous.exchange === next.exchange &&
+          previous.iconUrl === next.iconUrl &&
+          previous.tags.join('|') === next.tags.join('|') &&
+          previous.categories.join('|') === next.categories.join('|')
+        ) {
+          return current;
+        }
+
+        const updated = current.slice();
+        updated[optionIndex] = next;
+        return updated;
+      });
+    };
+
+    setSymbolSearchOptions((current) =>
+      current.some((option) => option.symbol === activeSymbol)
+        ? current
+        : [...current, createFallbackSymbolSearchOption(activeSymbol)]
+    );
+
+    const loadStockIdentity = async () => {
+      try {
+        const searchParams = new URLSearchParams({ q: ticker });
+        const searchResponse = await fetch(`${STOCK_SEARCH_ENDPOINT}?${searchParams}`, {
+          signal: controller.signal,
+        });
+        if (!searchResponse.ok) return;
+
+        const searchData = await searchResponse.json();
+        const stockIdentities = Array.isArray(searchData?.results)
+          ? (searchData.results as StockIdentity[]).filter(
+              (result) =>
+                result?.kind !== 'index' &&
+                typeof result.symbol === 'string' &&
+                typeof result.name === 'string' &&
+                typeof result.exchange === 'string'
+            )
+          : [];
+        const identity =
+          stockIdentities.find((result) => result.symbol === ticker) ??
+          stockIdentities.find((result) => stockSymbolsMatch(result.symbol, ticker));
+        if (!identity) return;
+
+        const searchLogo =
+          typeof identity.iconUrl === 'string' &&
+          isStockLogoIdentityMatch(identity.iconUrl, ticker, identity.name)
+            ? identity.iconUrl
+            : undefined;
+        upsertStockIdentity(identity, searchLogo);
+        if (searchLogo) return;
+
+        const profileParams = new URLSearchParams({ symbol: ticker });
+        const profileResponse = await fetch(`${FINNHUB_PROFILE_ENDPOINT}?${profileParams}`, {
+          signal: controller.signal,
+        });
+        if (!profileResponse.ok) return;
+
+        const profileData = await profileResponse.json();
+        if (!isObjectRecord(profileData?.profile)) return;
+
+        const profile = profileData.profile;
+        const profileLogo = typeof profile.logo === 'string' ? profile.logo.trim() : '';
+        const profileName = typeof profile.name === 'string' ? profile.name.trim() : '';
+        if (
+          !profileLogo ||
+          !stockCompanyNamesMatch(identity.name, profileName) ||
+          !isStockLogoIdentityMatch(profileLogo, ticker, identity.name)
+        ) {
+          return;
+        }
+        upsertStockIdentity(identity, profileLogo);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        // Company identity is supplementary; keep the stock fallback on failure.
+      }
+    };
+
+    void loadStockIdentity();
+    return () => controller.abort();
+  }, [activeSymbol]);
+  useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
     if (getSymbolVenue(activeSymbol) === 'expression' || getSymbolVenue(activeSymbol) === 'indices') return;
 
@@ -9806,7 +9945,7 @@ function ChartWorkspaceContent() {
             quote: '',
             name: result.name,
             exchange: result.exchange,
-            tags: isIndex ? ['index', 'indices', 'yahoo-finance'] : ['stocks', 'equity'],
+            tags: isIndex ? ['index', 'indices', 'market'] : ['stocks', 'equity'],
             categories: isIndex ? ['indices'] : ['stocks'],
             color: getGeneratedSymbolColor(result.symbol),
             iconUrl: result.iconUrl,
@@ -18854,28 +18993,6 @@ case 'line-break':
     setActiveSymbolSearchIndex(0);
     setHeaderPanel('symbolSearch');
   };
-  const backfillStockProfile = async (symbol: string) => {
-    const existing = symbolSearchOptions.find((option) => option.symbol === symbol);
-    if (existing?.iconUrl) return;
-
-    try {
-      const response = await fetch(`${FINNHUB_PROFILE_ENDPOINT}?symbol=${stripExchangePrefix(symbol)}`);
-      if (!response.ok) return;
-      const data = await response.json();
-      const profile = data?.profile;
-      if (!profile) return;
-
-      setSymbolSearchOptions((current) =>
-        current.map((option) =>
-          option.symbol === symbol
-            ? { ...option, iconUrl: profile.logo || option.iconUrl, name: profile.name || option.name }
-            : option
-        )
-      );
-    } catch {
-      // Logo enrichment is best-effort; leave the fallback badge in place on failure.
-    }
-  };
   const selectSymbolSearchOption = (nextSymbol: string) => {
     const expression = parseSymbolExpression(nextSymbol);
     const resolvedSymbol = expression?.symbol ?? nextSymbol;
@@ -18907,10 +19024,6 @@ case 'line-break':
     setSnapshotStatus('');
     setSettingsTarget(null);
     setMoreTarget(null);
-
-    if (getSymbolVenue(resolvedSymbol) === 'stocks') {
-      void backfillStockProfile(resolvedSymbol);
-    }
   };
   const updateActiveTimeframe = (nextTimeframe: string) => {
     // Only the daily is free. Guards the keyboard and quick-action paths too,
