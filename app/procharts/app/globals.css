@@ -482,7 +482,7 @@ summary {
   align-items: center;
   background: var(--symbol-color, var(--accent));
   border: 1px solid color-mix(in srgb, var(--symbol-color, var(--accent)) 72%, #ffffff);
-  border-radius: 6px;
+  border-radius: 50%;
   box-shadow: 0 0 0 3px var(--accent-soft);
   color: var(--accent-contrast);
   display: inline-flex;
