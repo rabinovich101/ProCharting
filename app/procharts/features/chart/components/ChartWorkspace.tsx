@@ -188,6 +188,7 @@ import {
   paneStackSizesFromPercents,
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
+import { useDismissLayer } from '@/lib/useDismissLayer';
 import {
   fromChartLayoutRow,
   isChartLayoutSnapshot,
@@ -8660,31 +8661,24 @@ function ChartWorkspaceContent() {
   // clobber the restored layout during the pre-session tick.
   const [authResolved, setAuthResolved] = useState(false);
 
-  useEffect(() => {
-    if (legendMenu === null) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
+  useDismissLayer({
+    active: legendMenu !== null,
+    priority: 'popup',
+    onOutsidePointer: (event) => {
       if (!(event.target instanceof Element) || !event.target.closest('[data-legend-context-menu]')) {
         setLegendMenu(null);
       }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    },
+    onEscape: (event) => {
       event.preventDefault();
       setLegendMenu(null);
-    };
-
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [legendMenu]);
-  useEffect(() => {
-    if (scaleSettingsPaneIndex === null) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
+    },
+  });
+  useDismissLayer({
+    active: scaleSettingsPaneIndex !== null,
+    priority: 'popup',
+    onOutsidePointer: (event) => {
+      if (scaleSettingsPaneIndex === null) return;
       if (
         !(event.target instanceof Element) ||
         !event.target.closest(
@@ -8693,20 +8687,13 @@ function ChartWorkspaceContent() {
       ) {
         closeScaleSettingsMenu(scaleSettingsPaneIndex, false);
       }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    },
+    onEscape: (event) => {
+      if (scaleSettingsPaneIndex === null) return;
       event.preventDefault();
       closeScaleSettingsMenu(scaleSettingsPaneIndex);
-    };
-
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [scaleSettingsPaneIndex]);
+    },
+  });
   useEffect(() => {
     if (
       scaleSettingsPaneIndex === null ||
@@ -11526,8 +11513,12 @@ function ChartWorkspaceContent() {
     if (!event.metaKey) togglePaneRowMaximized(paneIndex, rowId);
   };
 
-  useEffect(() => {
-    const handlePointerDown = (event: PointerEvent) => {
+  // The workspace-wide sweep is the BASE dismiss layer: it only runs when no
+  // popup or dialog is in front of it, so closing a legend menu no longer
+  // disarms the active drawing tool or clears the quick-search query.
+  useDismissLayer({
+    priority: 'base',
+    onOutsidePointer: (event) => {
       const target = event.target as Node;
       const targetElement = target instanceof Element ? target : null;
 
@@ -11554,50 +11545,51 @@ function ChartWorkspaceContent() {
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
       }
-    };
+    },
+    onEscape: () => {
+      const pendingEscapedDrawing = pendingDrawingRef.current;
+      if (
+        pendingEscapedDrawing &&
+        (pendingEscapedDrawing.tool === 'ghost-feed' ||
+          isVariableAnchorShapeDrawingTool(pendingEscapedDrawing.tool)) &&
+        pendingEscapedDrawing.anchors.length >= 2
+      ) {
+        addCompletedDrawing(
+          createChartDrawing(
+            pendingEscapedDrawing.paneIndex,
+            pendingEscapedDrawing.tool,
+            pendingEscapedDrawing.anchors
+          )
+        );
+      }
+      setOpenMenu(null);
+      setHeaderPanel(null);
+      setAuthMode(null);
+      setQuickSearchQuery('');
+      setSnapshotStatus('');
+      setAuthActionLabel('');
+      closeIndicatorSettingsRef.current(false);
+      setMoreTarget(null);
+      setActiveDrawingTool(null);
+      setActiveDrawingMenu(null);
+      setActiveDrawingToolbarMenu(null);
+      setDrawingToolbarStatus('');
+      setPendingDrawing(null);
+      setSelectedDrawingId(null);
+      closeDrawingTextEditor();
+      setContentToolDialog(null);
+      freehandDrawingRef.current = null;
+      measureDrawingDragRef.current = null;
+      drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
+      setWatchlistMenuOpen(false);
+      setWatchlistNameDialog(null);
+      setWatchlistOpenPickerOpen(false);
+    },
+  });
 
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const editableTarget = isEditableKeyboardTarget(event.target);
-
-      if (event.key === 'Escape') {
-        const pendingEscapedDrawing = pendingDrawingRef.current;
-        if (
-          pendingEscapedDrawing &&
-          (pendingEscapedDrawing.tool === 'ghost-feed' ||
-            isVariableAnchorShapeDrawingTool(pendingEscapedDrawing.tool)) &&
-          pendingEscapedDrawing.anchors.length >= 2
-        ) {
-          addCompletedDrawing(
-            createChartDrawing(
-              pendingEscapedDrawing.paneIndex,
-              pendingEscapedDrawing.tool,
-              pendingEscapedDrawing.anchors
-            )
-          );
-        }
-        setOpenMenu(null);
-        setHeaderPanel(null);
-        setAuthMode(null);
-        setQuickSearchQuery('');
-        setSnapshotStatus('');
-        setAuthActionLabel('');
-        closeIndicatorSettingsRef.current(false);
-        setMoreTarget(null);
-        setActiveDrawingTool(null);
-        setActiveDrawingMenu(null);
-        setActiveDrawingToolbarMenu(null);
-        setDrawingToolbarStatus('');
-        setPendingDrawing(null);
-        setSelectedDrawingId(null);
-        closeDrawingTextEditor();
-        setContentToolDialog(null);
-        freehandDrawingRef.current = null;
-        measureDrawingDragRef.current = null;
-        drawingDragRef.current = createDrawingDragState(activePaneIndex);
-        setWatchlistMenuOpen(false);
-        setWatchlistNameDialog(null);
-        setWatchlistOpenPickerOpen(false);
-      }
 
       // Replay transport, matching the reference's own shortcuts.
       if (replayRef.current && event.shiftKey && !event.ctrlKey && !event.metaKey && !editableTarget) {
@@ -11748,11 +11740,9 @@ function ChartWorkspaceContent() {
       }
     };
 
-    document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);

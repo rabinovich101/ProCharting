@@ -2004,6 +2004,34 @@ A repaint that depends on none of the three will not happen. If a future feature
 animates from a timer or a stream without touching state, it must call
 `markChartDirty()` itself.
 
+## Dismiss Layer Contract
+
+"Click outside or press Escape to close" is owned by one shared stack in
+`lib/useDismissLayer.ts`, not by per-surface `document` listeners. Registering a
+layer takes a priority:
+
+- `base` — the workspace-wide Escape sweep in `ChartWorkspace` (closes menus and
+  panels, disarms the active drawing tool, clears the quick-search query).
+- `popup` — a menu or flyout, such as the legend context menu or the price-scale
+  settings menu.
+- `modal` — a dialog that must win outright, such as `IndicatorEditorDialog`.
+
+**Escape is routed, not broadcast.** Only the frontmost layers receive it: the
+stack finds the highest priority currently registered and calls every layer at
+that priority. Two open popups therefore both close, but an open popup stops the
+base sweep from running underneath it. Before this existed, three independent
+Escape handlers acted on one keypress, so dismissing a legend context menu also
+disarmed your drawing tool and deselected the current drawing.
+
+**Outside-pointer is deliberately still broadcast** to every layer. Those
+handlers already scope themselves to their own container, and closing several
+unrelated surfaces on a single outside click is the intended behavior.
+
+A modal no longer needs `stopImmediatePropagation()` to outrank the workspace —
+priority does that. Handlers are held in a ref, so a new closure each render does
+not re-register the layer mid-keypress. `tests/e2e/dismiss-layer.spec.ts` pins
+both halves of the split.
+
 Wheel zoom is bound as a **native** `wheel` listener with `{ passive: false }`,
 not as React's `onWheel` prop. React attaches `wheel`, `touchstart` and
 `touchmove` to the root as passive listeners, so `preventDefault()` inside a

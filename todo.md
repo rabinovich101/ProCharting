@@ -67,10 +67,19 @@ the bundle half of that table.
       - [ ] Backtester poll amplification (`run?.completed` in the results/trades deps). **Not a
             free win and not done:** dropping it cuts request volume ~3×, but it also stops results
             streaming in while a run is active. That is a product trade-off, not a perf commit.
-      - [ ] Consolidate the four outside-click/Escape effects; localStorage envelope. The envelope
-            item hides a real bug worth its own commit: `procharting.proscript.source.v1` is read
-            **and written** by both `StrategyLab` and `BacktesterClient`, so editing in one silently
-            overwrites the other.
+      - [x] The four outside-click/Escape effects → one dismiss stack (`lib/useDismissLayer.ts`),
+            documented under ARCHITECTURE.md §"Dismiss Layer Contract". This turned out to be a
+            **behavior fix, not a perf one** — the listeners were registered on menu open/close, not
+            in any hot path. The bug it removes: Escape on a legend context menu also ran the
+            workspace sweep, which disarms the active drawing tool, deselects the current drawing
+            and clears the quick-search query. Escape is now routed to the frontmost layer;
+            outside-pointer stays broadcast. `tests/e2e/dismiss-layer.spec.ts` pins both halves.
+            Also fixed in passing: the Escape branch built its drag state from `activePaneIndex`
+            captured in a `[]`-dep effect, so it always read the mount-time pane. It now uses
+            `activePaneIndexRef.current`, matching the sibling shortcut branches.
+      - [ ] localStorage envelope for `procharting.chartLayouts` / `procharting.drawings` — still
+            open. **The `procharting.proscript.source.v1` collision is NOT a bug to split** — see
+            "Notes / boundaries".
 - [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
       against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
 - [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
