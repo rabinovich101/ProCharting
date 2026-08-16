@@ -185,6 +185,19 @@ import {
   useChartWorkspaceStore,
 } from '@/features/chart/state/chart-workspace-store-provider';
 import type { Candle } from '@/features/chart/types/market';
+import type {
+  CanvasDrawSize,
+  ChartCanvasArea,
+  ChartInteractionBounds,
+  ChartVisualLayout,
+  MousePosition,
+  OscillatorPaneArea,
+  Palette,
+  PriceRange,
+  RailZoomMarquee,
+  ThemeName,
+  ViewRange,
+} from '@/features/chart/types/rendering';
 import {
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
@@ -271,53 +284,6 @@ import {
   X,
 } from 'lucide-react';
 
-/** Screen-space rectangle of the left-rail zoom marquee, in canvas pixels. */
-interface RailZoomMarquee {
-  paneIndex: number;
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-interface MousePosition {
-  x: number;
-  y: number;
-  dataY: number;
-  logicalIndex: number;
-}
-
-interface ViewRange {
-  startIndex: number;
-  endIndex: number;
-  candlesPerView: number;
-}
-
-interface PriceRange {
-  minPrice: number;
-  maxPrice: number;
-}
-
-interface Palette {
-  canvasTop: string;
-  canvasBottom: string;
-  grid: string;
-  gridStrong: string;
-  text: string;
-  textBright: string;
-  crosshair: string;
-  axisBg: string;
-  axisBorder: string;
-  green: string;
-  red: string;
-  greenSoft: string;
-  redSoft: string;
-  wick: string;
-  line: string;
-  ma: string;
-  volume: string;
-}
-
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'renko',
   'line-break',
@@ -325,7 +291,6 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'point-figure',
   'range',
 ]);
-type ThemeName = 'dark' | 'light';
 type PriceScaleMode = 'regular' | 'percent' | 'indexed-to-100' | 'logarithmic';
 type PriceScalePosition = 'left' | 'right';
 interface PriceScaleAppearance {
@@ -487,32 +452,10 @@ interface ChartTouchGestureState {
   startMidX: number;
 }
 
-interface ChartCanvasArea {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-interface CanvasDrawSize {
-  width: number;
-  height: number;
-  dpr: number;
-}
-
 interface DrawingRenderedSegment {
   start: { x: number; y: number };
   end: { x: number; y: number };
   muted?: boolean;
-}
-
-interface ChartInteractionBounds {
-  minPrice: number;
-  maxPrice: number;
-  priceScaleBase: number;
-  chartArea: ChartCanvasArea;
-  crosshairAreas: ChartCanvasArea[];
-  timeScaleArea: ChartCanvasArea;
 }
 
 interface ChartDrawingAnchor {
@@ -717,22 +660,6 @@ interface DrawingMenuSectionEntry {
 }
 
 type DrawingMenuEntry = DrawingMenuToolEntry | DrawingMenuSectionEntry;
-
-interface OscillatorPaneArea extends ChartCanvasArea {
-  indicator: ActiveIndicator;
-}
-
-interface ChartVisualLayout {
-  chartArea: ChartCanvasArea;
-  volumeArea: ChartCanvasArea;
-  oscillatorPaneAreas: OscillatorPaneArea[];
-  crosshairAreas: ChartCanvasArea[];
-  timeScaleArea: ChartCanvasArea;
-  rightAxisWidth: number;
-  bottomAxisHeight: number;
-  compactChart: boolean;
-  narrowChart: boolean;
-}
 
 interface IndicatorLegendTarget {
   indicatorId: string;
