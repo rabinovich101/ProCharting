@@ -41,10 +41,19 @@ the bundle half of that table.
       - [ ] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
       - `ProScriptEditor` deliberately not split: it is the backtester's primary editor, visible
         on load, so deferring it would only add a loading gap.
-- [ ] **4. Re-render and client hot spots** — indicators-dropdown guard+memo, `Map`-indexed
-      lookups, scanner table memo + `content-visibility`, `useDeferredValue` on search,
-      derived-state effects deleted, `setAndPersistActiveIndicators` updater overload, AuthGate
-      not fetching while signed out, duplicate Supabase subscription, backtester poll amplification.
+- [~] **4. Re-render and client hot spots** — partially done.
+      - [x] indicators-dropdown gated on `isOpen` + memoized, hoisted `Intl.Collator`.
+      - [x] `getIndicatorDefinition` reads from a `Map` instead of a 92-entry `.find()`.
+      - [x] `setAndPersistActiveIndicators` accepts an updater — **a correctness fix**, not perf:
+            all 12 sites built the next array from a possibly stale render closure.
+      - [ ] Scanner table `React.memo` + stable props + `content-visibility` on rows.
+      - [ ] `useDeferredValue` on `symbolSearchQuery` and the universe dialog search.
+      - [ ] Delete the derived-state effects; move interaction effects into handlers.
+      - [ ] `lib/indicators.ts` lazy column arrays in `computeIndicatorSeries`; rolling median.
+      - [ ] Watchlist `resolveWatchlistOption` double-`.find()`; scanner `FILTER_RAIL_FIELDS` map.
+      - [ ] AuthGate signed-out fetching + duplicate Supabase subscription + backtester poll
+            amplification — see the note below on why these were left.
+      - [ ] Consolidate the four outside-click/Escape effects; localStorage envelope.
 - [ ] **5. React Compiler** — enable, measure, keep only if the suite and traces agree.
 - [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
       Leaf-first, one module per commit, full e2e after each.
@@ -98,6 +107,13 @@ Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
   route fetches no server data, so the boundary buys nothing and only delays interactivity for
   tests and users alike. A streamed shell is only worth it once there is server work to stream
   around.
+- **The AuthGate / scanner-subscription items are coupled, and left together on purpose.** The
+  blurred workspace behind the sign-in wall is a deliberate conversion feature ("see what an
+  account buys you"), so the fix is not to stop rendering `{children}` — it is to gate the *fetch*
+  effects on `user`. That means `ScannerClient` reading the auth user it already has via
+  `useSupabaseAuthUser` instead of opening its own second `onAuthStateChange` subscription, i.e.
+  finding 4.9 and 4.10 are one change to the scanner's auth/data flow. `scanner.spec.ts` is
+  currently green, so this wants doing deliberately with that spec as the gate, not tacked on.
 - **Emoji/icon data (~96 KB) needs a real refactor, not a dynamic import.** `EMOJI_CATEGORIES` and
   `ICON_CATEGORIES` are read at mount (`useState` initializers) and by `getIconGlyphById` when
   rendering *already-placed* icon drawings, so they cannot simply move behind an `await import()`.
