@@ -90,10 +90,13 @@ the bundle half of that table.
             `resolvedUiFontStack` memo moved with it and stays module-scoped.
       - [x] `features/chart/types/rendering.ts` (`23ef026`) — the 11 chart-frame types.
             Type-only, so runtime is unchanged by construction.
-      - [ ] Remaining 6.1 leaves: `clamp`/`minOf`/`maxOf` → `lib/math.ts`, then
-            `colorToInputValue`/`hexToRgba` → `lib/color.ts` (color depends on `clamp`, so math
-            must land first). `getChannelFillColor` cannot go with them until `ChartDrawing`
-            moves — it is the one color helper that needs a drawing type.
+      - [x] `features/chart/lib/math.ts` + `features/chart/lib/color.ts` (`a1d468a`) —
+            `clamp`/`minOf`/`maxOf`, then `colorToInputValue`/`hexToRgba`. Math landed first
+            because `colorToInputValue` clamps its parsed rgb channels. `getChannelFillColor`
+            stayed behind as predicted — it is the one color helper that takes a `ChartDrawing`,
+            so it moves when the drawing types do. Swept up two dead imports the previous two
+            extractions left (`CHART_AXIS_FONT_FALLBACK`, `OscillatorPaneArea`), both ESLint
+            errors on the tree before this commit.
       - [ ] 6.2 `drawChart` (1,693 lines) → painter modules. Now expressible: the geometry types
             and font helpers it needs are outside the component module.
 
@@ -320,16 +323,23 @@ The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon spl
 generator refactor), **two product calls raised rather than committed** (backtester poll
 amplification, the shared ProScript source key), and **phase 6 started** — see below.
 
-### Phase 6 — first two extractions
+### Phase 6 — leaf extractions so far
 
 | Commit | Module | ChartWorkspace.tsx |
 | --- | --- | --- |
 | `60087c6` | `features/chart/lib/canvas-text.ts` | 27,329 → 27,284 |
 | `23ef026` | `features/chart/types/rendering.ts` | 27,284 → 27,211 |
+| `a1d468a` | `features/chart/lib/math.ts` + `lib/color.ts` | 27,211 → 27,162 |
 
-Both verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
+All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
-remembered number. All three runs returned exactly the same 16 failures.
+remembered number. Every run returned exactly the same 16 failures.
+
+**ESLint does not stay clean by itself across an extraction — check it, don't assume it.** Both
+earlier commits left an import behind that nothing used any more (`CHART_AXIS_FONT_FALLBACK` after
+the font helpers moved, `OscillatorPaneArea` after the types moved), and both were sitting as
+errors on the tree at `8149644`. `tsc` is silent about them; `npx eslint <file>` is what catches
+it. Run it on the component **and** the new module after every move.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
