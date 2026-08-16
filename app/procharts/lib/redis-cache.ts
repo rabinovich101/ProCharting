@@ -92,3 +92,23 @@ export const createRedisJsonCache = (resolveClient: () => Promise<RedisJsonClien
 });
 
 export const redisJsonCache = createRedisJsonCache(getRedisClient);
+
+/**
+ * Insert into an in-process L1 cache while keeping it bounded.
+ *
+ * The route-local `Map` caches in front of Redis had no size limit, and several are keyed
+ * by something the caller controls — the crypto quotes key is the whole requested symbol
+ * list — so the key space, and with it the process's memory, grew without end. A `Map`
+ * iterates in insertion order, so deleting before setting makes the first key the least
+ * recently written, which is the one to drop. This is the same eviction
+ * `writeTechnicalsMemoryCache` in lib/scannerProviders.ts already uses.
+ */
+export const setBoundedCacheEntry = <K, V>(cache: Map<K, V>, key: K, value: V, maxEntries: number) => {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+};

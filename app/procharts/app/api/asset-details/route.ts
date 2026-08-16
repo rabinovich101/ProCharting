@@ -5,7 +5,7 @@ import {
   normalizeFuturesDetails,
   normalizeStockDetails,
 } from '@/lib/assetDetailsProviders';
-import { redisJsonCache } from '@/lib/redis-cache';
+import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,6 +25,8 @@ const ALLOWED_VENUES = new Set([
 ]);
 
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
+// Keyed by symbol+venue, so the key space follows whatever callers ask for.
+const CACHE_MAX_ENTRIES = 500;
 
 const fetchJson = async (url: string | URL): Promise<unknown> => {
   const response = await fetch(url, { cache: 'no-store' });
@@ -147,7 +149,7 @@ export async function GET(request: Request) {
 
   const redisCached = await redisJsonCache.get<AssetDetails>(`asset-details:${key}`);
   if (redisCached) {
-    cache.set(key, { details: redisCached, expiresAt: now + ttl });
+    setBoundedCacheEntry(cache, key, { details: redisCached, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
     return NextResponse.json({ details: redisCached });
   }
 
@@ -158,7 +160,7 @@ export async function GET(request: Request) {
         : assetType === 'futures'
           ? await loadFuturesDetails(venue, symbol, base)
           : await loadCryptoDetails(symbol, base);
-    cache.set(key, { details, expiresAt: now + ttl });
+    setBoundedCacheEntry(cache, key, { details, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
     await redisJsonCache.set(`asset-details:${key}`, details, ttl);
 
     return NextResponse.json(

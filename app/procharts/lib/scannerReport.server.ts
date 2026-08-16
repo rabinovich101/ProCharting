@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import PDFDocument from 'pdfkit';
@@ -22,6 +23,17 @@ export interface ScannerReportInput {
 const fontRoot = path.join(process.cwd(), 'node_modules', 'dejavu-fonts-ttf');
 const regularFontPath = path.join(fontRoot, 'ttf', 'DejaVuSans.ttf');
 const boldFontPath = path.join(fontRoot, 'ttf', 'DejaVuSans-Bold.ttf');
+
+/**
+ * The two faces, read once at module load.
+ *
+ * registerFont() accepts a path, but pdfkit then does a synchronous readFileSync on it
+ * (PDFFont.open), so passing paths re-read ~1.4 MB of TTF off disk and blocked the event
+ * loop on *every* PDF export — inside a route that otherwise goes out of its way to yield.
+ * Buffers are read once here and handed to pdfkit directly.
+ */
+const regularFontData = readFileSync(regularFontPath);
+const boldFontData = readFileSync(boldFontPath);
 
 const PDF_COLORS = {
   accent: '#2962ff',
@@ -130,8 +142,8 @@ export const createScannerPdf = (
     document.on('error', reject);
     document.on('end', () => resolve(Buffer.concat(chunks)));
 
-    document.registerFont('ReportRegular', regularFontPath);
-    document.registerFont('ReportBold', boldFontPath);
+    document.registerFont('ReportRegular', regularFontData);
+    document.registerFont('ReportBold', boldFontData);
 
     const margin = 28;
     const pageWidth = document.page.width;

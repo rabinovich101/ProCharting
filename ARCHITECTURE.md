@@ -1341,6 +1341,20 @@ and Yahoo stock snapshots. Historical candle, live quote-stream/SSE, admin,
 auth, user-tracking, and request-specific endpoints intentionally do not use
 Redis because their data is live, private, or request-bound.
 
+The in-process L1 `Map`s are bounded through `setBoundedCacheEntry`
+(`lib/redis-cache.ts`), which evicts in insertion order. Several are keyed by
+caller-controlled strings — the crypto quotes key is the entire requested symbol
+list — so without a cap the key space, and the process's memory, grew without
+limit.
+
+`app/api/stocks/stream` is an exception to the "live data is not cached" rule
+above. It polls Yahoo every 15s *per SSE connection per symbol*, so upstream load
+scaled with the number of viewers rather than the number of symbols. It now
+shares a short-TTL in-process cache that also holds the in-flight promise, so
+concurrent pollers coalesce onto one request instead of stampeding. The cached
+value is the chart response only; each caller still derives its session quote
+from its own clock.
+
 Root Docker Compose runs a private, non-persistent `redis:7-alpine` service
 and provides `redis://redis:6379` to the app by default. VM and managed
 deployments opt in through the private `REDIS_URL` runtime value; it must never
@@ -1939,6 +1953,41 @@ Visible oscillator indicator legend rows are portalled into each chart pane
 stack and positioned from their lower-pane row refs. This keeps the compact
 TradingView-style name/value/action label pinned to the top-left of the
 indicator pane instead of floating inside the price pane legend layer.
+
+## Chart Render Loop Contract
+
+`ChartWorkspace` owns one `requestAnimationFrame` loop, and it is the only
+caller of `drawChart` and `drawIndicatorPaneCanvas`. The loop repaints **only
+when the canvas is marked dirty** — it previously repainted every pane on every
+frame unconditionally, which kept a core busy on a chart nobody was touching.
+
+Anything that changes what the canvas shows must mark it dirty. There are three
+routes, and new code has to use one of them:
+
+1. **A React render.** The component body sets the flag unconditionally. This is
+   the catch-all, and it is why replay steps, live bars and indicator recomputes
+   repaint correctly even though none of them appear in the render effect's
+   dependency array.
+2. **A pointer move.** `updatePaneHoverAtPoint` and its indicator-pane twin write
+   `paneHoverStatesRef` with no render at all, so they call `markChartDirty()`
+   directly. Note the split: the crosshair follows the pointer continuously,
+   while `requestLegendRender()` re-renders React only when the hovered *bar*
+   changes. Those are two different cadences and must not be collapsed.
+3. **Wall-clock drift.** "Countdown to bar close" is painted from `Date.now()`
+   inside `drawChart`, so it is the one thing that goes stale with neither a
+   render nor a pointer move. The loop ticks it at `COUNTDOWN_FRAME_INTERVAL_MS`
+   (250ms), and only while some visible pane actually enables the setting.
+
+A repaint that depends on none of the three will not happen. If a future feature
+animates from a timer or a stream without touching state, it must call
+`markChartDirty()` itself.
+
+Wheel zoom is bound as a **native** `wheel` listener with `{ passive: false }`,
+not as React's `onWheel` prop. React attaches `wheel`, `touchstart` and
+`touchmove` to the root as passive listeners, so `preventDefault()` inside a
+React wheel handler is silently a no-op and the page scrolls anyway. Touch
+panning is the opposite case and is intentionally left on React's handlers: it
+never calls `preventDefault()` and relies on `touch-action: none` in the CSS.
 
 Status/OHLC and indicator legend left alignment is owned by
 `app/procharts/app/globals.css`; both overlays use a tight

@@ -73,7 +73,7 @@ export const normalizePaneStackSizes = (
  */
 export const orderPaneStackSizes = (
   sizes: ChartPaneStackSize[],
-  orderedRowIds: string[]
+  orderedRowIds: readonly string[]
 ): ChartPaneStackSize[] => {
   const sizeById = new Map(sizes.map((size) => [size.id, size]));
   const ordered = orderedRowIds
