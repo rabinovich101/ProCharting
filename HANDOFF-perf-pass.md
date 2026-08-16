@@ -71,14 +71,13 @@ return). Leaf-first, one module per commit, full e2e after each. Multi-session; 
 that the compiler is a known-safe replacement for phase 4's hand-placed memoization if this step
 ever strips it out.
 
-**Still open, and both are product calls rather than perf work:**
-- Backtester poll amplification (`run?.completed` in the results/trades effect deps). Cuts request
-  volume ~3× but stops results streaming in during an active run.
-- `procharting.proscript.source.v1` is read **and written** by both `StrategyLab` and
-  `BacktesterClient`. The plan called this a collision; on inspection it looks like a deliberate
-  hand-off (same default source, and "Advanced backtesting →" passes symbol/timeframe in the URL
-  while the source rides storage). The genuine complaint is the reverse direction. Options in
-  `todo.md`.
+**Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
+the results/trades effect deps). Dropping it cuts request volume ~3× but stops results streaming in
+during an active run.
+
+**Closed, do not reopen as a bug:** the shared `procharting.proscript.source.v1` key is intended
+behavior, confirmed by the owner. It is a deliberate Strategy Lab → backtester hand-off, not the
+collision the plan called it. Do not split it.
 
 **Security follow-up** (the two audit findings are fixed, but only halfway by design):
 `lib/backtester-auth.ts` gives the run-scoped routes *authentication*, not authorization — nothing

@@ -229,16 +229,15 @@ failures were silent and both looked like good news.
   `migrateStoredChartLayouts(layouts, fromVersion)` gets exactly that, with no format change, no
   spec churn and no data risk. Browsers holding the old `countdownDefaultOff` flag are read as
   already-v1, and the flag is removed on next load.
-- **`procharting.proscript.source.v1` is shared on purpose, as far as the code shows — this needs a
-  product decision, not a refactor.** It is read and written by both `StrategyLab` and
-  `BacktesterClient`, which the plan called a collision. But both editors default to the *same*
-  `DEFAULT_PROSCRIPT_SOURCE`, and `StrategyLab` renders an "Advanced backtesting →" link that passes
-  `symbol` and `timeframe` in the URL while the source rides along in storage. That reads as a
-  deliberate escalation path: keep editing the same strategy in the fuller tool. Splitting the keys
-  would break that hand-off. The genuine complaint is the *reverse* direction — editing in the
-  backtester silently rewrites your Strategy Lab draft with no indication. Options are (a) leave it,
-  (b) make the hand-off explicit and one-way (carry the source through the link, separate keys
-  otherwise), or (c) keep sharing but surface it in the UI. **Left as-is pending that call.**
+- **`procharting.proscript.source.v1` is shared on purpose. Working as designed — do not "fix" it.**
+  It is read and written by both `StrategyLab` and `BacktesterClient`, which the plan called a
+  collision. It is not one: both editors default to the *same* `DEFAULT_PROSCRIPT_SOURCE`, and
+  `StrategyLab` renders an "Advanced backtesting →" link that passes `symbol` and `timeframe` in the
+  URL while the source rides along in storage. That is a deliberate escalation path — keep editing
+  the same strategy in the fuller tool — and splitting the keys would break it. **Confirmed as
+  intended behavior by the owner (2026-08-16)**, with the known trade-off accepted: editing in the
+  backtester also rewrites the Strategy Lab draft. Reopen only as a UI-affordance question, never as
+  a storage bug.
 - Rules audited and found genuinely **clean** — do not "fix" them: `rerender-no-inline-components`,
   `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
   `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
