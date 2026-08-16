@@ -67,7 +67,8 @@ the bundle half of that table.
             item hides a real bug worth its own commit: `procharting.proscript.source.v1` is read
             **and written** by both `StrategyLab` and `BacktesterClient`, so editing in one silently
             overwrites the other.
-- [ ] **5. React Compiler** — enable, measure, keep only if the suite and traces agree.
+- [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
+      against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
 - [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
       Leaf-first, one module per commit, full e2e after each.
 
@@ -89,6 +90,51 @@ parallelised; three sequential Supabase round-trips moved off the sign-out path;
 the SSE stream no longer scales with the number of viewers.
 
 Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
+
+## Phase 5 — React Compiler: evaluated and reverted
+
+`experimental.reactCompiler: true` (Next 15.4.5 — verified the key is still under `experimental` in
+this version's `config-shared.d.ts`; it moves to top level later) plus `babel-plugin-react-compiler`.
+
+**It works, and it is correctness-safe.** Full e2e with it enabled returned the *identical* spec
+list to baseline. `tsc`, ESLint and the unit suite were green. The compiler genuinely ran — verified
+three ways rather than assumed: `react-compiler-healthcheck` reported 47/47 components in
+`features/` and 5/5 in `ChartWorkspace.tsx`; the production build emitted memo-cache call sites; and
+every route grew. Worth noting the prediction it falsified: `chartDirtyRef.current = true` is a ref
+mutation during render, which looked like a guaranteed Rules-of-React bailout on the hottest
+component. It is not — the compiler compiled it, and `panicThreshold` defaults to `none`, so
+anything it *cannot* compile is skipped rather than broken.
+
+**It was reverted because it bought nothing measurable and is not free.**
+
+| Surface (CDP `ScriptDuration`, 3 runs) | Compiler off | Compiler on |
+| --- | --- | --- |
+| Symbol-search 7-key burst | 574 / 630 / 637 ms | 565 / 605 / 606 ms |
+| Chart crosshair 40-move burst | 792 / 801 / 820 ms | 771 / 874 / 894 ms |
+| Chart repaints over that burst | 64–65 | 64–67 (invariant intact) |
+
+The ranges overlap in both directions; the chart is if anything slightly worse. Cost side: `/page`
++7 KB, `/backtester` +14 KB, `/scanner` +4 KB, `/docs/*` +24 KB, largest chunk 734 → 741 KB, and
+build CPU 48.9 → 56.4 s user (+15%; wall time was flat at ~29 s, the extra Babel work absorbed by
+parallelism).
+
+This is the outcome the handoff predicted: **the compiler had to beat phase 4's hand-placed
+`React.memo`/`useMemo`/`useCallback`/`useDeferredValue`, not an unmemoized baseline**, and on the two
+surfaces that matter it drew level. Revisit if phase 6 ever removes the explicit memoization — the
+compiler is the natural replacement for it, and it is now known to pass the suite.
+
+**Two dead probes on the way to those numbers**, both caught by a validity gate rather than believed:
+1. `PerformanceObserver('longtask')` — the metric phase 4 used — is now **blind on this app**. It
+   only reports tasks over 50 ms, and phase 4 already broke the symbol-search burst into many small
+   tasks, so it returned a flat `entries=1, 65 ms` in *every* condition. It measured page load, not
+   typing. CDP `Performance.getMetrics().ScriptDuration` sees all script time and is the right
+   instrument now.
+2. The first chart probe mocked `**/api/**` to `[]`, so there were no candles, and it reported a
+   confident `5 ms` with `paints=0`. Asserting `paints > 0` (hooking `setTransform`, the call
+   `drawChart` actually clears with) is what caught it.
+
+Adding to the handoff's standing advice: **assert the probe observed something, in the probe.** Both
+failures were silent and both looked like good news.
 
 ## Notes / boundaries
 
