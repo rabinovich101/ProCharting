@@ -83,8 +83,19 @@ the bundle half of that table.
             split** — also below, and it needs your call.
 - [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
       against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
-- [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
-      Leaf-first, one module per commit, full e2e after each.
+- [~] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
+      Leaf-first, one module per commit, full e2e after each. **Started; 6.1 under way.**
+      - [x] `features/chart/lib/canvas-text.ts` (`60087c6`) — `getUiFontStack`, `getCanvasFont`,
+            `fitCanvasText`, `getFittedCanvasFontSize`, `CHART_AXIS_FONT_FALLBACK`. The
+            `resolvedUiFontStack` memo moved with it and stays module-scoped.
+      - [x] `features/chart/types/rendering.ts` (`23ef026`) — the 11 chart-frame types.
+            Type-only, so runtime is unchanged by construction.
+      - [ ] Remaining 6.1 leaves: `clamp`/`minOf`/`maxOf` → `lib/math.ts`, then
+            `colorToInputValue`/`hexToRgba` → `lib/color.ts` (color depends on `clamp`, so math
+            must land first). `getChannelFillColor` cannot go with them until `ChartDrawing`
+            moves — it is the one color helper that needs a drawing type.
+      - [ ] 6.2 `drawChart` (1,693 lines) → painter modules. Now expressible: the geometry types
+            and font helpers it needs are outside the component module.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -306,5 +317,36 @@ genuine hot-path win, and a modest one. The measurable performance in this pass 
 phases 1–4.
 
 The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon split, which needs a
-generator refactor), **one phase deliberately not started** (phase 6), and **two product calls
-raised rather than committed** (backtester poll amplification, the shared ProScript source key).
+generator refactor), **two product calls raised rather than committed** (backtester poll
+amplification, the shared ProScript source key), and **phase 6 started** — see below.
+
+### Phase 6 — first two extractions
+
+| Commit | Module | ChartWorkspace.tsx |
+| --- | --- | --- |
+| `60087c6` | `features/chart/lib/canvas-text.ts` | 27,329 → 27,284 |
+| `23ef026` | `features/chart/types/rendering.ts` | 27,284 → 27,211 |
+
+Both verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
+the failing spec list diffed against a baseline measured on this same tree, not against a
+remembered number. All three runs returned exactly the same 16 failures.
+
+**The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
+than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
+(`:152`, `:240`). All are the known Supabase-dependent set; the run logged 304
+`ECONNREFUSED 127.0.0.1:8000`. Reproduce the list with:
+
+```
+grep -E "^\s+[0-9]+\) \[chromium\]" <log> | grep -oE "tests/e2e/[a-z-]+\.spec\.ts:[0-9]+:[0-9]+" | sort -u
+```
+
+Two things worth carrying forward:
+
+- **The type extraction is the load-bearing one, not the helper one.** 6.2 (splitting `drawChart`)
+  and 6.3 (the 22 `renderXxx` closures → memo'd components) both need to *name* their parameter and
+  prop types, and all 115 type declarations lived inside the component module. Moving the 11
+  chart-frame types out is what makes those steps expressible at all. The remaining 104 should move
+  the same way — in domain-sized groups, as each step needs them, not as one big-bang type move.
+- **`.next` was holding 746 MB of stale `next dev` output** from the previous session at the start
+  of this one. Removed before the baseline. Worth doing before any measurement run, not just before
+  a bundle build.

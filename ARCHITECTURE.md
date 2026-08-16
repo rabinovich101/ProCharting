@@ -57,8 +57,17 @@ part of the product contract rather than generic design-system controls.
 `ChartWorkspace` intentionally remains the largest application module, but it no
 longer owns unrelated browser/infrastructure concerns. Chart layout definitions,
 venue/endpoint routing, timeframe constants, candle transport/normalization,
-market types, and account-event transport live under
-`features/chart/{lib,services,types}`. Browser transport modules import
+market types, canvas text/font helpers, chart rendering geometry types, and
+account-event transport live under `features/chart/{lib,services,types}`.
+`features/chart/lib/canvas-text.ts` owns the per-frame font stack resolution and
+text-fitting helpers (`getUiFontStack` caches the resolved `--font-ui` stack once
+at module scope); `features/chart/types/rendering.ts` owns the chart-frame
+vocabulary — `ThemeName`, `Palette`, `ViewRange`, `PriceRange`,
+`ChartCanvasArea`, `CanvasDrawSize`, `ChartInteractionBounds`,
+`OscillatorPaneArea`, `ChartVisualLayout`, `MousePosition`, `RailZoomMarquee`.
+Both exist so a future painter module can name its parameter types and call the
+font helpers without importing from a component module. Browser transport
+modules import
 `client-only`, as do scanner download/request and browser-preset storage, so a
 future Server Component cannot accidentally pull DOM, storage, or relative-URL
 fetch code into the server graph. Chart state, canvas rendering,
@@ -66,6 +75,13 @@ persistence, and pointer/keyboard interaction orchestration remain together
 where splitting them would risk changing draw order, DOM, timing, or saved-layout
 behavior. Further decomposition should proceed one tested responsibility at a
 time rather than by line count.
+
+That decomposition is deliberately ordered leaf-first: pure helpers and types
+out of the module before any painter or component, one module per commit, with
+the full e2e suite compared by failing **spec name** after each. The ordering is
+a dependency constraint, not a preference — `drawChart` can only be split into
+painters that take an explicit context once the geometry types and the canvas
+text helpers they would reference live outside the component module.
 
 Low-frequency chart workspace UI state has a deliberately narrow extraction
 seam under `features/chart/state`. `ChartWorkspaceStoreProvider` creates one
