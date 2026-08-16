@@ -559,10 +559,17 @@ the right-side bars needed to confirm the newest pivot. Pair-span thresholds use
 candles actually available, not the configured 750-bar horizon, so a newly listed instrument is not
 silently held to a spacing requirement for history it does not have.
 
-The default confidence floor is three independent touches. Nearby pivot contacts are clustered by
-the pivot-strength window so one choppy revisit cannot impersonate several confirmations. Touch
-distance is normalized by 14-bar ATR (`ATR tolerance`, default `0.35`) with a price-relative epsilon
-for zero-range data. This narrow contact tolerance is deliberately separate from the fixed maximum
+The default confidence floor is three independent touches. Anchors and confirmation are counted at
+different strengths, deliberately: a line's geometry may only be defined by two `pivotBars` pivots,
+but a *contact* is any local extreme at `max(2, ceil(pivotBars / 2))` — the shallow pullbacks that
+turn on a line without being deep enough to become full pivots. Counting confirmation from the
+anchor-strength pivot set alone was the detector's main source of misses: a line a trader reads as
+three touches routinely scored two, because the swings between its ends were shallow, or because
+the region's own deepest bar undercut the line and the bars actually sitting on it were not pivots.
+Weaker swings can therefore confirm geometry but never define it, so an unfinished swing at the
+right edge still cannot anchor a line. Nearby contacts are clustered by the pivot-strength window so
+one choppy revisit cannot impersonate several confirmations. Touch distance is normalized by 14-bar
+ATR (`ATR tolerance`, default `0.35`) with a price-relative epsilon for zero-range data. This narrow contact tolerance is deliberately separate from the fixed maximum
 price-excursion allowance: changing how closely a pivot must fit cannot silently change what counts
 as a structural break. A candidate must also cover a meaningful span, have a recent touch, remain
 within 1.5 ATR of the correct side of the current close, and project within six ATR of it. Rising,
@@ -580,9 +587,14 @@ line, even when every individual wick remains inside 1.5 ATR. This preserves iso
 META-like undercuts without allowing a sustained moderate break—or a widened pivot-fit setting—to
 keep stale geometry valid forever. Hard filters establish validity first; surviving candidates are
 ranked by touches, normalized fit, span, recency, wick integrity, and current-price proximity with
-explicit deterministic tie-breaks. Two-point non-maximum suppression compares projections both now
-and halfway back through their shared span, collapsing equivalent anchor pairs without merging
-genuinely converging lines.
+explicit deterministic tie-breaks. Non-maximum suppression is two tests, either of which collapses a
+candidate. The geometric one compares projections both now and halfway back through their shared
+span, retiring equivalent anchor pairs without merging genuinely converging lines. The second
+compares confirmation: candidates agreeing on at least 60% of the smaller touch set, matched within
+`pivotBars`, are one structure however far their projections drift apart early in the window. Pure
+geometry cannot see that case — two pairs fitted through different subsets of the same swings meet
+at the newest touch and fan apart going back, so both sampled projections clear the threshold and
+the pair is drawn over itself, spending the whole per-side budget on one line.
 
 The strongest configurable number of lines per side is rendered through the existing
 `IndicatorLineSeries` contract: values stay null before the earliest accepted touch and the exact
@@ -590,10 +602,12 @@ line extends only through the latest candle. Resistance uses the indicator's pri
 support its secondary colour, while `R3` / `S4` labels and line width expose confirmation count.
 The shared trend-line option normalizer owns the calculator, legend, dialog, and persisted-input
 bounds, so the UI cannot describe or save a value different from the one used in computation.
-Saved settings carry a trend-line algorithm version. When layouts or indicator templates created by
-the original detector still contain its unversioned 250-bar default, the shared active-indicator
-copy path promotes that value once to the current 750-bar default; an explicitly versioned 250-bar
-user choice remains unchanged. Local ingestion rewrites upgraded layouts/templates immediately,
+Saved settings carry a trend-line algorithm version, and each promotion is gated on the version that
+introduced it rather than on "older than current" — a blanket check would re-run every earlier
+promotion on the next bump and overwrite a value the user has since chosen deliberately. Version 2
+promotes the original detector's unversioned 250-bar lookback once to the current 750-bar default;
+version 3 promotes its unversioned two-line-per-side budget to the current three. An explicitly
+versioned user choice at either field remains unchanged. Local ingestion rewrites upgraded layouts/templates immediately,
 and cloud-layout ingestion leaves upgraded rows eligible for the normal sync write-back, so the
 migration does not repeat indefinitely across sessions.
 The dialog keeps incomplete keyboard input as a local string draft; valid values continue to apply
