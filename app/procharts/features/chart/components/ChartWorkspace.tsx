@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import dynamic from 'next/dynamic';
 import { type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { ProChartingLogo } from '@/components/brand-logo';
 import {
@@ -97,9 +98,25 @@ import {
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
-import { StrategyLab } from '@/features/strategy/components/StrategyLab';
-import { IndicatorEditorDialog } from '@/features/indicators/components/IndicatorEditorDialog';
-import { AuthDialog } from '@/features/auth/components/AuthDialog';
+// Three dialogs that most visitors never open, split out of the initial chart chunk.
+// Each render site is already behind a boolean, so the chunk is fetched on first open.
+// `ssr: false` is right here and not a shortcut: all three are interaction-only overlays
+// that render nothing on first paint, so there is no server markup worth producing.
+const StrategyLab = dynamic(
+  () => import('@/features/strategy/components/StrategyLab').then((module) => module.StrategyLab),
+  { ssr: false }
+);
+const IndicatorEditorDialog = dynamic(
+  () =>
+    import('@/features/indicators/components/IndicatorEditorDialog').then(
+      (module) => module.IndicatorEditorDialog
+    ),
+  { ssr: false }
+);
+const AuthDialog = dynamic(
+  () => import('@/features/auth/components/AuthDialog').then((module) => module.AuthDialog),
+  { ssr: false }
+);
 import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import {
   DEFAULT_LAYOUT_ID,
@@ -27171,11 +27188,15 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         {renderReplayToolbar()}
       </section>
       {renderReplayDialogs()}
-      <IndicatorEditorDialog
-        open={indicatorEditorOpen}
-        onClose={closeIndicatorEditor}
-        onSave={saveProScriptIndicator}
-      />
+      {/* Gated before it is lazily imported: rendering it unconditionally with an `open`
+          prop would download the chunk for every visitor whether or not they ever open it. */}
+      {indicatorEditorOpen && (
+        <IndicatorEditorDialog
+          open={indicatorEditorOpen}
+          onClose={closeIndicatorEditor}
+          onSave={saveProScriptIndicator}
+        />
+      )}
       {strategyLabOpen && (
         <StrategyLab
           candles={activePane.candles}

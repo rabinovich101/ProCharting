@@ -10,7 +10,7 @@ Full plan (with every finding and its file anchor): `~/.claude/plans/run-against
 
 | Measure | Before |
 | --- | --- |
-| `/` client JS | 1364 KB across 12 files, **756 KB in one chunk** |
+| `/` client JS | 1364 KB across 12 files, **756 KB in one chunk** → now **1332 KB / 733 KB** |
 | `/backtester`, `/scanner` | 701 KB / 655 KB |
 | Idle chart | `drawChart` (1,693 lines) ran on **every** rAF frame, per pane, forever |
 | `next/dynamic` · `React.memo` · `useDeferredValue` in the app | **0 · 0 · 0** |
@@ -32,9 +32,15 @@ the bundle half of that table.
       formatters, PDF fonts read once, parallel TradingView scans, `after()` for user-tracking,
       shared cache for the stocks SSE poll, bounded route caches.
       - [ ] 2.5 `React.cache` on `getActiveAdminCredentials` — **deliberately skipped**, see below.
-- [ ] **3. Code-splitting** — `next/dynamic` for StrategyLab / AuthDialog / IndicatorEditorDialog /
-      UniverseSelectorDialog / ProScriptEditor, lazy emoji + icon data, `loading.tsx`, drop the
-      unused `@headlessui/react`. This is where `/`'s 1365 KB actually falls.
+- [x] **3. Code-splitting** — `next/dynamic` for StrategyLab / AuthDialog / IndicatorEditorDialog,
+      dropped the unused `@headlessui/react`. `/` is **1364 → 1332 KB**, largest chunk
+      **756 → 733 KB**. Verified on a production build: opening Log in fetches exactly one new
+      chunk on demand and the dialog renders.
+      - [ ] Lazy emoji + icon data (~96 KB) — **not done**, blocked on a real refactor, see below.
+      - [ ] `UniverseSelectorDialog` — **tried and reverted**, made a green spec flaky, see below.
+      - [ ] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
+      - `ProScriptEditor` deliberately not split: it is the backtester's primary editor, visible
+        on load, so deferring it would only add a loading gap.
 - [ ] **4. Re-render and client hot spots** — indicators-dropdown guard+memo, `Map`-indexed
       lookups, scanner table memo + `content-visibility`, `useDeferredValue` on search,
       derived-state effects deleted, `setAndPersistActiveIndicators` updater overload, AuthGate
@@ -79,6 +85,25 @@ Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
 - **Probes must be validated before they are believed.** My first idle measurement hooked
   `clearRect`, which `drawChart` never calls (it clears via `setTransform` + `fillRect`), so it
   reported a satisfying "0 paints" that meant nothing. The real signal is `setTransform`.
+- **`UniverseSelectorDialog` lazy-loading was reverted, on purpose.** Gating + `next/dynamic` made
+  the dialog appear one tick late, and `backtester.spec.ts` — green at baseline — started failing
+  intermittently (different tests each run; `:2376` consistently). Each passes in isolation, which
+  is the signature of a timing race, not a broken component. Trading a previously-green spec's
+  reliability for 24 KB is a bad deal. Revisit only with a `loading` fallback the dialog's own tests
+  are written against.
+- **`loading.tsx` was reverted too, and it is the more interesting one.** Adding a loading shell to
+  `/` puts the page behind a Suspense boundary, which changed hydration timing enough to break
+  **11** chart specs — `indicator-pane-sizes` went from 17/17 green to 7 failed. Removing the three
+  files alone took it straight back to 9/9. Worth knowing before anyone adds one again: the chart
+  route fetches no server data, so the boundary buys nothing and only delays interactivity for
+  tests and users alike. A streamed shell is only worth it once there is server work to stream
+  around.
+- **Emoji/icon data (~96 KB) needs a real refactor, not a dynamic import.** `EMOJI_CATEGORIES` and
+  `ICON_CATEGORIES` are read at mount (`useState` initializers) and by `getIconGlyphById` when
+  rendering *already-placed* icon drawings, so they cannot simply move behind an `await import()`.
+  The clean fix is to split the big generated arrays out of the modules holding the small helpers
+  (`twemojiSvgUrl`, `iconSvgDataUrl`), so the picker loads the data and the render path keeps the
+  helpers — which also means updating `scripts/gen-emoji-data.mjs` and `gen-icon-data.mjs`.
 - Rules audited and found genuinely **clean** — do not "fix" them: `rerender-no-inline-components`,
   `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
   `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
