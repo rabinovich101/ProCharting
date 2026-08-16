@@ -6,9 +6,14 @@ Read this first, then `todo.md`. Everything below is verified, not assumed.
 
 A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
-scope. Phases 1–4 are landed on `codex/backtester-python`, along with the two security findings the
-audit turned up; **phase 5 (React Compiler) and phase 6 (decompose `ChartWorkspace.tsx`) are what
-is left**, plus three named phase-4 leftovers listed in `todo.md`.
+scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
+audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
+is left** — it is a multi-session refactor and wants its own fresh start.
+
+Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
+spec list) but drew level with phase 4's explicit memoization while costing bundle bytes. Full
+numbers in `todo.md`. One open item needs a product decision, not code — the shared
+`procharting.proscript.source.v1` key; see the end of `todo.md`.
 
 **The full per-rule audit is not in this repo** — it is in the plan file at
 `~/.claude/plans/run-against-all-repo-dreamy-ladybug.md`, with every finding anchored to a
@@ -21,8 +26,17 @@ will have drifted; re-locate by symbol name.
 cd app/procharts && npx playwright test
 ```
 
-**Expect 114 passed / 15 failed.** That is the baseline, not a problem to fix — those 15 need a
-local Supabase at `127.0.0.1:8000`. If your count differs, diff the *spec names*, not the count:
+**Expect 115 passed / 16 failed** (it was 114/15 before `tests/e2e/dismiss-layer.spec.ts` added two
+passing specs). Those failures are the baseline, not a problem to fix — they need a local Supabase
+at `127.0.0.1:8000`, and you can confirm that from `ECONNREFUSED 127.0.0.1:8000` in the webServer
+log.
+
+**The failing count drifts by one between runs.** A clean checkout measured 113/16 twice in this
+environment, and a later run of the same tree gave 116/15 — one of the auth-gated specs is
+borderline, which is also why the earlier handoff recorded 15. `strategy-lab.spec.ts:152` and `:240`
+fail reproducibly because they expect a signed-out visitor to open the Strategy Lab, which the rail
+now gates behind an account (gating predates this pass — it comes from `1f03a45`). **Always diff the
+spec names, never the count:**
 
 ```bash
 git stash push -u -- app/procharts   # measure the baseline
@@ -52,20 +66,19 @@ quietly sever the "any render marks dirty" catch-all.
 
 ## What is left, in priority order
 
-**Phase 5** — React Compiler, enable and keep only if the suite and traces agree. Note that phase 4
-has now placed explicit `React.memo`/`useMemo`/`useCallback`/`useDeferredValue` in the two hottest
-places; the compiler has to beat that, not an unmemoized baseline.
-
 **Phase 6** — decompose `ChartWorkspace.tsx` (27k lines, 109 `useState`, one 2,250-line JSX
-return). Leaf-first, one module per commit, full e2e after each. Multi-session; start fresh.
+return). Leaf-first, one module per commit, full e2e after each. Multi-session; start fresh. Note
+that the compiler is a known-safe replacement for phase 4's hand-placed memoization if this step
+ever strips it out.
 
-**Phase 4 leftovers**, each left for a stated reason in `todo.md` rather than missed:
-- Watchlist `resolveWatchlistOption` double-`.find()` — same shape as the scanner map that landed.
+**Still open, and both are product calls rather than perf work:**
 - Backtester poll amplification (`run?.completed` in the results/trades effect deps). Cuts request
-  volume ~3× but stops results streaming in during an active run — a product call, not a perf one.
-- The dismiss-layer hook and the localStorage envelope. The latter hides a real bug:
-  `procharting.proscript.source.v1` is read **and written** by both `StrategyLab` and
-  `BacktesterClient`, so editing in one silently overwrites the other.
+  volume ~3× but stops results streaming in during an active run.
+- `procharting.proscript.source.v1` is read **and written** by both `StrategyLab` and
+  `BacktesterClient`. The plan called this a collision; on inspection it looks like a deliberate
+  hand-off (same default source, and "Advanced backtesting →" passes symbol/timeframe in the URL
+  while the source rides storage). The genuine complaint is the reverse direction. Options in
+  `todo.md`.
 
 **Security follow-up** (the two audit findings are fixed, but only halfway by design):
 `lib/backtester-auth.ts` gives the run-scoped routes *authentication*, not authorization — nothing
@@ -86,6 +99,15 @@ Tried and reverted because measurement disagreed with the rule — reasoning in 
   row 3,000px out of view still laid out every cell, cell area identical to the on-screen row.
 - `useDeferredValue` in `UniverseSelectorDialog` → nothing to defer. Its search fires a debounced
   network fetch and renders ≤50 server-returned rows.
+- **React Compiler** (phase 5) → correctness-safe, identical e2e spec list, but level with phase 4's
+  explicit memoization on both hot surfaces while adding `/page` +7 KB and +15% build CPU. Full
+  table in `todo.md`. Do not re-enable it expecting a win *unless* phase 6 removes the hand-placed
+  memoization first.
+- **`{ v, data }` localStorage envelope** → rejected. The bare-array shape of
+  `procharting.chartLayouts` / `procharting.drawings` is a contract with **six** e2e specs that read
+  and write those keys directly, four of them green, and the payload is the user's saved workspaces.
+  Landed the part that mattered instead: a `schemaVersion` counter replacing the per-migration
+  boolean flags.
 
 Also worth knowing: **render count is the wrong metric for `useDeferredValue`.** Deferring *raises*
 the pass count (56–60 → 68–70 for an 11-key burst) while cutting main-thread busy time ~20×.
@@ -131,15 +153,31 @@ takes about ten minutes and it is what stopped two plan items from landing as no
    `signInAsTestUser`, which mints a GoTrue session into localStorage — needed for anything behind
    `AuthGate`. Mock `**/api/**` with `route.fulfill` so the numbers are deterministic. Run it alone:
    `npx playwright test tests/e2e/zz-temp-thing.spec.ts`. Delete it before committing.
-3. **Measure main-thread time, not render count**, via a `PerformanceObserver` on `longtask`
-   accumulated across a `pressSequentially` burst. See the `useDeferredValue` note above for why the
-   count alone points the wrong way.
+3. **Measure main-thread time, not render count** — but **not with `longtask` any more.** That is
+   what phase 4 used and it is now blind on this app: it only reports tasks over 50 ms, and phase 4
+   already broke these bursts into many small tasks, so it returns a flat `entries=1, 65 ms` in
+   every condition and is really measuring page load. Use CDP instead, which sees all script time:
+   ```ts
+   const cdp = await page.context().newCDPSession(page);
+   await cdp.send('Performance.enable');
+   const read = async () => {
+     const { metrics } = await cdp.send('Performance.getMetrics');
+     return metrics.find((m) => m.name === 'ScriptDuration')?.value ?? 0;
+   };
+   ```
+   See the `useDeferredValue` note above for why the render count alone points the wrong way.
 4. **Get the baseline from the same harness**, not from memory:
    `git stash push -- <file>`, re-add the probe to the stashed version, run, then
    `git checkout -- <file> && git stash pop`.
 5. **Verify the mechanism, don't infer it.** `content-visibility` looked like it worked — zero
    column drift — until a probe checked whether off-screen cells still had client rects. They did.
    A CSS property that is silently inert reports exactly the same numbers as one that helps.
+6. **Put the validity check inside the probe, as an assertion.** Phase 5 killed two more dead
+   probes this way: a chart measurement that mocked `**/api/**` to `[]` had no candles to draw and
+   reported a confident `5 ms`, caught only by asserting `paints > 0` (hooking `setTransform`, the
+   call `drawChart` actually clears with); and a symbol-search probe reported `options=0` because the
+   result list never rendered. Both looked like good news. Assert that the burst moved something —
+   input value, rendered row count, paint count — in the same spec that reports the timing.
 
 For pure-computation changes, a `tsx` benchmark at the repo root is enough (build a synthetic candle
 array, run N passes, print `msPerPass`, stash/compare, delete the file).

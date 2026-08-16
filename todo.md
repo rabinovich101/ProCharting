@@ -286,3 +286,26 @@ banked in small, independently verifiable commits before phase 6 touches the str
 
 Verification for this commit: `tsc` clean, ESLint clean, unit suite green, production build clean,
 and the full e2e suite identical to baseline (114/15 before and after, same specs).
+
+### Phase 5 + the phase-4 leftovers
+
+Four commits, each verified against the full e2e suite before the next one started:
+
+| Commit | What |
+| --- | --- |
+| `1867e5d` | Phase 5 React Compiler — evaluated, measured, reverted |
+| `ab90634` | Watchlist symbol lookup indexed instead of scanned |
+| `47dd63f` | Escape routed through one dismiss stack instead of three handlers |
+| `d150090` | Chart layouts versioned instead of per-migration flags |
+
+Two of the three "perf" leftovers turned out **not to be performance work**, and saying so is more
+useful than pretending otherwise. The dismiss-layer consolidation is a correctness fix — those
+listeners registered on menu open/close, never in a hot path — and its real value is that Escape no
+longer disarms your drawing tool when you dismiss a popup. The localStorage item is maintainability,
+and the envelope it asked for was the wrong shape for this codebase. Only the watchlist `Map` is a
+genuine hot-path win, and a modest one. The measurable performance in this pass was banked in
+phases 1–4.
+
+The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon split, which needs a
+generator refactor), **one phase deliberately not started** (phase 6), and **two product calls
+raised rather than committed** (backtester poll amplification, the shared ProScript source key).
