@@ -1,7 +1,10 @@
 import { isIP } from 'node:net';
 
-import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
-
+import {
+  backtesterBearerToken,
+  backtesterErrorResponse,
+  verifyBacktesterToken,
+} from '@/lib/backtester-auth';
 import { BACKTESTER_CREATE_MAX_BODY_BYTES, proxyBacktesterService } from '@/lib/backtester-service';
 
 export const runtime = 'nodejs';
@@ -13,7 +16,6 @@ const MAX_CREATES_PER_IP_WINDOW = 30;
 const MAX_CREATES_GLOBAL_WINDOW = 120;
 const MAX_CONCURRENT_CREATES = 4;
 const MAX_CONCURRENT_CREATES_PER_IP = 2;
-const AUTH_TIMEOUT_MS = 5_000;
 const AUTH_RATE_WINDOW_MS = 60_000;
 const MAX_AUTH_ATTEMPTS_PER_IP_WINDOW = 20;
 const MAX_AUTH_ATTEMPTS_GLOBAL_WINDOW = 100;
@@ -31,88 +33,10 @@ const activeAuthenticationIps = new Map<string, number>();
 const authenticationIpAttempts = new Map<string, number[]>();
 let authenticationGlobalAttempts: number[] = [];
 
-const errorResponse = (message: string, status: number, headers: HeadersInit = {}) =>
-  Response.json(
-    { error: message },
-    {
-      headers: {
-        'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff',
-        ...headers,
-      },
-      status,
-    },
-  );
-
-const getFirstEnv = (...names: string[]): string | null => {
-  for (const name of names) {
-    const value = process.env[name]?.trim();
-    if (value) return value;
-  }
-  return null;
-};
-
-const bearerToken = (request: Request): string | null => {
-  const authorization = request.headers.get('authorization')?.trim();
-  if (!authorization?.toLowerCase().startsWith('bearer ')) return null;
-  return authorization.slice('bearer '.length).trim() || null;
-};
+const errorResponse = backtesterErrorResponse;
 
 const discardRequestBody = (request: Request): void => {
   void request.body?.cancel().catch(() => {});
-};
-
-const authenticateCreate = async (
-  request: Request,
-  token: string,
-): Promise<{ response?: Response; userId?: string }> => {
-  const supabaseUrl = getFirstEnv('SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
-  const publishableKey = getFirstEnv(
-    'SUPABASE_PUBLISHABLE_KEY',
-    'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-    'SUPABASE_ANON_KEY',
-    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-  );
-  if (!supabaseUrl || !publishableKey) {
-    return {
-      response: errorResponse('Backtest authentication is not configured on this deployment.', 503),
-    };
-  }
-
-  try {
-    const supabase = createClient(supabaseUrl, publishableKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: {
-        fetch: (input, init) => {
-          const signals = [request.signal, AbortSignal.timeout(AUTH_TIMEOUT_MS)];
-          if (init?.signal) signals.push(init.signal);
-          return globalThis.fetch(input, { ...init, signal: AbortSignal.any(signals) });
-        },
-        headers: { 'X-Client-Info': 'procharting-backtester-create' },
-      },
-    });
-    const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data.user) {
-      if (
-        isAuthRetryableFetchError(error) ||
-        (typeof error?.status === 'number' && (error.status === 0 || error.status >= 500))
-      ) {
-        return {
-          response: errorResponse('Backtest authentication is temporarily unavailable.', 503, {
-            'retry-after': '30',
-          }),
-        };
-      }
-      return { response: errorResponse('Your session expired. Log in again to backtest.', 401) };
-    }
-    return { userId: data.user.id };
-  } catch {
-    return {
-      response: errorResponse('Backtest authentication is temporarily unavailable.', 503, {
-        'retry-after': '30',
-      }),
-    };
-  }
 };
 
 const clientAddress = (request: Request): string => {
@@ -215,7 +139,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const token = bearerToken(request);
+  const token = backtesterBearerToken(request);
   if (!token) {
     discardRequestBody(request);
     return errorResponse('Log in to create a backtest run.', 401);
@@ -234,9 +158,13 @@ export async function POST(request: Request) {
     );
   }
 
-  let authentication: Awaited<ReturnType<typeof authenticateCreate>>;
+  let authentication: Awaited<ReturnType<typeof verifyBacktesterToken>>;
   try {
-    authentication = await authenticateCreate(request, token);
+    authentication = await verifyBacktesterToken(
+      request,
+      token,
+      'procharting-backtester-create',
+    );
   } finally {
     releaseAuthentication();
   }

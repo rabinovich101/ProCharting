@@ -323,6 +323,20 @@ export endpoints instead of allowing five copied UUID expressions to drift.
 The MCP client and independently deployable market-data service retain their
 own input validation at their respective transport boundaries.
 
+They also share one auth boundary. `lib/backtester-auth.ts` verifies a Supabase
+bearer token; `authenticateBacktesterRequest` is the whole check for the
+run-scoped routes, while `app/api/backtester/runs/route.ts` calls the two halves
+separately because it interleaves its own concurrency reservations between them.
+A run id used to be the entire credential — `cancel` was state-changing with no
+check at all. It is worth being precise about what this does and does not buy:
+it is **authentication, not authorization**. `proxyBacktesterService` never
+forwards the caller's identity and `CreateBacktesterRunBody` has no user field,
+so nothing anywhere records who owns a run, and an id remains a capability among
+account holders. The export download is the one gap the header cannot close:
+`?preflight=1` is a `fetch` and carries the token, but the download that follows
+is a browser navigation from an anchor. Both want the same fix — a run → user
+record plus a short-lived signed export URL.
+
 Four details carry the design:
 
 - **Nothing the model cannot know is a parameter.** `start_us_backtest` fetches
@@ -345,10 +359,18 @@ Four details carry the design:
 - **Gating.** `listMcpTools()` advertises the read tools only when a host is
   configured and the write tools only under `PROCHARTING_MCP_ENABLE_RUNS=1`
   (`scope: "full"` additionally under `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`, and
-  never below a `1d` bar). The hosted `/api/mcp` endpoint is public and
-  unauthenticated like `/api/scanner`, and enqueueing a run is the first *write*
-  on it: one full-universe run may be active cluster-wide and eight selected
-  ones. A tool that is guaranteed to error is worse than an absent one.
+  never below a `1d` bar). A tool that is guaranteed to error is worse than an
+  absent one.
+- **Transport scope.** Environment gating is not enough on its own, because the
+  two transports do not have the same trust. `createProChartingMcpServer` takes
+  an `McpToolScope`; `app/api/mcp/route.ts` passes `{ durableBacktester: false }`
+  and the stdio binary (`packages/mcp/src/index.ts`) takes the default. The
+  hosted endpoint is public and unauthenticated like `/api/scanner`, while a
+  durable run is addressed by a bare UUID that records no owner — so serving
+  `start/cancel/get_us_backtest` and the two list tools there would hand an
+  anonymous caller a path around the bearer check and the per-user/per-IP rate
+  limits on `/api/backtester/runs`. Both `listMcpTools` and `callMcpTool` honour
+  the scope, so an unadvertised tool is also an unreachable one.
 
 Ranking the per-symbol results needed a service change.
 `getBacktestResults` ordered by `target.ordinal` alone, so "which symbols did

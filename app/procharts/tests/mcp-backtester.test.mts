@@ -208,6 +208,40 @@ test('durable tools are advertised only where they can run', async () => {
   });
 });
 
+test('the anonymous HTTP scope never serves the durable-backtester tools', async () => {
+  // Worst case for the app route: a configured host with runs enabled. Even
+  // then /api/mcp must not expose a surface that reads, starts or cancels runs,
+  // because it authenticates nobody and a run id carries no owner.
+  await withEnv({ MARKET_DATA_URL: 'http://service.test', ...runsOn }, async () => {
+    const scope = { durableBacktester: false };
+    const names = listMcpTools(scope).map((tool) => tool.name);
+    assert.deepEqual(names, [
+      'scan_market',
+      'backtest_proscript',
+      'validate_proscript',
+      'screen_us_stocks',
+      'get_us_backtest_guide',
+    ]);
+
+    for (const name of [
+      'start_us_backtest',
+      'cancel_us_backtest',
+      'get_us_backtest',
+      'list_us_backtest_results',
+      'list_us_backtest_trades',
+    ]) {
+      await assert.rejects(
+        callMcpTool(name, { runId: RUN_ID, scope: 'selected', source: SOURCE, timeframe: '1d' }, scope),
+        /not available over this server/,
+        `${name} must be refused on the anonymous HTTP scope`,
+      );
+    }
+
+    // The stdio scope is unchanged — it is the caller's own machine.
+    assert.equal(listMcpTools().length, 10);
+  });
+});
+
 test('an unconfigured deployment names both environment variables', async () => {
   await withEnv({ ...unconfigured, ...runsOn }, async () => {
     await assert.rejects(callMcpTool('get_us_backtest', { runId: RUN_ID }), (error: Error) => {

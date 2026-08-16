@@ -826,12 +826,16 @@ test('futures details use contract and derivatives stats', async ({ page }) => {
   await page.getByLabel('Search symbols').fill('BTCUSDT');
   await page.getByRole('option', { name: /BTCUSDT.*Perpetual.*Binance Futures/i }).click();
 
-  await expect(page.getByText('Futures · Contract')).toBeVisible();
-  await expect(page.getByText('Contract highlights')).toBeVisible();
-  await expect(page.getByText('Open interest')).toBeVisible();
-  await expect(page.getByText('6.65 B USDT')).toBeVisible();
-  await expect(page.getByText('Settlement asset')).toBeVisible();
-  await expect(page.getByText('Funding rate')).toBeVisible();
-  await expect(page.getByText('0.01%', { exact: true })).toBeVisible();
-  await expect(page.getByText('Crypto · Spot')).toHaveCount(0);
+  // Scope to the details widget. The watchlist next to it prints change percents in
+  // the same shape as these stats, so a page-wide '0.01%' match is ambiguous whenever
+  // a listed symbol happens to be moving by that much.
+  const details = page.locator('.wb-details');
+  await expect(details.getByText('Futures · Contract')).toBeVisible();
+  await expect(details.getByText('Contract highlights')).toBeVisible();
+  await expect(details.getByText('Open interest')).toBeVisible();
+  await expect(details.getByText('6.65 B USDT')).toBeVisible();
+  await expect(details.getByText('Settlement asset')).toBeVisible();
+  await expect(details.getByText('Funding rate')).toBeVisible();
+  await expect(details.getByText('0.01%', { exact: true })).toBeVisible();
+  await expect(details.getByText('Crypto · Spot')).toHaveCount(0);
 });

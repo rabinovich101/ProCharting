@@ -13,15 +13,34 @@ const exportRouteModuleUrl = new URL(
   import.meta.url,
 );
 const createRouteModuleUrl = new URL('../app/api/backtester/runs/route.ts', import.meta.url);
+const runRouteModuleUrl = new URL('../app/api/backtester/runs/[id]/route.ts', import.meta.url);
+const resultsRouteModuleUrl = new URL(
+  '../app/api/backtester/runs/[id]/results/route.ts',
+  import.meta.url,
+);
+const cancelRouteModuleUrl = new URL(
+  '../app/api/backtester/runs/[id]/cancel/route.ts',
+  import.meta.url,
+);
 const backtesterServiceModuleUrl = new URL('../lib/backtester-service.ts', import.meta.url);
+const backtesterAuthModuleUrl = new URL('../lib/backtester-auth.ts', import.meta.url);
+
+// The routes are loaded with a `?test=` cache key so each case gets a fresh
+// module (module-scoped rate-limit state), and the alias has to carry that key
+// through or the route and the test would hold different instances.
+const ALIASED_MODULES = new Map([
+  ['@/lib/backtester-service', backtesterServiceModuleUrl],
+  ['@/lib/backtester-auth', backtesterAuthModuleUrl],
+]);
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@/lib/backtester-service') {
+    const aliased = ALIASED_MODULES.get(specifier);
+    if (aliased) {
       const cacheKey = context.parentURL ? new URL(context.parentURL).search : '';
       return {
         shortCircuit: true,
-        url: `${backtesterServiceModuleUrl.href}${cacheKey}`,
+        url: `${aliased.href}${cacheKey}`,
       };
     }
     return nextResolve(specifier, context);
@@ -47,6 +66,64 @@ const loadExportRoute = async (cacheKey: string) => {
 const loadCreateRoute = async (cacheKey: string) => {
   const route = await import(`${createRouteModuleUrl.href}?test=${encodeURIComponent(cacheKey)}`);
   return route.POST as (request: Request) => Promise<Response>;
+};
+
+type RunScopedRoute = (
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) => Promise<Response>;
+
+const loadRunScopedRoute = async (
+  moduleUrl: URL,
+  method: 'GET' | 'POST',
+  cacheKey: string,
+): Promise<RunScopedRoute> => {
+  const route = await import(`${moduleUrl.href}?test=${encodeURIComponent(cacheKey)}`);
+  return route[method] as RunScopedRoute;
+};
+
+const loadRunRoute = (cacheKey: string) =>
+  loadRunScopedRoute(runRouteModuleUrl, 'GET', cacheKey);
+const loadResultsRoute = (cacheKey: string) =>
+  loadRunScopedRoute(resultsRouteModuleUrl, 'GET', cacheKey);
+const loadCancelRoute = (cacheKey: string) =>
+  loadRunScopedRoute(cancelRouteModuleUrl, 'POST', cacheKey);
+
+const VERIFIED_SESSION_HEADERS = { authorization: 'Bearer valid-session' };
+
+/**
+ * The run-scoped routes verify a Supabase bearer token before proxying, so a
+ * case that expects a proxied response has to look signed in. Only the GoTrue
+ * call is stubbed — everything else falls through to the real fetch, because
+ * several of these cases run a genuine upstream on 127.0.0.1.
+ */
+const withVerifiedSession = async <T>(run: () => Promise<T>): Promise<T> => {
+  const originalFetch = globalThis.fetch;
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  process.env.SUPABASE_URL = 'http://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.startsWith('http://supabase.test/auth/v1/user')) {
+      return Response.json({
+        id: '00000000-0000-4000-8000-0000000000e2',
+        aud: 'authenticated',
+        role: 'authenticated',
+      });
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalSupabaseUrl;
+    if (originalSupabaseKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    else process.env.SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
+  }
 };
 
 test('shared run id validation preserves the strict route contract', async () => {
@@ -677,11 +754,14 @@ test('trades route forwards a valid run id and query while preserving upstream m
 
   try {
     const GET = await loadTradesRoute('valid-query');
-    const response = await GET(
-      new Request(
-        `http://app.test/api/backtester/runs/${runId}/trades?offset=100&limit=25&query=A%26P`,
+    const response = await withVerifiedSession(() =>
+      GET(
+        new Request(
+          `http://app.test/api/backtester/runs/${runId}/trades?offset=100&limit=25&query=A%26P`,
+          { headers: VERIFIED_SESSION_HEADERS },
+        ),
+        { params: Promise.resolve({ id: runId }) },
       ),
-      { params: Promise.resolve({ id: runId }) },
     );
 
     assert.equal(response.status, 206);
@@ -820,9 +900,13 @@ test('export preflight applies a full-body timeout after upstream headers', asyn
 
   try {
     const GET = await loadExportRoute('preflight-body-timeout');
-    const response = await GET(
-      new Request(`http://app.test/api/backtester/runs/${runId}/export/csv?preflight=1`),
-      { params: Promise.resolve({ format: 'csv', id: runId }) },
+    const response = await withVerifiedSession(() =>
+      GET(
+        new Request(`http://app.test/api/backtester/runs/${runId}/export/csv?preflight=1`, {
+          headers: VERIFIED_SESSION_HEADERS,
+        }),
+        { params: Promise.resolve({ format: 'csv', id: runId }) },
+      ),
     );
 
     assert.equal(response.status, 503);
@@ -836,6 +920,77 @@ test('export preflight applies a full-body timeout after upstream headers', asyn
     else process.env.MARKET_DATA_URL = originalMarketDataUrl;
     if (originalTimeout === undefined) delete process.env.MARKET_DATA_TIMEOUT_MS;
     else process.env.MARKET_DATA_TIMEOUT_MS = originalTimeout;
+  }
+});
+
+test('run-scoped routes refuse an anonymous caller before proxying', async () => {
+  const runId = '123e4567-e89b-42d3-a456-426614174000';
+  let proxyCalls = 0;
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  process.env.MARKET_DATA_URL = 'http://upstream.test';
+  globalThis.fetch = async () => {
+    proxyCalls += 1;
+    return Response.json({ error: 'Unexpected proxy call.' }, { status: 500 });
+  };
+
+  try {
+    // A run id used to be the whole credential: anyone holding one could read
+    // results or cancel the run. The id is still not an authorization check —
+    // nothing records who owns a run — but it is no longer a public one.
+    const cases: Array<[string, () => Promise<Response>]> = [
+      [
+        'run',
+        async () =>
+          (await loadRunRoute('anonymous-run'))(
+            new Request(`http://app.test/api/backtester/runs/${runId}`),
+            { params: Promise.resolve({ id: runId }) },
+          ),
+      ],
+      [
+        'results',
+        async () =>
+          (await loadResultsRoute('anonymous-results'))(
+            new Request(`http://app.test/api/backtester/runs/${runId}/results`),
+            { params: Promise.resolve({ id: runId }) },
+          ),
+      ],
+      [
+        'trades',
+        async () =>
+          (await loadTradesRoute('anonymous-trades'))(
+            new Request(`http://app.test/api/backtester/runs/${runId}/trades`),
+            { params: Promise.resolve({ id: runId }) },
+          ),
+      ],
+      [
+        'cancel',
+        async () =>
+          (await loadCancelRoute('anonymous-cancel'))(
+            new Request(`http://app.test/api/backtester/runs/${runId}/cancel`, { method: 'POST' }),
+            { params: Promise.resolve({ id: runId }) },
+          ),
+      ],
+      [
+        'export preflight',
+        async () =>
+          (await loadExportRoute('anonymous-export'))(
+            new Request(`http://app.test/api/backtester/runs/${runId}/export/csv?preflight=1`),
+            { params: Promise.resolve({ format: 'csv', id: runId }) },
+          ),
+      ],
+    ];
+
+    for (const [name, call] of cases) {
+      const response = await call();
+      assert.equal(response.status, 401, `${name} must refuse an anonymous caller`);
+      assert.deepEqual(await response.json(), { error: 'Log in to use the backtester.' });
+    }
+    assert.equal(proxyCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
   }
 });
 

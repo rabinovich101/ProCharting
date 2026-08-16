@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 
 import { getAssetIconFallback } from '@/lib/assetIcons';
@@ -24,7 +25,14 @@ interface ScannerResultsTableProps {
   total: number;
 }
 
-export function ScannerResultsTable({
+/**
+ * Memoized on purpose. `ScannerWorkspace` holds 42 `useState`, so every
+ * keystroke in the filter catalog, every preset-status change and every menu
+ * toggle used to re-render `rows × columns` cells, each running two
+ * `scannerColumnValue` lookups. The caller keeps every prop identity stable so
+ * this comparison can actually succeed.
+ */
+export const ScannerResultsTable = memo(function ScannerResultsTable({
   columns,
   error,
   filters,
@@ -186,7 +194,7 @@ export function ScannerResultsTable({
       </footer>
     </section>
   );
-}
+});
 
 interface SortHeaderProps {
   filters: ScannerFilterState;

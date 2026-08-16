@@ -1,6 +1,5 @@
 'use client';
 
-import { type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
   ArrowLeft,
   Bookmark,
@@ -14,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   DEFAULT_SCANNER_FILTERS,
@@ -77,7 +76,7 @@ import {
   type ScannerTableView,
 } from '@/lib/scanner';
 import { AuthGate } from '@/features/auth/components/AuthGate';
-import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
+import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerNotices } from './ScannerNotices';
@@ -129,7 +128,13 @@ import {
 } from '../services/scanner-client-service';
 
 function ScannerWorkspace() {
-  const supabaseRef = useRef<SupabaseClient | null>(null);
+  /**
+   * `AuthGate` already drives a session subscription through this hook, and the
+   * Supabase browser client is a per-tab singleton — a second
+   * `onAuthStateChange` here was a duplicate listener on the same client, not a
+   * second source of truth.
+   */
+  const { user: authUser, supabase } = useSupabaseAuthUser();
   const presetStatusRevisionRef = useRef(0);
   const [filters, setFilters] = useState<ScannerFilterState>({ ...DEFAULT_SCANNER_FILTERS });
   const [rows, setRows] = useState<ScannerRow[]>([]);
@@ -148,7 +153,6 @@ function ScannerWorkspace() {
   const [activePresetId, setActivePresetId] = useState('');
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
-  const [authUser, setAuthUser] = useState<User | null>(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [filterMenuOpener, setFilterMenuOpener] = useState<string | null>(null);
   const [filterSearch, setFilterSearch] = useState('');
@@ -216,25 +220,6 @@ function ScannerWorkspace() {
   }, []);
 
   useEffect(() => {
-    const supabase = getSupabaseBrowserClient();
-    supabaseRef.current = supabase;
-    if (!supabase) return;
-
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setAuthUser(data.session?.user ?? null);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setAuthUser(session?.user ?? null);
-    });
-    return () => {
-      active = false;
-      data.subscription.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    const supabase = supabaseRef.current;
     if (!supabase || !authUser) return;
     let cancelled = false;
 
@@ -295,9 +280,20 @@ function ScannerWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [authUser]);
+  }, [authUser, supabase]);
 
+  /**
+   * `AuthGate` keeps this workspace mounted behind a blur for signed-out
+   * visitors, so it can show what an account buys them. That is deliberate, but
+   * it used to mean every signed-out visitor paid for a full market scan they
+   * could never read. Gate the fetch, not the render.
+   *
+   * `loading` stays true in that case on purpose: the blurred shell then reads
+   * as a screener mid-scan, which is the honest impression, rather than the
+   * "No assets match — broaden your range" empty state, which is not.
+   */
   useEffect(() => {
+    if (!authUser) return;
     const controller = new AbortController();
     const handle = window.setTimeout(async () => {
       setLoading(true);
@@ -338,7 +334,7 @@ function ScannerWorkspace() {
       controller.abort();
       window.clearTimeout(handle);
     };
-  }, [filters, offset, refreshNonce]);
+  }, [authUser, filters, offset, refreshNonce]);
 
   const hasMore = rows.length < total;
 
@@ -374,12 +370,19 @@ function ScannerWorkspace() {
     });
   };
 
-  const changeSort = (sort: ScannerSortKey) => {
-    updateFilters({
-      sort,
-      direction: filters.sort === sort && filters.direction === 'desc' ? 'asc' : 'desc',
-    });
-  };
+  // The four handlers the results table receives are `useCallback`ed, and its
+  // columns memoized, so that a keystroke anywhere else in this 42-`useState`
+  // component leaves every one of its props identical and `React.memo` can skip
+  // the whole table. Without that the memo is decorative.
+  const changeSort = useCallback(
+    (sort: ScannerSortKey) => {
+      updateFilters({
+        sort,
+        direction: filters.sort === sort && filters.direction === 'desc' ? 'asc' : 'desc',
+      });
+    },
+    [filters.direction, filters.sort, updateFilters],
+  );
 
   const savePreset = async () => {
     const statusRevision = ++presetStatusRevisionRef.current;
@@ -419,7 +422,6 @@ function ScannerWorkspace() {
         : 'Preset saved locally. Sign in from the chart to sync it.',
     );
 
-    const supabase = supabaseRef.current;
     if (supabase && authUser) {
       const { error: syncError } = await supabase.from('scanner_presets').upsert({
         id: preset.id,
@@ -473,13 +475,12 @@ function ScannerWorkspace() {
     setActivePresetId('');
     setPresetName('');
     setPresetStatus('Preset deleted.');
-    const supabase = supabaseRef.current;
     if (supabase && authUser) {
       await supabase.from('scanner_presets').delete().eq('id', deletingId);
     }
   };
 
-  const resetFilters = () => {
+  const resetFilters = useCallback(() => {
     setFilters({ ...DEFAULT_SCANNER_FILTERS, assetGroups: ['stocks'] });
     setRows([]);
     setTotal(0);
@@ -490,7 +491,7 @@ function ScannerWorkspace() {
     setFilterMenuOpener(null);
     setEditingField(null);
     setEditingFilterIdentity(null);
-  };
+  }, [markPresetDirty]);
 
   const changeTableView = (view: ScannerTableView) => {
     if (view === tableView) return;
@@ -498,11 +499,25 @@ function ScannerWorkspace() {
     markPresetDirty();
   };
 
-  const openChart = (row: ScannerRow) => {
+  const openChart = useCallback((row: ScannerRow) => {
     window.location.assign(`/?symbol=${encodeURIComponent(row.id)}`);
-  };
+  }, []);
+
+  const retryLoadMore = useCallback(() => setRefreshNonce((value) => value + 1), []);
 
   const activeFieldFilters = filters.fieldFilters ?? [];
+  /**
+   * The rail renders 27 fields and the identity set walks them again, so a plain
+   * `.find()` per field is quadratic over the active filters. First match wins,
+   * exactly as `.find()` did.
+   */
+  const activeFilterByField = useMemo(() => {
+    const byField = new Map<ScannerFilterField, ScannerFieldFilter>();
+    for (const filter of activeFieldFilters) {
+      if (!byField.has(filter.field)) byField.set(filter.field, filter);
+    }
+    return byField;
+  }, [activeFieldFilters]);
 
   const openFilterEditor = (
     field: ScannerFilterField,
@@ -834,7 +849,7 @@ function ScannerWorkspace() {
 
   const railFilterIdentities = new Set(
     FILTER_RAIL_FIELDS.flatMap((field) => {
-      const filter = activeFieldFilters.find((value) => value.field === field);
+      const filter = activeFilterByField.get(field);
       return filter ? [scannerFilterIdentity(filter)] : [];
     }),
   );
@@ -845,26 +860,27 @@ function ScannerWorkspace() {
    * symbol, and the value is parameterized by the chip's pivot bars, so each active S/R
    * filter contributes its own column to the custom view.
    */
-  const levelColumns: ScannerTableColumn[] = activeFieldFilters
-    .filter(isScannerLevelFilterActive)
-    .map((filter) => ({
-      key: filter.field as ScannerLevelField,
-      label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
-      sublabel: [
-        levelParametersSummary(filter),
-        INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
-      ]
-        .filter(Boolean)
-        .join(' '),
-      format: 'percent' as const,
-      numeric: true,
-      levelFilterIdentity: scannerFilterIdentity(filter),
-      resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
-    }));
-  const tableColumns =
-    tableView === 'custom' && levelColumns.length > 0
+  const tableColumns = useMemo(() => {
+    const levelColumns: ScannerTableColumn[] = activeFieldFilters
+      .filter(isScannerLevelFilterActive)
+      .map((filter) => ({
+        key: filter.field as ScannerLevelField,
+        label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
+        sublabel: [
+          levelParametersSummary(filter),
+          INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
+        ]
+          .filter(Boolean)
+          .join(' '),
+        format: 'percent' as const,
+        numeric: true,
+        levelFilterIdentity: scannerFilterIdentity(filter),
+        resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
+      }));
+    return tableView === 'custom' && levelColumns.length > 0
       ? [...TABLE_COLUMNS.custom, ...levelColumns]
       : TABLE_COLUMNS[tableView];
+  }, [activeFieldFilters, tableView]);
 
   const requestScannerExport = async (format: ScannerExportFormat) => {
     if (rows.length === 0 || error || exportFormat) return;
@@ -876,7 +892,6 @@ function ScannerWorkspace() {
     setExportStatusMessage('');
 
     try {
-      const supabase = supabaseRef.current;
       const { data: sessionData } = supabase
         ? await supabase.auth.getSession()
         : { data: { session: null } };
@@ -1071,7 +1086,7 @@ function ScannerWorkspace() {
               />
             </label>
             {FILTER_RAIL_FIELDS.map((field) => {
-              const filter = activeFieldFilters.find((value) => value.field === field);
+              const filter = activeFilterByField.get(field);
               const opener = `rail:${field}`;
               if (filter) {
                 return (
@@ -1891,7 +1906,7 @@ function ScannerWorkspace() {
           onOpenChart={openChart}
           onRefresh={refreshScanner}
           onResetFilters={resetFilters}
-          onRetryLoadMore={() => setRefreshNonce((value) => value + 1)}
+          onRetryLoadMore={retryLoadMore}
           onSort={changeSort}
           rows={rows}
           total={total}

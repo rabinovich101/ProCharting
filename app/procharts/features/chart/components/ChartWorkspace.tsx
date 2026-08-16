@@ -3,6 +3,7 @@
 import {
   Fragment,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -8623,7 +8624,13 @@ function ChartWorkspaceContent() {
   const [symbolSearchQuery, setSymbolSearchQuery] = useState('BTCUSDT');
   const [symbolSearchCategory, setSymbolSearchCategory] = useState<SymbolSearchCategory>('all');
   const [symbolSearchPending, setSymbolSearchPending] = useState(false);
-  const [activeSymbolSearchIndex, setActiveSymbolSearchIndex] = useState(0);
+  /**
+   * Raw highlight position. It is clamped to the current result list during
+   * render rather than by an effect: two effects used to reset and re-clamp
+   * this, and each one cost an extra render pass of the whole workspace on
+   * every keystroke.
+   */
+  const [rawSymbolSearchIndex, setActiveSymbolSearchIndex] = useState(0);
   const [snapshotStatus, setSnapshotStatus] = useState('');
   const [selectedBroker, setSelectedBroker] = useState('Paper Trading');
   const [chartSettings, setChartSettings] = useState<ChartSettingsState>(DEFAULT_CHART_SETTINGS);
@@ -9531,26 +9538,44 @@ function ChartWorkspaceContent() {
   selectedDrawingIdRef.current = selectedDrawingId;
   drawingTextEditorRef.current = drawingTextEditor;
   activePaneIndexRef.current = activePaneIndex;
-  const filteredSymbolOptions = useMemo(() => {
-    const expression = parseSymbolExpression(symbolSearchQuery);
-    const expressionOptions =
-      expression && (symbolSearchCategory === 'all' || symbolSearchCategory === 'crypto')
-        ? [createFallbackSymbolSearchOption(expression.symbol)]
-        : [];
+  /**
+   * Scoring and sorting the whole catalogue — which grows without bound as live
+   * search appends — sits on the keystroke path of an input inside a very large
+   * render. The list is therefore built from a deferred query so typing stays
+   * ahead of it; the `<input value>` keeps the immediate state.
+   */
+  const buildSymbolSearchOptions = useCallback(
+    (query: string) => {
+      const expression = parseSymbolExpression(query);
+      const expressionOptions =
+        expression && (symbolSearchCategory === 'all' || symbolSearchCategory === 'crypto')
+          ? [createFallbackSymbolSearchOption(expression.symbol)]
+          : [];
 
-    return [
-      ...expressionOptions,
-      ...symbolSearchOptions
-      .map((option, catalogIndex) => ({
-        option,
-        catalogIndex,
-        score: getSymbolSearchScore(option, symbolSearchCategory, symbolSearchQuery),
-      }))
-      .filter((match): match is typeof match & { score: number } => match.score !== null)
-      .sort((left, right) => left.score - right.score || left.catalogIndex - right.catalogIndex)
-      .map((match) => match.option),
-    ];
-  }, [symbolSearchCategory, symbolSearchOptions, symbolSearchQuery]);
+      return [
+        ...expressionOptions,
+        ...symbolSearchOptions
+        .map((option, catalogIndex) => ({
+          option,
+          catalogIndex,
+          score: getSymbolSearchScore(option, symbolSearchCategory, query),
+        }))
+        .filter((match): match is typeof match & { score: number } => match.score !== null)
+        .sort((left, right) => left.score - right.score || left.catalogIndex - right.catalogIndex)
+        .map((match) => match.option),
+      ];
+    },
+    [symbolSearchCategory, symbolSearchOptions],
+  );
+  const deferredSymbolSearchQuery = useDeferredValue(symbolSearchQuery);
+  const filteredSymbolOptions = useMemo(
+    () => buildSymbolSearchOptions(deferredSymbolSearchQuery),
+    [buildSymbolSearchOptions, deferredSymbolSearchQuery],
+  );
+  const activeSymbolSearchIndex = Math.min(
+    rawSymbolSearchIndex,
+    Math.max(filteredSymbolOptions.length - 1, 0),
+  );
   const filteredQuickActions = QUICK_ACTIONS.filter((action) => {
     const query = quickSearchQuery.trim().toLowerCase();
     if (query.length === 0) return true;
@@ -10127,16 +10152,6 @@ function ChartWorkspaceContent() {
       window.clearTimeout(handle);
     };
   }, [symbolSearchQuery, headerPanel]);
-
-  useEffect(() => {
-    setActiveSymbolSearchIndex(0);
-  }, [symbolSearchCategory, symbolSearchQuery]);
-
-  useEffect(() => {
-    setActiveSymbolSearchIndex((current) =>
-      Math.min(current, Math.max(filteredSymbolOptions.length - 1, 0))
-    );
-  }, [filteredSymbolOptions.length]);
 
   useEffect(() => {
     canvasRefs.current = canvasRefs.current.slice(0, paneCount);
@@ -25974,7 +25989,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                     }
                     placeholder="Symbol or company name"
                     value={symbolSearchQuery}
-                    onChange={(event) => setSymbolSearchQuery(event.target.value)}
+                    onChange={(event) => {
+                      setSymbolSearchQuery(event.target.value);
+                      setActiveSymbolSearchIndex(0);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') {
                         event.preventDefault();
@@ -25982,23 +26000,36 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                         return;
                       }
 
+                      // Both arrows move from the *clamped* index, not the raw
+                      // state, so a shrunken result list cannot leave the
+                      // highlight needing several presses to come back.
                       if (event.key === 'ArrowDown') {
                         event.preventDefault();
-                        setActiveSymbolSearchIndex((current) =>
-                          Math.min(current + 1, Math.max(filteredSymbolOptions.length - 1, 0))
+                        setActiveSymbolSearchIndex(
+                          Math.min(
+                            activeSymbolSearchIndex + 1,
+                            Math.max(filteredSymbolOptions.length - 1, 0),
+                          ),
                         );
                         return;
                       }
 
                       if (event.key === 'ArrowUp') {
                         event.preventDefault();
-                        setActiveSymbolSearchIndex((current) => Math.max(current - 1, 0));
+                        setActiveSymbolSearchIndex(Math.max(activeSymbolSearchIndex - 1, 0));
                         return;
                       }
 
                     if (event.key === 'Enter') {
                       const expression = parseSymbolExpression(symbolSearchQuery);
-                      const selectedOption = filteredSymbolOptions[activeSymbolSearchIndex];
+                      // Enter must never act on a list the deferred query has
+                      // not caught up to yet, so on the rare stale frame the
+                      // options are rebuilt from the query actually typed.
+                      const currentOptions =
+                        deferredSymbolSearchQuery === symbolSearchQuery
+                          ? filteredSymbolOptions
+                          : buildSymbolSearchOptions(symbolSearchQuery);
+                      const selectedOption = currentOptions[activeSymbolSearchIndex];
                       if (expression || selectedOption) {
                         event.preventDefault();
                         selectSymbolSearchOption(expression?.symbol ?? selectedOption!.symbol);
@@ -26011,7 +26042,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       type="button"
                       className="symbol-search-clear"
                       aria-label="Clear symbol search"
-                      onClick={() => setSymbolSearchQuery('')}
+                      onClick={() => {
+                        setSymbolSearchQuery('');
+                        setActiveSymbolSearchIndex(0);
+                      }}
                     >
                       ×
                     </button>
@@ -26025,7 +26059,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                       role="tab"
                       aria-selected={symbolSearchCategory === tab.id}
                       data-active={symbolSearchCategory === tab.id}
-                      onClick={() => setSymbolSearchCategory(tab.id)}
+                      onClick={() => {
+                        setSymbolSearchCategory(tab.id);
+                        setActiveSymbolSearchIndex(0);
+                      }}
                     >
                       {tab.label}
                     </button>

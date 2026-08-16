@@ -41,19 +41,32 @@ the bundle half of that table.
       - [ ] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
       - `ProScriptEditor` deliberately not split: it is the backtester's primary editor, visible
         on load, so deferring it would only add a loading gap.
-- [~] **4. Re-render and client hot spots** — partially done.
+- [~] **4. Re-render and client hot spots** — the named items are done; three are left, all
+      recorded below with why.
       - [x] indicators-dropdown gated on `isOpen` + memoized, hoisted `Intl.Collator`.
       - [x] `getIndicatorDefinition` reads from a `Map` instead of a 92-entry `.find()`.
       - [x] `setAndPersistActiveIndicators` accepts an updater — **a correctness fix**, not perf:
             all 12 sites built the next array from a possibly stale render closure.
-      - [ ] Scanner table `React.memo` + stable props + `content-visibility` on rows.
-      - [ ] `useDeferredValue` on `symbolSearchQuery` and the universe dialog search.
-      - [ ] Delete the derived-state effects; move interaction effects into handlers.
-      - [ ] `lib/indicators.ts` lazy column arrays in `computeIndicatorSeries`; rolling median.
-      - [ ] Watchlist `resolveWatchlistOption` double-`.find()`; scanner `FILTER_RAIL_FIELDS` map.
-      - [ ] AuthGate signed-out fetching + duplicate Supabase subscription + backtester poll
-            amplification — see the note below on why these were left.
-      - [ ] Consolidate the four outside-click/Escape effects; localStorage envelope.
+      - [x] Scanner table `React.memo` + stable props (`4990e99`). **2 → 0** table renders per
+            filter-catalog keystroke at 100 rows × 12 columns. `content-visibility` on the rows was
+            tried and dropped — see below.
+      - [x] `useDeferredValue` on `symbolSearchQuery` + both derived-state effects deleted
+            (`6b7a68c`). Main-thread long-task time for an 11-key burst: **7,524–8,694 ms →
+            376–476 ms**. The universe dialog is deliberately not included — see below.
+      - [x] `lib/indicators.ts` column arrays shared per candle series (`24655a2`). 92 definitions
+            over 1,500 bars: **22.5–23.0 → 15.7–16.6 ms** per pass.
+      - [x] Scanner `FILTER_RAIL_FIELDS` map (folded into `4990e99`).
+      - [x] AuthGate signed-out fetching + the duplicate Supabase subscription (`8747cff`), one
+            change as predicted. Signed-out `/scanner`: **1 → 0** scan requests; signed-in still 1.
+      - [ ] Watchlist `resolveWatchlistOption` double-`.find()` — still open, same shape as the
+            scanner map that landed.
+      - [ ] Backtester poll amplification (`run?.completed` in the results/trades deps). **Not a
+            free win and not done:** dropping it cuts request volume ~3×, but it also stops results
+            streaming in while a run is active. That is a product trade-off, not a perf commit.
+      - [ ] Consolidate the four outside-click/Escape effects; localStorage envelope. The envelope
+            item hides a real bug worth its own commit: `procharting.proscript.source.v1` is read
+            **and written** by both `StrategyLab` and `BacktesterClient`, so editing in one silently
+            overwrites the other.
 - [ ] **5. React Compiler** — enable, measure, keep only if the suite and traces agree.
 - [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
       Leaf-first, one module per commit, full e2e after each.
@@ -120,6 +133,29 @@ Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
   The clean fix is to split the big generated arrays out of the modules holding the small helpers
   (`twemojiSvgUrl`, `iconSvgDataUrl`), so the picker loads the data and the render path keeps the
   helpers — which also means updating `scripts/gen-emoji-data.mjs` and `gen-icon-data.mjs`.
+- **`content-visibility` on the scanner rows was tried and dropped, and this one is worth knowing.**
+  It is *accepted* on a `display: table-row` and does nothing: CSS containment does not apply to
+  internal table boxes. Measured directly rather than inferred — with the property set, a row
+  3,000px out of view still laid out every cell, with cell area identical to the on-screen row
+  (`55561` px² either way), and no column width moved. Skipping rows would mean taking them out of
+  table layout entirely, costing the automatic column sizing this table depends on. If row counts
+  ever become the problem, virtualization is the answer, not this property. A comment in
+  `scanner.module.css` says so at the site.
+- **`useDeferredValue` in `UniverseSelectorDialog` was in the plan and is a misdiagnosis.** Its
+  search field fires a debounced *network* fetch and renders at most `SEARCH_LIMIT` (50)
+  server-returned rows — there is no local computation to defer. Its two derived-state effects are a
+  genuine but small win (two extra passes on a dialog whose keystroke already waits 250 ms on the
+  network) against having to find all six-plus setter sites for `query`, `indexFilter`, `capOperator`,
+  `capValue`, `capValueTo` and `showSelected`. Left undone on purpose.
+- **Render count is the wrong metric for `useDeferredValue`, and measuring it nearly inverted the
+  conclusion.** Deferring *raises* the number of render passes (56–60 → 68–70 for an 11-key burst),
+  because React renders once with the stale value and again with the fresh one. Main-thread busy
+  time fell ~20× over the same burst. Measure time, not passes.
+- **`stock-symbols.spec.ts:818` is flaky on its own, and it is not this work.** Run that file alone
+  and it fails ~3 of 4 times, on a clean checkout as well: `getByText('0.01%', { exact: true })` is a
+  strict-mode violation whenever the watchlist happens to hold a row at 0.01%. It passes inside the
+  full suite because earlier specs leave a different watchlist. The locator wants scoping to the
+  details panel.
 - Rules audited and found genuinely **clean** — do not "fix" them: `rerender-no-inline-components`,
   `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
   `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
@@ -128,14 +164,36 @@ Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
 
 ## Found in passing — security, not performance
 
-Surfaced during the audit, **not addressed here**, and more urgent than anything above:
+Surfaced during the audit and **fixed before the rest of phase 4**, because they outranked it.
 
-1. `app/api/mcp/route.ts` is unauthenticated, and when `MARKET_DATA_URL` is set it reaches the
-   backtester service directly (`lib/mcp/backtester.ts`), bypassing the bearer check and the
-   per-user/per-IP rate limits in `app/api/backtester/runs/route.ts`. An anonymous caller can start
-   backtest jobs.
-2. `app/api/backtester/runs/[id]/*` (including `cancel`) has no auth check, only a UUID format test.
-   Anyone holding a run UUID can read results or cancel someone else's run.
+- [x] **`/api/mcp` was an auth bypass.** It authenticates nobody, and with `MARKET_DATA_URL` set
+      `lib/mcp/backtester.ts` reaches the backtester service directly, around the bearer check and
+      the per-user/per-IP rate limits in `app/api/backtester/runs/route.ts`.
+      *Correction to the audit:* the two **write** tools were already gated behind
+      `PROCHARTING_MCP_ENABLE_RUNS=1` in both `listMcpTools` and `callMcpTool`, so anonymous job
+      creation needed that env var set. The three **read** tools were exposed whenever a host was
+      configured — the same IDOR as the finding below, but reachable without guessing a UUID.
+      Fix: `createProChartingMcpServer` takes an `McpToolScope`; the HTTP route passes
+      `{ durableBacktester: false }` and the stdio binary keeps the full set by default. Environment
+      gating answers "is a host configured"; the scope answers "who is asking", and the two
+      transports do not have the same trust.
+- [x] **`app/api/backtester/runs/[id]/*` had no auth check**, only a UUID format test — `cancel` in
+      particular was state-changing with none at all. The Supabase verification now lives in
+      `lib/backtester-auth.ts` (lifted out of the create route, which keeps its own rate-limit
+      reservations wrapped around it) and runs on `route`, `results`, `trades`, `cancel` and the
+      export preflight. `features/backtester/api.ts` gained `backtesterAccessToken()`, read **per
+      call** rather than captured once, because a poll outlives an access token.
+
+### Still open, and deliberately so
+
+- [ ] **This is authentication, not authorization.** Nothing records which user owns a run —
+      `proxyBacktesterService` never forwards the caller's identity and `CreateBacktesterRunBody`
+      has no user field — so a run id remains a capability *among account holders*. Closing it needs
+      a run → user record written at create time and checked on every run-scoped route.
+- [ ] **The export download is still UUID-guarded.** `?preflight=1` is a `fetch` and now carries a
+      bearer header, but the download that follows is a browser navigation from an anchor
+      (`BacktesterClient.tsx`) and structurally cannot carry one. The fix is a short-lived signed URL
+      keyed to the ownership record above — the same change, not a separate one.
 
 ## Review
 

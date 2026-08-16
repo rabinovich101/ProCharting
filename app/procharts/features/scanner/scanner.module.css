@@ -904,6 +904,14 @@
   padding: 0 12px;
   white-space: nowrap;
 }
+/*
+ * No `content-visibility: auto` here, and that is a measured decision rather
+ * than an oversight. CSS containment does not apply to internal table boxes, so
+ * on a `display: table-row` the property is accepted and inert: with it set,
+ * a row 3,000px out of view still laid out every cell (identical cell area to
+ * the on-screen row). Skipping rows would mean taking them out of table layout
+ * entirely, which costs the automatic column sizing this table depends on.
+ */
 .table tbody tr {
   cursor: pointer;
   outline: 0;
