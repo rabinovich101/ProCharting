@@ -260,8 +260,59 @@ export const getSourceValue = (candle: Candle, source: IndicatorSource = 'close'
   }
 };
 
-export const getSourceValues = (candles: Candle[], source: IndicatorSource = 'close') =>
-  candles.map((candle) => getSourceValue(candle, source));
+/**
+ * Column views over a candle series, cached on the array's identity.
+ *
+ * `computeIndicatorSeries` builds five of these — the source values plus
+ * closes, highs, lows and volumes — and it is called from seventeen sites,
+ * several of them per draw. Every one of those calls used to walk the whole
+ * series five more times before any branch had decided which columns it needed.
+ *
+ * Identity is a sound key because candle arrays are replaced, never mutated:
+ * every writer in the app copies first (`pane.candles.slice()`,
+ * `[...pane.candles]`) and the arrays handed out here are only ever read —
+ * indicators that write a series build their own with `emptySeries()`. A
+ * `WeakMap` lets the columns be collected along with the pane that held them.
+ */
+interface CandleColumnCache {
+  closes?: number[];
+  highs?: number[];
+  lows?: number[];
+  volumes?: number[];
+  sources?: Map<IndicatorSource, number[]>;
+}
+
+const candleColumns = new WeakMap<Candle[], CandleColumnCache>();
+
+const columnsFor = (candles: Candle[]): CandleColumnCache => {
+  const existing = candleColumns.get(candles);
+  if (existing) return existing;
+  const created: CandleColumnCache = {};
+  candleColumns.set(candles, created);
+  return created;
+};
+
+export const getSourceValues = (candles: Candle[], source: IndicatorSource = 'close') => {
+  const columns = columnsFor(candles);
+  const sources = (columns.sources ??= new Map<IndicatorSource, number[]>());
+  const cached = sources.get(source);
+  if (cached) return cached;
+  const values = candles.map((candle) => getSourceValue(candle, source));
+  sources.set(source, values);
+  return values;
+};
+
+export const getCandleCloses = (candles: Candle[]): number[] =>
+  (columnsFor(candles).closes ??= candles.map((candle) => candle.close));
+
+export const getCandleHighs = (candles: Candle[]): number[] =>
+  (columnsFor(candles).highs ??= candles.map((candle) => candle.high));
+
+export const getCandleLows = (candles: Candle[]): number[] =>
+  (columnsFor(candles).lows ??= candles.map((candle) => candle.low));
+
+export const getCandleVolumes = (candles: Candle[]): number[] =>
+  (columnsFor(candles).volumes ??= candles.map((candle) => candle.volume));
 
 type Series = Array<number | null>;
 
@@ -2349,11 +2400,13 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
   const settings = indicator.settings;
   const defaults = definition.defaults;
   const source = settings.source ?? defaults.source ?? 'close';
+  // Read-only column views, computed once per candle array and shared across
+  // every indicator on it — see the cache above `getSourceValues`.
   const values = getSourceValues(candles, source);
-  const closes = candles.map((candle) => candle.close);
-  const highs = candles.map((candle) => candle.high);
-  const lows = candles.map((candle) => candle.low);
-  const volumes = candles.map((candle) => candle.volume);
+  const closes = getCandleCloses(candles);
+  const highs = getCandleHighs(candles);
+  const lows = getCandleLows(candles);
+  const volumes = getCandleVolumes(candles);
   const period = sanitizePeriod(settings.period, defaults.period ?? 20);
   const period2 = sanitizePeriod(settings.period2, defaults.period2 ?? 20);
   const period3 = sanitizePeriod(settings.period3, defaults.period3 ?? 20);
