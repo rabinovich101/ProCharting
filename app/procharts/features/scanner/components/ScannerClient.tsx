@@ -1,6 +1,5 @@
 'use client';
 
-import { type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
   ArrowLeft,
   Bookmark,
@@ -77,7 +76,7 @@ import {
   type ScannerTableView,
 } from '@/lib/scanner';
 import { AuthGate } from '@/features/auth/components/AuthGate';
-import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
+import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerNotices } from './ScannerNotices';
@@ -129,7 +128,13 @@ import {
 } from '../services/scanner-client-service';
 
 function ScannerWorkspace() {
-  const supabaseRef = useRef<SupabaseClient | null>(null);
+  /**
+   * `AuthGate` already drives a session subscription through this hook, and the
+   * Supabase browser client is a per-tab singleton — a second
+   * `onAuthStateChange` here was a duplicate listener on the same client, not a
+   * second source of truth.
+   */
+  const { user: authUser, supabase } = useSupabaseAuthUser();
   const presetStatusRevisionRef = useRef(0);
   const [filters, setFilters] = useState<ScannerFilterState>({ ...DEFAULT_SCANNER_FILTERS });
   const [rows, setRows] = useState<ScannerRow[]>([]);
@@ -148,7 +153,6 @@ function ScannerWorkspace() {
   const [activePresetId, setActivePresetId] = useState('');
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
-  const [authUser, setAuthUser] = useState<User | null>(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [filterMenuOpener, setFilterMenuOpener] = useState<string | null>(null);
   const [filterSearch, setFilterSearch] = useState('');
@@ -216,25 +220,6 @@ function ScannerWorkspace() {
   }, []);
 
   useEffect(() => {
-    const supabase = getSupabaseBrowserClient();
-    supabaseRef.current = supabase;
-    if (!supabase) return;
-
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setAuthUser(data.session?.user ?? null);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setAuthUser(session?.user ?? null);
-    });
-    return () => {
-      active = false;
-      data.subscription.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    const supabase = supabaseRef.current;
     if (!supabase || !authUser) return;
     let cancelled = false;
 
@@ -295,9 +280,20 @@ function ScannerWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [authUser]);
+  }, [authUser, supabase]);
 
+  /**
+   * `AuthGate` keeps this workspace mounted behind a blur for signed-out
+   * visitors, so it can show what an account buys them. That is deliberate, but
+   * it used to mean every signed-out visitor paid for a full market scan they
+   * could never read. Gate the fetch, not the render.
+   *
+   * `loading` stays true in that case on purpose: the blurred shell then reads
+   * as a screener mid-scan, which is the honest impression, rather than the
+   * "No assets match — broaden your range" empty state, which is not.
+   */
   useEffect(() => {
+    if (!authUser) return;
     const controller = new AbortController();
     const handle = window.setTimeout(async () => {
       setLoading(true);
@@ -338,7 +334,7 @@ function ScannerWorkspace() {
       controller.abort();
       window.clearTimeout(handle);
     };
-  }, [filters, offset, refreshNonce]);
+  }, [authUser, filters, offset, refreshNonce]);
 
   const hasMore = rows.length < total;
 
@@ -426,7 +422,6 @@ function ScannerWorkspace() {
         : 'Preset saved locally. Sign in from the chart to sync it.',
     );
 
-    const supabase = supabaseRef.current;
     if (supabase && authUser) {
       const { error: syncError } = await supabase.from('scanner_presets').upsert({
         id: preset.id,
@@ -480,7 +475,6 @@ function ScannerWorkspace() {
     setActivePresetId('');
     setPresetName('');
     setPresetStatus('Preset deleted.');
-    const supabase = supabaseRef.current;
     if (supabase && authUser) {
       await supabase.from('scanner_presets').delete().eq('id', deletingId);
     }
@@ -898,7 +892,6 @@ function ScannerWorkspace() {
     setExportStatusMessage('');
 
     try {
-      const supabase = supabaseRef.current;
       const { data: sessionData } = supabase
         ? await supabase.auth.getSession()
         : { data: { session: null } };
