@@ -114,6 +114,36 @@ rendering already-placed drawings.
 output, and a production build on top of it reports dev-sized chunks — `/page` came back as 17 MB
 with a 9.8 MB largest chunk, which is not a regression, just a dirty manifest.
 
+### Measuring a re-render or interaction change
+
+Bundle bytes are the easy half. For anything about render cost, this is the loop phase 4 used — it
+takes about ten minutes and it is what stopped two plan items from landing as no-ops:
+
+1. **Add a temporary probe** at the top of the component under test, and delete it before committing:
+   ```ts
+   if (typeof window !== 'undefined') {
+     const probe = window as unknown as { __renders?: number };
+     probe.__renders = (probe.__renders ?? 0) + 1;
+   }
+   ```
+2. **Write a throwaway spec at `tests/e2e/zz-temp-*.spec.ts`.** Putting it in the repo (not the
+   scratchpad) is what lets it reuse `playwright.config.ts` and `./support/session`'s
+   `signInAsTestUser`, which mints a GoTrue session into localStorage — needed for anything behind
+   `AuthGate`. Mock `**/api/**` with `route.fulfill` so the numbers are deterministic. Run it alone:
+   `npx playwright test tests/e2e/zz-temp-thing.spec.ts`. Delete it before committing.
+3. **Measure main-thread time, not render count**, via a `PerformanceObserver` on `longtask`
+   accumulated across a `pressSequentially` burst. See the `useDeferredValue` note above for why the
+   count alone points the wrong way.
+4. **Get the baseline from the same harness**, not from memory:
+   `git stash push -- <file>`, re-add the probe to the stashed version, run, then
+   `git checkout -- <file> && git stash pop`.
+5. **Verify the mechanism, don't infer it.** `content-visibility` looked like it worked — zero
+   column drift — until a probe checked whether off-screen cells still had client rects. They did.
+   A CSS property that is silently inert reports exactly the same numbers as one that helps.
+
+For pure-computation changes, a `tsx` benchmark at the repo root is enough (build a synthetic candle
+array, run N passes, print `msPerPass`, stash/compare, delete the file).
+
 Phase 4 is CPU and network work, so the bundle is flat by design: `/scanner` and `/backtester` moved
 +2 KB. Everything phase 4 claims was measured with a temporary probe that was removed before the
 commit; the numbers and the method are in each commit message and in `todo.md`.
