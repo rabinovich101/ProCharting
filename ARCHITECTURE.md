@@ -602,7 +602,10 @@ Nothing new is persisted or drawn by the canvas layer—generic active-indicator
 serialization, autoscaling, legends, and line rendering already cover the feature. Because the
 output describes validity at the latest candle, a broken or displaced line may disappear on the
 next computation; consumers must not interpret the back-projected visual segment as a historical
-signal that was knowable before its confirming touches occurred.
+signal that was knowable before its confirming touches occurred. The scanner consumes this
+calculator headlessly for its `trendlineResistanceDistance` / `trendlineSupportDistance` filters —
+see *Auto Trend Lines: how far price is from a sloped line* under the scanner — which is why that
+"currently valid only" contract is also what bounds how stale a break the scanner can find.
 
 ## Custom ProScript Indicators
 
@@ -1649,6 +1652,44 @@ timeframe grouping, background warming, export preflight, retries, and cancellat
 cases in `tests/scanner-levels.test.mts` run identical seeded OHLCV through the scanner resolver and
 `computeIndicatorSeries('sr-volume')`, then assert the nearest resistance/support match the chart's
 drawn lines.
+
+### Auto Trend Lines: how far price is from a sloped line, and the bar it breaks
+
+`trendlineResistanceDistance` and `trendlineSupportDistance` extend the same signed-distance
+contract to the chart's `auto-trend-lines` overlay, so a trend-line setup can be screened for
+rather than only recognised on a chart already open. Positive means the line is still ahead of
+price, negative that price is through it. Like S/R Vol the scanner exposes **timeframe only** and
+runs `calculateAutomaticTrendLines` on `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS` exactly as the chart
+ships them, so the filter always quotes the line a default chart draws and one geometry serves every
+chip on a timeframe. The indicator can draw several lines per side; the scanner measures the one
+**nearest the last close** — nearest in absolute terms, because unlike a horizontal level a still
+valid trend line may sit on either side of price after a fresh break.
+
+These are the first level fields to take `crosses`, `crossesUp` and `crossesDown`, because a
+distance alone cannot say *when* a sloped line was broken. The rule is the one
+`matchesScannerTargetFilter` already applies to `price crosses SMA50`: the difference `price − line`
+changing sign between the previous bar and now. Both sides subtract in that order, so `crossesUp` on
+the resistance line is the breakout and `crossesDown` on the support line is the breakdown, and a
+cross carries no typed value. Two numbers therefore ride per side in `row.technicals`: `ATLR`/`ATLS`
+is the line's price at the last bar, against which the percentage is derived from the **live**
+scanner price at match time, and `ATLRX`/`ATLSX` is the previous bar's `close − line`, stored already
+differenced because that side owns both numbers and only its sign is read. Both carry the usual
+`|1W` suffix off the daily default.
+
+The reach of "already broke through" is set by the indicator, not the filter. A line is deleted once
+any wick passes more than `1.5 × ATR` through it or more than `min(5, pivotBars)` consecutive closes
+sit beyond the fixed `0.35 × ATR` recovery band, and a line more than `1.5 × ATR` on the wrong side of
+the current close is dropped outright. A negative distance is therefore always a *fresh* break —
+roughly 1.5 ATR and about five bars past the line — and never a stale one. Finding a breakout that
+has already run would need the detector re-run as of an earlier bar; that is deliberately not built.
+
+Each requested timeframe fetches the indicator's 750-bar lookback plus 100 warm-up bars so ATR is
+settled before the eligibility window opens. Detection costs orders of magnitude more than a pivot
+scan — it enumerates every pair among up to forty anchors per side and validates each survivor bar by
+bar — so `scannerBars.ts` memoizes the four derived numbers per `symbol|timeframe|barCount|lastBarTime`;
+without it the scanner's hundred-row pagination would re-run the detector on every page. Measured at
+about 2 ms per symbol on 850 daily bars, which `tests/scanner-levels.test.mts` asserts an upper bound
+on beside the parity cases against `computeIndicatorSeries('auto-trendlines')`.
 
 Exact duplicate calculations are collapsed, inactive filters do not request
 data, and each query/provider request is capped to sixteen distinct non-base

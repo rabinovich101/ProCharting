@@ -910,6 +910,14 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'srVolumeResistanceDistance and srVolumeSupportDistance use the same signed-distance ' +
       'semantics for the nearest levels drawn by S/R Vol with its built-in defaults; timeframe ' +
       'selects their OHLCV bars and no length parameter is accepted. ' +
+      'trendlineResistanceDistance and trendlineSupportDistance apply that same signed-distance ' +
+      'contract to the nearest sloped line drawn by the Auto Trend Lines indicator on its built-in ' +
+      'defaults; timeframe is again the only parameter. They additionally accept crosses, crossesUp ' +
+      'and crossesDown, which fire on the bar price − line changes sign, so crossesUp on ' +
+      'trendlineResistanceDistance is a breakout above the line and crossesDown on ' +
+      'trendlineSupportDistance is a breakdown below it; a cross needs no value. The indicator ' +
+      'keeps only currently valid geometry and deletes a line once price sustains a break, so a ' +
+      'negative distance always means a fresh break rather than an old one. ' +
       'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
       'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
@@ -950,7 +958,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 type: 'string',
                 enum: [...SCANNER_INDICATOR_TIMEFRAMES],
                 description:
-                  'Optional indicator timeframe, and the bars the S/R Breaks or S/R Vol levels are rebuilt on. Defaults to 1D.',
+                  'Optional indicator timeframe, and the bars the S/R Breaks, S/R Vol or Auto Trend Line levels are rebuilt on. Defaults to 1D.',
               },
               line: {
                 type: 'string',

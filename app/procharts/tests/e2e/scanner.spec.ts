@@ -63,6 +63,13 @@ const rows = [
       SRVR: 214.2,
       SRVS: 201.6,
       'SRVR|1W': 216.3,
+      // Nearest Auto Trend Lines: a resistance 5% above the close that price is still under,
+      // and a support 5% below it. The `…X` companions are the previous bar's close − line.
+      ATLR: 220.5,
+      ATLS: 199.5,
+      ATLRX: 1.4,
+      ATLSX: 8.2,
+      'ATLR|1W': 231,
     },
     earningsNextDate: Date.parse('2026-08-01'),
     color: '#a2aaad',
@@ -114,6 +121,12 @@ const rows = [
       'SRS@15:15': 162,
       SRVR: 176.4,
       SRVS: 171,
+      // Through its resistance trend line by 1%, and it was under it on the previous bar —
+      // the breakout the cross conditions are for.
+      ATLR: 178.2,
+      ATLS: 162,
+      ATLRX: -0.6,
+      ATLSX: 14.5,
     },
     earningsNextDate: Date.parse('2026-08-20'),
     color: '#76b900',
@@ -964,6 +977,8 @@ test('discovers canonical indicator names and restores indicator parameters', as
     'Average True Range Percent (ATR %)',
     'Distance to resistance (S/R Vol) %',
     'Distance to support (S/R Vol) %',
+    'Distance to resistance (Auto Trend Lines) %',
+    'Distance to support (Auto Trend Lines) %',
     'Relative volume',
   ];
   for (const name of canonicalNames) {
@@ -1575,6 +1590,89 @@ test('screens distance to the nearest default S/R Vol level', async ({ page }) =
   await broken.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('screens distance to the nearest Auto Trend Line, and the break itself', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Trend % to R', exact: true }).click();
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (Auto Trend Lines) % filter',
+  });
+  // One tap for the common case: the preset list opens first, geometry is not configurable.
+  await expect(editor.getByRole('button', { name: /Within 2% of the line/ })).toBeVisible();
+  await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+
+  const bandRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'trendlineResistanceDistance');
+  });
+  await editor.getByRole('button', { name: /Within 5% of the line/ }).click();
+  expect(
+    JSON.parse(new URL((await bandRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'trendlineResistanceDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '5',
+      timeframe: '1D',
+    },
+  ]);
+
+  await expect(page.getByRole('button', { name: 'Trend % to R 1D 0–5' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Trend % to R 1D' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+5.00%' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // The breakout condition takes no number at all, and finds the row that crossed instead.
+  await page.getByRole('button', { name: 'Trend % to R 1D 0–5' }).click();
+  const reopened = page.getByRole('dialog', {
+    name: 'Distance to resistance (Auto Trend Lines) % filter',
+  });
+  const crossRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      operator?: string;
+    }>;
+    return filters.some((filter) => filter.operator === 'crossesUp');
+  });
+  await reopened.getByRole('button', { name: /Breaking out now/ }).click();
+  expect(JSON.parse(new URL((await crossRequest).url()).searchParams.get('filters') ?? '[]')).toEqual(
+    [
+      {
+        field: 'trendlineResistanceDistance',
+        operator: 'crossesUp',
+        value: '',
+        timeframe: '1D',
+      },
+    ],
+  );
+
+  await expect(page.getByRole('button', { name: 'Trend % to R 1D crosses up' })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+  // The column still quotes the distance, so a breakout says how far past the line it already is.
+  await expect(page.getByRole('cell', { name: '-1.00%' })).toBeVisible();
+
+  // Manual setup exposes the crosses beside the numeric conditions, and drops the value inputs.
+  await page.getByRole('button', { name: 'Trend % to R 1D crosses up' }).click();
+  const manual = page.getByRole('dialog', {
+    name: 'Distance to resistance (Auto Trend Lines) % filter',
+  });
+  await manual.getByRole('button', { name: 'Manual setup' }).click();
+  await expect(manual.getByRole('combobox', { name: 'Condition' })).toHaveValue('crossesUp');
+  await expect(manual.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
+  await manual.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
+  await expect(manual.getByRole('textbox', { name: 'Value', exact: true })).toBeVisible();
 });
 
 test('lays the S/R editor out like every other three-parameter filter', async ({ page }) => {

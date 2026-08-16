@@ -17,14 +17,25 @@ import {
   assertScannerAlpacaPaginationComplete,
   scannerAlpacaChunkSize,
 } from '../lib/scannerBarSizing';
-import { computeIndicatorSeries, type Candle } from '../lib/indicators';
-import { scannerLevelColumn, scannerVolumeLevelColumn } from '../lib/scanner';
+import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  calculateAutomaticTrendLines,
+  computeIndicatorSeries,
+  type Candle,
+} from '../lib/indicators';
+import {
+  scannerLevelColumn,
+  scannerTrendlineColumn,
+  scannerTrendlinePreviousColumn,
+  scannerVolumeLevelColumn,
+} from '../lib/scanner';
 import {
   requiredLevelBars,
   requiredVolumeLevelBars,
   scannerLevelValues,
   scannerVolumeLevelValues,
 } from '../lib/scannerLevels';
+import { requiredTrendlineBars, scannerTrendlineValues } from '../lib/scannerTrendlines';
 
 assert.equal(scannerAlpacaChunkSize(400, '1'), 5);
 assert.equal(scannerAlpacaChunkSize(1_300, '1'), 2);
@@ -264,4 +275,145 @@ assert.equal(
   'and the widest geometry the scanner offers still fits under the store ceiling',
 );
 
-console.log('Scanner S/R level maths passed');
+// --- Auto Trend Lines parity: the nearest line on each side ---------------------------------
+
+// The chart draws the same geometry the scanner measures against, so the two have to agree bar
+// for bar. Unlike the horizontal families a trend line can sit either side of price — a broken
+// resistance is still drawn until the break is sustained — so "nearest" is nearest in absolute
+// terms, not the lowest resistance.
+const chartTrendlines = (candles: Candle[]) => {
+  const computed = computeIndicatorSeries(
+    {
+      id: 'auto-trendlines-parity',
+      definitionId: 'auto-trend-lines',
+      visible: true,
+      settings: {},
+    },
+    candles,
+  );
+  const lastClose = candles[candles.length - 1]!.close;
+  const nearest = (side: 'R' | 'S') => {
+    const values = (computed.lines ?? [])
+      .filter((line) => line.label?.startsWith(side))
+      .map((line) => line.values[line.values.length - 1])
+      .filter((value): value is number => typeof value === 'number');
+    if (values.length === 0) return undefined;
+    return values.reduce((best, value) =>
+      Math.abs(lastClose - value) < Math.abs(lastClose - best) ? value : best,
+    );
+  };
+  return { resistance: nearest('R'), support: nearest('S') };
+};
+
+let trendlineParityLines = 0;
+for (const count of [300, 500, 850]) {
+  for (const seed of [42, 777, 1234]) {
+    const candles = makeCandles(count, seed + count);
+    const scanner = scannerTrendlineValues(candles, { timeframe: '1D' });
+    const chart = chartTrendlines(candles);
+    const where = `${count} bars, seed ${seed}`;
+
+    assert.equal(
+      scanner[scannerTrendlineColumn('trendlineResistanceDistance')],
+      chart.resistance,
+      `nearest resistance trend line matches the chart over ${where}`,
+    );
+    assert.equal(
+      scanner[scannerTrendlineColumn('trendlineSupportDistance')],
+      chart.support,
+      `nearest support trend line matches the chart over ${where}`,
+    );
+    if (chart.resistance !== undefined) trendlineParityLines += 1;
+    if (chart.support !== undefined) trendlineParityLines += 1;
+
+    // The previous-bar companion is only meaningful beside its level, and is a difference from
+    // the close rather than a level — checking both keeps a future refactor from swapping them.
+    for (const [field, level] of [
+      ['trendlineResistanceDistance', chart.resistance],
+      ['trendlineSupportDistance', chart.support],
+    ] as const) {
+      const previous = scanner[scannerTrendlinePreviousColumn(field)];
+      if (level === undefined) {
+        assert.equal(previous, undefined, `no line means no previous difference at ${where}`);
+        continue;
+      }
+      assert.ok(
+        typeof previous === 'number' && Number.isFinite(previous),
+        `a drawn ${field} carries its previous-bar difference at ${where}`,
+      );
+    }
+  }
+}
+assert.ok(
+  trendlineParityLines >= 6,
+  `the parity walk has to actually draw lines, not agree on nothing (drew ${trendlineParityLines})`,
+);
+
+// The previous-bar difference is `close − line` one bar back, on the very line that was quoted.
+const trendlineSeries = makeCandles(500, 777 + 500);
+const trendlineValues = scannerTrendlineValues(trendlineSeries, { timeframe: '1D' });
+const resistanceNow = trendlineValues[scannerTrendlineColumn('trendlineResistanceDistance')];
+const resistanceBefore = trendlineValues[scannerTrendlinePreviousColumn('trendlineResistanceDistance')];
+if (resistanceNow !== undefined && resistanceBefore !== undefined) {
+  const chartLines = computeIndicatorSeries(
+    { id: 'atl-prev', definitionId: 'auto-trend-lines', visible: true, settings: {} },
+    trendlineSeries,
+  );
+  const quoted = (chartLines.lines ?? []).find(
+    (line) => line.values[line.values.length - 1] === resistanceNow,
+  );
+  assert.ok(quoted, 'the quoted level belongs to a line the chart draws');
+  const previousLevel = quoted!.values[quoted!.values.length - 2] as number;
+  const previousClose = trendlineSeries[trendlineSeries.length - 2]!.close;
+  assert.ok(
+    Math.abs(resistanceBefore - (previousClose - previousLevel)) < 1e-9,
+    'the previous-bar difference is close − line on the same line',
+  );
+}
+
+// A trend line read on weekly bars is a different question, so its keys cannot answer the
+// daily ones — the same isolation the S/R families rely on.
+const weeklyTrendline = scannerTrendlineValues(makeCandles(500, 555), { timeframe: '1W' });
+assert.ok(
+  Object.keys(weeklyTrendline).every((key) => key.endsWith('|1W')),
+  'Auto Trend Line values remain isolated by timeframe',
+);
+assert.equal(weeklyTrendline['ATLR'], undefined, 'a weekly line never answers to the daily key');
+
+// Too short to hold a pivot window, and a single bar: neither guesses a line.
+assert.deepEqual(scannerTrendlineValues(makeCandles(20, 9), { timeframe: '1D' }), {});
+assert.deepEqual(scannerTrendlineValues(makeCandles(1, 9), { timeframe: '1D' }), {});
+
+assert.equal(requiredTrendlineBars([]), 0);
+assert.equal(
+  requiredTrendlineBars([{ timeframe: '1D' }]),
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars + 100,
+  'the fetch covers the indicator lookback plus an ATR warm-up',
+);
+assert.equal(
+  requiredTrendlineBars([{ timeframe: '1D' }, { timeframe: '1W' }]),
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars + 100,
+  'and every timeframe shares that one budget',
+);
+
+// --- Cost: one symbol's detection has to stay affordable across a whole scan -----------------
+
+// A scan resolves up to SCANNER_MAX_SLOPE_SYMBOLS (600) symbols, so anything above a few tens of
+// milliseconds per symbol would make a trend-line filter unusable. The bound is deliberately
+// loose — it is a guard against the pathological case returning, not a benchmark.
+const costCandles = makeCandles(AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars + 100, 2_024);
+scannerTrendlineValues(costCandles, { timeframe: '1D' });
+const costStart = performance.now();
+const COST_RUNS = 5;
+for (let run = 0; run < COST_RUNS; run += 1) {
+  calculateAutomaticTrendLines(costCandles, AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS);
+}
+const costPerSymbol = (performance.now() - costStart) / COST_RUNS;
+assert.ok(
+  costPerSymbol < 120,
+  `trend-line detection stays affordable per symbol (took ${costPerSymbol.toFixed(1)}ms)`,
+);
+
+console.log(
+  `Scanner S/R level maths passed (trend-line detection ${costPerSymbol.toFixed(1)}ms/symbol)`,
+);
