@@ -164,12 +164,13 @@ import {
   type TimeStep,
 } from '@/features/chart/lib/timeframes';
 import {
-  CHART_AXIS_FONT_FALLBACK,
   fitCanvasText,
   getCanvasFont,
   getFittedCanvasFontSize,
   getUiFontStack,
 } from '@/features/chart/lib/canvas-text';
+import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
+import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -191,7 +192,6 @@ import type {
   ChartInteractionBounds,
   ChartVisualLayout,
   MousePosition,
-  OscillatorPaneArea,
   Palette,
   PriceRange,
   RailZoomMarquee,
@@ -2537,55 +2537,6 @@ const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'range', label: 'Range', shortLabel: 'Range', description: 'Fixed price-range bars', group: 'Non-standard' },
 ];
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-// Math.min/max via spread blows the call stack once the array grows past the engine's
-// argument limit (~65k), which a dense timeframe reaches from visible bars alone. Every
-// min/max over a per-bar array must go through these instead.
-const minOf = (values: number[], fallback = Number.POSITIVE_INFINITY) => {
-  let result = fallback;
-  for (let index = 0; index < values.length; index += 1) {
-    if (values[index] < result) result = values[index];
-  }
-  return result;
-};
-const maxOf = (values: number[], fallback = Number.NEGATIVE_INFINITY) => {
-  let result = fallback;
-  for (let index = 0; index < values.length; index += 1) {
-    if (values[index] > result) result = values[index];
-  }
-  return result;
-};
-const COLOR_INPUT_FALLBACK = '#2962ff';
-const colorToInputValue = (color: string | undefined, fallback = COLOR_INPUT_FALLBACK) => {
-  if (!color) return fallback;
-
-  const hex = color.trim();
-  const shortHexMatch = hex.match(/^#([0-9a-f]{3})$/i);
-  if (shortHexMatch) {
-    return `#${shortHexMatch[1]
-      .split('')
-      .map((char) => `${char}${char}`)
-      .join('')}`;
-  }
-
-  if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
-
-  const rgbMatch = hex.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i);
-  if (!rgbMatch) return fallback;
-
-  const [, r, g, b] = rgbMatch;
-  return `#${[r, g, b]
-    .map((channel) => clamp(Number(channel), 0, 255).toString(16).padStart(2, '0'))
-    .join('')}`;
-};
-const hexToRgba = (hex: string, alpha: number) => {
-  const input = colorToInputValue(hex);
-  const red = parseInt(input.slice(1, 3), 16);
-  const green = parseInt(input.slice(3, 5), 16);
-  const blue = parseInt(input.slice(5, 7), 16);
-
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-};
 // TradingView fills a channel with a lightened tint of the line colour, not the raw colour
 // (its default line rgb(119,52,153) pairs with fill rgb(180,167,214)), then applies
 // `transparency`. Deriving the tint keeps that weight for any line colour the user picks.
