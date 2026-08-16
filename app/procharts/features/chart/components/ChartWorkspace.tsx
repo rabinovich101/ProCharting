@@ -983,9 +983,27 @@ interface BybitTickerOption {
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
-// Marks the one-time cleanup of `showCountdown` baked into layouts saved while the
-// bar-close timer still defaulted on. See stripLegacySavedCountdownPreference().
-const COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
+/**
+ * Schema version for `procharting.chartLayouts`, held in its own key rather than
+ * wrapped around the payload.
+ *
+ * A `{ v, data }` envelope was the original plan and was rejected on inspection:
+ * the bare-array shape is a contract with six e2e specs that read and write this
+ * key directly (indicator-pane-sizes, stock-symbols, bar-replay,
+ * drawing-timeframe-anchors, custom-indicators, signed-out-auth), and the value
+ * is up to 12 of the user's saved workspaces. Re-shaping it buys nothing at
+ * runtime while risking real data on a mishandled read path.
+ *
+ * A counter gets the part that actually mattered — migrations keyed on a version
+ * instead of one stray `procharting.migrations.*` boolean per migration. Bump it
+ * and add a branch in `migrateStoredChartLayouts`.
+ *
+ * v1: strips `showCountdown` from layouts saved while the bar-close timer still
+ *     defaulted on. Supersedes `procharting.migrations.countdownDefaultOff`.
+ */
+const CHART_LAYOUT_SCHEMA_VERSION = 1;
+const CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY = 'procharting.chartLayouts.schemaVersion';
+const LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
 const MAX_SAVED_CHART_LAYOUTS = 12;
 const DEFAULT_ACCOUNT_LAYOUT_ID = 'layout-default';
@@ -4620,6 +4638,27 @@ const stripLegacySavedCountdownPreference = (layouts: SavedChartLayout[]): boole
   }
   return changed;
 };
+/**
+ * Bring stored layouts up to `CHART_LAYOUT_SCHEMA_VERSION`, returning true when
+ * the caller must write them back. Steps are ordered and each is idempotent, so
+ * a browser that missed several releases replays them in sequence.
+ */
+const migrateStoredChartLayouts = (layouts: SavedChartLayout[], fromVersion: number): boolean => {
+  let changed = false;
+  if (fromVersion < 1 && stripLegacySavedCountdownPreference(layouts)) changed = true;
+  return changed;
+};
+
+/** Reads the stored schema version, treating anything unparseable as pre-v1. */
+const readChartLayoutSchemaVersion = (): number => {
+  const raw = window.localStorage.getItem(CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY);
+  const parsed = raw === null ? Number.NaN : Number.parseInt(raw, 10);
+  if (Number.isFinite(parsed)) return parsed;
+  // Browsers that already ran the standalone countdown migration are at v1 even
+  // though they predate the counter; re-running it would be harmless anyway.
+  return window.localStorage.getItem(LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY) === 'done' ? 1 : 0;
+};
+
 const createChartPaneStateFromSnapshot = (
   snapshot: SavedChartPaneSnapshot | undefined,
   refreshNonce = Date.now()
@@ -10519,11 +10558,16 @@ function ChartWorkspaceContent() {
         return;
       }
 
-      if (window.localStorage.getItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY) !== 'done') {
-        if (stripLegacySavedCountdownPreference(parsedLayouts)) {
+      const storedSchemaVersion = readChartLayoutSchemaVersion();
+      if (storedSchemaVersion < CHART_LAYOUT_SCHEMA_VERSION) {
+        if (migrateStoredChartLayouts(parsedLayouts, storedSchemaVersion)) {
           window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(parsedLayouts));
         }
-        window.localStorage.setItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY, 'done');
+        window.localStorage.setItem(
+          CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY,
+          String(CHART_LAYOUT_SCHEMA_VERSION)
+        );
+        window.localStorage.removeItem(LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY);
       }
 
       const validLayoutsBeforeMigration = parsedLayouts

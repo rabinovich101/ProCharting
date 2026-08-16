@@ -77,9 +77,10 @@ the bundle half of that table.
             Also fixed in passing: the Escape branch built its drag state from `activePaneIndex`
             captured in a `[]`-dep effect, so it always read the mount-time pane. It now uses
             `activePaneIndexRef.current`, matching the sibling shortcut branches.
-      - [ ] localStorage envelope for `procharting.chartLayouts` / `procharting.drawings` — still
-            open. **The `procharting.proscript.source.v1` collision is NOT a bug to split** — see
-            "Notes / boundaries".
+      - [x] localStorage migration hygiene — done as a **schema-version counter, not a `{ v, data }`
+            envelope**. The envelope was rejected on inspection; reasoning in "Notes / boundaries".
+            **The `procharting.proscript.source.v1` collision is a product question, not a bug to
+            split** — also below, and it needs your call.
 - [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
       against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
 - [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
@@ -215,6 +216,29 @@ failures were silent and both looked like good news.
   strict-mode violation whenever the watchlist happens to hold a row at 0.01%. It passes inside the
   full suite because earlier specs leave a different watchlist. The locator wants scoping to the
   details panel.
+- **The `{ v, data }` localStorage envelope was rejected, and the reason is worth knowing before
+  anyone tries again.** The bare-array shape of `procharting.chartLayouts` / `procharting.drawings`
+  is a **contract with the e2e suite**: six specs read and write these keys directly as arrays —
+  `indicator-pane-sizes` (4 sites), `stock-symbols`, `bar-replay`, `drawing-timeframe-anchors`,
+  `custom-indicators`, `signed-out-auth`. Four of those are green today, so re-shaping the payload
+  turns green specs red until all six are rewritten. Against that: the payload is up to 12 of the
+  user's saved workspaces plus every drawing, a mishandled read path loses real data, and the
+  envelope buys **nothing at runtime** — it is not a performance change at all.
+  What the item actually wanted was to stop adding one stray `procharting.migrations.*` boolean per
+  migration. A `procharting.chartLayouts.schemaVersion` counter plus an ordered
+  `migrateStoredChartLayouts(layouts, fromVersion)` gets exactly that, with no format change, no
+  spec churn and no data risk. Browsers holding the old `countdownDefaultOff` flag are read as
+  already-v1, and the flag is removed on next load.
+- **`procharting.proscript.source.v1` is shared on purpose, as far as the code shows — this needs a
+  product decision, not a refactor.** It is read and written by both `StrategyLab` and
+  `BacktesterClient`, which the plan called a collision. But both editors default to the *same*
+  `DEFAULT_PROSCRIPT_SOURCE`, and `StrategyLab` renders an "Advanced backtesting →" link that passes
+  `symbol` and `timeframe` in the URL while the source rides along in storage. That reads as a
+  deliberate escalation path: keep editing the same strategy in the fuller tool. Splitting the keys
+  would break that hand-off. The genuine complaint is the *reverse* direction — editing in the
+  backtester silently rewrites your Strategy Lab draft with no indication. Options are (a) leave it,
+  (b) make the hand-off explicit and one-way (carry the source through the link, separate keys
+  otherwise), or (c) keep sharing but surface it in the UI. **Left as-is pending that call.**
 - Rules audited and found genuinely **clean** — do not "fix" them: `rerender-no-inline-components`,
   `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
   `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
