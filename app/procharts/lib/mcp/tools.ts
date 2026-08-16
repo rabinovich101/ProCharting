@@ -1337,14 +1337,34 @@ const BACKTESTER_READ_TOOLS = new Set([
 const BACKTESTER_WRITE_TOOLS = new Set(['start_us_backtest', 'cancel_us_backtest']);
 
 /**
+ * Who is asking. The stdio binary runs on the caller's own machine, under their
+ * own environment and their own `PROCHARTING_ACCESS_TOKEN`, so it gets every
+ * tool. The app's `/api/mcp` route authenticates nobody, and a durable run is
+ * addressed by a bare UUID with no per-user authorization behind it — so that
+ * surface must not carry the durable-backtester tools at all.
+ */
+export interface McpToolScope {
+  durableBacktester?: boolean;
+}
+
+const isDurableBacktesterTool = (name: string): boolean =>
+  BACKTESTER_READ_TOOLS.has(name) || BACKTESTER_WRITE_TOOLS.has(name);
+
+const DURABLE_BACKTESTER_UNAVAILABLE =
+  'is not available over this server. Durable backtest runs are addressed by run id with no ' +
+  'per-user authorization, so they are served only by the local stdio MCP server.';
+
+/**
  * The advertised tool list for this deployment. A tool that is guaranteed to
  * error is worse than an absent one — it spends the client's tool budget and
  * invites the model to keep retrying — so the durable-backtester tools appear
  * only when they can actually run.
  */
-export const listMcpTools = (): McpToolDefinition[] => {
+export const listMcpTools = (scope: McpToolScope = {}): McpToolDefinition[] => {
+  const durableBacktester = scope.durableBacktester ?? true;
   const configured = isBacktesterConfigured();
   return MCP_TOOL_DEFINITIONS.filter((tool) => {
+    if (!durableBacktester && isDurableBacktesterTool(tool.name)) return false;
     if (BACKTESTER_WRITE_TOOLS.has(tool.name)) return configured && runsEnabled();
     if (BACKTESTER_READ_TOOLS.has(tool.name)) return configured;
     return true;
@@ -1354,6 +1374,7 @@ export const listMcpTools = (): McpToolDefinition[] => {
 export const callMcpTool = async (
   name: string,
   args: Record<string, unknown>,
+  scope: McpToolScope = {},
 ): Promise<unknown> => {
   if (name === 'scan_market') return handleScanMarket(args);
   if (name === 'backtest_proscript') return handleBacktestProscript(args);
@@ -1361,6 +1382,9 @@ export const callMcpTool = async (
   if (name === 'screen_us_stocks') return handleScreenUsStocks(args);
   if (name === 'get_us_backtest_guide') return handleGetUsBacktestGuide(args);
 
+  if (scope.durableBacktester === false && isDurableBacktesterTool(name)) {
+    throw new Error(`${name} ${DURABLE_BACKTESTER_UNAVAILABLE}`);
+  }
   if (BACKTESTER_WRITE_TOOLS.has(name) && !runsEnabled()) {
     throw new Error(
       `${name} is disabled on this server. Set PROCHARTING_MCP_ENABLE_RUNS=1 to allow starting ` +

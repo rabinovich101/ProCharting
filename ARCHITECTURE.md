@@ -345,10 +345,18 @@ Four details carry the design:
 - **Gating.** `listMcpTools()` advertises the read tools only when a host is
   configured and the write tools only under `PROCHARTING_MCP_ENABLE_RUNS=1`
   (`scope: "full"` additionally under `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`, and
-  never below a `1d` bar). The hosted `/api/mcp` endpoint is public and
-  unauthenticated like `/api/scanner`, and enqueueing a run is the first *write*
-  on it: one full-universe run may be active cluster-wide and eight selected
-  ones. A tool that is guaranteed to error is worse than an absent one.
+  never below a `1d` bar). A tool that is guaranteed to error is worse than an
+  absent one.
+- **Transport scope.** Environment gating is not enough on its own, because the
+  two transports do not have the same trust. `createProChartingMcpServer` takes
+  an `McpToolScope`; `app/api/mcp/route.ts` passes `{ durableBacktester: false }`
+  and the stdio binary (`packages/mcp/src/index.ts`) takes the default. The
+  hosted endpoint is public and unauthenticated like `/api/scanner`, while a
+  durable run is addressed by a bare UUID that records no owner — so serving
+  `start/cancel/get_us_backtest` and the two list tools there would hand an
+  anonymous caller a path around the bearer check and the per-user/per-IP rate
+  limits on `/api/backtester/runs`. Both `listMcpTools` and `callMcpTool` honour
+  the scope, so an unadvertised tool is also an unreachable one.
 
 Ranking the per-symbol results needed a service change.
 `getBacktestResults` ordered by `target.ordinal` alone, so "which symbols did
