@@ -1,84 +1,106 @@
-# Catch the trend lines Auto Trend Lines was missing
+# Vercel React/Next performance pass — `app/procharts`
 
-Goal: the `auto-trend-lines` indicator missed lines a trader draws by hand. A screen recording of
-PM · 1W at shipped defaults (`Auto TL 5 750 3 2 0.35 ATR`) showed both halves of the problem: the
-legend read `195.21 195.19` — two resistance lines two cents apart, one structure drawn twice,
-consuming the whole per-side budget — and **no support line at all**, while the user drew the
-obvious rising support off the Apr-2024 low by hand.
+Goal: run the 70 Vercel React/Next performance rules across the repo and fix what they find.
+Only `app/procharts` has a React surface — `packages/*` and `services/*` contain zero React
+imports and zero `.tsx` files.
 
-Reproduced headlessly before changing anything: the chart backfills history in pages and holds 962
-weekly bars, and on that exact array the detector returned `195.21` / `195.19` and zero supports —
-byte-for-byte the recording.
+Full plan (with every finding and its file anchor): `~/.claude/plans/run-against-all-repo-dreamy-ladybug.md`
+
+## Baseline (recorded before any edit)
+
+| Measure | Before |
+| --- | --- |
+| `/` client JS | 1364 KB across 12 files, **756 KB in one chunk** |
+| `/backtester`, `/scanner` | 701 KB / 655 KB |
+| Idle chart | `drawChart` (1,693 lines) ran on **every** rAF frame, per pane, forever |
+| `next/dynamic` · `React.memo` · `useDeferredValue` in the app | **0 · 0 · 0** |
+| Unit suite | green (`pnpm test`) |
+| E2E | **114 passed / 15 failed** — pre-existing, needs a local Supabase on `:8000` |
+
+`node app/procharts/scripts/report-route-bytes.mjs --against .perf-baseline.json` reproduces
+the bundle half of that table.
 
 ## Checklist
 
-- [x] 1. Ground truth: pull the chart's real 962-bar PM array through `/api/stocks` and reproduce
-  the recording's output headlessly.
-- [x] 2. Count confirmation from local extremes at `max(2, ceil(pivotBars / 2))` instead of only
-  from `pivotBars` pivots, reusing `calculatePivotPointsHighLow`. Anchors stay strict.
-- [x] 3. Carry `touchIndices` on the candidate and add touch-overlap non-maximum suppression
-  (≥60% of the smaller touch set, matched within `pivotBars`).
-- [x] 4. ~~Widen the 6-ATR distance cap and the span/recency floors.~~ **Dropped — measured harmful.**
-- [x] 5. `maxLinesPerSide` default 2 → 3 and ceiling 5 → 8; settings version 3 with a gated migration.
-- [x] 6. Tests: two new regression fixtures, and update the expectations the change invalidates.
-- [x] 7. `ARCHITECTURE.md`, this log, full suite, `tsc`, ESLint, production build.
-- [x] 8. Browser verification on the real chart, before/after capture, cleanup, commit and push.
+- [x] **0. Baseline and guardrails** — numbers above captured, `report-route-bytes.mjs` landed,
+      green floor established. *Gap I hit: I recorded the unit-test floor but not the e2e floor,
+      and later had to stash and re-run the suite on baseline to prove the 15 failures were
+      pre-existing. Capture both floors first next time.*
+- [x] **1. The 60fps redraw loop** — dirty-flag gate, per-render memo of pane row order,
+      rAF-coalesced zoom marquee, non-passive wheel listener, passive scroll listener.
+- [x] **2. Server hot paths** — scanner `Set` lookups + memoized number parsing, hoisted `Intl`
+      formatters, PDF fonts read once, parallel TradingView scans, `after()` for user-tracking,
+      shared cache for the stocks SSE poll, bounded route caches.
+      - [ ] 2.5 `React.cache` on `getActiveAdminCredentials` — **deliberately skipped**, see below.
+- [ ] **3. Code-splitting** — `next/dynamic` for StrategyLab / AuthDialog / IndicatorEditorDialog /
+      UniverseSelectorDialog / ProScriptEditor, lazy emoji + icon data, `loading.tsx`, drop the
+      unused `@headlessui/react`. This is where `/`'s 1365 KB actually falls.
+- [ ] **4. Re-render and client hot spots** — indicators-dropdown guard+memo, `Map`-indexed
+      lookups, scanner table memo + `content-visibility`, `useDeferredValue` on search,
+      derived-state effects deleted, `setAndPersistActiveIndicators` updater overload, AuthGate
+      not fetching while signed out, duplicate Supabase subscription, backtester poll amplification.
+- [ ] **5. React Compiler** — enable, measure, keep only if the suite and traces agree.
+- [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
+      Leaf-first, one module per commit, full e2e after each.
+
+## Results so far (phases 1–2, commit `f2eeae4`)
+
+**Idle chart CPU: eliminated.** Measured on a genuinely visible page (the in-app preview renders
+offscreen, where rAF is throttled to zero and any measurement is meaningless): **1,665 rAF frames
+elapsed with 0 canvas paints**. Every one of those frames used to repaint every pane.
+
+**Wheel zoom could never cancel page scroll.** `handleWheel` called `preventDefault()`, but it was
+wired as React's `onWheel` prop, and React registers `wheel`/`touchstart`/`touchmove` on the root
+with `passive: true` — verified directly in `node_modules/react-dom`. The call was a no-op that
+logged a Chrome violation. Now a native `{ passive: false }` listener on the canvas;
+`defaultPrevented` is `true`.
+
+Server: ~1.5M redundant array comparisons and ~200k regex runs removed from a full scan; 1.4 MB of
+synchronous font I/O removed from every PDF export; two independent TradingView requests
+parallelised; three sequential Supabase round-trips moved off the sign-out path; Yahoo polling for
+the SSE stream no longer scales with the number of viewers.
+
+Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
 
 ## Notes / boundaries
 
-- **The 1.5-ATR single-wick kill and the consecutive-close recovery rule were left alone.** The
-  recording gives no evidence they were the problem, they are what keeps broken lines off the chart,
-  and `tests/indicators.test.mts` locks them deliberately.
-- Item 4 was in the approved plan and was **removed after measuring it**. A/B across five real
-  series (PM 1W, KO 1W, AAPL/NVDA/TSLA 1D) showed widening those gates bought only stale geometry —
-  TSLA resistance 8.6 ATR above price last touched 195 bars ago, KO resistance last touched 225
-  weeks ago — which then spends the per-side budget and *reduces* recall of relevant lines. The
-  demonstrated missing line sits 1.9 ATR from the close, so the 6-ATR cap was never what blocked it.
-- A right-edge one-sided pivot confirmation (so the live bar could confirm a line) was written and
-  then **removed**: measurement showed it contributed nothing to the demonstrated fix — every
-  contact on PM's recovered line is two-sided — while manufacturing a spurious touch from the last
-  bar of any trend, which broke the two-touch and broken-support invariants. Dropping it also let
-  the contact set reuse `calculatePivotPointsHighLow` instead of a bespoke scanner.
-- Defaults are shared with the scanner's `trendlineResistanceDistance` / `trendlineSupportDistance`
-  filters by design, so those inherit the better detection. Confirmed with the user before starting.
+- **`.next` corruption is real and cost me a false alarm.** A `next build`, the dev server on
+  `:3000`, and the e2e run's own `next dev` on `:3100` all share one `.next`. Running them
+  together produced 9 bogus e2e failures with empty pages and `ENOENT ... app-paths-manifest.json`.
+  Clean run afterwards: 17/17. **Never edit files or build while the e2e suite is running.**
+- **The 15 e2e failures are pre-existing.** Verified by stashing every change and re-running the
+  full suite on baseline: identical count and identical spec list. They depend on a local Supabase
+  at `127.0.0.1:8000` that is not running in this environment.
+- **2.5 skipped on purpose.** The plan called for `React.cache` on `getActiveAdminCredentials`, but
+  it is reached from `verifyAdminCookieValue`, which the password-**write** route also calls. Adding
+  request-scoped caching on an auth path — where a stale read after a password change is the failure
+  mode — is not worth avoiding one small `fs.readFile` on a low-traffic admin page. Better fixed by
+  threading one read through the page, if it is worth doing at all.
+- **Probes must be validated before they are believed.** My first idle measurement hooked
+  `clearRect`, which `drawChart` never calls (it clears via `setTransform` + `fillRect`), so it
+  reported a satisfying "0 paints" that meant nothing. The real signal is `setTransform`.
+- Rules audited and found genuinely **clean** — do not "fix" them: `rerender-no-inline-components`,
+  `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
+  `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
+  `server-no-shared-module-state`. `lucide-react` is already handled by Next's built-in
+  `optimizePackageImports`; touch handling is correct by design via `touch-action: none`.
+
+## Found in passing — security, not performance
+
+Surfaced during the audit, **not addressed here**, and more urgent than anything above:
+
+1. `app/api/mcp/route.ts` is unauthenticated, and when `MARKET_DATA_URL` is set it reaches the
+   backtester service directly (`lib/mcp/backtester.ts`), bypassing the bearer check and the
+   per-user/per-IP rate limits in `app/api/backtester/runs/route.ts`. An anonymous caller can start
+   backtest jobs.
+2. `app/api/backtester/runs/[id]/*` (including `cancel`) has no auth check, only a UUID format test.
+   Anyone holding a run UUID can read results or cancel someone else's run.
 
 ## Review
 
-Two defects, both in `calculateAutomaticTrendLines` (`app/procharts/lib/indicators.ts`).
+Phases 1–2 landed in `f2eeae4`. The change is deliberately ordered so the measurable wins are
+banked in small, independently verifiable commits before phase 6 touches the structure of
+`ChartWorkspace.tsx`; if that decomposition stalls, nothing here is lost.
 
-**Confirmation was counted at anchor strength.** Contacts came only from
-`calculatePivotPointsHighLow(candles, pivotBars, pivotBars)`, so a bar confirmed a line only if it
-was a full pivot. On PM the hand-drawn support touches bars 839, 918-920, 924-925 and 942-945 —
-three clusters — but only 839 and 920 are pivot-5 lows, so it scored two touches and died on the
-three-touch floor. The shelf around 942-945 has no pivot-5 low in it at all, because the region's
-deepest bar sits below the contact band. Contacts are now taken at `ceil(pivotBars / 2)` while
-anchors keep the strict two-sided pivot set, so a weaker swing can confirm geometry but never
-define it — the property that keeps an unfinished right-edge swing out of the anchors is untouched.
-
-**Non-maximum suppression could not see restatements.** The geometric test calls two candidates
-duplicates only when both sampled projections agree, and PM's pair converged to 2¢ at the last bar
-while fanning ~$5 apart at the older sample, so the `&&` failed and both were drawn. Candidates now
-also collapse when they agree on ≥60% of the smaller touch set. That freed the budget: the same
-chart now shows three genuinely distinct resistances instead of one drawn twice.
-
-Verified against the real chart rather than fixtures. On PM · 1W at defaults the legend goes from
-`195.21 195.19` (two lines, no support) to `195.21 205.76 198.65 176.35` — three distinct
-resistances plus the rising support anchored on bar 839, the Apr-2024 low the user anchored on by
-hand. Both captures were taken through the running app with the same seeded layout, the "before"
-one against the stashed original file.
-
-Cost is unchanged in practice: 2.8 ms/symbol in `tests/scanner-levels.test.mts` against its 120 ms
-bound, and 2-11 ms/run across the five real series measured. Detection stays `O(2 · 40² · lookback)`
-— the contact set is larger than the pivot set but the anchor cap, which bounds the pair loop, did
-not move.
-
-Two regression fixtures were added. One reproduces the shelf: it asserts the support is found *and*
-that fewer than `minTouches` of its contacts are pivot-strength, so the line provably could not have
-been found under the old rule. The other builds two anchor pairs that meet at the newest swing and
-fan apart going back, asserting they stay far enough apart for the geometric test to call them
-distinct and that exactly one line survives — it returns two lines with the touch-overlap test
-disabled, so it genuinely exercises the new path rather than passing for the wrong reason.
-
-One bug was introduced and caught by the suite: bumping the settings version re-triggered the v2
-lookback promotion, silently resetting a deliberately chosen 250-bar lookback to 750. Each migration
-step is now gated on the version that introduced it.
+Verification for this commit: `tsc` clean, ESLint clean, unit suite green, production build clean,
+and the full e2e suite identical to baseline (114/15 before and after, same specs).
