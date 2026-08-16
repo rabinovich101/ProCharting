@@ -58,8 +58,12 @@ the bundle half of that table.
       - [x] Scanner `FILTER_RAIL_FIELDS` map (folded into `4990e99`).
       - [x] AuthGate signed-out fetching + the duplicate Supabase subscription (`8747cff`), one
             change as predicted. Signed-out `/scanner`: **1 → 0** scan requests; signed-in still 1.
-      - [ ] Watchlist `resolveWatchlistOption` double-`.find()` — still open, same shape as the
-            scanner map that landed.
+      - [x] Watchlist `resolveWatchlistOption` double-`.find()` → one indexed `Map`, same shape as
+            the scanner map. **The subtlety worth knowing: `.find()` is first-wins and
+            `new Map(entries)` is last-wins.** Several `setSymbolSearchOptions` sites concatenate
+            catalogs without deduping, so the naive construction would silently resolve a different
+            row. `indexSymbolOptions` keeps the first entry, exactly like the landed
+            `activeFilterByField`.
       - [ ] Backtester poll amplification (`run?.completed` in the results/trades deps). **Not a
             free win and not done:** dropping it cuts request volume ~3×, but it also stops results
             streaming in while a run is active. That is a product trade-off, not a perf commit.

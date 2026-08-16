@@ -6654,6 +6654,23 @@ const getSymbolSearchOption = (
   options: readonly SymbolSearchOption[] = SYMBOL_SEARCH_OPTIONS
 ) => options.find((option) => option.symbol === symbol) ?? createFallbackSymbolSearchOption(symbol);
 
+/**
+ * Index a symbol catalog by symbol, keeping the FIRST entry for a repeated key so
+ * the lookup matches the `.find()` it replaces. Several `setSymbolSearchOptions`
+ * sites concatenate catalogs without deduping, so last-wins would silently change
+ * which row the watchlist resolves.
+ */
+const indexSymbolOptions = (options: readonly SymbolSearchOption[]) => {
+  const bySymbol = new Map<string, SymbolSearchOption>();
+  for (const option of options) {
+    if (!bySymbol.has(option.symbol)) bySymbol.set(option.symbol, option);
+  }
+  return bySymbol;
+};
+
+/** Static fallback catalog — safe to index once at module scope. */
+const SYMBOL_SEARCH_OPTION_BY_SYMBOL = indexSymbolOptions(SYMBOL_SEARCH_OPTIONS);
+
 const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
   const venue = getSymbolVenue(option.symbol);
   const supportsCryptoLogo = !['stocks', 'indices', 'expression'].includes(venue);
@@ -9080,6 +9097,20 @@ function ChartWorkspaceContent() {
   const getVisibleOscillatorIndicatorsForPane = (paneIndex: number) =>
     getOscillatorIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
+  /**
+   * `symbolSearchOptions` grows as live search appends, and the watchlist resolved
+   * each row with a linear `.find()` over it — once per row, and again inside the
+   * advanced-view nested loop. Index it once per change instead.
+   */
+  const symbolSearchOptionBySymbol = useMemo(
+    () => indexSymbolOptions(symbolSearchOptions),
+    [symbolSearchOptions]
+  );
+  const resolveSymbolSearchOption = useCallback(
+    (symbol: string) =>
+      symbolSearchOptionBySymbol.get(symbol) ?? SYMBOL_SEARCH_OPTION_BY_SYMBOL.get(symbol),
+    [symbolSearchOptionBySymbol]
+  );
   useEffect(() => {
     if (getSymbolVenue(activeSymbol) !== 'stocks') return;
 
@@ -23574,10 +23605,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
     const selectedAssetType = getSymbolAssetType(activeSymbol);
     const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
-    const watchlistCatalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
-    const resolveWatchlistOption = (symbol: string) =>
-      watchlistCatalog.find((candidate) => candidate.symbol === symbol) ??
-      SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+    const resolveWatchlistOption = resolveSymbolSearchOption;
     const { columns: watchlistColumns } = watchlistDisplaySettings;
     const watchlistColumnWidths = [
       watchlistColumns.last && '73px',
@@ -25730,10 +25758,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 onMouseDown={(event) => event.stopPropagation()}
               >
                 {(() => {
-                  const catalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
-                  const resolveOption = (symbol: string) =>
-                    catalog.find((candidate) => candidate.symbol === symbol) ??
-                    SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+                  const resolveOption = resolveSymbolSearchOption;
 
                   type AdvancedRow = {
                     section: string;
