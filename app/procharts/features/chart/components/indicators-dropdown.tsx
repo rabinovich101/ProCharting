@@ -6,6 +6,9 @@ import type { SharedProScriptIndicator } from '@/lib/sharedIndicators';
 import { HeaderIcon } from './header-icon';
 import { LockGlyph, focusMenuItem, type MenuKey } from './toolbar-dropdown';
 
+// Built once. `localeCompare` constructs a collator per call, and this sorts ~92 names.
+const NAME_COLLATOR = new Intl.Collator('en');
+
 export interface IndicatorsDropdownProps {
   count: number;
   openMenu: MenuKey | null;
@@ -49,36 +52,49 @@ export function IndicatorsDropdown({
   const isOpen = openMenu === 'indicators';
   const favoriteIdSet = useMemo(() => new Set(favoriteIndicatorIds), [favoriteIndicatorIds]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const options = INDICATOR_DEFINITIONS.filter((definition) => {
-    if (category === 'Community') return false;
-    const matchesCategory =
-      category === 'Favorites'
-        ? favoriteIdSet.has(definition.id)
-        : category === 'Fundamentals'
-          ? definition.category === 'Fundamental'
-          : definition.category !== 'Fundamental';
-    const matchesSearch =
-      normalizedQuery.length === 0 ||
-      definition.name.toLowerCase().includes(normalizedQuery) ||
-      definition.shortName.toLowerCase().includes(normalizedQuery) ||
-      definition.description.toLowerCase().includes(normalizedQuery);
 
-    return matchesCategory && matchesSearch;
-  });
-  const proScriptOptions =
-    category === 'Community'
-      ? savedProScriptIndicators.filter(
-          (script) =>
-            normalizedQuery.length === 0 ||
-            script.title.toLowerCase().includes(normalizedQuery) ||
-            script.source.toLowerCase().includes(normalizedQuery)
-        )
-      : [];
+  // This list is only ever shown while the menu is open, but it used to be filtered and
+  // sorted on every render of the parent -- including every crosshair move, since the
+  // chart re-renders as the pointer crosses bars. That is ~92 definitions filtered plus
+  // ~600 localeCompare collations, discarded unread. Gate it on isOpen and memoize.
+  const options = useMemo(() => {
+    if (!isOpen || category === 'Community') return [];
 
-  // Fundamentals stay grouped by statement; other categories are alphabetical like TradingView.
-  if (category !== 'Fundamentals') {
-    options.sort((a, b) => a.name.localeCompare(b.name));
-  }
+    const matches = INDICATOR_DEFINITIONS.filter((definition) => {
+      const matchesCategory =
+        category === 'Favorites'
+          ? favoriteIdSet.has(definition.id)
+          : category === 'Fundamentals'
+            ? definition.category === 'Fundamental'
+            : definition.category !== 'Fundamental';
+      if (!matchesCategory) return false;
+
+      return (
+        normalizedQuery.length === 0 ||
+        definition.name.toLowerCase().includes(normalizedQuery) ||
+        definition.shortName.toLowerCase().includes(normalizedQuery) ||
+        definition.description.toLowerCase().includes(normalizedQuery)
+      );
+    });
+
+    // Fundamentals stay grouped by statement; other categories are alphabetical like
+    // TradingView. `matches` is a fresh array, so sorting it in place is safe.
+    if (category !== 'Fundamentals') matches.sort((a, b) => NAME_COLLATOR.compare(a.name, b.name));
+    return matches;
+  }, [category, favoriteIdSet, isOpen, normalizedQuery]);
+
+  const proScriptOptions = useMemo(
+    () =>
+      isOpen && category === 'Community'
+        ? savedProScriptIndicators.filter(
+            (script) =>
+              normalizedQuery.length === 0 ||
+              script.title.toLowerCase().includes(normalizedQuery) ||
+              script.source.toLowerCase().includes(normalizedQuery)
+          )
+        : [],
+    [category, isOpen, normalizedQuery, savedProScriptIndicators]
+  );
 
   const closeMenu = () => {
     setOpenMenu(null);

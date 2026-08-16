@@ -7866,6 +7866,8 @@ function ChartWorkspaceContent() {
   const indicatorPaneBoundsRefs = useRef<
     Array<Record<string, { chartArea: ChartCanvasArea; minValue: number; maxValue: number }>>
   >([]);
+  /** Mirrors activeIndicators so setAndPersistActiveIndicators can resolve updaters. */
+  const activeIndicatorsRef = useRef<ActiveIndicator[]>([]);
   const selectedDrawingIdRef = useRef<string | null>(null);
   const pendingDrawingRef = useRef<PendingDrawing | null>(null);
   const drawingTextEditorRef = useRef<DrawingTextEditorState | null>(null);
@@ -9523,6 +9525,7 @@ function ChartWorkspaceContent() {
   // replay-truncated series. Writers keep using setChartPanes on the untruncated state.
   paneStatesRef.current = displayPanes;
   livePaneStatesRef.current = chartPanes;
+  activeIndicatorsRef.current = activeIndicators;
   drawingsRef.current = drawings;
   pendingDrawingRef.current = pendingDrawing;
   selectedDrawingIdRef.current = selectedDrawingId;
@@ -11146,7 +11149,7 @@ function ChartWorkspaceContent() {
   });
 
   const addSavedProScriptIndicator = (script: SharedProScriptIndicator) => {
-    setAndPersistActiveIndicators([...activeIndicators, createActiveProScriptIndicator(script)]);
+    setAndPersistActiveIndicators((current) => [...current, createActiveProScriptIndicator(script)]);
   };
 
   const closeIndicatorEditor = () => {
@@ -11178,7 +11181,7 @@ function ChartWorkspaceContent() {
       ...current.filter((candidate) => candidate.id !== script.id),
     ]);
     setSharedIndicatorCatalogStatus('ready');
-    setAndPersistActiveIndicators([...activeIndicators, createActiveProScriptIndicator(script)]);
+    setAndPersistActiveIndicators((current) => [...current, createActiveProScriptIndicator(script)]);
   };
 
   const addIndicator = (definitionId: string) => {
@@ -11254,7 +11257,9 @@ function ChartWorkspaceContent() {
         clearDrawingInteractionForSurface(paneIndex, indicatorId);
       }
     }
-    setAndPersistActiveIndicators(activeIndicators.filter((indicator) => indicator.id !== indicatorId));
+    setAndPersistActiveIndicators((current) =>
+      current.filter((indicator) => indicator.id !== indicatorId)
+    );
     setSettingsTarget((current) => (current?.indicatorId === indicatorId ? null : current));
     setMoreTarget((current) => (current?.indicatorId === indicatorId ? null : current));
     setCollapsedPaneRowIdsByPane((current) => {
@@ -19369,9 +19374,27 @@ case 'line-break':
 
     persistActiveSavedChartLayout();
   }, [paneResizeCommitToken]);
-  const setAndPersistActiveIndicators = (nextIndicators: ActiveIndicator[]) => {
-    setActiveIndicators(nextIndicators);
-    persistActiveSavedChartLayout(nextIndicators);
+  /**
+   * Commit the indicator list and persist it into the active saved layout.
+   *
+   * Accepts an updater as well as a value. Every call site used to build the next array
+   * from the `activeIndicators` captured by the current render, so two updates in one tick
+   * -- or any update from an async continuation, like the shared-catalog fetch -- silently
+   * dropped one of them. The updater form reads the committed list instead.
+   */
+  const setAndPersistActiveIndicators = (
+    nextIndicators: ActiveIndicator[] | ((current: ActiveIndicator[]) => ActiveIndicator[])
+  ) => {
+    // Resolved against the ref rather than inside the setState updater: persisting writes
+    // to localStorage, and React may invoke an updater twice. The ref is advanced here, so
+    // a second call in the same tick still builds on the first one's result.
+    const resolved =
+      typeof nextIndicators === 'function'
+        ? nextIndicators(activeIndicatorsRef.current)
+        : nextIndicators;
+    activeIndicatorsRef.current = resolved;
+    setActiveIndicators(resolved);
+    persistActiveSavedChartLayout(resolved);
   };
   const closeIndicatorSettings = (commit: boolean) => {
     const snapshot = indicatorSettingsSnapshotRef.current;
