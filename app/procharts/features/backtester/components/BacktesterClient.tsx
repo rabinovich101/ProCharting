@@ -20,6 +20,7 @@ import labStyles from '@/features/strategy/components/StrategyLab.module.css';
 import {
   BacktesterApiError,
   BacktesterResponseError,
+  backtesterAccessToken,
   cancelBacktesterRun,
   createBacktesterRun,
   getBacktesterResults,
@@ -51,7 +52,6 @@ import {
   type TradeSortState,
 } from '../resultPresentation';
 import { AuthGate } from '@/features/auth/components/AuthGate';
-import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import styles from '../backtester.module.css';
 import { DEFAULT_PYTHON_STRATEGY_SOURCE } from '../pythonStrategy';
 
@@ -665,16 +665,8 @@ function BacktesterWorkspace() {
     const endTime = throughDate ? parseUtcDateStart(throughDate)! + UTC_DAY_MS : undefined;
     persistCurrentRunId(requestId);
     try {
-      const supabase = getSupabaseBrowserClient();
-      const { data: sessionData } = supabase
-        ? await supabase.auth.getSession()
-        : { data: { session: null } };
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) {
-        throw new BacktesterApiError('Your session expired. Log in again to backtest.', 401);
-      }
       const nextRun = await createBacktesterRun({
-        accessToken,
+        accessToken: await backtesterAccessToken(),
         requestId,
         scope,
         strategyLanguage,
@@ -773,6 +765,7 @@ function BacktesterWorkspace() {
     try {
       const response = await fetch(`${downloadUrl}?preflight=1`, {
         cache: 'no-store',
+        headers: { Authorization: `Bearer ${await backtesterAccessToken()}` },
         signal: controller.signal,
       });
       const payload = (await response.json().catch(() => null)) as {

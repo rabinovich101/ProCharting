@@ -1,3 +1,4 @@
+import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import type { MarketCapFilter, UniverseIndexId } from '@/lib/universeFilters';
 
 export type BacktesterScope = 'selected' | 'all';
@@ -751,6 +752,33 @@ const requestJson = async (url: string, init?: RequestInit) => {
   return payload;
 };
 
+/**
+ * The run-scoped routes (`/api/backtester/runs/:id/...`) now verify a Supabase
+ * bearer token, so every call has to carry one.
+ *
+ * The token is read per call rather than captured once: a poll runs for the
+ * lifetime of a backtest, which outlives the hour-long access token, and
+ * `getSession()` hands back a refreshed one. Reading it from the memoized
+ * browser client is a storage read, not a network round-trip.
+ */
+export const backtesterAccessToken = async (): Promise<string> => {
+  const supabase = getSupabaseBrowserClient();
+  const { data } = supabase
+    ? await supabase.auth.getSession()
+    : { data: { session: null } };
+  const token = data.session?.access_token;
+  if (!token) {
+    throw new BacktesterApiError('Your session expired. Log in again to backtest.', 401);
+  }
+  return token;
+};
+
+const authorizedRequestJson = async (url: string, init?: RequestInit) =>
+  requestJson(url, {
+    ...init,
+    headers: { ...init?.headers, Authorization: `Bearer ${await backtesterAccessToken()}` },
+  });
+
 export const searchBacktesterUniverse = async (
   query: string,
   limit = 50,
@@ -864,11 +892,13 @@ export const createBacktesterRun = async (
 };
 
 export const getBacktesterRun = async (runId: string, signal?: AbortSignal) =>
-  normalizeRun(await requestJson(`/api/backtester/runs/${encodeURIComponent(runId)}`, { signal }));
+  normalizeRun(
+    await authorizedRequestJson(`/api/backtester/runs/${encodeURIComponent(runId)}`, { signal }),
+  );
 
 export const cancelBacktesterRun = async (runId: string, signal?: AbortSignal) =>
   normalizeRun(
-    await requestJson(`/api/backtester/runs/${encodeURIComponent(runId)}/cancel`, {
+    await authorizedRequestJson(`/api/backtester/runs/${encodeURIComponent(runId)}/cancel`, {
       method: 'POST',
       signal,
     }),
@@ -887,7 +917,7 @@ export const getBacktesterResults = async (
   if (query.query?.trim()) params.set('query', query.query.trim());
   if (query.status && query.status !== 'all') params.set('status', query.status);
 
-  const payload = await requestJson(
+  const payload = await authorizedRequestJson(
     `/api/backtester/runs/${encodeURIComponent(runId)}/results?${params}`,
     { signal },
   );
@@ -924,7 +954,7 @@ export const getBacktesterTrades = async (
     params.set('direction', query.direction ?? 'asc');
   }
 
-  const payload = await requestJson(
+  const payload = await authorizedRequestJson(
     `/api/backtester/runs/${encodeURIComponent(runId)}/trades?${params}`,
     { signal },
   );

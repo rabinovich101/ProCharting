@@ -323,6 +323,20 @@ export endpoints instead of allowing five copied UUID expressions to drift.
 The MCP client and independently deployable market-data service retain their
 own input validation at their respective transport boundaries.
 
+They also share one auth boundary. `lib/backtester-auth.ts` verifies a Supabase
+bearer token; `authenticateBacktesterRequest` is the whole check for the
+run-scoped routes, while `app/api/backtester/runs/route.ts` calls the two halves
+separately because it interleaves its own concurrency reservations between them.
+A run id used to be the entire credential — `cancel` was state-changing with no
+check at all. It is worth being precise about what this does and does not buy:
+it is **authentication, not authorization**. `proxyBacktesterService` never
+forwards the caller's identity and `CreateBacktesterRunBody` has no user field,
+so nothing anywhere records who owns a run, and an id remains a capability among
+account holders. The export download is the one gap the header cannot close:
+`?preflight=1` is a `fetch` and carries the token, but the download that follows
+is a browser navigation from an anchor. Both want the same fix — a run → user
+record plus a short-lived signed export URL.
+
 Four details carry the design:
 
 - **Nothing the model cannot know is a parameter.** `start_us_backtest` fetches
