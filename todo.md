@@ -58,16 +58,31 @@ the bundle half of that table.
       - [x] Scanner `FILTER_RAIL_FIELDS` map (folded into `4990e99`).
       - [x] AuthGate signed-out fetching + the duplicate Supabase subscription (`8747cff`), one
             change as predicted. Signed-out `/scanner`: **1 → 0** scan requests; signed-in still 1.
-      - [ ] Watchlist `resolveWatchlistOption` double-`.find()` — still open, same shape as the
-            scanner map that landed.
+      - [x] Watchlist `resolveWatchlistOption` double-`.find()` → one indexed `Map`, same shape as
+            the scanner map. **The subtlety worth knowing: `.find()` is first-wins and
+            `new Map(entries)` is last-wins.** Several `setSymbolSearchOptions` sites concatenate
+            catalogs without deduping, so the naive construction would silently resolve a different
+            row. `indexSymbolOptions` keeps the first entry, exactly like the landed
+            `activeFilterByField`.
       - [ ] Backtester poll amplification (`run?.completed` in the results/trades deps). **Not a
             free win and not done:** dropping it cuts request volume ~3×, but it also stops results
             streaming in while a run is active. That is a product trade-off, not a perf commit.
-      - [ ] Consolidate the four outside-click/Escape effects; localStorage envelope. The envelope
-            item hides a real bug worth its own commit: `procharting.proscript.source.v1` is read
-            **and written** by both `StrategyLab` and `BacktesterClient`, so editing in one silently
-            overwrites the other.
-- [ ] **5. React Compiler** — enable, measure, keep only if the suite and traces agree.
+      - [x] The four outside-click/Escape effects → one dismiss stack (`lib/useDismissLayer.ts`),
+            documented under ARCHITECTURE.md §"Dismiss Layer Contract". This turned out to be a
+            **behavior fix, not a perf one** — the listeners were registered on menu open/close, not
+            in any hot path. The bug it removes: Escape on a legend context menu also ran the
+            workspace sweep, which disarms the active drawing tool, deselects the current drawing
+            and clears the quick-search query. Escape is now routed to the frontmost layer;
+            outside-pointer stays broadcast. `tests/e2e/dismiss-layer.spec.ts` pins both halves.
+            Also fixed in passing: the Escape branch built its drag state from `activePaneIndex`
+            captured in a `[]`-dep effect, so it always read the mount-time pane. It now uses
+            `activePaneIndexRef.current`, matching the sibling shortcut branches.
+      - [x] localStorage migration hygiene — done as a **schema-version counter, not a `{ v, data }`
+            envelope**. The envelope was rejected on inspection; reasoning in "Notes / boundaries".
+            **The `procharting.proscript.source.v1` collision is a product question, not a bug to
+            split** — also below, and it needs your call.
+- [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
+      against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
 - [ ] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
       Leaf-first, one module per commit, full e2e after each.
 
@@ -89,6 +104,51 @@ parallelised; three sequential Supabase round-trips moved off the sign-out path;
 the SSE stream no longer scales with the number of viewers.
 
 Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
+
+## Phase 5 — React Compiler: evaluated and reverted
+
+`experimental.reactCompiler: true` (Next 15.4.5 — verified the key is still under `experimental` in
+this version's `config-shared.d.ts`; it moves to top level later) plus `babel-plugin-react-compiler`.
+
+**It works, and it is correctness-safe.** Full e2e with it enabled returned the *identical* spec
+list to baseline. `tsc`, ESLint and the unit suite were green. The compiler genuinely ran — verified
+three ways rather than assumed: `react-compiler-healthcheck` reported 47/47 components in
+`features/` and 5/5 in `ChartWorkspace.tsx`; the production build emitted memo-cache call sites; and
+every route grew. Worth noting the prediction it falsified: `chartDirtyRef.current = true` is a ref
+mutation during render, which looked like a guaranteed Rules-of-React bailout on the hottest
+component. It is not — the compiler compiled it, and `panicThreshold` defaults to `none`, so
+anything it *cannot* compile is skipped rather than broken.
+
+**It was reverted because it bought nothing measurable and is not free.**
+
+| Surface (CDP `ScriptDuration`, 3 runs) | Compiler off | Compiler on |
+| --- | --- | --- |
+| Symbol-search 7-key burst | 574 / 630 / 637 ms | 565 / 605 / 606 ms |
+| Chart crosshair 40-move burst | 792 / 801 / 820 ms | 771 / 874 / 894 ms |
+| Chart repaints over that burst | 64–65 | 64–67 (invariant intact) |
+
+The ranges overlap in both directions; the chart is if anything slightly worse. Cost side: `/page`
++7 KB, `/backtester` +14 KB, `/scanner` +4 KB, `/docs/*` +24 KB, largest chunk 734 → 741 KB, and
+build CPU 48.9 → 56.4 s user (+15%; wall time was flat at ~29 s, the extra Babel work absorbed by
+parallelism).
+
+This is the outcome the handoff predicted: **the compiler had to beat phase 4's hand-placed
+`React.memo`/`useMemo`/`useCallback`/`useDeferredValue`, not an unmemoized baseline**, and on the two
+surfaces that matter it drew level. Revisit if phase 6 ever removes the explicit memoization — the
+compiler is the natural replacement for it, and it is now known to pass the suite.
+
+**Two dead probes on the way to those numbers**, both caught by a validity gate rather than believed:
+1. `PerformanceObserver('longtask')` — the metric phase 4 used — is now **blind on this app**. It
+   only reports tasks over 50 ms, and phase 4 already broke the symbol-search burst into many small
+   tasks, so it returned a flat `entries=1, 65 ms` in *every* condition. It measured page load, not
+   typing. CDP `Performance.getMetrics().ScriptDuration` sees all script time and is the right
+   instrument now.
+2. The first chart probe mocked `**/api/**` to `[]`, so there were no candles, and it reported a
+   confident `5 ms` with `paints=0`. Asserting `paints > 0` (hooking `setTransform`, the call
+   `drawChart` actually clears with) is what caught it.
+
+Adding to the handoff's standing advice: **assert the probe observed something, in the probe.** Both
+failures were silent and both looked like good news.
 
 ## Notes / boundaries
 
@@ -156,6 +216,29 @@ Bundle is flat (+1 KB) — expected, since phases 1–2 are CPU and server work.
   strict-mode violation whenever the watchlist happens to hold a row at 0.01%. It passes inside the
   full suite because earlier specs leave a different watchlist. The locator wants scoping to the
   details panel.
+- **The `{ v, data }` localStorage envelope was rejected, and the reason is worth knowing before
+  anyone tries again.** The bare-array shape of `procharting.chartLayouts` / `procharting.drawings`
+  is a **contract with the e2e suite**: six specs read and write these keys directly as arrays —
+  `indicator-pane-sizes` (4 sites), `stock-symbols`, `bar-replay`, `drawing-timeframe-anchors`,
+  `custom-indicators`, `signed-out-auth`. Four of those are green today, so re-shaping the payload
+  turns green specs red until all six are rewritten. Against that: the payload is up to 12 of the
+  user's saved workspaces plus every drawing, a mishandled read path loses real data, and the
+  envelope buys **nothing at runtime** — it is not a performance change at all.
+  What the item actually wanted was to stop adding one stray `procharting.migrations.*` boolean per
+  migration. A `procharting.chartLayouts.schemaVersion` counter plus an ordered
+  `migrateStoredChartLayouts(layouts, fromVersion)` gets exactly that, with no format change, no
+  spec churn and no data risk. Browsers holding the old `countdownDefaultOff` flag are read as
+  already-v1, and the flag is removed on next load.
+- **`procharting.proscript.source.v1` is shared on purpose, as far as the code shows — this needs a
+  product decision, not a refactor.** It is read and written by both `StrategyLab` and
+  `BacktesterClient`, which the plan called a collision. But both editors default to the *same*
+  `DEFAULT_PROSCRIPT_SOURCE`, and `StrategyLab` renders an "Advanced backtesting →" link that passes
+  `symbol` and `timeframe` in the URL while the source rides along in storage. That reads as a
+  deliberate escalation path: keep editing the same strategy in the fuller tool. Splitting the keys
+  would break that hand-off. The genuine complaint is the *reverse* direction — editing in the
+  backtester silently rewrites your Strategy Lab draft with no indication. Options are (a) leave it,
+  (b) make the hand-off explicit and one-way (carry the source through the link, separate keys
+  otherwise), or (c) keep sharing but surface it in the UI. **Left as-is pending that call.**
 - Rules audited and found genuinely **clean** — do not "fix" them: `rerender-no-inline-components`,
   `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
   `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
@@ -203,3 +286,26 @@ banked in small, independently verifiable commits before phase 6 touches the str
 
 Verification for this commit: `tsc` clean, ESLint clean, unit suite green, production build clean,
 and the full e2e suite identical to baseline (114/15 before and after, same specs).
+
+### Phase 5 + the phase-4 leftovers
+
+Four commits, each verified against the full e2e suite before the next one started:
+
+| Commit | What |
+| --- | --- |
+| `1867e5d` | Phase 5 React Compiler — evaluated, measured, reverted |
+| `ab90634` | Watchlist symbol lookup indexed instead of scanned |
+| `47dd63f` | Escape routed through one dismiss stack instead of three handlers |
+| `d150090` | Chart layouts versioned instead of per-migration flags |
+
+Two of the three "perf" leftovers turned out **not to be performance work**, and saying so is more
+useful than pretending otherwise. The dismiss-layer consolidation is a correctness fix — those
+listeners registered on menu open/close, never in a hot path — and its real value is that Escape no
+longer disarms your drawing tool when you dismiss a popup. The localStorage item is maintainability,
+and the envelope it asked for was the wrong shape for this codebase. Only the watchlist `Map` is a
+genuine hot-path win, and a modest one. The measurable performance in this pass was banked in
+phases 1–4.
+
+The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon split, which needs a
+generator refactor), **one phase deliberately not started** (phase 6), and **two product calls
+raised rather than committed** (backtester poll amplification, the shared ProScript source key).

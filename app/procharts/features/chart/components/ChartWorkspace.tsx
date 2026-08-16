@@ -188,6 +188,7 @@ import {
   paneStackSizesFromPercents,
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
+import { useDismissLayer } from '@/lib/useDismissLayer';
 import {
   fromChartLayoutRow,
   isChartLayoutSnapshot,
@@ -982,9 +983,27 @@ interface BybitTickerOption {
 const INDICATOR_TEMPLATE_STORAGE_KEY = 'procharting.indicatorTemplates';
 const CHART_LAYOUT_STORAGE_KEY = 'procharting.chartLayouts';
 const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
-// Marks the one-time cleanup of `showCountdown` baked into layouts saved while the
-// bar-close timer still defaulted on. See stripLegacySavedCountdownPreference().
-const COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
+/**
+ * Schema version for `procharting.chartLayouts`, held in its own key rather than
+ * wrapped around the payload.
+ *
+ * A `{ v, data }` envelope was the original plan and was rejected on inspection:
+ * the bare-array shape is a contract with six e2e specs that read and write this
+ * key directly (indicator-pane-sizes, stock-symbols, bar-replay,
+ * drawing-timeframe-anchors, custom-indicators, signed-out-auth), and the value
+ * is up to 12 of the user's saved workspaces. Re-shaping it buys nothing at
+ * runtime while risking real data on a mishandled read path.
+ *
+ * A counter gets the part that actually mattered — migrations keyed on a version
+ * instead of one stray `procharting.migrations.*` boolean per migration. Bump it
+ * and add a branch in `migrateStoredChartLayouts`.
+ *
+ * v1: strips `showCountdown` from layouts saved while the bar-close timer still
+ *     defaulted on. Supersedes `procharting.migrations.countdownDefaultOff`.
+ */
+const CHART_LAYOUT_SCHEMA_VERSION = 1;
+const CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY = 'procharting.chartLayouts.schemaVersion';
+const LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
 const MAX_SAVED_CHART_LAYOUTS = 12;
 const DEFAULT_ACCOUNT_LAYOUT_ID = 'layout-default';
@@ -4619,6 +4638,27 @@ const stripLegacySavedCountdownPreference = (layouts: SavedChartLayout[]): boole
   }
   return changed;
 };
+/**
+ * Bring stored layouts up to `CHART_LAYOUT_SCHEMA_VERSION`, returning true when
+ * the caller must write them back. Steps are ordered and each is idempotent, so
+ * a browser that missed several releases replays them in sequence.
+ */
+const migrateStoredChartLayouts = (layouts: SavedChartLayout[], fromVersion: number): boolean => {
+  let changed = false;
+  if (fromVersion < 1 && stripLegacySavedCountdownPreference(layouts)) changed = true;
+  return changed;
+};
+
+/** Reads the stored schema version, treating anything unparseable as pre-v1. */
+const readChartLayoutSchemaVersion = (): number => {
+  const raw = window.localStorage.getItem(CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY);
+  const parsed = raw === null ? Number.NaN : Number.parseInt(raw, 10);
+  if (Number.isFinite(parsed)) return parsed;
+  // Browsers that already ran the standalone countdown migration are at v1 even
+  // though they predate the counter; re-running it would be harmless anyway.
+  return window.localStorage.getItem(LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY) === 'done' ? 1 : 0;
+};
+
 const createChartPaneStateFromSnapshot = (
   snapshot: SavedChartPaneSnapshot | undefined,
   refreshNonce = Date.now()
@@ -6654,6 +6694,23 @@ const getSymbolSearchOption = (
   options: readonly SymbolSearchOption[] = SYMBOL_SEARCH_OPTIONS
 ) => options.find((option) => option.symbol === symbol) ?? createFallbackSymbolSearchOption(symbol);
 
+/**
+ * Index a symbol catalog by symbol, keeping the FIRST entry for a repeated key so
+ * the lookup matches the `.find()` it replaces. Several `setSymbolSearchOptions`
+ * sites concatenate catalogs without deduping, so last-wins would silently change
+ * which row the watchlist resolves.
+ */
+const indexSymbolOptions = (options: readonly SymbolSearchOption[]) => {
+  const bySymbol = new Map<string, SymbolSearchOption>();
+  for (const option of options) {
+    if (!bySymbol.has(option.symbol)) bySymbol.set(option.symbol, option);
+  }
+  return bySymbol;
+};
+
+/** Static fallback catalog — safe to index once at module scope. */
+const SYMBOL_SEARCH_OPTION_BY_SYMBOL = indexSymbolOptions(SYMBOL_SEARCH_OPTIONS);
+
 const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
   const venue = getSymbolVenue(option.symbol);
   const supportsCryptoLogo = !['stocks', 'indices', 'expression'].includes(venue);
@@ -8643,31 +8700,24 @@ function ChartWorkspaceContent() {
   // clobber the restored layout during the pre-session tick.
   const [authResolved, setAuthResolved] = useState(false);
 
-  useEffect(() => {
-    if (legendMenu === null) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
+  useDismissLayer({
+    active: legendMenu !== null,
+    priority: 'popup',
+    onOutsidePointer: (event) => {
       if (!(event.target instanceof Element) || !event.target.closest('[data-legend-context-menu]')) {
         setLegendMenu(null);
       }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    },
+    onEscape: (event) => {
       event.preventDefault();
       setLegendMenu(null);
-    };
-
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [legendMenu]);
-  useEffect(() => {
-    if (scaleSettingsPaneIndex === null) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
+    },
+  });
+  useDismissLayer({
+    active: scaleSettingsPaneIndex !== null,
+    priority: 'popup',
+    onOutsidePointer: (event) => {
+      if (scaleSettingsPaneIndex === null) return;
       if (
         !(event.target instanceof Element) ||
         !event.target.closest(
@@ -8676,20 +8726,13 @@ function ChartWorkspaceContent() {
       ) {
         closeScaleSettingsMenu(scaleSettingsPaneIndex, false);
       }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    },
+    onEscape: (event) => {
+      if (scaleSettingsPaneIndex === null) return;
       event.preventDefault();
       closeScaleSettingsMenu(scaleSettingsPaneIndex);
-    };
-
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [scaleSettingsPaneIndex]);
+    },
+  });
   useEffect(() => {
     if (
       scaleSettingsPaneIndex === null ||
@@ -9080,6 +9123,20 @@ function ChartWorkspaceContent() {
   const getVisibleOscillatorIndicatorsForPane = (paneIndex: number) =>
     getOscillatorIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const selectedSymbolOption = getSymbolSearchOption(activeSymbol, symbolSearchOptions);
+  /**
+   * `symbolSearchOptions` grows as live search appends, and the watchlist resolved
+   * each row with a linear `.find()` over it — once per row, and again inside the
+   * advanced-view nested loop. Index it once per change instead.
+   */
+  const symbolSearchOptionBySymbol = useMemo(
+    () => indexSymbolOptions(symbolSearchOptions),
+    [symbolSearchOptions]
+  );
+  const resolveSymbolSearchOption = useCallback(
+    (symbol: string) =>
+      symbolSearchOptionBySymbol.get(symbol) ?? SYMBOL_SEARCH_OPTION_BY_SYMBOL.get(symbol),
+    [symbolSearchOptionBySymbol]
+  );
   useEffect(() => {
     if (getSymbolVenue(activeSymbol) !== 'stocks') return;
 
@@ -10501,11 +10558,16 @@ function ChartWorkspaceContent() {
         return;
       }
 
-      if (window.localStorage.getItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY) !== 'done') {
-        if (stripLegacySavedCountdownPreference(parsedLayouts)) {
+      const storedSchemaVersion = readChartLayoutSchemaVersion();
+      if (storedSchemaVersion < CHART_LAYOUT_SCHEMA_VERSION) {
+        if (migrateStoredChartLayouts(parsedLayouts, storedSchemaVersion)) {
           window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(parsedLayouts));
         }
-        window.localStorage.setItem(COUNTDOWN_DEFAULT_MIGRATION_STORAGE_KEY, 'done');
+        window.localStorage.setItem(
+          CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY,
+          String(CHART_LAYOUT_SCHEMA_VERSION)
+        );
+        window.localStorage.removeItem(LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY);
       }
 
       const validLayoutsBeforeMigration = parsedLayouts
@@ -11495,8 +11557,12 @@ function ChartWorkspaceContent() {
     if (!event.metaKey) togglePaneRowMaximized(paneIndex, rowId);
   };
 
-  useEffect(() => {
-    const handlePointerDown = (event: PointerEvent) => {
+  // The workspace-wide sweep is the BASE dismiss layer: it only runs when no
+  // popup or dialog is in front of it, so closing a legend menu no longer
+  // disarms the active drawing tool or clears the quick-search query.
+  useDismissLayer({
+    priority: 'base',
+    onOutsidePointer: (event) => {
       const target = event.target as Node;
       const targetElement = target instanceof Element ? target : null;
 
@@ -11523,50 +11589,51 @@ function ChartWorkspaceContent() {
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
       }
-    };
+    },
+    onEscape: () => {
+      const pendingEscapedDrawing = pendingDrawingRef.current;
+      if (
+        pendingEscapedDrawing &&
+        (pendingEscapedDrawing.tool === 'ghost-feed' ||
+          isVariableAnchorShapeDrawingTool(pendingEscapedDrawing.tool)) &&
+        pendingEscapedDrawing.anchors.length >= 2
+      ) {
+        addCompletedDrawing(
+          createChartDrawing(
+            pendingEscapedDrawing.paneIndex,
+            pendingEscapedDrawing.tool,
+            pendingEscapedDrawing.anchors
+          )
+        );
+      }
+      setOpenMenu(null);
+      setHeaderPanel(null);
+      setAuthMode(null);
+      setQuickSearchQuery('');
+      setSnapshotStatus('');
+      setAuthActionLabel('');
+      closeIndicatorSettingsRef.current(false);
+      setMoreTarget(null);
+      setActiveDrawingTool(null);
+      setActiveDrawingMenu(null);
+      setActiveDrawingToolbarMenu(null);
+      setDrawingToolbarStatus('');
+      setPendingDrawing(null);
+      setSelectedDrawingId(null);
+      closeDrawingTextEditor();
+      setContentToolDialog(null);
+      freehandDrawingRef.current = null;
+      measureDrawingDragRef.current = null;
+      drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
+      setWatchlistMenuOpen(false);
+      setWatchlistNameDialog(null);
+      setWatchlistOpenPickerOpen(false);
+    },
+  });
 
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const editableTarget = isEditableKeyboardTarget(event.target);
-
-      if (event.key === 'Escape') {
-        const pendingEscapedDrawing = pendingDrawingRef.current;
-        if (
-          pendingEscapedDrawing &&
-          (pendingEscapedDrawing.tool === 'ghost-feed' ||
-            isVariableAnchorShapeDrawingTool(pendingEscapedDrawing.tool)) &&
-          pendingEscapedDrawing.anchors.length >= 2
-        ) {
-          addCompletedDrawing(
-            createChartDrawing(
-              pendingEscapedDrawing.paneIndex,
-              pendingEscapedDrawing.tool,
-              pendingEscapedDrawing.anchors
-            )
-          );
-        }
-        setOpenMenu(null);
-        setHeaderPanel(null);
-        setAuthMode(null);
-        setQuickSearchQuery('');
-        setSnapshotStatus('');
-        setAuthActionLabel('');
-        closeIndicatorSettingsRef.current(false);
-        setMoreTarget(null);
-        setActiveDrawingTool(null);
-        setActiveDrawingMenu(null);
-        setActiveDrawingToolbarMenu(null);
-        setDrawingToolbarStatus('');
-        setPendingDrawing(null);
-        setSelectedDrawingId(null);
-        closeDrawingTextEditor();
-        setContentToolDialog(null);
-        freehandDrawingRef.current = null;
-        measureDrawingDragRef.current = null;
-        drawingDragRef.current = createDrawingDragState(activePaneIndex);
-        setWatchlistMenuOpen(false);
-        setWatchlistNameDialog(null);
-        setWatchlistOpenPickerOpen(false);
-      }
 
       // Replay transport, matching the reference's own shortcuts.
       if (replayRef.current && event.shiftKey && !event.ctrlKey && !event.metaKey && !editableTarget) {
@@ -11717,11 +11784,9 @@ function ChartWorkspaceContent() {
       }
     };
 
-    document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
@@ -23574,10 +23639,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
     const selectedAssetType = getSymbolAssetType(activeSymbol);
     const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
-    const watchlistCatalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
-    const resolveWatchlistOption = (symbol: string) =>
-      watchlistCatalog.find((candidate) => candidate.symbol === symbol) ??
-      SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+    const resolveWatchlistOption = resolveSymbolSearchOption;
     const { columns: watchlistColumns } = watchlistDisplaySettings;
     const watchlistColumnWidths = [
       watchlistColumns.last && '73px',
@@ -25730,10 +25792,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                 onMouseDown={(event) => event.stopPropagation()}
               >
                 {(() => {
-                  const catalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
-                  const resolveOption = (symbol: string) =>
-                    catalog.find((candidate) => candidate.symbol === symbol) ??
-                    SYMBOL_SEARCH_OPTIONS.find((candidate) => candidate.symbol === symbol);
+                  const resolveOption = resolveSymbolSearchOption;
 
                   type AdvancedRow = {
                     section: string;

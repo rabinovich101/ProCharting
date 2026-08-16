@@ -14,6 +14,7 @@ import {
   compileProScriptIndicator,
   type CompiledProScriptIndicator,
 } from '@/lib/strategy';
+import { useDismissLayer } from '@/lib/useDismissLayer';
 import styles from './IndicatorEditorDialog.module.css';
 
 interface IndicatorEditorDialogProps {
@@ -41,6 +42,19 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  // Escape is owned by the shared dismiss stack at `modal` priority, which is
+  // what now guarantees the dialog wins it. The capture-phase listener below
+  // keeps only the Tab focus trap; it used to also call stopImmediatePropagation
+  // on Escape purely to outrank the workspace's own Escape handlers.
+  useDismissLayer({
+    active: open,
+    priority: 'modal',
+    onEscape: (event) => {
+      event.preventDefault();
+      if (!publishingRef.current) onCloseRef.current();
+    },
+  });
+
   useEffect(() => {
     if (!open) return;
 
@@ -49,14 +63,6 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     textareaRef.current?.focus();
 
     const handleDocumentKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        if (!publishingRef.current) onCloseRef.current();
-        return;
-      }
-
       if (event.key !== 'Tab') return;
 
       const dialog = dialogRef.current;
