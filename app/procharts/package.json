@@ -32,7 +32,6 @@
     "test:replay": "node --experimental-strip-types tests/replay.test.mts"
   },
   "dependencies": {
-    "@headlessui/react": "2.2.8",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@radix-ui/react-slot": "^1.3.3",
     "@supabase/supabase-js": "^2.107.0",

@@ -5265,17 +5265,28 @@ const LEGACY_INDICATOR_IDS: Record<string, string> = {
   'ema-triple': 'tema',
 };
 
+/**
+ * Definitions indexed by id, beside the LEGACY_INDICATOR_IDS record that resolves aliases.
+ *
+ * getIndicatorDefinition is called from seventeen places, including the top of
+ * computeIndicatorSeries and five render/draw paths, so the linear .find() over ~92
+ * definitions ran per indicator per recompute and per painted frame.
+ */
+const INDICATOR_DEFINITION_BY_ID = new Map(
+  INDICATOR_DEFINITIONS.map((definition) => [definition.id, definition])
+);
+
 export const getIndicatorDefinition = (definitionId: string): IndicatorDefinition => {
   if (definitionId === PROSCRIPT_INDICATOR_DEFINITION_ID) {
     return PROSCRIPT_INDICATOR_DEFINITION;
   }
 
-  const direct = INDICATOR_DEFINITIONS.find((definition) => definition.id === definitionId);
+  const direct = INDICATOR_DEFINITION_BY_ID.get(definitionId);
   if (direct) return direct;
 
   const legacyId = LEGACY_INDICATOR_IDS[definitionId];
   if (legacyId) {
-    const legacy = INDICATOR_DEFINITIONS.find((definition) => definition.id === legacyId);
+    const legacy = INDICATOR_DEFINITION_BY_ID.get(legacyId);
     if (legacy) return legacy;
   }
 
