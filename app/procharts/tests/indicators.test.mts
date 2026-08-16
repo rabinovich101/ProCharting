@@ -39,6 +39,8 @@ import {
   getIndicatorSettingLabel,
   migrateActiveIndicatorSettings,
   migrateAutomaticTrendLineSettings,
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   normalizeAutomaticTrendLineOptions,
   type Candle,
 } from '../lib/indicators';
@@ -697,7 +699,7 @@ const automaticTrendLineOptions = {
   const migratedLegacyDefaults = migrateAutomaticTrendLineSettings({ period2: 250 });
   assert(
     migratedLegacyDefaults.period2 === 750 &&
-      migratedLegacyDefaults.automaticTrendLineVersion === 2,
+      migratedLegacyDefaults.automaticTrendLineVersion === AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
     'unversioned saved trend lines migrate the former default lookback once',
   );
   const currentCustomSettings = migrateAutomaticTrendLineSettings({
@@ -706,7 +708,19 @@ const automaticTrendLineOptions = {
   });
   assert(
     currentCustomSettings.period2 === 250,
-    'a current-version user-selected 250-bar lookback remains unchanged',
+    'a user-selected 250-bar lookback survives every later version bump',
+  );
+
+  // Each promotion is gated on the version that introduced it, so a bump for one field cannot
+  // re-run an earlier field's promotion over a value the user has since chosen deliberately.
+  const migratedLegacyLinesPerSide = migrateAutomaticTrendLineSettings({ period4: 2 });
+  assert(
+    migratedLegacyLinesPerSide.period4 === AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.maxLinesPerSide,
+    'unversioned saved trend lines take the wider default line budget once',
+  );
+  assert(
+    migrateAutomaticTrendLineSettings({ period4: 2, automaticTrendLineVersion: 3 }).period4 === 2,
+    'a version-3 user-selected two-line budget remains unchanged',
   );
   const migratedActiveIndicator = migrateActiveIndicatorSettings({
     id: 'legacy-auto-trend-lines',
@@ -716,7 +730,8 @@ const automaticTrendLineOptions = {
   });
   assert(
     migratedActiveIndicator.settings.period2 === 750 &&
-      migratedActiveIndicator.settings.automaticTrendLineVersion === 2,
+      migratedActiveIndicator.settings.automaticTrendLineVersion ===
+        AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
     'the shared active-indicator copy path migrates legacy layouts and templates',
   );
 }
@@ -1190,8 +1205,9 @@ const automaticTrendLineOptions = {
         }),
     );
     assert(
-      combinedLines.filter((line) => line.kind === 'support').length === 2,
-      'combined long-history fixture exposes the old major and newer local supports under the default cap',
+      combinedLines.filter((line) => line.kind === 'support').length <=
+        AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.maxLinesPerSide,
+      'combined long-history fixture stays within the default per-side line budget',
     );
     assert(
       newerLocalGeometrySurvives,
@@ -1202,6 +1218,128 @@ const automaticTrendLineOptions = {
       'the old major support survives separated sub-1.5 ATR undercuts and newer competition',
     );
   }
+}
+
+{
+  // Confirmation is counted from half-strength swings, not only from `pivotBars` pivots.
+  //
+  // A rising support drawn through two deep swing lows and a choppy shelf between them. The
+  // shelf's own deepest bar undercuts the line, so the bars sitting *on* it there are shallow dips
+  // that never become pivots — counting contacts from the pivot set alone scored this line at two
+  // touches and dropped it below the three-touch floor.
+  const shelfOptions = {
+    pivotBars: 5,
+    lookbackBars: 140,
+    minTouches: 3,
+    maxLinesPerSide: 3,
+    atrTolerance: 0.35,
+  };
+  const shelfSupportAt = (index: number) => 100 + 0.3 * index;
+  const shelfFixture: Candle[] = Array.from({ length: 140 }, (_unused, index) => {
+    let gap = 5 + 0.00025 * index * index + 1.2 * Math.sin(index * 0.37);
+    if (index === 15 || index === 115) gap = 0; // the deep swing lows that anchor the line
+    else if (index === 60 || index === 68) gap = 0.5; // shallow dips riding it
+    else if (index === 64) gap = -1.6; // the shelf's own pivot low, under the contact band
+    const low = shelfSupportAt(index) + gap;
+    return {
+      time: Date.UTC(2024, 0, 1) + index * 3_600_000,
+      open: low + 2,
+      high: low + 3,
+      low,
+      close: low + 2,
+      volume: 1_000 + index,
+    };
+  });
+
+  const shelfLines = calculateAutomaticTrendLines(shelfFixture, shelfOptions);
+  const shelfSupport = shelfLines.find(
+    (line) => line.kind === 'support' && Math.abs(line.slope - 0.3) < 0.02,
+  );
+  assert(
+    shelfSupport !== undefined,
+    'a shelf confirmed by shallow dips is detected as support',
+  );
+
+  if (shelfSupport) {
+    const shelfAtr = averageTrueRangeValues(shelfFixture, 14);
+    const contactBars: number[] = [];
+    for (let index = 0; index < shelfFixture.length; index += 1) {
+      const projected = shelfSupport.intercept + shelfSupport.slope * index;
+      if (
+        Math.abs(shelfFixture[index].low - projected) <=
+        (shelfAtr[index] ?? 1) * shelfOptions.atrTolerance
+      ) {
+        contactBars.push(index);
+      }
+    }
+    const pivotLows = new Set(
+      calculatePivotPointsHighLow(
+        shelfFixture,
+        shelfOptions.pivotBars,
+        shelfOptions.pivotBars,
+      ).lows.map((pivot) => pivot.index),
+    );
+    assert(
+      contactBars.length >= shelfOptions.minTouches,
+      `the shelf support clears the confidence floor, got ${contactBars.length} contacts`,
+    );
+    assert(
+      contactBars.filter((index) => pivotLows.has(index)).length < shelfOptions.minTouches,
+      'and could not have cleared it from pivot-strength contacts alone',
+    );
+  }
+}
+
+{
+  // Non-maximum suppression collapses restatements the two-point geometry cannot see.
+  //
+  // Two anchor pairs describing one support: they meet at the newest swing low and fan apart going
+  // back, so both sampled projections clear the 0.5 ATR test while three of each one's four
+  // touches are the same bars. This is the shape that drew PM's 195.21 and 195.19 over each other
+  // and spent the whole per-side budget on a single structure.
+  const convergeIndex = 395;
+  const steepAt = (index: number) => 184.53 + 0.22 * (index - convergeIndex);
+  const shallowAt = (index: number) => 184.53 + 0.2 * (index - convergeIndex);
+  const sharedAt = (index: number) => (steepAt(index) + shallowAt(index)) / 2;
+  const restatedAnchors: Record<number, number> = {
+    40: steepAt(40), // confirms the steep pair only
+    120: shallowAt(120), // confirms the shallow pair only
+    320: sharedAt(320),
+    360: sharedAt(360),
+    [convergeIndex]: sharedAt(convergeIndex),
+  };
+  const restatedFixture: Candle[] = Array.from({ length: 400 }, (_unused, index) => {
+    const low =
+      restatedAnchors[index] ??
+      sharedAt(index) + 7 + 0.00004 * index * index + 2.5 * Math.abs(Math.sin(index * 1.9));
+    return {
+      time: Date.UTC(2024, 0, 1) + index * 3_600_000,
+      open: low + 2,
+      high: low + 3,
+      low,
+      close: low + 2,
+      volume: 1_000 + index,
+    };
+  });
+
+  const restatedLines = calculateAutomaticTrendLines(restatedFixture, {
+    pivotBars: 5,
+    lookbackBars: 400,
+    minTouches: 3,
+    maxLinesPerSide: 3,
+    atrTolerance: 0.35,
+  });
+  const restatedSupports = restatedLines.filter((line) => line.kind === 'support');
+  const restatedAtr =
+    averageTrueRangeValues(restatedFixture, 14)[restatedFixture.length - 1] ?? 1;
+  assert(
+    Math.abs(steepAt(199) - shallowAt(199)) > 0.5 * restatedAtr,
+    'the fixture keeps the two pairs far enough apart for the geometric test to call them distinct',
+  );
+  assert(
+    restatedSupports.length === 1,
+    `one structure yields one support line, got ${restatedSupports.length}`,
+  );
 }
 
 {
