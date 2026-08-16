@@ -163,6 +163,13 @@ import {
   timeframeToMilliseconds,
   type TimeStep,
 } from '@/features/chart/lib/timeframes';
+import {
+  CHART_AXIS_FONT_FALLBACK,
+  fitCanvasText,
+  getCanvasFont,
+  getFittedCanvasFontSize,
+  getUiFontStack,
+} from '@/features/chart/lib/canvas-text';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -2665,25 +2672,6 @@ const getChannelFillColor = (drawing: ChartDrawing) => {
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };
-// Axis labels are painted on canvas, so they can't use var(--font-ui) directly.
-// next/font self-hosts Rubik under a generated family name, so the literal
-// "Rubik" would not match either — read the resolved stack back off :root once.
-const CHART_AXIS_FONT_FALLBACK =
-  '"Rubik", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif';
-let resolvedUiFontStack: string | null = null;
-const getUiFontStack = () => {
-  if (resolvedUiFontStack) return resolvedUiFontStack;
-  if (typeof window === 'undefined') return CHART_AXIS_FONT_FALLBACK;
-  const resolved = window
-    .getComputedStyle(document.documentElement)
-    .getPropertyValue('--font-ui')
-    .trim();
-  if (!resolved) return CHART_AXIS_FONT_FALLBACK;
-  resolvedUiFontStack = resolved;
-  return resolvedUiFontStack;
-};
-const getCanvasFont = (fontSize: number, fontFamily = getUiFontStack(), fontWeight = '400') =>
-  `${fontWeight} ${fontSize}px ${fontFamily}`;
 // TradingView keeps price-scale values regular-weight. Only their foreground
 // changes with the chart theme; the live-price badge stays white in both.
 const PRICE_SCALE_FONT_WEIGHT = '400';
@@ -2692,39 +2680,6 @@ const PRICE_SCALE_TEXT_COLORS: Record<ThemeName, string> = {
   dark: '#B8B8B8',
   light: '#0F0F0F',
 };
-const fitCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) => {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-
-  const ellipsis = '…';
-  let low = 0;
-  let high = text.length;
-  while (low < high) {
-    const midpoint = Math.ceil((low + high) / 2);
-    if (ctx.measureText(`${text.slice(0, midpoint)}${ellipsis}`).width <= maxWidth) {
-      low = midpoint;
-    } else {
-      high = midpoint - 1;
-    }
-  }
-
-  return `${text.slice(0, low)}${ellipsis}`;
-};
-
-const getFittedCanvasFontSize = (
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  preferredSize: number,
-  minimumSize: number,
-) => {
-  for (let fontSize = preferredSize; fontSize > minimumSize; fontSize -= 1) {
-    ctx.font = getCanvasFont(fontSize);
-    if (ctx.measureText(text).width <= maxWidth) return fontSize;
-  }
-
-  return minimumSize;
-};
-
 // The canvas bull/bear pair is TradingView's `#089981`/`#f23645` in BOTH themes, on
 // purpose: traders read those two colours as up/down without thinking. It deliberately
 // diverges from the brand `--positive`/`--negative` tokens (lime/pink), which still own
