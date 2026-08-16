@@ -350,3 +350,22 @@ Two things worth carrying forward:
 - **`.next` was holding 746 MB of stale `next dev` output** from the previous session at the start
   of this one. Removed before the baseline. Worth doing before any measurement run, not just before
   a bundle build.
+
+**The dirty-gate invariant now has a measured baseline, so the next session can diff it instead of
+reasoning about it.** Measured with a throwaway `tests/e2e/zz-temp-dirty-gate.spec.ts` (deleted),
+hooking `setTransform`, 6 s idle then ten real `page.mouse.move` steps:
+
+| Tree | rAF frames | Idle paints | After pointer move |
+| --- | --- | --- | --- |
+| Pre-phase-6 (`562cb27`) | 657 | 16 | 36 (**+20**) |
+| After both extractions | 656 | 18 | 38 (**+20**) |
+
+**Idle paints are not zero, and that is correct** — the 4 Hz countdown tick is one of the three
+documented dirty-markers, so ~3/s idle is the gate working, not leaking. An earlier version of this
+probe asserted `idlePaints === 0` and failed; the assertion was wrong, not the code. The number that
+actually proves the gate is the **pointer-move delta, identical at +20 on both trees**.
+
+Two dead probes were caught here by validity gates, consistent with the handoff's standing advice:
+the in-app browser pane reported `framesElapsed: 0` because it renders offscreen (rAF throttled to
+zero — use Playwright), and a synthetic `new PointerEvent('pointermove')` did not mark dirty at all
+(`paints` unchanged at 18), so it had to be driven through `page.mouse.move`.
