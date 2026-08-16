@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { redisJsonCache } from '@/lib/redis-cache';
+import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
 
 // One quote endpoint for every crypto venue the app charts. Before this, only
 // Binance spot had a quote source (`/api/binance/ticker24`), so a watchlist row on
@@ -118,6 +118,9 @@ const loadQuotes = (venue: CryptoVenue, symbols: string[]) => {
 };
 
 const memoryCache = new Map<string, { expiresAt: number; entries: QuoteEntry[] }>();
+// The key is the full requested symbol list, so distinct watchlists mint distinct keys
+// and the key space is effectively unbounded without this cap.
+const MEMORY_CACHE_MAX_ENTRIES = 200;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -145,13 +148,13 @@ export async function GET(request: Request) {
 
   const redisCached = await redisJsonCache.get<QuoteEntry[]>(`crypto:quotes:${key}`);
   if (redisCached) {
-    memoryCache.set(key, { expiresAt: now + CACHE_MS, entries: redisCached });
+    setBoundedCacheEntry(memoryCache, key, { expiresAt: now + CACHE_MS, entries: redisCached }, MEMORY_CACHE_MAX_ENTRIES);
     return NextResponse.json({ tickers: redisCached });
   }
 
   try {
     const entries = await loadQuotes(venue, symbols);
-    memoryCache.set(key, { expiresAt: now + CACHE_MS, entries });
+    setBoundedCacheEntry(memoryCache, key, { expiresAt: now + CACHE_MS, entries }, MEMORY_CACHE_MAX_ENTRIES);
     await redisJsonCache.set(`crypto:quotes:${key}`, entries, CACHE_MS);
     return NextResponse.json({ tickers: entries });
   } catch {

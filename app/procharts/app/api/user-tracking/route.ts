@@ -1,6 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { isIP } from "node:net";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -274,63 +274,64 @@ export async function POST(request: NextRequest) {
     userId: userResult.user.id,
   });
   const signInEvent = eventType === "sign_in" || eventType === "sign_up";
+  const userId = userResult.user.id;
+  const browserContext = normalizeBrowserContext(payload.browserContext);
 
-  const { data: existingRow, error: existingError } = await supabase
-    .from("user_session_activity")
-    .select("id, sign_in_count")
-    .eq("user_id", userResult.user.id)
-    .eq("auth_session_id", authSessionId)
-    .eq("fingerprint_hash", fingerprintHash)
-    .maybeSingle();
-
-  if (existingError) {
-    return noStoreJson({ status: "tracking_unavailable" }, 202);
-  }
-
-  if (existingRow) {
-    const { error: updateError } = await supabase
+  // Everything past the token check is analytics bookkeeping: a select plus a write, two
+  // more sequential Supabase round-trips the caller has no use for. They ran before the
+  // response, and the chart awaits this endpoint on sign-out, so the user's sign-out UI
+  // sat waiting on all three. The token is still validated inline — that is what decides
+  // 401 vs 202 — and the writes move behind the response.
+  after(async () => {
+    const { data: existingRow, error: existingError } = await supabase
       .from("user_session_activity")
-      .update({
-        browser_context: normalizeBrowserContext(payload.browserContext),
-        ip_source: requestIp.source,
-        last_event_type: eventType,
-        last_ip_address: requestIp.address,
-        last_seen_at: now,
-        login_ip_address: signInEvent ? requestIp.address : undefined,
-        sign_in_count: signInEvent ? Number(existingRow.sign_in_count ?? 0) + 1 : existingRow.sign_in_count,
-        signed_in_at: signInEvent ? now : undefined,
-        signed_out_at: eventType === "sign_out" ? now : signInEvent ? null : undefined,
-        user_agent: userAgent,
-      })
-      .eq("id", existingRow.id);
+      .select("id, sign_in_count")
+      .eq("user_id", userId)
+      .eq("auth_session_id", authSessionId)
+      .eq("fingerprint_hash", fingerprintHash)
+      .maybeSingle();
 
-    if (updateError) {
-      return noStoreJson({ status: "tracking_unavailable" }, 202);
+    if (existingError) return;
+
+    if (existingRow) {
+      await supabase
+        .from("user_session_activity")
+        .update({
+          browser_context: browserContext,
+          ip_source: requestIp.source,
+          last_event_type: eventType,
+          last_ip_address: requestIp.address,
+          last_seen_at: now,
+          login_ip_address: signInEvent ? requestIp.address : undefined,
+          sign_in_count: signInEvent ? Number(existingRow.sign_in_count ?? 0) + 1 : existingRow.sign_in_count,
+          signed_in_at: signInEvent ? now : undefined,
+          signed_out_at: eventType === "sign_out" ? now : signInEvent ? null : undefined,
+          user_agent: userAgent,
+        })
+        .eq("id", existingRow.id);
+      return;
     }
 
-    return noStoreJson({ status: "tracked" }, 200);
-  }
-
-  const { error: insertError } = await supabase.from("user_session_activity").insert({
-    auth_session_id: authSessionId,
-    browser_context: normalizeBrowserContext(payload.browserContext),
-    fingerprint_hash: fingerprintHash,
-    fingerprint_version: FINGERPRINT_VERSION,
-    ip_source: requestIp.source,
-    last_event_type: eventType,
-    last_ip_address: requestIp.address,
-    last_seen_at: now,
-    login_ip_address: requestIp.address,
-    sign_in_count: signInEvent ? 1 : 0,
-    signed_in_at: now,
-    signed_out_at: eventType === "sign_out" ? now : null,
-    user_agent: userAgent,
-    user_id: userResult.user.id,
+    await supabase.from("user_session_activity").insert({
+      auth_session_id: authSessionId,
+      browser_context: browserContext,
+      fingerprint_hash: fingerprintHash,
+      fingerprint_version: FINGERPRINT_VERSION,
+      ip_source: requestIp.source,
+      last_event_type: eventType,
+      last_ip_address: requestIp.address,
+      last_seen_at: now,
+      login_ip_address: requestIp.address,
+      sign_in_count: signInEvent ? 1 : 0,
+      signed_in_at: now,
+      signed_out_at: eventType === "sign_out" ? now : null,
+      user_agent: userAgent,
+      user_id: userId,
+    });
   });
 
-  if (insertError) {
-    return noStoreJson({ status: "tracking_unavailable" }, 202);
-  }
-
-  return noStoreJson({ status: "tracked" }, 201);
+  // 202: the event was accepted, and whether the row lands is no longer part of this
+  // response. No caller reads the body — sendUserTrackingEvent awaits the fetch and
+  // discards it — so the previous 200/201/202 split carried no information.
+  return noStoreJson({ status: "accepted" }, 202);
 }

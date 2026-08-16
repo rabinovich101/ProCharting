@@ -158,11 +158,12 @@ export type ScannerIndicatorField = (typeof SCANNER_INDICATOR_FIELDS)[number];
  */
 export const SCANNER_MOVING_AVERAGE_FIELDS = ['sma', 'ema', 'hma', 'vwma', 'vwap'] as const;
 export type ScannerMovingAverageField = (typeof SCANNER_MOVING_AVERAGE_FIELDS)[number];
+const SCANNER_MOVING_AVERAGE_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_MOVING_AVERAGE_FIELDS);
 
 export const isScannerMovingAverageField = (
   value: ScannerFilterField,
 ): value is ScannerMovingAverageField =>
-  SCANNER_MOVING_AVERAGE_FIELDS.includes(value as ScannerMovingAverageField);
+  SCANNER_MOVING_AVERAGE_FIELD_SET.has(value);
 
 /** Indicators that can compare their output against another price or indicator series. */
 export const SCANNER_COMPARABLE_INDICATOR_FIELDS = [
@@ -174,11 +175,12 @@ export const SCANNER_COMPARABLE_INDICATOR_FIELDS = [
   'psar',
 ] as const;
 export type ScannerComparableIndicatorField = (typeof SCANNER_COMPARABLE_INDICATOR_FIELDS)[number];
+const SCANNER_COMPARABLE_INDICATOR_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_COMPARABLE_INDICATOR_FIELDS);
 
 export const isScannerComparableIndicatorField = (
   value: ScannerFilterField,
 ): value is ScannerComparableIndicatorField =>
-  SCANNER_COMPARABLE_INDICATOR_FIELDS.includes(value as ScannerComparableIndicatorField);
+  SCANNER_COMPARABLE_INDICATOR_FIELD_SET.has(value);
 
 export const SCANNER_CROSS_DIRECTIONS = ['up', 'down'] as const;
 export type ScannerCrossDirection = (typeof SCANNER_CROSS_DIRECTIONS)[number];
@@ -197,11 +199,12 @@ export const SCANNER_LEGACY_INDICATOR_FIELDS = [
   'relativeVolume10d',
 ] as const;
 export type ScannerLegacyIndicatorField = (typeof SCANNER_LEGACY_INDICATOR_FIELDS)[number];
+const SCANNER_INDICATOR_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_INDICATOR_FIELDS);
 
 export const isScannerIndicatorField = (
   value: ScannerFilterField,
 ): value is ScannerIndicatorField =>
-  SCANNER_INDICATOR_FIELDS.includes(value as ScannerIndicatorField);
+  SCANNER_INDICATOR_FIELD_SET.has(value);
 
 export const SCANNER_INDICATOR_TIMEFRAMES = [
   '1',
@@ -738,9 +741,10 @@ export const isScannerRangeOperator = (operator: ScannerFilterOperator) =>
  */
 export const SCANNER_SLOPE_FIELDS = ['sma', 'ema'] as const;
 export type ScannerSlopeField = (typeof SCANNER_SLOPE_FIELDS)[number];
+const SCANNER_SLOPE_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_SLOPE_FIELDS);
 
 export const isScannerSlopeField = (value: ScannerFilterField): value is ScannerSlopeField =>
-  SCANNER_SLOPE_FIELDS.includes(value as ScannerSlopeField);
+  SCANNER_SLOPE_FIELD_SET.has(value);
 
 /** Conditions the slope row offers, reusing the vocabulary the chip already speaks. */
 export const SCANNER_SLOPE_OPERATORS: readonly ScannerFilterOperator[] = [
@@ -784,24 +788,28 @@ export const SCANNER_LEVEL_FIELDS = [
   ...SCANNER_TRENDLINE_LEVEL_FIELDS,
 ] as const;
 export type ScannerLevelField = (typeof SCANNER_LEVEL_FIELDS)[number];
+const SCANNER_LEVEL_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_LEVEL_FIELDS);
+const SCANNER_BREAK_LEVEL_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_BREAK_LEVEL_FIELDS);
+const SCANNER_VOLUME_LEVEL_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_VOLUME_LEVEL_FIELDS);
+const SCANNER_TRENDLINE_LEVEL_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_TRENDLINE_LEVEL_FIELDS);
 
 export const isScannerLevelField = (value: ScannerFilterField): value is ScannerLevelField =>
-  SCANNER_LEVEL_FIELDS.includes(value as ScannerLevelField);
+  SCANNER_LEVEL_FIELD_SET.has(value);
 
 export const isScannerBreakLevelField = (
   value: ScannerFilterField,
 ): value is ScannerBreakLevelField =>
-  SCANNER_BREAK_LEVEL_FIELDS.includes(value as ScannerBreakLevelField);
+  SCANNER_BREAK_LEVEL_FIELD_SET.has(value);
 
 export const isScannerVolumeLevelField = (
   value: ScannerFilterField,
 ): value is ScannerVolumeLevelField =>
-  SCANNER_VOLUME_LEVEL_FIELDS.includes(value as ScannerVolumeLevelField);
+  SCANNER_VOLUME_LEVEL_FIELD_SET.has(value);
 
 export const isScannerTrendlineLevelField = (
   value: ScannerFilterField,
 ): value is ScannerTrendlineLevelField =>
-  SCANNER_TRENDLINE_LEVEL_FIELDS.includes(value as ScannerTrendlineLevelField);
+  SCANNER_TRENDLINE_LEVEL_FIELD_SET.has(value);
 
 export const isScannerResistanceLevelField = (value: ScannerLevelField) =>
   value === 'srResistanceDistance' ||
@@ -978,6 +986,12 @@ export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'earningsNextDate',
   'earningsDate',
 ];
+// Membership sets for the two lists above. isScannerFieldFilterActive and
+// matchesScannerFieldFilter consult them once per row per filter, and
+// SCANNER_NUMERIC_FILTER_FIELDS alone is 86 entries, so a linear .includes() there cost
+// roughly a million comparisons on a full 20k-row scan.
+const SCANNER_NUMERIC_FILTER_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_NUMERIC_FILTER_FIELDS);
+const SCANNER_DATE_FILTER_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_DATE_FILTER_FIELDS);
 const NUMERIC_FILTER_FIELDS = new Set<ScannerFilterField>([
   ...SCANNER_NUMERIC_FILTER_FIELDS,
   ...SCANNER_DATE_FILTER_FIELDS,
@@ -1192,10 +1206,34 @@ const SCANNER_NUMBER_MULTIPLIERS: Record<string, number> = {
   T: 1_000_000_000_000,
 };
 
+const SCANNER_NUMBER_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([KMBT])?$/i;
+
+/**
+ * Parsed filter values, memoized by input string.
+ *
+ * A scan calls this once per row per filter with the *same* handful of strings — the
+ * filter's own value never varies across rows — so on a 20k-row scan the uncached version
+ * ran the regex (plus a trim and a replaceAll allocation) hundreds of thousands of times
+ * to get a few distinct answers. The key space is user-typed filter text, so the cache is
+ * bounded and dropped wholesale rather than grown without limit.
+ */
+const scannerNumberCache = new Map<string, number | null>();
+const SCANNER_NUMBER_CACHE_LIMIT = 512;
+
 export const parseScannerNumber = (value: string): number | null => {
+  const cached = scannerNumberCache.get(value);
+  if (cached !== undefined) return cached;
+
+  const parsed = parseScannerNumberUncached(value);
+  if (scannerNumberCache.size >= SCANNER_NUMBER_CACHE_LIMIT) scannerNumberCache.clear();
+  scannerNumberCache.set(value, parsed);
+  return parsed;
+};
+
+const parseScannerNumberUncached = (value: string): number | null => {
   const normalized = value.trim().replaceAll(',', '');
   if (!normalized) return null;
-  const match = normalized.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([KMBT])?$/i);
+  const match = normalized.match(SCANNER_NUMBER_PATTERN);
   if (!match) return null;
   const multiplier = match[2] ? SCANNER_NUMBER_MULTIPLIERS[match[2].toLocaleUpperCase()] : 1;
   const parsed = Number(match[1]) * multiplier;
@@ -1216,10 +1254,10 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
     if (!isScannerPercentOperator(filter.operator)) return true;
     return parseScannerNumber(filter.value) !== null;
   }
-  if (SCANNER_DATE_FILTER_FIELDS.includes(filter.field)) {
+  if (SCANNER_DATE_FILTER_FIELD_SET.has(filter.field)) {
     return Number.isFinite(Date.parse(filter.value));
   }
-  if (SCANNER_NUMERIC_FILTER_FIELDS.includes(filter.field)) {
+  if (SCANNER_NUMERIC_FILTER_FIELD_SET.has(filter.field)) {
     return parseScannerNumber(filter.value) !== null;
   }
   return filter.value.trim().length > 0;
@@ -1732,7 +1770,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
     return true;
   }
 
-  const dateField = SCANNER_DATE_FILTER_FIELDS.includes(filter.field);
+  const dateField = SCANNER_DATE_FILTER_FIELD_SET.has(filter.field);
   const parseValue = (value: string) => {
     if (!dateField) return parseScannerNumber(value);
     const parsed = Date.parse(value);

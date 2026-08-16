@@ -217,17 +217,33 @@ export const scannerColumnValue = (row: ScannerRow, column: ScannerTableColumn) 
   return column.key in row ? row[column.key as keyof ScannerRow] : undefined;
 };
 
+// Constructing an Intl.NumberFormat is one of the most expensive calls in this file, and
+// every formatter below runs once per cell per row per render — a few thousand times for
+// one scanner table. They are pure functions of their options, so they are built once at
+// module scope, the way features/backtester/resultPresentation.ts already does it.
+// `toLocaleString` has the same cost as an inline constructor, hence the price/change ones.
+const PRICE_FORMATTERS: Record<number, Intl.NumberFormat> = {
+  2: new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }),
+  4: new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }),
+  8: new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 }),
+};
+const CHANGE_FORMATTER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
+const COMPACT_FORMATTER = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumFractionDigits: 2,
+});
+
 const formatPrice = (value: number, currency: string) => {
   const absolute = Math.abs(value);
   const maximumFractionDigits = absolute >= 100 ? 2 : absolute >= 1 ? 4 : 8;
-  return `${value.toLocaleString('en-US', { maximumFractionDigits })}${currency ? ` ${currency}` : ''}`;
+  const formatter = PRICE_FORMATTERS[maximumFractionDigits] ?? CHANGE_FORMATTER;
+  return `${formatter.format(value)}${currency ? ` ${currency}` : ''}`;
 };
 
 const formatChange = (value: number, currency: string) =>
-  `${value.toLocaleString('en-US', { maximumFractionDigits: 4 })}${currency ? ` ${currency}` : ''}`;
+  `${CHANGE_FORMATTER.format(value)}${currency ? ` ${currency}` : ''}`;
 
-const formatCompact = (value: number) =>
-  Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
+const formatCompact = (value: number) => COMPACT_FORMATTER.format(value);
 
 const formatPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 

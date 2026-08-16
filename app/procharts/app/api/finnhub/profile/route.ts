@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { redisJsonCache } from '@/lib/redis-cache';
+import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
 
 const FINNHUB_PROFILE_URL = 'https://finnhub.io/api/v1/stock/profile2';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // company profiles rarely change
@@ -13,6 +13,8 @@ interface StockProfile {
 }
 
 const cache = new Map<string, { fetchedAt: number; profile: StockProfile | null }>();
+// One entry per symbol ever requested, held for a 24h TTL.
+const CACHE_MAX_ENTRIES = 1000;
 
 export async function GET(request: Request) {
   const apiKey = process.env.FINNHUB_API_KEY;
@@ -37,7 +39,7 @@ export async function GET(request: Request) {
     `finnhub:profile:${symbol}`,
   );
   if (redisCached) {
-    cache.set(symbol, { fetchedAt: now, profile: redisCached.profile });
+    setBoundedCacheEntry(cache, symbol, { fetchedAt: now, profile: redisCached.profile }, CACHE_MAX_ENTRIES);
     return NextResponse.json({ profile: redisCached.profile });
   }
 
@@ -64,7 +66,7 @@ export async function GET(request: Request) {
           currency: String(data.currency ?? ''),
         };
 
-    cache.set(symbol, { fetchedAt: now, profile });
+    setBoundedCacheEntry(cache, symbol, { fetchedAt: now, profile }, CACHE_MAX_ENTRIES);
     await redisJsonCache.set(`finnhub:profile:${symbol}`, { profile }, CACHE_TTL_MS);
 
     return NextResponse.json({ profile });

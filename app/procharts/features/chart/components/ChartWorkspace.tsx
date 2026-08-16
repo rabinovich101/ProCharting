@@ -245,6 +245,15 @@ import {
   X,
 } from 'lucide-react';
 
+/** Screen-space rectangle of the left-rail zoom marquee, in canvas pixels. */
+interface RailZoomMarquee {
+  paneIndex: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 interface MousePosition {
   x: number;
   y: number;
@@ -6952,6 +6961,13 @@ const createPriceTicks = (minPrice: number, maxPrice: number, chartHeight: numbe
   return { step, ticks };
 };
 
+/**
+ * How often the render loop repaints purely to advance the bar-close countdown. The
+ * readout has one-second resolution, so 250ms keeps it honest without pinning the loop
+ * to the display refresh rate.
+ */
+const COUNTDOWN_FRAME_INTERVAL_MS = 250;
+
 const formatCountdown = (timeframe: string, candleOpenTime: number) => {
   const remainingMs = candleOpenTime + timeframeToMilliseconds(timeframe) - Date.now();
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '';
@@ -7764,6 +7780,25 @@ function ChartWorkspaceContent() {
   // row below the price pane, outside the price pane's clipped legend layer).
   const indicatorPaneRowRefs = useRef<Array<Record<string, HTMLDivElement | null>>>([]);
   const animationRef = useRef<number | undefined>(undefined);
+  /**
+   * Whether the canvases need repainting. The render loop below is the only caller of
+   * drawChart, and it used to repaint every pane on every frame forever, so an idle
+   * chart burned a core for nothing.
+   *
+   * Two things can change what a canvas should show:
+   *   1. a React render (state, replay steps, live bars, indicator recomputes) — the
+   *      component body marks dirty unconditionally, which is why this is correct even
+   *      for inputs the loop's dep array never listed, like `replay`;
+   *   2. a pointer move, which writes paneHoverStatesRef without any render at all.
+   * Anything that repaints without either of those must call markChartDirty() itself —
+   * see the countdown tick in the loop.
+   */
+  const chartDirtyRef = useRef(true);
+  const markChartDirty = () => {
+    chartDirtyRef.current = true;
+  };
+  /** Wall-clock of the last countdown-driven repaint; see COUNTDOWN_FRAME_INTERVAL_MS. */
+  const countdownFrameAtRef = useRef(0);
   const socketRef = useRef<WebSocket | null>(null);
   const bybitSocketRef = useRef<WebSocket | null>(null);
   const binanceFuturesSocketRef = useRef<WebSocket | null>(null);
@@ -8328,13 +8363,38 @@ function ChartWorkspaceContent() {
     startClientY: number;
     hasMoved: boolean;
   } | null>(null);
-  const [railZoomMarquee, setRailZoomMarquee] = useState<{
-    paneIndex: number;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  } | null>(null);
+  const [railZoomMarquee, setRailZoomMarquee] = useState<RailZoomMarquee | null>(null);
+  const railZoomMarqueeFrameRef = useRef<number | undefined>(undefined);
+  const pendingRailZoomMarqueeRef = useRef<RailZoomMarquee | null>(null);
+  /**
+   * The zoom marquee is a DOM overlay redrawn from state, and the pointer can move many
+   * times per frame, so setting it straight from the move handler re-rendered the whole
+   * workspace faster than the screen could show it. Coalesce to one update per frame,
+   * the same shape as requestLegendRender.
+   *
+   * Clearing is synchronous and cancels any queued frame — otherwise a frame queued by
+   * the last move could land after the drag ended and flash the marquee back.
+   */
+  const updateRailZoomMarquee = (marquee: RailZoomMarquee | null) => {
+    if (marquee === null) {
+      if (railZoomMarqueeFrameRef.current !== undefined) {
+        window.cancelAnimationFrame(railZoomMarqueeFrameRef.current);
+        railZoomMarqueeFrameRef.current = undefined;
+      }
+      pendingRailZoomMarqueeRef.current = null;
+      setRailZoomMarquee(null);
+      return;
+    }
+
+    pendingRailZoomMarqueeRef.current = marquee;
+    if (railZoomMarqueeFrameRef.current !== undefined) return;
+
+    railZoomMarqueeFrameRef.current = window.requestAnimationFrame(() => {
+      railZoomMarqueeFrameRef.current = undefined;
+      const pending = pendingRailZoomMarqueeRef.current;
+      if (pending) setRailZoomMarquee(pending);
+    });
+  };
   const [railZoomHistory, setRailZoomHistory] = useState<
     Array<{
       paneIndex: number;
@@ -8763,7 +8823,9 @@ function ChartWorkspaceContent() {
 
     const placementFrame = window.requestAnimationFrame(positionMenus);
     window.addEventListener('resize', positionMenus);
-    window.addEventListener('scroll', positionMenus, true);
+    // Capture phase so this fires for every scroller on the page, and passive because
+    // positionMenus only measures and sets state — it never cancels the scroll.
+    window.addEventListener('scroll', positionMenus, { capture: true, passive: true });
     return () => {
       window.cancelAnimationFrame(placementFrame);
       window.removeEventListener('resize', positionMenus);
@@ -9231,11 +9293,27 @@ function ChartWorkspaceContent() {
     orderedRowIds.splice(priceRowIndex, 0, PRICE_PANE_STACK_ID);
     return orderedRowIds;
   };
-  const getPaneStackRowOrder = (paneIndex: number) => {
+  /**
+   * Per-render memo of the pane stack order. The row order is a pure function of
+   * `paneIndicatorsByPane` and `pricePaneRowIndexByPane`, both render state, so a cache
+   * scoped to one render is exactly as fresh as recomputing — and this Map is rebuilt on
+   * every render, so there is nothing to invalidate.
+   *
+   * It matters because the render loop reaches this six times per pane per frame (twice
+   * directly, twice through getPaneTimeScaleOwnerRowId, twice more from inside drawChart),
+   * and each uncached call allocated a Set plus a filtered array.
+   */
+  const paneStackRowOrderCache = new Map<number, readonly string[]>();
+  const getPaneStackRowOrder = (paneIndex: number): readonly string[] => {
+    const cached = paneStackRowOrderCache.get(paneIndex);
+    if (cached) return cached;
+
     const visibleRowIds = new Set(getVisibleOscillatorIndicatorIdsForPane(paneIndex));
-    return getFullPaneStackRowOrder(paneIndex).filter(
+    const rowOrder = getFullPaneStackRowOrder(paneIndex).filter(
       (rowId) => rowId === PRICE_PANE_STACK_ID || visibleRowIds.has(rowId)
     );
+    paneStackRowOrderCache.set(paneIndex, rowOrder);
+    return rowOrder;
   };
   const getCollapsedPaneRowIds = (paneIndex: number): ReadonlySet<string> =>
     collapsedPaneRowIdsByPane[paneIndex] ?? new Set<string>();
@@ -9245,17 +9323,26 @@ function ChartWorkspaceContent() {
       ? requestedRowId
       : null;
   };
-  const getPaneTimeScaleOwnerRowId = (paneIndex: number) => {
-    const orderedRowIds = getPaneStackRowOrder(paneIndex);
-    const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
+  /** The bottom-most row that is not collapsed owns the shared time axis. */
+  const resolveTimeScaleOwnerRowId = (
+    orderedRowIds: readonly string[],
+    maximizedRowId: string | null,
+    collapsedRowIds: ReadonlySet<string>
+  ): string => {
     if (maximizedRowId) return maximizedRowId;
 
-    const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
-    return (
-      [...orderedRowIds].reverse().find((rowId) => !collapsedRowIds.has(rowId)) ??
-      PRICE_PANE_STACK_ID
-    );
+    for (let index = orderedRowIds.length - 1; index >= 0; index -= 1) {
+      const rowId = orderedRowIds[index];
+      if (rowId !== undefined && !collapsedRowIds.has(rowId)) return rowId;
+    }
+    return PRICE_PANE_STACK_ID;
   };
+  const getPaneTimeScaleOwnerRowId = (paneIndex: number) =>
+    resolveTimeScaleOwnerRowId(
+      getPaneStackRowOrder(paneIndex),
+      getValidMaximizedPaneRowId(paneIndex),
+      getCollapsedPaneRowIds(paneIndex)
+    );
   const oscillatorAssignmentKey = paneIndicatorsByPane
     .map((paneIndicators) =>
       paneIndicators
@@ -9410,6 +9497,11 @@ function ChartWorkspaceContent() {
     indicatorSeriesCacheRef.current = nextCache;
     return nextCache.map((cache) => cache.seriesById);
   }, [displayPanes, paneIndicatorsByPane]);
+  // A render is the coarse "something the canvas draws may have changed" signal. It is
+  // deliberately unconditional: the canvas reads a dozen refs that mirror state, and
+  // pinning the repaint to a dep list is exactly what would strand replay steps and live
+  // bars on a stale frame. An idle chart does not render, so this still costs nothing.
+  chartDirtyRef.current = true;
   // Everything reading through this ref — drawChart, hit-testing, the legends — sees the
   // replay-truncated series. Writers keep using setChartPanes on the untruncated state.
   paneStatesRef.current = displayPanes;
@@ -10473,6 +10565,8 @@ function ChartWorkspaceContent() {
     paneHoverStatesRef.current[paneIndex] = createPaneHoverState();
 
     if (current.mousePos || current.pointerArea !== 'outside') {
+      // Clearing the crosshair is a repaint even when no React state moves.
+      markChartDirty();
       requestLegendRender();
     }
   };
@@ -11484,7 +11578,7 @@ function ChartWorkspaceContent() {
           setRailZoomHistory((history) => history.filter((entry) => entry.paneIndex !== paneIndex));
           setRailZoomActive(false);
           railZoomDragRef.current = null;
-          setRailZoomMarquee(null);
+          updateRailZoomMarquee(null);
           updatePaneState(paneIndex, (pane) => ({
             ...pane,
             priceScaleMode,
@@ -13056,7 +13150,7 @@ function ChartWorkspaceContent() {
       setRailZoomHistory((history) => history.filter((entry) => entry.paneIndex !== paneIndex));
       setRailZoomActive(false);
       railZoomDragRef.current = null;
-      setRailZoomMarquee(null);
+      updateRailZoomMarquee(null);
     }
     updatePaneState(paneIndex, (pane) =>
       pane.priceScaleMode === priceScaleMode
@@ -13752,6 +13846,9 @@ function ChartWorkspaceContent() {
       drawingHoverTarget,
       indicatorId: null,
     };
+    // The crosshair follows the pointer continuously, but the legend below only changes
+    // when the hovered bar does. Repaint every move; re-render React only on bar change.
+    markChartDirty();
 
     if (canvas) {
       canvas.dataset.pointerArea = area;
@@ -13817,6 +13914,8 @@ function ChartWorkspaceContent() {
       drawingHoverTarget,
       indicatorId,
     };
+    // Same split as the price pane: repaint per move, re-render per hovered bar.
+    markChartDirty();
 
     if (canvas) {
       canvas.dataset.pointerArea = area;
@@ -14398,7 +14497,7 @@ function ChartWorkspaceContent() {
     setRailZoomActive(next);
     // Always clear any in-progress marquee when the mode flips.
     railZoomDragRef.current = null;
-    setRailZoomMarquee(null);
+    updateRailZoomMarquee(null);
     if (next) {
       // Entering zoom mode is exclusive: drop any active drawing tool/menus.
       setActiveDrawingMenu(null);
@@ -14415,7 +14514,7 @@ function ChartWorkspaceContent() {
 
     setRailZoomActive(false);
     railZoomDragRef.current = null;
-    setRailZoomMarquee(null);
+    updateRailZoomMarquee(null);
     setActivePaneIndex(entry.paneIndex);
     updatePaneState(entry.paneIndex, (pane) => ({
       ...pane,
@@ -14428,7 +14527,8 @@ function ChartWorkspaceContent() {
 
   const handleWheel = (
     paneIndex: number,
-    event: React.WheelEvent<HTMLCanvasElement>,
+    canvas: HTMLCanvasElement,
+    event: WheelEvent,
     surface: IndicatorSurfaceTarget | null = null
   ) => {
     const pane = paneStatesRef.current[paneIndex];
@@ -14436,7 +14536,7 @@ function ChartWorkspaceContent() {
     if (!pane?.candles.length) return;
     event.preventDefault();
 
-    const rect = event.currentTarget.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect();
     const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
     const chartWidth = chartArea.width || getEstimatedChartWidth(paneIndex);
     const x = event.clientX - rect.left;
@@ -14449,7 +14549,7 @@ function ChartWorkspaceContent() {
           rect.width,
           rect.height,
           surface.isLast,
-          getRenderedPriceAxisWidth(event.currentTarget, rect.width)
+          getRenderedPriceAxisWidth(canvas, rect.width)
         )
       : getPointerArea(paneIndex, x, y);
     const wheelScale = Math.exp(clamp(event.deltaY / 100, -3, 3) * 0.16);
@@ -14510,6 +14610,52 @@ function ChartWorkspaceContent() {
       };
     });
   };
+
+  /**
+   * Wheel zoom must run as a NON-passive listener. React attaches `wheel` (along with
+   * `touchstart`/`touchmove`) to the root with `passive: true`, so the preventDefault()
+   * inside handleWheel was silently a no-op while it was wired as an `onWheel` prop — the
+   * page kept its native scroll and Chrome logged a violation. The listeners go on the
+   * canvases directly instead, with `{ passive: false }` so the call actually binds.
+   *
+   * The handler is reached through a ref so the listener never goes stale between renders
+   * without having to rebind on every one.
+   */
+  const wheelHandlersRef = useRef({ handleWheel, getPaneTimeScaleOwnerRowId });
+  wheelHandlersRef.current = { handleWheel, getPaneTimeScaleOwnerRowId };
+  useEffect(() => {
+    const detachers: Array<() => void> = [];
+
+    const attach = (canvas: HTMLCanvasElement, listener: (event: WheelEvent) => void) => {
+      canvas.addEventListener('wheel', listener, { passive: false });
+      detachers.push(() => canvas.removeEventListener('wheel', listener));
+    };
+
+    canvasRefs.current.slice(0, paneCount).forEach((canvas, paneIndex) => {
+      if (!canvas) return;
+      attach(canvas, (event) => {
+        wheelHandlersRef.current.handleWheel(paneIndex, canvas, event);
+      });
+    });
+
+    indicatorCanvasRefs.current.slice(0, paneCount).forEach((canvasByIndicatorId, paneIndex) => {
+      Object.entries(canvasByIndicatorId ?? {}).forEach(([indicatorId, canvas]) => {
+        if (!canvas) return;
+        attach(canvas, (event) => {
+          const { handleWheel: latestHandleWheel, getPaneTimeScaleOwnerRowId: latestOwner } =
+            wheelHandlersRef.current;
+          // Resolved per event, not per bind: which row owns the time scale changes as
+          // panes collapse and maximize, with no remount to rebind on.
+          latestHandleWheel(paneIndex, canvas, event, {
+            indicatorId,
+            isLast: latestOwner(paneIndex) === indicatorId,
+          });
+        });
+      });
+    });
+
+    return () => detachers.forEach((detach) => detach());
+  }, [paneCount, selectedLayoutId, oscillatorStackOrderKey]);
 
   const createTextToolAnchors = (
     paneIndex: number,
@@ -14601,7 +14747,7 @@ function ChartWorkspaceContent() {
         startClientY: event.clientY,
         hasMoved: false,
       };
-      setRailZoomMarquee({ paneIndex, left: x, top: y, width: 0, height: 0 });
+      updateRailZoomMarquee({ paneIndex, left: x, top: y, width: 0, height: 0 });
       event.preventDefault();
       return;
     }
@@ -14913,7 +15059,7 @@ function ChartWorkspaceContent() {
     const railZoomDrag = railZoomDragRef.current;
     if (railZoomDrag) {
       railZoomDragRef.current = null;
-      setRailZoomMarquee(null);
+      updateRailZoomMarquee(null);
       if (railZoomDrag.hasMoved) {
         const pane = paneStatesRef.current[railZoomDrag.paneIndex];
         if (pane) {
@@ -15024,7 +15170,7 @@ function ChartWorkspaceContent() {
         previewAnchor: preview ?? railZoomDrag.previewAnchor,
         hasMoved,
       };
-      setRailZoomMarquee({
+      updateRailZoomMarquee({
         paneIndex,
         left: Math.min(railZoomDrag.startX, clampedX),
         top: Math.min(railZoomDrag.startY, clampedY),
@@ -18842,55 +18988,76 @@ case 'line-break':
   };
 
   useEffect(() => {
-    const animate = () => {
+    const paintChartSurfaces = () => {
       canvasRefs.current.forEach((canvas, paneIndex) => {
-        const orderedRowIds = getPaneStackRowOrder(paneIndex);
-        const requestedMaximizedRowId = maximizedPaneRowIdByPane[paneIndex] ?? null;
-        const maximizedRowId =
-          requestedMaximizedRowId && orderedRowIds.includes(requestedMaximizedRowId)
-            ? requestedMaximizedRowId
-            : null;
+        const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
         if (canvas && (!maximizedRowId || maximizedRowId === PRICE_PANE_STACK_ID)) {
           drawChart(canvas, paneIndex, {
             updateInteractionBounds: true,
             crosshairPosition: getCurrentHoverMousePosition(paneIndex),
           });
         }
-    });
-    indicatorCanvasRefs.current.forEach((canvasByIndicatorId, paneIndex) => {
-      const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
-      const orderedRowIds = getPaneStackRowOrder(paneIndex);
-      const requestedMaximizedRowId = maximizedPaneRowIdByPane[paneIndex] ?? null;
-      const maximizedRowId =
-        requestedMaximizedRowId && orderedRowIds.includes(requestedMaximizedRowId)
-          ? requestedMaximizedRowId
-          : null;
-      const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
-      const timeScaleOwnerRowId = getPaneTimeScaleOwnerRowId(paneIndex);
-      paneVisibleOscillatorIndicators.forEach((indicator) => {
-        const canvas = canvasByIndicatorId?.[indicator.id];
-        if (!canvas) return;
-        const hiddenByPaneState =
-          collapsedRowIds.has(indicator.id) ||
-          (maximizedRowId !== null && maximizedRowId !== indicator.id);
-        if (hiddenByPaneState) {
-          delete indicatorPaneBoundsRefs.current[paneIndex]?.[indicator.id];
-          return;
-        }
+      });
+      indicatorCanvasRefs.current.forEach((canvasByIndicatorId, paneIndex) => {
+        const paneVisibleOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
+        if (paneVisibleOscillatorIndicators.length === 0) return;
 
-        drawIndicatorPaneCanvas(
-          canvas,
-          paneIndex,
-          indicator,
-          timeScaleOwnerRowId === indicator.id,
-          getCurrentHoverMousePosition(paneIndex)
+        const orderedRowIds = getPaneStackRowOrder(paneIndex);
+        const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
+        const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
+        const timeScaleOwnerRowId = resolveTimeScaleOwnerRowId(
+          orderedRowIds,
+          maximizedRowId,
+          collapsedRowIds
         );
+        const crosshairPosition = getCurrentHoverMousePosition(paneIndex);
+        paneVisibleOscillatorIndicators.forEach((indicator) => {
+          const canvas = canvasByIndicatorId?.[indicator.id];
+          if (!canvas) return;
+          const hiddenByPaneState =
+            collapsedRowIds.has(indicator.id) ||
+            (maximizedRowId !== null && maximizedRowId !== indicator.id);
+          if (hiddenByPaneState) {
+            delete indicatorPaneBoundsRefs.current[paneIndex]?.[indicator.id];
+            return;
+          }
+
+          drawIndicatorPaneCanvas(
+            canvas,
+            paneIndex,
+            indicator,
+            timeScaleOwnerRowId === indicator.id,
+            crosshairPosition
+          );
+        });
       });
-      });
+    };
+
+    const animate = () => {
+      const now = Date.now();
+      // "Countdown to bar close" is painted from Date.now() inside drawChart, so it is the
+      // one thing on the canvas that goes stale with no render and no pointer move. Tick it
+      // only while some pane actually shows it, and at 4Hz rather than 60 — enough for a
+      // seconds readout, and it stays off entirely at the default setting.
+      if (
+        !chartDirtyRef.current &&
+        now - countdownFrameAtRef.current >= COUNTDOWN_FRAME_INTERVAL_MS &&
+        paneStatesRef.current.some((pane) => pane?.priceScaleAppearance.showCountdown)
+      ) {
+        chartDirtyRef.current = true;
+      }
+
+      if (chartDirtyRef.current) {
+        chartDirtyRef.current = false;
+        countdownFrameAtRef.current = now;
+        paintChartSurfaces();
+      }
 
       animationRef.current = requestAnimationFrame(animate);
     };
 
+    // This effect re-runs on a new render, and a render has already marked the canvas
+    // dirty, so the first frame after any change always paints.
     animate();
 
     return () => {
@@ -26360,12 +26527,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                           onMouseLeave={(event) =>
                             handleIndicatorPaneMouseLeave(paneIndex, event)
                           }
-                          onWheel={(event) =>
-                            handleWheel(paneIndex, event, {
-                              indicatorId: indicator.id,
-                              isLast: ownsTimeScale,
-                            })
-                          }
                         />
                         {collapsed && (
                           <div className="chart-pane-collapsed-header">
@@ -26998,7 +27159,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
                   onTouchMove: (event) => handleTouchMove(paneIndex, event),
                   onTouchEnd: (event) => handleTouchEnd(paneIndex, event),
                   onTouchCancel: (event) => handleTouchCancel(paneIndex, event),
-                  onWheel: (event) => handleWheel(paneIndex, event),
                 }}
               >
                 {renderPaneOverlays(paneIndex, activePaneIndex === paneIndex)}

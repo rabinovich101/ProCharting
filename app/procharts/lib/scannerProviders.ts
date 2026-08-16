@@ -526,13 +526,11 @@ const loadTradingViewTechnicals = async (
   }
 };
 
-const withStockTechnicals = async (
+const mergeStockTechnicals = (
   rows: ScannerRow[],
-  indicatorColumns: readonly string[],
-  signal?: AbortSignal,
-): Promise<ScannerRow[]> => {
-  if (indicatorColumns.length === 0) return rows;
-  const technicals = await loadTradingViewTechnicals(indicatorColumns, signal);
+  technicals: Awaited<ReturnType<typeof loadTradingViewTechnicals>> | null,
+): ScannerRow[] => {
+  if (!technicals) return rows;
   let mergedRows = 0;
   const rowsWithTechnicals = rows.map((row) => {
     const values = technicals[row.symbol];
@@ -553,11 +551,16 @@ export const loadScannerAssetGroup = async (
 ): Promise<ScannerRow[]> => {
   if (group === 'stocks') {
     try {
-      return await withStockTechnicals(
-        await loadTradingViewStocks(options.signal, !options.strict),
-        indicatorColumns,
-        options.signal,
-      );
+      // Two independent POSTs to scanner.tradingview.com with different column sets,
+      // joined by symbol afterwards. Awaiting the rows first meant the technicals request
+      // did not even start until the (larger) rows response had fully landed.
+      const [stockRows, technicals] = await Promise.all([
+        loadTradingViewStocks(options.signal, !options.strict),
+        indicatorColumns.length > 0
+          ? loadTradingViewTechnicals(indicatorColumns, options.signal)
+          : Promise.resolve(null),
+      ]);
+      return mergeStockTechnicals(stockRows, technicals);
     } catch (error) {
       if (options.signal?.aborted || requiresIndicatorData || options.strict) throw error;
       return loadYahooGroup('stocks', options);

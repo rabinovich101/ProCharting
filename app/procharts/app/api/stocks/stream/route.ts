@@ -13,6 +13,40 @@ const MAX_SYMBOLS = 30;
 const POLL_MS = 15_000;
 const HEARTBEAT_MS = 20_000;
 
+/**
+ * Yahoo chart responses shared across SSE connections.
+ *
+ * Each connection polls every symbol it watches every POLL_MS. Without this, ten people
+ * with AAPL open meant ten identical upstream requests every 15 seconds — the work scaled
+ * with viewers rather than with symbols. The entry holds the in-flight promise, not just
+ * the settled value, so simultaneous pollers coalesce onto one request instead of all
+ * missing at once and stampeding.
+ *
+ * TTL sits just under the poll interval so a cached response is never older than one poll.
+ * `now` is deliberately NOT part of the cached value: the session quote is still derived
+ * per caller from its own clock.
+ */
+const CHART_CACHE_TTL_MS = 12_000;
+const CHART_CACHE_MAX_ENTRIES = 200;
+type CachedChartData = ReturnType<typeof fetchYahooChartData>;
+const chartCache = new Map<string, { expiresAt: number; request: CachedChartData }>();
+
+const fetchYahooChartDataShared = (symbol: string, now: number): CachedChartData => {
+  const cached = chartCache.get(symbol);
+  if (cached && cached.expiresAt > now) return cached.request;
+
+  const request = fetchYahooChartData(symbol, '1m', now, now - DAY_MS, { includePrePost: true });
+  // A rejected request must not be served to the next poller for the rest of the TTL.
+  request.catch(() => {
+    const current = chartCache.get(symbol);
+    if (current?.request === request) chartCache.delete(symbol);
+  });
+
+  if (chartCache.size >= CHART_CACHE_MAX_ENTRIES) chartCache.clear();
+  chartCache.set(symbol, { expiresAt: now + CHART_CACHE_TTL_MS, request });
+  return request;
+};
+
 export async function GET(request: Request) {
   const symbols = Array.from(
     new Set(
@@ -61,9 +95,7 @@ export async function GET(request: Request) {
         // Pre/post prints come down with the same request the bars do; they are split
         // apart below so the candle series stays regular-hours only while the legend
         // still gets a live extended-hours quote.
-        const chartData = await fetchYahooChartData(symbol, '1m', now, now - DAY_MS, {
-          includePrePost: true,
-        });
+        const chartData = await fetchYahooChartDataShared(symbol, now);
         const windows = chartData.meta.tradingWindows;
         const regularCandles = chartData.candles.filter(
           (candle) => !isExtendedHoursCandle(candle, windows),
