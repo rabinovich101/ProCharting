@@ -93,7 +93,6 @@ import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import {
   ASSET_DETAIL_STANDARDS,
   getAssetTypeForVenue,
-  type AssetDetailFieldDefinition,
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
@@ -239,6 +238,16 @@ import {
   scaleValueToPrice,
   translatePriceByScaleDelta,
 } from '@/features/chart/lib/price-scale';
+import {
+  WB_INTRADAY_TIMEFRAMES,
+  formatAssetDetailValue,
+  formatWbChange,
+  formatWbCompact,
+  formatWbDate,
+  formatWbPercent,
+  formatWbPrice,
+  formatWbTime,
+} from '@/features/chart/lib/widgetbar-format';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -5155,109 +5164,6 @@ const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySetting
 };
 
 type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
-const WB_NARROW_SPACE = ' ';
-const WB_MINUS = '−';
-
-// `symbol` is what lets a row show the instrument's real precision (XRP 1.0802,
-// LINK 8.276) instead of a magnitude guess that flattened them to two decimals and
-// made live prices look static. See getPriceDecimals().
-const formatWbPrice = (value: number, symbol?: string) => {
-  if (!Number.isFinite(value)) return '—';
-  const decimals = getPriceDecimals(symbol, value);
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-};
-
-const wbPriceDecimals = (value: number, symbol?: string) => getPriceDecimals(symbol, value);
-
-// Change cells use the precision of the symbol's last price (TV keeps them aligned).
-const formatWbChange = (change: number, referencePrice: number, plus = false, symbol?: string) => {
-  if (!Number.isFinite(change)) return '—';
-  const decimals = wbPriceDecimals(referencePrice, symbol);
-  const text = Math.abs(change).toLocaleString('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  return change < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
-};
-
-// Percent cells are always two decimals on TV.
-const formatWbPercent = (value: number, plus = false) => {
-  if (!Number.isFinite(value)) return '—';
-  const text = `${Math.abs(value).toFixed(2)}%`;
-  return value < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
-};
-
-// Compact volume like TV's data window: "88.33 M" with a narrow no-break space.
-const formatWbCompact = (value: number | null | undefined) => {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const abs = Math.abs(value);
-  const sign = value < 0 ? WB_MINUS : '';
-  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}${WB_NARROW_SPACE}T`;
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}${WB_NARROW_SPACE}B`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}${WB_NARROW_SPACE}M`;
-  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)}${WB_NARROW_SPACE}K`;
-  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-};
-
-const formatAssetDetailValue = (
-  field: AssetDetailFieldDefinition,
-  value: number | string | null | undefined,
-  details: AssetDetails | null,
-) => {
-  if (value === null || value === undefined || value === '') return '—';
-  if (field.format === 'text') return String(value);
-
-  const numericValue = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(numericValue)) return '—';
-
-  if (field.format === 'compact') {
-    const suffix = field.suffix === 'base' && details?.base ? ` ${details.base}` : '';
-    return `${formatWbCompact(numericValue)}${suffix}`;
-  }
-  if (field.format === 'compactCurrency') {
-    const suffix = details?.currency ? ` ${details.currency}` : '';
-    return `${formatWbCompact(numericValue)}${suffix}`;
-  }
-  if (field.format === 'priceCurrency') {
-    const suffix = details?.currency ? ` ${details.currency}` : '';
-    return `${formatWbPrice(numericValue)}${suffix}`;
-  }
-  if (field.format === 'percent') {
-    const decimals = Math.abs(numericValue) > 0 && Math.abs(numericValue) < 0.01 ? 4 : 2;
-    const sign = numericValue < 0 ? WB_MINUS : '';
-    return `${sign}${Math.abs(numericValue).toFixed(decimals)}%`;
-  }
-  if (field.format === 'ratio') {
-    return numericValue.toFixed(4);
-  }
-  if (field.format === 'dateTime') {
-    return new Date(numericValue).toLocaleString('en-US', {
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      month: 'short',
-    });
-  }
-
-  return numericValue.toLocaleString('en-US', { maximumFractionDigits: 2 });
-};
-
-const formatWbDate = (timestamp: number) => {
-  const date = new Date(timestamp);
-  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short' });
-  const day = date.getDate();
-  const month = date.toLocaleDateString('en-GB', { month: 'short' });
-  const year = String(date.getFullYear()).slice(-2);
-  return `${weekday} ${day} ${month} '${year}`;
-};
-
-const formatWbTime = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-const WB_INTRADAY_TIMEFRAMES = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h']);
 
 const WbCaretIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8" aria-hidden="true">
