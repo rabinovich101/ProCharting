@@ -524,9 +524,26 @@ the bundle half of that table.
                         the 9-item speed menu → `10x`, the interval menu's
                         `TIMEFRAME_OPTIONS` descriptions (`1 day`/`1 hour`/`1 minute`)
                         → `1h`, Jump to real-time, and Close replay.
-                  - [ ] 6.3g-2 `components/replay-dialogs.tsx` — `ReplayDialogs` with
+                  - [x] 6.3g-2 `components/replay-dialogs.tsx` — `ReplayDialogs` with
                         `ReplayDatePicker` **private** to the module (its only caller is
-                        `ReplayDialogs`; 6.3d-3's rule).
+                        `ReplayDialogs`; 6.3d-3's rule), 21,606 → 21,424 (−182: the
+                        195-line block for a 15-line wrapper, plus 5 import lines).
+                        Both bodies byte-identical, both correctly indented (no 6.3f
+                        dedent trap), and the only substitution is the one the shape
+                        forces: `renderReplayDatePicker(replayDateDraft)` becomes
+                        `<ReplayDatePicker … />`, normalised on both sides of the diff.
+                        `ReplayDateDraft` → `types/rendering.ts`, which also un-repeats
+                        the inline `{ date; time; month }` the `useState` and the old
+                        parameter both spelled out.
+                        Removed-line accounting left **nine** orphans, all declared: that
+                        substitution, the two closure headers, the `useState`, and the
+                        five lines of the stale imports below.
+                        **ESLint caught three more stale imports** — `DAY_MS`, `HOUR_MS`
+                        (but not `MINUTE_MS`, which still has a caller) and
+                        `REPLAY_WEEKDAY_LABELS`, the last of which emptied the
+                        `./replay-icons` import entirely, so `ChartWorkspace` no longer
+                        imports from it at all. `tsc` silent on all three; **fourteen of
+                        eighteen**. Canary-checked with an injected `clamp`.
                         **Coverage is partial and the gap is the bigger half.** The leave
                         dialog is covered — `bar-replay.spec.ts:252` asserts
                         `dialog[name="Leave current replay?"]` and clicks Leave, and the
@@ -538,9 +555,59 @@ the bundle half of that table.
                         `Date` is not among them. Also uncovered: Stay, the backdrop
                         mousedown, and the "Save this replay" checkbox. Closed with a
                         throwaway probe.
-                  - [ ] Dirty-gate probe, mandatory — the toolbar sets 4, the dialogs 2.
-                        Pixel-only signal to assert **before** the pointer delta, and a
-                        same-session severed-gate canary for the ratio.
+                  - [x] Throwaway probe for the gap (deleted), 4 specs, all passing and
+                        **canary-checked** — forcing `leadingBlanks` to 0 in the moved
+                        module failed spec 1 and left 2–4 green. It asserts the Mo–Su
+                        header, the seeded month and its 3 leading blanks, 31 day cells,
+                        27 enabled days against 4 disabled, an all-disabled month past
+                        the feed, that picking the 11th commits fixture bar 223, that
+                        "first available day" commits bar 0, and — for the dialog — Stay
+                        and the save checkbox.
+                        **Two of its assertions were wrong and the code was right**, the
+                        same shape as 6.3c's Escape assertion. The draft is seeded from
+                        the **last** bar, not the first (`ChartWorkspace.tsx:8170`), so
+                        the month on screen is August 2024, not January. And the leave
+                        dialog's `<input type="checkbox">` is visually hidden behind
+                        `.replay-check-box`, so `setChecked` hangs 30 s on "element is
+                        not visible" — click the `.replay-check` label. That is the third
+                        variant of the hover/hidden-control trap after `.wb-tree-actions`
+                        and the favorite star.
+                  - [x] Dirty-gate probe (deleted). Two pixel-only signals, one per moved
+                        component, both asserted **before** the pointer delta:
+                        | Gate | paintsAfterMenuOpen | paintsAfterSaveToggle | pointer |
+                        | --- | ---: | ---: | ---: |
+                        | Intact | 1 | 1 | 14–15 |
+                        | catch-all severed | **0** | **0** | 10 |
+                        `paintsAfterMenuOpen` opens the replay speed dropdown
+                        (`ReplayToolbar` → `setReplayMenu`) and `paintsAfterSaveToggle`
+                        clicks "Save this replay" (`ReplayDialogs` →
+                        `setReplaySaveOnLeave`). Both change **nothing the canvas draws**,
+                        so the only thing that can paint afterwards is the unconditional
+                        catch-all — 6.3f's sharpest-signal rule, applied to both halves of
+                        the group at once.
+                        **A correction to 6.3f's pointer-delta row: the delta does not
+                        reliably halve either.** Here it went 14 → 10, not 14 → 7, because
+                        the probe drives the pointer with a replay running, so hover also
+                        re-renders the legend and the intact tree earns paints the severed
+                        one does not — while the direct pointer marker (one paint per
+                        gapped move, 10) survives severing intact. So the pointer delta is
+                        a *directional* check at best; the load-bearing assertion is
+                        `paintsAfterX` **1 → 0**, which was crisp in both conditions. Do
+                        not assert the absolute *or* the ratio.
+                  - [x] **A probe-teardown trap that cost a whole verification round, and
+                        it will bite anyone who runs the severed-gate canary.** Restoring
+                        `ChartWorkspace.tsx` with `git checkout -- <file>` reverts it to
+                        **HEAD**, not to the pre-canary working tree — so on the second
+                        commit of a two-commit session it silently discards the
+                        extraction you have not committed yet. Nothing complains: the new
+                        module is untracked and still compiles, `tsc` and ESLint pass, and
+                        the full suite passes *on the reverted tree*, so a green
+                        116/15 arrives having never exercised the change. Caught only by
+                        `git status` showing `ChartWorkspace.tsx` unmodified before the
+                        commit. **Back the file up with `cp` and restore from that**, and
+                        check `git status` after any canary. The same reasoning as the
+                        handoff's "a spec existing is not a spec running": a green run
+                        proves nothing until you know which tree it ran against.
             - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
                   `renderWatchlistPage` (501 / 54) — a session each, and they go last.
                   The groups between them are sized in HANDOFF-perf-pass.md under
