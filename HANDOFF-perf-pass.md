@@ -15,8 +15,9 @@ recipe, "Check e2e coverage before you trust a green run", and the six traps —
 phase 6 sections of todo.md.
 
 Next step is 6.2d: extract the volume bars and the oscillator-pane loop, the last two
-blocks left in drawChart. Survey their free variables first, and move the types they
-need to name in the same commit — ~95 in-component type declarations are still waiting.
+blocks left in drawChart. The survey is already in the handoff under "Next, in order" —
+read it instead of redoing it. The real work is the six helpers with callers on BOTH
+sides of the split; they move first, in the same commit.
 
 Follow the recipe exactly: verbatim copy, byte-diff each moved body before deleting anything,
 content-anchored deletes, removed-line accounting, then tsc + ESLint on BOTH files.
@@ -66,10 +67,36 @@ will have drifted; re-locate by symbol name.
 
 **Next, in order:**
 
-1. **6.2d the last two blocks in `drawChart`** — the volume bars and the oscillator-pane loop
-   (~170 lines). Deliberately left out of 6.2c: they are indicator rendering, not chart chrome,
-   and they need `getIndicatorDefinition`, `drawIndicatorFills`, `drawIndicatorSeriesLine`,
-   `lastDrawableIndex`, `formatIndicatorNumber` and `createPriceTicks` rather than the chrome env.
+1. **6.2d the last two blocks in `drawChart`** — the volume bars and the oscillator-pane loop.
+   **The survey is already done; do not redo it.** At `4eec761` the two blocks are
+   `ChartWorkspace.tsx:17377–17547` (171 lines: volume `17377–17401`, oscillator loop
+   `17402–17547`). Free variables beyond what `ChartChromePaintEnv` already carries:
+   `canvasWidth`, `candleWidth`, `xForIndex`, `visibleIndexedCandles`, `viewRange`, `candles`,
+   `firstVisibleIndex`, `activeIndicatorSeries`, `oscillatorPaneAreas`, `indicatorPaneFontSize`,
+   `paneVisibleVolumeIndicator`.
+
+   **The blocker is not the block, it is five helpers with callers on both sides of the split**
+   — exactly the `formatCompact` situation from 6.2b, so they move *first*, in the same commit:
+
+   | Helper | Line | Uses | Why it must move |
+   | --- | --- | --- | --- |
+   | `drawIndicatorSeriesLine` | 6660 | 4 | price-pane loop (stays) **and** oscillator loop (moves) |
+   | `drawIndicatorFills` | 6759 | 4 | same |
+   | `drawIndicatorMarkers` | 6843 | 2 | price-pane only, but belongs with the other two |
+   | `lastDrawableIndex` | 6655 | 4 | both |
+   | `formatIndicatorNumber` | 6647 | 10 | both, plus the legends |
+   | `createPriceTicks` (+ `calculateNiceInterval`, 6286) | 6503 | 4 | price grid (stays) **and** oscillator ticks (move) |
+
+   Suggested homes: `lib/painters/indicators.ts` for the first five, and `createPriceTicks` +
+   `calculateNiceInterval` into the existing `lib/price-axis.ts` (they are tick geometry, and it
+   already owns the axis's). Good news on types: `IndicatorComputedSeries`, `IndicatorDefinition`
+   and `getIndicatorDefinition` are **already imported from `@/lib/indicators`**, and
+   `OscillatorPaneArea` is already in `types/rendering.ts` — so unlike 6.2c this step needs few
+   or no new type moves.
+
+   Note the oscillator loop shadows the outer `pane` with its own `pane` parameter
+   (`oscillatorPaneAreas.forEach((pane) => …)`), which is an `OscillatorPaneArea`, not a
+   `ChartPaneState`. Keep that name when you move it or the byte-diff in step 3 turns noisy.
 2. **Types in domain-sized groups, as each step needs them.** ~95 of the original 115 type
    declarations are still inside the component module. Move them when a step needs to name them,
    not as a big-bang. Two helpers are parked waiting on exactly this: `getChannelFillColor` needs
@@ -248,8 +275,14 @@ quietly sever the "any render marks dirty" catch-all.
 
 **Phase 6** — decompose `ChartWorkspace.tsx` (now 25,795 lines, 109 `useState`, one 2,250-line JSX
 return). Leaf-first, one module per commit, full e2e after each. See "Where phase 6 is" above for
-the six landed extractions, the next two steps, and the recipe. Note that the compiler is a
+the seven landed extractions, the completed 6.2d survey, and the recipe. Note that the compiler is a
 known-safe replacement for phase 4's hand-placed memoization if this step ever strips it out.
+
+**After 6.2d, `drawChart` is done** and phase 6 moves to its second half, which is a different kind
+of work and has not been surveyed: the 22 `renderXxx` closures → memo'd components (6.3), then the
+2,250-line JSX return, then the 109 `useState`. Those touch React structure rather than canvas
+code, so re-read "The one invariant you must not break" before starting 6.3 — that is the step
+where moving state into hooks can quietly sever the "any render marks dirty" catch-all.
 
 **Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
 the results/trades effect deps). Dropping it cuts request volume ~3× but stops results streaming in
