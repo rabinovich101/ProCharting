@@ -353,7 +353,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `a1d468a` | `features/chart/lib/math.ts` + `lib/color.ts` | 27,211 → 27,162 |
 | `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 types | 27,162 → 26,967 |
 | `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
-| (6.2b) | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
+| `074ee1e` | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
