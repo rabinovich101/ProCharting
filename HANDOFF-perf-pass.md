@@ -8,7 +8,7 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is now under way** — five extractions landed, 27,329 → 26,767 lines. It is a
+is left, and it is now under way** — six extractions landed, 27,329 → 26,355 lines. It is a
 multi-session refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
@@ -23,7 +23,7 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 26,767 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 26,355 lines**, leaf-first, one module per commit.
 
 | Commit | Module |
 | --- | --- |
@@ -32,16 +32,12 @@ will have drifted; re-locate by symbol name.
 | `a1d468a` | `lib/math.ts` (`clamp`/`minOf`/`maxOf`) + `lib/color.ts` |
 | `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 price-scale types |
 | `a0f78dd` | `lib/painters/series.ts` — 9 non-candlestick style painters + `drawLinePath` |
+| `074ee1e` | `lib/painters/candles.ts` — the 5 candle-family painters + `lib/number-format.ts` |
 
 **Next, in order:**
 
-1. **6.2b `drawCandleBodies`** (418 lines) → its own painter module. It is *not* a leaf like the
-   other nine: it also renders volume footprint and TPO, so it pulls in `computeVolumeFootprint`,
-   `computeTimePriceOpportunityProfiles`, `getTimePriceOpportunityPeriod` and a wider slice of
-   `drawChart`'s scope (`priceScaleBase`, `priceScaleMode`, `compactChart`, `timeframe`,
-   `getCanvasFont`). Survey it on its own terms — do not assume `ChartSeriesPaintEnv` fits.
-2. **6.2c the rest of `drawChart`** — axes, grid, crosshair, legends, countdown.
-3. **Types in domain-sized groups, as each step needs them.** ~101 of the original 115 type
+1. **6.2c the rest of `drawChart`** — axes, grid, crosshair, legends, countdown.
+2. **Types in domain-sized groups, as each step needs them.** ~101 of the original 115 type
    declarations are still inside the component module. Move them when a step needs to name them,
    not as a big-bang. Two helpers are parked waiting on exactly this: `getChannelFillColor` needs
    `ChartDrawing`, and `getLockedPriceRangeForView` needs `ChartPaneState`.
@@ -69,8 +65,9 @@ full e2e suite passed.
    deliberately reflows or signatures it deliberately changes.
 6. **`tsc`, then `npx eslint` on the component AND the new module**, then unit, then full e2e.
    ESLint has found a stale import on **every extraction so far** (`CHART_AXIS_FONT_FALLBACK`,
-   `OscillatorPaneArea`, `getVisibleBarCount`) — imports whose only users moved out. `tsc` is
-   silent about all of them. Treat the lint pass as part of the move, not a follow-up.
+   `OscillatorPaneArea`, `getVisibleBarCount`, and five at once in `074ee1e`) — imports whose only
+   users moved out. `tsc` is silent about all of them. Treat the lint pass as part of the move, not
+   a follow-up.
 
 ### Check e2e coverage before you trust a green run
 
@@ -79,20 +76,37 @@ style — grep them for `renko`/`kagi`/`baseline`/`point-figure` and you get not
 painters in `a0f78dd` could have been deleted outright and the suite would still have come back at
 baseline. Grep for what you moved before believing the suite covered it.
 
-What proved `a0f78dd` was a throwaway `tests/e2e/zz-temp-series-painters.spec.ts` (deleted) that
-drove all 14 styles and hashed canvas pixels:
+A throwaway probe drives every style through the Chart type menu
+(`#chartStyle-menu [data-menu-value="<style>"]`, trigger
+`getByRole('button', { name: 'Chart type', exact: true })`) and hashes `canvas.chart-canvas` via
+`getImageData` + FNV-1a. Two validity gates, or it lies in the reassuring direction: assert each
+style paints >5,000 non-background pixels (a blank canvas hashes to a perfectly stable value, so the
+hash alone reports "identical" for a chart drawing nothing), and assert the hashes do not collapse
+to one (that is what a broken switch, or a painter that silently no-ops, looks like).
 
-- Switch via `[data-menu-key="chartStyle"][data-menu-value="<style>"]`, opened with
-  `getByRole('button', { name: 'Chart type', exact: true })`.
-- Sample `canvas.chart-canvas` with `getImageData`, hash with FNV-1a. Wait ~600 ms after the
-  switch — the loop is dirty-gated, so the repaint is not synchronous.
-- Baseline from the same harness: `git stash push -- <file>`, run, pop. An untracked probe survives
-  the stash and needs no re-adding.
-- **Two validity gates, or the probe lies in the reassuring direction:** assert each style paints
-  >5,000 non-background pixels (a blank canvas hashes to a perfectly stable value, so the hash alone
-  reports "identical" for a chart drawing nothing), and assert the hashes do not all collapse to one
-  (that is what a broken switch, or a painter that silently no-ops, looks like).
-- Include an unaffected style as a control. All 14 came back pixel-identical.
+**Know what this probe can and cannot do before you spend a session on it.** It reliably proves,
+within one tree, that every style still renders and that the styles differ from one another. It
+**cannot** currently prove cross-tree pixel equality, and the earlier claim here that "all 14 came
+back pixel-identical" for `a0f78dd` was luck. Rebuilt for the candle painters and run eight times,
+the signature is **not reproducible run-to-run on an unchanged tree**. Established the hard way, in
+`074ee1e`:
+
+- Hash the **plot region only**, never the whole canvas — the price-axis gutter carries a live label
+  that changes every run, and it manufactured 16 false differences.
+- The chart settles ~4.5 s after load (`painted` 121527 → 66388); anything sampled earlier is noise.
+- The mock **must honour `endTime`**, because the chart backfills history by paging it backwards.
+  Answering every page with the same fixture makes the series length depend on how many pages
+  landed first. Fixing just this took run-to-run agreement from 12/21 to 18/21.
+- What remains is not fixable by waiting: after a switch the plot holds one signature for ~12 s,
+  then **flips to a second with identical `painted`**. Freezing `Date.now` does not stop it, nor
+  does a fresh page load per style (11/20). Across five runs each style takes 2–5 distinct values,
+  and untouched controls (`point-figure`, `line`, `kagi`, `line-break`) disagree with themselves as
+  often as the moved painters. **A hash difference is therefore not evidence of a defect** — always
+  include untouched controls and check whether they differ too before believing anything.
+
+So the load-bearing proof that a painter move is lossless is recipe **step 3** (byte-identical
+bodies) plus **step 5** (removed-line accounting), not the pixel probe. Fix the ~12 s two-state flip
+first if you want real pixel parity.
 
 ## Start here
 
@@ -144,9 +158,9 @@ quietly sever the "any render marks dirty" catch-all.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 26,767 lines, 109 `useState`, one 2,250-line JSX
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 26,355 lines, 109 `useState`, one 2,250-line JSX
 return). Leaf-first, one module per commit, full e2e after each. See "Where phase 6 is" above for
-the five landed extractions, the next three steps, and the recipe. Note that the compiler is a
+the six landed extractions, the next two steps, and the recipe. Note that the compiler is a
 known-safe replacement for phase 4's hand-placed memoization if this step ever strips it out.
 
 **Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
