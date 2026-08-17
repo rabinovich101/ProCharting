@@ -107,13 +107,18 @@ the bundle half of that table.
             `ChartSeriesPaintEnv` of nine fields built once per draw. The style `switch` is
             now a dispatch table. Followed the `DrawingSurfacePaintEnv` idiom already in the
             file rather than inventing a second convention.
-      - [ ] 6.2b `drawCandleBodies` (418 lines) → its own painter module. Left behind
-            deliberately: it is not a leaf like the other nine, because it also renders volume
-            footprint and TPO, pulling in `computeVolumeFootprint`,
-            `computeTimePriceOpportunityProfiles`, `getTimePriceOpportunityPeriod` and a wider
-            slice of `drawChart`'s scope (`priceScaleBase`, `priceScaleMode`, `compactChart`,
-            `timeframe`, `getCanvasFont`). Survey it on its own terms; do not assume the same
-            env fits.
+      - [x] 6.2b `features/chart/lib/painters/candles.ts` + `lib/number-format.ts` — the
+            418-line candle block: `drawCandleBodies`, `drawBars`, `drawVolumeScaledCandles`,
+            `drawVolumeFootprints`, `drawTimePriceOpportunity`. The survey confirmed it is not
+            a leaf: it needs nine fields beyond `ChartSeriesPaintEnv` (`candleSpacing`,
+            `compactChart`, `theme`, `timeframe`, `paddedPriceRange`, `minPaddedPrice`,
+            `maxPaddedPrice`, `priceScaleMode`, `priceScaleBase`), so `ChartCandlePaintEnv`
+            **extends** the series env rather than restating it — one env object per draw,
+            one convention. `formatCompact` had no module home and two callers staying
+            behind, so it moved to `lib/number-format.ts` first. ESLint caught **five** stale
+            imports (`computeTimePriceOpportunityProfiles`, `getTimePriceOpportunityPeriod`,
+            `computeVolumeFootprint`, `ChartSeriesPaintEnv`, `getPriceDeltaForScaleStep`) —
+            four of four extractions now.
       - [ ] 6.2c the rest of `drawChart` — axes, grid, crosshair, legends, countdown.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
@@ -348,6 +353,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `a1d468a` | `features/chart/lib/math.ts` + `lib/color.ts` | 27,211 → 27,162 |
 | `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 types | 27,162 → 26,967 |
 | `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
+| (6.2b) | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
@@ -410,6 +416,34 @@ something:
 
 Baseline came from the same harness per the handoff: `git stash push -- <file>`, run, pop. The
 probe is untracked, so it survives the stash and needs no re-adding.
+
+**6.2b correction — the cross-tree half of that probe does not actually work, and the previous
+session's "all 14 came back pixel-identical" was luck.** Rebuilt for the candle painters and run
+eight times, the signature is **not reproducible run-to-run on an unchanged tree**. Do not spend a
+session rediscovering this. What was established, in order:
+
+- Hashing the **whole canvas** is useless: the price-axis gutter carries a live label that changes
+  every run, which produced 16 false differences before the plot region was split out into its own
+  `plotHash`.
+- The chart settles ~4.5s after load (`painted` 121527 → 66388), so anything sampled earlier is
+  timing noise. The first probe measured three styles inside that window.
+- The mock must honour `endTime`. The chart backfills history by paging it backwards, and answering
+  every page with the same fixture makes the series length depend on how many pages landed first.
+  Fixing this alone took run-to-run agreement from 12/21 to 18/21.
+- What is left is not fixable by waiting: after a style switch the plot holds one signature for
+  ~12s, then **flips to a second one with identical `painted`** and holds. Freezing `Date.now` does
+  not stop it; neither does a fresh page load per style (that scored 11/20). Across five runs each
+  style takes 2–5 distinct values, and untouched controls (`point-figure`, `line`, `kagi`,
+  `line-break`) disagree with themselves exactly as often as the moved painters do. **A style
+  "differing" between trees is therefore not evidence of a defect.**
+
+So the probe's real, deterministic value is the *within-tree* assertion: all 20 styles render, each
+paints >5,000 non-background pixels (min observed 65,957), and all 20 signatures are distinct. That
+closes the "a painter could have been deleted outright" risk. It cannot certify cross-tree equality.
+**The check that actually proves a painter move is lossless is the byte-identical body comparison**
+(recipe step 3) plus the removed-line accounting (step 5) — both of which passed cleanly for all
+five functions here. If a future session wants real pixel parity, the thing to fix first is the
+~12s two-state flip; until then, do not read a hash difference as a bug.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2

@@ -58,8 +58,8 @@ part of the product contract rather than generic design-system controls.
 longer owns unrelated browser/infrastructure concerns. Chart layout definitions,
 venue/endpoint routing, timeframe constants, candle transport/normalization,
 market types, canvas text/font helpers, chart rendering geometry types, numeric
-and color primitives, price-scale geometry, price formatting, the
-non-candlestick style painters, and account-event transport live under
+and color primitives, price-scale geometry, price and compact-number formatting,
+every price-series painter, and account-event transport live under
 `features/chart/{lib,services,types}`.
 `features/chart/lib/canvas-text.ts` owns the per-frame font stack resolution and
 text-fitting helpers (`getUiFontStack` caches the resolved `--font-ui` stack once
@@ -71,24 +71,40 @@ vocabulary — `ThemeName`, `Palette`, `ViewRange`, `PriceRange`,
 `lib/math.ts` holds `clamp` and the mandatory `minOf`/`maxOf` loop helpers,
 `lib/color.ts` holds `colorToInputValue`/`hexToRgba` (it imports math, because
 color clamps its parsed rgb channels), `lib/price-scale.ts` holds the price↔y
-and scale-mode geometry, and `lib/price-format.ts` holds decimal learning and
-price formatting on top of it. Together these exist so a painter module can name
+and scale-mode geometry, `lib/price-format.ts` holds decimal learning and
+price formatting on top of it, and `lib/number-format.ts` holds `formatCompact`
+for volume and count labels. Together these exist so a painter module can name
 its parameter types and call the helpers without importing from a component
 module.
 
-`features/chart/lib/painters/series.ts` is the first module to take that
-dependency: the nine non-candlestick style painters (`drawAreaFill`,
-`drawHighLow`, `drawColumns`, `drawSteppedOrMarkerLine`, `drawHlcArea`,
-`drawBaseline`, `drawBrickSeries`, `drawKagiLine`, `drawPointFigureColumns`)
-plus the shared `drawLinePath`. They read `drawChart`'s scope through an
-explicit `ChartSeriesPaintEnv` built once per draw, the same one-object contract
-`DrawingSurfacePaintEnv` already uses in the component, so a painter cannot
-quietly reach for a variable the caller did not mean to share. `drawCandleBodies`
-stays in the component for now — it also renders volume footprint and TPO and
-needs a wider slice of that scope. Note that the committed e2e suite never
-switches chart style, so changes to these painters are **not** covered by a green
-suite run; verify them by driving the Chart type menu and comparing canvas pixel
-signatures. Browser transport
+`features/chart/lib/painters/` holds every price-series painter, split by how
+much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
+non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,
+`drawSteppedOrMarkerLine`, `drawHlcArea`, `drawBaseline`, `drawBrickSeries`,
+`drawKagiLine`, `drawPointFigureColumns`) plus the shared `drawLinePath`, and
+defines `ChartSeriesPaintEnv`. `painters/candles.ts` has the candle family —
+`drawCandleBodies` (filled and hollow-by-trend, so it serves `candles`,
+`hollow-candles` and `heikin-ashi`), `drawBars`, `drawVolumeScaledCandles`,
+`drawVolumeFootprints` and `drawTimePriceOpportunity`. The last two bucket price
+into rows, so they need the padded range, the scale mode and base, and the
+timeframe; `ChartCandlePaintEnv` extends `ChartSeriesPaintEnv` with those nine
+extra fields rather than restating them, so there is still exactly **one** env
+object built per draw and one convention. Every painter declares the subset it
+destructures, so passing the wider object shares nothing extra — the same
+one-object contract `DrawingSurfacePaintEnv` already uses in the component, and
+the style `switch` in `drawChart` is now a pure dispatch table.
+
+Note that the committed e2e suite never switches chart style, so changes to
+these painters are **not** covered by a green suite run. Verify them by driving
+the Chart type menu and comparing canvas pixel signatures — but be aware the
+chart's plot output is **not reproducible run-to-run** on an unchanged tree: it
+holds one signature for ~12s after a switch and then flips to a second with
+identical non-background pixel coverage, so untouched painters disagree with
+themselves across runs as often as changed ones. A pixel probe can prove each
+style still paints and that the styles differ from each other; it cannot
+currently prove cross-tree equality. Byte-comparing each moved function body
+against the original is the check that actually establishes a painter move is
+lossless. Browser transport
 modules import
 `client-only`, as do scanner download/request and browser-preset storage, so a
 future Server Component cannot accidentally pull DOM, storage, or relative-URL
