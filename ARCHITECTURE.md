@@ -260,6 +260,15 @@ historical archive over time.
   resuming past an unproven gap. A contiguous cursor is part of the certified
   frontier, allowing the next nonempty page to advance candle bounds through
   preceding provider-certified no-trade windows.
+  `backfillSeries` reads the wall clock only through an injectable `now` in its
+  dependency set, never `Date.now()` directly, because provider retention is
+  measured **backwards from now** (`clampStockHistoryStart`). A test fixture
+  built from fixed dates therefore changes meaning as real time passes and
+  eventually stops exercising the case it was written for — the `max-windows=1`
+  resume test silently expired at 2026-08-17T05:59Z, when the Yahoo 1m floor
+  (`now - 30d + 6h`) overtook its start, and turned red on the next merge with
+  no code change behind it. Any new backfill test must pin `now` to its own
+  window; the suite is verified clock-independent from today to +10 years.
   Only a canonical default full-history probe may write the provider-tagged
   24-hour unsupported marker; explicit bounded probes cannot. Connectivity and
   schema checks happen before the symbol loop, and database failures during a
