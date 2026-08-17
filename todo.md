@@ -366,6 +366,110 @@ the bundle half of that table.
                   the dialog — `signed-out-auth.spec.ts:1761` and `:1821` — are *both* in
                   the pinned failing 16, so all 880 lines sat idle through every green run.
                   Closed with a throwaway probe (deleted); see the probe notes below.
+            - [x] **6.3f — the legend group** (`0fd137e`, `9a9df7e`),
+                  22,187 → 21,767. Plan, written before the first edit, and what
+                  it cost:
+                  **The survey table's 194 for `renderIndicatorLegend` is wrong: it is
+                  256 lines (16391–16646).** The measuring script stops at the first
+                  `  };`, and the nested `renderLegendRow` closes with a *2-space*
+                  `};` at 16584 because its body is misindented. So the group is
+                  **456 lines, not 394**, and the file's real inline total is 3,369.
+                  Re-survey (component-scope names only below line 5163, plus
+                  module-scope reads, plus types the body and the props name):
+                  | Closure | lines | comp | module | notes |
+                  | --- | ---: | ---: | ---: | --- |
+                  | `renderInstrumentLegend` | 128 | 7 | 2 | `formatSymbol`, `formatTimeframeLabel` |
+                  | `renderLegendContextMenu` | 72 | 6 | 0 | — |
+                  | `renderIndicatorLegend` | 256 | 23 | 2 | `getIndicatorLegendParts`, `getIndicatorLegendValues` |
+                  **Zero prerequisite logic moves** — the first 6.3 step with none.
+                  All four module-scope deps stay put and come down as props or
+                  resolve at the boundary: `formatSymbol` has 10 callers left behind
+                  and `formatTimeframeLabel` 5, `getIndicatorLegendValues` is
+                  *already* a prop (`ChartWorkspace.tsx:19398`, from 6.3d-2), and
+                  `getIndicatorLegendParts` names only `ActiveIndicator`, so it is
+                  passable as-is.
+                  **Coverage: the best of any 6.3 step so far, and the first where
+                  the grep mostly *confirmed* the suite rather than finding a hole.**
+                  Green specs really do drive it: `stock-symbols.spec.ts:424` asserts
+                  `getByLabel('BTC/USDT 1D OHLC legend pane 1')` and `.chart-brand-badge`
+                  and reads `.indicator-legend-overlay-price`'s box at `:492`;
+                  `bar-replay.spec.ts:124` reads the legend text through a replay;
+                  `dismiss-layer.spec.ts:52` right-clicks the legend and asserts
+                  `[data-legend-context-menu]`; `indicator-pane-sizes.spec.ts:302`
+                  hovers an RSI legend row and clicks Hide then Show.
+                  Two surfaces have **no** green coverage: `.indicator-more-panel`
+                  (favorites/Duplicate/Move up/Move down — only
+                  `signed-out-auth.spec.ts:1821`, in the failing 16) and the context
+                  menu's individual items (`dismiss-layer` opens the menu and Escapes
+                  it, but no spec has ever clicked a toggle). Both closed with a
+                  throwaway probe (deleted): the exact four- and nine-item label
+                  arrays, the asymmetric Move up/Move down enabled state, the
+                  favorites label transition, a 2 → 3 row count after Duplicate, a
+                  `['Vol · BTC','SMA 20 close'] → ['SMA 20 close','Vol · BTC']`
+                  reorder, and one DOM disappearance per toggle.
+                  - [x] 6.3f-1 `components/instrument-legend.tsx` — `InstrumentLegend`
+                        + `LegendContextMenu` (`0fd137e`), 22,187 → 21,995. Split
+                        from 6.3f-2 because the coverage story differs, and a red
+                        run has to be attributable.
+                        **ESLint caught a stale `ProChartingLogo`** with `tsc`
+                        silent — twelve of fourteen extractions now.
+                  - [x] 6.3f-2 `components/indicator-legend.tsx` — `IndicatorLegend`
+                        (`9a9df7e`), 21,995 → 21,767. ESLint clean (the third clean
+                        one), canary-checked.
+                  - [x] Types → `types/rendering.ts`: `HeaderPanelKey` (15 lines) and
+                        `SettingsTab` (1) with 6.3f-1, `IndicatorLegendTarget` (4)
+                        with 6.3f-2. ~20 lines of pure string-union vocabulary, no
+                        logic. Chosen over 6.3d's structural stand-in
+                        (`setHeaderPanel: (panel: 'settings') => void` typechecks
+                        contravariantly) because narrowing a *setter* reads as a
+                        capability claim, not a shape claim.
+                        Structural stays where it is a shape: `getPaneLegendSnapshot`
+                        keeps `pane: { symbol; timeframe; candles }` so neither
+                        component names `ChartPaneState`, and `stockSessions` is typed
+                        by the four fields the legend reads so it never names
+                        `StockSessionQuote`.
+                  - [x] **A whitespace question the recipe does not cover, and the
+                        answer.** `renderIndicatorLegend`'s body is misindented from
+                        `renderLegendRow`'s closing `</div>` down — every line there
+                        is two short. A uniform dedent therefore lands eleven
+                        statement-level lines, including `return (`, at **column 0**
+                        inside the new function. Resolution: dedent uniformly, then
+                        add the two spaces back to exactly that tail, and **re-run
+                        the byte-diff after the whitespace pass** — it still matched.
+                        That is safe to do here and only here because the block
+                        contains no multi-line template literal (checked: zero), so
+                        no whitespace in it is significant. The two stray `>` lines
+                        inside the final return are pre-existing and were left alone;
+                        fixing those would be a reformat, not a move.
+                  - [x] Dirty-gate probe, and a **correction to the pointer-delta
+                        row**. Two setter signals, both asserted before the pointer
+                        delta:
+                        | Gate | paintsAfterHideSma | paintsAfterLegendToggle | pointer |
+                        | --- | ---: | ---: | ---: |
+                        | Intact | 1 | 1 | 10 |
+                        | catch-all severed (`ChartWorkspace.tsx:6884`) | **0** | **0** | **5** |
+                        `paintsAfterHideSma` hides the seeded SMA overlay from its
+                        legend row — the line leaves the canvas, no canvas dataset
+                        attribute moves. `paintsAfterLegendToggle` clicks "Bar change
+                        values" in the context menu, which changes **nothing the
+                        canvas draws**, so the only thing that can produce a paint is
+                        the unconditional catch-all; it is the sharpest signal found
+                        so far.
+                        **The +20 pointer delta is an artifact of un-gapped moves.**
+                        Ten `page.mouse.move` calls back-to-back gave 14 here; adding
+                        a 32 ms gap so each move gets its own rAF gave a clean 10,
+                        one paint per move, and the canary halves it to 5. So the
+                        invariant is "the delta halves when the gate is severed", not
+                        "the delta is 20" — record the ratio, and take a same-session
+                        canary reading rather than comparing to an absolute.
+                  - [x] Two probe traps worth reusing. A locator filtered on
+                        `getByRole('button', { name: /^Hide / })` **re-resolves to a
+                        different row** the instant the click lands, because that
+                        button becomes "Show"; pin the row on the Settings button,
+                        whose name does not change. And the legend action buttons are
+                        hover-revealed like `.wb-tree-actions`, so hover the row
+                        first or the click hangs 30 s reading like a broken
+                        component.
             - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
                   `renderWatchlistPage` (501 / 54) — a session each, and they go last.
                   The groups between them are sized in HANDOFF-perf-pass.md under
@@ -833,6 +937,14 @@ hooking `setTransform`, 6 s idle then ten real `page.mouse.move` steps:
 | 6.3d-3, before (same session) | 643 | 9 | **+20** |
 | 6.3d-3, after | 683–691 | 9 | **+20** |
 | 6.3e, after | — | 9 | 19–20 (**+20**) |
+| 6.3f, after (32 ms between moves) | — | 0–2 / 250 ms | 10, halving to 5 when severed |
+
+**6.3f corrected the pointer-delta row: +20 is an artifact of un-gapped moves, and the
+invariant is the ratio.** Ten `page.mouse.move` calls back-to-back gave 14; adding a 32 ms
+gap so each move gets its own rAF gave a clean 10 — one paint per move — and the
+severed-gate canary took it to 5. Same halving as the recorded 20 → 10, so the mechanism is
+unchanged; only the absolute depends on how fast you drive the mouse. Assert the ratio
+against a same-session canary, never the number.
 
 **Idle paints are not zero, and that is correct** — the 4 Hz countdown tick is one of the three
 documented dirty-markers, so ~3/s idle is the gate working, not leaking. An earlier version of this
@@ -864,6 +976,14 @@ canary if you ever doubt the probe; it takes one minute.
 Probe trap, the same shape as the cursor menu's hover-revealed favorite star: `.wb-tree-actions` is
 `display: none` until `.wb-tree-row:hover`, so a direct Hide click hangs 30 s on "element is not
 visible" and reads exactly like a broken component. Hover the row first.
+
+**6.3f found a sharper pixel-only signal than either of the two below.** Clicking "Bar change
+values" in the legend context menu edits a *legend-only* chart setting — it changes nothing the
+canvas draws at all — so the only thing that can produce a paint afterwards is the unconditional
+catch-all. Intact gives 1, severed gives 0, with no "was that a real repaint or the thing I
+changed?" ambiguity left over. When the block you are moving has a setting like that, prefer it
+to hiding something. (`chartDirtyRef.current = true` is now `ChartWorkspace.tsx:6884`; it moves
+every commit, so anchor on the comment above it.)
 
 **6.3e re-ran the canary on a second closure and both halves behaved identically**, so the
 `paintsAfterHide` mechanism generalises — it is not specific to the object tree. Here the pixel-only
