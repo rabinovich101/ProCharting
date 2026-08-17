@@ -83,6 +83,14 @@ will have drifted; re-locate by symbol name.
 
 `ChartWorkspace.tsx`: **27,329 → 21,767 lines**, leaf-first, one module per commit.
 
+**State stamp — re-verified 2026-08-17 at `70f746c`, working tree clean.** Every number in this
+file was re-measured against the file itself, not carried over: 21,767 lines, 10 closures still
+inline, 2,913 lines in them, and each per-closure size in "How much is left" (`renderReplayToolbar`
+176 / `renderReplayDatePicker` 145 / `renderReplayDialogs` 49 / `renderSelectedDrawingToolbar` 1,415
+/ `renderWatchlistPage` 501) matches the tree exactly. `70f746c` is **already an ancestor of
+`origin/main`** (`git branch -r --contains HEAD`), so the next session starts from merged work —
+begin by confirming that again rather than assuming either way.
+
 | Commit | Module |
 | --- | --- |
 | `60087c6` | `features/chart/lib/canvas-text.ts` — font stack + text fitting |
