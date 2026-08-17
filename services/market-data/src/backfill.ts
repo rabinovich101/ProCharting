@@ -194,6 +194,11 @@ const DEFAULT_BACKFILL_DEPENDENCIES = {
   getStockProviderMode,
   logFetchWindow,
   markSeriesUnavailable,
+  // Injectable so a test can pin the clock. Provider retention windows are measured
+  // backwards from "now" (`clampStockHistoryStart`), so a fixture with fixed dates
+  // silently changes meaning as real time passes and eventually stops exercising the
+  // case it was written for.
+  now: () => Date.now(),
   sleep,
   updateIngestionState,
   updateTailCursor,
@@ -215,7 +220,7 @@ export const backfillSeries = async (
   if (
     state.tailProvider === providerMode &&
     state.unavailableUntil !== null &&
-    state.unavailableUntil > Date.now()
+    state.unavailableUntil > dependencies.now()
   ) {
     throw new SeriesBackfillError(
       `Series is unavailable; retry after ${new Date(state.unavailableUntil).toISOString()}.`,
@@ -260,7 +265,14 @@ export const backfillSeries = async (
     const coveredThrough = canResumeTailCursor
       ? Math.max(state.newestTime, state.tailCursor!)
       : state.newestTime;
-    let tailWindow = planTailWindow(symbol, interval, coveredThrough, args.from, args.to);
+    let tailWindow = planTailWindow(
+      symbol,
+      interval,
+      coveredThrough,
+      args.from,
+      args.to,
+      dependencies.now(),
+    );
     // A non-contiguous cursor is provenance only. Restarting from newest_time
     // gives the provider a chance to certify the missing range on this run.
     let tailContiguous = true;
@@ -408,7 +420,7 @@ export const backfillSeries = async (
         symbol,
         interval,
         lastFetchProvider,
-        Date.now() + UNAVAILABLE_RETRY_MS,
+        dependencies.now() + UNAVAILABLE_RETRY_MS,
       );
     }
     throw new SeriesBackfillError(

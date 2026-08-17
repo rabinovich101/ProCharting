@@ -188,6 +188,11 @@ test('backfill omits invalid provider bars, warns with context, and preserves va
       return candles.length;
     },
     updateIngestionState: async () => true,
+    // Pin the clock to the window being backfilled. Provider retention is measured
+    // backwards from "now", so leaving this to the real clock silently retires the
+    // case: this fixture stopped exercising the resume path on 2026-08-17T05:59Z,
+    // when the Yahoo 1m floor (now - 30d + 6h) overtook its start.
+    now: () => to,
     sleep: async () => {},
   } satisfies BackfillDependencyOverrides;
 
@@ -303,6 +308,11 @@ test('max-windows=1 tail cursor advances across an empty page and resumes the ne
       state.tailProvider = provider;
       state.tailContiguous = contiguous;
     },
+    // Pin the clock to the window being backfilled. Provider retention is measured
+    // backwards from "now", so leaving this to the real clock silently retires the
+    // case: this fixture stopped exercising the resume path on 2026-08-17T05:59Z,
+    // when the Yahoo 1m floor (now - 30d + 6h) overtook its start.
+    now: () => to,
     sleep: async () => {},
   } satisfies BackfillDependencyOverrides;
   const args = {
@@ -421,6 +431,11 @@ test('Yahoo empty suffixes cache only served coverage and resume behind cached p
     markSeriesUnavailable: async () => {
       unavailableMarks += 1;
     },
+    // Pin the clock to the window being backfilled. Provider retention is measured
+    // backwards from "now", so leaving this to the real clock silently retires the
+    // case: this fixture stopped exercising the resume path on 2026-08-17T05:59Z,
+    // when the Yahoo 1m floor (now - 30d + 6h) overtook its start.
+    now: () => to,
     sleep: async () => {},
   } satisfies BackfillDependencyOverrides;
   const args = {
