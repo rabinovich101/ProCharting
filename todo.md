@@ -90,12 +90,36 @@ the bundle half of that table.
             `resolvedUiFontStack` memo moved with it and stays module-scoped.
       - [x] `features/chart/types/rendering.ts` (`23ef026`) — the 11 chart-frame types.
             Type-only, so runtime is unchanged by construction.
-      - [ ] Remaining 6.1 leaves: `clamp`/`minOf`/`maxOf` → `lib/math.ts`, then
-            `colorToInputValue`/`hexToRgba` → `lib/color.ts` (color depends on `clamp`, so math
-            must land first). `getChannelFillColor` cannot go with them until `ChartDrawing`
-            moves — it is the one color helper that needs a drawing type.
-      - [ ] 6.2 `drawChart` (1,693 lines) → painter modules. Now expressible: the geometry types
-            and font helpers it needs are outside the component module.
+      - [x] `features/chart/lib/math.ts` + `features/chart/lib/color.ts` (`a1d468a`) —
+            `clamp`/`minOf`/`maxOf`, then `colorToInputValue`/`hexToRgba`. Math landed first
+            because `colorToInputValue` clamps its parsed rgb channels. `getChannelFillColor`
+            stayed behind as predicted — it is the one color helper that takes a `ChartDrawing`,
+            so it moves when the drawing types do. Swept up two dead imports the previous two
+            extractions left (`CHART_AXIS_FONT_FALLBACK`, `OscillatorPaneArea`), both ESLint
+            errors on the tree before this commit.
+      - [x] `features/chart/lib/price-scale.ts` + `lib/price-format.ts` + the three price-scale
+            types (`fe33dda`) — pulled forward from 6.2, because the style painters call
+            `formatPrice`/`formatPriceForScale`/`getPriceDecimals`/`getPriceDeltaForScaleStep`
+            and all four were module-scope inside the component file.
+            `getLockedPriceRangeForView` stayed behind: it takes a `ChartPaneState`.
+      - [x] 6.2a `features/chart/lib/painters/series.ts` (`a0f78dd`) — the nine
+            non-candlestick style painters plus `drawLinePath`, behind a
+            `ChartSeriesPaintEnv` of nine fields built once per draw. The style `switch` is
+            now a dispatch table. Followed the `DrawingSurfacePaintEnv` idiom already in the
+            file rather than inventing a second convention.
+      - [x] 6.2b `features/chart/lib/painters/candles.ts` + `lib/number-format.ts` — the
+            418-line candle block: `drawCandleBodies`, `drawBars`, `drawVolumeScaledCandles`,
+            `drawVolumeFootprints`, `drawTimePriceOpportunity`. The survey confirmed it is not
+            a leaf: it needs nine fields beyond `ChartSeriesPaintEnv` (`candleSpacing`,
+            `compactChart`, `theme`, `timeframe`, `paddedPriceRange`, `minPaddedPrice`,
+            `maxPaddedPrice`, `priceScaleMode`, `priceScaleBase`), so `ChartCandlePaintEnv`
+            **extends** the series env rather than restating it — one env object per draw,
+            one convention. `formatCompact` had no module home and two callers staying
+            behind, so it moved to `lib/number-format.ts` first. ESLint caught **five** stale
+            imports (`computeTimePriceOpportunityProfiles`, `getTimePriceOpportunityPeriod`,
+            `computeVolumeFootprint`, `ChartSeriesPaintEnv`, `getPriceDeltaForScaleStep`) —
+            four of four extractions now.
+      - [ ] 6.2c the rest of `drawChart` — axes, grid, crosshair, legends, countdown.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -320,16 +344,106 @@ The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon spl
 generator refactor), **two product calls raised rather than committed** (backtester poll
 amplification, the shared ProScript source key), and **phase 6 started** — see below.
 
-### Phase 6 — first two extractions
+### Phase 6 — leaf extractions so far
 
 | Commit | Module | ChartWorkspace.tsx |
 | --- | --- | --- |
 | `60087c6` | `features/chart/lib/canvas-text.ts` | 27,329 → 27,284 |
 | `23ef026` | `features/chart/types/rendering.ts` | 27,284 → 27,211 |
+| `a1d468a` | `features/chart/lib/math.ts` + `lib/color.ts` | 27,211 → 27,162 |
+| `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 types | 27,162 → 26,967 |
+| `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
+| `074ee1e` | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
 
-Both verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
+All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
-remembered number. All three runs returned exactly the same 16 failures.
+remembered number. Every run returned exactly the same 16 failures.
+
+**ESLint does not stay clean by itself across an extraction — check it, don't assume it.** Both
+earlier commits left an import behind that nothing used any more (`CHART_AXIS_FONT_FALLBACK` after
+the font helpers moved, `OscillatorPaneArea` after the types moved), and both were sitting as
+errors on the tree at `8149644`. `tsc` is silent about them; `npx eslint <file>` is what catches
+it. Run it on the component **and** the new module after every move. It has now caught something
+on **three of three** extractions — `fe33dda` left `getVisibleBarCount` imported and unused,
+because its only two callers moved out with it. Treat this as part of the move, not a follow-up.
+
+**Delete the moved code with content-anchored edits, never by line number.** Deleting four ranges
+by line number in one `sed` pass silently orphaned the body of `PriceScaleAppearance` — the range
+covered the `interface X {` line but not its ten fields, and the ten fields then read as stray
+top-level statements. The file was reverted and redone with `Edit`. Line numbers also shift
+under you between the survey and the deletion, which is the second way this goes wrong.
+
+**Prove the move is lossless before running anything.** Two cheap checks, both of which caught a
+real problem this session:
+
+1. Diff each new module against the original block whitespace-insensitively
+   (`tr -d ' \n'`, compare). This is what caught a `scalePriceRange` body that had been
+   *reconstructed from memory* as `Math.max(0.05, scaleFactor)` when the real line is
+   `clamp(scaleFactor, 0.05, 20)` — a silent behavior change that `tsc` and the e2e suite would
+   both have passed.
+2. Check that every removed line has a home: take the `-` lines out of `git diff -U0`, sort them
+   against the concatenated new modules, and `comm -23`. Anything left over is either a line the
+   commit deliberately reflows or a line that was lost.
+
+When check 1 flags something, **do not iterate on the normalizing regex** — that is how an hour
+goes. Two flagged bodies in `a0f78dd` were a trailing comma and a pair of grouping parens, and
+each attempt to normalize those away introduced a fresh off-by-one in the regex itself. Writing
+both versions to temp files and running `npx prettier --parser typescript` over them settled it
+in one command. Prettier is the arbiter; hand-rolled normalizers are only good enough to *raise*
+the question.
+
+### The e2e suite does not cover chart styles — check coverage before trusting green
+
+**A green baseline run says nothing about a painter you just moved.** No spec in `tests/e2e`
+switches chart style; grepping them for `renko`/`kagi`/`baseline`/`point-figure` returns nothing.
+The whole suite exercises the default candle path, so all nine painters in `a0f78dd` could have
+been deleted outright and the run would still have come back 115/16.
+
+What actually proved that commit was a throwaway `tests/e2e/zz-temp-series-painters.spec.ts`
+(deleted) that drove all 14 styles through the Chart type menu
+(`[data-menu-key="chartStyle"][data-menu-value="<style>"]`, trigger
+`getByRole('button', { name: 'Chart type' })`), then hashed `canvas.chart-canvas` pixels with
+FNV-1a. **Signatures were identical before and after on all 14**, `candles` included as a control
+whose painter did not move.
+
+Two validity gates, in the spirit of the handoff's rule that a probe must assert it measured
+something:
+
+- **Every style must paint >5,000 non-background pixels.** A blank canvas hashes to a perfectly
+  stable value, so the hash alone would have reported "identical" for a chart drawing nothing.
+- **The 14 hashes must not collapse to one.** That is what a broken style switch, or a painter
+  that silently no-ops, would look like.
+
+Baseline came from the same harness per the handoff: `git stash push -- <file>`, run, pop. The
+probe is untracked, so it survives the stash and needs no re-adding.
+
+**6.2b correction — the cross-tree half of that probe does not actually work, and the previous
+session's "all 14 came back pixel-identical" was luck.** Rebuilt for the candle painters and run
+eight times, the signature is **not reproducible run-to-run on an unchanged tree**. Do not spend a
+session rediscovering this. What was established, in order:
+
+- Hashing the **whole canvas** is useless: the price-axis gutter carries a live label that changes
+  every run, which produced 16 false differences before the plot region was split out into its own
+  `plotHash`.
+- The chart settles ~4.5s after load (`painted` 121527 → 66388), so anything sampled earlier is
+  timing noise. The first probe measured three styles inside that window.
+- The mock must honour `endTime`. The chart backfills history by paging it backwards, and answering
+  every page with the same fixture makes the series length depend on how many pages landed first.
+  Fixing this alone took run-to-run agreement from 12/21 to 18/21.
+- What is left is not fixable by waiting: after a style switch the plot holds one signature for
+  ~12s, then **flips to a second one with identical `painted`** and holds. Freezing `Date.now` does
+  not stop it; neither does a fresh page load per style (that scored 11/20). Across five runs each
+  style takes 2–5 distinct values, and untouched controls (`point-figure`, `line`, `kagi`,
+  `line-break`) disagree with themselves exactly as often as the moved painters do. **A style
+  "differing" between trees is therefore not evidence of a defect.**
+
+So the probe's real, deterministic value is the *within-tree* assertion: all 20 styles render, each
+paints >5,000 non-background pixels (min observed 65,957), and all 20 signatures are distinct. That
+closes the "a painter could have been deleted outright" risk. It cannot certify cross-tree equality.
+**The check that actually proves a painter move is lossless is the byte-identical body comparison**
+(recipe step 3) plus the removed-line accounting (step 5) — both of which passed cleanly for all
+five functions here. If a future session wants real pixel parity, the thing to fix first is the
+~12s two-state flip; until then, do not read a hash difference as a bug.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2

@@ -78,8 +78,6 @@ import {
   type ReplayState,
   type SavedReplay,
 } from '@/lib/replay';
-import { computeTimePriceOpportunityProfiles, getTimePriceOpportunityPeriod } from '@/lib/timePriceOpportunity';
-import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
   getAssetIconFallback,
@@ -164,12 +162,53 @@ import {
   type TimeStep,
 } from '@/features/chart/lib/timeframes';
 import {
-  CHART_AXIS_FONT_FALLBACK,
   fitCanvasText,
   getCanvasFont,
   getFittedCanvasFontSize,
   getUiFontStack,
 } from '@/features/chart/lib/canvas-text';
+import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
+import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
+import { formatCompact } from '@/features/chart/lib/number-format';
+import {
+  drawBars,
+  drawCandleBodies,
+  drawTimePriceOpportunity,
+  drawVolumeFootprints,
+  drawVolumeScaledCandles,
+  type ChartCandlePaintEnv,
+} from '@/features/chart/lib/painters/candles';
+import {
+  drawAreaFill,
+  drawBaseline,
+  drawBrickSeries,
+  drawColumns,
+  drawHighLow,
+  drawHlcArea,
+  drawKagiLine,
+  drawLinePath,
+  drawPointFigureColumns,
+  drawSteppedOrMarkerLine,
+} from '@/features/chart/lib/painters/series';
+import {
+  formatPrice,
+  formatPriceForScale,
+  formatPriceScaleValue,
+  getPriceDecimals,
+} from '@/features/chart/lib/price-format';
+import {
+  chartYToPrice,
+  formatPriceToBarRatio,
+  getPriceScaleBase,
+  getPriceToBarRatio,
+  isLatestCandleVisible,
+  priceToChartY,
+  priceToScaleValue,
+  resizePriceRangeToBarRatio,
+  scalePriceRange,
+  scaleValueToPrice,
+  translatePriceByScaleDelta,
+} from '@/features/chart/lib/price-scale';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -191,9 +230,11 @@ import type {
   ChartInteractionBounds,
   ChartVisualLayout,
   MousePosition,
-  OscillatorPaneArea,
   Palette,
   PriceRange,
+  PriceScaleAppearance,
+  PriceScaleMode,
+  PriceScalePosition,
   RailZoomMarquee,
   ThemeName,
   ViewRange,
@@ -291,20 +332,6 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'point-figure',
   'range',
 ]);
-type PriceScaleMode = 'regular' | 'percent' | 'indexed-to-100' | 'logarithmic';
-type PriceScalePosition = 'left' | 'right';
-interface PriceScaleAppearance {
-  position: PriceScalePosition;
-  showSymbolNameLabel: boolean;
-  showLastPriceLabel: boolean;
-  showPreviousCloseLabel: boolean;
-  showHighLowLabels: boolean;
-  showCountdown: boolean;
-  avoidLabelOverlap: boolean;
-  showLastPriceLine: boolean;
-  showPreviousCloseLine: boolean;
-  showHighLowLines: boolean;
-}
 type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
@@ -2537,55 +2564,6 @@ const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
   { value: 'range', label: 'Range', shortLabel: 'Range', description: 'Fixed price-range bars', group: 'Non-standard' },
 ];
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-// Math.min/max via spread blows the call stack once the array grows past the engine's
-// argument limit (~65k), which a dense timeframe reaches from visible bars alone. Every
-// min/max over a per-bar array must go through these instead.
-const minOf = (values: number[], fallback = Number.POSITIVE_INFINITY) => {
-  let result = fallback;
-  for (let index = 0; index < values.length; index += 1) {
-    if (values[index] < result) result = values[index];
-  }
-  return result;
-};
-const maxOf = (values: number[], fallback = Number.NEGATIVE_INFINITY) => {
-  let result = fallback;
-  for (let index = 0; index < values.length; index += 1) {
-    if (values[index] > result) result = values[index];
-  }
-  return result;
-};
-const COLOR_INPUT_FALLBACK = '#2962ff';
-const colorToInputValue = (color: string | undefined, fallback = COLOR_INPUT_FALLBACK) => {
-  if (!color) return fallback;
-
-  const hex = color.trim();
-  const shortHexMatch = hex.match(/^#([0-9a-f]{3})$/i);
-  if (shortHexMatch) {
-    return `#${shortHexMatch[1]
-      .split('')
-      .map((char) => `${char}${char}`)
-      .join('')}`;
-  }
-
-  if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
-
-  const rgbMatch = hex.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i);
-  if (!rgbMatch) return fallback;
-
-  const [, r, g, b] = rgbMatch;
-  return `#${[r, g, b]
-    .map((channel) => clamp(Number(channel), 0, 255).toString(16).padStart(2, '0'))
-    .join('')}`;
-};
-const hexToRgba = (hex: string, alpha: number) => {
-  const input = colorToInputValue(hex);
-  const red = parseInt(input.slice(1, 3), 16);
-  const green = parseInt(input.slice(3, 5), 16);
-  const blue = parseInt(input.slice(5, 7), 16);
-
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-};
 // TradingView fills a channel with a lightened tint of the line colour, not the raw colour
 // (its default line rgb(119,52,153) pairs with fill rgb(180,167,214)), then applies
 // `transparency`. Deriving the tint keeps that weight for any line colour the user picks.
@@ -4602,215 +4580,10 @@ const getBybitStreamTopic = (symbol: string, timeframe: string) =>
   `kline.${OUR_TO_BYBIT_INTERVAL[timeframe] ?? timeframe}.${stripExchangePrefix(symbol)}`;
 
 
-const scalePriceRange = (range: PriceRange, anchorPrice: number, scaleFactor: number): PriceRange => {
-  const factor = clamp(scaleFactor, 0.05, 20);
-
-  return {
-    minPrice: anchorPrice - (anchorPrice - range.minPrice) * factor,
-    maxPrice: anchorPrice + (range.maxPrice - anchorPrice) * factor,
-  };
-};
-
-const priceToChartY = (
-  price: number,
-  range: PriceRange,
-  chartArea: ChartCanvasArea,
-  inverted: boolean
-) => {
-  const priceSpan = range.maxPrice - range.minPrice || 1;
-  const priceRatio = (price - range.minPrice) / priceSpan;
-  return chartArea.top + (inverted ? priceRatio : 1 - priceRatio) * chartArea.height;
-};
-
-const chartYToPrice = (
-  y: number,
-  range: PriceRange,
-  chartArea: ChartCanvasArea,
-  inverted: boolean
-) => {
-  const yRatio = clamp((y - chartArea.top) / Math.max(1, chartArea.height), 0, 1);
-  const priceRatio = inverted ? yRatio : 1 - yRatio;
-  return range.minPrice + priceRatio * (range.maxPrice - range.minPrice);
-};
-
-const normalizePriceScaleBase = (basePrice: number) =>
-  Number.isFinite(basePrice) && Math.abs(basePrice) > Number.EPSILON ? basePrice : 1;
-
-const priceToScaleValue = (price: number, mode: PriceScaleMode, basePrice: number) => {
-  if (!Number.isFinite(price)) return Number.NaN;
-
-  const base = normalizePriceScaleBase(basePrice);
-  switch (mode) {
-    case 'percent':
-      return (price / base - 1) * 100;
-    case 'indexed-to-100':
-      return (price / base) * 100;
-    case 'logarithmic':
-      return price > 0 ? Math.log10(price) : Number.NaN;
-    default:
-      return price;
-  }
-};
-
-const scaleValueToPrice = (value: number, mode: PriceScaleMode, basePrice: number) => {
-  const base = normalizePriceScaleBase(basePrice);
-  switch (mode) {
-    case 'percent':
-      return base * (1 + value / 100);
-    case 'indexed-to-100':
-      return base * (value / 100);
-    case 'logarithmic':
-      return 10 ** value;
-    default:
-      return value;
-  }
-};
-
-const getPriceScaleBase = (candles: Candle[], viewRange: ViewRange) => {
-  const firstVisibleIndex = clamp(Math.floor(viewRange.startIndex), 0, Math.max(0, candles.length - 1));
-  const basePrice = candles[firstVisibleIndex]?.close ?? candles[0]?.close ?? 1;
-  return normalizePriceScaleBase(basePrice);
-};
-
-const translatePriceByScaleDelta = (
-  price: number,
-  delta: number,
-  mode: PriceScaleMode,
-  basePrice: number
-) => {
-  const scaleValue = priceToScaleValue(price, mode, basePrice);
-  return Number.isFinite(scaleValue)
-    ? scaleValueToPrice(scaleValue + delta, mode, basePrice)
-    : price;
-};
-
-const getPriceDeltaForScaleStep = (
-  price: number,
-  step: number,
-  mode: PriceScaleMode,
-  basePrice: number
-) => {
-  const translatedPrice = translatePriceByScaleDelta(price, step, mode, basePrice);
-  const delta = Math.abs(translatedPrice - price);
-  return Number.isFinite(delta) && delta > Number.EPSILON
-    ? delta
-    : Math.max(Number.EPSILON, Math.abs(price) * 0.0001);
-};
-
-const getVisibleBarCount = (viewRange: ViewRange) =>
-  Math.max(1, viewRange.endIndex - viewRange.startIndex);
-
-const isLatestCandleVisible = (viewRange: ViewRange, candleCount: number) =>
-  viewRange.startIndex < candleCount && viewRange.endIndex >= candleCount;
-
-const getPriceToBarRatio = (range: PriceRange, viewRange: ViewRange) =>
-  (range.maxPrice - range.minPrice) / getVisibleBarCount(viewRange);
-
-const resizePriceRangeToBarRatio = (
-  range: PriceRange,
-  viewRange: ViewRange,
-  priceToBarRatio: number
-): PriceRange => {
-  const centerPrice = (range.minPrice + range.maxPrice) / 2;
-  const nextSpan = Math.max(Number.EPSILON, priceToBarRatio * getVisibleBarCount(viewRange));
-
-  return {
-    minPrice: centerPrice - nextSpan / 2,
-    maxPrice: centerPrice + nextSpan / 2,
-  };
-};
-
 const getLockedPriceRangeForView = (pane: ChartPaneState, viewRange: ViewRange) =>
   pane.lockedPriceToBarRatio && pane.manualPriceRange
     ? resizePriceRangeToBarRatio(pane.manualPriceRange, viewRange, pane.lockedPriceToBarRatio)
     : pane.manualPriceRange;
-
-const formatPriceToBarRatio = (ratio: number | null) => {
-  if (!ratio || !Number.isFinite(ratio)) return '—';
-  const fractionDigits = ratio >= 1 ? 4 : ratio >= 0.01 ? 6 : 8;
-  return ratio.toLocaleString(undefined, { maximumFractionDigits: fractionDigits });
-};
-
-const MAX_PRICE_DECIMALS = 8;
-
-// Yahoo serialises its candles as float32, so NVDA's 190.01 arrives as
-// 190.00999450683594 — digits that are storage noise, not precision. Float32 carries
-// ~7 significant decimal digits, so re-reading the value at that width drops the tail
-// (and 1857.2299999999999 with it) before anything downstream counts it.
-const withoutFloatNoise = (value: number) => Number(value.toPrecision(7));
-
-// Decimals a value actually carries.
-const countPriceDecimals = (value: number) => {
-  if (!Number.isFinite(value) || value === 0) return 0;
-  const trimmed = Math.abs(withoutFloatNoise(value))
-    .toFixed(MAX_PRICE_DECIMALS)
-    .replace(/0+$/, '');
-  const dot = trimmed.indexOf('.');
-  return dot === -1 ? 0 : trimmed.length - dot - 1;
-};
-
-// Feeds send prices already aligned to the instrument's tick size, so a symbol's
-// real precision can be learned from its own values — no per-venue tick-size
-// endpoint needed, which matters because this app spans seven venues. Bucketing by
-// magnitude instead (">= 1 means 2 decimals") rendered XRP's 1.0802 as "1.08", so
-// live movement was invisible until a tick crossed a whole cent and the row looked
-// frozen. The remembered maximum is what keeps it from flickering back to "1.08"
-// on a tick that happens to land round.
-const priceDecimalsBySymbol = new Map<string, number>();
-
-// Equities are the exception to learning precision from the feed: they trade on a
-// regulated tick ($0.01 at or above $1, $0.0001 below it), yet odd-lot and
-// price-improved prints arrive finer than it — Alpaca sends NVDA closes like 211.105.
-// TradingView renders those at the instrument's tick via its per-symbol pricescale,
-// so the learned value is capped the same way instead of trailing a half-cent print.
-const getPriceDecimalsCap = (symbol: string, value: number) => {
-  if (!isYahooFinanceVenue(getSymbolVenue(symbol))) return MAX_PRICE_DECIMALS;
-  return Math.abs(value) >= 1 ? 2 : 4;
-};
-
-const getPriceDecimals = (symbol: string | null | undefined, value: number) => {
-  const observed = countPriceDecimals(value);
-  if (!symbol) return Math.max(observed, 2);
-  const cap = getPriceDecimalsCap(symbol, value);
-  const remembered = priceDecimalsBySymbol.get(symbol) ?? 0;
-  const decimals = Math.min(Math.max(remembered, observed, 2), cap);
-  if (decimals > remembered) priceDecimalsBySymbol.set(symbol, decimals);
-  return decimals;
-};
-
-const formatPrice = (price: number, decimals?: number) => {
-  if (!Number.isFinite(price)) return '-';
-  const fractionDigits = decimals ?? 2;
-  return price.toLocaleString(undefined, {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  });
-};
-
-const formatPriceScaleValue = (
-  value: number,
-  mode: PriceScaleMode,
-  basePrice: number,
-  decimals?: number
-) => {
-  if (!Number.isFinite(value)) return '-';
-  if (mode === 'percent') {
-    return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  }
-  if (mode === 'indexed-to-100') {
-    return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-
-  const price = mode === 'logarithmic' ? scaleValueToPrice(value, mode, basePrice) : value;
-  return formatPrice(price, decimals);
-};
-
-const formatPriceForScale = (
-  price: number,
-  mode: PriceScaleMode,
-  basePrice: number,
-  decimals?: number
-) => formatPriceScaleValue(priceToScaleValue(price, mode, basePrice), mode, basePrice, decimals);
 
 const EMOJI_DRAWING_FONT_STACK =
   '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
@@ -5470,15 +5243,6 @@ const getTextDrawingRenderModel = (
   }
 
   return model;
-};
-
-const formatCompact = (value: number) => {
-  if (!Number.isFinite(value)) return '-';
-
-  return Intl.NumberFormat(undefined, {
-    notation: 'compact',
-    maximumFractionDigits: 2,
-  }).format(value);
 };
 
 interface FibModelPoint {
@@ -15543,27 +15307,6 @@ function ChartWorkspaceContent() {
     event.currentTarget.style.cursor = getCanvasCursorForState('none', 'outside');
   };
 
-  const drawLinePath = (
-    ctx: CanvasRenderingContext2D,
-    points: Array<{ x: number; y: number }>,
-    strokeStyle: string,
-    lineWidth = 2
-  ) => {
-    if (points.length < 2) return;
-
-    ctx.strokeStyle = strokeStyle;
-    ctx.lineWidth = lineWidth;
-    ctx.beginPath();
-    points.forEach((point, index) => {
-      if (index === 0) {
-        ctx.moveTo(point.x, point.y);
-      } else {
-        ctx.lineTo(point.x, point.y);
-      }
-    });
-    ctx.stroke();
-  };
-
   interface DrawingSurfacePaintEnv {
     ctx: CanvasRenderingContext2D;
     paneIndex: number;
@@ -17609,690 +17352,91 @@ function ChartWorkspaceContent() {
       y: priceToY(candle.close),
     }));
 
-    const drawAreaFill = (points: Array<{ x: number; y: number }>, topColor: string, lineColor: string) => {
-      if (points.length === 0) return;
-      const areaFill = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.top + chartArea.height);
-      areaFill.addColorStop(0, topColor);
-      areaFill.addColorStop(1, hexToRgba(topColor, 0));
-
-      ctx.fillStyle = areaFill;
-      ctx.beginPath();
-      points.forEach((point, index) => {
-        if (index === 0) {
-          ctx.moveTo(point.x, point.y);
-        } else {
-          ctx.lineTo(point.x, point.y);
-        }
-      });
-      ctx.lineTo(points[points.length - 1].x, chartArea.top + chartArea.height);
-      ctx.lineTo(points[0].x, chartArea.top + chartArea.height);
-      ctx.closePath();
-      ctx.fill();
-      drawLinePath(ctx, points, lineColor, 2.2);
-    };
-
-    const drawCandleBodies = (
-      items: Array<{ candle: Candle; index: number }>,
-      bodyMode: 'filled' | 'hollow-by-trend'
-    ) => {
-      items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const highY = priceToY(candle.high);
-        const lowY = priceToY(candle.low);
-        const openY = priceToY(candle.open);
-        const closeY = priceToY(candle.close);
-        const isBullishBody = candle.close >= candle.open;
-        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
-        const trendColor =
-          bodyMode === 'hollow-by-trend'
-            ? candle.close >= prevClose
-              ? palette.green
-              : palette.red
-            : isBullishBody
-              ? palette.green
-              : palette.red;
-
-        ctx.strokeStyle = trendColor;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-        const bodyY = Math.min(openY, closeY);
-        const hollow = bodyMode === 'hollow-by-trend' && isBullishBody;
-
-        if (hollow) {
-          ctx.strokeStyle = trendColor;
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(
-            x - candleWidth / 2 + 0.7,
-            bodyY + 0.7,
-            Math.max(0, candleWidth - 1.4),
-            Math.max(0, bodyHeight - 1.4)
-          );
-        } else {
-          ctx.fillStyle = trendColor;
-          ctx.fillRect(x - candleWidth / 2, bodyY, candleWidth, bodyHeight);
-        }
-      });
-    };
-
-const drawVolumeScaledCandles = (items: Array<{ candle: Candle; index: number }>) => {
-const maxVolume = maxOf(items.map(({ candle }) => candle.volume), 1);
-items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const highY = priceToY(candle.high);
-        const lowY = priceToY(candle.low);
-        const openY = priceToY(candle.open);
-        const closeY = priceToY(candle.close);
-        const isBullish = candle.close >= candle.open;
-        const width = clamp((candle.volume / maxVolume) * candleSpacing * 0.92, 1, candleSpacing * 0.92);
-
-        ctx.strokeStyle = isBullish ? palette.green : palette.red;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-        const bodyY = Math.min(openY, closeY);
-        ctx.fillStyle = isBullish ? palette.green : palette.red;
-        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
-});
-};
-
-const drawVolumeFootprints = (items: Array<{ candle: Candle; index: number }>) => {
-if (items.length === 0) return;
-
-const targetRowPixels = compactChart ? 12 : 14;
-const scaleRowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
-const footprintWidth = Math.min(88, Math.max(1, candleSpacing * 0.9));
-const halfWidth = footprintWidth / 2;
-const showRowText = candleSpacing >= 44;
-const showSummary = candleSpacing >= 56;
-const footprintFontSize = clamp(candleSpacing * 0.14, 8, 11);
-
-ctx.save();
-ctx.font = getCanvasFont(footprintFontSize);
-ctx.textBaseline = 'middle';
-
-items.forEach(({ candle, index }) => {
-const rowSize = getPriceDeltaForScaleStep(
-candle.close,
-scaleRowSize,
-priceScaleMode,
-priceScaleBase
-);
-const footprint = computeVolumeFootprint(candle, renderCandles[index - 1], rowSize, {
-imbalancePercent: 300,
-maxRows: 72,
-valueAreaPercent: 70,
-});
-if (!footprint) return;
-
-const x = xForIndex(index);
-const left = x - halfWidth;
-const right = x + halfWidth;
-const highY = priceToY(candle.high);
-const lowY = priceToY(candle.low);
-const openY = priceToY(candle.open);
-const closeY = priceToY(candle.close);
-const trendColor = candle.close >= candle.open ? palette.green : palette.red;
-
-ctx.strokeStyle = hexToRgba(trendColor, 0.7);
-ctx.lineWidth = 1;
-ctx.beginPath();
-ctx.moveTo(x, highY);
-ctx.lineTo(x, lowY);
-ctx.stroke();
-
-const bodyTop = Math.min(openY, closeY);
-const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-ctx.strokeStyle = hexToRgba(trendColor, 0.68);
-ctx.strokeRect(x - Math.max(1, footprintWidth * 0.08), bodyTop, Math.max(2, footprintWidth * 0.16), bodyHeight);
-
-footprint.rows.forEach((row, rowIndex) => {
-const rowTopRaw = priceToY(row.priceHigh);
-const rowBottomRaw = priceToY(row.priceLow);
-const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
-const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
-const height = Math.max(1, bottom - top);
-if (bottom < chartArea.top || top > chartArea.top + chartArea.height) return;
-
-const buyIntensity = footprint.maxBuyVolume > 0 ? row.buyVolume / footprint.maxBuyVolume : 0;
-const sellIntensity = footprint.maxSellVolume > 0 ? row.sellVolume / footprint.maxSellVolume : 0;
-const buyWidth = Math.max(1, halfWidth * buyIntensity);
-const sellWidth = Math.max(1, halfWidth * sellIntensity);
-const rowCenterY = top + height / 2;
-const inValueArea = rowIndex >= footprint.valueAreaLowIndex && rowIndex <= footprint.valueAreaHighIndex;
-
-ctx.fillStyle = inValueArea ? hexToRgba(palette.textBright, theme === 'dark' ? 0.035 : 0.045) : hexToRgba(palette.textBright, 0.018);
-ctx.fillRect(left, top, footprintWidth, height);
-
-ctx.fillStyle = hexToRgba(palette.red, 0.1 + sellIntensity * 0.36);
-ctx.fillRect(x - sellWidth, top + 0.5, sellWidth, Math.max(1, height - 1));
-ctx.fillStyle = hexToRgba(palette.green, 0.1 + buyIntensity * 0.36);
-ctx.fillRect(x, top + 0.5, buyWidth, Math.max(1, height - 1));
-
-if (rowIndex === footprint.pocIndex) {
-ctx.strokeStyle = hexToRgba(palette.ma, 0.9);
-ctx.lineWidth = 1;
-ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, footprintWidth - 1), Math.max(1, height - 1));
-}
-
-if (row.sellImbalance) {
-ctx.strokeStyle = hexToRgba(palette.red, 0.95);
-ctx.lineWidth = 2;
-ctx.beginPath();
-ctx.moveTo(left + 1, top + 1);
-ctx.lineTo(left + 1, bottom - 1);
-ctx.stroke();
-}
-
-if (row.buyImbalance) {
-ctx.strokeStyle = hexToRgba(palette.green, 0.95);
-ctx.lineWidth = 2;
-ctx.beginPath();
-ctx.moveTo(right - 1, top + 1);
-ctx.lineTo(right - 1, bottom - 1);
-ctx.stroke();
-}
-
-if (showRowText && height >= 8 && halfWidth >= 18) {
-// TradingView highlights imbalanced sides by coloring the number itself.
-const neutralText = theme === 'dark' ? 'rgba(255, 250, 255, 0.82)' : 'rgba(31, 22, 51, 0.78)';
-ctx.textAlign = 'right';
-ctx.fillStyle = row.sellImbalance ? hexToRgba(palette.red, 1) : neutralText;
-ctx.fillText(formatCompact(row.sellVolume), x - 3, rowCenterY, halfWidth - 5);
-ctx.textAlign = 'left';
-ctx.fillStyle = row.buyImbalance ? hexToRgba(palette.green, 1) : neutralText;
-ctx.fillText(formatCompact(row.buyVolume), x + 3, rowCenterY, halfWidth - 5);
-}
-});
-
-const valueAreaHigh = footprint.rows[footprint.valueAreaHighIndex];
-const valueAreaLow = footprint.rows[footprint.valueAreaLowIndex];
-if (valueAreaHigh && valueAreaLow) {
-const vahY = priceToY(valueAreaHigh.priceHigh);
-const valY = priceToY(valueAreaLow.priceLow);
-ctx.strokeStyle = hexToRgba(palette.textBright, 0.46);
-ctx.lineWidth = 1;
-ctx.beginPath();
-ctx.moveTo(left, vahY);
-ctx.lineTo(right, vahY);
-ctx.moveTo(left, valY);
-ctx.lineTo(right, valY);
-ctx.stroke();
-}
-
-if (showSummary) {
-const summaryY = clamp(priceToY(candle.low) + 12, chartArea.top + 8, chartArea.top + chartArea.height - 8);
-const deltaPrefix = footprint.delta > 0 ? '+' : '';
-const summaryText = candleSpacing >= 72
-? `${formatCompact(footprint.totalVolume)} ${deltaPrefix}${formatCompact(footprint.delta)}`
-: `Δ ${deltaPrefix}${formatCompact(footprint.delta)}`;
-ctx.fillStyle = hexToRgba(footprint.delta >= 0 ? palette.green : palette.red, 0.9);
-ctx.textAlign = 'center';
-ctx.fillText(summaryText, x, summaryY, footprintWidth + 18);
-}
-});
-
-    ctx.restore();
-  };
-
-  const drawTimePriceOpportunity = (items: Array<{ candle: Candle; index: number }>) => {
-    if (items.length === 0) return;
-
-    const targetRowPixels = compactChart ? 12 : 14;
-    const scaleRowSize = paddedPriceRange * (targetRowPixels / Math.max(1, chartArea.height));
-    const rangeMidpointPrice = scaleValueToPrice(
-      (minPaddedPrice + maxPaddedPrice) / 2,
+    // Everything `features/chart/lib/painters/{series,candles}` needs out of this scope.
+    // Built once per draw so the style switch below reads as a dispatch table, not a
+    // closure soup. `ChartCandlePaintEnv` is the wider of the two — each painter still
+    // declares the subset it destructures, so a wider object shares nothing extra.
+    const seriesPaintEnv: ChartCandlePaintEnv = {
+      ctx,
+      palette,
+      chartArea,
+      candleWidth,
+      candleSpacing,
+      compactChart,
+      theme,
+      timeframe,
+      paddedPriceRange,
+      minPaddedPrice,
+      maxPaddedPrice,
       priceScaleMode,
-      priceScaleBase
-    );
-    const rowSize = getPriceDeltaForScaleStep(
-      rangeMidpointPrice,
-      scaleRowSize,
-      priceScaleMode,
-      priceScaleBase
-    );
-    const profiles = computeTimePriceOpportunityProfiles(
-      items.map(({ candle, index }) => ({ ...candle, sourceIndex: index })),
-      rowSize,
-      {
-        initialBalanceBlockCount: 2,
-        maxRows: 84,
-        period: getTimePriceOpportunityPeriod(timeframe),
-        valueAreaPercent: 70,
-      }
-    );
-
-    if (profiles.length === 0) return;
-
-    const letterFontSize = clamp(candleSpacing * 0.24, 7, 11);
-    const summaryFontSize = clamp(candleSpacing * 0.18, 8, 10);
-    const showSummary = !compactChart && candleSpacing >= 5;
-
-    drawLinePath(ctx, closePoints, hexToRgba(palette.line, 0.58), 1.4);
-
-    ctx.save();
-    ctx.textBaseline = 'middle';
-
-    profiles.forEach((profile) => {
-      const periodLeft = clamp(
-        xForIndex(profile.sourceStartIndex) - candleSpacing / 2,
-        chartArea.left,
-        chartArea.left + chartArea.width
-      );
-      const periodRight = clamp(
-        xForIndex(profile.sourceEndIndex) + candleSpacing / 2,
-        chartArea.left,
-        chartArea.left + chartArea.width
-      );
-      const profileWidth = Math.max(1, periodRight - periodLeft);
-      const profileInset = clamp(candleSpacing * 0.28, 2, 9);
-      const availableWidth = Math.max(1, profileWidth - profileInset * 2);
-      const maxRowBlocks = Math.max(1, profile.maxTpoCount);
-      const cellWidth = clamp(Math.min(candleSpacing * 0.78, availableWidth / maxRowBlocks), 2.2, 12);
-      const profileBodyWidth = Math.min(availableWidth, maxRowBlocks * cellWidth);
-      const showLetters = cellWidth >= 7 && letterFontSize >= 7.5 && !compactChart;
-      const profileStartX = periodLeft + profileInset;
-
-      ctx.strokeStyle = hexToRgba(palette.gridStrong, theme === 'dark' ? 0.72 : 0.55);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(periodLeft + 0.5, chartArea.top);
-      ctx.lineTo(periodLeft + 0.5, chartArea.top + chartArea.height);
-      ctx.stroke();
-
-      profile.rows.forEach((row, rowIndex) => {
-        if (row.tpoCount === 0) return;
-
-        const rowTopRaw = priceToY(row.priceHigh);
-        const rowBottomRaw = priceToY(row.priceLow);
-        const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw));
-        const bottom = Math.min(chartArea.top + chartArea.height, Math.max(rowTopRaw, rowBottomRaw));
-        const height = Math.max(1, bottom - top);
-        const centerY = top + height / 2;
-        const inValueArea = rowIndex >= profile.valueAreaLowIndex && rowIndex <= profile.valueAreaHighIndex;
-        const rowWidth = Math.min(profileBodyWidth, row.tpoCount * cellWidth);
-
-        ctx.fillStyle = inValueArea
-          ? hexToRgba(palette.textBright, theme === 'dark' ? 0.055 : 0.07)
-          : hexToRgba(palette.textBright, 0.022);
-        ctx.fillRect(profileStartX, top, rowWidth, height);
-
-        row.letters.forEach((letter, letterIndex) => {
-          const blockX = profileStartX + letterIndex * cellWidth;
-          if (blockX > periodRight - 1) return;
-
-          const blockIndex = row.blockIndices[letterIndex] ?? letterIndex;
-          const blockAlpha = 0.22 + ((blockIndex % 26) / 25) * 0.42;
-          const blockColor = blockIndex % 52 < 26 ? palette.green : palette.ma;
-
-          ctx.fillStyle = hexToRgba(blockColor, blockAlpha);
-          ctx.fillRect(blockX + 0.5, top + 0.5, Math.max(1, cellWidth - 1), Math.max(1, height - 1));
-
-          if (showLetters && height >= 8) {
-            ctx.fillStyle = theme === 'dark' ? 'rgba(246, 248, 255, 0.84)' : 'rgba(18, 27, 38, 0.76)';
-            ctx.font = getCanvasFont(letterFontSize);
-            ctx.textAlign = 'center';
-            ctx.fillText(letter, blockX + cellWidth / 2, centerY, Math.max(1, cellWidth - 1));
-          }
-        });
-
-        if (rowIndex === profile.pocIndex) {
-          ctx.strokeStyle = hexToRgba(palette.ma, 0.95);
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(profileStartX + 0.5, top + 0.5, rowWidth, Math.max(1, height - 1));
-        }
-
-        if (row.isSinglePrint) {
-          ctx.fillStyle = hexToRgba(palette.red, 0.82);
-          ctx.fillRect(profileStartX + rowWidth + 1, top + 1, 2, Math.max(1, height - 2));
-        }
-      });
-
-      const pocRow = profile.rows[profile.pocIndex];
-      const valueAreaHigh = profile.rows[profile.valueAreaHighIndex];
-      const valueAreaLow = profile.rows[profile.valueAreaLowIndex];
-      const labelX = clamp(profileStartX + profileBodyWidth + 4, periodLeft + 18, periodRight - 4);
-
-      ctx.lineWidth = 1;
-      if (valueAreaHigh && valueAreaLow) {
-        const vahY = priceToY(valueAreaHigh.priceHigh);
-        const valY = priceToY(valueAreaLow.priceLow);
-        ctx.strokeStyle = hexToRgba(palette.textBright, 0.44);
-        ctx.beginPath();
-        ctx.moveTo(profileStartX, vahY);
-        ctx.lineTo(periodRight, vahY);
-        ctx.moveTo(profileStartX, valY);
-        ctx.lineTo(periodRight, valY);
-        ctx.stroke();
-      }
-
-      if (pocRow) {
-        const pocY = priceToY((pocRow.priceHigh + pocRow.priceLow) / 2);
-        ctx.strokeStyle = hexToRgba(palette.ma, 0.86);
-        ctx.beginPath();
-        ctx.moveTo(profileStartX, pocY);
-        ctx.lineTo(periodRight, pocY);
-        ctx.stroke();
-      }
-
-      const midpointY = priceToY(profile.midpointPrice);
-      ctx.strokeStyle = hexToRgba(palette.textBright, 0.32);
-      ctx.setLineDash([3, 4]);
-      ctx.beginPath();
-      ctx.moveTo(profileStartX, midpointY);
-      ctx.lineTo(periodRight, midpointY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const initialBalanceHighY = priceToY(profile.initialBalanceHigh);
-      const initialBalanceLowY = priceToY(profile.initialBalanceLow);
-      const initialBalanceX = periodLeft + 2;
-      ctx.strokeStyle = hexToRgba(palette.line, 0.76);
-      ctx.beginPath();
-      ctx.moveTo(initialBalanceX, initialBalanceHighY);
-      ctx.lineTo(initialBalanceX, initialBalanceLowY);
-      ctx.moveTo(initialBalanceX, initialBalanceHighY);
-      ctx.lineTo(initialBalanceX + 5, initialBalanceHighY);
-      ctx.moveTo(initialBalanceX, initialBalanceLowY);
-      ctx.lineTo(initialBalanceX + 5, initialBalanceLowY);
-      ctx.stroke();
-
-      if (showSummary && profileWidth >= 72) {
-        const summaryY = clamp(priceToY(profile.high) + 12, chartArea.top + 10, chartArea.top + chartArea.height - 10);
-        const pocPrice = pocRow ? (pocRow.priceHigh + pocRow.priceLow) / 2 : profile.close;
-        ctx.font = getCanvasFont(summaryFontSize);
-        ctx.fillStyle = hexToRgba(palette.textBright, 0.78);
-        ctx.textAlign = 'left';
-        ctx.fillText(`TPO ${profile.totalTpo}  POC ${formatPrice(pocPrice)}`, profileStartX, summaryY, Math.max(36, periodRight - profileStartX - 4));
-      }
-
-      if (profile.hasPoorHigh && profileWidth >= 40) {
-        ctx.font = getCanvasFont(summaryFontSize);
-        ctx.fillStyle = hexToRgba(palette.red, 0.9);
-        ctx.textAlign = 'right';
-        ctx.fillText('PH', labelX, priceToY(profile.high) + 6, 22);
-      }
-
-      if (profile.hasPoorLow && profileWidth >= 40) {
-        ctx.font = getCanvasFont(summaryFontSize);
-        ctx.fillStyle = hexToRgba(palette.red, 0.9);
-        ctx.textAlign = 'right';
-        ctx.fillText('PL', labelX, priceToY(profile.low) - 6, 22);
-      }
-    });
-
-    ctx.restore();
-  };
-
-  const drawBars = (items: Array<{ candle: Candle; index: number }>) => {
-const tick = Math.max(2, candleWidth * 0.42);
-items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const isBullish = candle.close >= candle.open;
-        ctx.strokeStyle = isBullish ? palette.green : palette.red;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(x, priceToY(candle.high));
-        ctx.lineTo(x, priceToY(candle.low));
-        ctx.moveTo(x - tick, priceToY(candle.open));
-        ctx.lineTo(x, priceToY(candle.open));
-        ctx.moveTo(x, priceToY(candle.close));
-        ctx.lineTo(x + tick, priceToY(candle.close));
-        ctx.stroke();
-      });
-    };
-
-    const drawHighLow = (items: Array<{ candle: Candle; index: number }>) => {
-      ctx.strokeStyle = palette.line;
-      ctx.lineWidth = Math.max(1.4, candleWidth * 0.3);
-      items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        ctx.beginPath();
-        ctx.moveTo(x, priceToY(candle.high));
-        ctx.lineTo(x, priceToY(candle.low));
-        ctx.stroke();
-      });
-    };
-
-    const drawColumns = (items: Array<{ candle: Candle; index: number }>) => {
-      const bottomY = chartArea.top + chartArea.height;
-      items.forEach(({ candle, index }) => {
-        const x = xForIndex(index);
-        const prevClose = renderCandles[index - 1]?.close ?? candle.open;
-        const isBullish = candle.close >= prevClose;
-        const closeY = priceToY(candle.close);
-        ctx.fillStyle = hexToRgba(isBullish ? palette.green : palette.red, 0.6);
-        ctx.fillRect(x - candleWidth / 2, Math.min(closeY, bottomY), candleWidth, Math.abs(bottomY - closeY));
-      });
-    };
-
-    const drawSteppedOrMarkerLine = (points: Array<{ x: number; y: number }>, mode: 'step' | 'markers') => {
-      if (points.length === 0) return;
-      if (mode === 'step') {
-        const stepped: Array<{ x: number; y: number }> = [];
-        points.forEach((point, index) => {
-          if (index > 0) stepped.push({ x: point.x, y: points[index - 1].y });
-          stepped.push(point);
-        });
-        drawLinePath(ctx, stepped, palette.line, 2.2);
-      } else {
-        drawLinePath(ctx, points, palette.line, 2.2);
-        ctx.fillStyle = palette.line;
-        points.forEach((point) => {
-          ctx.beginPath();
-          ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      }
-    };
-
-    const drawHlcArea = () => {
-      if (visibleIndexedCandles.length === 0) return;
-      const highPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.high) }));
-      const lowPoints = visibleIndexedCandles.map(({ candle, index }) => ({ x: xForIndex(index), y: priceToY(candle.low) }));
-
-      ctx.fillStyle = hexToRgba(palette.line, 0.14);
-      ctx.beginPath();
-      highPoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
-      for (let index = lowPoints.length - 1; index >= 0; index -= 1) ctx.lineTo(lowPoints[index].x, lowPoints[index].y);
-      ctx.closePath();
-      ctx.fill();
-
-      drawLinePath(ctx, highPoints, palette.green, 1.3);
-      drawLinePath(ctx, lowPoints, palette.red, 1.3);
-      drawLinePath(ctx, closePoints, palette.line, 2);
-    };
-
-    const drawBaseline = () => {
-      if (closePoints.length === 0) return;
-      const visiblePrices = visibleIndexedCandles.map(({ candle }) => candle.close);
-      const baselinePrice = (maxOf(visiblePrices) + minOf(visiblePrices)) / 2;
-      const baselineY = priceToY(baselinePrice);
-      const topY = chartArea.top;
-      const bottomY = chartArea.top + chartArea.height;
-
-      const drawHalf = (farEdgeY: number, color: string) => {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(chartArea.left, Math.min(farEdgeY, baselineY), chartArea.width, Math.abs(farEdgeY - baselineY));
-        ctx.clip();
-
-        const gradient = ctx.createLinearGradient(0, farEdgeY, 0, baselineY);
-        gradient.addColorStop(0, hexToRgba(color, 0.32));
-        gradient.addColorStop(1, hexToRgba(color, 0.03));
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        closePoints.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
-        ctx.lineTo(closePoints[closePoints.length - 1].x, baselineY);
-        ctx.lineTo(closePoints[0].x, baselineY);
-        ctx.closePath();
-        ctx.fill();
-
-        drawLinePath(ctx, closePoints, color, 2.2);
-        ctx.restore();
-      };
-
-      drawHalf(topY, palette.green);
-      drawHalf(bottomY, palette.red);
-
-      ctx.save();
-      ctx.strokeStyle = hexToRgba(palette.text, 0.4);
-      ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, baselineY);
-      ctx.lineTo(chartArea.left + chartArea.width, baselineY);
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    const drawBrickSeries = (bricks: Brick[]) => {
-      if (bricks.length === 0) return;
-      const spacing = chartArea.width / Math.max(1, bricks.length);
-      const width = clamp(spacing * 0.7, 1, 26);
-
-      bricks.forEach((brick, i) => {
-        const x = chartArea.left + (i + 0.5) * spacing;
-        const isBullish = brick.close >= brick.open;
-        const color = isBullish ? palette.green : palette.red;
-        const highY = priceToY(brick.high);
-        const lowY = priceToY(brick.low);
-        const openY = priceToY(brick.open);
-        const closeY = priceToY(brick.close);
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-        const bodyY = Math.min(openY, closeY);
-        ctx.fillStyle = color;
-        ctx.fillRect(x - width / 2, bodyY, width, bodyHeight);
-      });
-    };
-
-    const drawKagiLine = (points: KagiPoint[]) => {
-      if (points.length < 2) return;
-      const spacing = chartArea.width / Math.max(1, points.length - 1);
-      const xAt = (i: number) => chartArea.left + i * spacing;
-
-      for (let i = 1; i < points.length; i += 1) {
-        const prev = points[i - 1];
-        const current = points[i];
-        const prevY = priceToY(prev.price);
-        const currentY = priceToY(current.price);
-
-        ctx.strokeStyle = current.yang ? palette.green : palette.red;
-        ctx.lineWidth = current.yang ? 2.4 : 1.4;
-        ctx.beginPath();
-        ctx.moveTo(xAt(i - 1), prevY);
-        ctx.lineTo(xAt(i), prevY);
-        ctx.lineTo(xAt(i), currentY);
-        ctx.stroke();
-      }
-    };
-
-    const drawPointFigureColumns = (columns: PFColumn[], boxSize: number) => {
-      if (columns.length === 0 || boxSize <= 0) return;
-      const spacing = chartArea.width / Math.max(1, columns.length);
-      const colWidth = clamp(spacing * 0.8, 4, 30);
-
-      columns.forEach((column, i) => {
-        const x = chartArea.left + (i + 0.5) * spacing;
-        const color = column.type === 'X' ? palette.green : palette.red;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1.2, colWidth * 0.09);
-
-        column.boxes.forEach((boxPrice) => {
-          const y = priceToY(boxPrice);
-          const nextBoxY = priceToY(boxPrice + boxSize);
-          if (!Number.isFinite(y) || !Number.isFinite(nextBoxY)) return;
-          const boxPixelHeight = Math.max(2, Math.abs(nextBoxY - y));
-          const half = Math.min(colWidth, boxPixelHeight) * 0.36;
-          ctx.beginPath();
-          if (column.type === 'X') {
-            ctx.moveTo(x - half, y - half);
-            ctx.lineTo(x + half, y + half);
-            ctx.moveTo(x + half, y - half);
-            ctx.lineTo(x - half, y + half);
-          } else {
-            ctx.arc(x, y, half, 0, Math.PI * 2);
-          }
-          ctx.stroke();
-        });
-      });
+      priceScaleBase,
+      renderCandles,
+      closePoints,
+      visibleIndexedCandles,
+      priceToY,
+      xForIndex,
     };
 
     switch (chartStyle) {
       case 'area':
         drawAreaFill(
+          seriesPaintEnv,
           closePoints,
           theme === 'dark' ? 'rgba(85, 167, 255, 0.34)' : 'rgba(11, 114, 217, 0.28)',
           palette.line
         );
         break;
       case 'baseline':
-        drawBaseline();
+        drawBaseline(seriesPaintEnv);
         break;
       case 'hlc-area':
-        drawHlcArea();
+        drawHlcArea(seriesPaintEnv);
         break;
       case 'line':
         drawLinePath(ctx, closePoints, palette.line, 2.2);
         break;
       case 'line-markers':
-        drawSteppedOrMarkerLine(closePoints, 'markers');
+        drawSteppedOrMarkerLine(seriesPaintEnv, closePoints, 'markers');
         break;
       case 'step-line':
-        drawSteppedOrMarkerLine(closePoints, 'step');
+        drawSteppedOrMarkerLine(seriesPaintEnv, closePoints, 'step');
         break;
       case 'bars':
-        drawBars(visibleIndexedCandles);
+        drawBars(seriesPaintEnv, visibleIndexedCandles);
         break;
       case 'columns':
-        drawColumns(visibleIndexedCandles);
+        drawColumns(seriesPaintEnv, visibleIndexedCandles);
         break;
       case 'high-low':
-        drawHighLow(visibleIndexedCandles);
+        drawHighLow(seriesPaintEnv, visibleIndexedCandles);
         break;
       case 'hollow-candles':
-        drawCandleBodies(visibleIndexedCandles, 'hollow-by-trend');
+        drawCandleBodies(seriesPaintEnv, visibleIndexedCandles, 'hollow-by-trend');
         break;
-case 'volume-candles':
-drawVolumeScaledCandles(visibleIndexedCandles);
-break;
-case 'volume-footprint':
-drawVolumeFootprints(visibleIndexedCandles);
-break;
-case 'time-price-opportunity':
-drawTimePriceOpportunity(visibleIndexedCandles);
-break;
-case 'renko':
-case 'range':
-case 'line-break':
-        drawBrickSeries(nonStandardBricks);
+      case 'volume-candles':
+        drawVolumeScaledCandles(seriesPaintEnv, visibleIndexedCandles);
+        break;
+      case 'volume-footprint':
+        drawVolumeFootprints(seriesPaintEnv, visibleIndexedCandles);
+        break;
+      case 'time-price-opportunity':
+        drawTimePriceOpportunity(seriesPaintEnv, visibleIndexedCandles);
+        break;
+      case 'renko':
+      case 'range':
+      case 'line-break':
+        drawBrickSeries(seriesPaintEnv, nonStandardBricks);
         break;
       case 'kagi':
-        drawKagiLine(nonStandardKagiPoints);
+        drawKagiLine(seriesPaintEnv, nonStandardKagiPoints);
         break;
       case 'point-figure':
-        drawPointFigureColumns(nonStandardPfColumns, nonStandardBoxSize);
+        drawPointFigureColumns(seriesPaintEnv, nonStandardPfColumns, nonStandardBoxSize);
         break;
       case 'candles':
       case 'heikin-ashi':
       default:
-        drawCandleBodies(visibleIndexedCandles, 'filled');
+        drawCandleBodies(seriesPaintEnv, visibleIndexedCandles, 'filled');
         break;
     }
 
