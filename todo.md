@@ -153,11 +153,35 @@ the bundle half of that table.
             **ESLint caught a stale import on five of five extractions** —
             `getFittedCanvasFontSize`, whose only caller was the axis-label subtext. `tsc` was
             silent about it.
-      - [ ] 6.2d the indicator panes out of `drawChart` — the volume bars and the
-            oscillator-pane loop (~170 lines). Deliberately not in 6.2c: they are indicator
-            rendering, not chart chrome, and they need `getIndicatorDefinition`,
-            `drawIndicatorFills`, `drawIndicatorSeriesLine`, `lastDrawableIndex`,
-            `formatIndicatorNumber` and `createPriceTicks` rather than the chrome env.
+      - [x] 6.2d the indicator panes out of `drawChart` — the volume bars and the
+            oscillator-pane loop, 25,795 → 25,307. Deliberately not in 6.2c: they are
+            indicator rendering, not chart chrome. **`drawChart` is now fully decomposed.**
+            - [x] `lib/price-axis.ts` gains `createPriceTicks`; `calculateNiceInterval`
+                  moved with it and stays **private** — its only caller is `createPriceTicks`.
+                  They are tick geometry, and the module already owns the axis's.
+            - [x] `lib/painters/indicators.ts` — the five helpers that had callers on
+                  **both** sides of the split, so they moved first, in the same commit:
+                  `formatIndicatorNumber`, `lastDrawableIndex`, `drawIndicatorSeriesLine`,
+                  `drawIndicatorFills`, `drawIndicatorMarkers` (+ the
+                  `IndicatorComputedLine` alias) — then the two blocks themselves as
+                  `drawVolumeBars` and `drawOscillatorPanes`.
+            **One env, not two.** 6.2c's chrome env had to split on draw order; this one
+            does not — both blocks run at the same point, after the price-axis label
+            stack and before the axis frame. `ChartIndicatorPaintEnv` is 16 fields, built
+            once per draw. The volume guard (`paneShowVolume && volumeArea.height > 0`)
+            stays at the call site, the way the replay guard does. No new types were
+            needed: `OscillatorPaneArea`/`ViewRange`/`ChartSettingsState` were already in
+            `types/rendering.ts`, `IndexedCandle` in `painters/series.ts`, and
+            `IndicatorComputedSeries`/`ActiveIndicator`/`getIndicatorDefinition` already
+            came from `@/lib/indicators`.
+            **ESLint found nothing — the first extraction where it didn't, so the silence
+            was canary-checked rather than trusted.** Injecting an unused import into
+            `price-axis.ts` produced the expected `no-unused-vars` error, so the rule does
+            fire on these files. Nothing went stale because every import the moved code
+            used (`formatCompact`, `clipToPlotArea`, `getCanvasFont`, `minOf`/`maxOf`,
+            `getIndicatorDefinition`, `formatPrice`) still has a caller left behind.
+            **`drawOscillatorPanes` is unreachable and the green run does not cover it** —
+            see the coverage note below.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -393,6 +417,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
 | `074ee1e` | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
 | `4eec761` | `lib/painters/chrome.ts` + `plot-geometry`/`price-axis`/`time-format` + 6 types | 26,355 → 25,795 |
+| (6.2d) | `lib/painters/indicators.ts` + `createPriceTicks` into `price-axis.ts` | 25,795 → 25,307 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
@@ -504,6 +529,28 @@ land there); `priceScaleLabelCount` ≥ 1; and 589 of 1,070 columns changing whe
 enters the plot, against a drift control of 0. That proves grid, label stack and crosshair
 all still paint and still react. It does **not** prove the bytes match the old tree — recipe
 steps 3 and 5 are what did that.
+
+**6.2d — the coverage grep found something better than a spec gap: one of the two moved
+blocks is unreachable.** `getChartVisualLayout` is called exactly once in the whole
+component, from `drawChart`, and it passes `oscillatorIndicators: []`
+(`ChartWorkspace.tsx:16599`). So `oscillatorPaneAreas` is **always** empty and the
+oscillator loop — now `drawOscillatorPanes` — never executes. The RSI/MACD panes that
+`indicator-pane-sizes.spec.ts` drives in 9 green specs render through the *separate*
+`drawIndicatorPane` path (~line 9000), which stayed in the component; they are not this
+loop. No probe, pixel or otherwise, can cover the moved block, so recipe step 3 is its
+only proof — which is exactly the case the handoff already makes for byte-diffing.
+
+Left in place rather than deleted: 6.2 is a move, and removing a dead branch is a
+behavior decision that belongs in its own change with its own reasoning. Flagged here so
+the next session does not rediscover it. **Do not read the emptiness as a bug to fix
+inside a decomposition commit.**
+
+The rest of 6.2d *is* covered, and by the default path rather than an opt-in one:
+`DEFAULT_ACTIVE_INDICATORS` seeds a volume indicator and an SMA-20, and
+`showVolumePane` defaults to `true`, so `drawVolumeBars` and `drawIndicatorSeriesLine`
+run on every chart-rendering spec in the suite, and `createPriceTicks`,
+`lastDrawableIndex`, `drawIndicatorFills` and `formatIndicatorNumber` run through the
+stacked indicator panes as well.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
