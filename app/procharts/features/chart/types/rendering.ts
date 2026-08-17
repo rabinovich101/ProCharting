@@ -29,6 +29,23 @@ export interface PriceRange {
   maxPrice: number;
 }
 
+export type PriceScaleMode = 'regular' | 'percent' | 'indexed-to-100' | 'logarithmic';
+
+export type PriceScalePosition = 'left' | 'right';
+
+export interface PriceScaleAppearance {
+  position: PriceScalePosition;
+  showSymbolNameLabel: boolean;
+  showLastPriceLabel: boolean;
+  showPreviousCloseLabel: boolean;
+  showHighLowLabels: boolean;
+  showCountdown: boolean;
+  avoidLabelOverlap: boolean;
+  showLastPriceLine: boolean;
+  showPreviousCloseLine: boolean;
+  showHighLowLines: boolean;
+}
+
 export interface Palette {
   canvasTop: string;
   canvasBottom: string;

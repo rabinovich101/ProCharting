@@ -171,6 +171,26 @@ import {
 } from '@/features/chart/lib/canvas-text';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
+import {
+  formatPrice,
+  formatPriceForScale,
+  formatPriceScaleValue,
+  getPriceDecimals,
+} from '@/features/chart/lib/price-format';
+import {
+  chartYToPrice,
+  formatPriceToBarRatio,
+  getPriceDeltaForScaleStep,
+  getPriceScaleBase,
+  getPriceToBarRatio,
+  isLatestCandleVisible,
+  priceToChartY,
+  priceToScaleValue,
+  resizePriceRangeToBarRatio,
+  scalePriceRange,
+  scaleValueToPrice,
+  translatePriceByScaleDelta,
+} from '@/features/chart/lib/price-scale';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -194,6 +214,9 @@ import type {
   MousePosition,
   Palette,
   PriceRange,
+  PriceScaleAppearance,
+  PriceScaleMode,
+  PriceScalePosition,
   RailZoomMarquee,
   ThemeName,
   ViewRange,
@@ -291,20 +314,6 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'point-figure',
   'range',
 ]);
-type PriceScaleMode = 'regular' | 'percent' | 'indexed-to-100' | 'logarithmic';
-type PriceScalePosition = 'left' | 'right';
-interface PriceScaleAppearance {
-  position: PriceScalePosition;
-  showSymbolNameLabel: boolean;
-  showLastPriceLabel: boolean;
-  showPreviousCloseLabel: boolean;
-  showHighLowLabels: boolean;
-  showCountdown: boolean;
-  avoidLabelOverlap: boolean;
-  showLastPriceLine: boolean;
-  showPreviousCloseLine: boolean;
-  showHighLowLines: boolean;
-}
 type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
@@ -4553,215 +4562,10 @@ const getBybitStreamTopic = (symbol: string, timeframe: string) =>
   `kline.${OUR_TO_BYBIT_INTERVAL[timeframe] ?? timeframe}.${stripExchangePrefix(symbol)}`;
 
 
-const scalePriceRange = (range: PriceRange, anchorPrice: number, scaleFactor: number): PriceRange => {
-  const factor = clamp(scaleFactor, 0.05, 20);
-
-  return {
-    minPrice: anchorPrice - (anchorPrice - range.minPrice) * factor,
-    maxPrice: anchorPrice + (range.maxPrice - anchorPrice) * factor,
-  };
-};
-
-const priceToChartY = (
-  price: number,
-  range: PriceRange,
-  chartArea: ChartCanvasArea,
-  inverted: boolean
-) => {
-  const priceSpan = range.maxPrice - range.minPrice || 1;
-  const priceRatio = (price - range.minPrice) / priceSpan;
-  return chartArea.top + (inverted ? priceRatio : 1 - priceRatio) * chartArea.height;
-};
-
-const chartYToPrice = (
-  y: number,
-  range: PriceRange,
-  chartArea: ChartCanvasArea,
-  inverted: boolean
-) => {
-  const yRatio = clamp((y - chartArea.top) / Math.max(1, chartArea.height), 0, 1);
-  const priceRatio = inverted ? yRatio : 1 - yRatio;
-  return range.minPrice + priceRatio * (range.maxPrice - range.minPrice);
-};
-
-const normalizePriceScaleBase = (basePrice: number) =>
-  Number.isFinite(basePrice) && Math.abs(basePrice) > Number.EPSILON ? basePrice : 1;
-
-const priceToScaleValue = (price: number, mode: PriceScaleMode, basePrice: number) => {
-  if (!Number.isFinite(price)) return Number.NaN;
-
-  const base = normalizePriceScaleBase(basePrice);
-  switch (mode) {
-    case 'percent':
-      return (price / base - 1) * 100;
-    case 'indexed-to-100':
-      return (price / base) * 100;
-    case 'logarithmic':
-      return price > 0 ? Math.log10(price) : Number.NaN;
-    default:
-      return price;
-  }
-};
-
-const scaleValueToPrice = (value: number, mode: PriceScaleMode, basePrice: number) => {
-  const base = normalizePriceScaleBase(basePrice);
-  switch (mode) {
-    case 'percent':
-      return base * (1 + value / 100);
-    case 'indexed-to-100':
-      return base * (value / 100);
-    case 'logarithmic':
-      return 10 ** value;
-    default:
-      return value;
-  }
-};
-
-const getPriceScaleBase = (candles: Candle[], viewRange: ViewRange) => {
-  const firstVisibleIndex = clamp(Math.floor(viewRange.startIndex), 0, Math.max(0, candles.length - 1));
-  const basePrice = candles[firstVisibleIndex]?.close ?? candles[0]?.close ?? 1;
-  return normalizePriceScaleBase(basePrice);
-};
-
-const translatePriceByScaleDelta = (
-  price: number,
-  delta: number,
-  mode: PriceScaleMode,
-  basePrice: number
-) => {
-  const scaleValue = priceToScaleValue(price, mode, basePrice);
-  return Number.isFinite(scaleValue)
-    ? scaleValueToPrice(scaleValue + delta, mode, basePrice)
-    : price;
-};
-
-const getPriceDeltaForScaleStep = (
-  price: number,
-  step: number,
-  mode: PriceScaleMode,
-  basePrice: number
-) => {
-  const translatedPrice = translatePriceByScaleDelta(price, step, mode, basePrice);
-  const delta = Math.abs(translatedPrice - price);
-  return Number.isFinite(delta) && delta > Number.EPSILON
-    ? delta
-    : Math.max(Number.EPSILON, Math.abs(price) * 0.0001);
-};
-
-const getVisibleBarCount = (viewRange: ViewRange) =>
-  Math.max(1, viewRange.endIndex - viewRange.startIndex);
-
-const isLatestCandleVisible = (viewRange: ViewRange, candleCount: number) =>
-  viewRange.startIndex < candleCount && viewRange.endIndex >= candleCount;
-
-const getPriceToBarRatio = (range: PriceRange, viewRange: ViewRange) =>
-  (range.maxPrice - range.minPrice) / getVisibleBarCount(viewRange);
-
-const resizePriceRangeToBarRatio = (
-  range: PriceRange,
-  viewRange: ViewRange,
-  priceToBarRatio: number
-): PriceRange => {
-  const centerPrice = (range.minPrice + range.maxPrice) / 2;
-  const nextSpan = Math.max(Number.EPSILON, priceToBarRatio * getVisibleBarCount(viewRange));
-
-  return {
-    minPrice: centerPrice - nextSpan / 2,
-    maxPrice: centerPrice + nextSpan / 2,
-  };
-};
-
 const getLockedPriceRangeForView = (pane: ChartPaneState, viewRange: ViewRange) =>
   pane.lockedPriceToBarRatio && pane.manualPriceRange
     ? resizePriceRangeToBarRatio(pane.manualPriceRange, viewRange, pane.lockedPriceToBarRatio)
     : pane.manualPriceRange;
-
-const formatPriceToBarRatio = (ratio: number | null) => {
-  if (!ratio || !Number.isFinite(ratio)) return '—';
-  const fractionDigits = ratio >= 1 ? 4 : ratio >= 0.01 ? 6 : 8;
-  return ratio.toLocaleString(undefined, { maximumFractionDigits: fractionDigits });
-};
-
-const MAX_PRICE_DECIMALS = 8;
-
-// Yahoo serialises its candles as float32, so NVDA's 190.01 arrives as
-// 190.00999450683594 — digits that are storage noise, not precision. Float32 carries
-// ~7 significant decimal digits, so re-reading the value at that width drops the tail
-// (and 1857.2299999999999 with it) before anything downstream counts it.
-const withoutFloatNoise = (value: number) => Number(value.toPrecision(7));
-
-// Decimals a value actually carries.
-const countPriceDecimals = (value: number) => {
-  if (!Number.isFinite(value) || value === 0) return 0;
-  const trimmed = Math.abs(withoutFloatNoise(value))
-    .toFixed(MAX_PRICE_DECIMALS)
-    .replace(/0+$/, '');
-  const dot = trimmed.indexOf('.');
-  return dot === -1 ? 0 : trimmed.length - dot - 1;
-};
-
-// Feeds send prices already aligned to the instrument's tick size, so a symbol's
-// real precision can be learned from its own values — no per-venue tick-size
-// endpoint needed, which matters because this app spans seven venues. Bucketing by
-// magnitude instead (">= 1 means 2 decimals") rendered XRP's 1.0802 as "1.08", so
-// live movement was invisible until a tick crossed a whole cent and the row looked
-// frozen. The remembered maximum is what keeps it from flickering back to "1.08"
-// on a tick that happens to land round.
-const priceDecimalsBySymbol = new Map<string, number>();
-
-// Equities are the exception to learning precision from the feed: they trade on a
-// regulated tick ($0.01 at or above $1, $0.0001 below it), yet odd-lot and
-// price-improved prints arrive finer than it — Alpaca sends NVDA closes like 211.105.
-// TradingView renders those at the instrument's tick via its per-symbol pricescale,
-// so the learned value is capped the same way instead of trailing a half-cent print.
-const getPriceDecimalsCap = (symbol: string, value: number) => {
-  if (!isYahooFinanceVenue(getSymbolVenue(symbol))) return MAX_PRICE_DECIMALS;
-  return Math.abs(value) >= 1 ? 2 : 4;
-};
-
-const getPriceDecimals = (symbol: string | null | undefined, value: number) => {
-  const observed = countPriceDecimals(value);
-  if (!symbol) return Math.max(observed, 2);
-  const cap = getPriceDecimalsCap(symbol, value);
-  const remembered = priceDecimalsBySymbol.get(symbol) ?? 0;
-  const decimals = Math.min(Math.max(remembered, observed, 2), cap);
-  if (decimals > remembered) priceDecimalsBySymbol.set(symbol, decimals);
-  return decimals;
-};
-
-const formatPrice = (price: number, decimals?: number) => {
-  if (!Number.isFinite(price)) return '-';
-  const fractionDigits = decimals ?? 2;
-  return price.toLocaleString(undefined, {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  });
-};
-
-const formatPriceScaleValue = (
-  value: number,
-  mode: PriceScaleMode,
-  basePrice: number,
-  decimals?: number
-) => {
-  if (!Number.isFinite(value)) return '-';
-  if (mode === 'percent') {
-    return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  }
-  if (mode === 'indexed-to-100') {
-    return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-
-  const price = mode === 'logarithmic' ? scaleValueToPrice(value, mode, basePrice) : value;
-  return formatPrice(price, decimals);
-};
-
-const formatPriceForScale = (
-  price: number,
-  mode: PriceScaleMode,
-  basePrice: number,
-  decimals?: number
-) => formatPriceScaleValue(priceToScaleValue(price, mode, basePrice), mode, basePrice, decimals);
 
 const EMOJI_DRAWING_FONT_STACK =
   '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
