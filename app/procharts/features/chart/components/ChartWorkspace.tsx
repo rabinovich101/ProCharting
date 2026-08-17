@@ -16,7 +16,6 @@ import {
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
-import { ProChartingLogo } from '@/components/brand-logo';
 import {
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   INDICATOR_DEFINITIONS,
@@ -296,6 +295,7 @@ import type {
   DrawingDragMode,
   DrawingHitTarget,
   DrawingHoverTarget,
+  HeaderPanelKey,
   IndicatorLegendValue,
   MousePosition,
   Palette,
@@ -305,6 +305,7 @@ import type {
   PriceScaleMode,
   PriceScalePosition,
   RailZoomMarquee,
+  SettingsTab,
   ThemeName,
   ViewRange,
 } from '@/features/chart/types/rendering';
@@ -364,6 +365,7 @@ import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
 import { IndicatorsDropdown } from './indicators-dropdown';
+import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
 import { LayoutOptionIcon } from './layout-option-icon';
 import { PaneControls } from './pane-controls';
 import {
@@ -593,23 +595,6 @@ interface FloatingMenuPlacement {
   maxHeight: number;
   compact?: boolean;
 }
-
-type HeaderPanelKey =
-  | 'symbolSearch'
-  | 'templates'
-  | 'templateSave'
-  | 'templateOpen'
-  | 'layout'
-  | 'manageLayouts'
-  | 'quickSearch'
-  | 'settings'
-  | 'snapshot'
-  | 'alert'
-  | 'replay'
-  | 'save'
-  | 'trade'
-  | 'publish';
-type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
 
 type QuickActionId =
   | 'symbol'
@@ -16160,206 +16145,29 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     resetView();
     closeHeaderOverlays();
   };
-  const renderInstrumentLegend = (paneIndex: number) => {
-    const {
-      pane,
-      legendCandle,
-      legendChange,
-      legendChangePercent,
-      legendDayChange,
-      legendDayChangePercent,
-      legendTone,
-    } = getPaneLegendSnapshot(paneIndex);
-    if (!pane || !legendCandle) return null;
-
-    const {
-      showSymbolTitle,
-      showStatusLine,
-      showBarChangeValues,
-      showVolumeValue,
-      showLastDayChange,
-      showChartLogo,
-    } = chartSettings;
-    const showLegendLine = showSymbolTitle || showStatusLine || showVolumeValue || showLastDayChange;
-    const showPrimaryChartLogo = paneIndex === 0 && showChartLogo;
-    if (!showLegendLine && !showPrimaryChartLogo) return null;
-
-    const timeframeLabel = formatTimeframeLabel(pane.timeframe);
-    const symbolLabel = formatSymbol(pane.symbol, symbolSearchOptions);
-    // Only Yahoo instruments keep sessions; every other venue trades continuously,
-    // so they stay on the "market open" glyph the legend has always shown.
-    const sessionQuote = isYahooFinanceVenue(getSymbolVenue(pane.symbol))
-      ? stockSessions[stripExchangePrefix(pane.symbol)]
-      : undefined;
-    const session: MarketSession = sessionQuote?.session ?? 'regular';
-    const showExtendedQuote =
-      (session === 'pre' || session === 'post') && sessionQuote?.extendedPrice !== undefined;
-    const directionColor = legendTone === 'positive' ? palette.green : palette.red;
-    const dayChangeColor = legendDayChange >= 0 ? palette.green : palette.red;
-    const latestCandle = pane.candles[pane.candles.length - 1] ?? legendCandle;
-    // Same instrument precision the price axis uses, so the OHLC legend and the
-    // buy/sell buttons never disagree with the price line.
-    const legendPriceDecimals = getPriceDecimals(pane.symbol, latestCandle?.close ?? 0);
-
-    return (
-      <div
-        className="instrument-legend-overlay"
-        aria-label={`${symbolLabel} ${timeframeLabel} OHLC legend pane ${paneIndex + 1}`}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          setActivePaneIndex(paneIndex);
-          setLegendMenu({ paneIndex, x: event.clientX, y: event.clientY });
-        }}
-      >
-        {showLegendLine && (
-          <div className="instrument-legend-line">
-            {showSymbolTitle && (
-              <span className="instrument-legend-title">
-                <MarketSessionGlyph session={session} />
-                <strong>{symbolLabel}</strong>
-                <span className="instrument-legend-title-meta">· {timeframeLabel}</span>
-              </span>
-            )}
-            {showStatusLine && (
-              <>
-                <span className="instrument-legend-field">
-                  <span>O</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.open, legendPriceDecimals)}</em>
-                </span>
-                <span className="instrument-legend-field">
-                  <span>H</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.high, legendPriceDecimals)}</em>
-                </span>
-                <span className="instrument-legend-field">
-                  <span>L</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.low, legendPriceDecimals)}</em>
-                </span>
-                <span className="instrument-legend-field">
-                  <span>C</span>
-                  <em style={{ color: directionColor }}>{formatPrice(legendCandle.close, legendPriceDecimals)}</em>
-                </span>
-                {showBarChangeValues && (
-                  <span className="instrument-legend-change" style={{ color: directionColor }}>
-                    {legendChange >= 0 ? '+' : ''}
-                    {formatPrice(legendChange, legendPriceDecimals)} ({legendChangePercent >= 0 ? '+' : ''}
-                    {legendChangePercent.toFixed(2)}%)
-                  </span>
-                )}
-              </>
-            )}
-            {showVolumeValue && (
-              <span className="instrument-legend-field">
-                <span>Vol</span>
-                <em style={{ color: directionColor }}>{formatCompact(legendCandle.volume)}</em>
-              </span>
-            )}
-            {showLastDayChange && (
-              <span className="instrument-legend-change" style={{ color: dayChangeColor }}>
-                {legendDayChange >= 0 ? '+' : ''}
-                {formatPrice(legendDayChange, legendPriceDecimals)} ({legendDayChangePercent >= 0 ? '+' : ''}
-                {legendDayChangePercent.toFixed(2)}%)
-              </span>
-            )}
-            {showExtendedQuote && sessionQuote && (
-              // Pre/post-market print with its change measured against the last
-              // regular close — the base TradingView quotes extended hours against.
-              <span className="instrument-legend-session-quote">
-                <span className="instrument-legend-session-label">{MARKET_SESSION_LABEL[session]}</span>
-                <em>{formatPrice(sessionQuote.extendedPrice!, legendPriceDecimals)}</em>
-                <em
-                  style={{
-                    color: (sessionQuote.extendedChange ?? 0) >= 0 ? palette.green : palette.red,
-                  }}
-                >
-                  {(sessionQuote.extendedChange ?? 0) >= 0 ? '+' : ''}
-                  {formatPrice(sessionQuote.extendedChange ?? 0, legendPriceDecimals)} (
-                  {(sessionQuote.extendedChangePercent ?? 0) >= 0 ? '+' : ''}
-                  {(sessionQuote.extendedChangePercent ?? 0).toFixed(2)}%)
-                </em>
-              </span>
-            )}
-          </div>
-        )}
-        {showPrimaryChartLogo && (
-          <div className="chart-brand-badge" aria-hidden="true">
-            <ProChartingLogo className="chart-brand-logo" />
-          </div>
-        )}
-      </div>
-    );
-  };
-  const renderLegendContextMenu = () => {
-    if (!legendMenu) return null;
-
-    const toggleItems: Array<{ key: keyof ChartSettingsState; label: string }> = [
-      { key: 'showSymbolTitle', label: 'Symbol title' },
-      { key: 'showStatusLine', label: 'Chart values' },
-      { key: 'showBarChangeValues', label: 'Bar change values' },
-      { key: 'showVolumeValue', label: 'Volume' },
-      { key: 'showLastDayChange', label: 'Last day change values' },
-    ];
-    const indicatorItems: Array<{ key: keyof ChartSettingsState; label: string }> = [
-      { key: 'showIndicatorLegendTitles', label: 'Indicator titles' },
-      { key: 'showIndicatorLegendInputs', label: 'Indicator inputs' },
-      { key: 'showIndicatorLegend', label: 'Indicator values' },
-    ];
-    const menuWidth = 213;
-    const menuHeight = 380;
-    const left = Math.max(4, Math.min(legendMenu.x, window.innerWidth - menuWidth - 4));
-    const top = Math.max(4, Math.min(legendMenu.y, window.innerHeight - menuHeight - 4));
-
-    const renderToggleItem = (key: keyof ChartSettingsState, label: string) => (
-      <button
-        key={key}
-        type="button"
-        className="legend-context-menu-item"
-        role="menuitemcheckbox"
-        aria-checked={chartSettings[key]}
-        onClick={() => {
-          updateChartSetting(key, !chartSettings[key]);
-          setLegendMenu(null);
-        }}
-      >
-        <span className="legend-context-menu-check" aria-hidden="true">
-          {chartSettings[key] && <Check size={17} strokeWidth={1.8} />}
-        </span>
-        <span className="legend-context-menu-label">{label}</span>
-      </button>
-    );
-
-    return createPortal(
-      <div
-        className="legend-context-menu"
-        data-legend-context-menu="true"
-        role="menu"
-        aria-label={`Legend settings pane ${legendMenu.paneIndex + 1}`}
-        style={{ left, top }}
-      >
-        {toggleItems.map((item) => renderToggleItem(item.key, item.label))}
-        <div className="legend-context-menu-separator" role="separator" />
-        {renderToggleItem('showChartLogo', 'Show chart logo')}
-        <div className="legend-context-menu-separator" role="separator" />
-        {indicatorItems.map((item) => renderToggleItem(item.key, item.label))}
-        <div className="legend-context-menu-separator" role="separator" />
-        <button
-          type="button"
-          className="legend-context-menu-item"
-          role="menuitem"
-          onClick={() => {
-            setLegendMenu(null);
-            setHeaderPanel('settings');
-            setSettingsTab('status');
-          }}
-        >
-          <span className="legend-context-menu-check" aria-hidden="true">
-            <Settings size={17} strokeWidth={1.8} />
-          </span>
-          <span className="legend-context-menu-label">Settings…</span>
-        </button>
-      </div>,
-      document.querySelector('.chart-terminal') ?? document.body
-    );
-  };
+  const renderInstrumentLegend = (paneIndex: number) => (
+    <InstrumentLegend
+      paneIndex={paneIndex}
+      chartSettings={chartSettings}
+      palette={palette}
+      getPaneLegendSnapshot={getPaneLegendSnapshot}
+      formatSymbol={(symbol) => formatSymbol(symbol, symbolSearchOptions)}
+      formatTimeframeLabel={formatTimeframeLabel}
+      stockSessions={stockSessions}
+      setActivePaneIndex={setActivePaneIndex}
+      setLegendMenu={setLegendMenu}
+    />
+  );
+  const renderLegendContextMenu = () => (
+    <LegendContextMenu
+      legendMenu={legendMenu}
+      chartSettings={chartSettings}
+      updateChartSetting={updateChartSetting}
+      setLegendMenu={setLegendMenu}
+      setHeaderPanel={setHeaderPanel}
+      setSettingsTab={setSettingsTab}
+    />
+  );
   // Settings fields for the indicator settings dialog (opened from the legend gear
   // button). Pure function of the indicator + its definition; edits live-apply via
   // updateIndicatorSettings.

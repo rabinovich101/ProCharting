@@ -130,6 +130,26 @@ export interface ChartSettingsState {
   showIndicatorLegendInputs: boolean;
 }
 
+/** Which header dropdown/panel is open, if any. */
+export type HeaderPanelKey =
+  | 'symbolSearch'
+  | 'templates'
+  | 'templateSave'
+  | 'templateOpen'
+  | 'layout'
+  | 'manageLayouts'
+  | 'quickSearch'
+  | 'settings'
+  | 'snapshot'
+  | 'alert'
+  | 'replay'
+  | 'save'
+  | 'trade'
+  | 'publish';
+
+/** Which tab the chart settings dialog is showing. */
+export type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
+
 export interface ChartVisualLayout {
   chartArea: ChartCanvasArea;
   volumeArea: ChartCanvasArea;
