@@ -182,6 +182,45 @@ the bundle half of that table.
             `getIndicatorDefinition`, `formatPrice`) still has a caller left behind.
             **`drawOscillatorPanes` is unreachable and the green run does not cover it** —
             see the coverage note below.
+      - [ ] 6.3 the 22 `renderXxx` closures → memo'd components. Survey (sizes, free-variable
+            counts, call graph, order) is in `HANDOFF-perf-pass.md` under "The 6.3 survey" —
+            **read it, do not redo it.** Leaf-first by the *call graph*, not by size.
+            - [x] 6.3a the drawing-tool catalog out of the component's module scope —
+                  `types/drawing-tools.ts` + `data/drawing-tool-catalog.tsx`,
+                  25,341 → 24,402. Not a `renderXxx` move; it is the prerequisite that
+                  makes one expressible. The three leaf closures all read module-level
+                  constants that live inside `ChartWorkspace.tsx` (`FIB_TOOL_ICONS`,
+                  `CURSOR_TOOL_ICONS`, `CURSOR_TOOL_LABELS`, the `*_TOOL_MENU_ENTRIES`
+                  arrays), and importing them back from the component would be a cycle.
+                  Same reasoning as 6.2c's three support modules.
+                  **939 lines, and every one of them accounted for.** Both new modules
+                  byte-compared identical to the original blocks (recipe step 3), and the
+                  removed-line audit (step 5) left exactly 27 orphans — the 27 declaration
+                  lines that gained an `export ` prefix, and nothing else.
+                  `ALL_DRAWING_MENU_ENTRIES` was deliberately *not* exported: it is only
+                  read by `DRAWING_TOOL_SHORTCUTS` in the same file, so exporting it would
+                  have widened its visibility as a side effect of the move.
+                  **ESLint clean — and canary-checked, not assumed.** Injecting an unused
+                  `clamp` import into the catalog produced the expected `no-unused-vars`,
+                  so the rule does fire on a `data/*.tsx` file. Nothing went stale because
+                  the component still uses all 20 imported names.
+                  **The deletion was scripted against literal block content, not line
+                  numbers** — the script asserts each block occurs exactly once before
+                  replacing it, and refuses to touch the file otherwise. It also caught the
+                  one thing a pure deletion gets wrong: removing the `DrawingMenuEntry`
+                  types left the blank lines on *both* sides, so the seam had a double
+                  blank. Counting double-blank runs before (3) and after (4) is what
+                  surfaced it.
+            - [ ] 6.3b the three genuine leaves as `React.memo` components —
+                  `renderEmojiGlyphCell` (5 free), `renderDrawingMenuEntry` (4),
+                  `renderCursorMenuEntry` (7). All three have `sets: 0`, which is why they
+                  go first: **the dirty-gate hazard cannot bite a child that owns no state.**
+            - [ ] 6.3c `renderDrawingTextEditor` (69 lines, 12 free, 1 ref).
+            - [ ] later: the `renderDataWindow` → `renderObjectTreeRows` →
+                  `renderObjectTreePage` → `renderWidgetbar` chain, bottom-up; then
+                  `renderIndicatorSettingsFields` (880 lines against only 22 free names —
+                  best value per line). `renderSelectedDrawingToolbar` (1,415 / 43) and
+                  `renderWatchlistPage` (501 / 54) are a session each and go last.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 

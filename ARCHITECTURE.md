@@ -88,6 +88,24 @@ holds `formatCountdown` and `formatReplayBadgeDate`. Together these exist so a
 painter module can name its parameter types and call the helpers without
 importing from a component module.
 
+`features/chart/types/drawing-tools.ts` owns the drawing-tool vocabulary —
+`DrawingToolId` (the ~85-member union every drawing path is keyed by),
+`IconDrawingToolId`, `IconToolTab`, and the
+`DrawingMenuToolEntry`/`DrawingMenuSectionEntry`/`DrawingMenuEntry` and
+`CursorMenuEntry` menu shapes. `features/chart/data/drawing-tool-catalog.tsx`
+owns the static catalog those types describe: `CURSOR_TOOL_LABELS`,
+`CURSOR_MENU_ENTRIES`, `CURSOR_TOOL_ICONS` and the two favorite-star glyphs;
+`DRAWING_TOOL_LABELS`; the six
+`LINE`/`FIB`/`PATTERN`/`FORECAST`/`SHAPE`/`TEXT_TOOL_MENU_ENTRIES` arrays with
+their matching `*_TOOL_ICONS` maps; `ICON_TOOL_TABS`/`ICON_TOOL_ICONS`; and the
+`DRAWING_TOOL_SHORTCUTS` table folded out of them (its
+`ALL_DRAWING_MENU_ENTRIES` input stays private, the way `calculateNiceInterval`
+does, because the shortcut table is its only reader). It is pure data plus
+inline SVG — no component state is read — which is what lets a tool-menu
+component render an entry without importing back into `ChartWorkspace` and
+forming a cycle. It joins `data/emoji-data.ts` and the generated
+`data/icon-data.ts` under the same `features/chart/data/` roof.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,
