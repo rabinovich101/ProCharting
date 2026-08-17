@@ -88,6 +88,77 @@ holds `formatCountdown` and `formatReplayBadgeDate`. Together these exist so a
 painter module can name its parameter types and call the helpers without
 importing from a component module.
 
+`features/chart/types/drawing-tools.ts` owns the drawing-tool vocabulary —
+`DrawingToolId` (the ~85-member union every drawing path is keyed by),
+`IconDrawingToolId`, `IconToolTab`, and the
+`DrawingMenuToolEntry`/`DrawingMenuSectionEntry`/`DrawingMenuEntry` and
+`CursorMenuEntry` menu shapes. `features/chart/data/drawing-tool-catalog.tsx`
+owns the static catalog those types describe: `CURSOR_TOOL_LABELS`,
+`CURSOR_MENU_ENTRIES`, `CURSOR_TOOL_ICONS` and the two favorite-star glyphs;
+`DRAWING_TOOL_LABELS`; the six
+`LINE`/`FIB`/`PATTERN`/`FORECAST`/`SHAPE`/`TEXT_TOOL_MENU_ENTRIES` arrays with
+their matching `*_TOOL_ICONS` maps; `ICON_TOOL_TABS`/`ICON_TOOL_ICONS`; and the
+`DRAWING_TOOL_SHORTCUTS` table folded out of them (its
+`ALL_DRAWING_MENU_ENTRIES` input stays private, the way `calculateNiceInterval`
+does, because the shortcut table is its only reader). It is pure data plus
+inline SVG — no component state is read — which is what lets a tool-menu
+component render an entry without importing back into `ChartWorkspace` and
+forming a cycle. It joins `data/emoji-data.ts` and the generated
+`data/icon-data.ts` under the same `features/chart/data/` roof.
+
+`components/drawing-tool-menu-items.tsx` holds the three leaf items the rail
+renders in a loop — `EmojiGlyphCell` (one cell in the icon/sticker picker),
+`DrawingMenuEntryItem` (one row in a drawing-tool dropdown, section or tool) and
+`CursorMenuEntryItem` (one row in the cursor menu, including its hover-revealed
+favorite star). Each takes exactly the component-scope names its body used to
+close over, and **none of them owns state**: they call setters that still live in
+`ChartWorkspace`, so a click re-renders the workspace and the render-loop dirty
+gate still fires. That is the constraint every remaining `renderXxx` extraction
+has to respect — see "Chart Render Loop Contract" below.
+
+The list `key` sits on the component element at the call site rather than on the
+element the component returns, which is where React reads it once a component
+sits in between. The keys are unchanged (`char`; `entry.id`, or `entry.label`
+for a section row; `divider-${index}` for a cursor divider), so ordering and
+reconciliation are unchanged.
+
+None of the three is wrapped in `React.memo`, deliberately. `ChartWorkspace`
+builds its handlers as plain arrows on every render, so a memo boundary here
+would be inert — the "accepted and inert" failure mode. `EmojiGlyphCell` is the
+one real candidate (1,898 instances mount together when the emoji tab opens
+against 7 and ~61 for the other two), and memoizing it first needs a stable
+`selectIconDrawingItem`, which in turn needs a latest-ref read for
+`selectDrawingTool` because that function reads `activePaneIndex`.
+
+`features/chart/types/drawings.ts` owns what a drawing *is* — `ChartDrawing`,
+`ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,
+`DrawingStatsState`, `DrawingTextEditorState`, and the small style, alert,
+stats and visibility unions those fields are keyed on.
+`features/chart/lib/text-drawing-model.ts` owns the layout for the text family
+(text, note, callout, comment, signpost, pin, price label, table, and the
+image/post/idea cards): `getTextDrawingRenderModel` turns a drawing plus its
+screen-space anchors into the boxes, polygons, text blocks, images and hit
+targets that both the canvas painter and the inline editor read. It is pure
+geometry over a `ChartDrawing`, so its text-measuring `CanvasRenderingContext2D`
+is a module-scoped cache, the way `resolvedUiFontStack` is in `lib/canvas-text.ts`.
+Only the entry point, the table limits and the four card constants with callers
+left in `ChartWorkspace` are exported; the five measuring helpers and the icon
+image resolver had no callers outside the block and stay private.
+
+`components/drawing-text-editor.tsx` is the `<textarea>` overlaid on a
+text-family drawing while it is being edited. It owns no state — the draft lives
+in `ChartWorkspace`'s `drawingTextEditor`, so each keystroke re-renders the
+workspace and the dirty gate still fires — and returns `null` unless the editor
+is open on *this* pane and surface, which is what lets the price pane and every
+indicator pane render one unconditionally. Note that committing an *empty* Text
+drawing deletes it, matching TradingView; that is intended, not a lost edit.
+
+No spec covers any of this: the only drawing kinds the e2e suite ever picks are
+Trendline and Arrow, so no text drawing exists during a run and the model never
+executes. Verify changes here by placing one through the "Text and notes" menu
+and asserting the editor's box is non-trivial and that the committed text raises
+the plot's non-background pixel count.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

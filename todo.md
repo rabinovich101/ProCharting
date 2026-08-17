@@ -182,6 +182,112 @@ the bundle half of that table.
             `getIndicatorDefinition`, `formatPrice`) still has a caller left behind.
             **`drawOscillatorPanes` is unreachable and the green run does not cover it** —
             see the coverage note below.
+      - [ ] 6.3 the 22 `renderXxx` closures → memo'd components. Survey (sizes, free-variable
+            counts, call graph, order) is in `HANDOFF-perf-pass.md` under "The 6.3 survey" —
+            **read it, do not redo it.** Leaf-first by the *call graph*, not by size.
+            - [x] 6.3a the drawing-tool catalog out of the component's module scope —
+                  `types/drawing-tools.ts` + `data/drawing-tool-catalog.tsx`,
+                  25,341 → 24,402. Not a `renderXxx` move; it is the prerequisite that
+                  makes one expressible. The three leaf closures all read module-level
+                  constants that live inside `ChartWorkspace.tsx` (`FIB_TOOL_ICONS`,
+                  `CURSOR_TOOL_ICONS`, `CURSOR_TOOL_LABELS`, the `*_TOOL_MENU_ENTRIES`
+                  arrays), and importing them back from the component would be a cycle.
+                  Same reasoning as 6.2c's three support modules.
+                  **939 lines, and every one of them accounted for.** Both new modules
+                  byte-compared identical to the original blocks (recipe step 3), and the
+                  removed-line audit (step 5) left exactly 27 orphans — the 27 declaration
+                  lines that gained an `export ` prefix, and nothing else.
+                  `ALL_DRAWING_MENU_ENTRIES` was deliberately *not* exported: it is only
+                  read by `DRAWING_TOOL_SHORTCUTS` in the same file, so exporting it would
+                  have widened its visibility as a side effect of the move.
+                  **ESLint clean — and canary-checked, not assumed.** Injecting an unused
+                  `clamp` import into the catalog produced the expected `no-unused-vars`,
+                  so the rule does fire on a `data/*.tsx` file. Nothing went stale because
+                  the component still uses all 20 imported names.
+                  **The deletion was scripted against literal block content, not line
+                  numbers** — the script asserts each block occurs exactly once before
+                  replacing it, and refuses to touch the file otherwise. It also caught the
+                  one thing a pure deletion gets wrong: removing the `DrawingMenuEntry`
+                  types left the blank lines on *both* sides, so the seam had a double
+                  blank. Counting double-blank runs before (3) and after (4) is what
+                  surfaced it.
+            - [x] 6.3b the three genuine leaves as components in
+                  `components/drawing-tool-menu-items.tsx` — `EmojiGlyphCell`,
+                  `DrawingMenuEntryItem`, `CursorMenuEntryItem`, 24,430 → 24,340.
+                  All three have `sets: 0`, which is why they went first: **the dirty-gate
+                  hazard cannot bite a child that owns no state.** Each one's props are
+                  exactly the component-scope names its body closed over, so all three
+                  bodies are byte-identical to the originals.
+                  **The 119-line closures became 29 lines of prop binding, and the nine
+                  call sites were not touched at all.** `.map(renderDrawingMenuEntry)` still
+                  reads the same at all six drawing menus; only the body of the closure it
+                  names changed. That is deliberate: rewriting nine call sites to inline JSX
+                  would have risked a reconciliation change for no gain.
+                  **One declared substitution, applied to both sides of the byte-diff so it
+                  could not hide anything else: the list `key`.** It moved from the returned
+                  element to the component element at the call site, which is where React
+                  reads it once the returned element is a component's output. The keys
+                  themselves are unchanged (`char`, `entry.id`, `entry.label` for sections,
+                  `divider-${index}` for cursor dividers), so list order and reconciliation
+                  are identical. `CursorMenuEntryItem` therefore drops its `index` param —
+                  the key was its only reader.
+                  **ESLint caught two stale imports** (`CURSOR_FAVORITE_FILLED_ICON`,
+                  `CURSOR_FAVORITE_OUTLINE_ICON`) that moved out with the cursor entry, with
+                  `tsc` silent about both. Six of eight extractions now.
+                  **No `React.memo`, and that is a measured decision, not an oversight** —
+                  see the note below.
+            - [ ] **`React.memo` is a separate step from the extraction, and only one of
+                  these three is a candidate.** 6.3's heading says "memo'd components", but
+                  memo on a child whose props are recreated every parent render is inert,
+                  and every handler these three take (`selectDrawingTool`,
+                  `selectCursorTool`, `toggleCursorToolFavorite`, `selectIconDrawingItem`)
+                  is a plain `const` arrow rebuilt on each render — the file has only four
+                  `useCallback` in 24k lines. Sizes decide the rest: `CursorMenuEntryItem`
+                  renders 7 instances and `DrawingMenuEntryItem` at most ~61 (one menu open
+                  at a time), so memo there is noise. `EmojiGlyphCell` renders **1,898**
+                  (`data/emoji-data.ts`, 8 categories, one continuous scroll) — that one is
+                  worth memoizing, and the probe below confirms all 1,898 mount at once.
+                  Blocked on handler identity: `selectIconDrawingItem` calls
+                  `selectDrawingTool`, which reads `activePaneIndex`, so a `[]`-dep
+                  `useCallback` would capture the mount-time pane — **the exact bug already
+                  fixed once in this file**. The fix is a latest-ref read at click time
+                  (safe, because the ref is read in the handler, not during render), and it
+                  belongs in its own commit with a CDP `ScriptDuration` measurement. Do not
+                  sprinkle `memo` on the other 19 closures without checking instance counts
+                  and prop identity the same way.
+            - [x] 6.3c `renderDrawingTextEditor` → `components/drawing-text-editor.tsx`,
+                  24,340 → 23,521. **The survey's "12 free" badly understated this one:**
+                  the body names `ChartDrawing` and calls `getTextDrawingRenderModel`, a
+                  640-line module-scope function, so two support modules had to land with
+                  it — the same shape as 6.2c.
+                  - [x] `types/drawings.ts` — the drawing vocabulary (`ChartDrawing`,
+                        `ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,
+                        `DrawingStatsState`, `DrawingTextEditorState` and the 13 small
+                        style/alert/stats unions). **This is the type move `getChannelFillColor`
+                        has been parked on since `a1d468a`** — it is now unblocked, and can
+                        move to `lib/color.ts` whenever a commit wants it.
+                  - [x] `lib/text-drawing-model.ts` — `getTextDrawingRenderModel` plus its
+                        five measuring helpers, the module-scoped measure-context cache and
+                        the five `TextDrawing*` types. Only the names with callers left
+                        behind are exported; `measureTextDrawingWidth`,
+                        `buildTextDrawingFont`, `splitTextDrawingLines`,
+                        `measureTextDrawingBlock`, `nearestPointOnTextDrawingRect`,
+                        `TEXT_DRAWING_CARD_BG`, `TEXT_DRAWING_MAX_LINE_WIDTH`,
+                        `EMOJI_DRAWING_FONT_STACK` and `resolveIconDrawingImage` all had
+                        **zero** callers outside the block, so they stay private.
+                        `DEFAULT_EMOJI_DRAWING_VALUE` moved to the catalog instead — it was
+                        the last thing tying the model back to the component module.
+                  **`tsc` caught what the identifier survey missed.** Scanning the block for
+                  names declared in `ChartWorkspace` found six; it did not find `clamp`,
+                  `getUiFontStack`, `formatPrice` and `hexToRgba`, which are *imports* rather
+                  than declarations. Survey for imports too, or let `tsc` finish the list.
+                  **ESLint caught three more stale imports** (`TEXT_DRAWING_LINE_HEIGHT_RATIO`,
+                  `TEXT_DRAWING_PLACEHOLDER`, `getIconGlyphById`) — seven of nine extractions.
+            - [ ] later: the `renderDataWindow` → `renderObjectTreeRows` →
+                  `renderObjectTreePage` → `renderWidgetbar` chain, bottom-up; then
+                  `renderIndicatorSettingsFields` (880 lines against only 22 free names —
+                  best value per line). `renderSelectedDrawingToolbar` (1,415 / 43) and
+                  `renderWatchlistPage` (501 / 54) are a session each and go last.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -551,6 +657,48 @@ The rest of 6.2d *is* covered, and by the default path rather than an opt-in one
 run on every chart-rendering spec in the suite, and `createPriceTicks`,
 `lastDrawableIndex`, `drawIndicatorFills` and `formatIndicatorNumber` run through the
 stacked indicator panes as well.
+
+**6.3 — the coverage grep found one covered surface and two uncovered ones, so the probe
+was aimed at the gap rather than at everything.** `indicator-pane-sizes.spec.ts` genuinely
+drives the drawing-tool rail: it clicks the "Trendline drawing tool group" button and then
+the `Trendline` `menuitemradio` inside `menu[name="Trend line tools"]`, in 9 green specs. So
+`LINE_TOOL_MENU_ENTRIES`, `DrawingMenuEntry`, `DRAWING_TOOL_LABELS` and the moved
+`DrawingMenuEntryItem` are covered by a green run. The **cursor menu** and the **emoji/icon
+picker** are covered by nothing — the only spec that reads `data-active-drawing-tool` is
+`signed-out-auth.spec.ts:1746`, inside the test at `:1738` that is already in the failing 16.
+
+A throwaway `tests/e2e/zz-temp-tool-menus.spec.ts` (deleted) closed that gap and passed on
+all three specs: the cursor menu renders exactly 6 items with the labels `Cross`/`Dot`/
+`Arrow`/`Demonstration`/`Magic`/`Eraser`, 6 icon SVGs and at least one divider; clicking
+`Dot` moves `data-selected`; the favorite star flips `data-favorite`. The emoji picker
+mounts **>1,500 cells** (1,898 in the catalog) with Twemoji `src`s, and clicking one takes
+the canvas from `data-active-drawing-tool=""` to `"emoji"` with exactly one
+`[data-active="true"]` cell on re-open. Stickers render their own grid.
+
+Two things worth carrying over from building it:
+
+- **The probe was canary-checked before being believed** (handoff trap 2): replacing the
+  cursor label with a literal made spec 1 fail and left 2 and 3 green, so the assertions
+  really are reading the moved component.
+- **The favorite star is hover-revealed**, so a direct `star.click()` hangs on "element is
+  not visible" — hover the `.cursor-menu-item` row first. That was a probe defect that
+  looked exactly like a code defect for one run.
+
+**6.3c had no coverage at all, and the probe that closed it caught a wrong assumption of
+mine rather than a bug.** No spec in `tests/e2e` creates a text-family drawing — the only
+drawing kinds any spec picks are `Trendline` and `Arrow` — so the default chart has no text
+drawing and `getTextDrawingRenderModel` never runs during the suite. A throwaway
+`tests/e2e/zz-temp-text-drawing.spec.ts` (deleted) placed one through the "Text and notes"
+menu and asserted the inline editor mounts with `placeholder="Add text"`, `aria-label="Text
+text"` and a real box (>100 × >10 px — a zero-size editor still satisfies `toBeVisible`),
+accepts typing, unmounts on blur, and leaves **more** non-background plot pixels than before
+(the validity gate: the committed text has to actually paint).
+
+Its second spec originally asserted that Escape keeps the drawing. That failed, and the code
+was right: `closeDrawingTextEditor` discards an empty Text drawing on commit, matching
+TradingView, at `ChartWorkspace.tsx:11756`. The probe now asserts the real contract — empty
+is discarded, typed is kept — and both halves pass. **Canary-checked** by setting
+`TEXT_DRAWING_LINE_HEIGHT_RATIO` to `0.01`, which made both specs fail.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
