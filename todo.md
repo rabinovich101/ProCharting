@@ -609,6 +609,10 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `4793fd1` | **6.3a** `types/drawing-tools.ts` + `data/drawing-tool-catalog.tsx` | 25,341 → 24,430 |
 | `a1f2e22` | **6.3b** `components/drawing-tool-menu-items.tsx` | 24,430 → 24,339 |
 | `b1aa40c` | **6.3c** `types/drawings.ts` + `lib/text-drawing-model.ts` + `components/drawing-text-editor.tsx` | 24,339 → 23,521 |
+| `1e8ddff` | **6.3d-1** `lib/widgetbar-format.ts` | 23,521 → 23,427 |
+| `92d697c` | **6.3d-2** `components/widgetbar-data-window.tsx` + `IndicatorLegendValue` | 23,427 → 23,327 |
+| `5779a87` | **6.3d-3** `components/widgetbar-object-tree.tsx` + `components/widgetbar.tsx` | 23,327 → 23,086 |
+| `6b52365` | **6.3e** `types/indicator-settings.ts` + `components/indicator-settings-fields.tsx` | 23,086 → 22,187 |
 
 **The 25,307 in the previous handoff was wrong by 34 lines** — `e3dc5e8`'s committed tree
 measures 25,341. Corrected here rather than carried forward. Every number in this table is
@@ -618,7 +622,9 @@ Reproduce the whole column with:
 
 ```
 P=app/procharts/features/chart/components/ChartWorkspace.tsx
-for c in e3dc5e8 4793fd1 a1f2e22 b1aa40c; do printf '%-9s %s\n' "$c" "$(git show ${c}:${P} | wc -l)"; done
+for c in e3dc5e8 4793fd1 a1f2e22 b1aa40c 1e8ddff 92d697c 5779a87 6b52365; do
+  printf '%-9s %s\n' "$c" "$(git show ${c}:${P} | wc -l)"
+done
 ```
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with

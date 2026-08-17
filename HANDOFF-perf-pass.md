@@ -15,12 +15,13 @@ Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction 
 sections of todo.md.
 
 State: 6.3 is 9 of 22 renderXxx closures in (6.3a–6.3e, through 6b52365).
-27,329 → 22,187 lines. Baseline is 115 passed / 16 failed, pinned by spec name.
+27,329 → 22,187 lines. 13 closures and 3,307 lines left in 6.3.
 
 Next is 6.3f, the legend group: renderIndicatorLegend (194), renderInstrumentLegend
-(128), renderLegendContextMenu (72). renderSelectedDrawingToolbar (1,415 / 43) and
-renderWatchlistPage (501 / 54) are a session each and go last. The full table is under
-"The 6.3 survey"; do not redo it.
+(128), renderLegendContextMenu (72) — adjacent in the file, all three set state.
+renderSelectedDrawingToolbar (1,415) and renderWatchlistPage (501) are a session each
+and go last; renderPaneOverlays goes after everything it calls. The full table and the
+session grouping are under "The 6.3 survey" and "How much is left"; do not redo them.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -28,20 +29,29 @@ tsc + ESLint on EVERY touched file.
 
 Five things not to skip:
 - Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed.
-- ESLint has caught a stale import on ten of twelve extractions; tsc is silent on all of
-  them. It is part of the move, not a follow-up.
-- Do not trust a green e2e run as coverage. Grep the specs for what you moved first. On
-  6.2d that found unreachable code; on 6.3c it found that no spec creates a text drawing
-  at all; on 6.3d that no spec opens the data window.
-- The survey's "free" column is unreliable in BOTH directions — it counts only
-  component-scope names, and it counted some non-free ones. Survey module-scope reads,
-  named types, and the types your new props will name; those decided the size of every
-  6.3 commit so far. 6.3e's re-survey found 9 real free names against the table's 22.
-- 12 of the remaining 14 closures call a setter. Keep their state in ChartWorkspace and
-  pass setters down — never give a child its own useState — then confirm with the
-  dirty-gate probe in todo.md. It now has TWO assertions: the pointer-move delta (+20 on
-  every tree measured) and paintsAfterHide, which is the one that actually sees a severed
-  catch-all. Read "The one invariant you must not break" before the first one.
+- ESLint has caught a stale import on eleven of thirteen extractions — thirteen at once
+  on 6.3e — and tsc is silent on every one. It is part of the move, not a follow-up.
+- Do not trust a green e2e run as coverage. Grep the specs for what you moved FIRST, and
+  cross-check any spec you are counting against the pinned failing list. 6.2d found
+  unreachable code that way; 6.3c that no spec creates a text drawing; 6.3d that no spec
+  opens the data window; 6.3e that the two specs covering the indicator settings dialog
+  are both in the failing 16, so 880 lines had never been guarded by a green run.
+- The survey's "free" column is unreliable in BOTH directions. Re-survey four things
+  before sizing a session: component-scope free names (scanning only BELOW the
+  component's own `function` line), module-scope reads, types the body names, and types
+  your new props will name. 6.3e's table said 22 and the real number was 9; 6.3c's said
+  12 and the real bill was 819 lines.
+- 11 of the remaining 13 closures call a setter (only renderDrawingToolRail and
+  renderPaneOverlays do not). Keep their state in ChartWorkspace and pass setters down —
+  never give a child its own useState — then confirm with the dirty-gate probe in
+  todo.md. It has TWO assertions: the pointer-move delta (+20 on every tree measured) and
+  a paints-after-a-pixel-only-setter count, which is the one that can actually see a
+  severed catch-all. Assert that one FIRST. Read "The one invariant you must not break"
+  before the first extraction.
+
+Verification per session: tsc, ESLint on every touched file, npm test, then the full
+e2e. Expect 115-116 passed / 15-16 failed and CHECK THE SPEC NAMES against the pinned
+list in "Start here" — the count drifts by one and the names are what matter.
 
 Update todo.md and ARCHITECTURE.md as you go.
 ```
@@ -97,7 +107,7 @@ will have drifted; re-locate by symbol name.
 **6.3 is under way: 9 of the 22 closures are out.** The four with a `sets` count of zero went
 first on purpose — the dirty-gate hazard cannot bite a child that owns no state. **That
 exemption is now spent. 6.3d-3 was the first group with setters, it is landed, and the gate
-held; 12 of the remaining 14 closures call at least one setter**, so treat the shape 6.3d-3
+held; 11 of the remaining 13 closures call at least one setter**, so treat the shape 6.3d-3
 used (state stays in `ChartWorkspace`, setters come down as props) as the default.
 
 **Next, in order:**
@@ -105,7 +115,7 @@ used (state stays in `ChartWorkspace`, setters come down as props) as the defaul
 1. **6.3 — the remaining 13 `renderXxx` closures. The survey is done; do not redo it.** See
    "The 6.3 survey" below for the full table, the order, and the three corrections to it that
    6.3c, 6.3d and 6.3e established. Next target is the legend group (6.3f). After 6.3 come
-   the 2,250-line JSX return and the 108 `useState`.
+   the 2,266-line JSX return and the 108 `useState`.
 2. **Types in domain-sized groups, as each step needs them.** Move them when a step needs to
    name them, not as a big-bang. 6.3a moved the drawing-tool vocabulary and 6.3c moved
    `ChartDrawing` and its family, which **unblocked `getChannelFillColor`** — it can go to
@@ -153,11 +163,11 @@ extracting it; "sets" is how many of those are `setX` state setters, "refs" how 
 
 **Suggested order — leaf-first by the call graph, not by size.** The `Calls` column is a real
 dependency: `renderWidgetbar` → `renderObjectTreePage` → `renderDataWindow`, and
-`renderPaneOverlays` fans out to five. **The first seven are done**: the four genuine leaves that
+`renderPaneOverlays` fans out to five. **Nine are done**: the four genuine leaves that
 close over almost nothing and set no state — `renderEmojiGlyphCell` (5 free),
 `renderDrawingMenuEntry` (4), `renderCursorMenuEntry` (7), `renderDrawingTextEditor` (12) — then
 the `renderDataWindow` / `renderObjectTreeRows` / `renderObjectTreePage` / `renderWidgetbar` chain
-bottom-up, in 6.3d.
+bottom-up in 6.3d, then `renderIndicatorSettingsFields` in 6.3e.
 Leave `renderSelectedDrawingToolbar` (1,415 lines, 43 free) and `renderWatchlistPage`
 (501 lines, 54 free) for last; those two are a session each.
 
@@ -471,8 +481,9 @@ at `127.0.0.1:8000`, and you can confirm that from `ECONNREFUSED 127.0.0.1:8000`
 log.
 
 **The failing count drifts by one between runs.** A clean checkout measured 113/16 twice in this
-environment, and a later run of the same tree gave 116/15 — one of the auth-gated specs is
-borderline, which is also why the earlier handoff recorded 15. `strategy-lab.spec.ts:152` and `:240`
+environment, and a later run of the same tree gave 116/15, as did 6.3e's — one of the auth-gated
+specs is borderline (6.3e pinned it: `signed-out-auth.spec.ts:1336`, which calls
+`signInAsTestUser`), which is also why the earlier handoff recorded 15. `strategy-lab.spec.ts:152` and `:240`
 fail reproducibly because they expect a signed-out visitor to open the Strategy Lab, which the rail
 now gates behind an account (gating predates this pass — it comes from `1f03a45`). **Always diff the
 spec names, never the count:**
@@ -592,7 +603,7 @@ this step ever strips it out.
 **`drawChart` is done as of 6.2d, and 6.3 is 9 of 22 closures in as of `6b52365`.** The first four
 own zero state, which is why they went first — the dirty-gate hazard cannot bite a child that owns
 none. **That exemption is spent, and 6.3d-3 spent it deliberately: it was the first group with
-setters, and the gate held.** 12 of the remaining 14 call a setter, so reuse 6.3d-3's shape — state
+setters, and the gate held.** 11 of the remaining 13 call a setter, so reuse 6.3d-3's shape — state
 stays in `ChartWorkspace`, setters come down as props — and pin it with the dirty-gate probe in
 `todo.md`, whose `paintsAfterHide` half is the one that can actually see a severed catch-all.
 
