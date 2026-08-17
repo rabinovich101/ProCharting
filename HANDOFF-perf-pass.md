@@ -14,11 +14,15 @@ Read HANDOFF-perf-pass.md first — especially "Where phase 6 is", the six-step 
 recipe, "Check e2e coverage before you trust a green run", and the six traps — then the
 phase 6 sections of todo.md.
 
-drawChart is DONE as of 6.2d. Next step is 6.3: the 22 renderXxx closures into memo'd
-components. This half has NOT been surveyed, and it is a different kind of work from
-6.2 — React structure, not canvas code. Survey it first, and read "The one invariant you
-must not break" before you move any state: 6.3 is the step where moving state into hooks
-can quietly sever the "any render marks dirty" catch-all.
+drawChart is DONE as of 6.2d (commit e3dc5e8). Next step is 6.3: the 22 renderXxx
+closures into memo'd components. The survey is already in the handoff under "The 6.3
+survey" — sizes, free-variable counts, the call graph and a suggested order. Read it
+instead of redoing it.
+
+6.3 is a different kind of work from 6.2 — React structure, not canvas code. Read "The
+one invariant you must not break" and the hazard note at the end of the 6.3 survey
+before you move any state: a memo'd child that owns state can silently sever the "any
+render marks dirty" catch-all, and no spec asserts the difference.
 
 The six-step recipe still applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -67,7 +71,7 @@ will have drifted; re-locate by symbol name.
 | `a0f78dd` | `lib/painters/series.ts` — 9 non-candlestick style painters + `drawLinePath` |
 | `074ee1e` | `lib/painters/candles.ts` — the 5 candle-family painters + `lib/number-format.ts` |
 | `4eec761` | `lib/painters/chrome.ts` — grid, reference lines, axis labels, axis frame, crosshair, replay + `lib/plot-geometry.ts` + `lib/price-axis.ts` + `lib/time-format.ts` + 6 types |
-| (6.2d) | `lib/painters/indicators.ts` — volume bars, oscillator panes + the 5 shared indicator helpers; `createPriceTicks`/`calculateNiceInterval` into `lib/price-axis.ts` |
+| `e3dc5e8` | `lib/painters/indicators.ts` — volume bars, oscillator panes + the 5 shared indicator helpers; `createPriceTicks`/`calculateNiceInterval` into `lib/price-axis.ts` |
 
 **`drawChart` is now fully decomposed** — a sequence of painter calls over three env objects
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
@@ -75,10 +79,10 @@ will have drifted; re-locate by symbol name.
 
 **Next, in order:**
 
-1. **6.3 — the 22 `renderXxx` closures into memo'd components.** Not surveyed. Survey it before
-   estimating it, and re-read "The one invariant you must not break" first: this is the step
-   where moving state into hooks can quietly sever the "any render marks dirty" catch-all. After
-   6.3 come the 2,250-line JSX return and the 109 `useState`.
+1. **6.3 — the 22 `renderXxx` closures into memo'd components. The survey is done; do not redo
+   it.** See "The 6.3 survey" below for the full table, the suggested order, and the one
+   invariant that makes this step different from 6.2. After 6.3 come the 2,250-line JSX return
+   and the 109 `useState`.
 2. **Types in domain-sized groups, as each step needs them.** ~95 of the original 115 type
    declarations are still inside the component module. Move them when a step needs to name them,
    not as a big-bang. Two helpers are parked waiting on exactly this: `getChannelFillColor` needs
@@ -91,6 +95,62 @@ object can exist at both points. `ChartChromePaintEnv` extends a narrower `Chart
 is built by spreading it. Check when each block runs, not just what it reads, before you decide
 there is one env. Do not "fix" it by hoisting the later computations; that is a reorder, not a
 move, and the recipe exists to keep those apart.
+
+### The 6.3 survey — the 22 `renderXxx` closures
+
+Measured at `e3dc5e8`. **22 closures, 4,739 lines**, all at 2-space component-body scope.
+"free" is the count of component-scope names each one closes over, which is the real cost of
+extracting it; "sets" is how many of those are `setX` state setters, "refs" how many are refs.
+
+| Closure | Lines | Range | free | sets | refs | Calls |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| `renderEmojiGlyphCell` | 26 | 19590–19615 | 5 | 0 | 0 | — |
+| `renderDrawingMenuEntry` | 42 | 19735–19776 | 4 | 0 | 0 | — |
+| `renderObjectTreePage` | 48 | 22428–22475 | 7 | 1 | 0 | `renderDataWindow`, `renderObjectTreeRows` |
+| `renderReplayDialogs` | 49 | 22759–22807 | 11 | 2 | 0 | `renderReplayDatePicker` |
+| `renderCursorMenuEntry` | 51 | 19777–19827 | 7 | 0 | 0 | — |
+| `renderContentToolDialog` | 57 | 22955–23011 | 13 | 2 | 0 | — |
+| `renderPaneOverlays` | 61 | 23012–23072 | 16 | 0 | 0 | 5 others |
+| `renderDrawingTextEditor` | 69 | 21571–21639 | 12 | 0 | 1 | — |
+| `renderAlertsPage` | 70 | 22143–22212 | 6 | 1 | 0 | — |
+| `renderLegendContextMenu` | 72 | 18128–18199 | 10 | 3 | 0 | — |
+| `renderWidgetbar` | 104 | 22477–22580 | 17 | 2 | 1 | `renderAlertsPage`, `renderObjectTreePage`, `renderWatchlistPage` |
+| `renderObjectTreeRows` | 104 | 22214–22317 | 17 | 2 | 0 | — |
+| `renderDataWindow` | 108 | 22319–22426 | 24 | 0 | 0 | — |
+| `renderIconToolMenu` | 119 | 19616–19734 | 15 | 1 | 1 | `renderEmojiGlyphCell` |
+| `renderInstrumentLegend` | 128 | 18000–18127 | 22 | 2 | 0 | — |
+| `renderReplayDatePicker` | 145 | 22809–22953 | 15 | 1 | 1 | — |
+| `renderReplayToolbar` | 176 | 22582–22757 | 22 | 4 | 0 | — |
+| `renderIndicatorLegend` | 194 | 19093–19286 | 31 | 2 | 3 | — |
+| `renderDrawingToolRail` | 320 | 19836–20155 | 36 | 0 | 1 | `renderCursorMenuEntry`, `renderDrawingMenuEntry`, `renderIconToolMenu` |
+| `renderWatchlistPage` | 501 | 21641–22141 | 54 | 2 | 1 | — |
+| `renderIndicatorSettingsFields` | 880 | 18203–19082 | 22 | 4 | 0 | — |
+| `renderSelectedDrawingToolbar` | 1415 | 20156–21570 | 43 | 3 | 1 | — |
+
+**Suggested order — leaf-first by the call graph, not by size.** The `Calls` column is a real
+dependency: `renderWidgetbar` → `renderObjectTreePage` → `renderDataWindow`, and
+`renderPaneOverlays` fans out to five. Start with the four genuine leaves that close over almost
+nothing and set no state — `renderEmojiGlyphCell` (5 free), `renderDrawingMenuEntry` (4),
+`renderCursorMenuEntry` (7), `renderDrawingTextEditor` (12) — then the `renderDataWindow` /
+`renderObjectTreeRows` / `renderObjectTreePage` / `renderWidgetbar` chain bottom-up.
+Leave `renderSelectedDrawingToolbar` (1,415 lines, 43 free) and `renderWatchlistPage`
+(501 lines, 54 free) for last; those two are a session each.
+
+Note `renderIndicatorSettingsFields` is 880 lines against only 22 free names — it is far more
+extractable than its size suggests, and is the best value-per-line target once the leaves land.
+
+**The 6.3-specific hazard, concretely.** `ChartWorkspace.tsx:8739` sets
+`chartDirtyRef.current = true` at component-body scope on **every** render — that is the
+"any render marks dirty" catch-all, and it is deliberately unconditional (the comment above it
+explains why). The moment a `renderXxx` becomes a `React.memo` child owning its own state, a
+state update inside that child re-renders **the child only**. Line 8739 never runs, the gate
+stays clean, and the chart silently does not repaint. This is not hypothetical for any closure
+with a non-zero `sets` count — 15 of the 22. Two safe shapes: keep the state in
+`ChartWorkspace` and pass setters down as props (the child re-renders because the parent did),
+or have the child call `markChartDirty()` itself. **A frame that does not repaint looks
+identical to one that had nothing to repaint, and no spec asserts the difference** — so pin it
+with the dirty-gate probe in `todo.md` (rAF frames / idle paints / paints after a pointer move,
+hooking `setTransform`), which already has a recorded pre-phase-6 baseline to diff against.
 
 ### The extraction recipe — follow all six steps
 
