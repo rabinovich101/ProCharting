@@ -97,8 +97,24 @@ the bundle half of that table.
             so it moves when the drawing types do. Swept up two dead imports the previous two
             extractions left (`CHART_AXIS_FONT_FALLBACK`, `OscillatorPaneArea`), both ESLint
             errors on the tree before this commit.
-      - [ ] 6.2 `drawChart` (1,693 lines) → painter modules. Now expressible: the geometry types
-            and font helpers it needs are outside the component module.
+      - [x] `features/chart/lib/price-scale.ts` + `lib/price-format.ts` + the three price-scale
+            types (`fe33dda`) — pulled forward from 6.2, because the style painters call
+            `formatPrice`/`formatPriceForScale`/`getPriceDecimals`/`getPriceDeltaForScaleStep`
+            and all four were module-scope inside the component file.
+            `getLockedPriceRangeForView` stayed behind: it takes a `ChartPaneState`.
+      - [ ] 6.2 `drawChart` (1,693 lines) → painter modules. **Surveyed — the first cut is the
+            style painters.** Lines ~17.4k–18.0k hold a contiguous block of 10 closures
+            (`drawAreaFill`, `drawCandleBodies` (418 lines), `drawHighLow`, `drawColumns`,
+            `drawSteppedOrMarkerLine`, `drawHlcArea`, `drawBaseline`, `drawBrickSeries`,
+            `drawKagiLine`, `drawPointFigureColumns`) ending at the `switch (chartStyle)` that
+            dispatches them. Their free variables are ~15 — `ctx`, `chartArea`, `palette`,
+            `candleSpacing`, `candleWidth`, `closePoints`, `visibleIndexedCandles`,
+            `renderCandles`, `priceToY`, `xForIndex`, `priceScaleBase`, `priceScaleMode`,
+            `compactChart`, `timeframe`, `theme` — which is the same size as the
+            `DrawingSurfacePaintEnv` env interface already in the file. **Follow that idiom**:
+            an explicit env interface, destructured at the top of the painter. Everything else
+            they call is now module-scope or imported. `drawLinePath` is the one component-scope
+            helper left in their way, and it captures nothing, so it moves with them.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -330,6 +346,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `60087c6` | `features/chart/lib/canvas-text.ts` | 27,329 → 27,284 |
 | `23ef026` | `features/chart/types/rendering.ts` | 27,284 → 27,211 |
 | `a1d468a` | `features/chart/lib/math.ts` + `lib/color.ts` | 27,211 → 27,162 |
+| `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 types | 27,162 → 26,967 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
@@ -339,7 +356,27 @@ remembered number. Every run returned exactly the same 16 failures.
 earlier commits left an import behind that nothing used any more (`CHART_AXIS_FONT_FALLBACK` after
 the font helpers moved, `OscillatorPaneArea` after the types moved), and both were sitting as
 errors on the tree at `8149644`. `tsc` is silent about them; `npx eslint <file>` is what catches
-it. Run it on the component **and** the new module after every move.
+it. Run it on the component **and** the new module after every move. It has now caught something
+on **three of three** extractions — `fe33dda` left `getVisibleBarCount` imported and unused,
+because its only two callers moved out with it. Treat this as part of the move, not a follow-up.
+
+**Delete the moved code with content-anchored edits, never by line number.** Deleting four ranges
+by line number in one `sed` pass silently orphaned the body of `PriceScaleAppearance` — the range
+covered the `interface X {` line but not its ten fields, and the ten fields then read as stray
+top-level statements. The file was reverted and redone with `Edit`. Line numbers also shift
+under you between the survey and the deletion, which is the second way this goes wrong.
+
+**Prove the move is lossless before running anything.** Two cheap checks, both of which caught a
+real problem this session:
+
+1. Diff each new module against the original block whitespace-insensitively
+   (`tr -d ' \n'`, compare). This is what caught a `scalePriceRange` body that had been
+   *reconstructed from memory* as `Math.max(0.05, scaleFactor)` when the real line is
+   `clamp(scaleFactor, 0.05, 20)` — a silent behavior change that `tsc` and the e2e suite would
+   both have passed.
+2. Check that every removed line has a home: take the `-` lines out of `git diff -U0`, sort them
+   against the concatenated new modules, and `comm -23`. Anything left over is either a line the
+   commit deliberately reflows or a line that was lost.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
