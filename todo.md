@@ -470,6 +470,77 @@ the bundle half of that table.
                         hover-revealed like `.wb-tree-actions`, so hover the row
                         first or the click hangs 30 s reading like a broken
                         component.
+            - [ ] **6.3g — the replay group** (`renderReplayToolbar` 176,
+                  `renderReplayDialogs` 49, `renderReplayDatePicker` 145), 21,767 → ?.
+                  Plan, written before the first edit:
+                  **Re-survey confirms the table for once — no misindent trap.** All
+                  three extents match the scan exactly and the group is *contiguous* at
+                  19008–19379 (372 lines with two blank separators), which makes the
+                  deletion a single anchored block per commit.
+                  | Closure | lines | comp | module | types |
+                  | --- | ---: | ---: | ---: | --- |
+                  | `renderReplayToolbar` | 176 | 19 | 3 | 0 |
+                  | `renderReplayDialogs` | 49 | 7 | 0 | 0 |
+                  | `renderReplayDatePicker` | 145 | 4 | 1 | 0 |
+                  **Zero prerequisite moves, and zero type moves — the cheapest group of
+                  the phase so far.** Every type the bodies or the props name already
+                  lives outside `ChartWorkspace.tsx`: `ReplayState` and
+                  `ReplayStartPointMode` in `@/lib/replay`, `MenuOption` in
+                  `./toolbar-dropdown`, `Candle` in the market types, and the icons in
+                  `./replay-icons` (already extracted). The only new vocabulary is
+                  `ReplayMenuKey` (1 line) → `types/rendering.ts`, 6.3f's rule for
+                  setters applied again: `setReplayMenu` is a real `Dispatch`, so name
+                  the union rather than narrowing the setter.
+                  All three module-scope reads have callers left behind, so all three
+                  come down as props rather than moving: `TIMEFRAME_OPTIONS` (6 callers
+                  left), `formatTimeframeLabel` (5), `formatReplayDateInput` (1).
+                  `ChartPaneState` stays parked — the toolbar resolves
+                  `(displayPanes[activePaneIndex] ?? activePane).timeframe` to a
+                  `paneTimeframe` string at the boundary (a declared substitution,
+                  applied to **both** sides of the byte-diff), and the date picker takes
+                  `livePaneStatesRef` typed structurally as `{ candles: Candle[] }[]`.
+                  **Split into two commits because the coverage stories differ**, exactly
+                  as 6.3f-1/6.3f-2 were:
+                  - [x] 6.3g-1 `components/replay-toolbar.tsx` — `ReplayToolbar`,
+                        21,767 → 21,613 (−154). Byte-identical body; 174 → 173 lines,
+                        the one deleted line being the `const pane = …` the boundary now
+                        resolves. Removed-line accounting left **nine** orphans and all
+                        nine are the declared changes: the closure header and its `};`,
+                        the `useState` whose union became `ReplayMenuKey`, and the six
+                        lines carrying the two substitutions.
+                        **ESLint caught seven stale imports** — `getReplaySpeedLabel`,
+                        `REPLAY_SPEEDS`, `REPLAY_START_POINT_LABELS` from `@/lib/replay`
+                        and `REPLAY_START_POINT_ICONS`, `REPLAY_START_POINT_MENU_LABELS`,
+                        `REPLAY_START_POINT_ORDER`, `ReplayIcon` from `./replay-icons`,
+                        the last of which leaves that import down to the single
+                        `REPLAY_WEEKDAY_LABELS` the date picker still needs. `tsc` silent
+                        on all seven; **thirteen of seventeen** extractions now. The new
+                        module's own clean pass was canary-checked with an injected
+                        `clamp`.
+                        **Green coverage, and the best of any 6.3 step**: six
+                        `bar-replay.spec.ts` specs (none in the failing 16) drive
+                        `.replay-bar`, the start-point menu → `First available date`,
+                        Play/Pause/Forward and their `hasStartPoint` disabled states,
+                        the 9-item speed menu → `10x`, the interval menu's
+                        `TIMEFRAME_OPTIONS` descriptions (`1 day`/`1 hour`/`1 minute`)
+                        → `1h`, Jump to real-time, and Close replay.
+                  - [ ] 6.3g-2 `components/replay-dialogs.tsx` — `ReplayDialogs` with
+                        `ReplayDatePicker` **private** to the module (its only caller is
+                        `ReplayDialogs`; 6.3d-3's rule).
+                        **Coverage is partial and the gap is the bigger half.** The leave
+                        dialog is covered — `bar-replay.spec.ts:252` asserts
+                        `dialog[name="Leave current replay?"]` and clicks Leave, and the
+                        save-and-resume assertion at `:262` proves `replaySaveOnLeave`
+                        reaches `closeReplay`. **The 145-line date picker has none**: no
+                        spec ever picks the `Date` start-point mode, so `replayDateDraft`
+                        is never non-null and the calendar never renders in any run. The
+                        whole set of `menuitemradio` names any spec picks is nine, and
+                        `Date` is not among them. Also uncovered: Stay, the backdrop
+                        mousedown, and the "Save this replay" checkbox. Closed with a
+                        throwaway probe.
+                  - [ ] Dirty-gate probe, mandatory — the toolbar sets 4, the dialogs 2.
+                        Pixel-only signal to assert **before** the pointer delta, and a
+                        same-session severed-gate canary for the ratio.
             - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
                   `renderWatchlistPage` (501 / 54) — a session each, and they go last.
                   The groups between them are sized in HANDOFF-perf-pass.md under

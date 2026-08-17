@@ -156,6 +156,9 @@ export type HeaderPanelKey =
 /** Which tab the chart settings dialog is showing. */
 export type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
 
+/** Which of the replay toolbar's three dropdowns is open, if any. */
+export type ReplayMenuKey = 'start' | 'speed' | 'interval';
+
 export interface ChartVisualLayout {
   chartArea: ChartCanvasArea;
   volumeArea: ChartCanvasArea;
