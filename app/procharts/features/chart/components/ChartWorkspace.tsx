@@ -164,7 +164,6 @@ import {
 import {
   fitCanvasText,
   getCanvasFont,
-  getFittedCanvasFontSize,
   getUiFontStack,
 } from '@/features/chart/lib/canvas-text';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
@@ -179,6 +178,16 @@ import {
   type ChartCandlePaintEnv,
 } from '@/features/chart/lib/painters/candles';
 import {
+  drawAxisFrameAndTicks,
+  drawChartGrid,
+  drawCrosshair,
+  drawPriceAxisLabels,
+  drawPriceReferenceLines,
+  drawReplayMarks,
+  type ChartChromePaintEnv,
+  type ChartGridPaintEnv,
+} from '@/features/chart/lib/painters/chrome';
+import {
   drawAreaFill,
   drawBaseline,
   drawBrickSeries,
@@ -190,6 +199,16 @@ import {
   drawPointFigureColumns,
   drawSteppedOrMarkerLine,
 } from '@/features/chart/lib/painters/series';
+import { clipToPlotArea, isVerticalPlotStrokeVisible } from '@/features/chart/lib/plot-geometry';
+import {
+  getDynamicPriceAxisWidth,
+  getPriceAxisRenderMetrics,
+  getRenderedPriceAxisWidth,
+  LAST_PRICE_TEXT_COLOR,
+  PRICE_AXIS_TEXT_INSET,
+  PRICE_SCALE_FONT_WEIGHT,
+  PRICE_SCALE_TEXT_COLORS,
+} from '@/features/chart/lib/price-axis';
 import {
   formatPrice,
   formatPriceForScale,
@@ -228,9 +247,15 @@ import type {
   CanvasDrawSize,
   ChartCanvasArea,
   ChartInteractionBounds,
+  ChartPointerArea,
+  ChartSettingsState,
   ChartVisualLayout,
+  DrawingDragMode,
+  DrawingHitTarget,
+  DrawingHoverTarget,
   MousePosition,
   Palette,
+  PaneHoverState,
   PriceRange,
   PriceScaleAppearance,
   PriceScaleMode,
@@ -334,7 +359,6 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
 ]);
 type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
 type FeedStatus = 'connecting' | 'live' | 'offline';
-type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
 type DrawingToolId =
@@ -452,9 +476,6 @@ type DrawingStatsSelectValue =
   | 'all';
 type DrawingAlertCondition = 'crossing' | 'crossing-up' | 'crossing-down' | 'greater-than' | 'less-than';
 type DrawingAlertFrequency = 'only-once' | 'once-per-bar' | 'once-per-bar-close';
-type DrawingDragMode = 'none' | 'body' | 'start' | 'end' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'seventh';
-type DrawingHitTarget = Exclude<DrawingDragMode, 'none'>;
-type DrawingHoverTarget = DrawingHitTarget | null;
 interface ChartDragState {
   mode: ChartDragMode;
   paneIndex: number;
@@ -754,15 +775,6 @@ interface PaneIndicatorSeriesCache {
   seriesById: Record<string, IndicatorComputedSeries>;
 }
 
-interface PaneHoverState {
-  mousePos: MousePosition | null;
-  pointerArea: ChartPointerArea;
-  pointerX: number | null;
-  pointerY: number | null;
-  drawingHoverTarget: DrawingHoverTarget;
-  indicatorId: string | null;
-}
-
 interface FloatingMenuPlacement {
   paneIndex: number;
   left: number;
@@ -861,22 +873,6 @@ const copySavedChartLayoutWithMigrations = (layout: SavedChartLayout): SavedChar
   ...layout,
   indicators: copyActiveIndicatorsWithMigrations(layout.indicators),
 });
-
-interface ChartSettingsState {
-  showStatusLine: boolean;
-  showIndicatorLegend: boolean;
-  showGridLines: boolean;
-  showCurrentPriceLine: boolean;
-  showVolumePane: boolean;
-  showCrosshair: boolean;
-  showSymbolTitle: boolean;
-  showBarChangeValues: boolean;
-  showVolumeValue: boolean;
-  showLastDayChange: boolean;
-  showChartLogo: boolean;
-  showIndicatorLegendTitles: boolean;
-  showIndicatorLegendInputs: boolean;
-}
 
 interface ChartPaneState {
   symbol: string;
@@ -2302,16 +2298,6 @@ const formatTimeframeLabel = (timeframe: string) =>
  * string from local getters would shift the picked bar by the viewer's offset.
  */
 const formatReplayDateInput = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
-/** The reference's start-point badge format: `Re: Sat 27 Sep '25`. */
-const formatReplayBadgeDate = (timestamp: number) => {
-  const date = new Date(timestamp);
-  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
-  // en-GB renders September as the four-letter "Sept"; the reference badge is always
-  // three letters, and a wider month would jitter the badge width.
-  const month = date.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }).slice(0, 3);
-
-  return `${weekday} ${date.getUTCDate()} ${month} '${String(date.getUTCFullYear()).slice(-2)}`;
-};
 const DRAWING_TIMEFRAME_VALUES = TIMEFRAME_OPTIONS.map((option) => option.value);
 const createDefaultDrawingStats = (): DrawingStatsState => ({
   priceRange: false,
@@ -2577,14 +2563,6 @@ const getChannelFillColor = (drawing: ChartDrawing) => {
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };
-// TradingView keeps price-scale values regular-weight. Only their foreground
-// changes with the chart theme; the live-price badge stays white in both.
-const PRICE_SCALE_FONT_WEIGHT = '400';
-const LAST_PRICE_TEXT_COLOR = '#FFFFFF';
-const PRICE_SCALE_TEXT_COLORS: Record<ThemeName, string> = {
-  dark: '#B8B8B8',
-  light: '#0F0F0F',
-};
 // The canvas bull/bear pair is TradingView's `#089981`/`#f23645` in BOTH themes, on
 // purpose: traders read those two colours as up/down without thinking. It deliberately
 // diverges from the brand `--positive`/`--negative` tokens (lime/pink), which still own
@@ -2646,66 +2624,11 @@ const CHART_LEFT_PLOT_GUTTER = 18;
 const COMPACT_CHART_LEFT_PLOT_GUTTER = 12;
 const CHART_RIGHT_PLOT_INSET = 0;
 const COMPACT_CHART_RIGHT_PLOT_INSET = 0;
-const PLOT_EDGE_STROKE_GUARD = 6;
-const PRICE_AXIS_TEXT_INSET = 8;
-const PRICE_AXIS_MIN_WIDTH = 52;
-const COMPACT_PRICE_AXIS_MIN_WIDTH = 52;
-const PRICE_AXIS_MAX_WIDTH = 136;
-const COMPACT_PRICE_AXIS_MAX_WIDTH = 112;
-
 const getChartLeftPlotGutter = (compactChart: boolean) =>
   compactChart ? COMPACT_CHART_LEFT_PLOT_GUTTER : CHART_LEFT_PLOT_GUTTER;
 
 const getChartRightPlotInset = (compactChart: boolean) =>
   compactChart ? COMPACT_CHART_RIGHT_PLOT_INSET : CHART_RIGHT_PLOT_INSET;
-
-const getPriceAxisRenderMetrics = (
-  chartArea: ChartCanvasArea,
-  canvasWidth: number,
-  position: PriceScalePosition
-) => {
-  const boundaryX = position === 'left' ? chartArea.left : chartArea.left + chartArea.width;
-
-  return {
-    boundaryX,
-    labelX: (width: number) => (position === 'left' ? boundaryX - width : boundaryX),
-    labelTextAlign: position === 'left' ? ('left' as const) : ('right' as const),
-    labelTextX:
-      position === 'left' ? PRICE_AXIS_TEXT_INSET : canvasWidth - PRICE_AXIS_TEXT_INSET,
-    tickTextAlign: position === 'left' ? ('left' as const) : ('right' as const),
-    tickTextX:
-      position === 'left' ? PRICE_AXIS_TEXT_INSET : canvasWidth - PRICE_AXIS_TEXT_INSET,
-  };
-};
-
-const getDynamicPriceAxisWidth = (
-  ctx: CanvasRenderingContext2D,
-  canvasWidth: number,
-  labels: readonly string[]
-) => {
-  const compactChart = canvasWidth < 520;
-  const axisFontSize = compactChart ? 13 : 14;
-
-  ctx.save();
-  ctx.font = getCanvasFont(axisFontSize);
-  const widestLabel = labels.reduce(
-    (widest, label) => Math.max(widest, ctx.measureText(label).width),
-    0
-  );
-  ctx.restore();
-
-  return Math.ceil(
-    clamp(
-      widestLabel + PRICE_AXIS_TEXT_INSET * 2,
-      compactChart ? COMPACT_PRICE_AXIS_MIN_WIDTH : PRICE_AXIS_MIN_WIDTH,
-      compactChart ? COMPACT_PRICE_AXIS_MAX_WIDTH : PRICE_AXIS_MAX_WIDTH
-    )
-  );
-};
-
-const getRenderedPriceAxisWidth = (canvas: HTMLCanvasElement, canvasWidth: number) =>
-  Number(canvas.dataset.priceScaleWidth) ||
-  (canvasWidth < 520 ? COMPACT_PRICE_AXIS_MIN_WIDTH : PRICE_AXIS_MIN_WIDTH);
 
 const getPreviousSessionClose = (candles: Candle[], timeframe: string): number | null => {
   if (timeframe.includes('w') || timeframe.includes('M')) return null;
@@ -2731,66 +2654,6 @@ const getPreviousSessionClose = (candles: Candle[], timeframe: string): number |
   return null;
 };
 
-function layoutPriceAxisLabels<T extends { height: number; targetY: number; priority?: number }>(
-  labels: T[],
-  minY: number,
-  maxY: number,
-  avoidOverlap: boolean
-): Array<T & { top: number }> {
-  const availableHeight = Math.max(0, maxY - minY);
-  const gap = 2;
-  let visibleLabels = labels;
-
-  if (avoidOverlap && labels.length > 1) {
-    const byPriority = labels
-      .map((label, index) => ({ label, index }))
-      .sort(
-        (left, right) =>
-          (right.label.priority ?? 0) - (left.label.priority ?? 0) || left.index - right.index
-      );
-    const selected = new Set<T>();
-    let usedHeight = 0;
-
-    for (const { label } of byPriority) {
-      const nextHeight = usedHeight + (selected.size > 0 ? gap : 0) + label.height;
-      if (nextHeight > availableHeight) continue;
-      selected.add(label);
-      usedHeight = nextHeight;
-    }
-
-    visibleLabels = labels.filter((label) => selected.has(label));
-  }
-
-  const positioned = visibleLabels
-    .map((label) => ({
-      ...label,
-      top: clamp(label.targetY - label.height / 2, minY, Math.max(minY, maxY - label.height)),
-    }))
-    .sort((left, right) => left.targetY - right.targetY);
-
-  if (!avoidOverlap || positioned.length < 2) return positioned;
-
-  for (let index = 1; index < positioned.length; index += 1) {
-    const previous = positioned[index - 1]!;
-    const current = positioned[index]!;
-    current.top = Math.max(current.top, previous.top + previous.height + gap);
-  }
-
-  const last = positioned[positioned.length - 1]!;
-  if (last.top + last.height > maxY) {
-    last.top = maxY - last.height;
-    for (let index = positioned.length - 2; index >= 0; index -= 1) {
-      const current = positioned[index]!;
-      const next = positioned[index + 1]!;
-      current.top = Math.min(current.top, next.top - current.height - gap);
-    }
-  }
-
-  return positioned.filter(
-    (label) => label.top >= minY && label.top + label.height <= maxY
-  );
-}
-
 const prepareCanvasForDraw = (canvas: HTMLCanvasElement, rect: DOMRect): CanvasDrawSize => {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const widthPixels = Math.max(1, Math.ceil(rect.width * dpr));
@@ -2809,35 +2672,6 @@ const prepareCanvasForDraw = (canvas: HTMLCanvasElement, rect: DOMRect): CanvasD
     height: heightPixels / dpr,
     dpr,
   };
-};
-
-const alignPlotAreaToDevicePixels = (area: ChartCanvasArea, dpr: number): ChartCanvasArea => {
-  const left = Math.ceil(area.left * dpr) / dpr;
-  const top = Math.ceil(area.top * dpr) / dpr;
-  const right = Math.floor((area.left + area.width) * dpr) / dpr;
-  const bottom = Math.floor((area.top + area.height) * dpr) / dpr;
-
-  return {
-    left,
-    top,
-    width: Math.max(0, right - left),
-    height: Math.max(0, bottom - top),
-  };
-};
-
-const clipToPlotArea = (ctx: CanvasRenderingContext2D, area: ChartCanvasArea, dpr: number) => {
-  const alignedArea = alignPlotAreaToDevicePixels(area, dpr);
-
-  ctx.beginPath();
-  ctx.rect(alignedArea.left, alignedArea.top, alignedArea.width, alignedArea.height);
-  ctx.clip();
-
-  return alignedArea;
-};
-
-const isVerticalPlotStrokeVisible = (x: number, area: ChartCanvasArea, dpr: number) => {
-  const edgeGuard = Math.max(PLOT_EDGE_STROKE_GUARD, 1 / dpr);
-  return x > area.left + edgeGuard && x < area.left + area.width - edgeGuard;
 };
 
 const getChartVisualLayout = ({
@@ -6688,23 +6522,6 @@ const createPriceTicks = (minPrice: number, maxPrice: number, chartHeight: numbe
  * to the display refresh rate.
  */
 const COUNTDOWN_FRAME_INTERVAL_MS = 250;
-
-const formatCountdown = (timeframe: string, candleOpenTime: number) => {
-  const remainingMs = candleOpenTime + timeframeToMilliseconds(timeframe) - Date.now();
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '';
-
-  const totalSeconds = Math.floor(remainingMs / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-};
-
 
 const createActiveIndicator = (
   definitionId: string,
@@ -17318,34 +17135,26 @@ function ChartWorkspaceContent() {
     const drawingPriceLabels: Array<{ y: number; price: number; color: string; selected: boolean }> = [];
     const drawingTimeLabels: Array<{ x: number; time: number; color: string }> = [];
 
+    // The grid is painted before the series, so it runs before the last-price and
+    // high/low markers `ChartChromePaintEnv` carries exist. It gets the narrower
+    // env; `chromeEnv` below spreads this one rather than restating it.
+    const gridEnv: ChartGridPaintEnv = {
+      ctx,
+      palette,
+      chartArea,
+      chartSettings,
+      priceTickInfo,
+      timeTicks,
+      scaleValueToY,
+    };
+
     ctx.save();
     clipToPlotArea(ctx, chartArea, dpr);
 
     ctx.font = getCanvasFont(axisFontSize);
     ctx.lineWidth = 1;
 
-    if (chartSettings.showGridLines) {
-      for (const scaleValue of priceTickInfo.ticks) {
-        const y = scaleValueToY(scaleValue);
-        if (y < chartArea.top || y > chartArea.top + chartArea.height) continue;
-
-        const alignedY = Math.round(y) + 0.5;
-        ctx.strokeStyle = palette.grid;
-        ctx.beginPath();
-        ctx.moveTo(chartArea.left, alignedY);
-        ctx.lineTo(chartArea.left + chartArea.width, alignedY);
-        ctx.stroke();
-      }
-
-      for (const tick of timeTicks) {
-        const alignedX = Math.round(tick.x) + 0.5;
-        ctx.strokeStyle = palette.grid;
-        ctx.beginPath();
-        ctx.moveTo(alignedX, chartArea.top);
-        ctx.lineTo(alignedX, chartArea.top + chartArea.height);
-        ctx.stroke();
-      }
-    }
+    drawChartGrid(gridEnv);
 
     const closePoints = visibleIndexedCandles.map(({ candle, index }) => ({
       x: xForIndex(index),
@@ -17484,44 +17293,66 @@ function ChartWorkspaceContent() {
     const visibleLow = minOf(visibleIndexedCandles.map(({ candle }) => candle.low));
     const visibleHighY = Number.isFinite(visibleHigh) ? priceToY(visibleHigh) : null;
     const visibleLowY = Number.isFinite(visibleLow) ? priceToY(visibleLow) : null;
-    const drawPriceReferenceLine = (
-      y: number | null,
-      color: string,
-      dash: number[],
-      opacity = 1
-    ) => {
-      if (y === null || y < chartArea.top || y > chartArea.top + chartArea.height) return;
-      ctx.save();
-      ctx.globalAlpha = opacity;
-      ctx.strokeStyle = color;
-      ctx.setLineDash(dash);
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, y);
-      ctx.lineTo(chartArea.left + chartArea.width, y);
-      ctx.stroke();
-      ctx.restore();
+    // Everything `features/chart/lib/painters/chrome` needs out of this scope, built
+    // once per draw. `crosshairPriceLabelTop` and `cursorToolShowsCrosshair` are
+    // computed here rather than in the painters: the first is shared by the label
+    // stack and the crosshair badge, the second reads the component's tool state.
+    const crosshairPriceLabelTop =
+      crosshairPosition &&
+      !paneHoverStatesRef.current[paneIndex]?.indicatorId &&
+      isVerticalPlotStrokeVisible(crosshairPosition.x, chartArea, dpr) &&
+      crosshairPosition.y >= chartArea.top &&
+      crosshairPosition.y <= chartArea.top + chartArea.height
+        ? clamp(
+            crosshairPosition.y - 11,
+            chartArea.top,
+            chartArea.top + chartArea.height - 22
+          )
+        : null;
+    const chromeEnv: ChartChromePaintEnv = {
+      ...gridEnv,
+      canvas,
+      canvasHeight,
+      dpr,
+      theme,
+      crosshairAreas,
+      timeScaleArea,
+      volumeArea,
+      rightAxisWidth,
+      priceAxisMetrics,
+      axisFontSize,
+      priceOwnsTimeScale,
+      paneShowVolume,
+      priceScaleAppearance,
+      priceScaleMode,
+      priceScaleBase,
+      priceDecimals,
+      timeframe,
+      latestCandle,
+      currentPriceY,
+      currentPriceColor,
+      currentPriceInside,
+      currentPriceScaleLabel,
+      previousSessionClose,
+      previousSessionCloseY,
+      visibleHigh,
+      visibleHighY,
+      visibleLow,
+      visibleLowY,
+      drawingPriceLabels,
+      drawingTimeLabels,
+      crosshairPosition,
+      crosshairPriceLabelTop,
+      cursorToolShowsCrosshair:
+        activeDrawingTool !== null || !CURSOR_TOOLS_WITHOUT_CROSSHAIR.has(cursorTool),
+      cursorTool,
+      paneHoverState: paneHoverStatesRef.current[paneIndex],
+      timeForIndex,
+      formatTime,
+      formatSymbolName: () => formatSymbol(pane.symbol, symbolSearchOptions),
     };
 
-    if (
-      chartSettings.showCurrentPriceLine &&
-      priceScaleAppearance.showLastPriceLine &&
-      currentPriceInside
-    ) {
-      ctx.strokeStyle = currentPriceColor;
-      ctx.setLineDash([1.5, 3]);
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, currentPriceY);
-      ctx.lineTo(chartArea.left + chartArea.width, currentPriceY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    if (priceScaleAppearance.showPreviousCloseLine) {
-      drawPriceReferenceLine(previousSessionCloseY, palette.text, [5, 4], 0.72);
-    }
-    if (priceScaleAppearance.showHighLowLines) {
-      drawPriceReferenceLine(visibleHighY, palette.green, [3, 4], 0.72);
-      drawPriceReferenceLine(visibleLowY, palette.red, [3, 4], 0.72);
-    }
+    drawPriceReferenceLines(chromeEnv);
 
     paintDrawingsOnSurface({
       ctx,
@@ -17541,171 +17372,7 @@ function ChartWorkspaceContent() {
     });
     ctx.restore();
 
-    const axisLabelWidth = rightAxisWidth;
-    const axisLabels: Array<{
-      id: string;
-      targetY: number;
-      height: number;
-      text: string;
-      subtext?: string;
-      color: string;
-      textColor: string;
-      fontWeight?: string;
-      opacity?: number;
-      priority?: number;
-    }> = drawingPriceLabels
-      .filter((label) => label.y >= chartArea.top && label.y <= chartArea.top + chartArea.height)
-      .map((label, index) => ({
-        id: `drawing-${index}`,
-        targetY: label.y,
-        height: 22,
-        text: formatPriceForScale(label.price, priceScaleMode, priceScaleBase, priceDecimals),
-        color: label.color,
-        textColor: '#ffffff',
-        opacity: label.selected ? 1 : 0.86,
-        priority: label.selected ? 95 : 65,
-      }));
-
-    if (
-      chartSettings.showCurrentPriceLine &&
-      priceScaleAppearance.showLastPriceLabel &&
-      currentPriceInside
-    ) {
-      const countdown = priceScaleAppearance.showCountdown
-        ? formatCountdown(timeframe, latestCandle!.time)
-        : '';
-      axisLabels.push({
-        id: 'last-price',
-        targetY: currentPriceY,
-        height: countdown ? 38 : 30,
-        text: currentPriceScaleLabel,
-        ...(countdown ? { subtext: countdown } : {}),
-        color: currentPriceColor,
-        textColor: LAST_PRICE_TEXT_COLOR,
-        fontWeight: PRICE_SCALE_FONT_WEIGHT,
-        priority: 100,
-      });
-    }
-
-    if (priceScaleAppearance.showSymbolNameLabel && currentPriceInside) {
-      axisLabels.push({
-        id: 'symbol-name',
-        targetY: currentPriceY,
-        height: 22,
-        text: formatSymbol(pane.symbol, symbolSearchOptions),
-        color: palette.axisBg,
-        textColor: palette.textBright,
-        priority: 70,
-      });
-    }
-
-    if (
-      priceScaleAppearance.showPreviousCloseLabel &&
-      previousSessionClose !== null &&
-      previousSessionCloseY !== null &&
-      previousSessionCloseY >= chartArea.top &&
-      previousSessionCloseY <= chartArea.top + chartArea.height
-    ) {
-      axisLabels.push({
-        id: 'previous-close',
-        targetY: previousSessionCloseY,
-        height: 22,
-        text: `P ${formatPriceForScale(previousSessionClose, priceScaleMode, priceScaleBase, priceDecimals)}`,
-        color: palette.axisBg,
-        textColor: palette.textBright,
-        priority: 55,
-      });
-    }
-
-    if (priceScaleAppearance.showHighLowLabels) {
-      if (visibleHighY !== null && visibleHighY >= chartArea.top && visibleHighY <= chartArea.top + chartArea.height) {
-        axisLabels.push({
-          id: 'visible-high',
-          targetY: visibleHighY,
-          height: 22,
-          text: `H ${formatPriceForScale(visibleHigh, priceScaleMode, priceScaleBase, priceDecimals)}`,
-          color: palette.green,
-          textColor: '#ffffff',
-          priority: 45,
-        });
-      }
-      if (visibleLowY !== null && visibleLowY >= chartArea.top && visibleLowY <= chartArea.top + chartArea.height) {
-        axisLabels.push({
-          id: 'visible-low',
-          targetY: visibleLowY,
-          height: 22,
-          text: `L ${formatPriceForScale(visibleLow, priceScaleMode, priceScaleBase, priceDecimals)}`,
-          color: palette.red,
-          textColor: '#ffffff',
-          priority: 45,
-        });
-      }
-    }
-
-    const crosshairPriceLabelTop =
-      crosshairPosition &&
-      !paneHoverStatesRef.current[paneIndex]?.indicatorId &&
-      isVerticalPlotStrokeVisible(crosshairPosition.x, chartArea, dpr) &&
-      crosshairPosition.y >= chartArea.top &&
-      crosshairPosition.y <= chartArea.top + chartArea.height
-        ? clamp(
-            crosshairPosition.y - 11,
-            chartArea.top,
-            chartArea.top + chartArea.height - 22
-          )
-        : null;
-    const laidOutAxisLabels = layoutPriceAxisLabels(
-      axisLabels,
-      chartArea.top,
-      chartArea.top + chartArea.height,
-      priceScaleAppearance.avoidLabelOverlap
-    );
-    const positionedAxisLabels =
-      priceScaleAppearance.avoidLabelOverlap && crosshairPriceLabelTop !== null
-        ? laidOutAxisLabels.filter(
-            (label) =>
-              label.top + label.height + 2 <= crosshairPriceLabelTop ||
-              label.top >= crosshairPriceLabelTop + 24
-          )
-        : laidOutAxisLabels;
-    canvas.dataset.priceScaleLabelCount = positionedAxisLabels.length.toString();
-    positionedAxisLabels.forEach((label) => {
-      ctx.save();
-      ctx.globalAlpha = label.opacity ?? 1;
-      ctx.fillStyle = label.color;
-      ctx.fillRect(priceAxisMetrics.labelX(axisLabelWidth), label.top, axisLabelWidth, label.height);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = label.textColor;
-      ctx.font = getCanvasFont(
-        axisFontSize,
-        getUiFontStack(),
-        label.fontWeight ?? PRICE_SCALE_FONT_WEIGHT
-      );
-      ctx.textAlign = priceAxisMetrics.labelTextAlign;
-      ctx.fillText(
-        fitCanvasText(ctx, label.text, axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2),
-        priceAxisMetrics.labelTextX,
-        label.top + (label.subtext ? 18 : Math.min(18, label.height - 7))
-      );
-      if (label.subtext) {
-        ctx.globalAlpha = 0.84;
-        const subtextMaxWidth = axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2;
-        const subtextFontSize = getFittedCanvasFontSize(
-          ctx,
-          label.subtext,
-          subtextMaxWidth,
-          Math.max(12, axisFontSize - 1),
-          9,
-        );
-        ctx.font = getCanvasFont(subtextFontSize);
-        ctx.fillText(
-          fitCanvasText(ctx, label.subtext, subtextMaxWidth),
-          priceAxisMetrics.labelTextX,
-          label.top + 33
-        );
-      }
-      ctx.restore();
-    });
+    drawPriceAxisLabels(chromeEnv);
 
     if (paneShowVolume && volumeArea.height > 0) {
       const maxVolume = maxOf(visibleIndexedCandles.map(({ candle }) => candle.volume), 1);
@@ -17879,239 +17546,12 @@ function ChartWorkspaceContent() {
       }
     });
 
-    ctx.strokeStyle = palette.axisBorder;
-    ctx.beginPath();
-    ctx.moveTo(priceAxisMetrics.boundaryX, chartArea.top);
-    ctx.lineTo(priceAxisMetrics.boundaryX, chartArea.top + chartArea.height);
-    ctx.moveTo(chartArea.left + chartArea.width, chartArea.top + chartArea.height);
-    ctx.lineTo(chartArea.left, chartArea.top + chartArea.height);
-    ctx.stroke();
+    drawAxisFrameAndTicks(chromeEnv);
+    drawCrosshair(chromeEnv);
 
-    ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), PRICE_SCALE_FONT_WEIGHT);
-    ctx.textAlign = priceAxisMetrics.tickTextAlign;
-    ctx.fillStyle = PRICE_SCALE_TEXT_COLORS[theme];
-    for (const scaleValue of priceTickInfo.ticks) {
-      const y = scaleValueToY(scaleValue);
-      if (y < chartArea.top + 8 || y > chartArea.top + chartArea.height - 8) continue;
-      ctx.fillText(
-        formatPriceScaleValue(scaleValue, priceScaleMode, priceScaleBase, priceDecimals),
-        priceAxisMetrics.tickTextX,
-        y + 5
-      );
-    }
-
-    if (priceOwnsTimeScale) {
-      ctx.textAlign = 'center';
-      for (const tick of timeTicks) {
-        const emphasized = tick.emphasis !== 'none';
-        ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), emphasized ? '600' : '400');
-        ctx.fillStyle = emphasized ? palette.textBright : palette.text;
-        const labelWidth = ctx.measureText(tick.label).width;
-        const labelX = clamp(
-          tick.x,
-          chartArea.left + labelWidth / 2,
-          chartArea.left + chartArea.width - labelWidth / 2
-        );
-        ctx.fillText(tick.label, labelX, canvasHeight - 10);
-      }
-
-      drawingTimeLabels.forEach((label) => {
-        if (label.x < chartArea.left || label.x > chartArea.left + chartArea.width || timeScaleArea.height <= 0) return;
-
-        const labelText = formatTime(label.time, true);
-        const labelWidth = ctx.measureText(labelText).width + 18;
-        const labelHeight = 22;
-        const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
-        const labelY = timeScaleArea.top + 4;
-
-        ctx.fillStyle = label.color;
-        ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.fillText(labelText, labelX + labelWidth / 2, labelY + 15);
-      });
-    }
-
-    const cursorToolShowsCrosshair =
-      activeDrawingTool !== null || !CURSOR_TOOLS_WITHOUT_CROSSHAIR.has(cursorTool);
-    const activeHoverState = paneHoverStatesRef.current[paneIndex];
-    const crosshairFromIndicatorPane =
-      activeHoverState?.indicatorId !== null && activeHoverState?.indicatorId !== undefined;
-    const crosshairXInside =
-      chartSettings.showCrosshair &&
-      cursorToolShowsCrosshair &&
-      crosshairPosition &&
-      isVerticalPlotStrokeVisible(crosshairPosition.x, chartArea, dpr);
-    const crosshairYInsidePane =
-      crosshairPosition &&
-      (crosshairFromIndicatorPane ||
-        crosshairAreas.some(
-          (area) =>
-            crosshairPosition.y >= area.top &&
-            crosshairPosition.y <= area.top + area.height
-        ));
-    const crosshairInsidePricePane =
-      !crosshairFromIndicatorPane &&
-      crosshairPosition &&
-      crosshairPosition.y >= chartArea.top &&
-      crosshairPosition.y <= chartArea.top + chartArea.height;
-    const crosshairInside = crosshairXInside && crosshairYInsidePane;
-
-    if (crosshairInside && crosshairPosition) {
-      const crosshairLogicalIndex = crosshairPosition.logicalIndex;
-
-      if (cursorTool === 'demonstration' && !crosshairFromIndicatorPane) {
-        const hoverState = paneHoverStatesRef.current[paneIndex];
-        if (
-          hoverState &&
-          hoverState.pointerArea === 'plot' &&
-          hoverState.pointerX !== null &&
-          hoverState.pointerY !== null
-        ) {
-          ctx.fillStyle = 'rgba(242, 54, 69, 0.25)';
-          ctx.beginPath();
-          ctx.arc(hoverState.pointerX, hoverState.pointerY, 15, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      ctx.strokeStyle = palette.crosshair;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      crosshairAreas.forEach((area) => {
-        ctx.moveTo(crosshairPosition.x, area.top);
-        ctx.lineTo(crosshairPosition.x, area.top + area.height);
-      });
-      ctx.stroke();
-
-      if (crosshairInsidePricePane) {
-        ctx.beginPath();
-        ctx.moveTo(chartArea.left, crosshairPosition.y);
-        ctx.lineTo(chartArea.left + chartArea.width, crosshairPosition.y);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      if (crosshairInsidePricePane) {
-        const priceLabel = formatPriceForScale(crosshairPosition.dataY, priceScaleMode, priceScaleBase, priceDecimals);
-        const priceLabelTop = crosshairPriceLabelTop ?? crosshairPosition.y - 11;
-        ctx.fillStyle = palette.axisBg;
-        ctx.fillRect(
-          priceAxisMetrics.labelX(rightAxisWidth),
-          priceLabelTop,
-          rightAxisWidth,
-          22
-        );
-        ctx.fillStyle = palette.textBright;
-        ctx.font = getCanvasFont(axisFontSize);
-        ctx.textAlign = priceAxisMetrics.labelTextAlign;
-        ctx.fillText(
-          fitCanvasText(ctx, priceLabel, rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2),
-          priceAxisMetrics.labelTextX,
-          priceLabelTop + 16
-        );
-      }
-
-      if (priceOwnsTimeScale) {
-        const timeLabel = formatTime(timeForIndex(crosshairLogicalIndex), true);
-        const timeLabelWidth = ctx.measureText(timeLabel).width + 18;
-        const labelX = clamp(
-          crosshairPosition.x - timeLabelWidth / 2,
-          chartArea.left,
-          chartArea.left + chartArea.width - timeLabelWidth
-        );
-        ctx.fillStyle = palette.axisBg;
-        ctx.fillRect(labelX, timeScaleArea.top + 4, timeLabelWidth, 22);
-        ctx.fillStyle = palette.textBright;
-        ctx.textAlign = 'center';
-        ctx.fillText(timeLabel, labelX + timeLabelWidth / 2, timeScaleArea.top + 19);
-      }
-    }
-
-    // ---------- replay marks ----------
-    // Spec: DESIGN.md § Bar replay. Painted last so they sit over candles and drawings.
     const activeReplay = replayRef.current;
     if (activeReplay) {
-      const replayAccent = palette.gridStrong.replace(/[\d.]+\)$/, '1)');
-
-      // Start-point picker: veil the future, mark the bar under the pointer.
-      if (activeReplay.picking && crosshairPosition && crosshairPosition.x >= chartArea.left) {
-        const lineX = Math.round(crosshairPosition.x) + 0.5;
-        const veilLeft = Math.min(lineX, chartArea.left + chartArea.width);
-
-        ctx.save();
-        ctx.fillStyle = palette.canvasBottom;
-        ctx.globalAlpha = 0.62;
-        ctx.fillRect(veilLeft, chartArea.top, chartArea.left + chartArea.width - veilLeft, chartArea.height);
-        if (paneShowVolume && volumeArea.height > 0) {
-          ctx.fillRect(veilLeft, volumeArea.top, chartArea.left + chartArea.width - veilLeft, volumeArea.height);
-        }
-        ctx.restore();
-
-        ctx.save();
-        ctx.strokeStyle = replayAccent;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(lineX, chartArea.top);
-        ctx.lineTo(lineX, timeScaleArea.top);
-        ctx.stroke();
-        ctx.restore();
-
-        if (priceOwnsTimeScale && timeScaleArea.height > 0) {
-          const badgeText = `Re: ${formatReplayBadgeDate(timeForIndex(crosshairPosition.logicalIndex))}`;
-          ctx.font = getCanvasFont(axisFontSize);
-          const badgeWidth = ctx.measureText(badgeText).width + 18;
-          const badgeX = clamp(
-            crosshairPosition.x - badgeWidth / 2,
-            chartArea.left,
-            chartArea.left + chartArea.width - badgeWidth
-          );
-          ctx.fillStyle = replayAccent;
-          ctx.fillRect(badgeX, timeScaleArea.top + 4, badgeWidth, 22);
-          ctx.fillStyle = palette.canvasBottom;
-          ctx.textAlign = 'center';
-          ctx.fillText(badgeText, badgeX + badgeWidth / 2, timeScaleArea.top + 19);
-        }
-      }
-
-      // Watermark: a filled disc with the chevrons knocked out, then the word.
-      const watermarkSize = Math.min(64, Math.max(28, chartArea.height * 0.16));
-      if (chartArea.width > 220 && chartArea.height > 120) {
-        const label = 'Replay';
-        ctx.save();
-        ctx.globalAlpha = 0.18;
-        ctx.fillStyle = palette.text;
-        ctx.font = getCanvasFont(Math.round(watermarkSize), getUiFontStack(), '500');
-        const labelWidth = ctx.measureText(label).width;
-        const discRadius = watermarkSize * 0.37;
-        const totalWidth = discRadius * 2 + watermarkSize * 0.22 + labelWidth;
-        const centerX = chartArea.left + chartArea.width / 2;
-        const centerY = chartArea.top + chartArea.height / 2;
-        const discX = centerX - totalWidth / 2 + discRadius;
-
-        ctx.beginPath();
-        ctx.arc(discX, centerY, discRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = palette.canvasBottom;
-        ctx.lineWidth = Math.max(1.5, discRadius * 0.16);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        [-0.26, 0.26].forEach((offset) => {
-          const chevronX = discX + discRadius * offset + discRadius * 0.13;
-          ctx.beginPath();
-          ctx.moveTo(chevronX + discRadius * 0.2, centerY - discRadius * 0.34);
-          ctx.lineTo(chevronX - discRadius * 0.18, centerY);
-          ctx.lineTo(chevronX + discRadius * 0.2, centerY + discRadius * 0.34);
-          ctx.stroke();
-        });
-
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, discX + discRadius + watermarkSize * 0.22, centerY);
-        ctx.restore();
-      }
+      drawReplayMarks(chromeEnv, activeReplay);
     }
   };
 

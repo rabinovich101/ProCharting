@@ -92,6 +92,37 @@ export interface OscillatorPaneArea extends ChartCanvasArea {
   indicator: ActiveIndicator;
 }
 
+export type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
+
+export type DrawingDragMode = 'none' | 'body' | 'start' | 'end' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'seventh';
+export type DrawingHitTarget = Exclude<DrawingDragMode, 'none'>;
+export type DrawingHoverTarget = DrawingHitTarget | null;
+
+export interface PaneHoverState {
+  mousePos: MousePosition | null;
+  pointerArea: ChartPointerArea;
+  pointerX: number | null;
+  pointerY: number | null;
+  drawingHoverTarget: DrawingHoverTarget;
+  indicatorId: string | null;
+}
+
+export interface ChartSettingsState {
+  showStatusLine: boolean;
+  showIndicatorLegend: boolean;
+  showGridLines: boolean;
+  showCurrentPriceLine: boolean;
+  showVolumePane: boolean;
+  showCrosshair: boolean;
+  showSymbolTitle: boolean;
+  showBarChangeValues: boolean;
+  showVolumeValue: boolean;
+  showLastDayChange: boolean;
+  showChartLogo: boolean;
+  showIndicatorLegendTitles: boolean;
+  showIndicatorLegendInputs: boolean;
+}
+
 export interface ChartVisualLayout {
   chartArea: ChartCanvasArea;
   volumeArea: ChartCanvasArea;

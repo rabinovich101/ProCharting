@@ -119,7 +119,45 @@ the bundle half of that table.
             imports (`computeTimePriceOpportunityProfiles`, `getTimePriceOpportunityPeriod`,
             `computeVolumeFootprint`, `ChartSeriesPaintEnv`, `getPriceDeltaForScaleStep`) —
             four of four extractions now.
-      - [ ] 6.2c the rest of `drawChart` — axes, grid, crosshair, legends, countdown.
+      - [x] 6.2c the chart chrome out of `drawChart` — 444 body lines across six blocks,
+            26,355 → 25,795. Landed as one commit because the three support modules exist
+            only to make the painter module expressible:
+            - [x] Six types into `types/rendering.ts` (~101 → ~95 left in the component):
+                  `ChartPointerArea`, `DrawingDragMode`, `DrawingHitTarget`,
+                  `DrawingHoverTarget`, `PaneHoverState`, `ChartSettingsState`.
+            - [x] `lib/plot-geometry.ts` — `clipToPlotArea`, `isVerticalPlotStrokeVisible`
+                  (+ their now-private `alignPlotAreaToDevicePixels`,
+                  `PLOT_EDGE_STROKE_GUARD`).
+            - [x] `lib/price-axis.ts` — the five width constants, the three price-scale
+                  style constants, `PriceAxisRenderMetrics` (the type the env had to name),
+                  `getPriceAxisRenderMetrics`, `getDynamicPriceAxisWidth`,
+                  `getRenderedPriceAxisWidth`, `layoutPriceAxisLabels`.
+            - [x] `lib/time-format.ts` — `formatCountdown`, `formatReplayBadgeDate`.
+            - [x] `lib/painters/chrome.ts` — `drawChartGrid`, `drawPriceReferenceLines`,
+                  `drawPriceAxisLabels`, `drawAxisFrameAndTicks`, `drawCrosshair`,
+                  `drawReplayMarks`.
+            **The env had to split in two, and the reason is draw order, not scope.** The
+            grid is painted before the series, so it runs before the last-price and
+            high/low markers the rest of the chrome reads — those are computed ~140 lines
+            later. `ChartChromePaintEnv` therefore extends a narrower `ChartGridPaintEnv`
+            and is built by spreading it, which is the `ChartCandlePaintEnv` idiom applied
+            to a different constraint. Do not "fix" this by hoisting the markers; that is
+            a reorder, not a move.
+            **Five deliberate substitutions, everything else byte-identical:**
+            `paneHoverStatesRef.current[paneIndex]` → the env's `paneHoverState` (collapsing
+            two local aliases); `formatSymbol(pane.symbol, symbolSearchOptions)` → the bound
+            `formatSymbolName()`; `replayRef.current` → an `activeReplay` parameter with the
+            `if` guard left at the call site; `cursorToolShowsCrosshair` computed at the call
+            site because it reads the component's tool state; `crosshairPriceLabelTop` hoisted
+            above the env because the label stack **and** the crosshair badge both need it.
+            **ESLint caught a stale import on five of five extractions** —
+            `getFittedCanvasFontSize`, whose only caller was the axis-label subtext. `tsc` was
+            silent about it.
+      - [ ] 6.2d the indicator panes out of `drawChart` — the volume bars and the
+            oscillator-pane loop (~170 lines). Deliberately not in 6.2c: they are indicator
+            rendering, not chart chrome, and they need `getIndicatorDefinition`,
+            `drawIndicatorFills`, `drawIndicatorSeriesLine`, `lastDrawableIndex`,
+            `formatIndicatorNumber` and `createPriceTicks` rather than the chrome env.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -354,6 +392,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 types | 27,162 → 26,967 |
 | `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
 | `074ee1e` | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
+| (6.2c) | `lib/painters/chrome.ts` + `plot-geometry`/`price-axis`/`time-format` + 6 types | 26,355 → 25,795 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
@@ -444,6 +483,27 @@ closes the "a painter could have been deleted outright" risk. It cannot certify 
 (recipe step 3) plus the removed-line accounting (step 5) — both of which passed cleanly for all
 five functions here. If a future session wants real pixel parity, the thing to fix first is the
 ~12s two-state flip; until then, do not read a hash difference as a bug.
+
+**6.2c — the chrome has the same blind spot, but the idle plot IS reproducible.** Grepping
+the specs first (per the rule above) found: nothing anywhere touches the grid or the
+crosshair; `bar-replay.spec.ts` drives replay mode in 7 green specs, so `drawReplayMarks`
+at least *runs*; and the only assertions that read `priceScaleLabelCount` or the
+`priceScaleTick*` datasets are `signed-out-auth.spec.ts:698` and `:808` — **both in the
+16 known failures**, so they are not coverage in this environment. A green 115/16 says
+nothing about any of it.
+
+What closed the gap was a throwaway `tests/e2e/zz-temp-chrome-painters.spec.ts` (deleted).
+The important difference from the 6.2b probe: it never switches chart style, and **the idle
+plot turned out to be perfectly reproducible** — per-column FNV signatures were identical
+across three consecutive runs, with **zero** columns drifting over a 700ms idle gap, which
+the spec measures as a control before reading anything into a difference. So the ~12s
+two-state flip is specific to the post-style-switch path, not to the chart in general.
+Asserted, all three runs identical: 63,543 non-background plot pixels; 28 grid/reference
+rule rows detected at the left plot edge (where no candle reaches, so only full-width rules
+land there); `priceScaleLabelCount` ≥ 1; and 589 of 1,070 columns changing when the pointer
+enters the plot, against a drift control of 0. That proves grid, label stack and crosshair
+all still paint and still react. It does **not** prove the bytes match the old tree — recipe
+steps 3 and 5 are what did that.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
