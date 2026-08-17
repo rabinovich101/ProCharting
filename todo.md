@@ -154,7 +154,7 @@ the bundle half of that table.
             `getFittedCanvasFontSize`, whose only caller was the axis-label subtext. `tsc` was
             silent about it.
       - [x] 6.2d the indicator panes out of `drawChart` — the volume bars and the
-            oscillator-pane loop, 25,795 → 25,307. Deliberately not in 6.2c: they are
+            oscillator-pane loop, 25,795 → 25,341. Deliberately not in 6.2c: they are
             indicator rendering, not chart chrome. **`drawChart` is now fully decomposed.**
             - [x] `lib/price-axis.ts` gains `createPriceTicks`; `calculateNiceInterval`
                   moved with it and stays **private** — its only caller is `createPriceTicks`.
@@ -187,7 +187,7 @@ the bundle half of that table.
             **read it, do not redo it.** Leaf-first by the *call graph*, not by size.
             - [x] 6.3a the drawing-tool catalog out of the component's module scope —
                   `types/drawing-tools.ts` + `data/drawing-tool-catalog.tsx`,
-                  25,341 → 24,402. Not a `renderXxx` move; it is the prerequisite that
+                  25,341 → 24,430. Not a `renderXxx` move; it is the prerequisite that
                   makes one expressible. The three leaf closures all read module-level
                   constants that live inside `ChartWorkspace.tsx` (`FIB_TOOL_ICONS`,
                   `CURSOR_TOOL_ICONS`, `CURSOR_TOOL_LABELS`, the `*_TOOL_MENU_ENTRIES`
@@ -213,7 +213,7 @@ the bundle half of that table.
                   surfaced it.
             - [x] 6.3b the three genuine leaves as components in
                   `components/drawing-tool-menu-items.tsx` — `EmojiGlyphCell`,
-                  `DrawingMenuEntryItem`, `CursorMenuEntryItem`, 24,430 → 24,340.
+                  `DrawingMenuEntryItem`, `CursorMenuEntryItem`, 24,430 → 24,339.
                   All three have `sets: 0`, which is why they went first: **the dirty-gate
                   hazard cannot bite a child that owns no state.** Each one's props are
                   exactly the component-scope names its body closed over, so all three
@@ -256,7 +256,7 @@ the bundle half of that table.
                   sprinkle `memo` on the other 19 closures without checking instance counts
                   and prop identity the same way.
             - [x] 6.3c `renderDrawingTextEditor` → `components/drawing-text-editor.tsx`,
-                  24,340 → 23,521. **The survey's "12 free" badly understated this one:**
+                  24,339 → 23,521. **The survey's "12 free" badly understated this one:**
                   the body names `ChartDrawing` and calls `getTextDrawingRenderModel`, a
                   640-line module-scope function, so two support modules had to land with
                   it — the same shape as 6.2c.
@@ -523,7 +523,21 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
 | `074ee1e` | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
 | `4eec761` | `lib/painters/chrome.ts` + `plot-geometry`/`price-axis`/`time-format` + 6 types | 26,355 → 25,795 |
-| `e3dc5e8` | `lib/painters/indicators.ts` + `createPriceTicks` into `price-axis.ts` | 25,795 → 25,307 |
+| `e3dc5e8` | `lib/painters/indicators.ts` + `createPriceTicks` into `price-axis.ts` | 25,795 → 25,341 |
+| `4793fd1` | **6.3a** `types/drawing-tools.ts` + `data/drawing-tool-catalog.tsx` | 25,341 → 24,430 |
+| `a1f2e22` | **6.3b** `components/drawing-tool-menu-items.tsx` | 24,430 → 24,339 |
+| `b1aa40c` | **6.3c** `types/drawings.ts` + `lib/text-drawing-model.ts` + `components/drawing-text-editor.tsx` | 24,339 → 23,521 |
+
+**The 25,307 in the previous handoff was wrong by 34 lines** — `e3dc5e8`'s committed tree
+measures 25,341. Corrected here rather than carried forward. Every number in this table is
+`git show <commit>:<path> | wc -l`, i.e. the *committed* file, not the mid-edit count: 6.3a
+removes 939 lines and adds back a 28-line import block, so it nets −911 rather than −939.
+Reproduce the whole column with:
+
+```
+P=app/procharts/features/chart/components/ChartWorkspace.tsx
+for c in e3dc5e8 4793fd1 a1f2e22 b1aa40c; do printf '%-9s %s\n' "$c" "$(git show ${c}:${P} | wc -l)"; done
+```
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
