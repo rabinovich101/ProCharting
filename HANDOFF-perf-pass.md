@@ -118,7 +118,7 @@ npx playwright test                   # compare spec names
 git stash pop
 ```
 
-## Three traps that will cost you an hour each
+## Five traps that will cost you an hour each
 
 1. **Never edit files or run `next build` while the e2e suite runs.** The e2e server, the dev
    server and a build all share one `.next`. Doing so produced 9 phantom failures with blank pages
