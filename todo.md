@@ -470,9 +470,10 @@ the bundle half of that table.
                         hover-revealed like `.wb-tree-actions`, so hover the row
                         first or the click hangs 30 s reading like a broken
                         component.
-            - [ ] **6.3g — the replay group** (`renderReplayToolbar` 176,
-                  `renderReplayDialogs` 49, `renderReplayDatePicker` 145), 21,767 → ?.
-                  Plan, written before the first edit:
+            - [x] **6.3g — the replay group** (`renderReplayToolbar` 176,
+                  `renderReplayDialogs` 49, `renderReplayDatePicker` 145),
+                  21,767 → 21,424 (`9414ef7`, `4f65721`). Plan, written before the
+                  first edit, and what it cost:
                   **Re-survey confirms the table for once — no misindent trap.** All
                   three extents match the scan exactly and the group is *contiguous* at
                   19008–19379 (372 lines with two blank separators), which makes the
@@ -502,7 +503,8 @@ the bundle half of that table.
                   **Split into two commits because the coverage stories differ**, exactly
                   as 6.3f-1/6.3f-2 were:
                   - [x] 6.3g-1 `components/replay-toolbar.tsx` — `ReplayToolbar`,
-                        21,767 → 21,613 (−154). Byte-identical body; 174 → 173 lines,
+                        21,767 → 21,606 (−161: the 176-line block for a 19-line
+                        wrapper, plus 4 import lines). Byte-identical body; 174 → 173,
                         the one deleted line being the `const pane = …` the boundary now
                         resolves. Removed-line accounting left **nine** orphans and all
                         nine are the declared changes: the closure header and its `};`,
@@ -608,6 +610,9 @@ the bundle half of that table.
                         check `git status` after any canary. The same reasoning as the
                         handoff's "a spec existing is not a spec running": a green run
                         proves nothing until you know which tree it ran against.
+            - [ ] next: **6.3h — the drawing rail**, `renderDrawingToolRail` (320) and
+                  `renderIconToolMenu` (119). The last real call edge in the group, and
+                  the rail itself sets nothing.
             - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
                   `renderWatchlistPage` (501 / 54) — a session each, and they go last.
                   The groups between them are sized in HANDOFF-perf-pass.md under
@@ -855,6 +860,10 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `92d697c` | **6.3d-2** `components/widgetbar-data-window.tsx` + `IndicatorLegendValue` | 23,427 → 23,327 |
 | `5779a87` | **6.3d-3** `components/widgetbar-object-tree.tsx` + `components/widgetbar.tsx` | 23,327 → 23,086 |
 | `6b52365` | **6.3e** `types/indicator-settings.ts` + `components/indicator-settings-fields.tsx` | 23,086 → 22,187 |
+| `0fd137e` | **6.3f-1** `components/instrument-legend.tsx` | 22,187 → 21,995 |
+| `9a9df7e` | **6.3f-2** `components/indicator-legend.tsx` | 21,995 → 21,767 |
+| `9414ef7` | **6.3g-1** `components/replay-toolbar.tsx` | 21,767 → 21,606 |
+| `4f65721` | **6.3g-2** `components/replay-dialogs.tsx` | 21,606 → 21,424 |
 
 **The 25,307 in the previous handoff was wrong by 34 lines** — `e3dc5e8`'s committed tree
 measures 25,341. Corrected here rather than carried forward. Every number in this table is
