@@ -14,24 +14,31 @@ Read HANDOFF-perf-pass.md first — especially "Where phase 6 is", the six-step 
 recipe, "Check e2e coverage before you trust a green run", and the six traps — then the
 phase 6 sections of todo.md.
 
-drawChart is DONE as of 6.2d (commit e3dc5e8). Next step is 6.3: the 22 renderXxx
-closures into memo'd components. The survey is already in the handoff under "The 6.3
-survey" — sizes, free-variable counts, the call graph and a suggested order. Read it
-instead of redoing it.
+6.3 is under way: four of the 22 renderXxx closures are out (6.3a–6.3c, through b1aa40c),
+27,329 → 23,521 lines. The remaining 18 are surveyed in the handoff under "The 6.3
+survey" — sizes, free-variable counts, the call graph and the order. Read it instead of
+redoing it, but read the correction under it first: the survey's free-variable counts are
+a floor, not the cost. renderDrawingTextEditor showed 12 and needed two support modules
+and 800 lines of moves.
 
-6.3 is a different kind of work from 6.2 — React structure, not canvas code. Read "The
-one invariant you must not break" and the hazard note at the end of the 6.3 survey
-before you move any state: a memo'd child that owns state can silently sever the "any
-render marks dirty" catch-all, and no spec asserts the difference.
+Next up is the renderDataWindow → renderObjectTreeRows → renderObjectTreePage →
+renderWidgetbar chain, bottom-up. Before you start it, survey its TYPE and MODULE-SCOPE
+dependencies, not just its free variables — that is what decides the real size.
 
-The six-step recipe still applies to every move: verbatim copy, byte-diff each moved body
+The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
-tsc + ESLint on BOTH files.
+tsc + ESLint on EVERY touched file.
 
-Two things not to skip:
+Four things not to skip:
 - Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed.
-- Do not trust a green e2e run as coverage. Grep the specs for what you moved first.
-  On 6.2d that grep found a moved block that no spec CAN cover, because it is unreachable.
+- ESLint has caught a stale import on seven of nine extractions. tsc is silent on all of
+  them. It is part of the move, not a follow-up.
+- Do not trust a green e2e run as coverage. Grep the specs for what you moved first. On
+  6.2d that found unreachable code; on 6.3c it found that no spec creates a text drawing
+  at all, so a 640-line model never ran during the suite.
+- Read "The one invariant you must not break" before you move any state. All four
+  closures moved so far own none, which is why they went first. That runs out soon: 15 of
+  the 22 call a setter.
 
 Update todo.md and ARCHITECTURE.md as you go.
 ```
@@ -60,7 +67,7 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 25,307 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 23,521 lines**, leaf-first, one module per commit.
 
 | Commit | Module |
 | --- | --- |
@@ -72,21 +79,30 @@ will have drifted; re-locate by symbol name.
 | `074ee1e` | `lib/painters/candles.ts` — the 5 candle-family painters + `lib/number-format.ts` |
 | `4eec761` | `lib/painters/chrome.ts` — grid, reference lines, axis labels, axis frame, crosshair, replay + `lib/plot-geometry.ts` + `lib/price-axis.ts` + `lib/time-format.ts` + 6 types |
 | `e3dc5e8` | `lib/painters/indicators.ts` — volume bars, oscillator panes + the 5 shared indicator helpers; `createPriceTicks`/`calculateNiceInterval` into `lib/price-axis.ts` |
+| `4793fd1` | **6.3a** `types/drawing-tools.ts` + `data/drawing-tool-catalog.tsx` — the drawing-tool catalog (−939) |
+| `a1f2e22` | **6.3b** `components/drawing-tool-menu-items.tsx` — `EmojiGlyphCell`, `DrawingMenuEntryItem`, `CursorMenuEntryItem` (−90) |
+| `b1aa40c` | **6.3c** `types/drawings.ts` + `lib/text-drawing-model.ts` + `components/drawing-text-editor.tsx` (−819) |
 
 **`drawChart` is now fully decomposed** — a sequence of painter calls over three env objects
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
 `ChartIndicatorPaintEnv`) rather than one inline body.
 
+**6.3 is under way: 4 of the 22 closures are out.** The four with a `sets` count of zero went
+first on purpose — the dirty-gate hazard cannot bite a child that owns no state. That
+exemption runs out: **15 of the remaining 18 call at least one setter.**
+
 **Next, in order:**
 
-1. **6.3 — the 22 `renderXxx` closures into memo'd components. The survey is done; do not redo
-   it.** See "The 6.3 survey" below for the full table, the suggested order, and the one
-   invariant that makes this step different from 6.2. After 6.3 come the 2,250-line JSX return
-   and the 109 `useState`.
-2. **Types in domain-sized groups, as each step needs them.** ~95 of the original 115 type
-   declarations are still inside the component module. Move them when a step needs to name them,
-   not as a big-bang. Two helpers are parked waiting on exactly this: `getChannelFillColor` needs
-   `ChartDrawing`, and `getLockedPriceRangeForView` needs `ChartPaneState`.
+1. **6.3 — the remaining 18 `renderXxx` closures. The survey is done; do not redo it.** See
+   "The 6.3 survey" below for the full table, the order, and the correction to it that 6.3c
+   established. Next target is the `renderDataWindow` → `renderObjectTreeRows` →
+   `renderObjectTreePage` → `renderWidgetbar` chain, bottom-up. After 6.3 come the 2,250-line
+   JSX return and the 109 `useState`.
+2. **Types in domain-sized groups, as each step needs them.** Move them when a step needs to
+   name them, not as a big-bang. 6.3a moved the drawing-tool vocabulary and 6.3c moved
+   `ChartDrawing` and its family, which **unblocked `getChannelFillColor`** — it can go to
+   `lib/color.ts` in any commit that wants it. `getLockedPriceRangeForView` is still parked on
+   `ChartPaneState`.
 
 **One thing 6.2c learned that will save you time: an env may have to split on *draw order*, not
 scope.** The grid is painted before the series, so it runs before the last-price and high/low
@@ -139,6 +155,38 @@ Leave `renderSelectedDrawingToolbar` (1,415 lines, 43 free) and `renderWatchlist
 Note `renderIndicatorSettingsFields` is 880 lines against only 22 free names — it is far more
 extractable than its size suggests, and is the best value-per-line target once the leaves land.
 
+**Correction from 6.3a–6.3c: the `free` column is a floor on the cost, not the cost.** It counts
+*component-scope* names only, and for three of the four closures moved so far the real bill was
+the **module-scope** dependencies it does not count:
+
+- `renderEmojiGlyphCell`/`renderDrawingMenuEntry`/`renderCursorMenuEntry` show 5/4/7 free, but
+  they read `FIB_TOOL_ICONS`, `CURSOR_TOOL_ICONS`, `CURSOR_TOOL_LABELS` and the
+  `*_TOOL_MENU_ENTRIES` arrays, all declared inside `ChartWorkspace.tsx`. A component in its own
+  module importing those back is a cycle, so **939 lines of catalog had to move first** (6.3a)
+  before 90 lines of closure could move (6.3b).
+- `renderDrawingTextEditor` shows 12 and needed 819 lines across three modules, because its body
+  names `ChartDrawing` and calls the 640-line `getTextDrawingRenderModel`.
+
+So before starting any closure, survey three things, not one: component-scope free variables,
+**module-scope declarations it reads**, and **types it names**. The last two decide the commit's
+size. The good news is that this is front-loaded — the shared vocabulary each group needs moves
+once, and 6.3a/6.3c have already moved the drawing-tool and drawing-shape halves of it.
+
+**And survey imports, not just declarations.** A grep for names *declared* in `ChartWorkspace`
+missed `clamp`, `getUiFontStack`, `formatPrice` and `hexToRgba` in the 6.3c block, because those
+are imports. `tsc` finds them in one pass — run it early on the new module rather than trying to
+enumerate them by hand.
+
+**Neither `React.memo` nor the section heading's "memo'd" should be taken literally.** Memo on a
+child whose props are rebuilt every parent render is inert, and `ChartWorkspace` builds its
+handlers as plain arrows (four `useCallback` in 23.5k lines). Check instance count *and* prop
+identity before adding it. Of the four moved so far, only `EmojiGlyphCell` is a real candidate —
+1,898 instances mount together when the emoji tab opens, against 7 for the cursor menu and ~61
+for a drawing menu — and it is blocked on stabilising `selectIconDrawingItem`, which needs a
+latest-ref read for `selectDrawingTool` because that function reads `activePaneIndex`. A `[]`-dep
+`useCallback` there would reintroduce the stale-pane bug this file already had once. Do that as
+its own commit, with a CDP `ScriptDuration` measurement, not as a rider on an extraction.
+
 **The 6.3-specific hazard, concretely.** `ChartWorkspace.tsx:8739` sets
 `chartDirtyRef.current = true` at component-body scope on **every** render — that is the
 "any render marks dirty" catch-all, and it is deliberately unconditional (the comment above it
@@ -184,6 +232,24 @@ full e2e suite passed.
    behind. But "no output" and "did not run" look identical, so confirm the rule can fire before
    believing it: inject an unused import into the module under test, see `no-unused-vars`, then
    revert. That is ten seconds and it is the same discipline as trap 2 — validate the probe.
+   (6.3a was clean and canary-checked this way; 6.3b left two behind and 6.3c three, so the
+   running score is **seven of nine extractions**, and the clean ones are the exception.)
+
+   Two mechanical notes that made steps 3–5 cheaper across 6.3, worth reusing verbatim:
+
+   - **Script the deletion against literal block content with a one-occurrence assertion.** A
+     dozen lines of Python that reads each extracted block, asserts `src.count(block) == 1`, and
+     replaces it is strictly safer than `Edit` for large blocks and impossible to get wrong by
+     line number. It also gives you the removed-line total for free, to check against the file's
+     before/after count.
+   - **Count double-blank runs before and after.** Deleting a block that had a blank line on
+     both sides leaves them adjacent, and `git diff` will not flag it because both are context
+     lines. `awk 'prev=="" && $0=="" {c++} {prev=$0} END{print c+0}'` on the old and new file
+     catches it in one command. It fired on 6.3a.
+   - **When the move needs a real substitution, apply it to *both* sides of the byte-diff.**
+     6.3b moves the list `key` from the returned element to the component element; normalising
+     `key={…}` away on both sides keeps the comparison honest about everything else, instead of
+     just declaring the difference acceptable and looking no further.
 
 One BSD-`sed` trap inside step 3: `\b` is **not** a word boundary on macOS `sed`, so a
 normalising `s/\bfoo\b/bar/g` silently does nothing and the diff then reports a rename you
@@ -213,6 +279,36 @@ branch is a behavior change and does not belong in a decomposition commit — bu
 recipe step 3 is the *only* evidence for that block. The rest of 6.2d is genuinely covered by
 the default path: `DEFAULT_ACTIVE_INDICATORS` seeds volume + SMA-20 and `showVolumePane`
 defaults to `true`, so `drawVolumeBars` and the shared helpers run in every chart spec.
+
+**6.3 added three more coverage findings, and one of them corrected me rather than the code.**
+
+- **Covered, and by a green spec:** `indicator-pane-sizes.spec.ts` really does drive the drawing
+  tool rail — it clicks `getByRole('button', { name: 'Trendline drawing tool group' })` and then
+  the `Trendline` `menuitemradio` inside `menu[name="Trend line tools"]`, in 9 green specs. So
+  `LINE_TOOL_MENU_ENTRIES` and `DrawingMenuEntryItem` are genuinely exercised.
+- **Not covered:** the cursor menu and the emoji/icon picker. The only spec that reads
+  `data-active-drawing-tool` is `signed-out-auth.spec.ts:1746`, inside the test at `:1738` that is
+  already in the failing 16.
+- **Not covered, and bigger than it looks:** *no spec creates a text-family drawing at all.* The
+  only kinds any spec picks are `Trendline` and `Arrow`, so no text drawing exists during a run
+  and the 640-line `getTextDrawingRenderModel` never executes. Grep
+  `menuitemradio', { name: '…'` across `tests/e2e` to see the whole set — it is four entries.
+
+Both gaps were closed with throwaway specs (deleted) that place the thing by hand and assert
+something that cannot pass on a blank page: 6 cursor rows with exact labels and a working
+favorite star; >1,500 emoji cells with a `""` → `"emoji"` transition on
+`data-active-drawing-tool`; and for the text editor, a box larger than 100 × 10 px (a zero-size
+textarea still satisfies `toBeVisible`) plus a rise in non-background plot pixels after commit.
+
+Two traps found building them, both cheap to re-hit:
+
+- **The cursor menu's favorite star is hover-revealed.** A direct `star.click()` hangs on
+  "element is not visible" for 30 s and reads exactly like a broken component. Hover the
+  `.cursor-menu-item` row first.
+- **A failing probe is not automatically a bug.** The text-editor probe first asserted that
+  Escape keeps the drawing; it failed, and the *code* was right —
+  `closeDrawingTextEditor` discards an empty Text drawing on commit, matching TradingView
+  (`ChartWorkspace.tsx:11756`). Read the code the assertion contradicts before changing the code.
 
 A throwaway probe drives every style through the Chart type menu
 (`#chartStyle-menu [data-menu-value="<style>"]`, trigger
@@ -333,16 +429,17 @@ quietly sever the "any render marks dirty" catch-all.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 25,307 lines, 109 `useState`, one 2,250-line JSX
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 23,521 lines, 109 `useState`, one 2,250-line JSX
 return). Leaf-first, one module per commit, full e2e after each. See "Where phase 6 is" above for
-the eight landed extractions and the recipe. Note that the compiler is a known-safe replacement for
-phase 4's hand-placed memoization if this step ever strips it out.
+the eleven landed extractions and the recipe. Note that the compiler is a known-safe replacement
+for phase 4's hand-placed memoization if this step ever strips it out.
 
-**`drawChart` is done as of 6.2d**, and phase 6 moves to its second half, which is a different kind
-of work and has not been surveyed: the 22 `renderXxx` closures → memo'd components (6.3), then the
-2,250-line JSX return, then the 109 `useState`. Those touch React structure rather than canvas
-code, so re-read "The one invariant you must not break" before starting 6.3 — that is the step
-where moving state into hooks can quietly sever the "any render marks dirty" catch-all.
+**`drawChart` is done as of 6.2d, and 6.3 is 4 of 22 closures in as of `b1aa40c`.** The four that
+landed all own zero state, which is why they went first — the dirty-gate hazard cannot bite a
+child that owns none. **That exemption is nearly spent: 15 of the remaining 18 call a setter.**
+Re-read "The one invariant you must not break" before the first one of those, and pin it with the
+dirty-gate probe in `todo.md`, which has a recorded pre-phase-6 baseline to diff against. After
+6.3 come the 2,250-line JSX return and the 109 `useState`.
 
 **Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
 the results/trades effect deps). Dropping it cuts request volume ~3× but stops results streaming in
