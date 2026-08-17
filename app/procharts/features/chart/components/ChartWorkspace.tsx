@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Fragment,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -239,14 +238,11 @@ import {
   translatePriceByScaleDelta,
 } from '@/features/chart/lib/price-scale';
 import {
-  WB_INTRADAY_TIMEFRAMES,
   formatAssetDetailValue,
   formatWbChange,
   formatWbCompact,
-  formatWbDate,
   formatWbPercent,
   formatWbPrice,
-  formatWbTime,
 } from '@/features/chart/lib/widgetbar-format';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
@@ -310,6 +306,7 @@ import type {
   DrawingDragMode,
   DrawingHitTarget,
   DrawingHoverTarget,
+  IndicatorLegendValue,
   MousePosition,
   Palette,
   PaneHoverState,
@@ -392,6 +389,7 @@ import {
   ReplayIcon,
 } from './replay-icons';
 import { WbIcon } from './widgetbar-icon';
+import { WidgetbarDataWindow } from './widgetbar-data-window';
 import {
   ToolbarDropdown,
   focusMenuItem,
@@ -613,12 +611,6 @@ const DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS: IndicatorStyleDialogOptions = {
   valuesInStatusLine: true,
   inputsInStatusLine: true,
 };
-
-interface IndicatorLegendValue {
-  label: string;
-  color: string;
-  value: number | null | undefined;
-}
 
 interface PaneIndicatorSeriesCache {
   candles: Candle[];
@@ -20402,114 +20394,22 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     );
   };
 
-  const renderDataWindow = () => {
-    const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(activePaneIndex);
-    if (!pane || !legendCandle) {
-      return <div className="wb-datawindow" />;
-    }
-    const previousCandle = legendIndex > 0 ? pane.candles[legendIndex - 1] ?? null : null;
-    const barUp = legendCandle.close >= legendCandle.open;
-    const barToneClass = barUp ? 'wb-up' : 'wb-down';
-    const change = previousCandle ? legendCandle.close - previousCandle.close : 0;
-    const changePercent = previousCandle && previousCandle.close !== 0 ? (change / previousCandle.close) * 100 : 0;
-    const latestCandle = pane.candles[pane.candles.length - 1] ?? null;
-    const latestPrevious = pane.candles.length > 1 ? pane.candles[pane.candles.length - 2] : null;
-    const lastChange = latestCandle && latestPrevious ? latestCandle.close - latestPrevious.close : 0;
-    const lastChangePercent =
-      latestPrevious && latestPrevious.close !== 0 ? (lastChange / latestPrevious.close) * 100 : 0;
-    const isIntraday = WB_INTRADAY_TIMEFRAMES.has(activeTimeframe);
-    const activeIndicatorSeries = paneIndicatorSeries[activePaneIndex] ?? {};
-    const paneIndicators = getIndicatorsForPane(activePaneIndex);
-
-    return (
-      <div className="wb-datawindow">
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Date</span>
-          <span className="wb-dw-value">{formatWbDate(legendCandle.time)}</span>
-        </div>
-        {isIntraday && (
-          <div className="wb-dw-row">
-            <span className="wb-dw-label">Time</span>
-            <span className="wb-dw-value">{formatWbTime(legendCandle.time)}</span>
-          </div>
-        )}
-        <div className="wb-dw-divider" />
-        <div className="wb-dw-section-head">
-          <span className="wb-tree-icon" aria-hidden="true">
-            <WbIcon name="ot-series" />
-          </span>
-          <span className="wb-dw-section-label">
-            {formatSymbol(activeSymbol, symbolSearchOptions)} · {formatTimeframeLabel(activeTimeframe)} ·{' '}
-            {selectedSymbolOption.exchange}
-          </span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Open</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.open, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">High</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.high, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Low</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.low, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Close</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.close, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Change</span>
-          <span className={`wb-dw-value ${barToneClass}`}>
-            {formatWbChange(change, legendCandle.close, false, activeSymbol)} ({formatWbPercent(changePercent)})
-          </span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Vol</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbCompact(legendCandle.volume)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Last day change</span>
-          <span className={`wb-dw-value ${lastChange >= 0 ? 'wb-up' : 'wb-down'}`}>
-            {formatWbChange(lastChange, latestCandle?.close ?? 0, true, activeSymbol)} ({formatWbPercent(lastChangePercent, true)})
-          </span>
-        </div>
-        {paneIndicators.map((indicator) => {
-          const definition = getIndicatorDefinition(indicator.definitionId);
-          const computed = activeIndicatorSeries[indicator.id];
-          const values = getIndicatorLegendValues({
-            indicator,
-            definition,
-            computed,
-            legendIndex,
-            legendCandle,
-            defaultColor: palette.text,
-            positiveColor: palette.green,
-            negativeColor: palette.red,
-          });
-          return (
-            <Fragment key={indicator.id}>
-              <div className="wb-dw-section-head">
-                <span className="wb-tree-icon" aria-hidden="true">
-                  <WbIcon name="ot-wave" />
-                </span>
-                <span className="wb-dw-section-label">{getIndicatorLegendName(indicator, activeSymbol)}</span>
-              </div>
-              {values.map((entry, valueIndex) => (
-                <div className="wb-dw-row" key={`${indicator.id}-${valueIndex}`}>
-                  <span className="wb-dw-label">{entry.label}</span>
-                  <span className="wb-dw-value" style={{ color: entry.color }}>
-                    {typeof entry.value === 'number' ? formatIndicatorNumber(entry.value) : entry.value ?? '—'}
-                  </span>
-                </div>
-              ))}
-            </Fragment>
-          );
-        })}
-      </div>
-    );
-  };
+  const renderDataWindow = () => (
+    <WidgetbarDataWindow
+      activePaneIndex={activePaneIndex}
+      activeSymbol={activeSymbol}
+      activeTimeframe={activeTimeframe}
+      symbolLabel={formatSymbol(activeSymbol, symbolSearchOptions)}
+      timeframeLabel={formatTimeframeLabel(activeTimeframe)}
+      exchangeLabel={selectedSymbolOption.exchange}
+      palette={palette}
+      paneIndicatorSeries={paneIndicatorSeries}
+      getPaneLegendSnapshot={getPaneLegendSnapshot}
+      getIndicatorsForPane={getIndicatorsForPane}
+      getIndicatorLegendName={getIndicatorLegendName}
+      getIndicatorLegendValues={getIndicatorLegendValues}
+    />
+  );
 
   const renderObjectTreePage = () => (
     <div className="wb-page wb-page-objecttree">
