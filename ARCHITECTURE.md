@@ -205,6 +205,39 @@ the rail button and a `.wb-tree-row.wb-tree-drawing`) and by two
 note `.wb-tree-actions` is `display: none` until `.wb-tree-row:hover`, so any
 test clicking Hide or Remove must hover the row first.
 
+### The indicator settings dialog
+
+`features/chart/types/indicator-settings.ts` owns the dialog's vocabulary:
+`IndicatorSettingsTab` (`inputs`/`style`/`visibility`),
+`AutomaticTrendLineInputField` (the five numeric inputs that keep text drafts
+while being typed into), and the two option records the Style and Visibility tabs
+edit — `IndicatorStyleDialogOptions` and `IndicatorVisibilityControls` with its
+`IndicatorVisibilityRange`/`IndicatorVisibilityRangeKey` parts.
+
+`components/indicator-settings-fields.tsx` renders the dialog body for whichever
+tab is open. It is a pure function of the indicator plus its definition — which
+fields exist is derived from `definition.defaults`, so an indicator that declares
+no `stdDev` simply has no deviation row — and every edit live-applies through
+`updateIndicatorSettings` rather than being staged and committed. The exception
+is the automatic trend-line overlay, whose five inputs would fight the user's
+typing if each keystroke were normalized, so those keep a draft string in
+`automaticTrendLineInputDrafts` and normalize on blur or Enter.
+
+`createDefaultIndicatorVisibilityControls` and
+`DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS` deliberately stay in `ChartWorkspace`:
+they are read by the `useState` initializers and the dialog's Defaults button,
+none of which moved.
+
+**The component owns no state** — all four state pairs stay in `ChartWorkspace`
+and the setters come down as props, for the render-loop reason spelled out for
+the widget bar above and in "Chart Render Loop Contract" below.
+
+No spec covers this dialog. The only two that open it
+(`signed-out-auth.spec.ts:1761` and `:1821`) are in the environment's pinned
+failing set, so a green suite says nothing here — verify changes by driving the
+three tabs by hand, and if the change could affect the plot, by counting repaints
+rather than reading the DOM.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

@@ -14,14 +14,13 @@ Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction 
 "Check e2e coverage before you trust a green run", and the six traps — then the phase 6
 sections of todo.md.
 
-State: 6.3 is 8 of 22 renderXxx closures in (6.3a–6.3d, through 5779a87).
-27,329 → 23,086 lines. Baseline is 115 passed / 16 failed, pinned by spec name.
+State: 6.3 is 9 of 22 renderXxx closures in (6.3a–6.3e, through 6b52365).
+27,329 → 22,187 lines. Baseline is 115 passed / 16 failed, pinned by spec name.
 
-Next is 6.3e: renderIndicatorSettingsFields (880 lines against only 22 component-scope
-free names — still the best value per line in the table, but the "free" column is a
-floor, so re-survey its module-scope reads and named types before believing it).
-renderSelectedDrawingToolbar (1,415 / 43) and renderWatchlistPage (501 / 54) are a
-session each and go last. The full table is under "The 6.3 survey"; do not redo it.
+Next is 6.3f, the legend group: renderIndicatorLegend (194), renderInstrumentLegend
+(128), renderLegendContextMenu (72). renderSelectedDrawingToolbar (1,415 / 43) and
+renderWatchlistPage (501 / 54) are a session each and go last. The full table is under
+"The 6.3 survey"; do not redo it.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -34,9 +33,10 @@ Five things not to skip:
 - Do not trust a green e2e run as coverage. Grep the specs for what you moved first. On
   6.2d that found unreachable code; on 6.3c it found that no spec creates a text drawing
   at all; on 6.3d that no spec opens the data window.
-- The survey's "free" column is a floor on the cost, not the cost — it counts only
-  component-scope names. Survey module-scope reads and named types too; those are what
-  decided the size of every 6.3 commit so far.
+- The survey's "free" column is unreliable in BOTH directions — it counts only
+  component-scope names, and it counted some non-free ones. Survey module-scope reads,
+  named types, and the types your new props will name; those decided the size of every
+  6.3 commit so far. 6.3e's re-survey found 9 real free names against the table's 22.
 - 12 of the remaining 14 closures call a setter. Keep their state in ChartWorkspace and
   pass setters down — never give a child its own useState — then confirm with the
   dirty-gate probe in todo.md. It now has TWO assertions: the pointer-move delta (+20 on
@@ -54,8 +54,8 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is now under way** — fourteen extractions landed, 27,329 → 23,086 lines,
-`drawChart` is fully decomposed, and 6.3 is 8 of its 22 closures in. It is a multi-session
+is left, and it is now under way** — fifteen extractions landed, 27,329 → 22,187 lines,
+`drawChart` is fully decomposed, and 6.3 is 9 of its 22 closures in. It is a multi-session
 refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
@@ -70,7 +70,7 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 23,086 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 22,187 lines**, leaf-first, one module per commit.
 
 | Commit | Module |
 | --- | --- |
@@ -88,12 +88,13 @@ will have drifted; re-locate by symbol name.
 | `1e8ddff` | **6.3d-1** `lib/widgetbar-format.ts` — the widget bar's TV cell conventions (−94) |
 | `92d697c` | **6.3d-2** `components/widgetbar-data-window.tsx` + `IndicatorLegendValue` → `types/rendering.ts` (−100) |
 | `5779a87` | **6.3d-3** `components/widgetbar-object-tree.tsx` + `components/widgetbar.tsx` (−241) |
+| `6b52365` | **6.3e** `types/indicator-settings.ts` + `components/indicator-settings-fields.tsx` (−899) |
 
 **`drawChart` is now fully decomposed** — a sequence of painter calls over three env objects
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
 `ChartIndicatorPaintEnv`) rather than one inline body.
 
-**6.3 is under way: 8 of the 22 closures are out.** The four with a `sets` count of zero went
+**6.3 is under way: 9 of the 22 closures are out.** The four with a `sets` count of zero went
 first on purpose — the dirty-gate hazard cannot bite a child that owns no state. **That
 exemption is now spent. 6.3d-3 was the first group with setters, it is landed, and the gate
 held; 12 of the remaining 14 closures call at least one setter**, so treat the shape 6.3d-3
@@ -101,10 +102,10 @@ used (state stays in `ChartWorkspace`, setters come down as props) as the defaul
 
 **Next, in order:**
 
-1. **6.3 — the remaining 14 `renderXxx` closures. The survey is done; do not redo it.** See
-   "The 6.3 survey" below for the full table, the order, and the two corrections to it that
-   6.3c and 6.3d established. Next target is `renderIndicatorSettingsFields`. After 6.3 come
-   the 2,250-line JSX return and the 109 `useState`.
+1. **6.3 — the remaining 13 `renderXxx` closures. The survey is done; do not redo it.** See
+   "The 6.3 survey" below for the full table, the order, and the three corrections to it that
+   6.3c, 6.3d and 6.3e established. Next target is the legend group (6.3f). After 6.3 come
+   the 2,250-line JSX return and the 108 `useState`.
 2. **Types in domain-sized groups, as each step needs them.** Move them when a step needs to
    name them, not as a big-bang. 6.3a moved the drawing-tool vocabulary and 6.3c moved
    `ChartDrawing` and its family, which **unblocked `getChannelFillColor`** — it can go to
@@ -160,14 +161,13 @@ bottom-up, in 6.3d.
 Leave `renderSelectedDrawingToolbar` (1,415 lines, 43 free) and `renderWatchlistPage`
 (501 lines, 54 free) for last; those two are a session each.
 
-Next is `renderIndicatorSettingsFields`: 880 lines against only 22 free names — far more
-extractable than its size suggests, and the best value-per-line target now that the leaves and the
-widget bar have landed. Re-survey its module-scope reads and named types first; that is what has
-decided the size of every 6.3 commit, and the `free` column has understated three of four.
+Next is the legend group (6.3f): `renderIndicatorLegend` (194), `renderInstrumentLegend` (128),
+`renderLegendContextMenu` (72). All three sit next to each other in the file and all three set
+state, so the dirty-gate probe is mandatory.
 
-**Correction from 6.3a–6.3d: the `free` column is a floor on the cost, not the cost.** It counts
-*component-scope* names only, and for most of the closures moved so far the real bill was the
-**module-scope** dependencies it does not count:
+**Correction from 6.3a–6.3e: the `free` column is not a reliable cost estimate in either
+direction.** For most closures it *understates* the bill, because it counts *component-scope* names
+only and misses the **module-scope** dependencies:
 
 - `renderEmojiGlyphCell`/`renderDrawingMenuEntry`/`renderCursorMenuEntry` show 5/4/7 free, but
   they read `FIB_TOOL_ICONS`, `CURSOR_TOOL_ICONS`, `CURSOR_TOOL_LABELS` and the
@@ -180,6 +180,16 @@ decided the size of every 6.3 commit, and the `free` column has understated thre
   before any of it could go — but it named only **one** type, so it was the cheapest group so far
   relative to its size. Module-scope reads, not types, were the whole bill.
 
+**But 6.3e found it can also overstate.** The table says 22 for
+`renderIndicatorSettingsFields`; the real count is **nine** (four `useState` pairs plus
+`updateIndicatorSettings`) and four module-scope types. The gap is a measurement artifact worth
+knowing about: a 2-space-indent scan of the whole file also matches `const`s declared inside
+module-scope helpers, so ordinary property names appearing in the block (`input`, `option`, `step`,
+`ticks`, `values`) get counted as free variables. **Restrict the scan to lines below the
+component's own `function` line**, and destructure `const [x, setX] = useState(…)` properly, or
+your count is noise in both directions. Re-surveying takes two minutes and 6.3e's re-survey turned
+an "880 lines, expensive" estimate into the cheapest line-per-effort step of the whole phase.
+
 So before starting any closure, survey three things, not one: component-scope free variables,
 **module-scope declarations it reads**, and **types it names**. The last two decide the commit's
 size. **A fourth axis surfaced in 6.3d: the parameter types of any helper you plan to pass as a
@@ -188,7 +198,7 @@ dragging that type along — see lesson 2 below. The good news is that all of th
 the shared vocabulary each group needs moves once, and 6.3a/6.3c/6.3d have already moved the
 drawing-tool, drawing-shape and widget-bar halves of it.
 
-### What 6.3d settled, and the three lessons worth carrying into 6.3e
+### What 6.3d settled, and the three lessons that carried into 6.3e
 
 **The widget-bar chain is done** (`1e8ddff`, `92d697c`, `5779a87`, 23,521 → 23,086). The survey
 held: the chain named **zero** types beyond one five-line interface. Three things it corrected or
@@ -242,6 +252,27 @@ visible" and reads exactly like a broken component.
 missed `clamp`, `getUiFontStack`, `formatPrice` and `hexToRgba` in the 6.3c block, because those
 are imports. `tsc` finds them in one pass — run it early on the new module rather than trying to
 enumerate them by hand.
+
+### What 6.3e added
+
+All three of 6.3d's lessons held, and the shape it proved (state up, setters down) transferred
+without change. Three things it adds:
+
+**1. Survey the types your *props* will name, not only the ones the body names.** The block names
+four types; the props need a fifth (`IndicatorVisibilityControls`), which drags in a sixth and a
+seventh. Writing the prop interface is part of the survey, not part of the implementation.
+
+**2. `paintsAfterHide` generalises — the mechanism is not object-tree-specific.** Here the
+pixel-only signal is changing the SMA's colour from the Style tab (`paintsAfterColor`), and the
+canary reproduces exactly: intact gate gives 1 paint and a +20 pointer delta; severing
+`chartDirtyRef.current = true` (now line **6902**, it moves every commit — anchor on the comment
+above it, not the number) gives **0** and **10**. Pick whatever setter in your block changes only
+pixels. **Assert that number before the pointer delta**, or the canary aborts on the pointer
+assertion and never prints the one that matters.
+
+**3. ESLint's haul scales with the block, and it is still the only thing that finds them.**
+Thirteen stale imports on this one — nine values and four types — with `tsc` silent on all
+thirteen. Eleven of thirteen extractions have left at least one behind.
 
 **Neither `React.memo` nor the section heading's "memo'd" should be taken literally.** Memo on a
 child whose props are rebuilt every parent render is inert, and `ChartWorkspace` builds its
@@ -299,8 +330,8 @@ full e2e suite passed.
    believing it: inject an unused import into the module under test, see `no-unused-vars`, then
    revert. That is ten seconds and it is the same discipline as trap 2 — validate the probe.
    (6.3a was clean and canary-checked this way; 6.3b left two behind, 6.3c three, 6.3d-1 one,
-   6.3d-2 four and 6.3d-3 one, so the running score is **ten of twelve extractions**, and the
-   clean ones are the exception.)
+   6.3d-2 four, 6.3d-3 one and 6.3e **thirteen**, so the running score is **eleven of thirteen
+   extractions**, and the clean ones are the exception.)
 
    Two mechanical notes that made steps 3–5 cheaper across 6.3, worth reusing verbatim:
 
@@ -347,7 +378,7 @@ recipe step 3 is the *only* evidence for that block. The rest of 6.2d is genuine
 the default path: `DEFAULT_ACTIVE_INDICATORS` seeds volume + SMA-20 and `showVolumePane`
 defaults to `true`, so `drawVolumeBars` and the shared helpers run in every chart spec.
 
-**6.3 added three more coverage findings, and one of them corrected me rather than the code.**
+**6.3 added four more coverage findings, and one of them corrected me rather than the code.**
 
 - **Covered, and by a green spec:** `indicator-pane-sizes.spec.ts` really does drive the drawing
   tool rail — it clicks `getByRole('button', { name: 'Trendline drawing tool group' })` and then
@@ -360,6 +391,13 @@ defaults to `true`, so `drawVolumeBars` and the shared helpers run in every char
   only kinds any spec picks are `Trendline` and `Arrow`, so no text drawing exists during a run
   and the 640-line `getTextDrawingRenderModel` never executes. Grep
   `menuitemradio', { name: '…'` across `tests/e2e` to see the whole set — it is four entries.
+- **Not covered, and the clearest case of "a spec existing is not a spec running":** the whole
+  880-line indicator settings dialog. Two specs open it and assert a great deal about it —
+  `signed-out-auth.spec.ts:1761` walks every built-in indicator's fields and `:1821` drives the
+  MACD settings — and **both are in the pinned failing 16**, so neither has ever guarded a green
+  run. (Separately, both look up the body with `getByRole('group', { name: '<x> settings' })`, and
+  no element in the dialog carries that role or name; scope to `.indicator-settings-dialog`
+  instead. That is a second reason they would not pass as written.)
 
 Both gaps were closed with throwaway specs (deleted) that place the thing by hand and assert
 something that cannot pass on a blank page: 6 cursor rows with exact labels and a working
@@ -494,17 +532,16 @@ tick. **A repaint driven by a timer or stream that touches no state will simply 
 it calls `markChartDirty()`. This matters most in phase 6, where moving state into hooks could
 quietly sever the "any render marks dirty" catch-all.
 
-## How much is left — measured on `5779a87`, not estimated from memory
+## How much is left — measured on `6b52365`, not estimated from memory
 
 Reproduce any row of this with the scan in "Measuring" below; the numbers drift every commit.
 
-**6.3 — 14 closures still inline, 4,187 lines.** Grouped by call graph, which is what decides
+**6.3 — 13 closures still inline, 3,307 lines.** Grouped by call graph, which is what decides
 what can share a commit. "sets" is from the survey table; a non-zero value means the dirty-gate
 probe is mandatory for that step.
 
 | # | Session | Closures | Lines | sets |
 | --- | --- | --- | ---: | --- |
-| 6.3e | Indicator settings | `renderIndicatorSettingsFields` | 880 | 4 |
 | 6.3f | Legend group | `renderIndicatorLegend` (194), `renderInstrumentLegend` (128), `renderLegendContextMenu` (72) | 394 | 2/2/3 |
 | 6.3g | Replay group | `renderReplayToolbar` (176), `renderReplayDatePicker` (145), `renderReplayDialogs` (49) | 370 | 4/1/2 |
 | 6.3h | Drawing rail | `renderDrawingToolRail` (320), `renderIconToolMenu` (119) | 439 | **0**/1 |
@@ -520,7 +557,7 @@ those pairs share a session.
 
 **After 6.3, two steps remain:**
 
-- **6.4 — the final JSX return**, currently **2,266 lines** (`20820–23085`). It is the whole chart
+- **6.4 — the final JSX return**, currently **2,266 lines** (`19921–22186`). It is the whole chart
   page: header, panes, rails, overlays, dialogs. It gets much easier after 6.3, because most of what
   it contains will be single component calls by then. Budget 2–3 sessions.
 - **6.5 — the hook surface: 108 `useState`, 80 `useRef`, 56 `useEffect`.** This is the one step
@@ -529,8 +566,8 @@ those pairs share a session.
   the failure the probe exists to catch. Budget 2–3 sessions, and re-read "The one invariant you
   must not break" at the start of each.
 
-**Total remaining: roughly 12–15 sessions at the pace of the last four** (6.3a+b, 6.3c, 6.3d each
-took one, moving 1,029 / 819 / 435 net lines). Two things make later sessions slower rather than
+**Total remaining: roughly 11–14 sessions at the pace of the last five** (6.3a+b, 6.3c, 6.3d, 6.3e
+each took one, moving 1,029 / 819 / 435 / 899 net lines). Two things make later sessions slower rather than
 faster, so do not extrapolate the line counts linearly:
 
 - The cheap leaves are gone. Every remaining closure but two calls a setter, so each one now costs
@@ -546,13 +583,13 @@ stories differ, because then a red run cannot be attributed.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 23,086 lines, 108 `useState`, one 2,266-line JSX
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 22,187 lines, 108 `useState`, one 2,266-line JSX
 return). Leaf-first, one module per commit, full e2e after each. The per-session breakdown and the
 remaining line counts are in "How much is left" above; the landed extractions are in "Where phase 6
 is". Note that the compiler is a known-safe replacement for phase 4's hand-placed memoization if
 this step ever strips it out.
 
-**`drawChart` is done as of 6.2d, and 6.3 is 8 of 22 closures in as of `5779a87`.** The first four
+**`drawChart` is done as of 6.2d, and 6.3 is 9 of 22 closures in as of `6b52365`.** The first four
 own zero state, which is why they went first — the dirty-gate hazard cannot bite a child that owns
 none. **That exemption is spent, and 6.3d-3 spent it deliberately: it was the first group with
 setters, and the gate held.** 12 of the remaining 14 call a setter, so reuse 6.3d-3's shape — state
