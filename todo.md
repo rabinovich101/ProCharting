@@ -324,11 +324,52 @@ the bundle half of that table.
                   `signed-out-auth.spec.ts:555`/`:1262` read `.wb-container` and the
                   Hide/Show toggle. Its other widget-bar touches sit inside tests already in
                   the failing 16, so they are **not** coverage here.
-            - [ ] then `renderIndicatorSettingsFields` (880 lines against only 22 free
-                  names — still the best value per line, but re-survey its module-scope
-                  reads and named types before believing that).
-                  `renderSelectedDrawingToolbar` (1,415 / 43) and `renderWatchlistPage`
-                  (501 / 54) are a session each and go last.
+            - [x] **6.3e `renderIndicatorSettingsFields`** → `types/indicator-settings.ts`
+                  + `components/indicator-settings-fields.tsx` (`6b52365`),
+                  23,086 → 22,187.
+                  **The first closure where the survey's `free` column was an
+                  over-count, not a floor.** It says 22; the body actually closes over
+                  **nine** component-scope names — four `useState` pairs
+                  (`automaticTrendLineInputDrafts`, `indicatorVisibilityControls`,
+                  `indicatorStyleDialogOptions`, `indicatorStyleRowsEnabled`) plus
+                  `updateIndicatorSettings` — and four module-scope ones, **all of them
+                  types**. That makes it the only 6.3 step so far whose prerequisite was
+                  pure vocabulary: six type declarations, no logic, no data. 880 lines
+                  moved for ~45 lines of prerequisite, against 6.3a's 939-line catalog
+                  and 6.3c's 640-line model.
+                  Why the column was wrong here and right elsewhere: a naive
+                  2-space-indent scan of the *whole file* matches `const` declarations
+                  inside module-scope helpers too (`input`, `option`, `step`, `ticks`,
+                  `values`…), which are property names in this block, not free variables.
+                  Restrict the scan to lines below the component's own `function` line
+                  before trusting a count.
+                  - [x] `types/indicator-settings.ts` — `IndicatorSettingsTab`,
+                        `AutomaticTrendLineInputField`, `IndicatorVisibilityRangeKey`,
+                        `IndicatorVisibilityRange`, `IndicatorVisibilityControls`,
+                        `IndicatorStyleDialogOptions`. All six move together even though
+                        the block only *names* four: the props must name
+                        `IndicatorVisibilityControls`, which names the other two. **Survey
+                        the prop types you are about to write, not just the block body.**
+                  - [x] `createDefaultIndicatorVisibilityControls` and
+                        `DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS` stay in `ChartWorkspace`,
+                        importing the moved types — the block never reads them, and their
+                        only callers (the `useState` initializers and the Defaults button)
+                        are all left behind. That is 6.3d-3's rule applied in the other
+                        direction.
+                  **ESLint caught thirteen stale imports**, `tsc` silent on all thirteen —
+                  nine values (`AUTOMATIC_TREND_LINE_INPUT_LIMITS`, the three
+                  `INDICATOR_*_OPTIONS`, `getIndicatorColorLabel`,
+                  `getIndicatorSettingLabel`, `getAutomaticTrendLineMinimumLookbackBars`,
+                  `normalizeAutomaticTrendLineOptions`, `sanitizePeriod`) and four types.
+                  The largest haul of the pass; **eleven of thirteen** extractions now.
+                  Coverage: **none**, and worth knowing why. The only two specs that open
+                  the dialog — `signed-out-auth.spec.ts:1761` and `:1821` — are *both* in
+                  the pinned failing 16, so all 880 lines sat idle through every green run.
+                  Closed with a throwaway probe (deleted); see the probe notes below.
+            - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
+                  `renderWatchlistPage` (501 / 54) — a session each, and they go last.
+                  The groups between them are sized in HANDOFF-perf-pass.md under
+                  "How much is left".
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -785,6 +826,7 @@ hooking `setTransform`, 6 s idle then ten real `page.mouse.move` steps:
 | After both extractions | 656 | 18 | 38 (**+20**) |
 | 6.3d-3, before (same session) | 643 | 9 | **+20** |
 | 6.3d-3, after | 683–691 | 9 | **+20** |
+| 6.3e, after | — | 9 | 19–20 (**+20**) |
 
 **Idle paints are not zero, and that is correct** — the 4 Hz countdown tick is one of the three
 documented dirty-markers, so ~3/s idle is the gate working, not leaking. An earlier version of this
@@ -816,3 +858,31 @@ canary if you ever doubt the probe; it takes one minute.
 Probe trap, the same shape as the cursor menu's hover-revealed favorite star: `.wb-tree-actions` is
 `display: none` until `.wb-tree-row:hover`, so a direct Hide click hangs 30 s on "element is not
 visible" and reads exactly like a broken component. Hover the row first.
+
+**6.3e re-ran the canary on a second closure and both halves behaved identically**, so the
+`paintsAfterHide` mechanism generalises — it is not specific to the object tree. Here the pixel-only
+signal is **changing the SMA's colour from the Style tab** (`updateIndicatorSettings` → the plot
+repaints; no DOM attribute moves), reported as `paintsAfterColor`:
+
+| Gate | paintsAfterColor | pointer delta |
+| --- | ---: | ---: |
+| Intact | 1 | 19–20 |
+| `chartDirtyRef.current = true` commented out (now `ChartWorkspace.tsx:6902`) | **0** | **10** |
+
+Two things worth copying into the next probe:
+
+- **Assert `paintsAfterX` *before* the pointer delta.** With the pointer assertion first, the
+  severed-gate canary aborts on it and never prints the number that actually matters. Ordering the
+  assertions cost one wasted canary run.
+- **A wrapping `<label>` around a `<select>` puts the option text in its accessible name**, so
+  `getByLabel('Source', { exact: true })` finds nothing while `getByLabel('Source')` works. That is
+  why `signed-out-auth.spec.ts` uses non-exact names for every select and exact ones for inputs. The
+  probe failed on this first and the code was right — the same shape as the text editor's Escape
+  assertion in 6.3c.
+
+**A coverage note that outlived the probe: `signed-out-auth.spec.ts:1761`/`:1821` look up the
+settings body with `getByRole('group', { name: '<indicator> settings' })`, and no element in the
+dialog has that role or name** — the dialog is `role="dialog"` labelled by
+`#indicator-settings-title`. Those two specs are in the pinned failing 16 either way, so this
+changes nothing today, but if a future session fixes the local Supabase and expects them to go
+green, that locator is the second thing to fix. Scope to `.indicator-settings-dialog` instead.
