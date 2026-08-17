@@ -80,7 +80,9 @@ clip and edge test (`clipToPlotArea`, `isVerticalPlotStrokeVisible`);
 `lib/price-axis.ts` holds the axis's own geometry and styling — the width
 constants, `PriceAxisRenderMetrics` and `getPriceAxisRenderMetrics`,
 `getDynamicPriceAxisWidth`, `getRenderedPriceAxisWidth`, the non-overlap
-`layoutPriceAxisLabels`, and the `PRICE_SCALE_TEXT_COLORS`/
+`layoutPriceAxisLabels`, the tick geometry `createPriceTicks` shares with the
+oscillator scales (its `calculateNiceInterval` stays private, since
+`createPriceTicks` is its only caller), and the `PRICE_SCALE_TEXT_COLORS`/
 `PRICE_SCALE_FONT_WEIGHT`/`LAST_PRICE_TEXT_COLOR` constants; `lib/time-format.ts`
 holds `formatCountdown` and `formatReplayBadgeDate`. Together these exist so a
 painter module can name its parameter types and call the helpers without
@@ -117,6 +119,28 @@ fields are bound closures rather than raw dependencies, the way
 search options) and `timeForIndex` closes over the pane's candles.
 `crosshairPriceLabelTop` is computed in `drawChart` and passed in because the
 label stack and the crosshair badge both need it.
+
+`painters/indicators.ts` completes the split of `drawChart`: the volume histogram
+(`drawVolumeBars`) and the stacked oscillator panes (`drawOscillatorPanes`), plus
+the five helpers they share with the code that stayed behind —
+`drawIndicatorSeriesLine`, `drawIndicatorFills`, `drawIndicatorMarkers`,
+`lastDrawableIndex` and `formatIndicatorNumber`, which are called from the
+price-pane overlay loop and the separate stacked-pane painter as well as from
+here. Unlike the chrome it takes a **single** `ChartIndicatorPaintEnv`: both
+blocks run at the same point in the draw order, after the price-axis label stack
+and before the axis frame, so nothing forces the extends-a-narrower-env split.
+The `paneShowVolume && volumeArea.height > 0` guard stays at the call site, the
+way the replay guard does. With this, `drawChart` is a sequence of painter calls
+over three env objects rather than a single inline body.
+
+**`drawOscillatorPanes` is currently unreachable.** `getChartVisualLayout` is
+called once, from `drawChart`, with `oscillatorIndicators: []`, so
+`oscillatorPaneAreas` is always empty. Indicators the user stacks under the price
+pane are painted by the separate indicator-pane path instead, which publishes
+each pane's live geometry into `indicatorPaneBoundsRefs` so pointer events and
+pane drawings can convert between pixels and indicator values. The dead loop was
+moved rather than deleted, because removing a branch is a behavior change and
+does not belong in a decomposition commit.
 
 Note that the committed e2e suite never switches chart style, so changes to
 these painters are **not** covered by a green suite run. Verify them by driving

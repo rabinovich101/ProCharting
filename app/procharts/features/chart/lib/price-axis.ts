@@ -142,3 +142,41 @@ export function layoutPriceAxisLabels<T extends { height: number; targetY: numbe
     (label) => label.top >= minY && label.top + label.height <= maxY
   );
 }
+
+/**
+ * The nearest 1/2/2.5/5/10 × 10ⁿ step for a range. Kept private: every caller
+ * wants `createPriceTicks`, which is the same decision plus the tick list.
+ */
+const calculateNiceInterval = (range: number, targetTickCount = 8) => {
+  if (!Number.isFinite(range) || range <= 0) return 1;
+
+  const roughStep = range / Math.max(1, targetTickCount);
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const normalized = roughStep / magnitude;
+  const candidates = [1, 2, 2.5, 5, 10];
+  const closest = candidates.reduce((best, candidate) => {
+    return Math.abs(candidate - normalized) < Math.abs(best - normalized) ? candidate : best;
+  }, candidates[0]);
+
+  return closest * magnitude;
+};
+
+/**
+ * Tick geometry for a value axis — the price grid, and the oscillator panes'
+ * own scales. Lives here with the axis metrics it shares a scale with.
+ */
+export const createPriceTicks = (minPrice: number, maxPrice: number, chartHeight: number) => {
+  const range = maxPrice - minPrice || 1;
+  const targetTickCount = Math.max(3, Math.round(chartHeight / 60));
+  const step = calculateNiceInterval(range, targetTickCount);
+  const ticks: number[] = [];
+  const startPrice = Math.floor(minPrice / step) * step;
+
+  for (let price = startPrice; price <= maxPrice + step; price += step) {
+    if (price >= minPrice - step * 0.1 && price <= maxPrice + step * 0.1) {
+      ticks.push(price);
+    }
+  }
+
+  return { step, ticks };
+};
