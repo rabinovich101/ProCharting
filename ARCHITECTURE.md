@@ -67,15 +67,24 @@ at module scope); `features/chart/types/rendering.ts` owns the chart-frame
 vocabulary — `ThemeName`, `Palette`, `ViewRange`, `PriceRange`,
 `PriceScaleMode`, `PriceScalePosition`, `PriceScaleAppearance`,
 `ChartCanvasArea`, `CanvasDrawSize`, `ChartInteractionBounds`,
-`OscillatorPaneArea`, `ChartVisualLayout`, `MousePosition`, `RailZoomMarquee`.
+`OscillatorPaneArea`, `ChartVisualLayout`, `MousePosition`, `RailZoomMarquee`,
+`ChartSettingsState`, `ChartPointerArea`, `PaneHoverState` and the
+`DrawingDragMode`/`DrawingHitTarget`/`DrawingHoverTarget` trio it names.
 `lib/math.ts` holds `clamp` and the mandatory `minOf`/`maxOf` loop helpers,
 `lib/color.ts` holds `colorToInputValue`/`hexToRgba` (it imports math, because
 color clamps its parsed rgb channels), `lib/price-scale.ts` holds the price↔y
 and scale-mode geometry, `lib/price-format.ts` holds decimal learning and
 price formatting on top of it, and `lib/number-format.ts` holds `formatCompact`
-for volume and count labels. Together these exist so a painter module can name
-its parameter types and call the helpers without importing from a component
-module.
+for volume and count labels. `lib/plot-geometry.ts` holds the device-pixel plot
+clip and edge test (`clipToPlotArea`, `isVerticalPlotStrokeVisible`);
+`lib/price-axis.ts` holds the axis's own geometry and styling — the width
+constants, `PriceAxisRenderMetrics` and `getPriceAxisRenderMetrics`,
+`getDynamicPriceAxisWidth`, `getRenderedPriceAxisWidth`, the non-overlap
+`layoutPriceAxisLabels`, and the `PRICE_SCALE_TEXT_COLORS`/
+`PRICE_SCALE_FONT_WEIGHT`/`LAST_PRICE_TEXT_COLOR` constants; `lib/time-format.ts`
+holds `formatCountdown` and `formatReplayBadgeDate`. Together these exist so a
+painter module can name its parameter types and call the helpers without
+importing from a component module.
 
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
@@ -94,6 +103,21 @@ destructures, so passing the wider object shares nothing extra — the same
 one-object contract `DrawingSurfacePaintEnv` already uses in the component, and
 the style `switch` in `drawChart` is now a pure dispatch table.
 
+`painters/chrome.ts` holds everything `drawChart` paints *around* the series —
+`drawChartGrid`, `drawPriceReferenceLines`, `drawPriceAxisLabels` (the badge
+stack, including the bar-close countdown subtext), `drawAxisFrameAndTicks`,
+`drawCrosshair` and `drawReplayMarks`. It follows the same extends idiom for the
+same reason the candle family does, but the split is a *draw-order* constraint
+rather than a scope one: the grid is painted before the series, so it runs before
+the last-price and high/low markers exist, and takes the narrower
+`ChartGridPaintEnv` that `ChartChromePaintEnv` extends. Three of the chrome env's
+fields are bound closures rather than raw dependencies, the way
+`DrawingSurfacePaintEnv.formatValue` already is — `formatTime` and
+`formatSymbolName` close over component state (`activeTimeframe`, the symbol
+search options) and `timeForIndex` closes over the pane's candles.
+`crosshairPriceLabelTop` is computed in `drawChart` and passed in because the
+label stack and the crosshair badge both need it.
+
 Note that the committed e2e suite never switches chart style, so changes to
 these painters are **not** covered by a green suite run. Verify them by driving
 the Chart type menu and comparing canvas pixel signatures — but be aware the
@@ -104,7 +128,18 @@ themselves across runs as often as changed ones. A pixel probe can prove each
 style still paints and that the styles differ from each other; it cannot
 currently prove cross-tree equality. Byte-comparing each moved function body
 against the original is the check that actually establishes a painter move is
-lossless. Browser transport
+lossless.
+
+The chrome painters have the same blind spot for a different reason: no spec
+touches the grid or the crosshair at all, and the only assertions that read
+`priceScaleLabelCount` or the `priceScaleTick*` datasets live in
+`signed-out-auth.spec.ts:698`/`:808`, both in the known Supabase-dependent
+failing set. Unlike the style switch, though, the **idle** plot is reproducible:
+sampled with the pointer parked outside it, per-column signatures were identical
+across three runs (zero columns drifting over a 700ms idle gap), so a probe can
+assert that a pointer move changes the plot and that grid rules exist at the left
+plot edge. Only the post-style-switch path carries the ~12s two-state flip.
+Browser transport
 modules import
 `client-only`, as do scanner download/request and browser-preset storage, so a
 future Server Component cannot accidentally pull DOM, storage, or relative-URL

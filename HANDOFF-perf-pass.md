@@ -2,13 +2,43 @@
 
 Read this first, then `todo.md`. Everything below is verified, not assumed.
 
+## Paste this to start the next session
+
+Copy the block verbatim. It is deliberately short — the detail lives in this file, and the point of
+the prompt is to make the next session *read* it rather than re-derive it.
+
+```text
+Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
+
+Read HANDOFF-perf-pass.md first — especially "Where phase 6 is", the six-step extraction
+recipe, "Check e2e coverage before you trust a green run", and the six traps — then the
+phase 6 sections of todo.md.
+
+Next step is 6.2d: extract the volume bars and the oscillator-pane loop, the last two
+blocks left in drawChart. The survey is already in the handoff under "Next, in order" —
+read it instead of redoing it. The real work is the six helpers with callers on BOTH
+sides of the split; they move first, in the same commit.
+
+Follow the recipe exactly: verbatim copy, byte-diff each moved body before deleting anything,
+content-anchored deletes, removed-line accounting, then tsc + ESLint on BOTH files.
+
+Two things not to skip:
+- Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed. Step 6's
+  ESLint pass has now caught stale imports on five of five extractions.
+- Do not trust a green e2e run as coverage. Grep the specs for what you moved first.
+
+Update todo.md and ARCHITECTURE.md as you go.
+```
+
+If CI goes red on the merge, read trap 6 before assuming you broke something.
+
 ## What this is
 
 A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is now under way** — six extractions landed, 27,329 → 26,355 lines. It is a
+is left, and it is now under way** — seven extractions landed, 27,329 → 25,795 lines. It is a
 multi-session refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
@@ -23,7 +53,7 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 26,355 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 25,795 lines**, leaf-first, one module per commit.
 
 | Commit | Module |
 | --- | --- |
@@ -33,14 +63,52 @@ will have drifted; re-locate by symbol name.
 | `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 price-scale types |
 | `a0f78dd` | `lib/painters/series.ts` — 9 non-candlestick style painters + `drawLinePath` |
 | `074ee1e` | `lib/painters/candles.ts` — the 5 candle-family painters + `lib/number-format.ts` |
+| `4eec761` | `lib/painters/chrome.ts` — grid, reference lines, axis labels, axis frame, crosshair, replay + `lib/plot-geometry.ts` + `lib/price-axis.ts` + `lib/time-format.ts` + 6 types |
 
 **Next, in order:**
 
-1. **6.2c the rest of `drawChart`** — axes, grid, crosshair, legends, countdown.
-2. **Types in domain-sized groups, as each step needs them.** ~101 of the original 115 type
+1. **6.2d the last two blocks in `drawChart`** — the volume bars and the oscillator-pane loop.
+   **The survey is already done; do not redo it.** At `4eec761` the two blocks are
+   `ChartWorkspace.tsx:17377–17547` (171 lines: volume `17377–17401`, oscillator loop
+   `17402–17547`). Free variables beyond what `ChartChromePaintEnv` already carries:
+   `canvasWidth`, `candleWidth`, `xForIndex`, `visibleIndexedCandles`, `viewRange`, `candles`,
+   `firstVisibleIndex`, `activeIndicatorSeries`, `oscillatorPaneAreas`, `indicatorPaneFontSize`,
+   `paneVisibleVolumeIndicator`.
+
+   **The blocker is not the block, it is five helpers with callers on both sides of the split**
+   — exactly the `formatCompact` situation from 6.2b, so they move *first*, in the same commit:
+
+   | Helper | Line | Uses | Why it must move |
+   | --- | --- | --- | --- |
+   | `drawIndicatorSeriesLine` | 6660 | 4 | price-pane loop (stays) **and** oscillator loop (moves) |
+   | `drawIndicatorFills` | 6759 | 4 | same |
+   | `drawIndicatorMarkers` | 6843 | 2 | price-pane only, but belongs with the other two |
+   | `lastDrawableIndex` | 6655 | 4 | both |
+   | `formatIndicatorNumber` | 6647 | 10 | both, plus the legends |
+   | `createPriceTicks` (+ `calculateNiceInterval`, 6286) | 6503 | 4 | price grid (stays) **and** oscillator ticks (move) |
+
+   Suggested homes: `lib/painters/indicators.ts` for the first five, and `createPriceTicks` +
+   `calculateNiceInterval` into the existing `lib/price-axis.ts` (they are tick geometry, and it
+   already owns the axis's). Good news on types: `IndicatorComputedSeries`, `IndicatorDefinition`
+   and `getIndicatorDefinition` are **already imported from `@/lib/indicators`**, and
+   `OscillatorPaneArea` is already in `types/rendering.ts` — so unlike 6.2c this step needs few
+   or no new type moves.
+
+   Note the oscillator loop shadows the outer `pane` with its own `pane` parameter
+   (`oscillatorPaneAreas.forEach((pane) => …)`), which is an `OscillatorPaneArea`, not a
+   `ChartPaneState`. Keep that name when you move it or the byte-diff in step 3 turns noisy.
+2. **Types in domain-sized groups, as each step needs them.** ~95 of the original 115 type
    declarations are still inside the component module. Move them when a step needs to name them,
    not as a big-bang. Two helpers are parked waiting on exactly this: `getChannelFillColor` needs
    `ChartDrawing`, and `getLockedPriceRangeForView` needs `ChartPaneState`.
+
+**One thing 6.2c learned that will save you time: an env may have to split on *draw order*, not
+scope.** The grid is painted before the series, so it runs before the last-price and high/low
+markers the rest of the chrome reads — those are computed ~140 lines later, and no single env
+object can exist at both points. `ChartChromePaintEnv` extends a narrower `ChartGridPaintEnv` and
+is built by spreading it. Check when each block runs, not just what it reads, before you decide
+there is one env. Do not "fix" it by hoisting the later computations; that is a reorder, not a
+move, and the recipe exists to keep those apart.
 
 ### The extraction recipe — follow all six steps
 
@@ -65,9 +133,13 @@ full e2e suite passed.
    deliberately reflows or signatures it deliberately changes.
 6. **`tsc`, then `npx eslint` on the component AND the new module**, then unit, then full e2e.
    ESLint has found a stale import on **every extraction so far** (`CHART_AXIS_FONT_FALLBACK`,
-   `OscillatorPaneArea`, `getVisibleBarCount`, and five at once in `074ee1e`) — imports whose only
-   users moved out. `tsc` is silent about all of them. Treat the lint pass as part of the move, not
-   a follow-up.
+   `OscillatorPaneArea`, `getVisibleBarCount`, five at once in `074ee1e`, and
+   `getFittedCanvasFontSize` in `4eec761`) — imports whose only users moved out. `tsc` is silent
+   about all of them. Treat the lint pass as part of the move, not a follow-up.
+
+One BSD-`sed` trap inside step 3: `\b` is **not** a word boundary on macOS `sed`, so a
+normalising `s/\bfoo\b/bar/g` silently does nothing and the diff then reports a rename you
+already made as a difference. Use `sed -E` with explicit `([^A-Za-z0-9_$])` guards.
 
 ### Check e2e coverage before you trust a green run
 
@@ -75,6 +147,12 @@ full e2e suite passed.
 style — grep them for `renko`/`kagi`/`baseline`/`point-figure` and you get nothing. All nine
 painters in `a0f78dd` could have been deleted outright and the suite would still have come back at
 baseline. Grep for what you moved before believing the suite covered it.
+
+The chart *chrome* is the same story: nothing anywhere touches the grid or the crosshair, and the
+only assertions that read `priceScaleLabelCount` or the `priceScaleTick*` datasets sit in
+`signed-out-auth.spec.ts:698` and `:808` — **both already in the failing 16**, so they are not
+coverage in this environment. Watch for that specifically: a spec existing is not the same as a
+spec running. Cross-check any spec you are counting on against the pinned failing list below.
 
 A throwaway probe drives every style through the Chart type menu
 (`#chartStyle-menu [data-menu-value="<style>"]`, trigger
@@ -108,6 +186,18 @@ So the load-bearing proof that a painter move is lossless is recipe **step 3** (
 bodies) plus **step 5** (removed-line accounting), not the pixel probe. Fix the ~12 s two-state flip
 first if you want real pixel parity.
 
+**But the flip is specific to the post-style-switch path — the idle plot is reproducible.** 6.2c's
+probe never touches the Chart type menu, and its per-column FNV signatures came back **identical
+across three consecutive runs**, with **zero** columns drifting over a 700 ms idle gap (measured as
+a control inside the spec, before reading anything into a difference). So for anything that is not
+a style painter you can assert real pixel facts: that probe pinned 63,543 non-background plot
+pixels, 28 rule rows at the left plot edge (no candle reaches that far left, so only full-width
+rules land there), `priceScaleLabelCount >= 1`, and 589 of 1,070 columns changing when the pointer
+enters the plot — which is how grid, label stack and crosshair got verified despite having **zero**
+spec coverage. Read the plot region via the pane cell's `--chart-plot-left` and
+`canvas.dataset.priceScaleWidth`, and keep the idle-drift control: without it a difference means
+nothing.
+
 ## Start here
 
 ```bash
@@ -132,7 +222,21 @@ npx playwright test                   # compare spec names
 git stash pop
 ```
 
-## Five traps that will cost you an hour each
+**The 16 are pinned by name, so you usually do not need to re-measure the baseline at all** — just
+check your failing list is exactly this one (verified unchanged again at `4eec761`, alongside 304
+`ECONNREFUSED 127.0.0.1:8000`):
+
+- `custom-indicators.spec.ts` — `:188`, `:313`
+- `signed-out-auth.spec.ts` — `:698`, `:808`, `:1249`, `:1336`, `:1401`, `:1478`, `:1508`, `:1636`,
+  `:1697`, `:1738`, `:1761`, `:1821` (12)
+- `strategy-lab.spec.ts` — `:152`, `:240`
+
+```bash
+grep -E "^\s+[0-9]+\) \[chromium\]" <log> \
+  | grep -oE "tests/e2e/[a-z-]+\.spec\.ts:[0-9]+:[0-9]+" | sort -u
+```
+
+## Six traps that will cost you an hour each
 
 1. **Never edit files or run `next build` while the e2e suite runs.** The e2e server, the dev
    server and a build all share one `.next`. Doing so produced 9 phantom failures with blank pages
@@ -147,6 +251,17 @@ git stash pop
    touched first — see "Check e2e coverage" above. The suite has a total blind spot on chart styles.
 5. **`.next` holds stale `next dev` output between sessions** (746 MB at one session's start).
    `rm -rf .next` before any measurement or build, not just before a bundle build.
+6. **A red CI on your merge is not necessarily yours — check whether your diff even touches that
+   tree before debugging it.** `074ee1e` merged red on
+   `services/market-data/tests/backfill.test.mts`, a suite the perf pass never touches. The test
+   compares a hardcoded fixture (`to = 2026-08-07`, start `to - 20d`) against a moving `Date.now()`:
+   `clampStockHistoryStart` floors Yahoo 1m requests at `now - 30d + 6h`, and that floor overtook
+   the fixture at **2026-08-17T05:59Z**, about two hours before the push. Merges #187–#191 were
+   green only because the clock had not crossed yet. Fixed in `bf2d9a6` by giving `backfillSeries`
+   an injectable `now`; the suite is now verified clock-independent from today to +10 years. The
+   general lesson is the diagnostic order: `git diff --name-only origin/main...HEAD` first, then
+   reproduce on pristine `origin/main`, and only then look at your own change. Freezing the clock
+   with a `--import` preload that overrides `Date.now` bisects this class of failure in minutes.
 
 ## The one invariant you must not break
 
@@ -158,10 +273,16 @@ quietly sever the "any render marks dirty" catch-all.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 26,355 lines, 109 `useState`, one 2,250-line JSX
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 25,795 lines, 109 `useState`, one 2,250-line JSX
 return). Leaf-first, one module per commit, full e2e after each. See "Where phase 6 is" above for
-the six landed extractions, the next two steps, and the recipe. Note that the compiler is a
+the seven landed extractions, the completed 6.2d survey, and the recipe. Note that the compiler is a
 known-safe replacement for phase 4's hand-placed memoization if this step ever strips it out.
+
+**After 6.2d, `drawChart` is done** and phase 6 moves to its second half, which is a different kind
+of work and has not been surveyed: the 22 `renderXxx` closures → memo'd components (6.3), then the
+2,250-line JSX return, then the 109 `useState`. Those touch React structure rather than canvas
+code, so re-read "The one invariant you must not break" before starting 6.3 — that is the step
+where moving state into hooks can quietly sever the "any render marks dirty" catch-all.
 
 **Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
 the results/trades effect deps). Dropping it cuts request volume ~3× but stops results streaming in
