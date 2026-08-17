@@ -283,22 +283,47 @@ the bundle half of that table.
                   than declarations. Survey for imports too, or let `tsc` finish the list.
                   **ESLint caught three more stale imports** (`TEXT_DRAWING_LINE_HEIGHT_RATIO`,
                   `TEXT_DRAWING_PLACEHOLDER`, `getIconGlyphById`) — seven of nine extractions.
-            - [ ] **6.3d — the widget-bar chain. Surveyed at `28dd744`; the table, the
-                  prerequisite module and the visibility calls are in the handoff under
-                  "The next step is already surveyed". Do not redo it.** Short version:
-                  368 lines across `renderObjectTreeRows` / `renderDataWindow` /
-                  `renderObjectTreePage` / `renderWidgetbar`, naming **zero types** — so
-                  nothing like 6.3c's `ChartDrawing` bill. One prerequisite:
-                  `lib/widgetbar-format.ts` from the contiguous 5157–5310 block, with the
-                  three `Wb*Icon` JSX components split off to a `components/` module so the
-                  formatter file can stay `.ts`.
-                  **Start with `renderDataWindow` — 0 setters, the only free leaf left in
-                  the group — and treat the other three as the first live test of the
-                  dirty-gate hazard.** Keep their state in `ChartWorkspace`, pass setters
-                  down, then diff the dirty-gate probe below. `drawing-timeframe-anchors.spec.ts:202`
-                  gives `renderObjectTreeRows`/`renderWidgetbar` real green coverage
-                  (it clicks the rail button, then a `.wb-tree-row.wb-tree-drawing`); the
-                  data window has none.
+            - [x] **6.3d — the widget-bar chain, all four closures.** 23,521 → 23,086
+                  across three commits. The survey held up: the chain names **zero**
+                  types beyond one five-line interface, so there was nothing like 6.3c's
+                  `ChartDrawing` bill.
+                  - [x] 6.3d-1 `lib/widgetbar-format.ts` (`1e8ddff`), 23,521 → 23,427.
+                        The prerequisite. **The block is contiguous at 5158–5260 once you
+                        leave `WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` and the three `Wb*Icon`
+                        components where they are** — so the handoff's worry about JSX
+                        forcing the module to `.tsx` never arose. The icons have no caller
+                        inside the chain, and the rail catalogs moved later, next to their
+                        only reader. Only the 8 names with callers left behind are exported;
+                        `WB_NARROW_SPACE`, `WB_MINUS`, `wbPriceDecimals` stay private.
+                        **ESLint caught `AssetDetailFieldDefinition`** — its only user moved
+                        out — with `tsc` silent. Canary-checked the new module separately.
+                  - [x] 6.3d-2 `components/widgetbar-data-window.tsx` (`92d697c`),
+                        23,427 → 23,327. Went first: **0 setters**.
+                        **The handoff's "pass `formatSymbol` as a prop" does not typecheck.**
+                        Its second parameter is `readonly SymbolSearchOption[]`, a type still
+                        declared in `ChartWorkspace.tsx`; under `strictFunctionTypes` a
+                        narrowed structural stand-in is not assignable, so it would have
+                        forced a generic prop or a second type move. Both call sites are
+                        constant within a render, so the three label expressions were
+                        resolved at the boundary instead — `symbolLabel`, `timeframeLabel`,
+                        `exchangeLabel`, each applied to **both** sides of the byte-diff.
+                        `getPaneLegendSnapshot` is typed structurally (`{ candles: Candle[] }`)
+                        so the component never names `ChartPaneState`.
+                        `IndicatorLegendValue` → `types/rendering.ts`, the one type it must
+                        name. **ESLint caught four stale imports** including exactly the three
+                        6.3d-1 predicted would go private.
+                  - [x] 6.3d-3 `components/widgetbar-object-tree.tsx` +
+                        `components/widgetbar.tsx` (`5779a87`), 23,327 → 23,086.
+                        **The first live test of the dirty-gate hazard** — see the probe
+                        results below. **ESLint caught `WidgetbarPageId`.** Ten of twelve
+                        extractions now.
+                  Coverage: the data window had **none** (grep `wb-datawindow`/`wb-dw-`
+                  returns nothing) and got a throwaway probe; the object tree and shell do
+                  have green coverage — `drawing-timeframe-anchors.spec.ts:188` clicks the
+                  rail button then a `.wb-tree-row.wb-tree-drawing`, and
+                  `signed-out-auth.spec.ts:555`/`:1262` read `.wb-container` and the
+                  Hide/Show toggle. Its other widget-bar touches sit inside tests already in
+                  the failing 16, so they are **not** coverage here.
             - [ ] then `renderIndicatorSettingsFields` (880 lines against only 22 free
                   names — still the best value per line, but re-survey its module-scope
                   reads and named types before believing that).
@@ -758,13 +783,36 @@ hooking `setTransform`, 6 s idle then ten real `page.mouse.move` steps:
 | --- | --- | --- | --- |
 | Pre-phase-6 (`562cb27`) | 657 | 16 | 36 (**+20**) |
 | After both extractions | 656 | 18 | 38 (**+20**) |
+| 6.3d-3, before (same session) | 643 | 9 | **+20** |
+| 6.3d-3, after | 683–691 | 9 | **+20** |
 
 **Idle paints are not zero, and that is correct** — the 4 Hz countdown tick is one of the three
 documented dirty-markers, so ~3/s idle is the gate working, not leaking. An earlier version of this
 probe asserted `idlePaints === 0` and failed; the assertion was wrong, not the code. The number that
-actually proves the gate is the **pointer-move delta, identical at +20 on both trees**.
+actually proves the gate is the **pointer-move delta, identical at +20 on every tree measured**.
+The idle count is environment-noisy (9 in the 6.3d session against 16/18 earlier); do not read
+anything into it, and take a same-session "before" reading rather than diffing against these rows.
 
 Two dead probes were caught here by validity gates, consistent with the handoff's standing advice:
 the in-app browser pane reported `framesElapsed: 0` because it renders offscreen (rAF throttled to
 zero — use Playwright), and a synthetic `new PointerEvent('pointermove')` did not mark dirty at all
 (`paints` unchanged at 18), so it had to be driven through `page.mouse.move`.
+
+**6.3d added a second assertion, because the pointer-move delta alone cannot see the hazard it is
+supposed to guard.** A pointer move marks the chart dirty *directly*, not through the
+"any render marks dirty" catch-all — so +20 survives even if that catch-all is severed, which is
+exactly the failure mode a child owning its own state would produce. The probe now also fires a
+setter from *inside* a moved child: it hides a drawing from the object tree and asserts the chart
+repaints. Hiding is the sharpest available signal because it changes **only pixels** — no canvas
+dataset attribute moves, so a missed repaint is invisible to every other kind of assertion. It
+reports `paintsAfterHide=1`.
+
+**Both halves are canary-checked against a genuinely severed gate**, not assumed. Commenting out the
+unconditional `chartDirtyRef.current = true` at component-body scope (`ChartWorkspace.tsx:6936`)
+gives `paintsAfterHide=0` — the child spec fails — and takes the pointer delta from 20 to **10**,
+the half that survives being the direct pointer marker. Restoring it returns both. Re-run that
+canary if you ever doubt the probe; it takes one minute.
+
+Probe trap, the same shape as the cursor menu's hover-revealed favorite star: `.wb-tree-actions` is
+`display: none` until `.wb-tree-row:hover`, so a direct Hide click hangs 30 s on "element is not
+visible" and reads exactly like a broken component. Hover the row first.
