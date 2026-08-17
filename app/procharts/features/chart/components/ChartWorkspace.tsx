@@ -296,6 +296,7 @@ import type {
   DrawingHitTarget,
   DrawingHoverTarget,
   HeaderPanelKey,
+  IndicatorLegendTarget,
   IndicatorLegendValue,
   MousePosition,
   Palette,
@@ -364,6 +365,7 @@ import { CursorMenuEntryItem, DrawingMenuEntryItem, EmojiGlyphCell } from './dra
 import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
+import { IndicatorLegend } from './indicator-legend';
 import { IndicatorsDropdown } from './indicators-dropdown';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
 import { LayoutOptionIcon } from './layout-option-icon';
@@ -555,11 +557,6 @@ interface DrawingStylePreset {
   extend: DrawingExtendMode;
   leftEnd: DrawingArrowEnd;
   rightEnd: DrawingArrowEnd;
-}
-
-interface IndicatorLegendTarget {
-  indicatorId: string;
-  paneIndex: number;
 }
 
 const createDefaultIndicatorVisibilityControls = (): IndicatorVisibilityControls => ({
@@ -16196,262 +16193,37 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       getIndicatorDefinition(settingsTargetIndicator.definitionId).shortName
     : '';
 
-  const renderIndicatorLegend = (paneIndex: number, attachRef: boolean) => {
-    const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(paneIndex);
-    const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
-    const paneIndicators = getIndicatorsForPane(paneIndex);
-
-    const showAnyIndicatorLegendPart =
-      chartSettings.showIndicatorLegend ||
-      chartSettings.showIndicatorLegendTitles ||
-      chartSettings.showIndicatorLegendInputs;
-    if (!showAnyIndicatorLegendPart || paneIndicators.length === 0 || !pane || !legendCandle) {
-      return null;
-    }
-
-    // Each visible oscillator renders in its OWN pane row below the price pane.
-    // Its legend is portalled into that pane's stack (see return) so it sits at
-    // the pane's top-left like TradingView — not floating in the price pane.
-    const visiblePaneOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
-    const collapsedRowIds = getCollapsedPaneRowIds(paneIndex);
-    const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
-    const renderedPaneOscillatorIndicators = visiblePaneOscillatorIndicators.filter(
-      (indicator) =>
-        !collapsedRowIds.has(indicator.id) &&
-        (maximizedRowId === null || maximizedRowId === indicator.id)
-    );
-    const oscillatorGroupIds = visiblePaneOscillatorIndicators.map((indicator) => indicator.id);
-    const oscillatorIdSet = new Set(oscillatorGroupIds);
-    const indicatorPaneStack = indicatorPaneStackRefs.current[paneIndex] ?? null;
-    const oscillatorRowNodes = indicatorPaneRowRefs.current[paneIndex] ?? {};
-    const priceIndicators = paneIndicators.filter((indicator) => {
-      const indicatorPane = getIndicatorPane(indicator);
-
-      if (indicatorPane === 'price') return true;
-      if (!indicator.visible) return true;
-      // Volume is overlaid on the price pane, so its legend belongs in the
-      // top-left price stack (under the OHLC legend) like TradingView — not as a
-      // floating label down where the volume bars are drawn.
-      if (indicatorPane === 'volume') return true;
-      // Visible oscillators get a legend in their own pane (portalled below).
-      if (indicatorPane === 'oscillator') return !oscillatorIdSet.has(indicator.id);
-      return false;
-    });
-    const priceIndicatorIds = priceIndicators.map((indicator) => indicator.id);
-
-    const renderLegendRow = (
-      indicator: ActiveIndicator,
-      settingsPlacement: 'above' | 'below',
-      visualGroupIds: string[]
-    ) => {
-      const definition = getIndicatorDefinition(indicator.definitionId);
-      const indicatorDisplayName = indicator.proScript?.title ?? definition.name;
-      const computed = activeIndicatorSeries[indicator.id];
-      const indicatorValues = getIndicatorLegendValues({
-        indicator,
-        definition,
-        computed,
-        legendIndex,
-        legendCandle,
-        defaultColor: palette.text,
-        positiveColor: palette.green,
-        negativeColor: palette.red,
-      });
-      const visualGroupIndex = visualGroupIds.indexOf(indicator.id);
-      const canMoveUp = visualGroupIndex > 0;
-      const canMoveDown = visualGroupIndex >= 0 && visualGroupIndex < visualGroupIds.length - 1;
-      const legendParts = getIndicatorLegendParts(indicator, pane.symbol);
-      const showLegendTitle =
-        chartSettings.showIndicatorLegendTitles ||
-        (chartSettings.showIndicatorLegendInputs && legendParts.inputs !== '');
-      if (!showLegendTitle && !chartSettings.showIndicatorLegend) return null;
-
-      return (
-        <div
-          key={`${paneIndex}-${indicator.id}`}
-          className="indicator-legend-row"
-          data-visible={indicator.visible}
-          data-settings-open={settingsTarget?.indicatorId === indicator.id && settingsTarget.paneIndex === paneIndex}
-          data-more-open={moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex}
-          data-settings-placement={settingsPlacement}
-        >
-          <div className="indicator-legend-main">
-            {showLegendTitle && (
-              <span className="indicator-legend-title">
-                {chartSettings.showIndicatorLegendTitles ? legendParts.title : ''}
-                {chartSettings.showIndicatorLegendInputs && legendParts.inputs !== ''
-                  ? `${chartSettings.showIndicatorLegendTitles ? ' ' : ''}${legendParts.inputs}`
-                  : ''}
-              </span>
-            )}
-            {chartSettings.showIndicatorLegend &&
-              // Keyed by position, not label: an indicator may legitimately repeat a label
-              // across its plots (two S/R levels can rate the same score).
-              indicatorValues.map((item, valueIndex) => (
-                <span
-                  key={`${paneIndex}-${indicator.id}-${valueIndex}`}
-                  className="indicator-legend-value"
-                  style={{ color: item.color }}
-                >
-                  {formatIndicatorNumber(item.value)}
-                </span>
-              ))}
-            <span className="indicator-legend-actions">
-              <button
-                type="button"
-                className="legend-action-button"
-                aria-label={`${indicator.visible ? 'Hide' : 'Show'} ${indicatorDisplayName}`}
-                title={indicator.visible ? 'Hide' : 'Show'}
-                onClick={() => toggleIndicatorVisibility(indicator.id)}
-              >
-                {indicator.visible ? (
-                  <Eye aria-hidden="true" />
-                ) : (
-                  <EyeOff aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                className="legend-action-button"
-                ref={(node) => {
-                  indicatorSettingsTriggerRefs.current[indicator.id] = node;
-                }}
-                aria-label={`Settings for ${indicatorDisplayName}`}
-                title="Settings"
-                onClick={() => openIndicatorSettings(indicator, paneIndex)}
-              >
-                <Settings aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="legend-action-button"
-                aria-label={`Remove ${indicatorDisplayName}`}
-                title="Remove"
-                onClick={() => removeIndicator(indicator.id)}
-              >
-                <Trash2 aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="legend-action-button"
-                aria-label={`More actions for ${indicatorDisplayName}`}
-                title="More"
-                onClick={() => {
-                  setMoreTarget((current) =>
-                    current?.indicatorId === indicator.id && current.paneIndex === paneIndex
-                      ? null
-                      : { indicatorId: indicator.id, paneIndex }
-                  );
-                  setSettingsTarget(null);
-                }}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </button>
-            </span>
-          </div>
-
-          {moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex && (
-            <div className="indicator-more-panel" role="menu" aria-label={`${indicatorDisplayName} actions`}>
-              {!indicator.proScript && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    toggleIndicatorFavorite(indicator.definitionId);
-                    setMoreTarget(null);
-                  }}
-                >
-                  {favoriteIndicatorIds.includes(indicator.definitionId)
-                    ? 'Remove from favorites'
-                    : 'Add to favorites'}
-                </button>
-              )}
-              <button type="button" role="menuitem" onClick={() => duplicateIndicator(indicator.id)}>
-                Duplicate
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!canMoveUp}
-                onClick={() => moveIndicator(indicator.id, -1, visualGroupIds)}
-              >
-                Move up
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!canMoveDown}
-                onClick={() => moveIndicator(indicator.id, 1, visualGroupIds)}
-              >
-                Move down
-              </button>
-            </div>
-          )}
-      </div>
-    );
-  };
-
-  // One portal for the whole oscillator legend stack: separate per-row portals keep
-  // their original DOM order inside the shared container even after the panes are
-  // reordered (Move up/down), leaving legends out of sync with the panes.
-  const oscillatorLegendPortals = indicatorPaneStack
-    ? createPortal(
-        <>
-          {renderedPaneOscillatorIndicators.map((indicator) => {
-            const rowNode = oscillatorRowNodes[indicator.id];
-            if (!rowNode) return null;
-
-            const settingsPlacement =
-              rowNode.offsetTop + 260 > indicatorPaneStack.clientHeight ? 'above' : 'below';
-
-            return (
-              <div
-                key={`${paneIndex}-${indicator.id}-pane-legend`}
-                className="indicator-legend-overlay indicator-legend-overlay-oscillator"
-                data-visual-pane="oscillator"
-                style={{ top: rowNode.offsetTop + 4 }}
-                aria-label={`${indicator.proScript?.title ?? getIndicatorDefinition(indicator.definitionId).name} pane ${paneIndex + 1}`}
-              >
-                {renderLegendRow(indicator, settingsPlacement, oscillatorGroupIds)}
-              </div>
-            );
-          })}
-        </>,
-        indicatorPaneStack,
-        `${paneIndex}-pane-legends`
-      )
-    : null;
-
-  // Keep the price-pane indicator legend just below whatever the instrument
-  // legend occupies: OHLC line (~24px) plus the optional primary-pane logo (~36px).
-  const instrumentLegendLineVisible =
-    chartSettings.showSymbolTitle ||
-    chartSettings.showStatusLine ||
-    chartSettings.showVolumeValue ||
-    chartSettings.showLastDayChange;
-  const primaryChartLogoVisible = paneIndex === 0 && chartSettings.showChartLogo;
-
-  return (
-    <div
-      ref={attachRef ? indicatorLegendRef : undefined}
-      className="indicator-legend-layer"
-      aria-label={`Active indicators pane ${paneIndex + 1}`}
-      >
-        {priceIndicators.length > 0 && (
-          <div
-            className="indicator-legend-overlay indicator-legend-overlay-price"
-            data-visual-pane="price"
-            data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
-            data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
-            aria-label={`Price indicators pane ${paneIndex + 1}`}
-        >
-          {priceIndicators.map((indicator) => renderLegendRow(indicator, 'below', priceIndicatorIds))}
-        </div>
-      )}
-      {oscillatorLegendPortals}
-    </div>
+  const renderIndicatorLegend = (paneIndex: number, attachRef: boolean) => (
+    <IndicatorLegend
+      paneIndex={paneIndex}
+      attachRef={attachRef}
+      chartSettings={chartSettings}
+      palette={palette}
+      getPaneLegendSnapshot={getPaneLegendSnapshot}
+      paneIndicatorSeries={paneIndicatorSeries}
+      getIndicatorsForPane={getIndicatorsForPane}
+      getVisibleOscillatorIndicatorsForPane={getVisibleOscillatorIndicatorsForPane}
+      getCollapsedPaneRowIds={getCollapsedPaneRowIds}
+      getValidMaximizedPaneRowId={getValidMaximizedPaneRowId}
+      getIndicatorLegendParts={getIndicatorLegendParts}
+      getIndicatorLegendValues={getIndicatorLegendValues}
+      indicatorLegendRef={indicatorLegendRef}
+      indicatorPaneStackRefs={indicatorPaneStackRefs}
+      indicatorPaneRowRefs={indicatorPaneRowRefs}
+      indicatorSettingsTriggerRefs={indicatorSettingsTriggerRefs}
+      settingsTarget={settingsTarget}
+      setSettingsTarget={setSettingsTarget}
+      moreTarget={moreTarget}
+      setMoreTarget={setMoreTarget}
+      favoriteIndicatorIds={favoriteIndicatorIds}
+      openIndicatorSettings={openIndicatorSettings}
+      toggleIndicatorVisibility={toggleIndicatorVisibility}
+      toggleIndicatorFavorite={toggleIndicatorFavorite}
+      duplicateIndicator={duplicateIndicator}
+      removeIndicator={removeIndicator}
+      moveIndicator={moveIndicator}
+    />
   );
-};
   const retryPane = (paneIndex: number) => {
     updatePaneState(paneIndex, (pane) => ({ ...pane, refreshNonce: pane.refreshNonce + 1 }));
   };

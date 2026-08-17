@@ -67,6 +67,12 @@ export interface Palette {
 }
 
 /** One row of an indicator legend / data-window section: a label and its value for the hovered bar. */
+/** Which indicator row, on which pane, has its settings or "More actions" panel open. */
+export interface IndicatorLegendTarget {
+  indicatorId: string;
+  paneIndex: number;
+}
+
 export interface IndicatorLegendValue {
   label: string;
   color: string;
