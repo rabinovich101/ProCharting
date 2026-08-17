@@ -106,6 +106,30 @@ component render an entry without importing back into `ChartWorkspace` and
 forming a cycle. It joins `data/emoji-data.ts` and the generated
 `data/icon-data.ts` under the same `features/chart/data/` roof.
 
+`components/drawing-tool-menu-items.tsx` holds the three leaf items the rail
+renders in a loop — `EmojiGlyphCell` (one cell in the icon/sticker picker),
+`DrawingMenuEntryItem` (one row in a drawing-tool dropdown, section or tool) and
+`CursorMenuEntryItem` (one row in the cursor menu, including its hover-revealed
+favorite star). Each takes exactly the component-scope names its body used to
+close over, and **none of them owns state**: they call setters that still live in
+`ChartWorkspace`, so a click re-renders the workspace and the render-loop dirty
+gate still fires. That is the constraint every remaining `renderXxx` extraction
+has to respect — see "Chart Render Loop Contract" below.
+
+The list `key` sits on the component element at the call site rather than on the
+element the component returns, which is where React reads it once a component
+sits in between. The keys are unchanged (`char`; `entry.id`, or `entry.label`
+for a section row; `divider-${index}` for a cursor divider), so ordering and
+reconciliation are unchanged.
+
+None of the three is wrapped in `React.memo`, deliberately. `ChartWorkspace`
+builds its handlers as plain arrows on every render, so a memo boundary here
+would be inert — the "accepted and inert" failure mode. `EmojiGlyphCell` is the
+one real candidate (1,898 instances mount together when the emoji tab opens
+against 7 and ~61 for the other two), and memoizing it first needs a stable
+`selectIconDrawingItem`, which in turn needs a latest-ref read for
+`selectDrawingTool` because that function reads `activePaneIndex`.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

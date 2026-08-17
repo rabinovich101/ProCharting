@@ -304,8 +304,6 @@ import {
 } from '@/lib/chartLayoutSync';
 import type { AuthMode } from '@/features/auth/lib/authProviders';
 import {
-  CURSOR_FAVORITE_FILLED_ICON,
-  CURSOR_FAVORITE_OUTLINE_ICON,
   CURSOR_MENU_ENTRIES,
   CURSOR_TOOL_ICONS,
   CURSOR_TOOL_LABELS,
@@ -334,6 +332,7 @@ import {
   iconSvgDataUrl,
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
+import { CursorMenuEntryItem, DrawingMenuEntryItem, EmojiGlyphCell } from './drawing-tool-menu-items';
 import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorsDropdown } from './indicators-dropdown';
@@ -18676,32 +18675,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     if (activeIconToolTab === 'emojis') setActiveEmojiCategory(EMOJI_CATEGORIES[0].id);
     else if (activeIconToolTab === 'icons') setActiveIconCategory(ICON_CATEGORIES[0].id);
   }, [activeDrawingMenu, activeIconToolTab]);
-  const renderEmojiGlyphCell = (char: string, name: string, size: number) => {
-    const active = activeDrawingTool === 'emoji' && selectedIconDrawingValue === char;
-    return (
-      <button
-        key={char}
-        type="button"
-        role="menuitemradio"
-        aria-checked={active}
-        aria-label={name}
-        title={name}
-        className="icon-tool-item"
-        data-active={active}
-        onClick={() => selectIconDrawingItem(char, size)}
-      >
-        <img
-          className="icon-tool-img"
-          src={twemojiSvgUrl(char)}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-        />
-      </button>
-    );
-  };
+  const renderEmojiGlyphCell = (char: string, name: string, size: number) => (
+    <EmojiGlyphCell
+      key={char}
+      char={char}
+      name={name}
+      size={size}
+      activeDrawingTool={activeDrawingTool}
+      selectedIconDrawingValue={selectedIconDrawingValue}
+      selectIconDrawingItem={selectIconDrawingItem}
+    />
+  );
   const renderIconToolMenu = () => {
     // Icons paint with the theme foreground; emoji/stickers are full-colour Twemoji.
     const iconPickerColor = theme === 'dark' ? '#d1d4dc' : '#131722';
@@ -18821,99 +18805,24 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       </div>
     );
   };
-  const renderDrawingMenuEntry = (entry: DrawingMenuEntry) => {
-    if (entry.type === 'section') {
-      return (
-        <span key={entry.label} className="drawing-tool-menu-section" role="presentation">
-          {entry.label}
-        </span>
-      );
-    }
-
-    const active = entry.tool !== undefined && activeDrawingTool === entry.tool;
-    const handleEntryClick = () => {
-      if (entry.disabled) return;
-      if (entry.tool) {
-        selectDrawingTool(entry.tool);
-      }
-    };
-
-    return (
-      <button
-        key={entry.id}
-        type="button"
-        role="menuitemradio"
-        aria-checked={active}
-        aria-disabled={entry.disabled ? 'true' : undefined}
-        className="drawing-tool-menu-item"
-        data-active={active}
-        data-disabled={entry.disabled === true}
-        onClick={handleEntryClick}
-      >
-        <span className={`drawing-tool-icon ${entry.icon}`} aria-hidden="true">
-          {FIB_TOOL_ICONS[entry.icon] ??
-            PATTERN_TOOL_ICONS[entry.icon] ??
-            FORECAST_TOOL_ICONS[entry.icon] ??
-            SHAPE_TOOL_ICONS[entry.icon] ??
-            TEXT_TOOL_ICONS[entry.icon] ??
-            null}
-        </span>
-        <span>{entry.label}</span>
-        {entry.shortcut && <kbd>{entry.shortcut}</kbd>}
-      </button>
-    );
-  };
-  const renderCursorMenuEntry = (entry: CursorMenuEntry, index: number) => {
-    if (entry.type === 'divider') {
-      return (
-        <div key={`divider-${index}`} className="cursor-menu-divider" role="separator">
-          <div className="cursor-menu-divider-line" />
-        </div>
-      );
-    }
-
-    const selected = cursorTool === entry.id;
-    const favorite = favoriteCursorTools[entry.id] === true;
-    const favoriteLabel = favorite ? 'Remove from favorites' : 'Add to favorites';
-
-    return (
-      <div
-        key={entry.id}
-        role="menuitemradio"
-        aria-checked={selected}
-        aria-label={CURSOR_TOOL_LABELS[entry.id]}
-        tabIndex={0}
-        className="cursor-menu-item"
-        data-selected={selected}
-        onClick={() => selectCursorTool(entry.id)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            selectCursorTool(entry.id);
-          }
-        }}
-      >
-        <span className="cursor-menu-item-icon" aria-hidden="true">
-          {CURSOR_TOOL_ICONS[entry.id]}
-        </span>
-        <span className="cursor-menu-item-label">{CURSOR_TOOL_LABELS[entry.id]}</span>
-        <button
-          type="button"
-          className="cursor-menu-item-favorite"
-          data-favorite={favorite}
-          aria-label={favoriteLabel}
-          title={favoriteLabel}
-          tabIndex={-1}
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleCursorToolFavorite(entry.id);
-          }}
-        >
-          {favorite ? CURSOR_FAVORITE_FILLED_ICON : CURSOR_FAVORITE_OUTLINE_ICON}
-        </button>
-      </div>
-    );
-  };
+  const renderDrawingMenuEntry = (entry: DrawingMenuEntry) => (
+    <DrawingMenuEntryItem
+      key={entry.type === 'section' ? entry.label : entry.id}
+      entry={entry}
+      activeDrawingTool={activeDrawingTool}
+      selectDrawingTool={selectDrawingTool}
+    />
+  );
+  const renderCursorMenuEntry = (entry: CursorMenuEntry, index: number) => (
+    <CursorMenuEntryItem
+      key={entry.type === 'divider' ? `divider-${index}` : entry.id}
+      entry={entry}
+      cursorTool={cursorTool}
+      favoriteCursorTools={favoriteCursorTools}
+      selectCursorTool={selectCursorTool}
+      toggleCursorToolFavorite={toggleCursorToolFavorite}
+    />
+  );
   const handleCursorMainButtonClick = () => {
     if (activeDrawingTool !== null) {
       selectCursorTool(cursorTool);
