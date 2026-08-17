@@ -130,6 +130,35 @@ against 7 and ~61 for the other two), and memoizing it first needs a stable
 `selectIconDrawingItem`, which in turn needs a latest-ref read for
 `selectDrawingTool` because that function reads `activePaneIndex`.
 
+`features/chart/types/drawings.ts` owns what a drawing *is* — `ChartDrawing`,
+`ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,
+`DrawingStatsState`, `DrawingTextEditorState`, and the small style, alert,
+stats and visibility unions those fields are keyed on.
+`features/chart/lib/text-drawing-model.ts` owns the layout for the text family
+(text, note, callout, comment, signpost, pin, price label, table, and the
+image/post/idea cards): `getTextDrawingRenderModel` turns a drawing plus its
+screen-space anchors into the boxes, polygons, text blocks, images and hit
+targets that both the canvas painter and the inline editor read. It is pure
+geometry over a `ChartDrawing`, so its text-measuring `CanvasRenderingContext2D`
+is a module-scoped cache, the way `resolvedUiFontStack` is in `lib/canvas-text.ts`.
+Only the entry point, the table limits and the four card constants with callers
+left in `ChartWorkspace` are exported; the five measuring helpers and the icon
+image resolver had no callers outside the block and stay private.
+
+`components/drawing-text-editor.tsx` is the `<textarea>` overlaid on a
+text-family drawing while it is being edited. It owns no state — the draft lives
+in `ChartWorkspace`'s `drawingTextEditor`, so each keystroke re-renders the
+workspace and the dirty gate still fires — and returns `null` unless the editor
+is open on *this* pane and surface, which is what lets the price pane and every
+indicator pane render one unconditionally. Note that committing an *empty* Text
+drawing deletes it, matching TradingView; that is intended, not a lost edit.
+
+No spec covers any of this: the only drawing kinds the e2e suite ever picks are
+Trendline and Arrow, so no text drawing exists during a run and the model never
+executes. Verify changes here by placing one through the "Text and notes" menu
+and asserting the editor's box is non-trivial and that the committed text raises
+the plot's non-background pixel count.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

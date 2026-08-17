@@ -255,7 +255,34 @@ the bundle half of that table.
                   belongs in its own commit with a CDP `ScriptDuration` measurement. Do not
                   sprinkle `memo` on the other 19 closures without checking instance counts
                   and prop identity the same way.
-            - [ ] 6.3c `renderDrawingTextEditor` (69 lines, 12 free, 1 ref).
+            - [x] 6.3c `renderDrawingTextEditor` → `components/drawing-text-editor.tsx`,
+                  24,340 → 23,521. **The survey's "12 free" badly understated this one:**
+                  the body names `ChartDrawing` and calls `getTextDrawingRenderModel`, a
+                  640-line module-scope function, so two support modules had to land with
+                  it — the same shape as 6.2c.
+                  - [x] `types/drawings.ts` — the drawing vocabulary (`ChartDrawing`,
+                        `ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,
+                        `DrawingStatsState`, `DrawingTextEditorState` and the 13 small
+                        style/alert/stats unions). **This is the type move `getChannelFillColor`
+                        has been parked on since `a1d468a`** — it is now unblocked, and can
+                        move to `lib/color.ts` whenever a commit wants it.
+                  - [x] `lib/text-drawing-model.ts` — `getTextDrawingRenderModel` plus its
+                        five measuring helpers, the module-scoped measure-context cache and
+                        the five `TextDrawing*` types. Only the names with callers left
+                        behind are exported; `measureTextDrawingWidth`,
+                        `buildTextDrawingFont`, `splitTextDrawingLines`,
+                        `measureTextDrawingBlock`, `nearestPointOnTextDrawingRect`,
+                        `TEXT_DRAWING_CARD_BG`, `TEXT_DRAWING_MAX_LINE_WIDTH`,
+                        `EMOJI_DRAWING_FONT_STACK` and `resolveIconDrawingImage` all had
+                        **zero** callers outside the block, so they stay private.
+                        `DEFAULT_EMOJI_DRAWING_VALUE` moved to the catalog instead — it was
+                        the last thing tying the model back to the component module.
+                  **`tsc` caught what the identifier survey missed.** Scanning the block for
+                  names declared in `ChartWorkspace` found six; it did not find `clamp`,
+                  `getUiFontStack`, `formatPrice` and `hexToRgba`, which are *imports* rather
+                  than declarations. Survey for imports too, or let `tsc` finish the list.
+                  **ESLint caught three more stale imports** (`TEXT_DRAWING_LINE_HEIGHT_RATIO`,
+                  `TEXT_DRAWING_PLACEHOLDER`, `getIconGlyphById`) — seven of nine extractions.
             - [ ] later: the `renderDataWindow` → `renderObjectTreeRows` →
                   `renderObjectTreePage` → `renderWidgetbar` chain, bottom-up; then
                   `renderIndicatorSettingsFields` (880 lines against only 22 free names —
@@ -656,6 +683,22 @@ Two things worth carrying over from building it:
 - **The favorite star is hover-revealed**, so a direct `star.click()` hangs on "element is
   not visible" — hover the `.cursor-menu-item` row first. That was a probe defect that
   looked exactly like a code defect for one run.
+
+**6.3c had no coverage at all, and the probe that closed it caught a wrong assumption of
+mine rather than a bug.** No spec in `tests/e2e` creates a text-family drawing — the only
+drawing kinds any spec picks are `Trendline` and `Arrow` — so the default chart has no text
+drawing and `getTextDrawingRenderModel` never runs during the suite. A throwaway
+`tests/e2e/zz-temp-text-drawing.spec.ts` (deleted) placed one through the "Text and notes"
+menu and asserted the inline editor mounts with `placeholder="Add text"`, `aria-label="Text
+text"` and a real box (>100 × >10 px — a zero-size editor still satisfies `toBeVisible`),
+accepts typing, unmounts on blur, and leaves **more** non-background plot pixels than before
+(the validity gate: the committed text has to actually paint).
+
+Its second spec originally asserted that Escape keeps the drawing. That failed, and the code
+was right: `closeDrawingTextEditor` discards an empty Text drawing on commit, matching
+TradingView, at `ChartWorkspace.tsx:11756`. The probe now asserts the real contract — empty
+is discarded, typed is kept — and both halves pass. **Canary-checked** by setting
+`TEXT_DRAWING_LINE_HEIGHT_RATIO` to `0.01`, which made both specs fail.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2

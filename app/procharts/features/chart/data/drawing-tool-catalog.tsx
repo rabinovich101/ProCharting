@@ -16,6 +16,7 @@ import type {
   IconToolTab,
 } from '@/features/chart/types/drawing-tools';
 
+export const DEFAULT_EMOJI_DRAWING_VALUE = '😀';
 export const CURSOR_TOOL_LABELS: Record<CursorToolId, string> = {
   cross: 'Cross',
   dot: 'Dot',
