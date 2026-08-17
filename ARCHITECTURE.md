@@ -57,16 +57,38 @@ part of the product contract rather than generic design-system controls.
 `ChartWorkspace` intentionally remains the largest application module, but it no
 longer owns unrelated browser/infrastructure concerns. Chart layout definitions,
 venue/endpoint routing, timeframe constants, candle transport/normalization,
-market types, canvas text/font helpers, chart rendering geometry types, and
-account-event transport live under `features/chart/{lib,services,types}`.
+market types, canvas text/font helpers, chart rendering geometry types, numeric
+and color primitives, price-scale geometry, price formatting, the
+non-candlestick style painters, and account-event transport live under
+`features/chart/{lib,services,types}`.
 `features/chart/lib/canvas-text.ts` owns the per-frame font stack resolution and
 text-fitting helpers (`getUiFontStack` caches the resolved `--font-ui` stack once
 at module scope); `features/chart/types/rendering.ts` owns the chart-frame
 vocabulary — `ThemeName`, `Palette`, `ViewRange`, `PriceRange`,
+`PriceScaleMode`, `PriceScalePosition`, `PriceScaleAppearance`,
 `ChartCanvasArea`, `CanvasDrawSize`, `ChartInteractionBounds`,
 `OscillatorPaneArea`, `ChartVisualLayout`, `MousePosition`, `RailZoomMarquee`.
-Both exist so a future painter module can name its parameter types and call the
-font helpers without importing from a component module. Browser transport
+`lib/math.ts` holds `clamp` and the mandatory `minOf`/`maxOf` loop helpers,
+`lib/color.ts` holds `colorToInputValue`/`hexToRgba` (it imports math, because
+color clamps its parsed rgb channels), `lib/price-scale.ts` holds the price↔y
+and scale-mode geometry, and `lib/price-format.ts` holds decimal learning and
+price formatting on top of it. Together these exist so a painter module can name
+its parameter types and call the helpers without importing from a component
+module.
+
+`features/chart/lib/painters/series.ts` is the first module to take that
+dependency: the nine non-candlestick style painters (`drawAreaFill`,
+`drawHighLow`, `drawColumns`, `drawSteppedOrMarkerLine`, `drawHlcArea`,
+`drawBaseline`, `drawBrickSeries`, `drawKagiLine`, `drawPointFigureColumns`)
+plus the shared `drawLinePath`. They read `drawChart`'s scope through an
+explicit `ChartSeriesPaintEnv` built once per draw, the same one-object contract
+`DrawingSurfacePaintEnv` already uses in the component, so a painter cannot
+quietly reach for a variable the caller did not mean to share. `drawCandleBodies`
+stays in the component for now — it also renders volume footprint and TPO and
+needs a wider slice of that scope. Note that the committed e2e suite never
+switches chart style, so changes to these painters are **not** covered by a green
+suite run; verify them by driving the Chart type menu and comparing canvas pixel
+signatures. Browser transport
 modules import
 `client-only`, as do scanner download/request and browser-preset storage, so a
 future Server Component cannot accidentally pull DOM, storage, or relative-URL
@@ -3013,7 +3035,7 @@ The chart app supports:
   for price, volume, and oscillator autoscale grow with the visible bar count
   (two entries per candle plus one per visible indicator line per candle), so
   `Math.min(...arr)` overflows the call stack on dense timeframes. The
-  `minOf`/`maxOf` loop helpers in `features/chart/components/ChartWorkspace.tsx` are mandatory for any min/max
+  `minOf`/`maxOf` loop helpers in `features/chart/lib/math.ts` are mandatory for any min/max
   over a per-bar array; the remaining spread calls are all over bounded arrays
   (layout options, text lines, drawing anchors).
 - Pane-aware crosshair geometry: `drawChart` records the main price pane,
