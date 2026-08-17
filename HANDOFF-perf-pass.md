@@ -51,9 +51,9 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is now under way** — eight extractions landed, 27,329 → 25,307 lines, and
-`drawChart` is fully decomposed. It is a multi-session refactor; the recipe below is what makes
-each step safe, and it is not optional.
+is left, and it is now under way** — eleven extractions landed, 27,329 → 23,521 lines,
+`drawChart` is fully decomposed, and 6.3 is 4 of its 22 closures in. It is a multi-session
+refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
 spec list) but drew level with phase 4's explicit memoization while costing bundle bytes. Full
