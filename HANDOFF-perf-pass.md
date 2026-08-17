@@ -14,7 +14,7 @@ Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction 
 "Check e2e coverage before you trust a green run", and the six traps — then the phase 6
 sections of todo.md.
 
-State: 6.3 is 7 of 22 renderXxx closures in (6.3a–6.3d, through 5779a87).
+State: 6.3 is 8 of 22 renderXxx closures in (6.3a–6.3d, through 5779a87).
 27,329 → 23,086 lines. Baseline is 115 passed / 16 failed, pinned by spec name.
 
 Next is 6.3e: renderIndicatorSettingsFields (880 lines against only 22 component-scope
@@ -37,7 +37,7 @@ Five things not to skip:
 - The survey's "free" column is a floor on the cost, not the cost — it counts only
   component-scope names. Survey module-scope reads and named types too; those are what
   decided the size of every 6.3 commit so far.
-- 14 of the remaining 15 closures call a setter. Keep their state in ChartWorkspace and
+- 12 of the remaining 14 closures call a setter. Keep their state in ChartWorkspace and
   pass setters down — never give a child its own useState — then confirm with the
   dirty-gate probe in todo.md. It now has TWO assertions: the pointer-move delta (+20 on
   every tree measured) and paintsAfterHide, which is the one that actually sees a severed
@@ -55,7 +55,7 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
 is left, and it is now under way** — fourteen extractions landed, 27,329 → 23,086 lines,
-`drawChart` is fully decomposed, and 6.3 is 7 of its 22 closures in. It is a multi-session
+`drawChart` is fully decomposed, and 6.3 is 8 of its 22 closures in. It is a multi-session
 refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
@@ -93,15 +93,15 @@ will have drifted; re-locate by symbol name.
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
 `ChartIndicatorPaintEnv`) rather than one inline body.
 
-**6.3 is under way: 7 of the 22 closures are out.** The four with a `sets` count of zero went
+**6.3 is under way: 8 of the 22 closures are out.** The four with a `sets` count of zero went
 first on purpose — the dirty-gate hazard cannot bite a child that owns no state. **That
 exemption is now spent. 6.3d-3 was the first group with setters, it is landed, and the gate
-held; 14 of the remaining 15 closures call at least one setter**, so treat the shape 6.3d-3
+held; 12 of the remaining 14 closures call at least one setter**, so treat the shape 6.3d-3
 used (state stays in `ChartWorkspace`, setters come down as props) as the default.
 
 **Next, in order:**
 
-1. **6.3 — the remaining 15 `renderXxx` closures. The survey is done; do not redo it.** See
+1. **6.3 — the remaining 14 `renderXxx` closures. The survey is done; do not redo it.** See
    "The 6.3 survey" below for the full table, the order, and the two corrections to it that
    6.3c and 6.3d established. Next target is `renderIndicatorSettingsFields`. After 6.3 come
    the 2,250-line JSX return and the 109 `useState`.
@@ -494,20 +494,70 @@ tick. **A repaint driven by a timer or stream that touches no state will simply 
 it calls `markChartDirty()`. This matters most in phase 6, where moving state into hooks could
 quietly sever the "any render marks dirty" catch-all.
 
+## How much is left — measured on `5779a87`, not estimated from memory
+
+Reproduce any row of this with the scan in "Measuring" below; the numbers drift every commit.
+
+**6.3 — 14 closures still inline, 4,187 lines.** Grouped by call graph, which is what decides
+what can share a commit. "sets" is from the survey table; a non-zero value means the dirty-gate
+probe is mandatory for that step.
+
+| # | Session | Closures | Lines | sets |
+| --- | --- | --- | ---: | --- |
+| 6.3e | Indicator settings | `renderIndicatorSettingsFields` | 880 | 4 |
+| 6.3f | Legend group | `renderIndicatorLegend` (194), `renderInstrumentLegend` (128), `renderLegendContextMenu` (72) | 394 | 2/2/3 |
+| 6.3g | Replay group | `renderReplayToolbar` (176), `renderReplayDatePicker` (145), `renderReplayDialogs` (49) | 370 | 4/1/2 |
+| 6.3h | Drawing rail | `renderDrawingToolRail` (320), `renderIconToolMenu` (119) | 439 | **0**/1 |
+| 6.3i | Small dialogs | `renderAlertsPage` (70), `renderContentToolDialog` (57) | 127 | 1/2 |
+| 6.3j | Watchlist page | `renderWatchlistPage` | 501 | 2 |
+| 6.3k | Drawing toolbar | `renderSelectedDrawingToolbar` | 1,415 | 3 |
+| 6.3l | Pane overlays **last** | `renderPaneOverlays` | 61 | **0** |
+
+`renderPaneOverlays` goes **last** on purpose: it fans out to five of the others, so every one of
+them should already be a component before it moves. `renderReplayDialogs` → `renderReplayDatePicker`
+and `renderDrawingToolRail` → `renderIconToolMenu` are the other two real call edges, which is why
+those pairs share a session.
+
+**After 6.3, two steps remain:**
+
+- **6.4 — the final JSX return**, currently **2,266 lines** (`20820–23085`). It is the whole chart
+  page: header, panes, rails, overlays, dialogs. It gets much easier after 6.3, because most of what
+  it contains will be single component calls by then. Budget 2–3 sessions.
+- **6.5 — the hook surface: 108 `useState`, 80 `useRef`, 56 `useEffect`.** This is the one step
+  where the dirty-gate invariant is the *whole* risk rather than a side concern — moving state into
+  a custom hook is fine (the workspace still re-renders), but moving it into a child component is
+  the failure the probe exists to catch. Budget 2–3 sessions, and re-read "The one invariant you
+  must not break" at the start of each.
+
+**Total remaining: roughly 12–15 sessions at the pace of the last four** (6.3a+b, 6.3c, 6.3d each
+took one, moving 1,029 / 819 / 435 net lines). Two things make later sessions slower rather than
+faster, so do not extrapolate the line counts linearly:
+
+- The cheap leaves are gone. Every remaining closure but two calls a setter, so each one now costs
+  a dirty-gate probe run on top of the recipe.
+- The two biggest (`renderSelectedDrawingToolbar` at 1,415 and `renderWatchlistPage` at 501) have
+  the widest component-scope surfaces in the file (43 and 54 free names) and will likely need their
+  own type or lib move first, the way 6.3c and 6.3d-1 did.
+
+**A session's fixed cost is ~25 minutes of verification**: two full e2e runs at ~8 min each, plus
+unit and the probes. That is the floor regardless of how much code moves, so prefer fewer, larger
+sessions over many small ones — but never batch two closures into one commit if their coverage
+stories differ, because then a red run cannot be attributed.
+
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 23,086 lines, 109 `useState`, one 2,250-line JSX
-return). Leaf-first, one module per commit, full e2e after each. See "Where phase 6 is" above for
-the fourteen landed extractions and the recipe. Note that the compiler is a known-safe replacement
-for phase 4's hand-placed memoization if this step ever strips it out.
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 23,086 lines, 108 `useState`, one 2,266-line JSX
+return). Leaf-first, one module per commit, full e2e after each. The per-session breakdown and the
+remaining line counts are in "How much is left" above; the landed extractions are in "Where phase 6
+is". Note that the compiler is a known-safe replacement for phase 4's hand-placed memoization if
+this step ever strips it out.
 
-**`drawChart` is done as of 6.2d, and 6.3 is 7 of 22 closures in as of `5779a87`.** The first four
+**`drawChart` is done as of 6.2d, and 6.3 is 8 of 22 closures in as of `5779a87`.** The first four
 own zero state, which is why they went first — the dirty-gate hazard cannot bite a child that owns
 none. **That exemption is spent, and 6.3d-3 spent it deliberately: it was the first group with
-setters, and the gate held.** 14 of the remaining 15 call a setter, so reuse 6.3d-3's shape — state
+setters, and the gate held.** 12 of the remaining 14 call a setter, so reuse 6.3d-3's shape — state
 stays in `ChartWorkspace`, setters come down as props — and pin it with the dirty-gate probe in
-`todo.md`, whose `paintsAfterHide` half is the one that can actually see a severed catch-all. After
-6.3 come the 2,250-line JSX return and the 109 `useState`.
+`todo.md`, whose `paintsAfterHide` half is the one that can actually see a severed catch-all.
 
 **Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
 the results/trades effect deps). Dropping it cuts request volume ~3× but stops results streaming in
@@ -557,6 +607,30 @@ Audited and genuinely clean — do not "fix": `rerender-no-inline-components`,
 `optimizePackageImports`. Touch handling is correct by design via `touch-action: none`.
 
 ## Measuring
+
+**Re-measure what is left before planning a session** — the "How much is left" table is a snapshot
+and every commit moves it. This prints each `renderXxx` closure still inline, largest first:
+
+```bash
+cd app/procharts/features/chart/components && python3 -c "
+import re, pathlib
+lines = pathlib.Path('ChartWorkspace.tsx').read_text().split('\n')
+starts = [(i, m.group(1)) for i, l in enumerate(lines) if (m := re.match(r'  const (render[A-Z]\w*) = \(', l))]
+rows = []
+for k, (i, name) in enumerate(starts):
+    limit = starts[k+1][0] if k+1 < len(starts) else len(lines)
+    j = i + 1
+    while j < limit and lines[j] not in ('  };', '  );'): j += 1
+    rows.append((j - i + 1, name))
+inline = [r for r in rows if r[0] > 25]
+for n, nm in sorted(inline, reverse=True): print(f'{n:6d}  {nm}')
+print(f'{sum(n for n,_ in inline):6d}  TOTAL inline ({len(inline)} closures); {len(rows)-len(inline)} are thin wrappers')
+"
+```
+
+A closure under ~25 lines is already a thin prop-binding wrapper around an extracted component, not
+work remaining — that is the shape every 6.3 step leaves behind, and it is deliberate: the call
+sites never change.
 
 ```bash
 cd app/procharts
