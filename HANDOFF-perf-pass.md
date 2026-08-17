@@ -14,14 +14,14 @@ Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction 
 "Check e2e coverage before you trust a green run", and the six traps — then the phase 6
 sections of todo.md.
 
-State: 6.3 is 9 of 22 renderXxx closures in (6.3a–6.3e, through 6b52365).
-27,329 → 22,187 lines. 13 closures and 3,307 lines left in 6.3.
+State: 6.3 is 12 of 22 renderXxx closures in (6.3a–6.3f, through 9a9df7e).
+27,329 → 21,767 lines. 10 closures and 2,913 lines left in 6.3.
 
-Next is 6.3f, the legend group: renderIndicatorLegend (194), renderInstrumentLegend
-(128), renderLegendContextMenu (72) — adjacent in the file, all three set state.
-renderSelectedDrawingToolbar (1,415) and renderWatchlistPage (501) are a session each
-and go last; renderPaneOverlays goes after everything it calls. The full table and the
-session grouping are under "The 6.3 survey" and "How much is left"; do not redo them.
+Next is 6.3g, the replay group: renderReplayToolbar (176), renderReplayDatePicker
+(145), renderReplayDialogs (49) — the last two are a real call edge, all three set
+state. renderSelectedDrawingToolbar (1,415) and renderWatchlistPage (501) are a
+session each and go last; renderPaneOverlays goes after everything it calls. The
+session grouping is under "How much is left"; do not redo it.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -29,25 +29,26 @@ tsc + ESLint on EVERY touched file.
 
 Five things not to skip:
 - Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed.
-- ESLint has caught a stale import on eleven of thirteen extractions — thirteen at once
+- ESLint has caught a stale import on twelve of sixteen extractions — thirteen at once
   on 6.3e — and tsc is silent on every one. It is part of the move, not a follow-up.
 - Do not trust a green e2e run as coverage. Grep the specs for what you moved FIRST, and
   cross-check any spec you are counting against the pinned failing list. 6.2d found
   unreachable code that way; 6.3c that no spec creates a text drawing; 6.3d that no spec
   opens the data window; 6.3e that the two specs covering the indicator settings dialog
-  are both in the failing 16, so 880 lines had never been guarded by a green run.
-- The survey's "free" column is unreliable in BOTH directions. Re-survey four things
-  before sizing a session: component-scope free names (scanning only BELOW the
-  component's own `function` line), module-scope reads, types the body names, and types
-  your new props will name. 6.3e's table said 22 and the real number was 9; 6.3c's said
-  12 and the real bill was 819 lines.
-- 11 of the remaining 13 closures call a setter (only renderDrawingToolRail and
+  are both in the failing 16. 6.3f is the one where the grep mostly *confirmed* the
+  suite — so run it either way, the answer is not always "no coverage".
+- The survey table is unreliable in BOTH directions, and its line counts are wrong where
+  a closure's body is misindented (6.3f: 194 recorded, 256 actual). Re-survey five
+  things before sizing a session: the closure's real extent, component-scope free names
+  (scanning only BELOW the component's own `function` line), module-scope reads, types
+  the body names, and types your new props will name.
+- 8 of the remaining 10 closures call a setter (only renderDrawingToolRail and
   renderPaneOverlays do not). Keep their state in ChartWorkspace and pass setters down —
   never give a child its own useState — then confirm with the dirty-gate probe in
-  todo.md. It has TWO assertions: the pointer-move delta (+20 on every tree measured) and
-  a paints-after-a-pixel-only-setter count, which is the one that can actually see a
-  severed catch-all. Assert that one FIRST. Read "The one invariant you must not break"
-  before the first extraction.
+  todo.md. Its load-bearing assertion is paints-after-a-pixel-only-setter, and the
+  sharpest such setter is one that changes NOTHING the canvas draws. Assert that
+  before the pointer delta. The pointer delta is a ratio, not the number 20 — take a
+  same-session canary reading. Read "The one invariant you must not break" first.
 
 Verification per session: tsc, ESLint on every touched file, npm test, then the full
 e2e. Expect 115-116 passed / 15-16 failed and CHECK THE SPEC NAMES against the pinned
@@ -64,8 +65,8 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is now under way** — fifteen extractions landed, 27,329 → 22,187 lines,
-`drawChart` is fully decomposed, and 6.3 is 9 of its 22 closures in. It is a multi-session
+is left, and it is now under way** — seventeen extractions landed, 27,329 → 21,767 lines,
+`drawChart` is fully decomposed, and 6.3 is 12 of its 22 closures in. It is a multi-session
 refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
@@ -80,7 +81,7 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 22,187 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 21,767 lines**, leaf-first, one module per commit.
 
 | Commit | Module |
 | --- | --- |
@@ -99,23 +100,26 @@ will have drifted; re-locate by symbol name.
 | `92d697c` | **6.3d-2** `components/widgetbar-data-window.tsx` + `IndicatorLegendValue` → `types/rendering.ts` (−100) |
 | `5779a87` | **6.3d-3** `components/widgetbar-object-tree.tsx` + `components/widgetbar.tsx` (−241) |
 | `6b52365` | **6.3e** `types/indicator-settings.ts` + `components/indicator-settings-fields.tsx` (−899) |
+| `0fd137e` | **6.3f-1** `components/instrument-legend.tsx` + `HeaderPanelKey`/`SettingsTab` → `types/rendering.ts` (−192) |
+| `9a9df7e` | **6.3f-2** `components/indicator-legend.tsx` + `IndicatorLegendTarget` → `types/rendering.ts` (−228) |
 
 **`drawChart` is now fully decomposed** — a sequence of painter calls over three env objects
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
 `ChartIndicatorPaintEnv`) rather than one inline body.
 
-**6.3 is under way: 9 of the 22 closures are out.** The four with a `sets` count of zero went
+**6.3 is under way: 12 of the 22 closures are out.** The four with a `sets` count of zero went
 first on purpose — the dirty-gate hazard cannot bite a child that owns no state. **That
 exemption is now spent. 6.3d-3 was the first group with setters, it is landed, and the gate
-held; 11 of the remaining 13 closures call at least one setter**, so treat the shape 6.3d-3
+held; 8 of the remaining 10 closures call at least one setter**, so treat the shape 6.3d-3
 used (state stays in `ChartWorkspace`, setters come down as props) as the default.
 
 **Next, in order:**
 
-1. **6.3 — the remaining 13 `renderXxx` closures. The survey is done; do not redo it.** See
-   "The 6.3 survey" below for the full table, the order, and the three corrections to it that
-   6.3c, 6.3d and 6.3e established. Next target is the legend group (6.3f). After 6.3 come
-   the 2,266-line JSX return and the 108 `useState`.
+1. **6.3 — the remaining 10 `renderXxx` closures. The survey is done; do not redo it, but do
+   re-measure the one you are about to move** (see the line-count correction below). See
+   "The 6.3 survey" for the table, the order, and the four corrections to it that
+   6.3c–6.3f established. Next target is the replay group (6.3g). After 6.3 come the
+   2,267-line JSX return and the 109 `useState`.
 2. **Types in domain-sized groups, as each step needs them.** Move them when a step needs to
    name them, not as a big-bang. 6.3a moved the drawing-tool vocabulary and 6.3c moved
    `ChartDrawing` and its family, which **unblocked `getChannelFillColor`** — it can go to
@@ -161,19 +165,26 @@ extracting it; "sets" is how many of those are `setX` state setters, "refs" how 
 | `renderIndicatorSettingsFields` | 880 | 18203–19082 | 22 | 4 | 0 | — |
 | `renderSelectedDrawingToolbar` | 1415 | 20156–21570 | 43 | 3 | 1 | — |
 
+**The `Lines` column is wrong wherever a closure's body is misindented — re-measure the one you
+are about to move.** The scan stops at the first two-space `};`, and `renderIndicatorLegend`'s
+nested `renderLegendRow` closes with one because its body is two spaces short from that point
+down. The table says 194; the closure is **256**. Everything from the oscillator portals to the
+final return was simply not counted. Confirm a closure's extent by reading its last line before
+you size a session, and expect the same trap in `renderSelectedDrawingToolbar`.
+
 **Suggested order — leaf-first by the call graph, not by size.** The `Calls` column is a real
 dependency: `renderWidgetbar` → `renderObjectTreePage` → `renderDataWindow`, and
-`renderPaneOverlays` fans out to five. **Nine are done**: the four genuine leaves that
+`renderPaneOverlays` fans out to five. **Twelve are done**: the four genuine leaves that
 close over almost nothing and set no state — `renderEmojiGlyphCell` (5 free),
 `renderDrawingMenuEntry` (4), `renderCursorMenuEntry` (7), `renderDrawingTextEditor` (12) — then
 the `renderDataWindow` / `renderObjectTreeRows` / `renderObjectTreePage` / `renderWidgetbar` chain
-bottom-up in 6.3d, then `renderIndicatorSettingsFields` in 6.3e.
+bottom-up in 6.3d, then `renderIndicatorSettingsFields` in 6.3e, then the legend group in 6.3f.
 Leave `renderSelectedDrawingToolbar` (1,415 lines, 43 free) and `renderWatchlistPage`
 (501 lines, 54 free) for last; those two are a session each.
 
-Next is the legend group (6.3f): `renderIndicatorLegend` (194), `renderInstrumentLegend` (128),
-`renderLegendContextMenu` (72). All three sit next to each other in the file and all three set
-state, so the dirty-gate probe is mandatory.
+Next is the replay group (6.3g): `renderReplayToolbar` (176), `renderReplayDatePicker` (145),
+`renderReplayDialogs` (49). `renderReplayDialogs` → `renderReplayDatePicker` is a real call
+edge, and all three set state, so the dirty-gate probe is mandatory.
 
 **Correction from 6.3a–6.3e: the `free` column is not a reliable cost estimate in either
 direction.** For most closures it *understates* the bill, because it counts *component-scope* names
@@ -307,6 +318,53 @@ identical to one that had nothing to repaint, and no spec asserts the difference
 with the dirty-gate probe in `todo.md` (rAF frames / idle paints / paints after a pointer move,
 hooking `setTransform`), which already has a recorded pre-phase-6 baseline to diff against.
 
+### What 6.3f added
+
+All of 6.3d's and 6.3e's lessons held. Four things it adds, in decreasing order of how much
+time they will save you:
+
+**1. The pointer-move delta is a *ratio*, not the number 20 — and the number depends on how you
+drive the mouse.** Ten back-to-back `page.mouse.move` calls gave 14 here, because moves coalesce
+into a frame. Putting a 32 ms gap between them so each gets its own rAF gave a clean **10**, one
+paint per move; the severed-gate canary halves it to **5**, exactly the ratio the earlier 20 → 10
+row records. So take a same-session canary reading and check the delta *halves*; do not assert an
+absolute, and do not read a 14 as a regression.
+
+**2. The sharpest pixel-only signal is a setter that changes nothing the canvas draws at all.**
+Better than 6.3d's hidden drawing and 6.3e's colour change: clicking "Bar change values" in the
+legend context menu edits a legend-only setting, so the *only* thing that can produce a paint
+afterwards is the unconditional catch-all. Intact gives 1, severed gives 0. When your block has a
+setting like that, prefer it — it removes the last shred of ambiguity about where the paint came
+from.
+
+**3. Zero prerequisite moves is achievable, and "pass it as a prop" is the reason.** No logic
+moved for 6.3f at all — the first 6.3 step with none. `formatSymbol` (10 callers left behind) and
+`formatTimeframeLabel` (5) stay put; `getIndicatorLegendValues` was *already* a prop from 6.3d-2;
+`getIndicatorLegendParts` names only `ActiveIndicator` so it passes as-is. The only thing that
+moved besides the closures is 20 lines of string-union vocabulary. Check the callers-left-behind
+count before assuming a module-scope dependency forces a prerequisite commit.
+
+**4. When props need a component-module type, moving the type can beat narrowing the setter.**
+6.3d's structural stand-in does typecheck for setters — `setHeaderPanel: (panel: 'settings') => void`
+accepts `Dispatch<SetStateAction<HeaderPanelKey | null>>` contravariantly — but it reads as a claim
+about what the child may *do*, not about a shape. `HeaderPanelKey`/`SettingsTab`/`IndicatorLegendTarget`
+are 20 lines of plain unions with no dependencies, so they moved to `types/rendering.ts` instead.
+Keep structural typing for shapes (`getPaneLegendSnapshot`, `stockSessions`), where it genuinely
+avoids dragging `ChartPaneState` and `StockSessionQuote` along.
+
+Two probe traps, both cheap to re-hit: a locator filtered on `getByRole('button', { name: /^Hide / })`
+**re-resolves to a different row** the instant the click lands, because that button becomes "Show" —
+pin the row on something stable like the Settings button. And the legend action buttons are
+hover-revealed exactly like `.wb-tree-actions`, so hover the row first.
+
+**A whitespace question the recipe does not cover.** `renderIndicatorLegend`'s body is two spaces
+short from `renderLegendRow`'s closing `</div>` down, so a uniform dedent lands eleven
+statement-level lines — including `return (` — at column 0 inside the new function. The resolution
+that stays honest: dedent uniformly, add the two spaces back to exactly that tail, and **re-run the
+byte-diff after the whitespace pass**. That is safe here because the block contains no multi-line
+template literal (check: zero), so none of its whitespace is significant. Leave pre-existing warts
+that are *internally* consistent alone — fixing those is a reformat, not a move.
+
 ### The extraction recipe — follow all six steps
 
 Every one of these caught a real problem. Steps 3 and 5 each caught a defect that `tsc` **and** the
@@ -340,8 +398,8 @@ full e2e suite passed.
    believing it: inject an unused import into the module under test, see `no-unused-vars`, then
    revert. That is ten seconds and it is the same discipline as trap 2 — validate the probe.
    (6.3a was clean and canary-checked this way; 6.3b left two behind, 6.3c three, 6.3d-1 one,
-   6.3d-2 four, 6.3d-3 one and 6.3e **thirteen**, so the running score is **eleven of thirteen
-   extractions**, and the clean ones are the exception.)
+   6.3d-2 four, 6.3d-3 one, 6.3e **thirteen** and 6.3f-1 one, with 6.3f-2 clean — so the running
+   score is **twelve of sixteen extractions**, and the clean ones are the exception.)
 
    Two mechanical notes that made steps 3–5 cheaper across 6.3, worth reusing verbatim:
 
@@ -408,6 +466,17 @@ defaults to `true`, so `drawVolumeBars` and the shared helpers run in every char
   run. (Separately, both look up the body with `getByRole('group', { name: '<x> settings' })`, and
   no element in the dialog carries that role or name; scope to `.indicator-settings-dialog`
   instead. That is a second reason they would not pass as written.)
+
+**6.3f is the counterexample, and it is why you run the grep rather than assuming.** The legend
+group is the best-covered surface 6.3 has touched. `stock-symbols.spec.ts:424` asserts
+`getByLabel('BTC/USDT 1D OHLC legend pane 1')` and `.chart-brand-badge`, and reads
+`.indicator-legend-overlay-price`'s box at `:492`; `bar-replay.spec.ts:124` reads the legend text
+through a replay; `dismiss-layer.spec.ts:52` right-clicks the legend and asserts
+`[data-legend-context-menu]`; `indicator-pane-sizes.spec.ts:302` hovers an RSI legend row and
+clicks Hide then Show. All four are green. Only two surfaces had no green coverage — the
+`.indicator-more-panel` menu and the context menu's individual *items* (the dismiss-layer spec
+opens the menu and Escapes it, but never clicks a toggle) — and both were closed with a throwaway
+probe.
 
 Both gaps were closed with throwaway specs (deleted) that place the thing by hand and assert
 something that cannot pass on a blank page: 6 cursor rows with exact labels and a working
@@ -543,23 +612,26 @@ tick. **A repaint driven by a timer or stream that touches no state will simply 
 it calls `markChartDirty()`. This matters most in phase 6, where moving state into hooks could
 quietly sever the "any render marks dirty" catch-all.
 
-## How much is left — measured on `6b52365`, not estimated from memory
+## How much is left — measured on `9a9df7e`, not estimated from memory
 
 Reproduce any row of this with the scan in "Measuring" below; the numbers drift every commit.
 
-**6.3 — 13 closures still inline, 3,307 lines.** Grouped by call graph, which is what decides
+**6.3 — 10 closures still inline, 2,913 lines.** Grouped by call graph, which is what decides
 what can share a commit. "sets" is from the survey table; a non-zero value means the dirty-gate
 probe is mandatory for that step.
 
 | # | Session | Closures | Lines | sets |
 | --- | --- | --- | ---: | --- |
-| 6.3f | Legend group | `renderIndicatorLegend` (194), `renderInstrumentLegend` (128), `renderLegendContextMenu` (72) | 394 | 2/2/3 |
 | 6.3g | Replay group | `renderReplayToolbar` (176), `renderReplayDatePicker` (145), `renderReplayDialogs` (49) | 370 | 4/1/2 |
 | 6.3h | Drawing rail | `renderDrawingToolRail` (320), `renderIconToolMenu` (119) | 439 | **0**/1 |
 | 6.3i | Small dialogs | `renderAlertsPage` (70), `renderContentToolDialog` (57) | 127 | 1/2 |
 | 6.3j | Watchlist page | `renderWatchlistPage` | 501 | 2 |
 | 6.3k | Drawing toolbar | `renderSelectedDrawingToolbar` | 1,415 | 3 |
 | 6.3l | Pane overlays **last** | `renderPaneOverlays` | 61 | **0** |
+
+The scan prints an eleventh row, `renderIndicatorLegend` at 31 lines — that is the 6.3f wrapper,
+not work remaining. It clears the 25-line threshold only because the component takes 27 props;
+expect the same for any closure with a wide surface.
 
 `renderPaneOverlays` goes **last** on purpose: it fans out to five of the others, so every one of
 them should already be a component before it moves. `renderReplayDialogs` → `renderReplayDatePicker`
@@ -568,21 +640,21 @@ those pairs share a session.
 
 **After 6.3, two steps remain:**
 
-- **6.4 — the final JSX return**, currently **2,266 lines** (`19921–22186`). It is the whole chart
+- **6.4 — the final JSX return**, currently **2,267 lines** (`19501–21767`). It is the whole chart
   page: header, panes, rails, overlays, dialogs. It gets much easier after 6.3, because most of what
   it contains will be single component calls by then. Budget 2–3 sessions.
-- **6.5 — the hook surface: 108 `useState`, 80 `useRef`, 56 `useEffect`.** This is the one step
+- **6.5 — the hook surface: 109 `useState`, 80 `useRef`, 56 `useEffect`.** This is the one step
   where the dirty-gate invariant is the *whole* risk rather than a side concern — moving state into
   a custom hook is fine (the workspace still re-renders), but moving it into a child component is
   the failure the probe exists to catch. Budget 2–3 sessions, and re-read "The one invariant you
   must not break" at the start of each.
 
-**Total remaining: roughly 11–14 sessions at the pace of the last five** (6.3a+b, 6.3c, 6.3d, 6.3e
-each took one, moving 1,029 / 819 / 435 / 899 net lines). Two things make later sessions slower rather than
-faster, so do not extrapolate the line counts linearly:
+**Total remaining: roughly 9–12 sessions at the pace of the last six** (6.3a+b, 6.3c, 6.3d, 6.3e, 6.3f
+each took one, moving 1,029 / 819 / 435 / 899 / 420 net lines). Two things make later sessions slower
+rather than faster, so do not extrapolate the line counts linearly:
 
-- The cheap leaves are gone. Every remaining closure but two calls a setter, so each one now costs
-  a dirty-gate probe run on top of the recipe.
+- The cheap leaves are gone. Eight of the remaining ten closures call a setter, so each one now
+  costs a dirty-gate probe run on top of the recipe.
 - The two biggest (`renderSelectedDrawingToolbar` at 1,415 and `renderWatchlistPage` at 501) have
   the widest component-scope surfaces in the file (43 and 54 free names) and will likely need their
   own type or lib move first, the way 6.3c and 6.3d-1 did.
@@ -594,18 +666,19 @@ stories differ, because then a red run cannot be attributed.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 22,187 lines, 108 `useState`, one 2,266-line JSX
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 21,767 lines, 109 `useState`, one 2,267-line JSX
 return). Leaf-first, one module per commit, full e2e after each. The per-session breakdown and the
 remaining line counts are in "How much is left" above; the landed extractions are in "Where phase 6
 is". Note that the compiler is a known-safe replacement for phase 4's hand-placed memoization if
 this step ever strips it out.
 
-**`drawChart` is done as of 6.2d, and 6.3 is 9 of 22 closures in as of `6b52365`.** The first four
+**`drawChart` is done as of 6.2d, and 6.3 is 12 of 22 closures in as of `9a9df7e`.** The first four
 own zero state, which is why they went first — the dirty-gate hazard cannot bite a child that owns
 none. **That exemption is spent, and 6.3d-3 spent it deliberately: it was the first group with
-setters, and the gate held.** 11 of the remaining 13 call a setter, so reuse 6.3d-3's shape — state
+setters, and the gate held.** 8 of the remaining 10 call a setter, so reuse 6.3d-3's shape — state
 stays in `ChartWorkspace`, setters come down as props — and pin it with the dirty-gate probe in
-`todo.md`, whose `paintsAfterHide` half is the one that can actually see a severed catch-all.
+`todo.md`, whose paints-after-a-pixel-only-setter half is the one that can actually see a severed
+catch-all.
 
 **Still open — a product call, not perf work:** backtester poll amplification (`run?.completed` in
 the results/trades effect deps). Dropping it cuts request volume ~3× but stops results streaming in

@@ -238,6 +238,60 @@ failing set, so a green suite says nothing here — verify changes by driving th
 three tabs by hand, and if the change could affect the plot, by counting repaints
 rather than reading the DOM.
 
+### The pane legends
+
+Two modules, one per legend, both stateless for the same render-loop reason as
+the widget bar.
+
+`components/instrument-legend.tsx` has `InstrumentLegend`, TradingView's top-left
+status line for one pane — session glyph, symbol, timeframe, the OHLC block,
+volume, last-day change, the pre/post-market quote and the brand badge — and
+`LegendContextMenu`, the right-click menu that toggles each of those parts plus
+the three indicator-legend parts, and jumps into the Status line settings tab.
+Only Yahoo-backed instruments carry a session; every other venue trades
+continuously and stays on the "market open" glyph.
+
+`InstrumentLegend` takes `formatSymbol` **bound** to `symbolSearchOptions`
+(`(symbol) => formatSymbol(symbol, symbolSearchOptions)`) rather than the
+two-argument module function. The real second parameter is
+`readonly SymbolSearchOption[]`, a type still declared in `ChartWorkspace.tsx`,
+and under `strictFunctionTypes` a narrowed structural stand-in for it is not
+assignable — the same wall `WidgetbarDataWindow` hit, which resolves its labels
+at the boundary instead. That is not available here because the symbol comes out
+of the legend snapshot the component fetches itself.
+
+`components/indicator-legend.tsx` has `IndicatorLegend`, one pane's indicator
+legend. It renders two stacks from one component: the price-pane stack sits under
+the OHLC line and carries every price overlay, every hidden indicator, and volume
+(overlaid on price, so its legend belongs in the top-left stack rather than down
+where the bars are drawn); each *visible* oscillator gets its own legend portalled
+into its own pane row, so it sits at that row's top-left like TradingView. The
+oscillator legends go through **one** portal for the whole stack rather than one
+per row — separate portals keep their original DOM order inside the shared
+container even after Move up/down reorders the panes, which desynchronises
+legends from panes. Each row carries the title/inputs/values and the four hover
+actions (hide, settings, remove, more), and "More actions" adds favorite,
+duplicate and the two move arrows, whose enabled state comes from the row's
+index inside its *visual* group.
+
+Both take `getPaneLegendSnapshot` typed structurally (`pane: { symbol; timeframe;
+candles }`), so neither names `ChartPaneState`, which is still in
+`ChartWorkspace`; `stockSessions` is typed by the four fields the legend reads
+for the same reason. `HeaderPanelKey`, `SettingsTab` and `IndicatorLegendTarget`
+moved to `types/rendering.ts` so the props can name them honestly instead of
+narrowing the setters.
+
+Coverage here is better than the widget bar's or the settings dialog's, but not
+even: `stock-symbols.spec.ts` asserts the instrument legend's aria-label and the
+brand badge, `bar-replay.spec.ts` reads its text through a replay,
+`dismiss-layer.spec.ts` right-clicks it and dismisses the menu, and
+`indicator-pane-sizes.spec.ts` hovers an RSI legend row and drives Hide/Show —
+all green. The two surfaces with **no** green coverage are the `.indicator-more-panel`
+menu and the context menu's individual items; the only specs that touch either
+(`signed-out-auth.spec.ts:1821` and the rest of that file's legend work) are in
+the pinned failing set. The legend action buttons are hover-revealed, so any test
+clicking Hide, Settings, Remove or More must hover the row first.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

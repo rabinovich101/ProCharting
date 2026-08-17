@@ -67,6 +67,12 @@ export interface Palette {
 }
 
 /** One row of an indicator legend / data-window section: a label and its value for the hovered bar. */
+/** Which indicator row, on which pane, has its settings or "More actions" panel open. */
+export interface IndicatorLegendTarget {
+  indicatorId: string;
+  paneIndex: number;
+}
+
 export interface IndicatorLegendValue {
   label: string;
   color: string;
@@ -129,6 +135,26 @@ export interface ChartSettingsState {
   showIndicatorLegendTitles: boolean;
   showIndicatorLegendInputs: boolean;
 }
+
+/** Which header dropdown/panel is open, if any. */
+export type HeaderPanelKey =
+  | 'symbolSearch'
+  | 'templates'
+  | 'templateSave'
+  | 'templateOpen'
+  | 'layout'
+  | 'manageLayouts'
+  | 'quickSearch'
+  | 'settings'
+  | 'snapshot'
+  | 'alert'
+  | 'replay'
+  | 'save'
+  | 'trade'
+  | 'publish';
+
+/** Which tab the chart settings dialog is showing. */
+export type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
 
 export interface ChartVisualLayout {
   chartArea: ChartCanvasArea;
