@@ -102,19 +102,19 @@ the bundle half of that table.
             `formatPrice`/`formatPriceForScale`/`getPriceDecimals`/`getPriceDeltaForScaleStep`
             and all four were module-scope inside the component file.
             `getLockedPriceRangeForView` stayed behind: it takes a `ChartPaneState`.
-      - [ ] 6.2 `drawChart` (1,693 lines) → painter modules. **Surveyed — the first cut is the
-            style painters.** Lines ~17.4k–18.0k hold a contiguous block of 10 closures
-            (`drawAreaFill`, `drawCandleBodies` (418 lines), `drawHighLow`, `drawColumns`,
-            `drawSteppedOrMarkerLine`, `drawHlcArea`, `drawBaseline`, `drawBrickSeries`,
-            `drawKagiLine`, `drawPointFigureColumns`) ending at the `switch (chartStyle)` that
-            dispatches them. Their free variables are ~15 — `ctx`, `chartArea`, `palette`,
-            `candleSpacing`, `candleWidth`, `closePoints`, `visibleIndexedCandles`,
-            `renderCandles`, `priceToY`, `xForIndex`, `priceScaleBase`, `priceScaleMode`,
-            `compactChart`, `timeframe`, `theme` — which is the same size as the
-            `DrawingSurfacePaintEnv` env interface already in the file. **Follow that idiom**:
-            an explicit env interface, destructured at the top of the painter. Everything else
-            they call is now module-scope or imported. `drawLinePath` is the one component-scope
-            helper left in their way, and it captures nothing, so it moves with them.
+      - [x] 6.2a `features/chart/lib/painters/series.ts` (`a0f78dd`) — the nine
+            non-candlestick style painters plus `drawLinePath`, behind a
+            `ChartSeriesPaintEnv` of nine fields built once per draw. The style `switch` is
+            now a dispatch table. Followed the `DrawingSurfacePaintEnv` idiom already in the
+            file rather than inventing a second convention.
+      - [ ] 6.2b `drawCandleBodies` (418 lines) → its own painter module. Left behind
+            deliberately: it is not a leaf like the other nine, because it also renders volume
+            footprint and TPO, pulling in `computeVolumeFootprint`,
+            `computeTimePriceOpportunityProfiles`, `getTimePriceOpportunityPeriod` and a wider
+            slice of `drawChart`'s scope (`priceScaleBase`, `priceScaleMode`, `compactChart`,
+            `timeframe`, `getCanvasFont`). Survey it on its own terms; do not assume the same
+            env fits.
+      - [ ] 6.2c the rest of `drawChart` — axes, grid, crosshair, legends, countdown.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -347,6 +347,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `23ef026` | `features/chart/types/rendering.ts` | 27,284 → 27,211 |
 | `a1d468a` | `features/chart/lib/math.ts` + `lib/color.ts` | 27,211 → 27,162 |
 | `fe33dda` | `lib/price-scale.ts` + `lib/price-format.ts` + 3 types | 27,162 → 26,967 |
+| `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
@@ -377,6 +378,38 @@ real problem this session:
 2. Check that every removed line has a home: take the `-` lines out of `git diff -U0`, sort them
    against the concatenated new modules, and `comm -23`. Anything left over is either a line the
    commit deliberately reflows or a line that was lost.
+
+When check 1 flags something, **do not iterate on the normalizing regex** — that is how an hour
+goes. Two flagged bodies in `a0f78dd` were a trailing comma and a pair of grouping parens, and
+each attempt to normalize those away introduced a fresh off-by-one in the regex itself. Writing
+both versions to temp files and running `npx prettier --parser typescript` over them settled it
+in one command. Prettier is the arbiter; hand-rolled normalizers are only good enough to *raise*
+the question.
+
+### The e2e suite does not cover chart styles — check coverage before trusting green
+
+**A green baseline run says nothing about a painter you just moved.** No spec in `tests/e2e`
+switches chart style; grepping them for `renko`/`kagi`/`baseline`/`point-figure` returns nothing.
+The whole suite exercises the default candle path, so all nine painters in `a0f78dd` could have
+been deleted outright and the run would still have come back 115/16.
+
+What actually proved that commit was a throwaway `tests/e2e/zz-temp-series-painters.spec.ts`
+(deleted) that drove all 14 styles through the Chart type menu
+(`[data-menu-key="chartStyle"][data-menu-value="<style>"]`, trigger
+`getByRole('button', { name: 'Chart type' })`), then hashed `canvas.chart-canvas` pixels with
+FNV-1a. **Signatures were identical before and after on all 14**, `candles` included as a control
+whose painter did not move.
+
+Two validity gates, in the spirit of the handoff's rule that a probe must assert it measured
+something:
+
+- **Every style must paint >5,000 non-background pixels.** A blank canvas hashes to a perfectly
+  stable value, so the hash alone would have reported "identical" for a chart drawing nothing.
+- **The 14 hashes must not collapse to one.** That is what a broken style switch, or a painter
+  that silently no-ops, would look like.
+
+Baseline came from the same harness per the handoff: `git stash push -- <file>`, run, pop. The
+probe is untracked, so it survives the stash and needs no re-adding.
 
 **The baseline on this tree is 115 passed / 16 failed, and the 16 are now pinned by name** rather
 than by count — `custom-indicators` ×2 (`:188`, `:313`), `signed-out-auth` ×12, `strategy-lab` ×2
