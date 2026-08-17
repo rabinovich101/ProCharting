@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Fragment,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -93,7 +92,6 @@ import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import {
   ASSET_DETAIL_STANDARDS,
   getAssetTypeForVenue,
-  type AssetDetailFieldDefinition,
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
@@ -239,16 +237,19 @@ import {
   scaleValueToPrice,
   translatePriceByScaleDelta,
 } from '@/features/chart/lib/price-scale';
+import {
+  formatAssetDetailValue,
+  formatWbChange,
+  formatWbCompact,
+  formatWbPercent,
+  formatWbPrice,
+} from '@/features/chart/lib/widgetbar-format';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
   type UserTrackingEventType,
 } from '@/features/chart/services/user-tracking';
-import {
-  type ChartStyle,
-  type CursorToolId,
-  type WidgetbarPageId,
-} from '@/features/chart/state/chart-workspace-store';
+import { type ChartStyle, type CursorToolId } from '@/features/chart/state/chart-workspace-store';
 import {
   ChartWorkspaceStoreProvider,
   useChartWorkspaceStore,
@@ -301,6 +302,7 @@ import type {
   DrawingDragMode,
   DrawingHitTarget,
   DrawingHoverTarget,
+  IndicatorLegendValue,
   MousePosition,
   Palette,
   PaneHoverState,
@@ -383,6 +385,13 @@ import {
   ReplayIcon,
 } from './replay-icons';
 import { WbIcon } from './widgetbar-icon';
+import { Widgetbar } from './widgetbar';
+import { WidgetbarDataWindow } from './widgetbar-data-window';
+import {
+  WidgetbarObjectTreePage,
+  WidgetbarObjectTreeRows,
+  type WidgetbarObjectTreeTab,
+} from './widgetbar-object-tree';
 import {
   ToolbarDropdown,
   focusMenuItem,
@@ -604,12 +613,6 @@ const DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS: IndicatorStyleDialogOptions = {
   valuesInStatusLine: true,
   inputsInStatusLine: true,
 };
-
-interface IndicatorLegendValue {
-  label: string;
-  color: string;
-  value: number | null | undefined;
-}
 
 interface PaneIndicatorSeriesCache {
   candles: Candle[];
@@ -5009,7 +5012,6 @@ const getIndicatorLegendValues = ({
 // ===== TradingView right widget bar (watchlist / alerts / object tree / data window) =====
 // All icons below are TradingView's exact SVG paths captured from the live widget bar.
 type WidgetbarAlertsTab = 'alerts' | 'log';
-type WidgetbarObjectTreeTab = 'tree' | 'data';
 
 interface WatchlistQuote {
   last: number;
@@ -5155,109 +5157,6 @@ const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySetting
 };
 
 type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
-const WB_NARROW_SPACE = ' ';
-const WB_MINUS = '−';
-
-// `symbol` is what lets a row show the instrument's real precision (XRP 1.0802,
-// LINK 8.276) instead of a magnitude guess that flattened them to two decimals and
-// made live prices look static. See getPriceDecimals().
-const formatWbPrice = (value: number, symbol?: string) => {
-  if (!Number.isFinite(value)) return '—';
-  const decimals = getPriceDecimals(symbol, value);
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-};
-
-const wbPriceDecimals = (value: number, symbol?: string) => getPriceDecimals(symbol, value);
-
-// Change cells use the precision of the symbol's last price (TV keeps them aligned).
-const formatWbChange = (change: number, referencePrice: number, plus = false, symbol?: string) => {
-  if (!Number.isFinite(change)) return '—';
-  const decimals = wbPriceDecimals(referencePrice, symbol);
-  const text = Math.abs(change).toLocaleString('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  return change < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
-};
-
-// Percent cells are always two decimals on TV.
-const formatWbPercent = (value: number, plus = false) => {
-  if (!Number.isFinite(value)) return '—';
-  const text = `${Math.abs(value).toFixed(2)}%`;
-  return value < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
-};
-
-// Compact volume like TV's data window: "88.33 M" with a narrow no-break space.
-const formatWbCompact = (value: number | null | undefined) => {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const abs = Math.abs(value);
-  const sign = value < 0 ? WB_MINUS : '';
-  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}${WB_NARROW_SPACE}T`;
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}${WB_NARROW_SPACE}B`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}${WB_NARROW_SPACE}M`;
-  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)}${WB_NARROW_SPACE}K`;
-  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-};
-
-const formatAssetDetailValue = (
-  field: AssetDetailFieldDefinition,
-  value: number | string | null | undefined,
-  details: AssetDetails | null,
-) => {
-  if (value === null || value === undefined || value === '') return '—';
-  if (field.format === 'text') return String(value);
-
-  const numericValue = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(numericValue)) return '—';
-
-  if (field.format === 'compact') {
-    const suffix = field.suffix === 'base' && details?.base ? ` ${details.base}` : '';
-    return `${formatWbCompact(numericValue)}${suffix}`;
-  }
-  if (field.format === 'compactCurrency') {
-    const suffix = details?.currency ? ` ${details.currency}` : '';
-    return `${formatWbCompact(numericValue)}${suffix}`;
-  }
-  if (field.format === 'priceCurrency') {
-    const suffix = details?.currency ? ` ${details.currency}` : '';
-    return `${formatWbPrice(numericValue)}${suffix}`;
-  }
-  if (field.format === 'percent') {
-    const decimals = Math.abs(numericValue) > 0 && Math.abs(numericValue) < 0.01 ? 4 : 2;
-    const sign = numericValue < 0 ? WB_MINUS : '';
-    return `${sign}${Math.abs(numericValue).toFixed(decimals)}%`;
-  }
-  if (field.format === 'ratio') {
-    return numericValue.toFixed(4);
-  }
-  if (field.format === 'dateTime') {
-    return new Date(numericValue).toLocaleString('en-US', {
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      month: 'short',
-    });
-  }
-
-  return numericValue.toLocaleString('en-US', { maximumFractionDigits: 2 });
-};
-
-const formatWbDate = (timestamp: number) => {
-  const date = new Date(timestamp);
-  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short' });
-  const day = date.getDate();
-  const month = date.toLocaleDateString('en-GB', { month: 'short' });
-  const year = String(date.getFullYear()).slice(-2);
-  return `${weekday} ${day} ${month} '${year}`;
-};
-
-const formatWbTime = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-const WB_INTRADAY_TIMEFRAMES = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h']);
 
 const WbCaretIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8" aria-hidden="true">
@@ -5286,34 +5185,6 @@ const WbAlertsEmptyIcon = () => (
     <path fill="currentColor" d="M62 43v25H43v-4h15V43h4ZM84 107V91H68v-4h16V71h4v16h16v4H88v16h-4Z" />
   </svg>
 );
-
-// `authLabel` completes "Sign up to use …" when a signed-out visitor clicks the
-// rail. The whole widget bar sits outside the free tier.
-const WB_RAIL_PAGES: Array<{ id: WidgetbarPageId; icon: string; label: string; authLabel: string }> = [
-  { id: 'watchlist', icon: 'rail-watchlist', label: 'Watchlist, details, and news', authLabel: 'watchlists' },
-  { id: 'alerts', icon: 'rail-alerts', label: 'Alerts', authLabel: 'alerts' },
-  {
-    id: 'objectTree',
-    icon: 'rail-object-tree',
-    label: 'Object tree and data window',
-    authLabel: 'the object tree',
-  },
-];
-
-const WB_RAIL_EXTRAS: Array<{
-  icon: string;
-  label: string;
-  authLabel: string;
-  href?: string;
-  action?: 'strategy';
-}> = [
-  { icon: 'rail-screener', label: 'Screeners', authLabel: 'the screener', href: '/scanner' },
-  { icon: 'rail-pine', label: 'Strategy tester', authLabel: 'the strategy tester', action: 'strategy' },
-  { icon: 'rail-calendar', label: 'Calendars', authLabel: 'calendars' },
-  { icon: 'rail-community', label: 'Community', authLabel: 'the community' },
-  { icon: 'rail-notifications', label: 'Notifications', authLabel: 'notifications' },
-  { icon: 'rail-products', label: 'Products', authLabel: 'products' },
-];
 
 export function ChartWorkspace() {
   return (
@@ -20391,372 +20262,66 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     </div>
   );
 
-  const renderObjectTreeRows = () => {
-    const paneDrawings = drawings.filter(
-      (drawing) =>
-        drawing.paneIndex === activePaneIndex &&
-        !drawing.indicatorId &&
-        isDrawingOnPaneSymbol(drawing, activePaneIndex)
-    );
-    const paneIndicators = getIndicatorsForPane(activePaneIndex);
+  const renderObjectTreeRows = () => (
+    <WidgetbarObjectTreeRows
+      activePaneIndex={activePaneIndex}
+      activeSymbol={activeSymbol}
+      symbolLabel={formatSymbol(activeSymbol, symbolSearchOptions)}
+      timeframeLabel={formatTimeframeLabel(activeTimeframe)}
+      exchangeLabel={selectedSymbolOption.exchange}
+      drawings={drawings}
+      selectedDrawingId={selectedDrawingId}
+      setDrawings={setDrawings}
+      setSelectedDrawingId={setSelectedDrawingId}
+      isDrawingOnPaneSymbol={isDrawingOnPaneSymbol}
+      getIndicatorsForPane={getIndicatorsForPane}
+      getIndicatorLegendName={getIndicatorLegendName}
+      toggleIndicatorVisibility={toggleIndicatorVisibility}
+      removeIndicator={removeIndicator}
+    />
+  );
 
-    return (
-      <div className="wb-tree">
-        {paneDrawings.map((drawing) => (
-          <div
-            key={drawing.id}
-            className="wb-tree-row wb-tree-drawing"
-            data-selected={selectedDrawingId === drawing.id ? 'true' : 'false'}
-            data-hidden={drawing.visible ? 'false' : 'true'}
-            role="button"
-            tabIndex={0}
-            onClick={() => setSelectedDrawingId(drawing.id)}
-          >
-            <span className="wb-tree-icon" aria-hidden="true">
-              <WbIcon name="ot-wave" />
-            </span>
-            <span className="wb-tree-label">{DRAWING_TOOL_LABELS[drawing.kind] ?? drawing.kind}</span>
-            <span className="wb-tree-actions">
-              <button
-                type="button"
-                className="wb-tree-action"
-                aria-label={drawing.visible ? 'Hide' : 'Show'}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setDrawings((current) =>
-                    current.map((item) => (item.id === drawing.id ? { ...item, visible: !item.visible } : item))
-                  );
-                }}
-              >
-                <WbIcon name="ot-eye" size={18} />
-              </button>
-              <button
-                type="button"
-                className="wb-tree-action"
-                aria-label="Remove"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setDrawings((current) => current.filter((item) => item.id !== drawing.id));
-                  setSelectedDrawingId((current) => (current === drawing.id ? null : current));
-                }}
-              >
-                <WbIcon name="ot-trash" size={18} />
-              </button>
-            </span>
-          </div>
-        ))}
-        <div className="wb-tree-row wb-tree-main" role="button" tabIndex={0}>
-          <span className="wb-tree-icon" aria-hidden="true">
-            <WbIcon name="ot-series" />
-          </span>
-          <span className="wb-tree-label wb-tree-label-main">
-            {formatSymbol(activeSymbol, symbolSearchOptions)} · {selectedSymbolOption.exchange},{' '}
-            {formatTimeframeLabel(activeTimeframe)}
-          </span>
-        </div>
-        {paneIndicators.map((indicator) => (
-          <div
-            key={indicator.id}
-            className="wb-tree-row wb-tree-indicator"
-            data-hidden={indicator.visible ? 'false' : 'true'}
-            role="button"
-            tabIndex={0}
-          >
-            <span className="wb-tree-icon" aria-hidden="true">
-              <WbIcon name="ot-wave" />
-            </span>
-            <span className="wb-tree-label">{getIndicatorLegendName(indicator, activeSymbol)}</span>
-            <span className="wb-tree-actions">
-              <button
-                type="button"
-                className="wb-tree-action"
-                aria-label={indicator.visible ? 'Hide' : 'Show'}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleIndicatorVisibility(indicator.id);
-                }}
-              >
-                <WbIcon name="ot-eye" size={18} />
-              </button>
-              <button
-                type="button"
-                className="wb-tree-action"
-                aria-label="Remove"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  removeIndicator(indicator.id);
-                }}
-              >
-                <WbIcon name="ot-trash" size={18} />
-              </button>
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  const renderDataWindow = () => {
-    const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(activePaneIndex);
-    if (!pane || !legendCandle) {
-      return <div className="wb-datawindow" />;
-    }
-    const previousCandle = legendIndex > 0 ? pane.candles[legendIndex - 1] ?? null : null;
-    const barUp = legendCandle.close >= legendCandle.open;
-    const barToneClass = barUp ? 'wb-up' : 'wb-down';
-    const change = previousCandle ? legendCandle.close - previousCandle.close : 0;
-    const changePercent = previousCandle && previousCandle.close !== 0 ? (change / previousCandle.close) * 100 : 0;
-    const latestCandle = pane.candles[pane.candles.length - 1] ?? null;
-    const latestPrevious = pane.candles.length > 1 ? pane.candles[pane.candles.length - 2] : null;
-    const lastChange = latestCandle && latestPrevious ? latestCandle.close - latestPrevious.close : 0;
-    const lastChangePercent =
-      latestPrevious && latestPrevious.close !== 0 ? (lastChange / latestPrevious.close) * 100 : 0;
-    const isIntraday = WB_INTRADAY_TIMEFRAMES.has(activeTimeframe);
-    const activeIndicatorSeries = paneIndicatorSeries[activePaneIndex] ?? {};
-    const paneIndicators = getIndicatorsForPane(activePaneIndex);
-
-    return (
-      <div className="wb-datawindow">
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Date</span>
-          <span className="wb-dw-value">{formatWbDate(legendCandle.time)}</span>
-        </div>
-        {isIntraday && (
-          <div className="wb-dw-row">
-            <span className="wb-dw-label">Time</span>
-            <span className="wb-dw-value">{formatWbTime(legendCandle.time)}</span>
-          </div>
-        )}
-        <div className="wb-dw-divider" />
-        <div className="wb-dw-section-head">
-          <span className="wb-tree-icon" aria-hidden="true">
-            <WbIcon name="ot-series" />
-          </span>
-          <span className="wb-dw-section-label">
-            {formatSymbol(activeSymbol, symbolSearchOptions)} · {formatTimeframeLabel(activeTimeframe)} ·{' '}
-            {selectedSymbolOption.exchange}
-          </span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Open</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.open, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">High</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.high, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Low</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.low, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Close</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbPrice(legendCandle.close, activeSymbol)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Change</span>
-          <span className={`wb-dw-value ${barToneClass}`}>
-            {formatWbChange(change, legendCandle.close, false, activeSymbol)} ({formatWbPercent(changePercent)})
-          </span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Vol</span>
-          <span className={`wb-dw-value ${barToneClass}`}>{formatWbCompact(legendCandle.volume)}</span>
-        </div>
-        <div className="wb-dw-row">
-          <span className="wb-dw-label">Last day change</span>
-          <span className={`wb-dw-value ${lastChange >= 0 ? 'wb-up' : 'wb-down'}`}>
-            {formatWbChange(lastChange, latestCandle?.close ?? 0, true, activeSymbol)} ({formatWbPercent(lastChangePercent, true)})
-          </span>
-        </div>
-        {paneIndicators.map((indicator) => {
-          const definition = getIndicatorDefinition(indicator.definitionId);
-          const computed = activeIndicatorSeries[indicator.id];
-          const values = getIndicatorLegendValues({
-            indicator,
-            definition,
-            computed,
-            legendIndex,
-            legendCandle,
-            defaultColor: palette.text,
-            positiveColor: palette.green,
-            negativeColor: palette.red,
-          });
-          return (
-            <Fragment key={indicator.id}>
-              <div className="wb-dw-section-head">
-                <span className="wb-tree-icon" aria-hidden="true">
-                  <WbIcon name="ot-wave" />
-                </span>
-                <span className="wb-dw-section-label">{getIndicatorLegendName(indicator, activeSymbol)}</span>
-              </div>
-              {values.map((entry, valueIndex) => (
-                <div className="wb-dw-row" key={`${indicator.id}-${valueIndex}`}>
-                  <span className="wb-dw-label">{entry.label}</span>
-                  <span className="wb-dw-value" style={{ color: entry.color }}>
-                    {typeof entry.value === 'number' ? formatIndicatorNumber(entry.value) : entry.value ?? '—'}
-                  </span>
-                </div>
-              ))}
-            </Fragment>
-          );
-        })}
-      </div>
-    );
-  };
+  const renderDataWindow = () => (
+    <WidgetbarDataWindow
+      activePaneIndex={activePaneIndex}
+      activeSymbol={activeSymbol}
+      activeTimeframe={activeTimeframe}
+      symbolLabel={formatSymbol(activeSymbol, symbolSearchOptions)}
+      timeframeLabel={formatTimeframeLabel(activeTimeframe)}
+      exchangeLabel={selectedSymbolOption.exchange}
+      palette={palette}
+      paneIndicatorSeries={paneIndicatorSeries}
+      getPaneLegendSnapshot={getPaneLegendSnapshot}
+      getIndicatorsForPane={getIndicatorsForPane}
+      getIndicatorLegendName={getIndicatorLegendName}
+      getIndicatorLegendValues={getIndicatorLegendValues}
+    />
+  );
 
   const renderObjectTreePage = () => (
-    <div className="wb-page wb-page-objecttree">
-      <div className="wb-segmented" role="tablist" aria-label="Object tree sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={widgetbarObjectTreeTab === 'tree'}
-          className="wb-segment"
-          data-checked={widgetbarObjectTreeTab === 'tree' ? 'true' : 'false'}
-          onClick={() => setWidgetbarObjectTreeTab('tree')}
-        >
-          Object tree
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={widgetbarObjectTreeTab === 'data'}
-          className="wb-segment"
-          data-checked={widgetbarObjectTreeTab === 'data' ? 'true' : 'false'}
-          onClick={() => setWidgetbarObjectTreeTab('data')}
-        >
-          Data window
-        </button>
-      </div>
-      {widgetbarObjectTreeTab === 'tree' ? (
-        <>
-          <div className="wb-toolbar">
-            <button type="button" className="wb-icon-button" aria-label="Create a group of drawings" disabled>
-              <WbIcon name="ot-group" />
-            </button>
-            <button type="button" className="wb-icon-button" aria-label="Clone, Copy" disabled>
-              <WbIcon name="ot-clone" />
-            </button>
-            <button type="button" className="wb-icon-button" aria-label="Move to" disabled>
-              <WbIcon name="ot-move" />
-            </button>
-            <span className="wb-header-spacer" />
-            <button type="button" className="wb-icon-button" aria-label="Manage layout drawings">
-              <WbIcon name="ot-manage" />
-            </button>
-          </div>
-          <div className="wb-scroll">{renderObjectTreeRows()}</div>
-        </>
-      ) : (
-        <div className="wb-scroll">{renderDataWindow()}</div>
-      )}
-    </div>
+    <WidgetbarObjectTreePage
+      widgetbarObjectTreeTab={widgetbarObjectTreeTab}
+      setWidgetbarObjectTreeTab={setWidgetbarObjectTreeTab}
+      renderObjectTreeRows={renderObjectTreeRows}
+      renderDataWindow={renderDataWindow}
+    />
   );
 
   const renderWidgetbar = () => (
-    <aside
-      className="wb-container"
-      data-wb-open={widgetbarPage ? 'true' : 'false'}
-      style={{ width: `${4 + (widgetbarPage ? widgetbarWidth : 0) + 45}px` }}
-    >
-      <div className="wb-abs">
-      <div
-        className="wb-resizer"
-        onPointerDown={widgetbarPage ? handleWidgetbarResizeDrag : undefined}
-        data-wb-open={widgetbarPage ? 'true' : 'false'}
-      >
-        <button
-          type="button"
-          className="wb-collapse-toggle"
-          aria-label={widgetbarPage ? 'Hide widget bar' : 'Show widget bar'}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => {
-            if (!isAuthenticated) {
-              openAuthPanel('signup', 'watchlists');
-              return;
-            }
-
-            setWidgetbarPage((current) => (current ? null : 'watchlist'));
-          }}
-        >
-          <svg
-            viewBox="0 0 8 8"
-            width="8"
-            height="8"
-            aria-hidden="true"
-            data-open={widgetbarPage ? 'true' : 'false'}
-            className="wb-collapse-glyph"
-          >
-            <path fill="currentColor" d="m3.17 0 3.21 4-3.2 4L2 7.06 4.46 4 2 .94z" />
-          </svg>
-        </button>
-      </div>
-      {widgetbarPage !== null && (
-        <div className="wb-pages" ref={widgetbarPagesRef} style={{ width: `${widgetbarWidth}px` }}>
-          {widgetbarPage === 'watchlist' && renderWatchlistPage()}
-          {widgetbarPage === 'alerts' && renderAlertsPage()}
-          {widgetbarPage === 'objectTree' && renderObjectTreePage()}
-        </div>
-      )}
-      <div className="wb-rail" role="toolbar" aria-label="Widget bar" aria-orientation="vertical">
-        <div className="wb-rail-group">
-          {WB_RAIL_PAGES.map((entry) => (
-            <button
-              type="button"
-              key={entry.id}
-              className="wb-rail-button"
-              data-active={widgetbarPage === entry.id ? 'true' : 'false'}
-              aria-label={entry.label}
-              title={entry.label}
-              onClick={() => {
-                if (!isAuthenticated) {
-                  openAuthPanel('signup', entry.authLabel);
-                  return;
-                }
-
-                setWidgetbarPage((current) => (current === entry.id ? null : entry.id));
-              }}
-            >
-              <WbIcon name={entry.icon} size={44} />
-            </button>
-          ))}
-        </div>
-        <div className="wb-rail-filler" />
-        <div className="wb-rail-group">
-          {WB_RAIL_EXTRAS.map((entry) => (
-            <button
-              type="button"
-              key={entry.icon}
-              className="wb-rail-button"
-              data-active={entry.action === 'strategy' && strategyLabOpen ? 'true' : 'false'}
-              aria-label={entry.label}
-              aria-pressed={entry.action === 'strategy' ? strategyLabOpen : undefined}
-              title={entry.label}
-              onClick={() => {
-                if (!isAuthenticated) {
-                  openAuthPanel('signup', entry.authLabel);
-                  return;
-                }
-
-                if (entry.action === 'strategy') {
-                  setStrategyLabOpen((current) => !current);
-                  return;
-                }
-                if (entry.href) window.location.assign(entry.href);
-              }}
-            >
-              <WbIcon name={entry.icon} size={44} />
-            </button>
-          ))}
-          <span className="wb-rail-separator" aria-hidden="true" />
-          <button type="button" className="wb-rail-button" aria-label="Help" title="Help">
-            <WbIcon name="rail-help" size={44} />
-          </button>
-        </div>
-      </div>
-      </div>
-    </aside>
+    <Widgetbar
+      widgetbarPage={widgetbarPage}
+      widgetbarWidth={widgetbarWidth}
+      widgetbarPagesRef={widgetbarPagesRef}
+      isAuthenticated={isAuthenticated}
+      strategyLabOpen={strategyLabOpen}
+      setWidgetbarPage={setWidgetbarPage}
+      setStrategyLabOpen={setStrategyLabOpen}
+      openAuthPanel={openAuthPanel}
+      handleWidgetbarResizeDrag={handleWidgetbarResizeDrag}
+      renderWatchlistPage={renderWatchlistPage}
+      renderAlertsPage={renderAlertsPage}
+      renderObjectTreePage={renderObjectTreePage}
+    />
   );
 
   const renderReplayToolbar = () => {

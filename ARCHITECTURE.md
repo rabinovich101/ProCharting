@@ -68,7 +68,8 @@ vocabulary — `ThemeName`, `Palette`, `ViewRange`, `PriceRange`,
 `PriceScaleMode`, `PriceScalePosition`, `PriceScaleAppearance`,
 `ChartCanvasArea`, `CanvasDrawSize`, `ChartInteractionBounds`,
 `OscillatorPaneArea`, `ChartVisualLayout`, `MousePosition`, `RailZoomMarquee`,
-`ChartSettingsState`, `ChartPointerArea`, `PaneHoverState` and the
+`ChartSettingsState`, `ChartPointerArea`, `PaneHoverState`, `IndicatorLegendValue`
+(one legend/data-window row: a label, a color and the hovered bar's value) and the
 `DrawingDragMode`/`DrawingHitTarget`/`DrawingHoverTarget` trio it names.
 `lib/math.ts` holds `clamp` and the mandatory `minOf`/`maxOf` loop helpers,
 `lib/color.ts` holds `colorToInputValue`/`hexToRgba` (it imports math, because
@@ -158,6 +159,51 @@ Trendline and Arrow, so no text drawing exists during a run and the model never
 executes. Verify changes here by placing one through the "Text and notes" menu
 and asserting the editor's box is non-trivial and that the committed text raises
 the plot's non-background pixel count.
+
+### The right-hand widget bar
+
+`features/chart/lib/widgetbar-format.ts` owns the widget bar's cell conventions,
+which are TradingView's and not the chart's: `formatWbPrice` carries the
+*symbol's* precision rather than a magnitude guess (so XRP reads 1.0802 and not
+1.08), `formatWbChange` borrows the precision of the price it sits next to,
+`formatWbPercent` is always two decimals, and `formatWbCompact` renders volumes
+as `88.33 M` joined by U+202F NARROW NO-BREAK SPACE. `formatAssetDetailValue`
+dispatches the asset-details table's per-field formats on top of those.
+`WB_NARROW_SPACE`, `WB_MINUS` (U+2212, not a hyphen) and `wbPriceDecimals` have
+no callers outside the module and stay private.
+
+Three components render it, all of them stateless:
+`components/widgetbar.tsx` is the shell — resizer, collapse toggle, the open
+page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
+Every rail button is account-gated: a signed-out click calls `openAuthPanel`
+with the entry's `authLabel` instead of switching pages.
+`components/widgetbar-object-tree.tsx` holds the "Object tree" / "Data window"
+segmented page and the tree's row list (this pane's drawings, the instrument,
+then this pane's indicators, each with hide and remove actions), and owns the
+`WidgetbarObjectTreeTab` vocabulary. `components/widgetbar-data-window.tsx` is
+the read-out of the bar under the cursor: date, time on intraday only,
+OHLC/change/volume, last-day change, then one section per pane indicator.
+
+**None of the three owns state, and that is load-bearing rather than stylistic.**
+The chart's render loop is dirty-gated and one of its three markers is "any
+render of `ChartWorkspace`" (see the Chart Render Loop Contract below). A child
+holding its own `useState` would re-render alone on a click, the gate would stay
+clean, and the chart would silently not repaint — a failure invisible to every
+assertion that reads the DOM, because hiding a drawing changes only pixels. So
+`widgetbarPage`, `widgetbarObjectTreeTab`, `strategyLabOpen`, `drawings` and
+`selectedDrawingId` all stay in `ChartWorkspace` and the setters come down as
+props. If you add state to one of these, either lift it or call
+`markChartDirty()`.
+
+The sub-pages are passed as `() => ReactNode` rather than `ReactNode`, so only
+the open page is built.
+
+Coverage is uneven and worth knowing before you trust a green suite: the object
+tree and shell are exercised by `drawing-timeframe-anchors.spec.ts` (which clicks
+the rail button and a `.wb-tree-row.wb-tree-drawing`) and by two
+`signed-out-auth` specs, but **no spec opens the Data window tab at all**. Also
+note `.wb-tree-actions` is `display: none` until `.wb-tree-row:hover`, so any
+test clicking Hide or Remove must hover the row first.
 
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine

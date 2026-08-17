@@ -66,6 +66,13 @@ export interface Palette {
   volume: string;
 }
 
+/** One row of an indicator legend / data-window section: a label and its value for the hovered bar. */
+export interface IndicatorLegendValue {
+  label: string;
+  color: string;
+  value: number | null | undefined;
+}
+
 export interface ChartCanvasArea {
   left: number;
   top: number;
