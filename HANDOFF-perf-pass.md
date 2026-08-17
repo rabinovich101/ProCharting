@@ -2,6 +2,35 @@
 
 Read this first, then `todo.md`. Everything below is verified, not assumed.
 
+## Paste this to start the next session
+
+Copy the block verbatim. It is deliberately short — the detail lives in this file, and the point of
+the prompt is to make the next session *read* it rather than re-derive it.
+
+```text
+Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
+
+Read HANDOFF-perf-pass.md first — especially "Where phase 6 is", the six-step extraction
+recipe, "Check e2e coverage before you trust a green run", and the six traps — then the
+phase 6 sections of todo.md.
+
+Next step is 6.2c: extract the rest of drawChart (axes, grid, crosshair, legends, countdown).
+Survey its free variables first, and move the types it needs to name in the same commit —
+6.2c is the step the remaining ~101 in-component type declarations were being saved for.
+
+Follow the recipe exactly: verbatim copy, byte-diff each moved body before deleting anything,
+content-anchored deletes, removed-line accounting, then tsc + ESLint on BOTH files.
+
+Two things not to skip:
+- Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed. Step 6's
+  ESLint pass has now caught stale imports on four of four extractions (five at once in 074ee1e).
+- Do not trust a green e2e run as coverage. Grep the specs for what you moved first.
+
+Update todo.md and ARCHITECTURE.md as you go.
+```
+
+If CI goes red on the merge, read trap 6 before assuming you broke something.
+
 ## What this is
 
 A performance pass over `app/procharts` against the 70 Vercel React/Next rules
@@ -132,7 +161,21 @@ npx playwright test                   # compare spec names
 git stash pop
 ```
 
-## Five traps that will cost you an hour each
+**The 16 are pinned by name, so you usually do not need to re-measure the baseline at all** — just
+check your failing list is exactly this one (verified unchanged again at `074ee1e`, alongside 304
+`ECONNREFUSED 127.0.0.1:8000`):
+
+- `custom-indicators.spec.ts` — `:188`, `:313`
+- `signed-out-auth.spec.ts` — `:698`, `:808`, `:1249`, `:1336`, `:1401`, `:1478`, `:1508`, `:1636`,
+  `:1697`, `:1738`, `:1761`, `:1821` (12)
+- `strategy-lab.spec.ts` — `:152`, `:240`
+
+```bash
+grep -E "^\s+[0-9]+\) \[chromium\]" <log> \
+  | grep -oE "tests/e2e/[a-z-]+\.spec\.ts:[0-9]+:[0-9]+" | sort -u
+```
+
+## Six traps that will cost you an hour each
 
 1. **Never edit files or run `next build` while the e2e suite runs.** The e2e server, the dev
    server and a build all share one `.next`. Doing so produced 9 phantom failures with blank pages
@@ -147,6 +190,17 @@ git stash pop
    touched first — see "Check e2e coverage" above. The suite has a total blind spot on chart styles.
 5. **`.next` holds stale `next dev` output between sessions** (746 MB at one session's start).
    `rm -rf .next` before any measurement or build, not just before a bundle build.
+6. **A red CI on your merge is not necessarily yours — check whether your diff even touches that
+   tree before debugging it.** `074ee1e` merged red on
+   `services/market-data/tests/backfill.test.mts`, a suite the perf pass never touches. The test
+   compares a hardcoded fixture (`to = 2026-08-07`, start `to - 20d`) against a moving `Date.now()`:
+   `clampStockHistoryStart` floors Yahoo 1m requests at `now - 30d + 6h`, and that floor overtook
+   the fixture at **2026-08-17T05:59Z**, about two hours before the push. Merges #187–#191 were
+   green only because the clock had not crossed yet. Fixed in `bf2d9a6` by giving `backfillSeries`
+   an injectable `now`; the suite is now verified clock-independent from today to +10 years. The
+   general lesson is the diagnostic order: `git diff --name-only origin/main...HEAD` first, then
+   reproduce on pristine `origin/main`, and only then look at your own change. Freezing the clock
+   with a `--import` preload that overrides `Date.now` bisects this class of failure in minutes.
 
 ## The one invariant you must not break
 
