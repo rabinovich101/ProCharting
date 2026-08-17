@@ -283,11 +283,27 @@ the bundle half of that table.
                   than declarations. Survey for imports too, or let `tsc` finish the list.
                   **ESLint caught three more stale imports** (`TEXT_DRAWING_LINE_HEIGHT_RATIO`,
                   `TEXT_DRAWING_PLACEHOLDER`, `getIconGlyphById`) — seven of nine extractions.
-            - [ ] later: the `renderDataWindow` → `renderObjectTreeRows` →
-                  `renderObjectTreePage` → `renderWidgetbar` chain, bottom-up; then
-                  `renderIndicatorSettingsFields` (880 lines against only 22 free names —
-                  best value per line). `renderSelectedDrawingToolbar` (1,415 / 43) and
-                  `renderWatchlistPage` (501 / 54) are a session each and go last.
+            - [ ] **6.3d — the widget-bar chain. Surveyed at `28dd744`; the table, the
+                  prerequisite module and the visibility calls are in the handoff under
+                  "The next step is already surveyed". Do not redo it.** Short version:
+                  368 lines across `renderObjectTreeRows` / `renderDataWindow` /
+                  `renderObjectTreePage` / `renderWidgetbar`, naming **zero types** — so
+                  nothing like 6.3c's `ChartDrawing` bill. One prerequisite:
+                  `lib/widgetbar-format.ts` from the contiguous 5157–5310 block, with the
+                  three `Wb*Icon` JSX components split off to a `components/` module so the
+                  formatter file can stay `.ts`.
+                  **Start with `renderDataWindow` — 0 setters, the only free leaf left in
+                  the group — and treat the other three as the first live test of the
+                  dirty-gate hazard.** Keep their state in `ChartWorkspace`, pass setters
+                  down, then diff the dirty-gate probe below. `drawing-timeframe-anchors.spec.ts:202`
+                  gives `renderObjectTreeRows`/`renderWidgetbar` real green coverage
+                  (it clicks the rail button, then a `.wb-tree-row.wb-tree-drawing`); the
+                  data window has none.
+            - [ ] then `renderIndicatorSettingsFields` (880 lines against only 22 free
+                  names — still the best value per line, but re-survey its module-scope
+                  reads and named types before believing that).
+                  `renderSelectedDrawingToolbar` (1,415 / 43) and `renderWatchlistPage`
+                  (501 / 54) are a session each and go last.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 

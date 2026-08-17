@@ -10,20 +10,27 @@ the prompt is to make the next session *read* it rather than re-derive it.
 ```text
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
-Read HANDOFF-perf-pass.md first — especially "Where phase 6 is", the six-step extraction
-recipe, "Check e2e coverage before you trust a green run", and the six traps — then the
-phase 6 sections of todo.md.
+Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction recipe,
+"Check e2e coverage before you trust a green run", and the six traps — then the phase 6
+sections of todo.md.
 
-6.3 is under way: four of the 22 renderXxx closures are out (6.3a–6.3c, through b1aa40c),
-27,329 → 23,521 lines. The remaining 18 are surveyed in the handoff under "The 6.3
-survey" — sizes, free-variable counts, the call graph and the order. Read it instead of
-redoing it, but read the correction under it first: the survey's free-variable counts are
-a floor, not the cost. renderDrawingTextEditor showed 12 and needed two support modules
-and 800 lines of moves.
+State: 6.3 is 4 of 22 renderXxx closures in (6.3a–6.3c, through b1aa40c).
+27,329 → 23,521 lines. Baseline is 115 passed / 16 failed, pinned by spec name.
 
-Next up is the renderDataWindow → renderObjectTreeRows → renderObjectTreePage →
-renderWidgetbar chain, bottom-up. Before you start it, survey its TYPE and MODULE-SCOPE
-dependencies, not just its free variables — that is what decides the real size.
+Next is 6.3d, the widget-bar chain: renderDataWindow → renderObjectTreeRows →
+renderObjectTreePage → renderWidgetbar. IT IS ALREADY SURVEYED — see "The next step is
+already surveyed" in the handoff for the per-closure table, the one prerequisite module
+(lib/widgetbar-format.ts from the block at 5157–5310), which names stay private vs. get
+exported, and where the coverage is. Do not redo that survey; verify its line numbers
+still point at the right code and go.
+
+Two things about 6.3d specifically:
+- Start with renderDataWindow. It is the only one of the four with zero setters.
+- The other three set state, so this is the FIRST group where the dirty-gate hazard is
+  live. Read "The one invariant you must not break". Keep the state in ChartWorkspace and
+  pass setters down — do not give a child its own useState — then confirm with the
+  dirty-gate probe in todo.md, which has a pre-phase-6 baseline. The number that matters
+  is the pointer-move delta (+20 on both trees so far), not the idle count.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -31,14 +38,14 @@ tsc + ESLint on EVERY touched file.
 
 Four things not to skip:
 - Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed.
-- ESLint has caught a stale import on seven of nine extractions. tsc is silent on all of
+- ESLint has caught a stale import on seven of nine extractions; tsc is silent on all of
   them. It is part of the move, not a follow-up.
 - Do not trust a green e2e run as coverage. Grep the specs for what you moved first. On
   6.2d that found unreachable code; on 6.3c it found that no spec creates a text drawing
   at all, so a 640-line model never ran during the suite.
-- Read "The one invariant you must not break" before you move any state. All four
-  closures moved so far own none, which is why they went first. That runs out soon: 15 of
-  the 22 call a setter.
+- The survey's "free" column is a floor on the cost, not the cost — it counts only
+  component-scope names. Survey module-scope reads and named types too; those are what
+  decided the size of every 6.3 commit so far.
 
 Update todo.md and ARCHITECTURE.md as you go.
 ```
@@ -171,6 +178,50 @@ So before starting any closure, survey three things, not one: component-scope fr
 **module-scope declarations it reads**, and **types it names**. The last two decide the commit's
 size. The good news is that this is front-loaded — the shared vocabulary each group needs moves
 once, and 6.3a/6.3c have already moved the drawing-tool and drawing-shape halves of it.
+
+### The next step is already surveyed — the widget-bar chain (6.3d)
+
+Measured on `28dd744`, with the three-axis survey above rather than just free variables. **Line
+numbers are from that commit and will drift; re-locate by name.**
+
+| Closure | Lines | Range | comp | sets | refs | module-scope reads | types |
+| --- | ---: | --- | ---: | ---: | ---: | --- | ---: |
+| `renderObjectTreeRows` | 105 | 20394–20498 | 18 | 2 | 0 | `formatSymbol`, `formatTimeframeLabel`, `getIndicatorLegendName` | 0 |
+| `renderDataWindow` | 109 | 20499–20607 | 25 | **0** | 0 | 6 × `formatWb*`, `WB_INTRADAY_TIMEFRAMES`, + the 3 above, `getIndicatorLegendValues` | 0 |
+| `renderObjectTreePage` | 49 | 20608–20656 | 8 | 1 | 0 | none | 0 |
+| `renderWidgetbar` | 105 | 20657–20761 | 17 | 2 | 1 | `WB_RAIL_PAGES`, `WB_RAIL_EXTRAS` | 0 |
+
+**The good news: this chain names zero types.** Nothing like 6.3c's `ChartDrawing` bill. The
+prerequisite is one small module, not three.
+
+**The prerequisite is `lib/widgetbar-format.ts`**, from the contiguous block at **5157–5310**:
+`WB_NARROW_SPACE`, `WB_MINUS`, `formatWbPrice`, `wbPriceDecimals`, `formatWbChange`,
+`formatWbPercent`, `formatWbCompact`, `formatAssetDetailValue`, `formatWbDate`, `formatWbTime`,
+`WB_INTRADAY_TIMEFRAMES`, `WB_RAIL_PAGES`, `WB_RAIL_EXTRAS` (~155 lines). The three `Wb*Icon`
+components in the middle of that range (`WbCaretIcon`, `WbLogEmptyIcon`, `WbAlertsEmptyIcon`) are
+JSX, so send them to a `components/` module instead — do not let them force the formatter module
+to become `.tsx`.
+
+Visibility, already checked so you do not have to: **`WB_INTRADAY_TIMEFRAMES`, `WB_RAIL_PAGES`,
+`WB_RAIL_EXTRAS`, `formatWbDate` and `formatWbTime` have zero callers outside the chain** and stay
+private; `formatWbPrice` (9 other callers), `formatWbChange`/`formatWbPercent`/`formatWbCompact`
+(6 each) must be exported and imported back. `formatSymbol` (12 other callers),
+`formatTimeframeLabel` (5), `getIndicatorLegendName` (3) and `getIndicatorLegendValues` (2) are a
+*different* domain — symbol/timeframe/indicator naming, not widget-bar formatting. Pass them as
+props for now rather than dragging a second lib module into this commit.
+
+**This is the first group where the dirty-gate hazard is live.** `renderDataWindow` is still a
+free leaf (0 setters — do it first), but the other three set state. Keep that state in
+`ChartWorkspace` and pass the setters down, which is the first of the two safe shapes; do **not**
+give the child its own `useState`. Then confirm it with the dirty-gate probe in `todo.md`, which
+has a pre-phase-6 baseline to diff: the number that matters is the pointer-move delta (+20 on
+both trees measured so far), not the idle count.
+
+Coverage: `tv-right-widgetbar-spec` work is recorded in memory as pixel-matched against live TV,
+but grep `tests/e2e` for `wb-tree-row` before trusting the suite —
+`drawing-timeframe-anchors.spec.ts:202–203` clicks the object-tree rail button and a
+`.wb-tree-row.wb-tree-drawing`, so `renderObjectTreeRows` and `renderWidgetbar` have at least
+that much real coverage. The data window has none that I found.
 
 **And survey imports, not just declarations.** A grep for names *declared* in `ChartWorkspace`
 missed `clamp`, `getUiFontStack`, `formatPrice` and `hexToRgba` in the 6.3c block, because those
