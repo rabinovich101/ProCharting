@@ -417,7 +417,7 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `a0f78dd` | `lib/painters/series.ts` — 9 style painters | 26,967 → 26,767 |
 | `074ee1e` | `lib/painters/candles.ts` + `lib/number-format.ts` | 26,767 → 26,355 |
 | `4eec761` | `lib/painters/chrome.ts` + `plot-geometry`/`price-axis`/`time-format` + 6 types | 26,355 → 25,795 |
-| (6.2d) | `lib/painters/indicators.ts` + `createPriceTicks` into `price-axis.ts` | 25,795 → 25,307 |
+| `e3dc5e8` | `lib/painters/indicators.ts` + `createPriceTicks` into `price-axis.ts` | 25,795 → 25,307 |
 
 All verified the same way: `tsc` + ESLint + all four unit suites, then the **full** e2e suite with
 the failing spec list diffed against a baseline measured on this same tree, not against a
