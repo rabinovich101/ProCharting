@@ -53,3 +53,19 @@ export interface WatchlistDisplaySettings {
   showLogo: boolean;
   symbolDisplay: 'symbol' | 'name';
 }
+
+// The three modal surfaces of the watchlist header: the rename/create/copy name prompt,
+// and the "Advanced view" table's sort state. Split out of `ChartWorkspace.tsx` in 6.4a-2
+// so `components/watchlist-dialogs.tsx` can name them; the state itself stays in
+// `ChartWorkspace` and the setters arrive as props.
+export type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
+
+export interface WatchlistAdvancedSort {
+  column: WatchlistSortColumn;
+  direction: 'asc' | 'desc';
+}
+
+export interface WatchlistNameDialogState {
+  mode: 'rename' | 'create' | 'copy';
+  value: string;
+}

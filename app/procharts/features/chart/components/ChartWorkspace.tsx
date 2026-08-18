@@ -220,12 +220,6 @@ import {
   scaleValueToPrice,
   translatePriceByScaleDelta,
 } from '@/features/chart/lib/price-scale';
-import {
-  formatWbChange,
-  formatWbCompact,
-  formatWbPercent,
-  formatWbPrice,
-} from '@/features/chart/lib/widgetbar-format';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -285,6 +279,9 @@ import type {
   WatchlistList,
   WatchlistQuote,
   WatchlistSection,
+  WatchlistAdvancedSort,
+  WatchlistNameDialogState,
+  WatchlistSortColumn,
 } from '@/features/chart/types/watchlist';
 import type {
   AutomaticTrendLineInputField,
@@ -353,6 +350,11 @@ import {
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
 import { SymbolLogo } from './symbol-logo';
+import {
+  WatchlistAdvancedView,
+  WatchlistNameDialog,
+  WatchlistOpenPicker,
+} from './watchlist-dialogs';
 import { PaneOverlays } from './pane-overlays';
 import { SelectedDrawingToolbar } from './selected-drawing-toolbar';
 import { WatchlistPage } from './watchlist-page';
@@ -374,7 +376,6 @@ import {
 } from './market-session';
 import { ReplayDialogs } from './replay-dialogs';
 import { ReplayToolbar } from './replay-toolbar';
-import { WbIcon } from './widgetbar-icon';
 import { Widgetbar } from './widgetbar';
 import { ContentToolDialog } from './content-tool-dialog';
 import { WidgetbarAlertsPage, type WidgetbarAlertsTab } from './widgetbar-alerts';
@@ -4771,8 +4772,6 @@ const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySetting
   };
 };
 
-type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
-
 export function ChartWorkspace() {
   return (
     <ChartWorkspaceStoreProvider>
@@ -4970,10 +4969,7 @@ function ChartWorkspaceContent() {
   const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
   const [activeWatchlistId, setActiveWatchlistId] = useState<string>(DEFAULT_WATCHLIST_ID);
   const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
-  const [watchlistNameDialog, setWatchlistNameDialog] = useState<{
-    mode: 'rename' | 'create' | 'copy';
-    value: string;
-  } | null>(null);
+  const [watchlistNameDialog, setWatchlistNameDialog] = useState<WatchlistNameDialogState | null>(null);
   const [watchlistOpenPickerOpen, setWatchlistOpenPickerOpen] = useState(false);
   const [watchlistShareStatus, setWatchlistShareStatus] = useState('');
   const [watchlistSectionRenamingId, setWatchlistSectionRenamingId] = useState<string | null>(null);
@@ -4985,10 +4981,7 @@ function ChartWorkspaceContent() {
   const [watchlistSettingsMenuOpen, setWatchlistSettingsMenuOpen] = useState(false);
   // "Advanced view" — full-screen sortable table across every section of the active list.
   const [watchlistAdvancedViewOpen, setWatchlistAdvancedViewOpen] = useState(false);
-  const [watchlistAdvancedSort, setWatchlistAdvancedSort] = useState<{
-    column: WatchlistSortColumn;
-    direction: 'asc' | 'desc';
-  } | null>(null);
+  const [watchlistAdvancedSort, setWatchlistAdvancedSort] = useState<WatchlistAdvancedSort | null>(null);
   // Fraction of the widget page height occupied by the watchlist (rest is details),
   // mirroring TV's draggable widget handle between the two stacked widgets.
   const [watchlistSplit, setWatchlistSplit] = useState(0.5);
@@ -16880,277 +16873,32 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             />
           )}
           {watchlistNameDialog && (
-            <div className="header-modal-backdrop" onMouseDown={() => setWatchlistNameDialog(null)}>
-              <div
-                className="header-modal template-save-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label={
-                  watchlistNameDialog.mode === 'rename'
-                    ? 'Rename list'
-                    : watchlistNameDialog.mode === 'copy'
-                      ? 'Make a copy'
-                      : 'Create new list'
-                }
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>
-                    {watchlistNameDialog.mode === 'rename'
-                      ? 'Rename list'
-                      : watchlistNameDialog.mode === 'copy'
-                        ? 'Make a copy'
-                        : 'Create new list'}
-                  </strong>
-                  <button type="button" aria-label="Close menu" onClick={() => setWatchlistNameDialog(null)}>
-                    ×
-                  </button>
-                </div>
-                <div className="template-save-body">
-                  <label className="header-panel-field">
-                    <span>List name</span>
-                    <input
-                      autoFocus
-                      value={watchlistNameDialog.value}
-                      onChange={(event) =>
-                        setWatchlistNameDialog((current) =>
-                          current ? { ...current, value: event.target.value } : current
-                        )
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          confirmWatchlistNameDialog();
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={() => setWatchlistNameDialog(null)}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={confirmWatchlistNameDialog}>
-                    {watchlistNameDialog.mode === 'rename'
-                      ? 'Rename'
-                      : watchlistNameDialog.mode === 'copy'
-                        ? 'Copy'
-                        : 'Create'}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <WatchlistNameDialog
+              watchlistNameDialog={watchlistNameDialog}
+              setWatchlistNameDialog={setWatchlistNameDialog}
+              confirmWatchlistNameDialog={confirmWatchlistNameDialog}
+            />
           )}
           {watchlistOpenPickerOpen && (
-            <div className="header-modal-backdrop" onMouseDown={() => setWatchlistOpenPickerOpen(false)}>
-              <div
-                className="header-modal watchlist-open-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Open list"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Open list</strong>
-                  <button type="button" aria-label="Close menu" onClick={() => setWatchlistOpenPickerOpen(false)}>
-                    ×
-                  </button>
-                </div>
-                <div className="watchlist-open-list">
-                  {watchlistLists.map((list) => {
-                    const symbolCount = list.sections.reduce((sum, section) => sum + section.symbols.length, 0);
-                    return (
-                      <button
-                        key={list.id}
-                        type="button"
-                        className="watchlist-open-row"
-                        data-active={list.id === activeWatchlistId ? 'true' : 'false'}
-                        onClick={() => switchActiveWatchlist(list.id)}
-                      >
-                        <span className="watchlist-open-row-name">{list.name}</span>
-                        <span className="watchlist-open-row-count">{symbolCount} symbols</span>
-                        {watchlistLists.length > 1 && (
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            className="watchlist-open-row-delete"
-                            aria-label={`Delete ${list.name}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              deleteWatchlistList(list.id);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                deleteWatchlistList(list.id);
-                              }
-                            }}
-                          >
-                            <WbIcon name="ot-trash" size={18} />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+            <WatchlistOpenPicker
+              watchlistLists={watchlistLists}
+              activeWatchlistId={activeWatchlistId}
+              switchActiveWatchlist={switchActiveWatchlist}
+              deleteWatchlistList={deleteWatchlistList}
+              setWatchlistOpenPickerOpen={setWatchlistOpenPickerOpen}
+            />
           )}
           {watchlistAdvancedViewOpen && (
-            <div className="header-modal-backdrop" onMouseDown={closeWatchlistAdvancedView}>
-              <div
-                className="header-modal watchlist-advanced-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Advanced view"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                {(() => {
-                  const resolveOption = resolveSymbolSearchOption;
-
-                  type AdvancedRow = {
-                    section: string;
-                    symbol: string;
-                    option: SymbolSearchOption;
-                    quote: WatchlistQuote | null;
-                  };
-                  const rows: AdvancedRow[] = [];
-                  for (const section of activeWatchlistList.sections) {
-                    for (const symbol of section.symbols) {
-                      const option = resolveOption(symbol);
-                      if (!option) continue;
-                      rows.push({ section: section.name, symbol, option, quote: resolveWatchlistQuote(symbol) });
-                    }
-                  }
-
-                  if (watchlistAdvancedSort) {
-                    const { column, direction } = watchlistAdvancedSort;
-                    const sign = direction === 'asc' ? 1 : -1;
-                    rows.sort((a, b) => {
-                      if (column === 'symbol') return sign * a.option.base.localeCompare(b.option.base);
-                      const pick = (row: AdvancedRow) =>
-                        column === 'last'
-                          ? row.quote?.last
-                          : column === 'change'
-                            ? row.quote?.change
-                            : column === 'changePercent'
-                              ? row.quote?.changePercent
-                              : row.quote?.volume;
-                      const aValue = pick(a) ?? -Infinity;
-                      const bValue = pick(b) ?? -Infinity;
-                      return sign * (aValue - bValue);
-                    });
-                  }
-
-                  const exportWatchlistCsv = () => {
-                    const header = ['Section', 'Symbol', 'Name', 'Last', 'Change', 'Change %', 'Volume'];
-                    const lines = [header.join(',')];
-                    for (const row of rows) {
-                      const cells = [
-                        row.section,
-                        row.option.base,
-                        row.option.name,
-                        row.quote ? row.quote.last : '',
-                        row.quote ? row.quote.change : '',
-                        row.quote ? row.quote.changePercent : '',
-                        row.quote ? row.quote.volume : '',
-                      ];
-                      lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
-                    }
-                    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = `${activeWatchlistList.name.trim().replace(/\s+/g, '-').toLowerCase() || 'watchlist'}.csv`;
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-                    URL.revokeObjectURL(url);
-                  };
-
-                  const sortIndicator = (column: WatchlistSortColumn) =>
-                    watchlistAdvancedSort?.column === column ? (watchlistAdvancedSort.direction === 'asc' ? '▲' : '▼') : '';
-
-                  return (
-                    <>
-                      <div className="header-modal-title watchlist-advanced-title">
-                        <strong>{activeWatchlistList.name}</strong>
-                        <div className="watchlist-advanced-title-actions">
-                          <label className="wb-wlmenu-switch-wrap" aria-label="Share list">
-                            <input
-                              type="checkbox"
-                              className="layout-sync-input"
-                              checked={activeWatchlistList.shared}
-                              onChange={toggleWatchlistShare}
-                            />
-                            <span className="layout-sync-switch" aria-hidden="true" />
-                          </label>
-                          <span className="watchlist-advanced-share-label">Share list</span>
-                          <button type="button" className="wb-icon-button" aria-label="Download CSV" onClick={exportWatchlistCsv}>
-                            <WbIcon name="wl-download" />
-                          </button>
-                          <button type="button" aria-label="Close menu" onClick={closeWatchlistAdvancedView}>
-                            ×
-                          </button>
-                        </div>
-                      </div>
-                      <div className="watchlist-advanced-body">
-                        <div className="watchlist-advanced-heading">Symbols</div>
-                        <div className="watchlist-advanced-table">
-                          <div className="watchlist-advanced-row watchlist-advanced-header">
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('symbol')}>
-                              Symbol {sortIndicator('symbol')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('last')}>
-                              Last {sortIndicator('last')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('change')}>
-                              Chg {sortIndicator('change')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('changePercent')}>
-                              Chg% {sortIndicator('changePercent')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('volume')}>
-                              Volume {sortIndicator('volume')}
-                            </button>
-                          </div>
-                          {rows.map((row) => {
-                            const positive = (row.quote?.changePercent ?? 0) >= 0;
-                            const toneClass = positive ? 'wb-up' : 'wb-down';
-                            return (
-                              <button
-                                type="button"
-                                key={row.symbol}
-                                className="watchlist-advanced-row"
-                                onClick={() => {
-                                  selectSymbolSearchOption(row.symbol);
-                                  closeWatchlistAdvancedView();
-                                }}
-                              >
-                                <span className="watchlist-advanced-symbol-cell">
-                                  <SymbolLogo option={row.option} className="wb-row-logo" />
-                                  <span className="wb-row-name">{row.option.base}</span>
-                                  <span className="watchlist-advanced-name">{row.option.name}</span>
-                                </span>
-                                <span className="wb-col-num">{row.quote ? formatWbPrice(row.quote.last, row.symbol) : '—'}</span>
-                                <span className={`wb-col-num ${toneClass}`}>
-                                  {row.quote ? formatWbChange(row.quote.change, row.quote.last, false, row.symbol) : '—'}
-                                </span>
-                                <span className={`wb-col-num ${toneClass}`}>
-                                  {row.quote ? formatWbPercent(row.quote.changePercent) : '—'}
-                                </span>
-                                <span className="wb-col-num">{row.quote ? formatWbCompact(row.quote.volume) : '—'}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
+            <WatchlistAdvancedView
+              activeWatchlistList={activeWatchlistList}
+              watchlistAdvancedSort={watchlistAdvancedSort}
+              toggleWatchlistAdvancedSort={toggleWatchlistAdvancedSort}
+              toggleWatchlistShare={toggleWatchlistShare}
+              resolveSymbolSearchOption={resolveSymbolSearchOption}
+              resolveWatchlistQuote={resolveWatchlistQuote}
+              selectSymbolSearchOption={selectSymbolSearchOption}
+              closeWatchlistAdvancedView={closeWatchlistAdvancedView}
+            />
           )}
           {featureDialog && (
             <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
