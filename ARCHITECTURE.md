@@ -123,6 +123,32 @@ sits in between. The keys are unchanged (`char`; `entry.id`, or `entry.label`
 for a section row; `divider-${index}` for a cursor divider), so ordering and
 reconciliation are unchanged.
 
+`components/drawing-tool-rail.tsx` has `DrawingToolRail`, TradingView's left rail:
+the cursor control and its flyout, the seven tool-family group buttons with their
+dropdowns, Measure, the rail's own zoom in/out, and the magnet-mode control. Each
+group button shows `visibleXTool` — the active tool when it belongs to that
+family, otherwise the family's `lastXTool` — which is why picking a tool relabels
+its group. The `renderDrawingMenuEntry` and `renderCursorMenuEntry` loop bodies and
+`handleCursorMainButtonClick` are locals of this module rather than props, because
+every one of their callers is inside it; the same rule moved
+`DRAWING_MAGNET_MODE_LABELS` and `DRAWING_MAGNET_MENU_ENTRIES` in, since nothing
+else read them. The seven `is*DrawingTool` predicates stay in `ChartWorkspace`
+(each keeps other callers) and arrive as props, with `isIconDrawingTool` keeping its
+`kind is IconDrawingToolId` guard signature because `visibleIconTool` indexes
+`ICON_TOOL_ICONS`. It names neither `ChartPaneState`, `ViewRange` nor `PriceRange`:
+`activePane` and `railZoomHistory` are structural stand-ins for the one field each
+that the body actually reads.
+
+`components/icon-tool-menu.tsx` has `IconToolMenu`, the rail's Icons flyout, which
+the rail renders through a `renderIconToolMenu` prop so `ChartWorkspace` keeps
+owning the picker's state. Emojis and Icons show a category bar of scroll-to
+anchors over one continuous section-headed scroll — TradingView's shape, not a
+per-category swap — while Stickers has no category bar at all. Emoji and sticker
+cells are full-colour Twemoji images; icon cells are inline SVG data URIs tinted
+with the theme foreground, so the tab you are on decides which of the two cell
+shapes renders. `DrawingMenuId` lives in `types/drawing-tools.ts` next to
+`IconToolTab`, since both this module and the rail name it in their props.
+
 None of the three is wrapped in `React.memo`, deliberately. `ChartWorkspace`
 builds its handlers as plain arrows on every render, so a memo boundary here
 would be inert — the "accepted and inert" failure mode. `EmojiGlyphCell` is the

@@ -90,6 +90,17 @@ export type DrawingToolId =
   | 'emoji';
 export type IconDrawingToolId = 'emoji';
 export type IconToolTab = 'emojis' | 'stickers' | 'icons';
+/** Which drawing-rail flyout is open, if any. */
+export type DrawingMenuId =
+  | 'cursor'
+  | 'line-tools'
+  | 'fib-tools'
+  | 'pattern-tools'
+  | 'forecast-tools'
+  | 'shape-tools'
+  | 'text-tools'
+  | 'icon-tools'
+  | 'magnet';
 export interface DrawingMenuToolEntry {
   type: 'tool';
   id: string;

@@ -11,7 +11,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
@@ -237,8 +236,7 @@ import {
   useChartWorkspaceStore,
 } from '@/features/chart/state/chart-workspace-store-provider';
 import type {
-  CursorMenuEntry,
-  DrawingMenuEntry,
+  DrawingMenuId,
   DrawingToolId,
   IconDrawingToolId,
   IconToolTab,
@@ -329,36 +327,20 @@ import {
 } from '@/lib/chartLayoutSync';
 import type { AuthMode } from '@/features/auth/lib/authProviders';
 import {
-  CURSOR_MENU_ENTRIES,
   DEFAULT_EMOJI_DRAWING_VALUE,
-  CURSOR_TOOL_ICONS,
   CURSOR_TOOL_LABELS,
   DRAWING_TOOL_LABELS,
   DRAWING_TOOL_SHORTCUTS,
-  FIB_TOOL_ICONS,
-  FIB_TOOL_MENU_ENTRIES,
-  FORECAST_TOOL_ICONS,
-  FORECAST_TOOL_MENU_ENTRIES,
-  ICON_TOOL_ICONS,
-  ICON_TOOL_TABS,
-  LINE_TOOL_MENU_ENTRIES,
-  PATTERN_TOOL_ICONS,
-  PATTERN_TOOL_MENU_ENTRIES,
-  SHAPE_TOOL_ICONS,
-  SHAPE_TOOL_MENU_ENTRIES,
-  TEXT_TOOL_ICONS,
-  TEXT_TOOL_MENU_ENTRIES,
 } from '../data/drawing-tool-catalog';
-import { EMOJI_CATEGORIES, twemojiSvgUrl } from '../data/emoji-data';
+import { EMOJI_CATEGORIES } from '../data/emoji-data';
 import {
   ICON_CATEGORIES,
   ICON_TOKEN_PREFIX,
-  STICKER_EMOJIS,
-  iconSvgDataUrl,
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
 import { DrawingTextEditor } from './drawing-text-editor';
-import { CursorMenuEntryItem, DrawingMenuEntryItem, EmojiGlyphCell } from './drawing-tool-menu-items';
+import { IconToolMenu } from './icon-tool-menu';
+import { DrawingToolRail } from './drawing-tool-rail';
 import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
@@ -406,13 +388,11 @@ import {
   GripVertical,
   Layers,
   Lock,
-  Magnet,
   Minus,
   MoreHorizontal,
   Pencil,
   Plus,
   RotateCcw,
-  Ruler,
   Settings,
   Trash2,
   Type,
@@ -431,16 +411,6 @@ type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
-type DrawingMenuId =
-  | 'cursor'
-  | 'line-tools'
-  | 'fib-tools'
-  | 'pattern-tools'
-  | 'forecast-tools'
-  | 'shape-tools'
-  | 'text-tools'
-  | 'icon-tools'
-  | 'magnet';
 interface ChartDragState {
   mode: ChartDragMode;
   paneIndex: number;
@@ -1031,28 +1001,6 @@ const INDICATOR_FAVORITES_STORAGE_KEY = 'procharting.indicatorFavorites';
 const VALUES_TOOLTIP_LONG_PRESS_STORAGE_KEY = 'procharting.valuesTooltipOnLongPress';
 const DRAWING_MAGNET_MODE_STORAGE_KEY = 'procharting.drawingMagnetMode';
 const DRAWING_MAGNET_WEAK_TOLERANCE_PX = 18;
-const DRAWING_MAGNET_MODE_LABELS: Record<DrawingMagnetMode, string> = {
-  off: 'Magnet mode off',
-  weak: 'Weak magnet',
-  strong: 'Strong magnet',
-};
-const DRAWING_MAGNET_MENU_ENTRIES: ReadonlyArray<{ mode: DrawingMagnetMode; label: string; description: string }> = [
-  {
-    mode: 'off',
-    label: 'Off',
-    description: 'Draw freely without OHLC snapping',
-  },
-  {
-    mode: 'weak',
-    label: 'Weak magnet',
-    description: 'Snap when drawing near candle OHLC values',
-  },
-  {
-    mode: 'strong',
-    label: 'Strong magnet',
-    description: 'Always pull anchors to candle OHLC values',
-  },
-];
 const FIB_DEFAULT_TREND_COLOR = '#787b86';
 const POSITION_RISK_AMOUNT = 250;
 const POSITION_PRICE_TICK = 0.01;
@@ -16457,482 +16405,58 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     if (activeIconToolTab === 'emojis') setActiveEmojiCategory(EMOJI_CATEGORIES[0].id);
     else if (activeIconToolTab === 'icons') setActiveIconCategory(ICON_CATEGORIES[0].id);
   }, [activeDrawingMenu, activeIconToolTab]);
-  const renderEmojiGlyphCell = (char: string, name: string, size: number) => (
-    <EmojiGlyphCell
-      key={char}
-      char={char}
-      name={name}
-      size={size}
+  const renderIconToolMenu = () => (
+    <IconToolMenu
+      theme={theme}
+      activeIconToolTab={activeIconToolTab}
+      setActiveIconToolTab={setActiveIconToolTab}
+      activeEmojiCategory={activeEmojiCategory}
+      activeIconCategory={activeIconCategory}
       activeDrawingTool={activeDrawingTool}
       selectedIconDrawingValue={selectedIconDrawingValue}
       selectIconDrawingItem={selectIconDrawingItem}
+      selectIconCategory={selectIconCategory}
+      handleIconToolScroll={handleIconToolScroll}
+      iconToolScrollRef={iconToolScrollRef}
     />
   );
-  const renderIconToolMenu = () => {
-    // Icons paint with the theme foreground; emoji/stickers are full-colour Twemoji.
-    const iconPickerColor = theme === 'dark' ? '#d1d4dc' : '#131722';
-    let categoryBar: ReactNode = null;
-    let scrollBody: ReactNode = null;
-
-    if (activeIconToolTab === 'emojis') {
-      // Top bar = scroll-to anchors; the body is one continuous, section-headed scroll (TradingView).
-      categoryBar = (
-        <div className="icon-tool-categories" role="tablist" aria-label="Emoji categories">
-          {EMOJI_CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={activeEmojiCategory === c.id}
-              aria-label={c.label}
-              title={c.label}
-              className="icon-tool-category"
-              data-active={activeEmojiCategory === c.id}
-              onClick={() => selectIconCategory(c.id)}
-            >
-              <img className="icon-tool-category-img" src={twemojiSvgUrl(c.icon)} alt="" aria-hidden="true" draggable={false} />
-            </button>
-          ))}
-        </div>
-      );
-      scrollBody = EMOJI_CATEGORIES.map((c) => (
-        <section key={c.id} className="icon-tool-section" data-cat={c.id}>
-          <div className="icon-tool-section-label">{c.label}</div>
-          <div className="icon-tool-grid" role="group" aria-label={c.label}>
-            {c.emojis.map((emoji) => renderEmojiGlyphCell(emoji.c, emoji.n, 28))}
-          </div>
-        </section>
-      ));
-    } else if (activeIconToolTab === 'stickers') {
-      scrollBody = (
-        <section className="icon-tool-section" data-cat="stickers">
-          <div className="icon-tool-section-label">Stickers</div>
-          <div className="icon-tool-grid icon-tool-grid-stickers" role="group" aria-label="Stickers">
-            {STICKER_EMOJIS.map((emoji) => renderEmojiGlyphCell(emoji.c, emoji.n, 44))}
-          </div>
-        </section>
-      );
-    } else {
-      categoryBar = (
-        <div className="icon-tool-categories" role="tablist" aria-label="Icon categories">
-          {ICON_CATEGORIES.map((c) => {
-            const rep = c.glyphs.find((g) => g.id === c.icon) ?? c.glyphs[0];
-            return (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={activeIconCategory === c.id}
-                aria-label={c.label}
-                title={c.label}
-                className="icon-tool-category"
-                data-active={activeIconCategory === c.id}
-                onClick={() => selectIconCategory(c.id)}
-              >
-                <img className="icon-tool-category-svg" src={iconSvgDataUrl(rep.svg, iconPickerColor)} alt="" aria-hidden="true" draggable={false} />
-              </button>
-            );
-          })}
-        </div>
-      );
-      scrollBody = ICON_CATEGORIES.map((c) => (
-        <section key={c.id} className="icon-tool-section" data-cat={c.id}>
-          <div className="icon-tool-section-label">{c.label}</div>
-          <div className="icon-tool-grid" role="group" aria-label={c.label}>
-            {c.glyphs.map((glyph) => {
-              const token = `${ICON_TOKEN_PREFIX}${glyph.id}`;
-              const active = activeDrawingTool === 'emoji' && selectedIconDrawingValue === token;
-              return (
-                <button
-                  key={glyph.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={active}
-                  aria-label={glyph.name}
-                  title={glyph.name}
-                  className="icon-tool-item icon-tool-item-vector"
-                  data-active={active}
-                  onClick={() => selectIconDrawingItem(token, 28)}
-                >
-                  <img className="icon-tool-svg" src={iconSvgDataUrl(glyph.svg, iconPickerColor)} alt="" aria-hidden="true" draggable={false} />
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ));
-    }
-
-    return (
-      <div className="drawing-tool-menu icon-tools-menu" role="menu" aria-label="Icons">
-        {categoryBar}
-        <div className="icon-tool-scroll" ref={iconToolScrollRef} onScroll={handleIconToolScroll}>
-          {scrollBody}
-        </div>
-        <div className="icon-tool-tabs" role="tablist" aria-label="Icon types">
-          {ICON_TOOL_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              role="tab"
-              aria-selected={activeIconToolTab === tab.value}
-              className="icon-tool-tab"
-              data-active={activeIconToolTab === tab.value}
-              onClick={() => setActiveIconToolTab(tab.value)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  };
-  const renderDrawingMenuEntry = (entry: DrawingMenuEntry) => (
-    <DrawingMenuEntryItem
-      key={entry.type === 'section' ? entry.label : entry.id}
-      entry={entry}
+  const renderDrawingToolRail = () => (
+    <DrawingToolRail
+      drawingToolsRef={drawingToolsRef}
+      activeDrawingMenu={activeDrawingMenu}
+      toggleDrawingMenu={toggleDrawingMenu}
       activeDrawingTool={activeDrawingTool}
       selectDrawingTool={selectDrawingTool}
-    />
-  );
-  const renderCursorMenuEntry = (entry: CursorMenuEntry, index: number) => (
-    <CursorMenuEntryItem
-      key={entry.type === 'divider' ? `divider-${index}` : entry.id}
-      entry={entry}
       cursorTool={cursorTool}
-      favoriteCursorTools={favoriteCursorTools}
       selectCursorTool={selectCursorTool}
+      favoriteCursorTools={favoriteCursorTools}
       toggleCursorToolFavorite={toggleCursorToolFavorite}
+      valuesTooltipOnLongPress={valuesTooltipOnLongPress}
+      toggleValuesTooltipOnLongPress={toggleValuesTooltipOnLongPress}
+      lastDrawingTool={lastDrawingTool}
+      lastFibTool={lastFibTool}
+      lastPatternTool={lastPatternTool}
+      lastForecastTool={lastForecastTool}
+      lastShapeTool={lastShapeTool}
+      lastTextTool={lastTextTool}
+      lastIconTool={lastIconTool}
+      isClassicLineDrawingTool={isClassicLineDrawingTool}
+      isFibDrawingTool={isFibDrawingTool}
+      isPatternDrawingTool={isPatternDrawingTool}
+      isForecastDrawingTool={isForecastDrawingTool}
+      isShapeDrawingTool={isShapeDrawingTool}
+      isTextMenuDrawingTool={isTextMenuDrawingTool}
+      isIconDrawingTool={isIconDrawingTool}
+      drawingMagnetMode={drawingMagnetMode}
+      selectDrawingMagnetMode={selectDrawingMagnetMode}
+      railZoomActive={railZoomActive}
+      railZoomHistory={railZoomHistory}
+      handleRailZoomToggle={handleRailZoomToggle}
+      handleRailZoomOut={handleRailZoomOut}
+      activePane={activePane}
+      renderIconToolMenu={renderIconToolMenu}
     />
   );
-  const handleCursorMainButtonClick = () => {
-    if (activeDrawingTool !== null) {
-      selectCursorTool(cursorTool);
-      return;
-    }
-
-    toggleDrawingMenu('cursor');
-  };
-  const renderDrawingToolRail = () => {
-    const visibleLineTool =
-      activeDrawingTool !== null && isClassicLineDrawingTool(activeDrawingTool)
-        ? activeDrawingTool
-        : lastDrawingTool;
-    const visibleFibTool =
-      activeDrawingTool !== null && isFibDrawingTool(activeDrawingTool) ? activeDrawingTool : lastFibTool;
-    const visiblePatternTool =
-      activeDrawingTool !== null && isPatternDrawingTool(activeDrawingTool) ? activeDrawingTool : lastPatternTool;
-    const visibleForecastTool =
-      activeDrawingTool !== null && isForecastDrawingTool(activeDrawingTool) ? activeDrawingTool : lastForecastTool;
-    const visibleShapeTool =
-      activeDrawingTool !== null && isShapeDrawingTool(activeDrawingTool) ? activeDrawingTool : lastShapeTool;
-    const visibleTextTool =
-      activeDrawingTool !== null && isTextMenuDrawingTool(activeDrawingTool) ? activeDrawingTool : lastTextTool;
-    const visibleIconTool =
-      activeDrawingTool !== null && isIconDrawingTool(activeDrawingTool) ? activeDrawingTool : lastIconTool;
-    const magnetModeLabel = DRAWING_MAGNET_MODE_LABELS[drawingMagnetMode];
-
-    return (
-      <div className="drawing-tool-rail" role="toolbar" aria-label="Drawing tools" ref={drawingToolsRef}>
-        <div className="drawing-tool-group">
-          <div className="drawing-cursor-control">
-            <button
-              type="button"
-              className="drawing-cursor-main"
-              aria-label={`Cursor tool, ${CURSOR_TOOL_LABELS[cursorTool]}`}
-              title={CURSOR_TOOL_LABELS[cursorTool]}
-              aria-haspopup="menu"
-              aria-expanded={activeDrawingMenu === 'cursor'}
-              data-active={activeDrawingTool === null}
-              onClick={handleCursorMainButtonClick}
-            >
-              <span className="drawing-cursor-icon" aria-hidden="true">
-                {CURSOR_TOOL_ICONS[cursorTool]}
-              </span>
-            </button>
-          </div>
-          {activeDrawingMenu === 'cursor' && (
-            <div className="drawing-tool-menu cursor-menu" role="menu" aria-label="Cursors">
-              {CURSOR_MENU_ENTRIES.map(renderCursorMenuEntry)}
-              <div className="cursor-menu-divider" role="separator">
-                <div className="cursor-menu-divider-line" />
-              </div>
-              <div
-                role="menuitemcheckbox"
-                aria-checked={valuesTooltipOnLongPress}
-                tabIndex={0}
-                className="cursor-menu-toggle"
-                onClick={toggleValuesTooltipOnLongPress}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    toggleValuesTooltipOnLongPress();
-                  }
-                }}
-              >
-                <span className="cursor-menu-toggle-label">Values tooltip on long press</span>
-                <span className="cursor-menu-switch" data-checked={valuesTooltipOnLongPress} aria-hidden="true">
-                  <span className="cursor-menu-switch-thumb" />
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${DRAWING_TOOL_LABELS[visibleLineTool]} drawing tool group`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'line-tools'}
-            title={DRAWING_TOOL_LABELS[visibleLineTool]}
-            data-active={
-              activeDrawingMenu === 'line-tools' ||
-              (activeDrawingTool !== null && isClassicLineDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('line-tools')}
-          >
-            <span className={`drawing-tool-icon ${visibleLineTool}`} aria-hidden="true" />
-          </button>
-          {activeDrawingMenu === 'line-tools' && (
-            <div className="drawing-tool-menu line-tools-menu" role="menu" aria-label="Trend line tools">
-              {LINE_TOOL_MENU_ENTRIES.map(renderDrawingMenuEntry)}
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${DRAWING_TOOL_LABELS[visibleFibTool]} drawing tool group`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'fib-tools'}
-            title={DRAWING_TOOL_LABELS[visibleFibTool]}
-            data-active={
-              activeDrawingMenu === 'fib-tools' || (activeDrawingTool !== null && isFibDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('fib-tools')}
-          >
-            <span className={`drawing-tool-icon ${visibleFibTool}`} aria-hidden="true">
-              {FIB_TOOL_ICONS[visibleFibTool] ?? null}
-            </span>
-          </button>
-          {activeDrawingMenu === 'fib-tools' && (
-            <div className="drawing-tool-menu line-tools-menu fib-tools-menu" role="menu" aria-label="Fibonacci tools">
-              {FIB_TOOL_MENU_ENTRIES.map(renderDrawingMenuEntry)}
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${DRAWING_TOOL_LABELS[visiblePatternTool]} drawing tool group`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'pattern-tools'}
-            title={DRAWING_TOOL_LABELS[visiblePatternTool]}
-            data-active={
-              activeDrawingMenu === 'pattern-tools' ||
-              (activeDrawingTool !== null && isPatternDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('pattern-tools')}
-          >
-            <span className={`drawing-tool-icon ${visiblePatternTool}`} aria-hidden="true">
-              {PATTERN_TOOL_ICONS[visiblePatternTool] ?? null}
-            </span>
-          </button>
-          {activeDrawingMenu === 'pattern-tools' && (
-            <div
-              className="drawing-tool-menu line-tools-menu pattern-tools-menu"
-              role="menu"
-              aria-label="Chart pattern tools"
-            >
-              {PATTERN_TOOL_MENU_ENTRIES.map(renderDrawingMenuEntry)}
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${DRAWING_TOOL_LABELS[visibleForecastTool]} drawing tool group`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'forecast-tools'}
-            title={DRAWING_TOOL_LABELS[visibleForecastTool]}
-            data-active={
-              activeDrawingMenu === 'forecast-tools' ||
-              (activeDrawingTool !== null && isForecastDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('forecast-tools')}
-          >
-            <span className={`drawing-tool-icon ${visibleForecastTool}`} aria-hidden="true">
-              {FORECAST_TOOL_ICONS[visibleForecastTool] ?? null}
-            </span>
-          </button>
-          {activeDrawingMenu === 'forecast-tools' && (
-            <div
-              className="drawing-tool-menu line-tools-menu forecast-tools-menu"
-              role="menu"
-              aria-label="Forecasting tools"
-            >
-              {FORECAST_TOOL_MENU_ENTRIES.map(renderDrawingMenuEntry)}
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${DRAWING_TOOL_LABELS[visibleShapeTool]} drawing tool group`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'shape-tools'}
-            title={DRAWING_TOOL_LABELS[visibleShapeTool]}
-            data-active={
-              activeDrawingMenu === 'shape-tools' ||
-              (activeDrawingTool !== null && isShapeDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('shape-tools')}
-          >
-            <span className={`drawing-tool-icon ${visibleShapeTool}`} aria-hidden="true">
-              {SHAPE_TOOL_ICONS[visibleShapeTool] ?? null}
-            </span>
-          </button>
-          {activeDrawingMenu === 'shape-tools' && (
-            <div
-              className="drawing-tool-menu line-tools-menu shape-tools-menu"
-              role="menu"
-              aria-label="Brushes, arrows, and shapes"
-            >
-              {SHAPE_TOOL_MENU_ENTRIES.map(renderDrawingMenuEntry)}
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${DRAWING_TOOL_LABELS[visibleTextTool]} drawing tool group`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'text-tools'}
-            title={DRAWING_TOOL_LABELS[visibleTextTool]}
-            data-active={
-              activeDrawingMenu === 'text-tools' ||
-              (activeDrawingTool !== null && isTextMenuDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('text-tools')}
-          >
-            <span className={`drawing-tool-icon ${visibleTextTool}`} aria-hidden="true">
-              {TEXT_TOOL_ICONS[visibleTextTool] ?? null}
-            </span>
-          </button>
-          {activeDrawingMenu === 'text-tools' && (
-            <div
-              className="drawing-tool-menu line-tools-menu text-tools-menu"
-              role="menu"
-              aria-label="Text and notes"
-            >
-              {TEXT_TOOL_MENU_ENTRIES.map(renderDrawingMenuEntry)}
-            </div>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label="Icons drawing tool group"
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'icon-tools'}
-            title="Icons"
-            data-active={
-              activeDrawingMenu === 'icon-tools' ||
-              (activeDrawingTool !== null && isIconDrawingTool(activeDrawingTool))
-            }
-            onClick={() => toggleDrawingMenu('icon-tools')}
-          >
-            <span className={`drawing-tool-icon ${visibleIconTool}`} aria-hidden="true">
-              {ICON_TOOL_ICONS[visibleIconTool] ?? null}
-            </span>
-          </button>
-          {activeDrawingMenu === 'icon-tools' && renderIconToolMenu()}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label="Measure"
-            title={DRAWING_TOOL_LABELS.measure}
-            data-active={activeDrawingTool === 'measure'}
-            onClick={() => selectDrawingTool('measure')}
-          >
-            <span className="drawing-tool-icon measure" aria-hidden="true">
-              <Ruler size={21} strokeWidth={1.8} />
-            </span>
-          </button>
-        </div>
-        <div className="drawing-tool-group drawing-tool-group--stack">
-          <button
-            type="button"
-            aria-label="Zoom in"
-            title="Zoom in"
-            data-name="zoom"
-            data-active={railZoomActive ? 'true' : 'false'}
-            disabled={!activePane?.candles.length}
-            onClick={handleRailZoomToggle}
-          >
-            <span className="drawing-tool-icon rail-zoom" aria-hidden="true">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width={28} height={28} fill="currentColor">
-                <path d="M17.646 18.354l4 4 .708-.708-4-4z" />
-                <path d="M12.5 21a8.5 8.5 0 1 1 0-17 8.5 8.5 0 0 1 0 17zm0-1a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z" />
-                <path d="M9 13h7v-1H9z" />
-                <path d="M13 16V9h-1v7z" />
-            </svg>
-          </span>
-        </button>
-          {railZoomHistory.length > 0 && (
-            <button type="button" aria-label="Zoom out" title="Zoom out" data-name="zoom-out" onClick={handleRailZoomOut}>
-              <span className="drawing-tool-icon rail-zoom" aria-hidden="true">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width={28} height={28} fill="currentColor">
-                  <path d="M17.646 18.354l4 4 .708-.708-4-4z" />
-                  <path d="M12.5 21a8.5 8.5 0 1 1 0-17 8.5 8.5 0 0 1 0 17zm0-1a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z" />
-                  <path d="M9 13h7v-1H9z" />
-                </svg>
-              </span>
-            </button>
-          )}
-        </div>
-        <div className="drawing-tool-group">
-          <button
-            type="button"
-            aria-label={`${magnetModeLabel}. Snaps drawings to candle OHLC values.`}
-            aria-haspopup="menu"
-            aria-expanded={activeDrawingMenu === 'magnet'}
-            title={`${magnetModeLabel}. Select magnet type. Ctrl/Cmd temporarily toggles while drawing.`}
-            data-name="magnet"
-            data-active={drawingMagnetMode !== 'off'}
-            data-magnet-mode={drawingMagnetMode}
-            onClick={() => toggleDrawingMenu('magnet')}
-          >
-            <span className="drawing-tool-icon magnet" aria-hidden="true">
-              <Magnet size={21} strokeWidth={1.85} />
-            </span>
-          </button>
-          {activeDrawingMenu === 'magnet' && (
-            <div className="drawing-tool-menu magnet-menu" role="menu" aria-label="Magnet mode">
-              {DRAWING_MAGNET_MENU_ENTRIES.map((entry) => (
-                <button
-                  key={entry.mode}
-                  type="button"
-                  className="drawing-tool-menu-item magnet-menu-item"
-                  role="menuitemradio"
-                  aria-checked={drawingMagnetMode === entry.mode}
-                  data-active={drawingMagnetMode === entry.mode}
-                  onClick={() => selectDrawingMagnetMode(entry.mode)}
-                >
-                  <span className="drawing-tool-icon magnet-menu-check" aria-hidden="true">
-                    {drawingMagnetMode === entry.mode ? <Check size={15} strokeWidth={2.2} /> : null}
-                  </span>
-                  <span>{entry.label}</span>
-                  <span className="magnet-menu-description">{entry.description}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
   const renderSelectedDrawingToolbar = (paneIndex: number) => {
     const drawing = getSelectedDrawingForPane(paneIndex);
     const style = getSelectedDrawingToolbarStyle(paneIndex);
