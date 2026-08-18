@@ -186,6 +186,31 @@ executes. Verify changes here by placing one through the "Text and notes" menu
 and asserting the editor's box is non-trivial and that the committed text raises
 the plot's non-background pixel count.
 
+`components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
+the selected drawing, and the largest component 6.3 produced. It renders a quick
+row (drag handle, templates, colour, text, line width, line style, settings,
+alert, lock, delete, more), one popover per menu id, and — behind the settings
+button — a four-tab dialog (Style / Text / Coordinates / Visibility). Two nested
+render closures, `renderToolbarPanel` and `renderDrawingSettingsDialog`, stay
+private inside it. The fifteen option catalogs it reads
+(`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`) and
+`isFibExtendableDrawingTool` are private to the module; the predicates with
+callers elsewhere (`isFibDrawingTool`, `isTextDrawingTool`,
+`isChannelDrawingTool`, …) come down as props rather than being duplicated.
+
+Two menu shapes are worth knowing before writing a test against it. Only the
+`more` and `templates` popovers carry `role="menu"`; every other panel is a
+`role="group"` named `Drawing <id> menu`. And the `more` menu's two branches
+(`Visual order`, `Visibility on intervals`) are hover-revealed submenus, so
+reaching their rows directly hangs on "element is not visible". Delete is
+`disabled` while the drawing is locked rather than refusing with a message —
+the "Unlock drawing to delete it" status belongs to the keyboard path in
+`ChartWorkspace`.
+
+Only the mount is covered by e2e: `indicator-pane-sizes.spec.ts:343` asserts the
+toolbar appears and disappears as panes move, collapse and restore, but no spec
+clicks a control inside it. Changes to any control need a throwaway probe.
+
 `components/content-tool-dialog.tsx` is the modal that stands between picking a
 content tool and a drawing existing. The image, post and idea tools are the only
 three that cannot place anything from the click alone, so `handlePointerDown`

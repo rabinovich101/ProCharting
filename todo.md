@@ -1129,6 +1129,144 @@ the bundle half of that table.
                   times: the pinned 16 minus `signed-out-auth.spec.ts:1336`. All of
                   `stock-symbols.spec.ts` green in both runs, so the details half of the
                   moved block and `SymbolLogo`'s stay-behind call sites genuinely ran.
+            - [x] **6.3k — the selected-drawing toolbar** (`renderSelectedDrawingToolbar`
+                  1,415). Plan, written before the first edit. **Re-measured on `c149b11`:**
+                  16271–17685, a block arrow (`() => {`) closing on a 2-space `};`, so the
+                  dedent-2 case again. **It is the first closure in 6.3 that takes a
+                  parameter** (`paneIndex: number`) and the first with nested `renderXxx`
+                  closures of its own — `renderDrawingSettingsDialog` (`:16925`) and
+                  `renderToolbarPanel` (`:16966`) are declared *inside* it at 4-space
+                  indent, so they move with the body and cost nothing extra.
+                  **The false-positive pass found zero false hits** across all 56
+                  candidates: 25 component-scope free names and 31 module reads, matching
+                  the pre-built survey exactly. Sets 3 (`setActiveDrawingSettingsTab`,
+                  `setActiveDrawingToolbarMenu`, `setDrawingToolbarStatus`).
+                  **The pre-built survey's 17/14 module split is 16/15, and it is 6.3j's
+                  trap firing a second time.** `getDrawingStatsSelectValue` keeps zero
+                  callers behind, so the survey has it moving in — but it *reads*
+                  `DRAWING_STATS_SELECT_KEYS`, which keeps one caller behind
+                  (`createDrawingStatsFromSelectValue`, itself a stayer). So it stays and
+                  comes down as a prop. Every other mover was checked the same way and is
+                  callee-clean. **Two sessions running, the survey's callers-left-behind
+                  count has been right and incomplete in the same way** — it measures what
+                  points *at* a declaration and says nothing about what the declaration
+                  points at.
+                  **What moves in, private to the new module: 85 lines, and 83 of them are
+                  contiguous.** The fifteen catalogs sit in one uninterrupted run at
+                  872–954 (`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`),
+                  and `isFibExtendableDrawingTool` is 2 lines at 1902–1903. No blank-line
+                  hygiene to worry about: 871 and 955 are both `const` lines, as are 1901
+                  and 1904. This is 6.3a's shape at a tenth of the size.
+                  **Zero type moves — the whole vocabulary already left.** The eleven types
+                  the catalogs name (`DrawingLineStyle`, `DrawingExtendMode`,
+                  `DrawingArrowEnd`, `DrawingTextAlignment`,
+                  `DrawingTextVerticalAlignment`, `DrawingStatsPosition`,
+                  `DrawingSettingsTab`, `DrawingStatsSelectValue`, `DrawingAlertCondition`,
+                  `DrawingAlertFrequency`, `DrawingVisibilityMode`) are all imports from
+                  `types/drawings` since 6.3c, and `DrawingToolId` from `types/drawing-tools`
+                  since 6.3a. The props add `ChartDrawing`, `ChartDrawingAnchor`,
+                  `DrawingStatsState`, `DrawingToolbarMenuId` (all imports) and `MenuOption`
+                  from `./toolbar-dropdown`. **This is the payoff for 6.3a and 6.3c**: the
+                  biggest closure in the file needs no type move at all.
+                  **One structural stand-in, and it is 6.3d's rule at its cleanest.** The
+                  body's only use of `drawingToolbarPosition` is `?.paneIndex`, so the prop
+                  is typed `{ paneIndex: number } | null` rather than dragging
+                  `DrawingToolbarPosition` out — which would also drag
+                  `DrawingToolbarDragState`, since that extends it and stays behind.
+                  **The 25 component-scope names all come down as props even though 13 of
+                  them have zero callers left behind**, which is 6.3i's content-tool-handler
+                  ruling: the move-it-with-its-reader rule needs the mover to be
+                  self-contained, and these read `drawings`, `selectedDrawingId`,
+                  `chartPanes` and a dozen setters that are not and should not become props.
+                  40 props in total plus the `paneIndex` parameter.
+                  **Predicted ESLint haul: 9**, computed over all imported names outside the
+                  removed ranges — `Bell`, `Bookmark`, `Eye`, `EyeOff`, `GripVertical`,
+                  `Layers`, `MoreHorizontal`, `Pencil`, `Trash2`, every one a lucide icon
+                  used only inside the toolbar. No type import dies, which is the condition
+                  under which the arithmetic has been exact; still a floor.
+                  **Coverage: mount only, and this is the alerts-page shape at 20x the
+                  size.** `indicator-pane-sizes.spec.ts:354` reads
+                  `getByRole('toolbar', { name: 'Selected drawing actions' })` at six points
+                  inside the test at **`:343`** ("pane state changes close hidden drawing UI
+                  without deleting drawings"), which is **not** in the pinned failing 16 —
+                  so the toolbar genuinely mounts in a green run as panes move, collapse,
+                  restore and the drawing is reselected. But every assertion on it is
+                  `toBeVisible` / `toHaveCount(0)`: **no spec anywhere clicks a single
+                  control inside it.** The only other hit,
+                  `signed-out-auth.spec.ts:1745`, sits in the test at `:1738`, which is
+                  pinned failing. 1,415 lines with a visibility assertion over them is the
+                  largest uncovered surface 6.3 has moved — budget the probe accordingly,
+                  and make it drive the three setters, since those are what the dirty gate
+                  turns on.
+                  **What it cost** (`<SHA3>`), 20,192 -> 18,725 (-1,467): the 1,415-line
+                  closure for a 45-line wrapper, plus the 83-line catalog run and
+                  `isFibExtendableDrawingTool` out. Moved body byte-identical at 36,051
+                  collapsed chars, and re-indenting the new copy by two reproduced the
+                  original lines exactly. Both movers matched at one occurrence on each
+                  side. **One orphan** in the removed-line accounting — the arrow header
+                  the wrapper replaced. Double-blank runs unchanged at 3. All 41 wrapper
+                  props verified `name={name}` and matched against the interface.
+                  **Zero type moves, and that is 6.3a and 6.3c being paid back.** The
+                  biggest closure in the file needed no type work at all: every one of the
+                  eleven types its catalogs name left in 6.3c, and `DrawingToolId` in
+                  6.3a. One structural stand-in, `drawingToolbarPosition` typed
+                  `{ paneIndex: number } | null`, because `?.paneIndex` is the body's only
+                  use and moving `DrawingToolbarPosition` would drag
+                  `DrawingToolbarDragState` with it.
+                  **Two prop types were guessed wrong and `tsc` named both**, which is the
+                  cheap half of writing the interface by hand:
+                  `getSelectedDrawingForPane` returns `ChartDrawing | null`, not
+                  `| undefined`, and `getCurrentAnchorLogicalIndex` returns `number`, not
+                  `number | null` — the second one surfaced three lines later as
+                  "'point.logicalIndex' is possibly null" rather than at the prop, so read
+                  the *body* errors as prop-type evidence.
+                  **The ESLint prediction under-called for the first time since 6.3g: 9
+                  predicted, 13 actual.** The four misses — `Copy`, `Lock`, `Type`,
+                  `Unlock` — are all ordinary English words that appear in **JSX text and
+                  string literals** on surviving lines (`'Copy failed'`, "Lock price to bar
+                  ratio", "Type to search…", `'Unlock drawing to delete it'`), which the
+                  counter read as live uses. **So the predictor has the same false-positive
+                  problem the survey does (6.3h's third axis), and it always errs low** —
+                  safe, since the recipe treats it as a floor. Stripping comments and
+                  quoted strings recovers 2 of the 4; the other 2 are bare JSX text, which
+                  is not cheaply separable from identifiers, so do not iterate on the
+                  regex. **This also revises 6.3i's explanation a second time**: the
+                  arithmetic is exact when the dying imports are not common words, not
+                  merely when the block names no types.
+                  **Dirty-gate probe** (deleted), canary-checked, two runs per condition:
+                  | Gate | `paintsAfterTabSwitch` | `paintsAfterMenuOpen` | pointer |
+                  | --- | ---: | ---: | ---: |
+                  | Intact | 1 / 3 | 3 / 5 | 23 / 23 |
+                  | catch-all severed | **0 / 0** | 1 / 1 | 10 / 10 |
+                  **Only one of the two setter signals is load-bearing, and the reason is
+                  reusable.** Switching the settings dialog's tab
+                  (`setActiveDrawingSettingsTab`) collapses cleanly to 0. Opening the
+                  colour popover (`setActiveDrawingToolbarMenu`) floors at **1** on a
+                  severed tree, reproducibly — its `toBeVisible` round-trip widens the
+                  window past 250 ms, so the 4 Hz countdown tick, one of the three
+                  documented dirty markers, lands inside it. **Keep the paints-after-X
+                  window under a countdown tick**: assert with the fastest DOM check
+                  available, and if a signal floors at 1, prefer the sharper sibling rather
+                  than reading the floor as a healthy gate.
+                  **Escape is not a popover dismissal here** — it deselects the drawing and
+                  unmounts the whole toolbar, so the probe closes a popover by toggling its
+                  own button. Fourth variant of the 6.3c Escape trap.
+                  Throwaway coverage probe (deleted), 7 specs over the surface no spec
+                  touched: the eleven quick-row controls, the colour menu's 7 swatches
+                  writing through to `procharting.drawings`, line width and line style
+                  writing through, the settings dialog's 4 tabs plus a coordinate edit,
+                  lock disabling delete and unlock restoring it, the `more` menu's two
+                  hover-revealed submenus, and the alert panel's status line. **Canary-
+                  checked in three rounds.** Round one aborted on `assert count == 1`:
+                  `aria-label="Line style"` occurs twice, in the dialog and in the toolbar
+                  radiogroup. Round two took 6 of 7 red; the survivor is the 6.3j lesson
+                  again in a new dress — renaming `Line style` to `Line styles` does not
+                  break `getByRole(..., { name: 'Line style' })`, because **`getByRole`
+                  matches the accessible name by substring unless `exact: true`**. Round
+                  three used a non-superstring rename and took it red. **A canary rename
+                  must not leave the old name as a substring of the new one.**
+                  Full e2e **116 passed / 15 failed**, the same names as 6.3j: the pinned
+                  16 minus `signed-out-auth.spec.ts:1336`.
             - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
                   6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
                   (1,415) and `renderPaneOverlays` (61), which is a rider once its last
