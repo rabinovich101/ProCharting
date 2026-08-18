@@ -159,8 +159,8 @@ against 7 and ~61 for the other two), and memoizing it first needs a stable
 
 `features/chart/types/drawings.ts` owns what a drawing *is* — `ChartDrawing`,
 `ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,
-`DrawingStatsState`, `DrawingTextEditorState`, and the small style, alert,
-stats and visibility unions those fields are keyed on.
+`DrawingStatsState`, `DrawingTextEditorState`, `ContentToolDialogState`, and the
+small style, alert, stats and visibility unions those fields are keyed on.
 `features/chart/lib/text-drawing-model.ts` owns the layout for the text family
 (text, note, callout, comment, signpost, pin, price label, table, and the
 image/post/idea cards): `getTextDrawingRenderModel` turns a drawing plus its
@@ -186,6 +186,22 @@ executes. Verify changes here by placing one through the "Text and notes" menu
 and asserting the editor's box is non-trivial and that the committed text raises
 the plot's non-background pixel count.
 
+`components/content-tool-dialog.tsx` is the modal that stands between picking a
+content tool and a drawing existing. The image, post and idea tools are the only
+three that cannot place anything from the click alone, so `handlePointerDown`
+stashes a `ContentToolDialogState` — kind, pane, optional indicator surface, the
+resolved anchor and the click point — and the dialog collects the payload before
+`placeContentDrawing` runs. It renders three shapes off `kind`: a file input for
+image (no Add button, since choosing the file *is* the submit), and a text field
+for post and idea, where post validates against an x.com/twitter.com status URL
+and idea only requires a non-empty title. The component owns nothing: the draft,
+the validation message and all three handlers live in `ChartWorkspace`, which is
+required here rather than tidy — `submitContentToolDialog` and
+`handleContentImageFile` read the pane states, the magnet mode and the drawing
+factory, and the dirty gate needs the workspace to re-render on every keystroke.
+**No e2e spec touches it**, so recipe-style byte-diffing is the only guard on
+changes to this file unless you write a probe.
+
 ### The right-hand widget bar
 
 `features/chart/lib/widgetbar-format.ts` owns the widget bar's cell conventions,
@@ -198,7 +214,7 @@ dispatches the asset-details table's per-field formats on top of those.
 `WB_NARROW_SPACE`, `WB_MINUS` (U+2212, not a hyphen) and `wbPriceDecimals` have
 no callers outside the module and stay private.
 
-Three components render it, all of them stateless:
+Four components render it, all of them stateless:
 `components/widgetbar.tsx` is the shell — resizer, collapse toggle, the open
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
@@ -209,16 +225,24 @@ then this pane's indicators, each with hide and remove actions), and owns the
 `WidgetbarObjectTreeTab` vocabulary. `components/widgetbar-data-window.tsx` is
 the read-out of the bar under the cursor: date, time on intraday only,
 OHLC/change/volume, last-day change, then one section per pane indicator.
+`components/widgetbar-alerts.tsx` is the Alerts page: an "Alerts"/"Log"
+segmented control, a different toolbar per half (create/search/sort/settings
+against a disabled Clear log plus settings), and the matching empty state. Both
+120×120 TradingView empty-state illustrations, `WbAlertsEmptyIcon` and
+`WbLogEmptyIcon`, are private to it, and it owns the `WidgetbarAlertsTab`
+vocabulary the same way the object tree owns its tab union. Nothing behind the
+page is wired to a real alerts backend yet — every toolbar button is inert and
+the list is always empty.
 
-**None of the three owns state, and that is load-bearing rather than stylistic.**
+**None of the four owns state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
 render of `ChartWorkspace`" (see the Chart Render Loop Contract below). A child
 holding its own `useState` would re-render alone on a click, the gate would stay
 clean, and the chart would silently not repaint — a failure invisible to every
 assertion that reads the DOM, because hiding a drawing changes only pixels. So
-`widgetbarPage`, `widgetbarObjectTreeTab`, `strategyLabOpen`, `drawings` and
-`selectedDrawingId` all stay in `ChartWorkspace` and the setters come down as
-props. If you add state to one of these, either lift it or call
+`widgetbarPage`, `widgetbarObjectTreeTab`, `widgetbarAlertsTab`,
+`strategyLabOpen`, `drawings` and `selectedDrawingId` all stay in
+`ChartWorkspace` and the setters come down as props. If you add state to one of these, either lift it or call
 `markChartDirty()`.
 
 The sub-pages are passed as `() => ReactNode` rather than `ReactNode`, so only
@@ -227,7 +251,9 @@ the open page is built.
 Coverage is uneven and worth knowing before you trust a green suite: the object
 tree and shell are exercised by `drawing-timeframe-anchors.spec.ts` (which clicks
 the rail button and a `.wb-tree-row.wb-tree-drawing`) and by two
-`signed-out-auth` specs, but **no spec opens the Data window tab at all**. Also
+`signed-out-auth` specs, but **no spec opens the Data window tab at all**. The
+alerts page is mounted by `signed-out-auth.spec.ts:1326` and no further —
+nothing drives its segmented control, either toolbar or the CTA. Also
 note `.wb-tree-actions` is `display: none` until `.wb-tree-row:hover`, so any
 test clicking Hide or Remove must hover the row first.
 
