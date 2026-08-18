@@ -10,18 +10,26 @@ the prompt is to make the next session *read* it rather than re-derive it.
 ```text
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
-Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction recipe,
-"What 6.3h added", "Check e2e coverage before you trust a green run", and the seven
-traps — then the phase 6 sections of todo.md.
+Read HANDOFF-perf-pass.md first — "Where phase 6 is", "Pre-built survey for
+6.3j-6.3l", the six-step extraction recipe, "What 6.3i added", "Check e2e coverage
+before you trust a green run", and the seven traps — then the phase 6 sections of
+todo.md.
 
 State: 6.3 is 19 of 22 renderXxx closures in (6.3a–6.3i, through fc5b13f).
 27,329 → 20,810 lines. 3 closures and 1,977 lines left in 6.3.
 
-Next is 6.3j, renderWatchlistPage (501 lines, 54 free). Then 6.3k,
-renderSelectedDrawingToolbar (1,415 / 43) — a session each. renderPaneOverlays (61)
-goes last, after everything it calls. The session grouping is under "How much is
-left"; do not redo it. Do not read 6.3i's 138 net lines as the going rate: both its
-blocks named zero types, which is what made it cheap and what will not repeat.
+Next is 6.3j, renderWatchlistPage. Then 6.3k + 6.3l in ONE session, two commits:
+renderSelectedDrawingToolbar (1,415) and then renderPaneOverlays (61), which is a
+rider once its last dependency is gone and which closes 6.3.
+
+**The survey for all three is already done — read "Pre-built survey for 6.3j-6.3l"
+and do not redo it.** Extents, arrow forms, free-name counts, the module-scope
+callers-left-behind split, and the coverage map with every spec already resolved to
+its enclosing test and cross-checked against the pinned failing list. The old survey
+table is wrong about all three. The one thing still to do per closure is the
+false-positive pass: grep each candidate's real occurrences before it goes into a
+prop interface. Do not read 6.3i's 138 net lines as the going rate: both its blocks
+named zero types, which is what made it cheap and will not repeat.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -580,6 +588,67 @@ opposite case and did move, to `types/drawings.ts`: its two remaining users are 
 logic rather than the dialog, it is drawing-domain vocabulary, and its one dependency already left
 in 6.3c. **Check whether a sibling type has already set a precedent before applying the rule.**
 
+### Pre-built survey for 6.3j–6.3l — measured on `833afb9`, do not redo it
+
+The whole survey for everything left in 6.3 was run at the end of the 6.3i session, when
+verification was already done and the time was free. **Every number below is measured against
+the tree, not carried from the 6.3 survey table, and the table is wrong about all three.**
+What still needs doing per session is the false-positive pass — grep each candidate's real
+occurrences, because template literals and comments inflate every count (6.3h's third axis).
+
+| Closure | Range | Lines | Arrow form | comp free | sets | module reads | of those, move with it |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| `renderWatchlistPage` | 17860–18360 | 501 | `{` → dedent 2 | **37** (table said 54) | 2 | 6 | 4 |
+| `renderSelectedDrawingToolbar` | 16431–17845 | 1,415 | `{` → dedent 2 | **25** (table said 43) | 3 | **31** | **17** |
+| `renderPaneOverlays` | 18481–18541 | 61 | `{` → dedent 2 | **8** (table said 16) | **0** | 0 | 0 |
+
+**The big surprise is `renderSelectedDrawingToolbar`, and it inverts the handoff's own warning.**
+It was billed as the widest component-scope surface in the file. It is not — 25 free names, fewer
+than `renderWatchlistPage`. Its bill is **module scope**: 31 declarations, of which **17 have zero
+callers left behind** and move into the new module private to it (all 15 `DRAWING_*_OPTIONS` /
+`DRAWING_*_GROUPS` / `DRAWING_SETTINGS_TABS` / `DRAWING_COLOR_SWATCHES` catalogs, plus
+`getDrawingStatsSelectValue` and `isFibExtendableDrawingTool`). The 14 that stay and come down as
+props keep 1–10 callers each: `DRAWING_DEFAULT_COLOR` (6), `DRAWING_DEFAULT_TEXT_COLOR` (3),
+`TIMEFRAME_OPTIONS` (6), `createDrawingStatsFromSelectValue` (1), `formatFibLevelValue` (9),
+`getFibLevelColor` (2), `hasInlineTextEditor` (1), `isChannelDrawingTool` (5),
+`isClassicLineDrawingTool` (1), `isContentDrawingTool` (4), `isFibDrawingTool` (10),
+`isTextDrawingTool` (10), `isTwoAnchorDrawingTool` (2), `resizeTableCells` (2). This is 6.3a's
+shape at a quarter of the size — the catalogs go first or with it, not as props.
+
+`renderWatchlistPage`'s 6 module reads split 4 / 2: `WbCaretIcon`, `getAssetStatusLabel`,
+`getBaseVolumeLabel` and `getSymbolMarketDescription` keep **zero** callers and move in; `SymbolLogo`
+(4) and `getSymbolAssetType` (2) stay and come down as props.
+
+**Coverage, mapped to enclosing tests and cross-checked against the pinned failing list.**
+
+- **`renderWatchlistPage` — real green coverage, of one half.** Three green `stock-symbols.spec.ts`
+  tests drive the **details widget** (`.wb-details`, which lives at `ChartWorkspace.tsx:18234`,
+  inside this closure): `:512` authenticated stock key stats, `:803` crypto spot, `:818` futures
+  contract and derivatives. They assert `formatAssetDetailValue`'s output field by field. **Not
+  covered:** the watchlist list itself, the "Watchlist ⌄" dropdown, add/advanced/settings icons,
+  and both setters — `setWatchlistSectionRenamingId` (section rename) and
+  `setWatchlistSymbolDisplay`. Probe those; the setters are also where the dirty-gate signal
+  comes from. `stock-symbols.spec.ts:509` looks like a fourth hit and is not one — it asserts the
+  signed-out **gate** ("Sign up to use watchlists."), which never renders the page at all.
+- **`renderSelectedDrawingToolbar` — mount only, and this is the alerts-page shape again at 23×
+  the size.** `indicator-pane-sizes.spec.ts:343` (green) drives
+  `getByRole('toolbar', { name: 'Selected drawing actions' })` at six points, but every assertion
+  is `toBeVisible` / `toHaveCount(0)` as panes move, collapse, restore and maximize. **No spec
+  anywhere touches a single control inside it** — grep `drawing-toolbar-menu`, `Line style`,
+  `Line width`, `drawing-settings-dialog`, `Drawing alert`, `Drawing templates` and you get
+  nothing. The four `signed-out-auth` hits are all inside tests `:1636` and `:1738`, **both pinned
+  failing**, so they are not coverage in this environment. 1,415 lines with a mount assertion over
+  them is the largest uncovered surface 6.3 has moved; budget the probe accordingly.
+- **`renderPaneOverlays` — inherits whatever covers its five children**, and it is the one closure
+  left with `sets: 0`. It still needs the dirty-gate probe once it is a component (6.3h-2 is the
+  proof), but it has no setter of its own to fire, so the signal has to come from a child.
+
+**Suggested session split, given the above:** 6.3j alone, then **6.3k and 6.3l together**.
+`renderPaneOverlays` is 61 lines, 8 free names, no module reads and no setters, and its only
+remaining dependency is `renderSelectedDrawingToolbar` — so once 6.3k lands in the same session it
+is a natural rider, as its own commit, and it closes 6.3. Keep them as two commits: the coverage
+stories differ (mount-only vs inherited) and a red run has to stay attributable.
+
 ### The extraction recipe — follow all six steps
 
 Every one of these caught a real problem. Steps 3 and 5 each caught a defect that `tsc` **and** the
@@ -881,8 +950,13 @@ probe is mandatory for that step.
 | # | Session | Closures | Lines | sets |
 | --- | --- | --- | ---: | --- |
 | 6.3j | Watchlist page | `renderWatchlistPage` | 501 | 2 |
-| 6.3k | Drawing toolbar | `renderSelectedDrawingToolbar` | 1,415 | 3 |
-| 6.3l | Pane overlays **last** | `renderPaneOverlays` | 61 | **0** |
+| 6.3k + 6.3l | Drawing toolbar, then pane overlays — **one session, two commits** | `renderSelectedDrawingToolbar` (1,415), `renderPaneOverlays` (61) | 1,476 | 3 / **0** |
+
+**That is two sessions, not three**, and the merge is deliberate: `renderPaneOverlays` is 61
+lines with 8 free names, no module reads and no setters, and its *only* remaining dependency is
+`renderSelectedDrawingToolbar`. Once 6.3k lands it is a rider that closes 6.3. Keep it as its own
+commit — the coverage stories differ (mount-only vs inherited) and a red run has to stay
+attributable. The full pre-built survey for both is in "Pre-built survey for 6.3j–6.3l".
 
 The scan prints two more rows — `renderDrawingToolRail` at 37 lines and `renderIndicatorLegend`
 at 31 — and both are thin wrappers, not work remaining. They clear the 25-line threshold only on
@@ -919,10 +993,19 @@ counts linearly:
   first, the way 6.3c and 6.3d-1 did. 6.3i is not a guide to their cost: it was 138 net lines
   across two blocks that between them named **zero** types.
 
-**A session's fixed cost is ~25 minutes of verification**: two full e2e runs at ~8 min each, plus
+**A session's fixed cost is ~25 minutes of verification**: two full e2e runs at ~7.5 min each, plus
 unit and the probes. That is the floor regardless of how much code moves, so prefer fewer, larger
-sessions over many small ones — but never batch two closures into one commit if their coverage
-stories differ, because then a red run cannot be attributed.
+sessions over many small ones — but never batch two closures into one **commit** if their coverage
+stories differ, because then a red run cannot be attributed. Note that is a constraint on commits,
+not on sessions: 6.3f through 6.3i each landed two commits in one session.
+
+**The one remaining lever on that floor, if you want it: run the full e2e once per session instead
+of once per commit.** It saves ~7.5 min on a two-commit session. The cost is that a red run no
+longer names the commit, so you pay one extra run to bisect — and every session from 6.3a to 6.3i
+has come back at baseline, so the expected value clearly favours one run. It is a real trade
+against a safety property this file otherwise insists on, so it is a judgement call, not a
+correction: **if you take it, still run `tsc` + ESLint + unit after *each* commit**, since those
+are seconds and they are what have actually caught things.
 
 ## What is left, in priority order
 
