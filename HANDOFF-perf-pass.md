@@ -11,7 +11,7 @@ the prompt is to make the next session *read* it rather than re-derive it.
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
 Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction recipe,
-"Check e2e coverage before you trust a green run", and the six traps — then the phase 6
+"Check e2e coverage before you trust a green run", and the seven traps — then the phase 6
 sections of todo.md.
 
 State: 6.3 is 15 of 22 renderXxx closures in (6.3a–6.3g, through 4f65721).
@@ -44,9 +44,9 @@ Six things not to skip:
   exact). Re-survey five things before sizing a session: the closure's real extent,
   component-scope free names (scanning only BELOW the component's own `function` line),
   module-scope reads, types the body names, and types your new props will name.
-- 6 of the remaining 7 closures call a setter (only renderPaneOverlays does not, and
-  renderDrawingToolRail sets nothing either but is grouped with one that does). Keep
-  their state in ChartWorkspace and pass setters down — never give a child its own
+- 5 of the remaining 7 closures call a setter; renderDrawingToolRail and
+  renderPaneOverlays do not, but the rail ships with renderIconToolMenu, which does,
+  so 6.3h still needs the probe. Keep their state in ChartWorkspace and pass setters down — never give a child its own
   useState — then confirm with the dirty-gate probe in todo.md. Its load-bearing
   assertion is paints-after-a-pixel-only-setter (1 intact → 0 severed), and the sharpest
   such setter is one that changes NOTHING the canvas draws — 6.3g used opening a
@@ -661,7 +661,7 @@ grep -E "^\s+[0-9]+\) \[chromium\]" <log> \
   | grep -oE "tests/e2e/[a-z-]+\.spec\.ts:[0-9]+:[0-9]+" | sort -u
 ```
 
-## Six traps that will cost you an hour each
+## Seven traps that will cost you an hour each
 
 1. **Never edit files or run `next build` while the e2e suite runs.** The e2e server, the dev
    server and a build all share one `.next`. Doing so produced 9 phantom failures with blank pages
@@ -687,6 +687,13 @@ grep -E "^\s+[0-9]+\) \[chromium\]" <log> \
    general lesson is the diagnostic order: `git diff --name-only origin/main...HEAD` first, then
    reproduce on pristine `origin/main`, and only then look at your own change. Freezing the clock
    with a `--import` preload that overrides `Date.now` bisects this class of failure in minutes.
+
+7. **Restoring a probe canary with `git checkout -- <file>` reverts it to HEAD, not to your
+   working tree.** On the second commit of a two-commit session that throws away the extraction
+   you have not committed yet, and **nothing downstream complains**: the new module is untracked
+   and still compiles, so `tsc` passes, ESLint passes, and a full 116/15 e2e comes back green
+   having never executed the change. Only `git status` before the commit catches it. Back the file
+   up with `cp` and restore from that. Cost 6.3g a whole verification round.
 
 ## The one invariant you must not break
 
@@ -736,8 +743,9 @@ is the last real call edge left, which is why that pair shares a session.
 6.3f, 6.3g each took one, moving 1,029 / 819 / 435 / 899 / 420 / 336 net lines). Two things make
 later sessions slower rather than faster, so do not extrapolate the line counts linearly:
 
-- The cheap leaves are gone. Six of the remaining seven closures call a setter, so each one now
-  costs a dirty-gate probe run on top of the recipe.
+- The cheap leaves are gone. Five of the remaining seven closures call a setter, and the two that
+  do not are grouped with ones that do or go last, so every remaining session costs a dirty-gate
+  probe run on top of the recipe.
 - The two biggest (`renderSelectedDrawingToolbar` at 1,415 and `renderWatchlistPage` at 501) have
   the widest component-scope surfaces in the file (43 and 54 free names) and will likely need their
   own type or lib move first, the way 6.3c and 6.3d-1 did.
@@ -757,7 +765,7 @@ this step ever strips it out.
 **`drawChart` is done as of 6.2d, and 6.3 is 15 of 22 closures in as of `4f65721`.** The first four
 own zero state, which is why they went first — the dirty-gate hazard cannot bite a child that owns
 none. **That exemption is spent, and 6.3d-3 spent it deliberately: it was the first group with
-setters, and the gate held.** 6 of the remaining 7 call a setter, so reuse 6.3d-3's shape — state
+setters, and the gate held.** 5 of the remaining 7 call a setter, so reuse 6.3d-3's shape — state
 stays in `ChartWorkspace`, setters come down as props — and pin it with the dirty-gate probe in
 `todo.md`, whose paints-after-a-pixel-only-setter half is the one that can actually see a severed
 catch-all.
