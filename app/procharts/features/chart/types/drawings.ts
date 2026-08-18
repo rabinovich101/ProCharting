@@ -124,6 +124,16 @@ export interface DrawingTextEditorState {
   cellCol?: number;
 }
 
+/** The pending image/post/idea drawing an open content-tool dialog is collecting a payload for. */
+export interface ContentToolDialogState {
+  kind: 'image' | 'post' | 'idea';
+  paneIndex: number;
+  indicatorId?: string;
+  anchor: ChartDrawingAnchor;
+  x: number;
+  y: number;
+}
+
 export interface DrawingStatsState {
   priceRange: boolean;
   percentChange: boolean;

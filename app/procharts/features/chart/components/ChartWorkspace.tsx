@@ -253,6 +253,7 @@ import {
 import type {
   ChartDrawing,
   ChartDrawingAnchor,
+  ContentToolDialogState,
   DrawingAlertCondition,
   DrawingAlertFrequency,
   DrawingArrowEnd,
@@ -359,6 +360,7 @@ import { ReplayDialogs } from './replay-dialogs';
 import { ReplayToolbar } from './replay-toolbar';
 import { WbIcon } from './widgetbar-icon';
 import { Widgetbar } from './widgetbar';
+import { ContentToolDialog } from './content-tool-dialog';
 import { WidgetbarAlertsPage, type WidgetbarAlertsTab } from './widgetbar-alerts';
 import { WidgetbarDataWindow } from './widgetbar-data-window';
 import {
@@ -440,15 +442,6 @@ interface DrawingRenderedSegment {
   start: { x: number; y: number };
   end: { x: number; y: number };
   muted?: boolean;
-}
-
-interface ContentToolDialogState {
-  kind: 'image' | 'post' | 'idea';
-  paneIndex: number;
-  indicatorId?: string;
-  anchor: ChartDrawingAnchor;
-  x: number;
-  y: number;
 }
 
 interface PendingDrawing {
@@ -18473,63 +18466,18 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
 
-  const renderContentToolDialog = () => {
-    if (!contentToolDialog) return null;
-
-    const kind = contentToolDialog.kind;
-    return (
-      <div className="content-tool-overlay" role="presentation" onMouseDown={closeContentToolDialog}>
-        <div
-          className="content-tool-dialog"
-          role="dialog"
-          aria-label={`Add ${DRAWING_TOOL_LABELS[kind].toLowerCase()}`}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          <strong>{kind === 'image' ? 'Add image' : kind === 'post' ? 'Add post' : 'Add idea'}</strong>
-          {kind === 'image' ? (
-            <label className="content-tool-file">
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(event) => handleContentImageFile(event.target.files?.[0] ?? null)}
-              />
-              <span>Choose an image — PNG, JPG or GIF up to ~2 MB. It will be pinned to the spot you clicked.</span>
-            </label>
-          ) : (
-            <label className="content-tool-field">
-              <span>{kind === 'post' ? 'Link to an X post' : 'Idea title'}</span>
-              <input
-                type="text"
-                autoFocus
-                value={contentToolDialogValue}
-                placeholder={kind === 'post' ? 'https://x.com/user/status/…' : 'My trade idea'}
-                onChange={(event) => {
-                  setContentToolDialogValue(event.target.value);
-                  setContentToolDialogError('');
-                }}
-                onKeyDown={(event) => {
-                  event.stopPropagation();
-                  if (event.key === 'Enter') submitContentToolDialog();
-                  if (event.key === 'Escape') closeContentToolDialog();
-                }}
-              />
-            </label>
-          )}
-          {contentToolDialogError && <span className="content-tool-error">{contentToolDialogError}</span>}
-          <div className="content-tool-actions">
-            <button type="button" onClick={closeContentToolDialog}>
-              Cancel
-            </button>
-            {kind !== 'image' && (
-              <button type="button" className="content-tool-add" onClick={submitContentToolDialog}>
-                Add
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderContentToolDialog = () => (
+    <ContentToolDialog
+      contentToolDialog={contentToolDialog}
+      contentToolDialogValue={contentToolDialogValue}
+      contentToolDialogError={contentToolDialogError}
+      setContentToolDialogValue={setContentToolDialogValue}
+      setContentToolDialogError={setContentToolDialogError}
+      closeContentToolDialog={closeContentToolDialog}
+      submitContentToolDialog={submitContentToolDialog}
+      handleContentImageFile={handleContentImageFile}
+    />
+  );
   const renderPaneOverlays = (paneIndex: number, attachLegendRef: boolean) => {
     // Overlays sit on top of the drawn chart, so they read the same truncated series.
     const pane = displayPanes[paneIndex];
