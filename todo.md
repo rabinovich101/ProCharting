@@ -961,7 +961,7 @@ the bundle half of that table.
                   times: the pinned 16 minus `signed-out-auth.spec.ts:1336`.
                   `signed-out-auth.spec.ts:1262` was green in both runs, so the alerts
                   page's covered half genuinely ran.
-            - [ ] **6.3j — the watchlist page** (`renderWatchlistPage` 501). Plan,
+            - [x] **6.3j — the watchlist page** (`renderWatchlistPage` 501). Plan,
                   written before the first edit. **Re-measured on `eac6d70`** (docs-only
                   since `fc5b13f`, so the pre-built survey's line numbers hold exactly):
                   the closure is **17860–18360**, a block arrow (`() => {`) closing on a
@@ -1022,7 +1022,7 @@ the bundle half of that table.
                   arithmetic was exact only because neither of its blocks named a type, and
                   this one names eight.
                   **Two commits, because the coverage stories differ.**
-                  - [ ] 6.3j-1 `types/market.ts` (+2 types), `types/watchlist.ts` (new, 6
+                  - [x] 6.3j-1 `types/market.ts` (+2 types), `types/watchlist.ts` (new, 6
                         types) and `components/symbol-logo.tsx` — the prerequisites. **Green
                         coverage for the only runtime part:** four `stock-symbols.spec.ts`
                         tests assert `SymbolLogo`'s output through the *stay-behind* call
@@ -1032,7 +1032,7 @@ the bundle half of that table.
                         and `:708` drives the search-result badge at `:19640`. None of
                         `stock-symbols.spec.ts` is in the pinned failing 16. The type moves
                         are compile-time only.
-                  - [ ] 6.3j-2 `components/watchlist-page.tsx` — `WatchlistPage`, plus
+                  - [x] 6.3j-2 `components/watchlist-page.tsx` — `WatchlistPage`, plus
                         `WbCaretIcon`, `getAssetStatusLabel` and `getBaseVolumeLabel`,
                         private to it. **Half covered, and it is the details half.** Three
                         green `stock-symbols.spec.ts` tests drive `.wb-details`, which
@@ -1050,6 +1050,85 @@ the bundle half of that table.
                         Sets 2, so the dirty-gate probe is mandatory;
                         `setWatchlistSymbolDisplay('name')` is the pixel-only signal, since
                         relabelling watchlist rows changes **nothing** the canvas draws.
+                  **What it cost** (`71b8c7e`, `<SHA2>`), 20,810 -> 20,192 (-618):
+                  6.3j-1 -135 (eight type declarations and `SymbolLogo` out, three import
+                  statements in) and 6.3j-2 -483 (the 501-line block for a 43-line
+                  wrapper, plus `WbCaretIcon` and the two label helpers). All four moved
+                  bodies byte-identical: 1,331 / 287 / 1,072 collapsed chars on 6.3j-1 and
+                  15,686 on the closure. Orphan counts 16 and 5, all declared. Double-blank
+                  runs unchanged at 3 on both.
+                  **For a `{` arrow, assert the stronger dedent claim.** Re-indenting the
+                  new copy by two reproduced the original lines *exactly*, not merely to
+                  collapsed-char equality — which pins the uniform dedent as the only
+                  whitespace change rather than saying nothing else moved. Re-checked after
+                  every canary restore, and it still held at the end.
+                  **Both ESLint predictions were exact — 6 then 4 — and this time the block
+                  named a type.** That is the third session running the arithmetic has held,
+                  and it corrects 6.3i's explanation of *why*: 6.3i attributed it to naming
+                  zero types, but the prediction is reliable whenever it is computed by
+                  counting each imported name's real occurrences outside the removed ranges
+                  rather than reasoned from callers-left-behind. `MarketSession` is named by
+                  the moved body and survived anyway, on a single unrelated use at `:10186`
+                  — the count found that; a callers-left-behind guess would not have. Rule
+                  canary-checked on all three new modules with an injected unused *type*
+                  import.
+                  **The pre-built survey was right about the numbers and wrong about one
+                  split, and the reason generalises.** It said `getSymbolMarketDescription`
+                  keeps zero callers behind and therefore moves in. It does keep zero — but
+                  it *calls* `getSymbolAssetType`, which keeps a real caller behind at
+                  `:6503` and so stays. Moving the dependent without its dependency would
+                  mean importing back from the component module. **Check a mover's own
+                  callees, not just its callers** — the callers-left-behind rule is about
+                  what is left pointing *at* a declaration, and says nothing about what the
+                  declaration points at. Final split: 3 in (`WbCaretIcon`,
+                  `getAssetStatusLabel`, `getBaseVolumeLabel`), 3 down as props.
+                  **The prop types were the whole bill, exactly as 6.3e warned.** The body
+                  names one type; the props name eight, and a structural stand-in was
+                  unavailable for any of them — the page reads *every* field of
+                  `WatchlistDisplaySettings`, `WatchlistList` and `WatchlistSection`, and
+                  hands whole `option` objects to `SymbolLogo` inside a `.map`. That is the
+                  boundary case for 6.3d's stand-in trick: it works when the child reads
+                  one field off a big type, not when it reads the type.
+                  **A 39-prop wrapper needs a mechanical check `tsc` does not give you.**
+                  A *missing* prop is a compile error, but a *mis-wired* one
+                  (`watchlistMenuOpen={watchlistSettingsMenuOpen}`) typechecks perfectly.
+                  Asserting every wrapper prop is spelled `name={name}`, and that the
+                  wrapper's 39 match the interface's 39, is four lines of Python and closes
+                  the class. Worth reusing on 6.3k.
+                  **Dirty-gate probe** (deleted), canary-checked:
+                  | Gate | `paintsAfterSymbolDisplay` | `paintsAfterColumn` | pointer |
+                  | --- | ---: | ---: | ---: |
+                  | Intact (two runs) | 2 / 4 | 8 / 1 | 1 / 9 |
+                  | catch-all severed | **0** | **0** | 0 |
+                  Both signals are pixel-only: relabelling watchlist rows from ticker to
+                  instrument name, and showing the Volume column, each change **nothing**
+                  the canvas draws. Note how noisy the intact absolutes are (2 vs 4, 8 vs 1,
+                  1 vs 9) — only the 1+ -> 0 collapse is load-bearing, which is the third
+                  session to confirm it and the second to show the pointer delta reading
+                  low on a perfectly healthy gate.
+                  **A fifth way a canary misleads, and the assertion caught it: the anchor
+                  never matched because the comment was reflowed differently than
+                  remembered.** The first severing attempt asserted `count == 1` on a
+                  two-line anchor whose first line was actually the tail of a longer wrapped
+                  comment, so the edit did not land — and the probe then ran on the intact
+                  tree and *passed*, which reads exactly like a validated canary. Caught by
+                  the assertion and by `grep -c` on the marker returning 0. Keep both.
+                  Throwaway coverage probe (deleted), 7 specs for the uncovered half: the
+                  sections/rows/default columns, the "Watchlist ⌄" menu's nine entries and
+                  its scrim dismissal, the settings menu driving `toggleWatchlistColumn`,
+                  `setWatchlistSymbolDisplay` and table-vs-compact rows, add-section opening
+                  the rename input with Escape cancelling and Enter committing, section
+                  collapse/restore, and the two header icons. **Canary-checked in two
+                  rounds, because the first round validated only four of the seven** — a
+                  `className="wb-row"` -> `"wb-row wb-row-canary"` edit does not break a
+                  `.wb-row` locator, since the class is still in the list. Round two used
+                  `data-selected="false"` and `{true &&` on the collapse guard and took the
+                  other two red. **A canary edit that leaves the selector matching is the
+                  same failure as an anchor that never matched.**
+                  Full e2e **116 passed / 15 failed on both commits**, the same names both
+                  times: the pinned 16 minus `signed-out-auth.spec.ts:1336`. All of
+                  `stock-symbols.spec.ts` green in both runs, so the details half of the
+                  moved block and `SymbolLogo`'s stay-behind call sites genuinely ran.
             - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
                   6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
                   (1,415) and `renderPaneOverlays` (61), which is a rider once its last

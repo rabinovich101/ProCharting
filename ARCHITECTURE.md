@@ -224,7 +224,7 @@ dispatches the asset-details table's per-field formats on top of those.
 `WB_NARROW_SPACE`, `WB_MINUS` (U+2212, not a hyphen) and `wbPriceDecimals` have
 no callers outside the module and stay private.
 
-Four components render it, all of them stateless:
+Five components render it, all of them stateless:
 `components/widgetbar.tsx` is the shell — resizer, collapse toggle, the open
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
@@ -244,7 +244,26 @@ vocabulary the same way the object tree owns its tab union. Nothing behind the
 page is wired to a real alerts backend yet — every toolbar button is inert and
 the list is always empty.
 
-**None of the four owns state, and that is load-bearing rather than stylistic.**
+`components/watchlist-page.tsx` is the Watchlist page, and the largest of the
+five: the saved list on top, a drag handle, and the details read-out for the
+active symbol below it. The list half carries the "Watchlist ⌄" menu (share,
+alert, copy, rename, add section, clear, create, upload, open), the ⋯ settings
+menu (table view, the four optional columns, logo, and ticker-vs-name display),
+and per-section collapse and inline rename. Rows render in two shapes off
+`tableView` — a two-line compact button, or a grid whose first 12px track is the
+session-badge cell so the badge costs the symbol name no room. The details half
+reads `ASSET_DETAIL_STANDARDS` for the active symbol's asset type and prints its
+fields through `formatAssetDetailValue`, with the extended-hours block appearing
+only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
+`getAssetStatusLabel` and `getBaseVolumeLabel` are private to it; `SymbolLogo`
+and the two symbol→label helpers that keep callers behind
+(`getSymbolAssetType`, `getSymbolMarketDescription`) come from elsewhere.
+
+Only the details half is covered by e2e: three green `stock-symbols.spec.ts`
+tests read `.wb-details` for stock, crypto and futures. The list, both menus and
+both setters have no spec, so changes there need a throwaway probe.
+
+**None of the five owns state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
 render of `ChartWorkspace`" (see the Chart Render Loop Contract below). A child
 holding its own `useState` would re-render alone on a click, the gate would stay
