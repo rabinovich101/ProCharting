@@ -16,3 +16,27 @@ export interface MarketCandleRequest {
   endTime?: number;
   signal?: AbortSignal;
 }
+
+export type SymbolSearchCategory =
+  | 'all'
+  | 'stocks'
+  | 'funds'
+  | 'futures'
+  | 'forex'
+  | 'crypto'
+  | 'indices'
+  | 'bonds'
+  | 'economy'
+  | 'options';
+
+export interface SymbolSearchOption {
+  symbol: string;
+  base: string;
+  quote: string;
+  name: string;
+  exchange: string;
+  tags: string[];
+  categories: SymbolSearchCategory[];
+  color: string;
+  iconUrl?: string;
+}

@@ -204,6 +204,16 @@ changes to this file unless you write a probe.
 
 ### The right-hand widget bar
 
+`features/chart/types/watchlist.ts` owns the watchlist domain's vocabulary —
+`WatchlistQuote` and `StockSessionQuote` (the regular and extended-hours
+read-outs), `WatchlistList`/`WatchlistSection` (the saved multi-list model), and
+`WatchlistColumnSettings`/`WatchlistDisplaySettings` (the ⋯ menu's state). The
+symbol catalog's own types, `SymbolSearchOption` and `SymbolSearchCategory`,
+live beside `Candle` in `features/chart/types/market.ts`. Both moves exist so
+component props can name these shapes instead of duplicating a narrowed
+structural stand-in per module; `ChartWorkspace` imports them back and remains
+the only writer.
+
 `features/chart/lib/widgetbar-format.ts` owns the widget bar's cell conventions,
 which are TradingView's and not the chart's: `formatWbPrice` carries the
 *symbol's* precision rather than a magnitude guess (so XRP reads 1.0802 and not
@@ -2610,7 +2620,17 @@ available. Crypto instruments then try TradingView's base-currency CDN SVG and t
 shared `lib/assetIcons.ts` CoinCap slug rules; stock, index, and expression rows do
 not issue crypto-logo requests. Missing or failed publisher images reveal a compact
 venue-aware vector glyph, so every symbol surface retains a visible icon without
-claiming that a generic mark is an official asset logo. The Symbol search exchange
+claiming that a generic mark is an official asset logo. The fallback ladder itself lives in
+`features/chart/components/symbol-logo.tsx`: `SymbolLogo` builds a deduplicated
+source list (the option's own `iconUrl`, then the TradingView CDN SVG, then the
+CoinCap slug — the last two only for venues that have crypto logos), renders the
+first, and walks to the next on `onError` through a `data-icon-source-index`
+attribute, hiding the image once the list is exhausted so the venue glyph behind
+it shows through. It is rendered from four places across two modules — the
+instrument header badge, the symbol-search result rows, the watchlist rows and
+the details widget — which is why it is a module rather than a closure.
+
+The Symbol search exchange
 column is separate from those asset-logo rules: the local
 `features/chart/components/exchange-logo.tsx` component renders a decorative mark
 beside the visible exchange name. The user-owned files in `public/exchanges` provide

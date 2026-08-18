@@ -62,9 +62,7 @@ import {
 } from '@/lib/replay';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
-  getAssetIconFallback,
   getAssetIconUrl,
-  getTradingViewAssetIconUrl,
 } from '@/lib/assetIcons';
 import {
   isStockLogoIdentityMatch,
@@ -272,7 +270,19 @@ import type {
   DrawingToolbarMenuId,
   DrawingVisibilityMode,
 } from '@/features/chart/types/drawings';
-import type { Candle } from '@/features/chart/types/market';
+import type {
+  Candle,
+  SymbolSearchCategory,
+  SymbolSearchOption,
+} from '@/features/chart/types/market';
+import type {
+  StockSessionQuote,
+  WatchlistColumnSettings,
+  WatchlistDisplaySettings,
+  WatchlistList,
+  WatchlistQuote,
+  WatchlistSection,
+} from '@/features/chart/types/watchlist';
 import type {
   AutomaticTrendLineInputField,
   IndicatorSettingsTab,
@@ -339,6 +349,7 @@ import {
   ICON_TOKEN_PREFIX,
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
+import { SymbolLogo } from './symbol-logo';
 import { DrawingTextEditor } from './drawing-text-editor';
 import { IconToolMenu } from './icon-tool-menu';
 import { DrawingToolRail } from './drawing-tool-rail';
@@ -377,15 +388,11 @@ import {
 import {
   Bell,
   Bookmark,
-  Building2,
-  ChartNoAxesCombined,
   ChevronDown,
   ChevronLeft,
   Check,
   ChevronRight,
-  Coins,
   Copy,
-  Divide,
   Eye,
   EyeOff,
   GripVertical,
@@ -647,30 +654,6 @@ interface QuickAction {
   id: QuickActionId;
   label: string;
   description: string;
-}
-
-type SymbolSearchCategory =
-  | 'all'
-  | 'stocks'
-  | 'funds'
-  | 'futures'
-  | 'forex'
-  | 'crypto'
-  | 'indices'
-  | 'bonds'
-  | 'economy'
-  | 'options';
-
-interface SymbolSearchOption {
-  symbol: string;
-  base: string;
-  quote: string;
-  name: string;
-  exchange: string;
-  tags: string[];
-  categories: SymbolSearchCategory[];
-  color: string;
-  iconUrl?: string;
 }
 
 interface BinanceTickerOption {
@@ -4413,70 +4396,6 @@ const indexSymbolOptions = (options: readonly SymbolSearchOption[]) => {
 /** Static fallback catalog — safe to index once at module scope. */
 const SYMBOL_SEARCH_OPTION_BY_SYMBOL = indexSymbolOptions(SYMBOL_SEARCH_OPTIONS);
 
-const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
-  const venue = getSymbolVenue(option.symbol);
-  const supportsCryptoLogo = !['stocks', 'indices', 'expression'].includes(venue);
-  const iconSources = Array.from(
-    new Set(
-      [
-        option.iconUrl,
-        supportsCryptoLogo ? getTradingViewAssetIconUrl(option.base) : undefined,
-        supportsCryptoLogo ? getAssetIconUrl(option.base) : undefined,
-      ].filter((source): source is string => Boolean(source)),
-    ),
-  );
-  const iconUrl = iconSources[0];
-
-  return (
-    <span
-      className={className}
-      data-symbol-logo-kind={venue}
-      style={{ '--symbol-color': option.color } as CSSProperties}
-      aria-hidden="true"
-    >
-      <span className="symbol-logo-fallback">
-        {venue === 'stocks' ? (
-          <Building2 />
-        ) : venue === 'indices' ? (
-          <ChartNoAxesCombined />
-        ) : venue === 'expression' ? (
-          <Divide />
-        ) : (
-          <Coins />
-        )}
-        <span className="symbol-logo-fallback-label">
-          {getAssetIconFallback(venue === 'stocks' ? option.name : option.base, option.symbol)}
-        </span>
-      </span>
-      {iconUrl && (
-        <img
-          key={iconSources.join('|')}
-          src={iconUrl}
-          alt=""
-          data-icon-source-index="0"
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          onError={(event) => {
-            const image = event.currentTarget;
-            const currentIndex = Number(image.dataset.iconSourceIndex ?? '0');
-            const nextIndex = currentIndex + 1;
-            const nextSrc = iconSources[nextIndex];
-
-            if (nextSrc) {
-              image.dataset.iconSourceIndex = String(nextIndex);
-              image.src = nextSrc;
-              return;
-            }
-
-            image.style.display = 'none';
-          }}
-        />
-      )}
-    </span>
-  );
-};
-
 const getSymbolSearchScore = (
   option: SymbolSearchOption,
   category: SymbolSearchCategory,
@@ -4894,44 +4813,6 @@ const getIndicatorLegendValues = ({
 // ===== TradingView right widget bar (watchlist / alerts / object tree / data window) =====
 // All icons below are TradingView's exact SVG paths captured from the live widget bar.
 
-interface WatchlistQuote {
-  last: number;
-  change: number;
-  changePercent: number;
-  high: number;
-  low: number;
-  volume: number;
-  quoteVolume: number;
-  session?: MarketSession;
-}
-
-// Live extended-hours readout for one ticker, pushed by the Yahoo relay.
-interface StockSessionQuote {
-  session: MarketSession;
-  extendedPrice?: number;
-  extendedChange?: number;
-  extendedChangePercent?: number;
-  extendedTime?: number;
-}
-
-// Multiple named watchlists, each grouped into collapsible sections (TV's
-// "Watchlist ⌄" menu: Create new list / Make a copy / Add section / etc).
-interface WatchlistSection {
-  id: string;
-  name: string;
-  collapsed: boolean;
-  symbols: string[];
-}
-
-interface WatchlistList {
-  id: string;
-  name: string;
-  shared: boolean;
-  createdAt: number;
-  updatedAt: number;
-  sections: WatchlistSection[];
-}
-
 const WIDGETBAR_QUOTE_POLL_MS = 5000;
 const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.symbol);
 const WATCHLIST_LISTS_STORAGE_KEY = 'procharting:watchlist-lists:v1';
@@ -4988,22 +4869,6 @@ const sanitizeWatchlistLists = (raw: unknown): WatchlistList[] => {
 
   return sanitized.slice(0, MAX_WATCHLIST_LISTS);
 };
-
-// "Settings" (⋯) dropdown on the Watchlist widget — table view toggle, per-column
-// visibility, and symbol/name + logo display, mirroring TV's watchlist settings menu.
-interface WatchlistColumnSettings {
-  last: boolean;
-  change: boolean;
-  changePercent: boolean;
-  volume: boolean;
-}
-
-interface WatchlistDisplaySettings {
-  tableView: boolean;
-  columns: WatchlistColumnSettings;
-  showLogo: boolean;
-  symbolDisplay: 'symbol' | 'name';
-}
 
 const DEFAULT_WATCHLIST_DISPLAY_SETTINGS: WatchlistDisplaySettings = {
   tableView: true,

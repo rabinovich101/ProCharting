@@ -961,6 +961,95 @@ the bundle half of that table.
                   times: the pinned 16 minus `signed-out-auth.spec.ts:1336`.
                   `signed-out-auth.spec.ts:1262` was green in both runs, so the alerts
                   page's covered half genuinely ran.
+            - [ ] **6.3j — the watchlist page** (`renderWatchlistPage` 501). Plan,
+                  written before the first edit. **Re-measured on `eac6d70`** (docs-only
+                  since `fc5b13f`, so the pre-built survey's line numbers hold exactly):
+                  the closure is **17860–18360**, a block arrow (`() => {`) closing on a
+                  2-space `};`, so recipe step 3 is the two-comparison dedent case. No
+                  6.3f misindent trap — the body is internally consistent at its own
+                  indent.
+                  **The false-positive pass found zero false hits.** All 37 component-scope
+                  names and all 6 module reads from the pre-built survey are real code
+                  uses — the block is dense JSX, so every candidate appears as a plain
+                  expression rather than inside a template literal or a comment. Sets 2,
+                  as billed (`setWatchlistSectionRenamingId`, `setWatchlistSymbolDisplay`).
+                  **What the pre-built survey missed, and it changes the module split:
+                  `getSymbolMarketDescription` cannot move in.** The survey's 4/2 split of
+                  the module reads says it keeps zero callers behind, and it does — but it
+                  *calls* `getSymbolAssetType` (`ChartWorkspace.tsx:4377`), which keeps a
+                  real caller behind at `:6503` and therefore stays. Moving the dependent
+                  without its dependency would mean importing back from the component
+                  module. So the split is **3 in / 3 down**: `WbCaretIcon` (`:5042`),
+                  `getAssetStatusLabel` (`:4379`) and `getBaseVolumeLabel` (`:4385`) move
+                  in with zero callers left behind; `getSymbolAssetType`,
+                  `getSymbolMarketDescription` and `SymbolLogo` stay. That is 6.3d-3's
+                  move-it-with-its-reader rule applied one level deeper than the survey
+                  went: **check the movers' own callees, not just their callers.**
+                  **The real bill is the prop types, exactly as 6.3e warned.** The body
+                  names one type (`MarketSession`, already importable from
+                  `./market-session`). The props name **seven**, all still declared in
+                  `ChartWorkspace.tsx`, and they are what makes this a two-commit session:
+                  | Type | line | keeps behind | home |
+                  | --- | ---: | ---: | --- |
+                  | `SymbolSearchCategory` | 652 | many | `types/market.ts` |
+                  | `SymbolSearchOption` | 664 | many | `types/market.ts` |
+                  | `WatchlistQuote` | 4897 | 2 | `types/watchlist.ts` (new) |
+                  | `StockSessionQuote` | 4909 | 1 | `types/watchlist.ts` |
+                  | `WatchlistSection` | 4919 | 3 | `types/watchlist.ts` |
+                  | `WatchlistList` | 4926 | 8 | `types/watchlist.ts` |
+                  | `WatchlistColumnSettings` | 4994 | 2 | `types/watchlist.ts` |
+                  | `WatchlistDisplaySettings` | 5001 | 5 | `types/watchlist.ts` |
+                  **A structural stand-in is not available here**, unlike 6.3d's
+                  `ChartPaneState`: the child reads *every* field of
+                  `WatchlistDisplaySettings` and of `WatchlistList`/`WatchlistSection`, so
+                  a narrowed shape would duplicate the whole interface in a second file.
+                  And `SymbolSearchOption` cannot be dodged by resolving at the boundary
+                  the way `formatSymbol` was — the block passes whole `option` objects to
+                  `SymbolLogo` inside a `.map`, so the type has to be nameable.
+                  **`SymbolLogo` moves to its own module rather than coming down as a
+                  prop.** It keeps 3 real callers behind (`:18557`, `:19398`, `:19640`), so
+                  the callers-left-behind rule says it stays in `ChartWorkspace` — but a
+                  *component* that two modules render is what a component module is for,
+                  and `exchange-logo.tsx` is the exact precedent. A component-typed prop
+                  would need `SymbolSearchOption` in its signature anyway, so it is the
+                  same type bill in a worse shape.
+                  **Predicted ESLint haul: 6 then 4**, computed by counting every one of
+                  the file's 324 imported names outside the removed ranges, not guessed.
+                  6.3j-1: `Building2`, `ChartNoAxesCombined`, `Coins`, `Divide`,
+                  `getAssetIconFallback`, `getTradingViewAssetIconUrl` — all six used only
+                  inside `SymbolLogo`. 6.3j-2: `MARKET_SESSION_LABEL`, `MarketSessionGlyph`,
+                  `PriceFlash`, `formatAssetDetailValue`. Treat both as a **floor**: 6.3i's
+                  arithmetic was exact only because neither of its blocks named a type, and
+                  this one names eight.
+                  **Two commits, because the coverage stories differ.**
+                  - [ ] 6.3j-1 `types/market.ts` (+2 types), `types/watchlist.ts` (new, 6
+                        types) and `components/symbol-logo.tsx` — the prerequisites. **Green
+                        coverage for the only runtime part:** four `stock-symbols.spec.ts`
+                        tests assert `SymbolLogo`'s output through the *stay-behind* call
+                        site at `:18557` — `:640` and `:665` read
+                        `.symbol-badge .symbol-logo-fallback-label` and
+                        `data-symbol-logo-kind`, `:688` and `:772` read the same attribute,
+                        and `:708` drives the search-result badge at `:19640`. None of
+                        `stock-symbols.spec.ts` is in the pinned failing 16. The type moves
+                        are compile-time only.
+                  - [ ] 6.3j-2 `components/watchlist-page.tsx` — `WatchlistPage`, plus
+                        `WbCaretIcon`, `getAssetStatusLabel` and `getBaseVolumeLabel`,
+                        private to it. **Half covered, and it is the details half.** Three
+                        green `stock-symbols.spec.ts` tests drive `.wb-details`, which
+                        lives inside this closure: `:512` (stock key stats — asserts
+                        `getSymbolMarketDescription`'s "Stocks · Equity",
+                        `selectedAssetStandard.label`, `getBaseVolumeLabel`'s
+                        "Volume (shares)", and `formatAssetDetailValue` field by field),
+                        `:803` (crypto spot) and `:818` (futures contract, scoped to
+                        `.wb-details` on purpose). **Uncovered:** the watchlist list itself
+                        (rows, sections, compact vs table view), the "Watchlist ⌄" dropdown,
+                        the add/advanced/settings header icons, and **both setters** —
+                        throwaway probe required for those. `stock-symbols.spec.ts:509` is
+                        not a fourth hit: it asserts the signed-out *gate*
+                        ("Sign up to use watchlists."), which never renders the page.
+                        Sets 2, so the dirty-gate probe is mandatory;
+                        `setWatchlistSymbolDisplay('name')` is the pixel-only signal, since
+                        relabelling watchlist rows changes **nothing** the canvas draws.
             - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
                   6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
                   (1,415) and `renderPaneOverlays` (61), which is a rider once its last
