@@ -610,13 +610,202 @@ the bundle half of that table.
                         check `git status` after any canary. The same reasoning as the
                         handoff's "a spec existing is not a spec running": a green run
                         proves nothing until you know which tree it ran against.
-            - [ ] next: **6.3h — the drawing rail**, `renderDrawingToolRail` (320) and
-                  `renderIconToolMenu` (119). The last real call edge in the group, and
-                  the rail itself sets nothing.
-            - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
-                  `renderWatchlistPage` (501 / 54) — a session each, and they go last.
-                  The groups between them are sized in HANDOFF-perf-pass.md under
-                  "How much is left".
+            - [x] **6.3h — the drawing rail** (`renderIconToolMenu` 119,
+                  `renderDrawingToolRail` 320). Plan, written before the first edit:
+                  **Re-survey confirms the table's extents exactly** — the icon menu is
+                  16471–16589 and the rail 16616–16935, each ending in a 2-space `};`, so
+                  no 6.3f misindent trap on either. (The rail *does* contain one
+                  internally inconsistent indent — the zoom-in button's closing
+                  `</svg></span></button>` sit 4–6 spaces short — but that is a
+                  pre-existing wart inside the block, and fixing it is a reformat, not a
+                  move. It dedents with everything else and stays as odd as it was.)
+                  | Closure | lines | comp | module | types |
+                  | --- | ---: | ---: | ---: | --- |
+                  | `renderIconToolMenu` | 119 | 11 | 0 | 0 |
+                  | `renderDrawingToolRail` | 320 | 26 | 9 | 0 |
+                  The survey table said 15 free for the menu and 36 for the rail; the
+                  real counts are 11 and 26. Both of the discarded names in the rail's
+                  count are the 6.3e measurement artifact plus one new variant worth
+                  recording: **a name that only ever appears inside a template literal.**
+                  `drawings` is counted free by any regex scan, but its single occurrence
+                  is the prose in ``aria-label={`${magnetModeLabel}. Snaps drawings to
+                  candle OHLC values.`}``. `theme` has the same shape of false hit (one of
+                  its two occurrences is a comment). Grep each candidate's actual
+                  occurrences before you write it into a prop interface.
+                  **Zero type moves for the bodies — but one for the props.** Every type
+                  the two bodies name already lives outside `ChartWorkspace.tsx`:
+                  `DrawingToolId`/`IconDrawingToolId`/`DrawingMenuEntry`/`CursorMenuEntry`/
+                  `IconToolTab` in `types/drawing-tools.ts` (6.3a), `DrawingMagnetMode` in
+                  `types/drawings.ts` (6.3c), `ThemeName` in `types/rendering.ts`,
+                  `CursorToolId` in the store. The one exception is `DrawingMenuId`
+                  (`ChartWorkspace.tsx:434`, a 10-line union) — **both** components' props
+                  name it and it keeps 2 users behind (the `useState` and
+                  `toggleDrawingMenu`), so it moves, 6.3f's rule 4 again. It goes to
+                  `types/drawing-tools.ts` rather than `types/rendering.ts`, next to
+                  `IconToolTab`, which is the same kind of thing (a drawing-rail UI key).
+                  **The three thin wrappers and one handler move *with* the blocks, not as
+                  props** — 6.3d-3's rule, and every one of them has its callers wholly
+                  inside a moved block: `renderEmojiGlyphCell` (both callers in the icon
+                  menu), `renderCursorMenuEntry` (1, in the rail), `renderDrawingMenuEntry`
+                  (6, all in the rail) and `handleCursorMainButtonClick` (1, in the rail).
+                  Each becomes a local of the new component at the same 2-space indent it
+                  already has, so all four are byte-identical with no dedent at all. They
+                  cost **zero** extra props: everything they read
+                  (`selectIconDrawingItem`, `selectCursorTool`, `toggleCursorToolFavorite`,
+                  `favoriteCursorTools`, `selectDrawingTool`, `toggleDrawingMenu`) is
+                  already a prop of the component they land in. `selectCursorTool` and
+                  `toggleCursorToolFavorite` end up with **no** caller left in
+                  `ChartWorkspace` at all — they become prop-only.
+                  **The rail's 9 module-scope reads split on callers-left-behind**, 6.3f's
+                  rule: the 7 `is*DrawingTool` predicates keep 2–10 callers each, so they
+                  come down as `(kind: DrawingToolId) => boolean` props (a type guard is
+                  assignable to that, and `DrawingToolId` already left in 6.3a, so this
+                  costs no type move). `DRAWING_MAGNET_MODE_LABELS` and
+                  `DRAWING_MAGNET_MENU_ENTRIES` keep **zero**, so those 22 lines
+                  (1034–1055) move into the rail module, private to it.
+                  **Structural stand-ins for the two props that would otherwise drag a
+                  parked type**: the rail reads only `.length` off `railZoomHistory`
+                  (whose `useState` names `ViewRange` and `PriceRange`) and only
+                  `?.candles.length` off `activePane` (`ChartPaneState`, still parked), so
+                  both take `readonly unknown[]` / `{ candles: readonly unknown[] } | null`.
+                  Bodies stay byte-identical, including the `?.`.
+                  **Two commits, because the coverage stories differ by the widest margin
+                  of any 6.3 group** — and this is the grep correcting *me*, not the code:
+                  the handoff has recorded since 6.3b that "the cursor menu and the
+                  emoji/icon picker" are uncovered. The picker still is. **The cursor menu
+                  is not** — `signed-out-auth.spec.ts:1311` clicks
+                  `Cursor tool, Cross`, opens `menu[name="Cursors"]`, picks the `Arrow`
+                  `menuitemradio` and asserts both the relabelled main button and
+                  `data-cursor-tool=arrow` on the canvas, and its test at **`:1262` is not
+                  in the failing 16**. That one green spec covers
+                  `handleCursorMainButtonClick`, the cursor flyout,
+                  `renderCursorMenuEntry` and `selectCursorTool` in a single pass. Recheck
+                  a recorded gap when you are about to move the code it describes.
+                  - [x] 6.3h-1 `components/icon-tool-menu.tsx` — `IconToolMenu`, plus
+                        `DrawingMenuId` → `types/drawing-tools.ts`. **Zero green
+                        coverage**: no spec anywhere touches `icon-tool*`, emoji,
+                        stickers or the Icons group button, and the only read of
+                        `data-active-drawing-tool` is `signed-out-auth.spec.ts:1746`,
+                        inside the failing test at `:1738`. So all 119 lines sit idle in
+                        every green run — throwaway probe required.
+                        Sets 1 (`setActiveIconToolTab`), so the dirty-gate probe is
+                        mandatory; the tab switch is the pixel-only signal, since it
+                        changes nothing the canvas draws.
+                        Predicted ESLint haul: 5 stale imports (`STICKER_EMOJIS`,
+                        `ICON_TOOL_TABS`, `twemojiSvgUrl`, `iconSvgDataUrl`,
+                        `EmojiGlyphCell`); `EMOJI_CATEGORIES`, `ICON_CATEGORIES` and
+                        `ICON_TOKEN_PREFIX` each keep a real user behind.
+                  - [x] 6.3h-2 `components/drawing-tool-rail.tsx` — `DrawingToolRail`,
+                        taking `renderIconToolMenu` as a `() => ReactNode` prop so the
+                        call site inside the rail is unchanged and 6.3h-1's wrapper stays
+                        in `ChartWorkspace`. **Partial green coverage, and the covered
+                        half is the cursor + line-tools path**:
+                        `signed-out-auth.spec.ts:1311` (test `:1262`, green) drives the
+                        cursor control end to end, and `indicator-pane-sizes.spec.ts:333`
+                        and `:356` click `Trendline drawing tool group` → `Trend line
+                        tools` → `Trendline` in 9 green specs. Uncovered: the fib,
+                        pattern, forecast, shape, text and icon group buttons, Measure,
+                        the rail's own Zoom in/out (`signed-out-auth.spec.ts:468`/`:528`
+                        drive the *pane-stack* navigation controls' `Zoom in`, a
+                        different button), the magnet button and menu, and the "Values
+                        tooltip on long press" toggle — probe those.
+                        Predicted ESLint haul: **17** stale imports, which would beat
+                        6.3e's thirteen — the 7 `*_TOOL_MENU_ENTRIES`/`*_TOOL_ICONS`
+                        pairs less `DRAWING_TOOL_LABELS`, plus `CURSOR_MENU_ENTRIES`,
+                        `CURSOR_TOOL_ICONS`, `CursorMenuEntryItem`,
+                        `DrawingMenuEntryItem` and `Ruler`.
+                  **What it cost** (`24a3004`, `46812ac`), 21,424 → 20,948 (−476):
+                  6.3h-1 −127 (the 130-line block for a 15-line wrapper, `DrawingMenuId`
+                  out, 6 stale imports) and 6.3h-2 −349 (the 346-line block and 22 lines
+                  of magnet constants for a 37-line wrapper, 19 lines of stale imports).
+                  Every moved piece byte-identical: 3,527 collapsed chars each side for
+                  6.3h-1, 9,718 for the rail body, and the three wrappers, the handler and
+                  the two constants matched verbatim with no dedent at all. Orphan counts
+                  3 and 1, all declared.
+                  **Both ESLint predictions were low, and the rail's haul is a new record.**
+                  6.3h-1 came in at **6** against a predicted 5 — the extra is `ReactNode`,
+                  a *type* import, which the callers-left-behind arithmetic misses because
+                  it counts occurrences of the name and a type used once in a signature
+                  looks the same as one used nowhere. 6.3h-2 came in at **20** against a
+                  predicted 17: `CursorMenuEntry` and `DrawingMenuEntry` for the same
+                  reason, plus `Magnet`, whose second non-import occurrence was the
+                  substring in `DRAWING_MAGNET_*`. So **count types separately, and expect
+                  the prediction to be a floor.** `tsc` silent on all 26; **sixteen of
+                  twenty** extractions have now left one behind.
+                  **Dirty-gate probe** (deleted). Three pixel-only signals, all asserted
+                  before the pointer delta:
+                  | Gate | tab switch (h1) | long-press toggle (h2) | magnet menu (h2) | pointer |
+                  | --- | ---: | ---: | ---: | ---: |
+                  | Intact | 1 | 1 | 2 | 12 / 14 |
+                  | catch-all severed | **0** | **0** | **0** | 6 / 7 |
+                  `setActiveIconToolTab`, `toggleValuesTooltipOnLongPress` and
+                  `toggleDrawingMenu('magnet')` each change **nothing** the canvas draws.
+                  **The idle control is worth even less than the handoff says**: the same
+                  intact tree read `idle=3` on one run and `idle=0` on the next, i.e. above
+                  the very signal it is meant to be a floor for. Severing took it to 0 as
+                  well, which is the tell — those idle paints were catch-all renders from
+                  the page still settling, not the 4 Hz tick. Keep the measurement window
+                  short (120 ms, which the 4 Hz tick cannot reach) and read only
+                  `paintsAfterX`.
+                  **Two canary attempts were themselves no-ops, and this is the trap to
+                  carry forward.** A canary has to break something *observable*, and both
+                  misses looked exactly like a passing verification:
+                  1. Anchoring the severed-gate edit on a comment line I had read out of
+                     a numbered print — the leading `: ` in the f-string made me copy the
+                     wrong indentation — so `str.replace` matched nothing, the assertion
+                     was the only thing that caught it, and the probe then ran green **on
+                     the intact tree**. Same class as 6.3g's `git checkout` teardown: assert
+                     the canary landed (`grep -c` for the marker) before believing the run.
+                     It happened twice, once per commit, because the rail body is dedented
+                     by two in its new module and the pre-move anchor no longer matches.
+                  2. Pinning `visibleForecastTool = lastForecastTool` does not change
+                     behaviour at all, because `selectDrawingTool` updates `lastForecastTool`
+                     on the very pick the probe makes, so the label lands on the right value
+                     either way. Hard-pinning `visibleShapeTool` to `'brush'` is the version
+                     that diverges. **Check that your canary's edit is observable through
+                     the assertion you expect to fail**, not merely that it edits the path.
+                  **A third false-negative axis for the free-name survey, after 6.3e's
+                  measurement artifact: names that only ever occur inside a template
+                  literal.** `drawings` scanned as a component-scope free name of the rail
+                  and is nothing of the kind — its one occurrence is prose in
+                  ``aria-label={`… Snaps drawings to candle OHLC values.`}``. `theme` had a
+                  comment-only second hit. Grep each candidate's real occurrences.
+                  **Coverage, and the grep corrected the handoff rather than the code.**
+                  The rail's cursor control *is* covered by a green spec —
+                  `signed-out-auth.spec.ts:1311`, test `:1262`, not in the failing 16 —
+                  which the handoff had recorded as a gap since 6.3b, alongside the
+                  emoji/icon picker. The picker's gap is real; the cursor menu's was stale.
+                  **Recheck a recorded gap when you are about to move the code it
+                  describes** — the two probes here would have been one spec smaller if I
+                  had trusted the note instead of re-running the grep.
+                  Two throwaway probes (deleted, both canary-checked): 5 specs for the
+                  picker (8 category anchors, 1,898 emoji cells, 553 in `smileys`, the
+                  category-anchor scroll, the sticker tab's missing category bar and its 30
+                  cells, 76 vector glyphs under 6 categories, and a pick round-tripping
+                  through `selectedIconDrawingValue`) and 6 for the rail's uncovered half
+                  (five group buttons relabelling on pick, the Icons seam, Measure, the
+                  rail zoom's conditional Zoom-out, the magnet menu's three descriptions,
+                  and the long-press toggle plus the hover-revealed favorite star).
+                  **One probe assertion was wrong while the code was right, the fourth time
+                  in this phase** (after 6.3c's Escape, 6.3e's `getByLabel`, 6.3g's seeded
+                  month): `iconSvgDataUrl` emits ``data:image/svg+xml,`` +
+                  `encodeURIComponent`, not `;utf8,`. Two others were plain probe bugs —
+                  calling a `(page) =>` helper with no argument, and guessing `Forecast`
+                  for a menu entry actually labelled `Position forecast`.
+                  Full e2e **116 passed / 15 failed on both commits**, the same names both
+                  times: the pinned 16 minus `signed-out-auth.spec.ts:1336`, the borderline
+                  auth-gated spec. `indicator-pane-sizes` and `signed-out-auth:1262` were
+                  green in both runs, so the rail's covered half genuinely ran.
+            - [ ] next: **6.3i — the small dialogs**, `renderAlertsPage` (70) and
+                  `renderContentToolDialog` (57). Re-measure both extents first; the
+                  survey's counts are from `e3dc5e8`.
+            - [ ] then `renderWatchlistPage` (501 / 54) and
+                  `renderSelectedDrawingToolbar` (1,415 / 43) — a session each — and
+                  `renderPaneOverlays` (61) last of all, after everything it calls.
+                  Re-measured on `46812ac`: **5 closures, 2,104 lines** still inline. The
+                  scan also prints `renderDrawingToolRail` at 37 and
+                  `renderIndicatorLegend` at 31; both are thin wrappers, not work
+                  remaining — the rail's clears the 25-line threshold on 33 props alone.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -864,6 +1053,8 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `9a9df7e` | **6.3f-2** `components/indicator-legend.tsx` | 21,995 → 21,767 |
 | `9414ef7` | **6.3g-1** `components/replay-toolbar.tsx` | 21,767 → 21,606 |
 | `4f65721` | **6.3g-2** `components/replay-dialogs.tsx` | 21,606 → 21,424 |
+| `24a3004` | **6.3h-1** `components/icon-tool-menu.tsx` + `DrawingMenuId` | 21,424 → 21,297 |
+| `46812ac` | **6.3h-2** `components/drawing-tool-rail.tsx` + the magnet catalogs | 21,297 → 20,948 |
 
 **The 25,307 in the previous handoff was wrong by 34 lines** — `e3dc5e8`'s committed tree
 measures 25,341. Corrected here rather than carried forward. Every number in this table is
