@@ -11,8 +11,8 @@ the prompt is to make the next session *read* it rather than re-derive it.
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
 Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction recipe,
-"Check e2e coverage before you trust a green run", and the seven traps — then the phase 6
-sections of todo.md.
+"What 6.3h added", "Check e2e coverage before you trust a green run", and the seven
+traps — then the phase 6 sections of todo.md.
 
 State: 6.3 is 17 of 22 renderXxx closures in (6.3a–6.3h, through 46812ac).
 27,329 → 20,948 lines. 5 closures and 2,104 lines left in 6.3.
@@ -24,59 +24,48 @@ grouping is under "How much is left"; do not redo it.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
-tsc + ESLint on EVERY touched file.
+tsc + ESLint on EVERY touched file. Steps 3 and 5 have each caught a defect that tsc
+AND the full e2e suite passed.
 
-Six things not to skip:
-- Recipe steps 3 and 5 each caught a defect that tsc AND the full e2e suite passed.
-- ESLint has caught a stale import on sixteen of twenty extractions — twenty at once on
-  6.3h-2 — and tsc is silent on every one. It is part of the move, not a follow-up. Count
-  the *type* imports separately when predicting the haul: 6.3h under-predicted both of its
-  commits and every miss was a type. Treat your prediction as a floor.
-- Do not trust a green e2e run as coverage. Grep the specs for what you moved FIRST, and
-  cross-check any spec you are counting against the pinned failing list. 6.2d found
-  unreachable code that way; 6.3c that no spec creates a text drawing; 6.3d that no spec
-  opens the data window; 6.3e that the two specs covering the indicator settings dialog
-  are both in the failing 16; 6.3g that no spec opens the replay date picker. 6.3f is the
-  one where the grep mostly *confirmed* the suite — so run it either way, the answer is
-  not always "no coverage", and it can differ *within* a group (6.3g's toolbar is the
-  best-covered surface of the phase, sitting next to a 145-line closure with none). 6.3h
-  went further and corrected *this file*: the cursor menu, recorded here as uncovered since
-  6.3b, is driven by a green spec. Recheck a recorded gap when you are about to move the
-  code it describes.
-- The survey table is unreliable in BOTH directions, and its line counts are wrong where
-  a closure's body is misindented (6.3f: 194 recorded, 256 actual; 6.3g's three were
-  exact). Re-survey five things before sizing a session: the closure's real extent,
-  component-scope free names (scanning only BELOW the component's own `function` line),
-  module-scope reads, types the body names, and types your new props will name.
-- 4 of the remaining 5 closures call a setter; only renderPaneOverlays does not, and it
-  goes last. Keep their state in ChartWorkspace and pass setters down — never give a child
-  its own useState — then confirm with the dirty-gate probe in todo.md. Its load-bearing
-  assertion is paints-after-a-pixel-only-setter (1 intact → 0 severed), and the sharpest
-  such setter is one that changes NOTHING the canvas draws — 6.3g used opening a
-  dropdown, 6.3h a picker tab switch and a cursor-menu checkbox. Assert that before the
-  pointer delta, and do not assert the pointer delta's absolute OR its ratio; 6.3g
-  measured 14 → 10, not a halving. Ignore the idle control entirely: 6.3h read it at 3 and
-  at 0 on the same intact tree, above the very signal it is meant to floor. Keep the
-  window ~120 ms so the 4 Hz tick cannot land. Read "The one invariant you must not
-  break" first.
-- Prove your canary landed AND is observable. Two 6.3h canaries were silent no-ops, and
-  each produced a green run that read exactly like a passed verification: one whose text
-  anchor never matched (a comment copied out of a numbered print, so its indentation was
-  wrong — and a moved body is dedented by two in its new module, so pre-move anchors do
-  not match there at all), and one that edited the right line but changed nothing
-  observable (pinning visibleForecastTool to lastForecastTool, which selectDrawingTool
-  updates on the same click). `grep -c` the marker after applying, and pick an edit the
-  assertion you expect to fail can actually see.
-- Restore a severed-gate canary with a `cp` backup, NEVER `git checkout -- <file>`. On
-  the second commit of a two-commit session that reverts to HEAD and silently throws away
-  the uncommitted extraction; tsc, ESLint and a full 116/15 e2e all pass on the reverted
-  tree. Check `git status` after every canary. This cost 6.3g a whole verification round.
+Seven things not to skip. Each one is a full section in the handoff — read it there
+rather than working from this summary:
+
+- ESLint is part of the move, not a follow-up. Sixteen of twenty extractions left a
+  stale import behind, twenty at once on 6.3h-2, and tsc is silent on every one.
+  Your prediction is a floor, and the misses are type imports.
+- Do not trust a green e2e run as coverage. Grep the specs for what you moved FIRST
+  and cross-check every spec you count against the pinned failing list. The answer
+  is not always "no coverage", it can differ within one call-graph group, and 6.3h
+  found the handoff's own recorded gaps had gone stale — recheck the surface you are
+  about to move even when the file already answers for it.
+- Re-survey before sizing a session. The survey table is wrong in both directions.
+  Measure five things: the closure's real extent, component-scope free names (below
+  the component's own `function` line), module-scope reads, types the body names,
+  and types your new props will name. Grep each candidate's real occurrences —
+  template literals and comments produce false hits.
+- Keep state in ChartWorkspace and pass setters down. Never give a child its own
+  useState. This holds even for a child that owns nothing: 6.3h-2's rail has no
+  state at all and still repaints only because the parent re-renders.
+- Confirm the gate with the dirty-gate probe in todo.md. The load-bearing assertion
+  is paints-after-a-pixel-only-setter, 1 intact → 0 severed, and the sharpest such
+  setter changes NOTHING the canvas draws. Assert it BEFORE the pointer delta.
+  Ignore the pointer delta's absolute and its ratio, and ignore the idle control
+  entirely — it has read above the signal it is meant to floor. Window ~120 ms.
+- Prove every canary landed AND is observable. Three ways one fails silently, all
+  producing a green run that reads like a passed verification: an anchor that never
+  matched (moved bodies are dedented, so pre-move anchors do not match), an edit
+  that changes nothing the failing assertion can see, and `git checkout -- <file>`
+  reverting to HEAD. Keep `assert count == 1` on every anchored edit, `grep -c` the
+  marker after applying, restore from a `cp` backup, and check `git status`.
+- Read committed line counts with `git show <commit>:<path> | wc -l`, never a
+  mid-edit count — 6.3h-2's first commit message was wrong by 19 lines that way.
 
 Verification per session: tsc, ESLint on every touched file, npm test, then the full
 e2e. Expect 115-116 passed / 15-16 failed and CHECK THE SPEC NAMES against the pinned
 list in "Start here" — the count drifts by one and the names are what matter.
 
-Update todo.md and ARCHITECTURE.md as you go.
+Update todo.md and ARCHITECTURE.md as you go, and read "The one invariant you must
+not break" before touching anything stateful.
 ```
 
 If CI goes red on the merge, read trap 6 before assuming you broke something.
