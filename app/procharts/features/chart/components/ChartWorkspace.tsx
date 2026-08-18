@@ -147,6 +147,10 @@ import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import {
+  DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS,
+  createDefaultIndicatorVisibilityControls,
+} from '@/features/chart/lib/indicator-settings-defaults';
+import {
   drawBars,
   drawCandleBodies,
   drawTimePriceOpportunity,
@@ -357,7 +361,9 @@ import { IconToolMenu } from './icon-tool-menu';
 import { DrawingToolRail } from './drawing-tool-rail';
 import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
+import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
+import { IndicatorSettingsDialog } from './indicator-settings-dialog';
 import { IndicatorLegend } from './indicator-legend';
 import { IndicatorsDropdown } from './indicators-dropdown';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
@@ -385,7 +391,6 @@ import {
   type MenuOption,
 } from './toolbar-dropdown';
 import {
-  ChevronDown,
   ChevronLeft,
   Check,
   ChevronRight,
@@ -393,7 +398,6 @@ import {
   Plus,
   RotateCcw,
   Settings,
-  X,
 } from 'lucide-react';
 
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
@@ -507,26 +511,6 @@ interface DrawingStylePreset {
   leftEnd: DrawingArrowEnd;
   rightEnd: DrawingArrowEnd;
 }
-
-const createDefaultIndicatorVisibilityControls = (): IndicatorVisibilityControls => ({
-  ticks: true,
-  ranges: true,
-  timeframes: {
-    seconds: { enabled: true, min: 1, max: 59, limit: 59 },
-    minutes: { enabled: true, min: 1, max: 59, limit: 59 },
-    hours: { enabled: true, min: 1, max: 24, limit: 24 },
-    days: { enabled: true, min: 1, max: 366, limit: 366 },
-    weeks: { enabled: true, min: 1, max: 52, limit: 52 },
-    months: { enabled: true, min: 1, max: 12, limit: 12 },
-  },
-});
-
-const DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS: IndicatorStyleDialogOptions = {
-  precision: 'default',
-  labelsOnPriceScale: true,
-  valuesInStatusLine: true,
-  inputsInStatusLine: true,
-};
 
 interface PaneIndicatorSeriesCache {
   candles: Candle[];
@@ -16849,160 +16833,41 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {settingsTargetIndicator && (
-            <div
-              className="header-modal-backdrop indicator-settings-backdrop"
-              onMouseDown={() => closeIndicatorSettings(false)}
-            >
-              <div
-                className="header-modal indicator-settings-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="indicator-settings-title"
-                data-tab={indicatorSettingsTab}
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title indicator-settings-title-row">
-                  <strong id="indicator-settings-title">{settingsTargetIndicatorName}</strong>
-                  <button
-                    type="button"
-                    aria-label={`Close ${settingsTargetIndicatorName} settings`}
-                    onClick={() => closeIndicatorSettings(false)}
-                  >
-                    <X aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="indicator-settings-tabs" role="tablist" aria-label="Indicator settings sections">
-                  {(['inputs', 'style', 'visibility'] as IndicatorSettingsTab[]).map((tab) => (
-                    <button
-                      type="button"
-                      role="tab"
-                      id={`indicator-settings-${tab}-tab`}
-                      aria-controls={`indicator-settings-${tab}-panel`}
-                      aria-selected={indicatorSettingsTab === tab}
-                      tabIndex={indicatorSettingsTab === tab ? 0 : -1}
-                      key={tab}
-                      onClick={() => setIndicatorSettingsTab(tab)}
-                    >
-                      {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                    </button>
-                  ))}
-                </div>
-                <div className="indicator-settings-dialog-body">
-                  <div
-                    className="indicator-settings-panel"
-                    role="tabpanel"
-                    id={`indicator-settings-${indicatorSettingsTab}-panel`}
-                    aria-labelledby={`indicator-settings-${indicatorSettingsTab}-tab`}
-                  >
-                    {renderIndicatorSettingsFields(settingsTargetIndicator, indicatorSettingsTab)}
-                  </div>
-                </div>
-                <div className="settings-footer indicator-settings-footer">
-                  <button
-                    type="button"
-                    className="indicator-defaults-button"
-                    onClick={() => {
-                      resetIndicatorSettings(settingsTargetIndicator.id);
-                      setIndicatorVisibilityControls(createDefaultIndicatorVisibilityControls());
-                      setIndicatorStyleDialogOptions(DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS);
-                      setIndicatorStyleRowsEnabled({});
-                    }}
-                  >
-                    <span>Defaults</span>
-                    <ChevronDown aria-hidden="true" />
-                  </button>
-                  <div className="indicator-settings-footer-actions">
-                    <button type="button" onClick={() => closeIndicatorSettings(false)}>
-                      Cancel
-                    </button>
-                    <button type="button" className="settings-ok" onClick={() => closeIndicatorSettings(true)}>
-                      Ok
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <IndicatorSettingsDialog
+              settingsTargetIndicator={settingsTargetIndicator}
+              settingsTargetIndicatorName={settingsTargetIndicatorName}
+              indicatorSettingsTab={indicatorSettingsTab}
+              setIndicatorSettingsTab={setIndicatorSettingsTab}
+              closeIndicatorSettings={closeIndicatorSettings}
+              renderIndicatorSettingsFields={renderIndicatorSettingsFields}
+              resetIndicatorSettings={resetIndicatorSettings}
+              setIndicatorVisibilityControls={setIndicatorVisibilityControls}
+              setIndicatorStyleDialogOptions={setIndicatorStyleDialogOptions}
+              setIndicatorStyleRowsEnabled={setIndicatorStyleRowsEnabled}
+            />
           )}
           {headerPanel === 'templateSave' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal template-save-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Save indicator template"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Save indicator template</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="template-save-body">
-                  <label className="header-panel-field">
-                    <span>Template name</span>
-                    <input autoFocus value={templateName} onChange={(event) => setTemplateName(event.target.value)} />
-                  </label>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={() => setHeaderPanel('templates')}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={confirmIndicatorTemplateSave}>
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
+            <TemplateSaveDialog
+              templateName={templateName}
+              setTemplateName={setTemplateName}
+              setHeaderPanel={setHeaderPanel}
+              confirmIndicatorTemplateSave={confirmIndicatorTemplateSave}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'save' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal template-save-dialog layout-save-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Save chart layout"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Save chart layout</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="template-save-body layout-save-body">
-                  <label className="header-panel-field">
-                    <span>Layout name</span>
-                    <input autoFocus value={layoutName} onChange={(event) => setLayoutName(event.target.value)} />
-                  </label>
-                  <div className="layout-save-summary" aria-label="Saved layout contents">
-                    <span>
-                      <strong>{selectedLayout.label}</strong>
-                      <small>{paneCount} chart panes</small>
-                    </span>
-                    <span>
-                      <strong>{activeIndicators.length}</strong>
-                      <small>Indicators</small>
-                    </span>
-                    <span>
-                      <strong>{activeSymbol}</strong>
-                      <small>{formatTimeframeLabel(activeTimeframe)} active pane</small>
-                    </span>
-                  </div>
-                  <span className="header-panel-status">
-                    Saves symbols, intervals, layout grid, indicators, settings, and current view ranges.
-                  </span>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={closeHeaderOverlays}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={confirmChartLayoutSave}>
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
+            <LayoutSaveDialog
+              layoutName={layoutName}
+              setLayoutName={setLayoutName}
+              selectedLayout={selectedLayout}
+              paneCount={paneCount}
+              activeIndicators={activeIndicators}
+              activeSymbol={activeSymbol}
+              activeTimeframe={activeTimeframe}
+              formatTimeframeLabel={formatTimeframeLabel}
+              confirmChartLayoutSave={confirmChartLayoutSave}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {authMode && (
             <AuthDialog
