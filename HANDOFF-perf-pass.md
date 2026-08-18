@@ -14,13 +14,14 @@ Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction 
 "What 6.3h added", "Check e2e coverage before you trust a green run", and the seven
 traps — then the phase 6 sections of todo.md.
 
-State: 6.3 is 17 of 22 renderXxx closures in (6.3a–6.3h, through 46812ac).
-27,329 → 20,948 lines. 5 closures and 2,104 lines left in 6.3.
+State: 6.3 is 19 of 22 renderXxx closures in (6.3a–6.3i, through fc5b13f).
+27,329 → 20,810 lines. 3 closures and 1,977 lines left in 6.3.
 
-Next is 6.3i, the small dialogs: renderAlertsPage (70) and renderContentToolDialog
-(57). renderWatchlistPage (501) and renderSelectedDrawingToolbar (1,415) are a
-session each; renderPaneOverlays goes last, after everything it calls. The session
-grouping is under "How much is left"; do not redo it.
+Next is 6.3j, renderWatchlistPage (501 lines, 54 free). Then 6.3k,
+renderSelectedDrawingToolbar (1,415 / 43) — a session each. renderPaneOverlays (61)
+goes last, after everything it calls. The session grouping is under "How much is
+left"; do not redo it. Do not read 6.3i's 138 net lines as the going rate: both its
+blocks named zero types, which is what made it cheap and what will not repeat.
 
 The six-step recipe applies to every move: verbatim copy, byte-diff each moved body
 before deleting anything, content-anchored deletes, removed-line accounting, then
@@ -30,14 +31,17 @@ AND the full e2e suite passed.
 Seven things not to skip. Each one is a full section in the handoff — read it there
 rather than working from this summary:
 
-- ESLint is part of the move, not a follow-up. Sixteen of twenty extractions left a
-  stale import behind, twenty at once on 6.3h-2, and tsc is silent on every one.
-  Your prediction is a floor, and the misses are type imports.
+- ESLint is part of the move, not a follow-up. Sixteen of twenty-two extractions
+  left a stale import behind, twenty at once on 6.3h-2, and tsc is silent on every
+  one. Your prediction is a floor and the misses are type imports — it was exact on
+  both 6.3i commits only because neither block named a single type.
 - Do not trust a green e2e run as coverage. Grep the specs for what you moved FIRST
   and cross-check every spec you count against the pinned failing list. The answer
   is not always "no coverage", it can differ within one call-graph group, and 6.3h
   found the handoff's own recorded gaps had gone stale — recheck the surface you are
-  about to move even when the file already answers for it.
+  about to move even when the file already answers for it. A hit is not the end of
+  the question either: 6.3i's one green hit covered the alerts page's mount and
+  none of its behaviour. Ask what the spec DOES with the surface.
 - Re-survey before sizing a session. The survey table is wrong in both directions.
   Measure five things: the closure's real extent, component-scope free names (below
   the component's own `function` line), module-scope reads, types the body names,
@@ -51,14 +55,23 @@ rather than working from this summary:
   setter changes NOTHING the canvas draws. Assert it BEFORE the pointer delta.
   Ignore the pointer delta's absolute and its ratio, and ignore the idle control
   entirely — it has read above the signal it is meant to floor. Window ~120 ms.
-- Prove every canary landed AND is observable. Three ways one fails silently, all
-  producing a green run that reads like a passed verification: an anchor that never
-  matched (moved bodies are dedented, so pre-move anchors do not match), an edit
-  that changes nothing the failing assertion can see, and `git checkout -- <file>`
-  reverting to HEAD. Keep `assert count == 1` on every anchored edit, `grep -c` the
-  marker after applying, restore from a `cp` backup, and check `git status`.
+- Prove every canary landed AND is observable AND that it failed the assertion you
+  meant. Four ways one misleads, all reading like a passed verification: an anchor
+  that never matched (moved bodies are dedented, so pre-move anchors do not match),
+  an edit that changes nothing the failing assertion can see, `git checkout --
+  <file>` reverting to HEAD, and — 6.3i's — an edit that breaks the probe's SETUP
+  first, so it fails on a `toBeVisible` and never reaches paintsAfterX. If your
+  setup needs a painted frame, drive a `page.mouse.move` before it: a pointer move
+  is a direct dirty marker that survives severing. Keep `assert count == 1` on every
+  anchored edit, `grep -c` the marker after applying, restore from a `cp` backup,
+  and check `git status`.
 - Read committed line counts with `git show <commit>:<path> | wc -l`, never a
   mid-edit count — 6.3h-2's first commit message was wrong by 19 lines that way.
+  Two more mechanical traps in the recipe: `comm -23` is a multiset difference, so
+  `sort -u` on the new-module side reports duplicated moved lines as orphans (7 vs
+  the real 3 on 6.3i-2); and check whether the closure is `() => (` or `() => {`
+  before budgeting the whitespace pass — the first needs no dedent at all, the
+  second a uniform two.
 
 Verification per session: tsc, ESLint on every touched file, npm test, then the full
 e2e. Expect 115-116 passed / 15-16 failed and CHECK THE SPEC NAMES against the pinned
@@ -76,8 +89,8 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is now under way** — twenty-one extractions landed, 27,329 → 20,948 lines,
-`drawChart` is fully decomposed, and 6.3 is 17 of its 22 closures in. It is a multi-session
+is left, and it is now under way** — twenty-three extractions landed, 27,329 → 20,810 lines,
+`drawChart` is fully decomposed, and 6.3 is 19 of its 22 closures in. It is a multi-session
 refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
@@ -92,19 +105,18 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 20,948 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 20,810 lines**, leaf-first, one module per commit.
 
-**State stamp — measured 2026-08-18 at `46812ac`, working tree clean.** Every number in this file
-was re-measured against the file itself, not carried over: 20,948 lines, 5 closures still inline,
-2,104 lines in them, and each per-closure size in "How much is left"
-(`renderSelectedDrawingToolbar` 1,415 / `renderWatchlistPage` 501 / `renderAlertsPage` 70 /
-`renderPaneOverlays` 61 / `renderContentToolDialog` 57) matches the tree exactly. Read committed
-line counts with `git show <commit>:<path> | wc -l`, not from a mid-edit count — 6.3h-2's first
-commit message was wrong by 19 because it was written before the stale-import removal. At the
-time of writing `46812ac` and its four predecessors are on `origin/codex/backtester-python` but
-**not yet in `origin/main`** — the merge automation is slow and unreliable, so begin by re-running
-`git branch -r --contains HEAD` rather than assuming either way, and never re-push or self-merge
-to force it.
+**State stamp — measured 2026-08-18 at `fc5b13f`, working tree clean.** Every number in this file
+was re-measured against the file itself, not carried over: 20,810 lines, 3 closures still inline,
+1,977 lines in them, and each per-closure size in "How much is left"
+(`renderSelectedDrawingToolbar` 1,415 / `renderWatchlistPage` 501 / `renderPaneOverlays` 61)
+matches the tree exactly. Read committed line counts with `git show <commit>:<path> | wc -l`, not
+from a mid-edit count — 6.3h-2's first commit message was wrong by 19 because it was written
+before the stale-import removal. At the time of writing `fc5b13f` and its predecessors are on
+`origin/codex/backtester-python` but **not yet in `origin/main`** — the merge automation is slow
+and unreliable, so begin by re-running `git branch -r --contains HEAD` rather than assuming either
+way, and never re-push or self-merge to force it.
 
 | Commit | Module |
 | --- | --- |
@@ -129,26 +141,28 @@ to force it.
 | `4f65721` | **6.3g-2** `components/replay-dialogs.tsx` + `ReplayDateDraft` → `types/rendering.ts` (−182) |
 | `24a3004` | **6.3h-1** `components/icon-tool-menu.tsx` + `DrawingMenuId` → `types/drawing-tools.ts` (−127) |
 | `46812ac` | **6.3h-2** `components/drawing-tool-rail.tsx` + the two magnet catalogs, private to it (−349) |
+| `1e4040e` | **6.3i-1** `components/widgetbar-alerts.tsx` + the two empty-state icons + `WidgetbarAlertsTab` (−86) |
+| `fc5b13f` | **6.3i-2** `components/content-tool-dialog.tsx` + `ContentToolDialogState` → `types/drawings.ts` (−52) |
 
 **`drawChart` is now fully decomposed** — a sequence of painter calls over three env objects
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
 `ChartIndicatorPaintEnv`) rather than one inline body.
 
-**6.3 is under way: 17 of the 22 closures are out.** The four with a `sets` count of zero went
+**6.3 is under way: 19 of the 22 closures are out.** The four with a `sets` count of zero went
 first on purpose — the dirty-gate hazard cannot bite a child that owns no state. **That
 exemption is now spent. 6.3d-3 was the first group with setters, it is landed, and the gate
-held; 4 of the remaining 5 closures call at least one setter**, so treat the shape 6.3d-3
-used (state stays in `ChartWorkspace`, setters come down as props) as the default — 6.3d-3,
-6.3e, 6.3f, 6.3g and 6.3h have all now held under it. 6.3h-2 is the proof that it holds even
+held; 2 of the remaining 3 closures call at least one setter**, so treat the shape 6.3d-3
+used (state stays in `ChartWorkspace`, setters come down as props) as the default — 6.3d-3
+through 6.3i have all now held under it. 6.3h-2 is the proof that it holds even
 for a child that owns *nothing*: `DrawingToolRail` has no state of its own at all, and a click
 inside it still repaints only because the parent re-renders.
 
 **Next, in order:**
 
-1. **6.3 — the remaining 5 `renderXxx` closures. The survey is done; do not redo it, but do
+1. **6.3 — the remaining 3 `renderXxx` closures. The survey is done; do not redo it, but do
    re-measure the one you are about to move** (see the line-count correction below). See
-   "The 6.3 survey" for the table, the order, and the five corrections to it that
-   6.3c–6.3h established. Next target is the small dialogs (6.3i). After 6.3 come the
+   "The 6.3 survey" for the table, the order, and the six corrections to it that
+   6.3c–6.3i established. Next target is `renderWatchlistPage` (6.3j). After 6.3 come the
    JSX return and the 109 `useState`.
 2. **Types in domain-sized groups, as each step needs them.** Move them when a step needs to
    name them, not as a big-bang. 6.3a moved the drawing-tool vocabulary and 6.3c moved
@@ -212,10 +226,10 @@ bottom-up in 6.3d, then `renderIndicatorSettingsFields` in 6.3e, then the legend
 Leave `renderSelectedDrawingToolbar` (1,415 lines, 43 free) and `renderWatchlistPage`
 (501 lines, 54 free) for last; those two are a session each.
 
-**Seventeen are done**, the drawing rail (6.3h) being the most recent — which also spent the
+**Nineteen are done**, the small dialogs (6.3i) being the most recent. 6.3h spent the
 last real call edge in the group, so every remaining closure but `renderPaneOverlays` is
-independent. Next is the small dialogs (6.3i): `renderAlertsPage` (70) and
-`renderContentToolDialog` (57).
+independent. Next is `renderWatchlistPage` (6.3j, 501 lines), then
+`renderSelectedDrawingToolbar` (6.3k, 1,415), then `renderPaneOverlays` (6.3l, 61) last.
 
 **Correction from 6.3a–6.3e: the `free` column is not a reliable cost estimate in either
 direction.** For most closures it *understates* the bill, because it counts *component-scope* names
@@ -503,6 +517,69 @@ used nowhere. And read committed line counts with `git show <commit>:<path> | wc
 first commit message was off by 19 lines because it was written from a count taken before the
 stale-import removal.
 
+### What 6.3i added
+
+All of 6.3d–6.3h's lessons held. Five things it adds, in decreasing order of how much time they
+will save you:
+
+**1. A canary can fail a fourth way, and it is the opposite of 6.3h's two: the edit lands, it is
+observable, and it breaks the probe's *setup* before the assertion can run.** Severing the
+catch-all stops `drawChart` re-running, so `paneStatesRef` never updates, so the content-tool
+pointer handler cannot resolve an anchor and the dialog never opens. All three specs failed on
+`expect('.content-tool-dialog').toBeVisible()` — which proves the gate matters, and says exactly
+nothing about `paintsAfterError`. **The fix generalises to any probe whose setup needs a painted
+frame: drive a `page.mouse.move` before the setup step.** A pointer move is a *direct* dirty
+marker that survives severing, so it populates the geometry while leaving the catch-all's
+contribution cleanly isolated. That inverts 6.3e's ordering advice in the physical sense only —
+sweep the pointer first, but still *assert* `paintsAfterX` first, so a severed run prints the
+number that matters instead of aborting on the directional one. With that ordering the canary
+came back crisp: 1 → 0 on both commits.
+
+**2. Check which arrow form the closure uses before budgeting the whitespace pass.** A
+parenthesized arrow (`() => (`) already indents its JSX to 4, which is exactly where `return (`
+puts it inside a function — so `renderAlertsPage` moved **raw-equal, no dedent at all**. A block
+arrow (`() => {`) indents its body to 4 against a function body's 2, so `renderContentToolDialog`
+needed a uniform two. The survey table does not record which form a closure uses, and it decides
+whether recipe step 3 is one comparison or two. **For the dedent case, assert the stronger
+thing**: that re-indenting the new copy by two reproduces the original *exactly*. That pins the
+dedent as the only change, where matching collapsed chars merely says nothing else moved.
+
+**3. The ESLint prediction is reliable for exactly one kind of block, and now we know which.**
+0 predicted and 0 actual on both commits — the first time the arithmetic has held twice running.
+The reason is the flip side of 6.3h's two misses: **neither body names a single type.** The
+callers-left-behind count only breaks on types, because a type used once in a signature looks
+identical to one used nowhere. So a block whose vocabulary is all JSX and string literals is
+genuinely predictable; anything naming types is still a floor. Running score: **sixteen of
+twenty-two** extractions have left a stale import behind.
+
+**4. "Covered" and "covered for the thing you are moving" are different questions.** The alerts
+page *is* mounted by a green spec — `signed-out-auth.spec.ts:1326` clicks the widget bar's Alerts
+rail button and asserts `.wb-page-alerts` is visible, inside the test at `:1262`, the same green
+test 6.3h found covering the cursor menu. But it covers only the mount: nothing drives the
+segmented control, either toolbar, the empty-state copy or the CTA — and the segmented control is
+the block's only setter, i.e. the whole reason the step needs a probe. A grep that returns a hit
+is the start of the coverage question, not the end of it.
+
+**5. `comm -23` in recipe step 5 is a multiset difference — do not `sort -u` one side.** Building
+the new-module side with `sort -u` reports every legitimately duplicated moved line as an orphan.
+6.3i-2 read **7** orphans that way and actually has **3**. Count occurrences on both sides (a
+`collections.Counter` diff is four lines) or do not deduplicate either side.
+
+**Two probe assertions were wrong while the code was right**, the fifth and sixth time in this
+phase, after 6.3c's Escape, 6.3e's `getByLabel`, 6.3g's seeded month and 6.3h's `iconSvgDataUrl`.
+Drawing persistence to `procharting.drawings` is **asynchronous**, so a single `page.evaluate`
+read after submit returns `[]`; the workspace's own specs use `expect.poll` for exactly this. And
+the dialog's full-plot `.content-tool-overlay` swallows every `page.mouse.move`, so the pointer
+delta read 0 on a perfectly healthy gate.
+
+**One convention note worth reusing.** `WidgetbarAlertsTab` did *not* go to `types/rendering.ts`,
+even though 6.3f's rule 4 would have sent it there. Its exact analogue `WidgetbarObjectTreeTab`
+already lives in its own component module (`widgetbar-object-tree.tsx:9`) and is imported back by
+the workspace's `useState`, so the alerts tab union followed that. `ContentToolDialogState` is the
+opposite case and did move, to `types/drawings.ts`: its two remaining users are both workspace
+logic rather than the dialog, it is drawing-domain vocabulary, and its one dependency already left
+in 6.3c. **Check whether a sibling type has already set a precedent before applying the rule.**
+
 ### The extraction recipe — follow all six steps
 
 Every one of these caught a real problem. Steps 3 and 5 each caught a defect that `tsc` **and** the
@@ -537,8 +614,10 @@ full e2e suite passed.
    revert. That is ten seconds and it is the same discipline as trap 2 — validate the probe.
    (6.3a was clean and canary-checked this way; 6.3b left two behind, 6.3c three, 6.3d-1 one,
    6.3d-2 four, 6.3d-3 one, 6.3e thirteen, 6.3f-1 one, 6.3g-1 seven, 6.3g-2 three, 6.3h-1 six and
-   6.3h-2 **twenty**, with 6.3f-2 clean — so the running score is **sixteen of twenty
-   extractions**, and the clean ones are the exception.)
+   6.3h-2 **twenty**, with 6.3f-2, 6.3i-1 and 6.3i-2 clean — so the running score is **sixteen of
+   twenty-two extractions**, and the clean ones are the exception. 6.3i is the one case where the
+   prediction was trustworthy in advance, and the reason is narrow: **neither of its blocks named
+   a single type.**)
 
    Two mechanical notes that made steps 3–5 cheaper across 6.3, worth reusing verbatim:
 
@@ -620,6 +699,15 @@ buttons, Measure, the rail's own zoom (`signed-out-auth.spec.ts:468`/`:528` driv
 *pane-stack* navigation controls' `Zoom in`, a different button), the magnet control and the
 long-press toggle — had none. **Re-run the grep on the surface you are about to move even when this
 file already records an answer for it.**
+
+**6.3i adds the other half of that lesson: a hit is the start of the coverage question, not the
+end.** `.wb-page-alerts` returns exactly one hit, `signed-out-auth.spec.ts:1326`, and its test at
+`:1262` is green — so the alerts page really does render in a green run. It covers the **mount and
+nothing else**: no spec drives the Alerts/Log segmented control, either toolbar, the empty-state
+copy or the Create alert button, and the segmented control is the block's only setter, i.e. the
+whole reason the step needed a probe. Ask what the spec *does* with the surface, not whether the
+selector appears. The content tool dialog was the clean-gap case beside it — `content-tool`,
+`Add image`, `Add post`, `Add idea`, `Idea title` and `Link to an X post` return nothing anywhere.
 
 **6.3g is the sharpest illustration that the answer varies *within* a group.** The replay
 toolbar is covered by six green `bar-replay.spec.ts` specs — `.replay-bar`, the start-point menu
@@ -782,17 +870,16 @@ tick. **A repaint driven by a timer or stream that touches no state will simply 
 it calls `markChartDirty()`. This matters most in phase 6, where moving state into hooks could
 quietly sever the "any render marks dirty" catch-all.
 
-## How much is left — measured on `4f65721`, not estimated from memory
+## How much is left — measured on `fc5b13f`, not estimated from memory
 
 Reproduce any row of this with the scan in "Measuring" below; the numbers drift every commit.
 
-**6.3 — 5 closures still inline, 2,104 lines.** Grouped by call graph, which is what decides
+**6.3 — 3 closures still inline, 1,977 lines.** Grouped by call graph, which is what decides
 what can share a commit. "sets" is from the survey table; a non-zero value means the dirty-gate
 probe is mandatory for that step.
 
 | # | Session | Closures | Lines | sets |
 | --- | --- | --- | ---: | --- |
-| 6.3i | Small dialogs | `renderAlertsPage` (70), `renderContentToolDialog` (57) | 127 | 1/2 |
 | 6.3j | Watchlist page | `renderWatchlistPage` | 501 | 2 |
 | 6.3k | Drawing toolbar | `renderSelectedDrawingToolbar` | 1,415 | 3 |
 | 6.3l | Pane overlays **last** | `renderPaneOverlays` | 61 | **0** |
@@ -809,7 +896,7 @@ remaining closure is independent and the commit split is now purely a coverage q
 
 **After 6.3, two steps remain:**
 
-- **6.4 — the final JSX return**, currently **2,267 lines** (`19501–21767`). It is the whole chart
+- **6.4 — the final JSX return**, currently **2,266 lines** (`18544–20809`). It is the whole chart
   page: header, panes, rails, overlays, dialogs. It gets much easier after 6.3, because most of what
   it contains will be single component calls by then. Budget 2–3 sessions.
 - **6.5 — the hook surface: 109 `useState`, 80 `useRef`, 56 `useEffect`.** This is the one step
@@ -818,17 +905,19 @@ remaining closure is independent and the commit split is now purely a coverage q
   the failure the probe exists to catch. Budget 2–3 sessions, and re-read "The one invariant you
   must not break" at the start of each.
 
-**Total remaining: roughly 7–10 sessions at the pace of the last eight** (6.3a+b, 6.3c, 6.3d, 6.3e,
-6.3f, 6.3g, 6.3h each took one, moving 1,029 / 819 / 435 / 899 / 420 / 343 / 476 net lines). Two
-things make later sessions slower rather than faster, so do not extrapolate the line counts
-linearly:
+**Total remaining: roughly 6–9 sessions at the pace of the last nine** (6.3a+b, 6.3c, 6.3d, 6.3e,
+6.3f, 6.3g, 6.3h, 6.3i each took one, moving 1,029 / 819 / 435 / 899 / 420 / 343 / 476 / 138 net
+lines). Two things make later sessions slower rather than faster, so do not extrapolate the line
+counts linearly:
 
-- The cheap leaves are gone. Four of the remaining five closures call a setter, and the one that
+- The cheap leaves are gone. Two of the remaining three closures call a setter, and the one that
   does not goes last, so every remaining session costs a dirty-gate probe run on top of the
   recipe.
-- The two biggest (`renderSelectedDrawingToolbar` at 1,415 and `renderWatchlistPage` at 501) have
-  the widest component-scope surfaces in the file (43 and 54 free names) and will likely need their
-  own type or lib move first, the way 6.3c and 6.3d-1 did.
+- The two biggest (`renderSelectedDrawingToolbar` at 1,415 and `renderWatchlistPage` at 501) are
+  all that is left in 6.3 besides the 61-line fan-out. They have the widest component-scope
+  surfaces in the file (43 and 54 free names) and will likely need their own type or lib move
+  first, the way 6.3c and 6.3d-1 did. 6.3i is not a guide to their cost: it was 138 net lines
+  across two blocks that between them named **zero** types.
 
 **A session's fixed cost is ~25 minutes of verification**: two full e2e runs at ~8 min each, plus
 unit and the probes. That is the floor regardless of how much code moves, so prefer fewer, larger
@@ -837,15 +926,15 @@ stories differ, because then a red run cannot be attributed.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now 20,948 lines, 109 `useState`, one JSX return). Leaf-first, one module per commit, full e2e after each. The per-session breakdown and the
+**Phase 6** — decompose `ChartWorkspace.tsx` (now 20,810 lines, 109 `useState`, one JSX return). Leaf-first, one module per commit, full e2e after each. The per-session breakdown and the
 remaining line counts are in "How much is left" above; the landed extractions are in "Where phase 6
 is". Note that the compiler is a known-safe replacement for phase 4's hand-placed memoization if
 this step ever strips it out.
 
-**`drawChart` is done as of 6.2d, and 6.3 is 17 of 22 closures in as of `46812ac`.** The first four
+**`drawChart` is done as of 6.2d, and 6.3 is 19 of 22 closures in as of `fc5b13f`.** The first four
 own zero state, which is why they went first — the dirty-gate hazard cannot bite a child that owns
 none. **That exemption is spent, and 6.3d-3 spent it deliberately: it was the first group with
-setters, and the gate held.** 4 of the remaining 5 call a setter, so reuse 6.3d-3's shape — state
+setters, and the gate held.** 2 of the remaining 3 call a setter, so reuse 6.3d-3's shape — state
 stays in `ChartWorkspace`, setters come down as props — and pin it with the dirty-gate probe in
 `todo.md`, whose paints-after-a-pixel-only-setter half is the one that can actually see a severed
 catch-all.

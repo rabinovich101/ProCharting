@@ -796,16 +796,180 @@ the bundle half of that table.
                   times: the pinned 16 minus `signed-out-auth.spec.ts:1336`, the borderline
                   auth-gated spec. `indicator-pane-sizes` and `signed-out-auth:1262` were
                   green in both runs, so the rail's covered half genuinely ran.
-            - [ ] next: **6.3i — the small dialogs**, `renderAlertsPage` (70) and
-                  `renderContentToolDialog` (57). Re-measure both extents first; the
-                  survey's counts are from `e3dc5e8`.
-            - [ ] then `renderWatchlistPage` (501 / 54) and
-                  `renderSelectedDrawingToolbar` (1,415 / 43) — a session each — and
-                  `renderPaneOverlays` (61) last of all, after everything it calls.
-                  Re-measured on `46812ac`: **5 closures, 2,104 lines** still inline. The
-                  scan also prints `renderDrawingToolRail` at 37 and
+            - [x] **6.3i — the small dialogs** (`renderAlertsPage` 70,
+                  `renderContentToolDialog` 57). Plan, written before the first edit:
+                  **Re-survey on `aac01db` confirms both extents exactly** — the alerts
+                  page is 18391–18460 closing on a 2-space `);` (it is a parenthesized
+                  arrow, not a block) and the dialog 18562–18618 closing on a 2-space
+                  `};`. No 6.3f misindent trap on either; both bodies are internally
+                  consistent at their own indent.
+                  | Closure | lines | comp | module | types (body) | types (props) |
+                  | --- | ---: | ---: | ---: | --- | --- |
+                  | `renderAlertsPage` | 70 | 2 | 2 | 0 | 1 |
+                  | `renderContentToolDialog` | 57 | 8 | 0 | 0 | 1 |
+                  The survey table said 6 free for alerts and 13 for the dialog; the real
+                  counts are **2** and **8**. Every candidate was grepped for its actual
+                  occurrences — no template-literal or comment false hits in either block,
+                  the blocks being small enough that all uses are plain JSX expressions.
+                  **Zero type moves for the bodies; one small type each for the props.**
+                  Neither body names a type at all (`kind` is inferred from
+                  `contentToolDialog.kind`). The props need `WidgetbarAlertsTab`
+                  (`ChartWorkspace.tsx:4902`, a 1-line union keeping **1** user behind, the
+                  `useState`) and `ContentToolDialogState` (`:444`, an 8-line interface
+                  keeping **2** behind, the `useState` and `placeContentDrawing`'s
+                  parameter).
+                  **They go to different homes, and the precedent decides which.**
+                  `WidgetbarAlertsTab` is the exact shape of `WidgetbarObjectTreeTab` — a
+                  page-local tab key whose only other user is the workspace's `useState` —
+                  and that one lives **in its component module**
+                  (`widgetbar-object-tree.tsx:9`) and is imported back at
+                  `ChartWorkspace.tsx:366`. So `WidgetbarAlertsTab` goes into
+                  `widgetbar-alerts.tsx`, not into `types/rendering.ts`; copying 6.3f's
+                  type-move rule here would break an established convention for no gain.
+                  `ContentToolDialogState` is the opposite case: it is drawing-domain
+                  vocabulary (`kind`, `paneIndex`, `anchor: ChartDrawingAnchor`), its two
+                  remaining users are both *workspace logic* rather than the dialog, and
+                  its one dependency already left in 6.3c — so it goes to
+                  `types/drawings.ts` beside `DrawingTextEditorState`. **Chosen over 6.3d's
+                  structural stand-in on purpose**: the child reads only `.kind`, so
+                  `{ kind: 'image' | 'post' | 'idea' } | null` would typecheck, but it
+                  duplicates the union literal in a second file, and unlike `ChartPaneState`
+                  this type is 8 self-contained lines with nothing to drag along.
+                  **The two empty-state illustrations move with the alerts page, private to
+                  it** — 6.3d-3's rule. `WbAlertsEmptyIcon` (`:5067`) and `WbLogEmptyIcon`
+                  (`:5056`) have **exactly one caller each**, `ChartWorkspace.tsx:18445`,
+                  inside the block, so the 21 lines at 5055–5075 (both components with
+                  their comments) leave with it. `WbIcon` keeps 17 callers behind and
+                  `DRAWING_TOOL_LABELS` 5, so both stay imports and the new modules import
+                  them too — 6.3f's callers-left-behind rule in the other direction.
+                  **The three content-tool handlers stay in `ChartWorkspace` and come down
+                  as props**, even though `submitContentToolDialog` and
+                  `handleContentImageFile` have every caller inside the moved block, which
+                  is where 6.3h's move-it-with-the-block rule would normally apply. It does
+                  not apply here because that rule's precondition fails: the two handlers
+                  read `paneStatesRef`, `symbolSearchOptions`, `formatSymbol`,
+                  `placeContentDrawing`, `addCompletedDrawing`, `getDrawingAnchorAtPoint`
+                  and `drawingMagnetMode`, none of which is a prop of the new component and
+                  none of which should become one. `closeContentToolDialog` keeps a real
+                  caller behind (`:11559`, inside `placeContentDrawing`) either way.
+                  **Predicted ESLint haul: 0 and 0** — computed, not guessed, by counting
+                  every one of the file's 319 imported names outside the moved ranges. Both
+                  blocks' only imports (`WbIcon`, `DRAWING_TOOL_LABELS`) keep users behind,
+                  and neither body names a type. Treat that as a floor: 6.3h under-predicted
+                  twice and both misses were type imports, and only 4 of 20 extractions so
+                  far have been genuinely clean.
+                  **Two commits, because the coverage stories differ.**
+                  - [x] 6.3i-1 `components/widgetbar-alerts.tsx` — `WidgetbarAlertsPage`,
+                        plus `WidgetbarAlertsTab` and the two empty-state icons, all
+                        exported/declared there. **Green coverage, but only of the mount**:
+                        `signed-out-auth.spec.ts:1326` clicks the widget bar's `Alerts`
+                        rail button and asserts `.wb-page-alerts` is visible, and its test
+                        at **`:1262` is not in the failing 16** — the same green test that
+                        6.3h found covering the cursor menu. So the page renders in a green
+                        run, but nothing drives the Alerts/Log segmented control, either
+                        toolbar, the empty-state copy or the Create alert button. Sets 1
+                        (`setWidgetbarAlertsTab`), so the dirty-gate probe is mandatory and
+                        the tab switch is the pixel-only signal — it changes **nothing** the
+                        canvas draws.
+                  - [x] 6.3i-2 `components/content-tool-dialog.tsx` — `ContentToolDialog`,
+                        plus `ContentToolDialogState` → `types/drawings.ts`. **Zero
+                        coverage**: `content-tool`, `Add image`, `Add post`, `Add idea`,
+                        `Idea title` and `Link to an X post` return nothing anywhere in
+                        `tests/e2e`, so all 57 lines sit idle in every green run —
+                        throwaway probe required. Sets 2
+                        (`setContentToolDialogValue`, `setContentToolDialogError`); the
+                        error setter is the sharper pixel-only signal, since rendering the
+                        validation message changes nothing the canvas draws.
+                  **What it cost** (`1e4040e`, `fc5b13f`), 20,948 → 20,810 (−138):
+                  6.3i-1 −86 (the 70-line block for a 6-line wrapper, 21 lines of
+                  empty-state icons and the tab union out) and 6.3i-2 −52 (the 57-line
+                  block for a 12-line wrapper, the 8-line interface out). Both bodies
+                  byte-identical: 1,798 + 1,912 collapsed chars for 6.3i-1 and 1,459 for
+                  6.3i-2. Orphan counts 1 and 3, all declared. Double-blank runs unchanged
+                  at 3 on both.
+                  **6.3i-1 needed no dedent at all and 6.3i-2 needed a uniform two.** A
+                  parenthesized arrow (`() => (`) already indents its JSX to 4, which is
+                  where `return (` puts it inside a function, so the alerts body moved raw-
+                  equal. A block arrow (`() => {`) indents its body to 4 against a
+                  function's 2, so the dialog dedents. **Check which of the two forms the
+                  closure uses before budgeting the whitespace pass** — the survey table
+                  does not record it, and it decides whether step 3 is one comparison or
+                  two. For the dedent case, assert the stronger thing: re-indenting the new
+                  copy by two reproduces the original *exactly*, which pins that the dedent
+                  is the only change rather than merely that the collapsed chars agree.
+                  **Both ESLint predictions were right, and this is the first time the
+                  arithmetic has held twice in a row.** 0 and 0, computed by counting all
+                  319 of the file's imported names outside the moved ranges rather than
+                  guessed from callers-left-behind. The reason it held is worth recording,
+                  because it is the flip side of 6.3h's misses: **neither body names a
+                  single type.** The prediction only breaks on types, so a block whose
+                  vocabulary is all JSX and string literals is genuinely predictable. The
+                  running score is now **sixteen of twenty-two** extractions leaving one
+                  behind. Rule canary-checked both times, the second with an injected
+                  *type* import specifically.
+                  **A coverage finding that the handoff had not recorded either way**: the
+                  alerts page *is* mounted by a green spec. `signed-out-auth.spec.ts:1326`
+                  clicks the widget bar's Alerts rail button and asserts `.wb-page-alerts`
+                  is visible, inside the test at `:1262` — the same green test 6.3h found
+                  covering the cursor menu. But it covers only the **mount**: nothing drives
+                  the segmented control, either toolbar, the empty-state copy or the CTA.
+                  "Covered" and "covered for the thing you are moving" are different
+                  questions, and the second one is the one worth asking. The content tool
+                  dialog had nothing at all.
+                  **Dirty-gate probe** (deleted), both canary-checked:
+                  | Gate | `paintsAfterTabSwitch` (i1) | `paintsAfterError` (i2) | pointer |
+                  | --- | ---: | ---: | ---: |
+                  | Intact | 1 | 1 | 4 / 4 |
+                  | catch-all severed | **0** | **0** | — / 2 |
+                  `setWidgetbarAlertsTab` and `setContentToolDialogError` each change
+                  **nothing** the canvas draws.
+                  **A fourth way a canary misleads, and it is the opposite of 6.3h's two:
+                  the edit landed and was observable, but it broke the probe's *setup*
+                  before the assertion could run.** Severing the catch-all stops `drawChart`
+                  re-running, so `paneStatesRef` never updates, so the content-tool pointer
+                  handler cannot resolve an anchor and the dialog never opens — all three
+                  specs failed on `expect('.content-tool-dialog').toBeVisible()`, which
+                  proves the gate matters but says nothing about `paintsAfterError`. The fix
+                  generalises: **drive a pointer move before the setup step**, because a
+                  pointer move is a *direct* dirty marker that survives severing, so it
+                  populates the geometry while leaving the catch-all's contribution
+                  isolated. That inverts 6.3e's ordering advice in the physical sense only —
+                  sweep the pointer first, but still *assert* `paintsAfterX` first, so a
+                  severed run reports the number that matters instead of aborting.
+                  **Two probe assertions were wrong while the code was right**, the fifth
+                  and sixth time in this phase (after 6.3c's Escape, 6.3e's `getByLabel`,
+                  6.3g's seeded month and 6.3h's `iconSvgDataUrl`): drawing persistence to
+                  `procharting.drawings` is asynchronous, so a single `page.evaluate` read
+                  after submit returns `[]` — the workspace's own specs use `expect.poll`
+                  for exactly this. And the dialog's full-plot `.content-tool-overlay`
+                  swallows every `page.mouse.move`, so the pointer delta read 0 on a
+                  perfectly healthy gate.
+                  **A trap in recipe step 5 worth spelling out**: `comm -23` is a *multiset*
+                  difference, so building the new-module side with `sort -u` reports every
+                  legitimately duplicated moved line as an orphan. 6.3i-2 read 7 orphans
+                  that way and has 3. Count occurrences on both sides, or do not
+                  deduplicate either.
+                  Two throwaway probes (deleted, both canary-checked): 1 spec for the alerts
+                  page's uncovered half (the segmented control both ways, 4 vs 2 toolbar
+                  buttons with Clear log disabled, both empty-state strings, the CTA present
+                  only on the Alerts half, and the two illustrations differing by path) and
+                  2 for the dialog (the idea half's empty-title error, error-clears-on-
+                  typing, Enter submitting and the drawing landing; the post half rejecting
+                  a non-X link and Escape closing; the image half's file input with no Add
+                  button; Cancel and a backdrop mousedown).
+                  Full e2e **116 passed / 15 failed on both commits**, the same names both
+                  times: the pinned 16 minus `signed-out-auth.spec.ts:1336`.
+                  `signed-out-auth.spec.ts:1262` was green in both runs, so the alerts
+                  page's covered half genuinely ran.
+            - [ ] next: **6.3j — `renderWatchlistPage`** (501 / 54), then **6.3k —
+                  `renderSelectedDrawingToolbar`** (1,415 / 43), a session each, and
+                  **6.3l — `renderPaneOverlays`** (61) last of all, after everything it
+                  calls. Re-measured on `fc5b13f`: **3 closures, 1,977 lines** still
+                  inline. The scan also prints `renderDrawingToolRail` at 37 and
                   `renderIndicatorLegend` at 31; both are thin wrappers, not work
                   remaining — the rail's clears the 25-line threshold on 33 props alone.
+                  Re-survey each before sizing it; the `free` column has been wrong in
+                  both directions on every step so far.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
@@ -1055,6 +1219,8 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `4f65721` | **6.3g-2** `components/replay-dialogs.tsx` | 21,606 → 21,424 |
 | `24a3004` | **6.3h-1** `components/icon-tool-menu.tsx` + `DrawingMenuId` | 21,424 → 21,297 |
 | `46812ac` | **6.3h-2** `components/drawing-tool-rail.tsx` + the magnet catalogs | 21,297 → 20,948 |
+| `1e4040e` | **6.3i-1** `components/widgetbar-alerts.tsx` + the two empty-state icons | 20,948 → 20,862 |
+| `fc5b13f` | **6.3i-2** `components/content-tool-dialog.tsx` + `ContentToolDialogState` | 20,862 → 20,810 |
 
 **The 25,307 in the previous handoff was wrong by 34 lines** — `e3dc5e8`'s committed tree
 measures 25,341. Corrected here rather than carried forward. Every number in this table is
