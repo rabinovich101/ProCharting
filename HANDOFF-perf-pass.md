@@ -10,9 +10,10 @@ the prompt is to make the next session *read* it rather than re-derive it.
 ```text
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
-Read HANDOFF-perf-pass.md first — "Where phase 6 is", the six-step extraction recipe,
-"What 6.3h added", "Check e2e coverage before you trust a green run", and the seven
-traps — then the phase 6 sections of todo.md.
+Read HANDOFF-perf-pass.md first — "Where phase 6 is", "Pre-built survey for
+6.3j-6.3l", the six-step extraction recipe, "What 6.3i added", "Check e2e coverage
+before you trust a green run", and the seven traps — then the phase 6 sections of
+todo.md.
 
 State: 6.3 is 19 of 22 renderXxx closures in (6.3a–6.3i, through fc5b13f).
 27,329 → 20,810 lines. 3 closures and 1,977 lines left in 6.3.
