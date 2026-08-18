@@ -156,6 +156,16 @@ export type HeaderPanelKey =
 /** Which tab the chart settings dialog is showing. */
 export type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
 
+/** Which of the replay toolbar's three dropdowns is open, if any. */
+export type ReplayMenuKey = 'start' | 'speed' | 'interval';
+
+/** The replay date picker's in-flight edit: `YYYY-MM-DD`, `HH:MM`, and the month on screen. */
+export interface ReplayDateDraft {
+  date: string;
+  time: string;
+  month: number;
+}
+
 export interface ChartVisualLayout {
   chartArea: ChartCanvasArea;
   volumeArea: ChartCanvasArea;

@@ -470,6 +470,149 @@ the bundle half of that table.
                         hover-revealed like `.wb-tree-actions`, so hover the row
                         first or the click hangs 30 s reading like a broken
                         component.
+            - [x] **6.3g — the replay group** (`renderReplayToolbar` 176,
+                  `renderReplayDialogs` 49, `renderReplayDatePicker` 145),
+                  21,767 → 21,424 (`9414ef7`, `4f65721`). Plan, written before the
+                  first edit, and what it cost:
+                  **Re-survey confirms the table for once — no misindent trap.** All
+                  three extents match the scan exactly and the group is *contiguous* at
+                  19008–19379 (372 lines with two blank separators), which makes the
+                  deletion a single anchored block per commit.
+                  | Closure | lines | comp | module | types |
+                  | --- | ---: | ---: | ---: | --- |
+                  | `renderReplayToolbar` | 176 | 19 | 3 | 0 |
+                  | `renderReplayDialogs` | 49 | 7 | 0 | 0 |
+                  | `renderReplayDatePicker` | 145 | 4 | 1 | 0 |
+                  **Zero prerequisite moves, and zero type moves — the cheapest group of
+                  the phase so far.** Every type the bodies or the props name already
+                  lives outside `ChartWorkspace.tsx`: `ReplayState` and
+                  `ReplayStartPointMode` in `@/lib/replay`, `MenuOption` in
+                  `./toolbar-dropdown`, `Candle` in the market types, and the icons in
+                  `./replay-icons` (already extracted). The only new vocabulary is
+                  `ReplayMenuKey` (1 line) → `types/rendering.ts`, 6.3f's rule for
+                  setters applied again: `setReplayMenu` is a real `Dispatch`, so name
+                  the union rather than narrowing the setter.
+                  All three module-scope reads have callers left behind, so all three
+                  come down as props rather than moving: `TIMEFRAME_OPTIONS` (6 callers
+                  left), `formatTimeframeLabel` (5), `formatReplayDateInput` (1).
+                  `ChartPaneState` stays parked — the toolbar resolves
+                  `(displayPanes[activePaneIndex] ?? activePane).timeframe` to a
+                  `paneTimeframe` string at the boundary (a declared substitution,
+                  applied to **both** sides of the byte-diff), and the date picker takes
+                  `livePaneStatesRef` typed structurally as `{ candles: Candle[] }[]`.
+                  **Split into two commits because the coverage stories differ**, exactly
+                  as 6.3f-1/6.3f-2 were:
+                  - [x] 6.3g-1 `components/replay-toolbar.tsx` — `ReplayToolbar`,
+                        21,767 → 21,606 (−161: the 176-line block for a 19-line
+                        wrapper, plus 4 import lines). Byte-identical body; 174 → 173,
+                        the one deleted line being the `const pane = …` the boundary now
+                        resolves. Removed-line accounting left **nine** orphans and all
+                        nine are the declared changes: the closure header and its `};`,
+                        the `useState` whose union became `ReplayMenuKey`, and the six
+                        lines carrying the two substitutions.
+                        **ESLint caught seven stale imports** — `getReplaySpeedLabel`,
+                        `REPLAY_SPEEDS`, `REPLAY_START_POINT_LABELS` from `@/lib/replay`
+                        and `REPLAY_START_POINT_ICONS`, `REPLAY_START_POINT_MENU_LABELS`,
+                        `REPLAY_START_POINT_ORDER`, `ReplayIcon` from `./replay-icons`,
+                        the last of which leaves that import down to the single
+                        `REPLAY_WEEKDAY_LABELS` the date picker still needs. `tsc` silent
+                        on all seven; **thirteen of seventeen** extractions now. The new
+                        module's own clean pass was canary-checked with an injected
+                        `clamp`.
+                        **Green coverage, and the best of any 6.3 step**: six
+                        `bar-replay.spec.ts` specs (none in the failing 16) drive
+                        `.replay-bar`, the start-point menu → `First available date`,
+                        Play/Pause/Forward and their `hasStartPoint` disabled states,
+                        the 9-item speed menu → `10x`, the interval menu's
+                        `TIMEFRAME_OPTIONS` descriptions (`1 day`/`1 hour`/`1 minute`)
+                        → `1h`, Jump to real-time, and Close replay.
+                  - [x] 6.3g-2 `components/replay-dialogs.tsx` — `ReplayDialogs` with
+                        `ReplayDatePicker` **private** to the module (its only caller is
+                        `ReplayDialogs`; 6.3d-3's rule), 21,606 → 21,424 (−182: the
+                        195-line block for a 15-line wrapper, plus 5 import lines).
+                        Both bodies byte-identical, both correctly indented (no 6.3f
+                        dedent trap), and the only substitution is the one the shape
+                        forces: `renderReplayDatePicker(replayDateDraft)` becomes
+                        `<ReplayDatePicker … />`, normalised on both sides of the diff.
+                        `ReplayDateDraft` → `types/rendering.ts`, which also un-repeats
+                        the inline `{ date; time; month }` the `useState` and the old
+                        parameter both spelled out.
+                        Removed-line accounting left **nine** orphans, all declared: that
+                        substitution, the two closure headers, the `useState`, and the
+                        five lines of the stale imports below.
+                        **ESLint caught three more stale imports** — `DAY_MS`, `HOUR_MS`
+                        (but not `MINUTE_MS`, which still has a caller) and
+                        `REPLAY_WEEKDAY_LABELS`, the last of which emptied the
+                        `./replay-icons` import entirely, so `ChartWorkspace` no longer
+                        imports from it at all. `tsc` silent on all three; **fourteen of
+                        eighteen**. Canary-checked with an injected `clamp`.
+                        **Coverage is partial and the gap is the bigger half.** The leave
+                        dialog is covered — `bar-replay.spec.ts:252` asserts
+                        `dialog[name="Leave current replay?"]` and clicks Leave, and the
+                        save-and-resume assertion at `:262` proves `replaySaveOnLeave`
+                        reaches `closeReplay`. **The 145-line date picker has none**: no
+                        spec ever picks the `Date` start-point mode, so `replayDateDraft`
+                        is never non-null and the calendar never renders in any run. The
+                        whole set of `menuitemradio` names any spec picks is nine, and
+                        `Date` is not among them. Also uncovered: Stay, the backdrop
+                        mousedown, and the "Save this replay" checkbox. Closed with a
+                        throwaway probe.
+                  - [x] Throwaway probe for the gap (deleted), 4 specs, all passing and
+                        **canary-checked** — forcing `leadingBlanks` to 0 in the moved
+                        module failed spec 1 and left 2–4 green. It asserts the Mo–Su
+                        header, the seeded month and its 3 leading blanks, 31 day cells,
+                        27 enabled days against 4 disabled, an all-disabled month past
+                        the feed, that picking the 11th commits fixture bar 223, that
+                        "first available day" commits bar 0, and — for the dialog — Stay
+                        and the save checkbox.
+                        **Two of its assertions were wrong and the code was right**, the
+                        same shape as 6.3c's Escape assertion. The draft is seeded from
+                        the **last** bar, not the first (`ChartWorkspace.tsx:8170`), so
+                        the month on screen is August 2024, not January. And the leave
+                        dialog's `<input type="checkbox">` is visually hidden behind
+                        `.replay-check-box`, so `setChecked` hangs 30 s on "element is
+                        not visible" — click the `.replay-check` label. That is the third
+                        variant of the hover/hidden-control trap after `.wb-tree-actions`
+                        and the favorite star.
+                  - [x] Dirty-gate probe (deleted). Two pixel-only signals, one per moved
+                        component, both asserted **before** the pointer delta:
+                        | Gate | paintsAfterMenuOpen | paintsAfterSaveToggle | pointer |
+                        | --- | ---: | ---: | ---: |
+                        | Intact | 1 | 1 | 14–15 |
+                        | catch-all severed | **0** | **0** | 10 |
+                        `paintsAfterMenuOpen` opens the replay speed dropdown
+                        (`ReplayToolbar` → `setReplayMenu`) and `paintsAfterSaveToggle`
+                        clicks "Save this replay" (`ReplayDialogs` →
+                        `setReplaySaveOnLeave`). Both change **nothing the canvas draws**,
+                        so the only thing that can paint afterwards is the unconditional
+                        catch-all — 6.3f's sharpest-signal rule, applied to both halves of
+                        the group at once.
+                        **A correction to 6.3f's pointer-delta row: the delta does not
+                        reliably halve either.** Here it went 14 → 10, not 14 → 7, because
+                        the probe drives the pointer with a replay running, so hover also
+                        re-renders the legend and the intact tree earns paints the severed
+                        one does not — while the direct pointer marker (one paint per
+                        gapped move, 10) survives severing intact. So the pointer delta is
+                        a *directional* check at best; the load-bearing assertion is
+                        `paintsAfterX` **1 → 0**, which was crisp in both conditions. Do
+                        not assert the absolute *or* the ratio.
+                  - [x] **A probe-teardown trap that cost a whole verification round, and
+                        it will bite anyone who runs the severed-gate canary.** Restoring
+                        `ChartWorkspace.tsx` with `git checkout -- <file>` reverts it to
+                        **HEAD**, not to the pre-canary working tree — so on the second
+                        commit of a two-commit session it silently discards the
+                        extraction you have not committed yet. Nothing complains: the new
+                        module is untracked and still compiles, `tsc` and ESLint pass, and
+                        the full suite passes *on the reverted tree*, so a green
+                        116/15 arrives having never exercised the change. Caught only by
+                        `git status` showing `ChartWorkspace.tsx` unmodified before the
+                        commit. **Back the file up with `cp` and restore from that**, and
+                        check `git status` after any canary. The same reasoning as the
+                        handoff's "a spec existing is not a spec running": a green run
+                        proves nothing until you know which tree it ran against.
+            - [ ] next: **6.3h — the drawing rail**, `renderDrawingToolRail` (320) and
+                  `renderIconToolMenu` (119). The last real call edge in the group, and
+                  the rail itself sets nothing.
             - [ ] then `renderSelectedDrawingToolbar` (1,415 / 43) and
                   `renderWatchlistPage` (501 / 54) — a session each, and they go last.
                   The groups between them are sized in HANDOFF-perf-pass.md under
@@ -717,6 +860,10 @@ amplification, the shared ProScript source key), and **phase 6 started** — see
 | `92d697c` | **6.3d-2** `components/widgetbar-data-window.tsx` + `IndicatorLegendValue` | 23,427 → 23,327 |
 | `5779a87` | **6.3d-3** `components/widgetbar-object-tree.tsx` + `components/widgetbar.tsx` | 23,327 → 23,086 |
 | `6b52365` | **6.3e** `types/indicator-settings.ts` + `components/indicator-settings-fields.tsx` | 23,086 → 22,187 |
+| `0fd137e` | **6.3f-1** `components/instrument-legend.tsx` | 22,187 → 21,995 |
+| `9a9df7e` | **6.3f-2** `components/indicator-legend.tsx` | 21,995 → 21,767 |
+| `9414ef7` | **6.3g-1** `components/replay-toolbar.tsx` | 21,767 → 21,606 |
+| `4f65721` | **6.3g-2** `components/replay-dialogs.tsx` | 21,606 → 21,424 |
 
 **The 25,307 in the previous handoff was wrong by 34 lines** — `e3dc5e8`'s committed tree
 measures 25,341. Corrected here rather than carried forward. Every number in this table is

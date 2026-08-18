@@ -292,6 +292,52 @@ menu and the context menu's individual items; the only specs that touch either
 the pinned failing set. The legend action buttons are hover-revealed, so any test
 clicking Hide, Settings, Remove or More must hover the row first.
 
+### Bar replay
+
+Three modules, all stateless for the same render-loop reason as the widget bar
+and the legends: replay state lives in `ChartWorkspace` and every setter comes
+down as a prop.
+
+`components/replay-icons.tsx` is the glyph vocabulary — the four transport icons,
+the four start-point icons keyed by `ReplayStartPointMode`, their menu labels and
+the Monday-first weekday header.
+
+`components/replay-toolbar.tsx` has `ReplayToolbar`, the `.replay-bar` transport:
+the start-point mode button and its caret, play/pause, step-forward, the speed
+and update-interval readouts, jump-to-real-time and close — plus the three
+dropdowns the caret and the two readouts open. Everything but the mode button and
+close is disabled until a start point exists. The interval menu only offers
+timeframes that divide the chart bar exactly, because a partial sub-bar cannot
+close the chart bar cleanly.
+
+`components/replay-dialogs.tsx` has `ReplayDialogs`, replay's two modal surfaces,
+with `ReplayDatePicker` private to the module since `ReplayDialogs` is its only
+caller. The picker is a Monday-first UTC calendar seeded from the **last** bar in
+the pane, not the first, and it disables every day the feed does not cover;
+building the date string from local getters rather than UTC ones would shift the
+picked bar by the viewer's offset. The leave dialog is the save-or-discard
+confirmation, and it only appears once something has actually been replayed —
+closing a replay whose cursor was never set has nothing to lose or to save, so it
+closes directly.
+
+Neither component names `ChartPaneState`: the toolbar takes the one field it
+reads as a `paneTimeframe` string resolved at the boundary, and the picker takes
+`livePaneStatesRef` typed structurally as `{ candles: Candle[] }[]`.
+`ReplayMenuKey` and `ReplayDateDraft` moved to `types/rendering.ts` so the props
+can name them rather than narrowing the setters. `TIMEFRAME_OPTIONS`,
+`formatTimeframeLabel` and `formatReplayDateInput` all stay in `ChartWorkspace`,
+which still has callers for each, and arrive as props.
+
+Coverage is the most lopsided of any extracted surface. The toolbar is the
+best-covered thing 6.3 has moved — six green `bar-replay.spec.ts` specs drive the
+start-point menu, the transport and its disabled states, the speed menu, the
+interval menu and both exits. The **date picker has none**: no spec anywhere
+picks the `Date` start-point mode, so `replayDateDraft` is never non-null and the
+calendar never renders during a suite run. Of the leave dialog, only the visible
+state and the Leave button are covered — not Stay, the backdrop, or the save
+checkbox, whose real `<input>` is visually hidden behind `.replay-check-box`, so
+a test must click the `.replay-check` label rather than the input.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

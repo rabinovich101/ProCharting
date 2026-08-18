@@ -53,12 +53,9 @@ import {
   createReplayState,
   findReplayCursorIndex,
   getReplayCandles,
-  getReplaySpeedLabel,
   getReplaySubBarKey,
   getReplaySubStepCount,
   isSavedReplay,
-  REPLAY_SPEEDS,
-  REPLAY_START_POINT_LABELS,
   REPLAY_STORAGE_KEY,
   type ReplayStartPointMode,
   type ReplayState,
@@ -138,8 +135,6 @@ import {
   type Venue,
 } from '@/features/chart/lib/symbol-venue';
 import {
-  DAY_MS,
-  HOUR_MS,
   MINUTE_MS,
   TIMEFRAME_INTERVAL_MS,
   TIMELINE_STEPS,
@@ -306,6 +301,8 @@ import type {
   PriceScaleMode,
   PriceScalePosition,
   RailZoomMarquee,
+  ReplayDateDraft,
+  ReplayMenuKey,
   SettingsTab,
   ThemeName,
   ViewRange,
@@ -376,13 +373,8 @@ import {
   PriceFlash,
   type MarketSession,
 } from './market-session';
-import {
-  REPLAY_START_POINT_ICONS,
-  REPLAY_START_POINT_MENU_LABELS,
-  REPLAY_START_POINT_ORDER,
-  REPLAY_WEEKDAY_LABELS,
-  ReplayIcon,
-} from './replay-icons';
+import { ReplayDialogs } from './replay-dialogs';
+import { ReplayToolbar } from './replay-toolbar';
 import { WbIcon } from './widgetbar-icon';
 import { Widgetbar } from './widgetbar';
 import { WidgetbarDataWindow } from './widgetbar-data-window';
@@ -5253,8 +5245,8 @@ function ChartWorkspaceContent() {
   const replayPendingSubBarsRef = useRef<Set<string>>(new Set());
   const [replayLeaveOpen, setReplayLeaveOpen] = useState(false);
   const [replaySaveOnLeave, setReplaySaveOnLeave] = useState(true);
-  const [replayMenu, setReplayMenu] = useState<'start' | 'speed' | 'interval' | null>(null);
-  const [replayDateDraft, setReplayDateDraft] = useState<{ date: string; time: string; month: number } | null>(null);
+  const [replayMenu, setReplayMenu] = useState<ReplayMenuKey | null>(null);
+  const [replayDateDraft, setReplayDateDraft] = useState<ReplayDateDraft | null>(null);
 
   // The single seam between live state and everything that draws. Truncating from the
   // right preserves index space, so view ranges, drawing anchors and indicator series all
@@ -19005,378 +18997,43 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
 
-  const renderReplayToolbar = () => {
-    if (!replay) return null;
+  const renderReplayToolbar = () => (
+    <ReplayToolbar
+      replay={replay}
+      paneTimeframe={(displayPanes[activePaneIndex] ?? activePane).timeframe}
+      replayMenu={replayMenu}
+      setReplayMenu={setReplayMenu}
+      timeframeOptions={TIMEFRAME_OPTIONS}
+      getReplayIntervalOptions={getReplayIntervalOptions}
+      getReplayUpdateIntervalLabel={getReplayUpdateIntervalLabel}
+      formatTimeframeLabel={formatTimeframeLabel}
+      rearmReplayStartPoint={rearmReplayStartPoint}
+      setReplayStartPointMode={setReplayStartPointMode}
+      toggleReplayPlaying={toggleReplayPlaying}
+      stepReplayForward={stepReplayForward}
+      setReplaySpeed={setReplaySpeed}
+      setReplayUpdateInterval={setReplayUpdateInterval}
+      closeReplay={closeReplay}
+      requestCloseReplay={requestCloseReplay}
+    />
+  );
 
-    const pane = displayPanes[activePaneIndex] ?? activePane;
-    const hasStartPoint = replay.cursorTime !== null;
-    const intervalOptions = getReplayIntervalOptions(pane.timeframe);
-    const StartPointIcon = REPLAY_START_POINT_ICONS[replay.startPointMode];
-
-    return (
-      <div className="replay-bar" role="toolbar" aria-label="Bar replay">
-        <button
-          type="button"
-          className="replay-btn replay-mode"
-          data-active={replay.picking ? 'true' : 'false'}
-          onClick={rearmReplayStartPoint}
-        >
-          <StartPointIcon size={16} strokeWidth={1.5} />
-          <span>{REPLAY_START_POINT_LABELS[replay.startPointMode]}</span>
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-caret"
-          aria-label="Select starting point"
-          title="Select starting point"
-          aria-haspopup="menu"
-          aria-expanded={replayMenu === 'start'}
-          onClick={() => setReplayMenu((current) => (current === 'start' ? null : 'start'))}
-        >
-          <ChevronDown aria-hidden="true" size={16} strokeWidth={1.6} />
-        </button>
-
-        <span className="replay-sep" aria-hidden="true" />
-
-        <button
-          type="button"
-          className="replay-btn"
-          aria-label={replay.playing ? 'Pause' : 'Play'}
-          title={replay.playing ? 'Pause — Shift + ↓' : 'Play — Shift + ↓'}
-          data-active={replay.playing ? 'true' : 'false'}
-          disabled={!hasStartPoint}
-          onClick={toggleReplayPlaying}
-        >
-          <ReplayIcon name={replay.playing ? 'pause' : 'play'} />
-        </button>
-        <button
-          type="button"
-          className="replay-btn"
-          aria-label="Forward"
-          title="Forward — Shift + →"
-          disabled={!hasStartPoint}
-          onClick={stepReplayForward}
-        >
-          <ReplayIcon name="forward" />
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-value"
-          aria-label="Replay speed"
-          title="Replay speed"
-          aria-haspopup="menu"
-          aria-expanded={replayMenu === 'speed'}
-          disabled={!hasStartPoint}
-          onClick={() => setReplayMenu((current) => (current === 'speed' ? null : 'speed'))}
-        >
-          {getReplaySpeedLabel(replay.speedMs)}
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-value"
-          aria-label="Update interval"
-          title="Update interval"
-          aria-haspopup="menu"
-          aria-expanded={replayMenu === 'interval'}
-          disabled={!hasStartPoint || intervalOptions.length <= 1}
-          onClick={() => setReplayMenu((current) => (current === 'interval' ? null : 'interval'))}
-        >
-          {getReplayUpdateIntervalLabel(pane.timeframe)}
-        </button>
-
-        <span className="replay-sep" aria-hidden="true" />
-
-        <button
-          type="button"
-          className="replay-btn"
-          aria-label="Jump to real-time chart"
-          title="Jump to real-time chart"
-          disabled={!hasStartPoint}
-          onClick={() => closeReplay(false)}
-        >
-          <ReplayIcon name="realtime" />
-        </button>
-        <button
-          type="button"
-          className="replay-btn"
-          aria-label="Close replay"
-          title="Close replay"
-          onClick={requestCloseReplay}
-        >
-          <X aria-hidden="true" size={16} strokeWidth={1.6} />
-        </button>
-
-        {replayMenu === 'start' && (
-          <div className="replay-menu replay-menu-start" role="menu" aria-label="Select starting point">
-            <div className="replay-menu-eyebrow">Select starting point</div>
-            {REPLAY_START_POINT_ORDER.map((mode) => {
-              const Icon = REPLAY_START_POINT_ICONS[mode];
-
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  className="replay-menu-item"
-                  role="menuitemradio"
-                  aria-checked={replay.startPointMode === mode}
-                  data-active={replay.startPointMode === mode ? 'true' : 'false'}
-                  onClick={() => setReplayStartPointMode(mode)}
-                >
-                  <Icon className="replay-menu-glyph" size={16} strokeWidth={1.5} />
-                  <span className="replay-menu-label">{REPLAY_START_POINT_MENU_LABELS[mode]}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {replayMenu === 'speed' && (
-          <div className="replay-menu replay-menu-speed" role="menu" aria-label="Replay speed">
-            <div className="replay-menu-eyebrow">Replay speed</div>
-            {REPLAY_SPEEDS.map((speed) => (
-              <button
-                key={speed.label}
-                type="button"
-                className="replay-menu-item"
-                role="menuitemradio"
-                aria-checked={replay.speedMs === speed.ms}
-                data-active={replay.speedMs === speed.ms ? 'true' : 'false'}
-                onClick={() => setReplaySpeed(speed.ms)}
-              >
-                <span className="replay-menu-label">{speed.label}</span>
-                <span className="replay-menu-hint">{speed.description}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {replayMenu === 'interval' && (
-          <div className="replay-menu replay-menu-interval" role="menu" aria-label="Update interval">
-            <div className="replay-menu-eyebrow">Update interval</div>
-            {intervalOptions.map((interval) => {
-              const selected =
-                interval === pane.timeframe
-                  ? replay.updateInterval === null
-                  : replay.updateInterval === interval;
-
-              return (
-                <button
-                  key={interval}
-                  type="button"
-                  className="replay-menu-item"
-                  role="menuitemradio"
-                  aria-checked={selected}
-                  data-active={selected ? 'true' : 'false'}
-                  onClick={() => setReplayUpdateInterval(pane.timeframe, interval)}
-                >
-                  <span className="replay-menu-label">
-                    {TIMEFRAME_OPTIONS.find((option) => option.value === interval)?.description ?? interval}
-                  </span>
-                  <span className="replay-menu-hint">{formatTimeframeLabel(interval)}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const renderReplayDialogs = () => {
-    if (!replay) return null;
-
-    return (
-      <>
-        {replayDateDraft && renderReplayDatePicker(replayDateDraft)}
-        {replayLeaveOpen && (
-          <div className="header-modal-backdrop" onMouseDown={() => setReplayLeaveOpen(false)}>
-            <div
-              className="header-modal replay-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Leave current replay?"
-              onMouseDown={(event) => event.stopPropagation()}
-            >
-              <div className="header-modal-title">
-                <strong>Leave current replay?</strong>
-                <button type="button" aria-label="Close menu" onClick={() => setReplayLeaveOpen(false)}>
-                  ×
-                </button>
-              </div>
-              <div className="replay-dialog-body">
-                <span>You can continue this replay later by saving it.</span>
-                <label className="replay-check" data-checked={replaySaveOnLeave ? 'true' : 'false'}>
-                  <input
-                    type="checkbox"
-                    checked={replaySaveOnLeave}
-                    onChange={(event) => setReplaySaveOnLeave(event.target.checked)}
-                  />
-                  <span className="replay-check-box" aria-hidden="true">
-                    {replaySaveOnLeave && <Check size={11} strokeWidth={2.6} />}
-                  </span>
-                  Save this replay
-                </label>
-              </div>
-              <div className="replay-dialog-actions">
-                <button type="button" onClick={() => setReplayLeaveOpen(false)}>
-                  Stay
-                </button>
-                <button type="button" className="settings-ok" onClick={() => closeReplay(replaySaveOnLeave)}>
-                  Leave
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  };
-
-  const renderReplayDatePicker = (draft: { date: string; time: string; month: number }) => {
-    const pane = livePaneStatesRef.current[activePaneIndex] ?? livePaneStatesRef.current[0];
-    const firstAvailable = pane?.candles[0]?.time ?? null;
-    const lastAvailable = pane?.candles[pane.candles.length - 1]?.time ?? null;
-    const monthDate = new Date(draft.month);
-    const year = monthDate.getUTCFullYear();
-    const month = monthDate.getUTCMonth();
-    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-    // Monday-first, matching the reference's Mo–Su header.
-    const leadingBlanks = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
-    const shiftMonth = (delta: number) =>
-      setReplayDateDraft((current) =>
-        current ? { ...current, month: Date.UTC(year, month + delta, 1) } : current
-      );
-    const commit = (timestamp: number) => {
-      setReplayDateDraft(null);
-      startReplayAtDate(timestamp);
-    };
-    const parseDraft = () => {
-      const [hours, minutes] = draft.time.split(':').map((part) => Number.parseInt(part, 10));
-      const parsed = Date.parse(`${draft.date}T00:00:00Z`);
-      if (!Number.isFinite(parsed)) return null;
-
-      return (
-        parsed +
-        (Number.isFinite(hours) ? hours * HOUR_MS : 0) +
-        (Number.isFinite(minutes) ? minutes * MINUTE_MS : 0)
-      );
-    };
-
-    return (
-      <div className="header-modal-backdrop" onMouseDown={() => setReplayDateDraft(null)}>
-        <div
-          className="header-modal replay-date-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Select date"
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          <div className="header-modal-title">
-            <strong>Select date</strong>
-            <button type="button" aria-label="Close menu" onClick={() => setReplayDateDraft(null)}>
-              ×
-            </button>
-          </div>
-          <div className="replay-calendar">
-            <div className="replay-calendar-fields">
-              <input
-                className="replay-calendar-date"
-                type="text"
-                inputMode="numeric"
-                aria-label="Date"
-                value={draft.date}
-                onChange={(event) =>
-                  setReplayDateDraft((current) => (current ? { ...current, date: event.target.value } : current))
-                }
-              />
-              <input
-                className="replay-calendar-time"
-                type="text"
-                inputMode="numeric"
-                aria-label="Time"
-                value={draft.time}
-                onChange={(event) =>
-                  setReplayDateDraft((current) => (current ? { ...current, time: event.target.value } : current))
-                }
-              />
-            </div>
-            <div className="replay-calendar-nav">
-              <button type="button" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
-                <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
-              </button>
-              <strong>
-                {monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
-              </strong>
-              <button type="button" aria-label="Next month" onClick={() => shiftMonth(1)}>
-                <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
-              </button>
-            </div>
-            <div className="replay-calendar-grid">
-              {REPLAY_WEEKDAY_LABELS.map((label) => (
-                <span key={label} className="replay-calendar-dow">
-                  {label}
-                </span>
-              ))}
-              {Array.from({ length: leadingBlanks }, (_unused, index) => (
-                <span key={`blank-${index}`} />
-              ))}
-              {Array.from({ length: daysInMonth }, (_unused, index) => {
-                const day = index + 1;
-                const timestamp = Date.UTC(year, month, day);
-                // Only days the feed actually covers can start a replay.
-                const unavailable =
-                  firstAvailable === null ||
-                  lastAvailable === null ||
-                  timestamp < firstAvailable - DAY_MS ||
-                  timestamp > lastAvailable;
-                const selected = draft.date === formatReplayDateInput(timestamp);
-
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    className="replay-calendar-day"
-                    data-active={selected ? 'true' : 'false'}
-                    disabled={unavailable}
-                    onClick={() =>
-                      setReplayDateDraft((current) =>
-                        current ? { ...current, date: formatReplayDateInput(timestamp) } : current
-                      )
-                    }
-                  >
-                    {day}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              className="replay-calendar-firstday"
-              disabled={firstAvailable === null}
-              onClick={() => firstAvailable !== null && commit(firstAvailable)}
-            >
-              Select the first available day
-            </button>
-          </div>
-          <div className="replay-dialog-actions">
-            <button type="button" onClick={() => setReplayDateDraft(null)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="settings-ok"
-              onClick={() => {
-                const timestamp = parseDraft();
-                if (timestamp !== null) commit(timestamp);
-              }}
-            >
-              Select
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderReplayDialogs = () => (
+    <ReplayDialogs
+      replay={replay}
+      replayDateDraft={replayDateDraft}
+      setReplayDateDraft={setReplayDateDraft}
+      replayLeaveOpen={replayLeaveOpen}
+      setReplayLeaveOpen={setReplayLeaveOpen}
+      replaySaveOnLeave={replaySaveOnLeave}
+      setReplaySaveOnLeave={setReplaySaveOnLeave}
+      closeReplay={closeReplay}
+      activePaneIndex={activePaneIndex}
+      livePaneStatesRef={livePaneStatesRef}
+      startReplayAtDate={startReplayAtDate}
+      formatReplayDateInput={formatReplayDateInput}
+    />
+  );
 
   const renderContentToolDialog = () => {
     if (!contentToolDialog) return null;
