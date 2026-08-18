@@ -11,7 +11,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
@@ -239,6 +238,7 @@ import {
 import type {
   CursorMenuEntry,
   DrawingMenuEntry,
+  DrawingMenuId,
   DrawingToolId,
   IconDrawingToolId,
   IconToolTab,
@@ -340,7 +340,6 @@ import {
   FORECAST_TOOL_ICONS,
   FORECAST_TOOL_MENU_ENTRIES,
   ICON_TOOL_ICONS,
-  ICON_TOOL_TABS,
   LINE_TOOL_MENU_ENTRIES,
   PATTERN_TOOL_ICONS,
   PATTERN_TOOL_MENU_ENTRIES,
@@ -349,16 +348,15 @@ import {
   TEXT_TOOL_ICONS,
   TEXT_TOOL_MENU_ENTRIES,
 } from '../data/drawing-tool-catalog';
-import { EMOJI_CATEGORIES, twemojiSvgUrl } from '../data/emoji-data';
+import { EMOJI_CATEGORIES } from '../data/emoji-data';
 import {
   ICON_CATEGORIES,
   ICON_TOKEN_PREFIX,
-  STICKER_EMOJIS,
-  iconSvgDataUrl,
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
 import { DrawingTextEditor } from './drawing-text-editor';
-import { CursorMenuEntryItem, DrawingMenuEntryItem, EmojiGlyphCell } from './drawing-tool-menu-items';
+import { CursorMenuEntryItem, DrawingMenuEntryItem } from './drawing-tool-menu-items';
+import { IconToolMenu } from './icon-tool-menu';
 import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
@@ -431,16 +429,6 @@ type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
-type DrawingMenuId =
-  | 'cursor'
-  | 'line-tools'
-  | 'fib-tools'
-  | 'pattern-tools'
-  | 'forecast-tools'
-  | 'shape-tools'
-  | 'text-tools'
-  | 'icon-tools'
-  | 'magnet';
 interface ChartDragState {
   mode: ChartDragMode;
   paneIndex: number;
@@ -16457,136 +16445,21 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     if (activeIconToolTab === 'emojis') setActiveEmojiCategory(EMOJI_CATEGORIES[0].id);
     else if (activeIconToolTab === 'icons') setActiveIconCategory(ICON_CATEGORIES[0].id);
   }, [activeDrawingMenu, activeIconToolTab]);
-  const renderEmojiGlyphCell = (char: string, name: string, size: number) => (
-    <EmojiGlyphCell
-      key={char}
-      char={char}
-      name={name}
-      size={size}
+  const renderIconToolMenu = () => (
+    <IconToolMenu
+      theme={theme}
+      activeIconToolTab={activeIconToolTab}
+      setActiveIconToolTab={setActiveIconToolTab}
+      activeEmojiCategory={activeEmojiCategory}
+      activeIconCategory={activeIconCategory}
       activeDrawingTool={activeDrawingTool}
       selectedIconDrawingValue={selectedIconDrawingValue}
       selectIconDrawingItem={selectIconDrawingItem}
+      selectIconCategory={selectIconCategory}
+      handleIconToolScroll={handleIconToolScroll}
+      iconToolScrollRef={iconToolScrollRef}
     />
   );
-  const renderIconToolMenu = () => {
-    // Icons paint with the theme foreground; emoji/stickers are full-colour Twemoji.
-    const iconPickerColor = theme === 'dark' ? '#d1d4dc' : '#131722';
-    let categoryBar: ReactNode = null;
-    let scrollBody: ReactNode = null;
-
-    if (activeIconToolTab === 'emojis') {
-      // Top bar = scroll-to anchors; the body is one continuous, section-headed scroll (TradingView).
-      categoryBar = (
-        <div className="icon-tool-categories" role="tablist" aria-label="Emoji categories">
-          {EMOJI_CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={activeEmojiCategory === c.id}
-              aria-label={c.label}
-              title={c.label}
-              className="icon-tool-category"
-              data-active={activeEmojiCategory === c.id}
-              onClick={() => selectIconCategory(c.id)}
-            >
-              <img className="icon-tool-category-img" src={twemojiSvgUrl(c.icon)} alt="" aria-hidden="true" draggable={false} />
-            </button>
-          ))}
-        </div>
-      );
-      scrollBody = EMOJI_CATEGORIES.map((c) => (
-        <section key={c.id} className="icon-tool-section" data-cat={c.id}>
-          <div className="icon-tool-section-label">{c.label}</div>
-          <div className="icon-tool-grid" role="group" aria-label={c.label}>
-            {c.emojis.map((emoji) => renderEmojiGlyphCell(emoji.c, emoji.n, 28))}
-          </div>
-        </section>
-      ));
-    } else if (activeIconToolTab === 'stickers') {
-      scrollBody = (
-        <section className="icon-tool-section" data-cat="stickers">
-          <div className="icon-tool-section-label">Stickers</div>
-          <div className="icon-tool-grid icon-tool-grid-stickers" role="group" aria-label="Stickers">
-            {STICKER_EMOJIS.map((emoji) => renderEmojiGlyphCell(emoji.c, emoji.n, 44))}
-          </div>
-        </section>
-      );
-    } else {
-      categoryBar = (
-        <div className="icon-tool-categories" role="tablist" aria-label="Icon categories">
-          {ICON_CATEGORIES.map((c) => {
-            const rep = c.glyphs.find((g) => g.id === c.icon) ?? c.glyphs[0];
-            return (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={activeIconCategory === c.id}
-                aria-label={c.label}
-                title={c.label}
-                className="icon-tool-category"
-                data-active={activeIconCategory === c.id}
-                onClick={() => selectIconCategory(c.id)}
-              >
-                <img className="icon-tool-category-svg" src={iconSvgDataUrl(rep.svg, iconPickerColor)} alt="" aria-hidden="true" draggable={false} />
-              </button>
-            );
-          })}
-        </div>
-      );
-      scrollBody = ICON_CATEGORIES.map((c) => (
-        <section key={c.id} className="icon-tool-section" data-cat={c.id}>
-          <div className="icon-tool-section-label">{c.label}</div>
-          <div className="icon-tool-grid" role="group" aria-label={c.label}>
-            {c.glyphs.map((glyph) => {
-              const token = `${ICON_TOKEN_PREFIX}${glyph.id}`;
-              const active = activeDrawingTool === 'emoji' && selectedIconDrawingValue === token;
-              return (
-                <button
-                  key={glyph.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={active}
-                  aria-label={glyph.name}
-                  title={glyph.name}
-                  className="icon-tool-item icon-tool-item-vector"
-                  data-active={active}
-                  onClick={() => selectIconDrawingItem(token, 28)}
-                >
-                  <img className="icon-tool-svg" src={iconSvgDataUrl(glyph.svg, iconPickerColor)} alt="" aria-hidden="true" draggable={false} />
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ));
-    }
-
-    return (
-      <div className="drawing-tool-menu icon-tools-menu" role="menu" aria-label="Icons">
-        {categoryBar}
-        <div className="icon-tool-scroll" ref={iconToolScrollRef} onScroll={handleIconToolScroll}>
-          {scrollBody}
-        </div>
-        <div className="icon-tool-tabs" role="tablist" aria-label="Icon types">
-          {ICON_TOOL_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              role="tab"
-              aria-selected={activeIconToolTab === tab.value}
-              className="icon-tool-tab"
-              data-active={activeIconToolTab === tab.value}
-              onClick={() => setActiveIconToolTab(tab.value)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  };
   const renderDrawingMenuEntry = (entry: DrawingMenuEntry) => (
     <DrawingMenuEntryItem
       key={entry.type === 'section' ? entry.label : entry.id}
