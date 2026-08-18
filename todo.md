@@ -961,15 +961,26 @@ the bundle half of that table.
                   times: the pinned 16 minus `signed-out-auth.spec.ts:1336`.
                   `signed-out-auth.spec.ts:1262` was green in both runs, so the alerts
                   page's covered half genuinely ran.
-            - [ ] next: **6.3j — `renderWatchlistPage`** (501 / 54), then **6.3k —
-                  `renderSelectedDrawingToolbar`** (1,415 / 43), a session each, and
-                  **6.3l — `renderPaneOverlays`** (61) last of all, after everything it
-                  calls. Re-measured on `fc5b13f`: **3 closures, 1,977 lines** still
-                  inline. The scan also prints `renderDrawingToolRail` at 37 and
-                  `renderIndicatorLegend` at 31; both are thin wrappers, not work
-                  remaining — the rail's clears the 25-line threshold on 33 props alone.
-                  Re-survey each before sizing it; the `free` column has been wrong in
-                  both directions on every step so far.
+            - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
+                  6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
+                  (1,415) and `renderPaneOverlays` (61), which is a rider once its last
+                  dependency is gone and which closes 6.3. Re-measured on `fc5b13f`:
+                  **3 closures, 1,977 lines** still inline. The scan also prints
+                  `renderDrawingToolRail` at 37 and `renderIndicatorLegend` at 31; both
+                  are thin wrappers, not work remaining.
+                  **The survey for all three is already done** — see "Pre-built survey
+                  for 6.3j–6.3l" in the handoff, run at the end of the 6.3i session when
+                  verification had already finished and the time was free. Extents, arrow
+                  forms, free-name counts, the module-scope callers-left-behind split and
+                  a coverage map with every spec resolved to its enclosing test and
+                  cross-checked against the pinned failing list. **Do not redo it.** The
+                  survey table is wrong about all three, and in a direction that matters:
+                  `renderSelectedDrawingToolbar` has the *narrowest* component surface of
+                  the three (25, not the billed 43) and the widest module-scope one (31
+                  declarations, 17 of which move in with it — 6.3a's shape at a quarter
+                  the size). The only per-closure work left is the false-positive pass:
+                  grep each candidate's real occurrences before writing it into a prop
+                  interface.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 
