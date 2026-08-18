@@ -186,6 +186,46 @@ executes. Verify changes here by placing one through the "Text and notes" menu
 and asserting the editor's box is non-trivial and that the committed text raises
 the plot's non-background pixel count.
 
+`components/pane-overlays.tsx` is what sits on top of one pane's canvas, and it
+is the fan-out point for everything above: the instrument and indicator legends
+and their context menu, the selected-drawing toolbar, the inline text editor, the
+rail's zoom marquee, and the pane's loading / error / empty states. The five
+sub-surfaces arrive as `(paneIndex) => ReactNode` render props rather than as
+elements, so only what a pane needs is built. It reads the panes structurally —
+`{ loading, error, candles }` — rather than naming `ChartPaneState`, which is
+still parked in `ChartWorkspace`.
+
+It is the only path to the two legends and the drawing toolbar, so the green
+specs that assert those (`stock-symbols.spec.ts:424` on the OHLC legend,
+`indicator-pane-sizes.spec.ts:343` on the toolbar) cover its mount. Its own three
+state panels and the zoom marquee have no spec — the two that mention "Loading
+market data" assert its absence — so changes there need a probe.
+
+`components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
+the selected drawing, and the largest component 6.3 produced. It renders a quick
+row (drag handle, templates, colour, text, line width, line style, settings,
+alert, lock, delete, more), one popover per menu id, and — behind the settings
+button — a four-tab dialog (Style / Text / Coordinates / Visibility). Two nested
+render closures, `renderToolbarPanel` and `renderDrawingSettingsDialog`, stay
+private inside it. The fifteen option catalogs it reads
+(`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`) and
+`isFibExtendableDrawingTool` are private to the module; the predicates with
+callers elsewhere (`isFibDrawingTool`, `isTextDrawingTool`,
+`isChannelDrawingTool`, …) come down as props rather than being duplicated.
+
+Two menu shapes are worth knowing before writing a test against it. Only the
+`more` and `templates` popovers carry `role="menu"`; every other panel is a
+`role="group"` named `Drawing <id> menu`. And the `more` menu's two branches
+(`Visual order`, `Visibility on intervals`) are hover-revealed submenus, so
+reaching their rows directly hangs on "element is not visible". Delete is
+`disabled` while the drawing is locked rather than refusing with a message —
+the "Unlock drawing to delete it" status belongs to the keyboard path in
+`ChartWorkspace`.
+
+Only the mount is covered by e2e: `indicator-pane-sizes.spec.ts:343` asserts the
+toolbar appears and disappears as panes move, collapse and restore, but no spec
+clicks a control inside it. Changes to any control need a throwaway probe.
+
 `components/content-tool-dialog.tsx` is the modal that stands between picking a
 content tool and a drawing existing. The image, post and idea tools are the only
 three that cannot place anything from the click alone, so `handlePointerDown`
@@ -204,6 +244,16 @@ changes to this file unless you write a probe.
 
 ### The right-hand widget bar
 
+`features/chart/types/watchlist.ts` owns the watchlist domain's vocabulary —
+`WatchlistQuote` and `StockSessionQuote` (the regular and extended-hours
+read-outs), `WatchlistList`/`WatchlistSection` (the saved multi-list model), and
+`WatchlistColumnSettings`/`WatchlistDisplaySettings` (the ⋯ menu's state). The
+symbol catalog's own types, `SymbolSearchOption` and `SymbolSearchCategory`,
+live beside `Candle` in `features/chart/types/market.ts`. Both moves exist so
+component props can name these shapes instead of duplicating a narrowed
+structural stand-in per module; `ChartWorkspace` imports them back and remains
+the only writer.
+
 `features/chart/lib/widgetbar-format.ts` owns the widget bar's cell conventions,
 which are TradingView's and not the chart's: `formatWbPrice` carries the
 *symbol's* precision rather than a magnitude guess (so XRP reads 1.0802 and not
@@ -214,7 +264,7 @@ dispatches the asset-details table's per-field formats on top of those.
 `WB_NARROW_SPACE`, `WB_MINUS` (U+2212, not a hyphen) and `wbPriceDecimals` have
 no callers outside the module and stay private.
 
-Four components render it, all of them stateless:
+Five components render it, all of them stateless:
 `components/widgetbar.tsx` is the shell — resizer, collapse toggle, the open
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
@@ -234,7 +284,26 @@ vocabulary the same way the object tree owns its tab union. Nothing behind the
 page is wired to a real alerts backend yet — every toolbar button is inert and
 the list is always empty.
 
-**None of the four owns state, and that is load-bearing rather than stylistic.**
+`components/watchlist-page.tsx` is the Watchlist page, and the largest of the
+five: the saved list on top, a drag handle, and the details read-out for the
+active symbol below it. The list half carries the "Watchlist ⌄" menu (share,
+alert, copy, rename, add section, clear, create, upload, open), the ⋯ settings
+menu (table view, the four optional columns, logo, and ticker-vs-name display),
+and per-section collapse and inline rename. Rows render in two shapes off
+`tableView` — a two-line compact button, or a grid whose first 12px track is the
+session-badge cell so the badge costs the symbol name no room. The details half
+reads `ASSET_DETAIL_STANDARDS` for the active symbol's asset type and prints its
+fields through `formatAssetDetailValue`, with the extended-hours block appearing
+only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
+`getAssetStatusLabel` and `getBaseVolumeLabel` are private to it; `SymbolLogo`
+and the two symbol→label helpers that keep callers behind
+(`getSymbolAssetType`, `getSymbolMarketDescription`) come from elsewhere.
+
+Only the details half is covered by e2e: three green `stock-symbols.spec.ts`
+tests read `.wb-details` for stock, crypto and futures. The list, both menus and
+both setters have no spec, so changes there need a throwaway probe.
+
+**None of the five owns state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
 render of `ChartWorkspace`" (see the Chart Render Loop Contract below). A child
 holding its own `useState` would re-render alone on a click, the gate would stay
@@ -2610,7 +2679,17 @@ available. Crypto instruments then try TradingView's base-currency CDN SVG and t
 shared `lib/assetIcons.ts` CoinCap slug rules; stock, index, and expression rows do
 not issue crypto-logo requests. Missing or failed publisher images reveal a compact
 venue-aware vector glyph, so every symbol surface retains a visible icon without
-claiming that a generic mark is an official asset logo. The Symbol search exchange
+claiming that a generic mark is an official asset logo. The fallback ladder itself lives in
+`features/chart/components/symbol-logo.tsx`: `SymbolLogo` builds a deduplicated
+source list (the option's own `iconUrl`, then the TradingView CDN SVG, then the
+CoinCap slug — the last two only for venues that have crypto logos), renders the
+first, and walks to the next on `onError` through a `data-icon-source-index`
+attribute, hiding the image once the list is exhausted so the venue glyph behind
+it shows through. It is rendered from four places across two modules — the
+instrument header badge, the symbol-search result rows, the watchlist rows and
+the details widget — which is why it is a module rather than a closure.
+
+The Symbol search exchange
 column is separate from those asset-logo rules: the local
 `features/chart/components/exchange-logo.tsx` component renders a decorative mark
 beside the visible exchange name. The user-owned files in `public/exchanges` provide

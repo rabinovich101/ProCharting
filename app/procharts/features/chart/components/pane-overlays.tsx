@@ -1,0 +1,99 @@
+import type { ReactNode } from 'react';
+
+import type { RailZoomMarquee } from '@/features/chart/types/rendering';
+
+interface PaneOverlaysProps {
+  paneIndex: number;
+  attachLegendRef: boolean;
+  /**
+   * Structurally narrowed from `ChartPaneState[]`: the overlays only need the
+   * three fields below, and `ChartPaneState` is still parked in `ChartWorkspace`.
+   */
+  displayPanes: ReadonlyArray<{ loading: boolean; error: string | null; candles: readonly unknown[] }>;
+  railZoomMarquee: RailZoomMarquee | null;
+  renderDrawingTextEditor: (paneIndex: number) => ReactNode;
+  renderIndicatorLegend: (paneIndex: number, attachLegendRef: boolean) => ReactNode;
+  renderInstrumentLegend: (paneIndex: number) => ReactNode;
+  renderLegendContextMenu: () => ReactNode;
+  renderSelectedDrawingToolbar: (paneIndex: number) => ReactNode;
+  retryPane: (paneIndex: number) => void;
+}
+
+/**
+ * Everything drawn on top of one pane's canvas: the two legends and their context
+ * menu, the selected-drawing toolbar, the inline text editor, the rail's zoom
+ * marquee, and the loading / error / empty states. The five sub-surfaces arrive as
+ * render props so only the ones a pane actually needs are built.
+ */
+export function PaneOverlays({
+  paneIndex,
+  attachLegendRef,
+  displayPanes,
+  railZoomMarquee,
+  renderDrawingTextEditor,
+  renderIndicatorLegend,
+  renderInstrumentLegend,
+  renderLegendContextMenu,
+  renderSelectedDrawingToolbar,
+  retryPane,
+}: PaneOverlaysProps) {
+  // Overlays sit on top of the drawn chart, so they read the same truncated series.
+  const pane = displayPanes[paneIndex];
+  if (!pane) return null;
+
+  return (
+    <>
+      {renderInstrumentLegend(paneIndex)}
+      {renderIndicatorLegend(paneIndex, attachLegendRef)}
+      {renderLegendContextMenu()}
+      {renderSelectedDrawingToolbar(paneIndex)}
+      {renderDrawingTextEditor(paneIndex)}
+
+      {railZoomMarquee &&
+        railZoomMarquee.paneIndex === paneIndex &&
+        railZoomMarquee.width > 0 &&
+        railZoomMarquee.height > 0 && (
+          <div
+            className="chart-zoom-marquee"
+            style={{
+              left: railZoomMarquee.left,
+              top: railZoomMarquee.top,
+              width: railZoomMarquee.width,
+              height: railZoomMarquee.height,
+            }}
+          />
+        )}
+
+      {pane.loading && (
+        <div className="chart-overlay">
+          <div className="loading-panel">
+            <span className="loading-line" />
+            <span className="loading-line short" />
+            <span className="state-copy">Loading market data</span>
+          </div>
+        </div>
+      )}
+
+      {!pane.loading && pane.error && (
+        <div className="chart-overlay">
+          <div className="state-panel">
+            <strong>Market data unavailable</strong>
+            <span>{pane.error}</span>
+            <button type="button" onClick={() => retryPane(paneIndex)}>
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!pane.loading && !pane.error && pane.candles.length === 0 && (
+        <div className="chart-overlay">
+          <div className="state-panel">
+            <strong>No candles returned</strong>
+            <span>Try another symbol or timeframe.</span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

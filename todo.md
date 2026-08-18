@@ -961,6 +961,367 @@ the bundle half of that table.
                   times: the pinned 16 minus `signed-out-auth.spec.ts:1336`.
                   `signed-out-auth.spec.ts:1262` was green in both runs, so the alerts
                   page's covered half genuinely ran.
+            - [x] **6.3j — the watchlist page** (`renderWatchlistPage` 501). Plan,
+                  written before the first edit. **Re-measured on `eac6d70`** (docs-only
+                  since `fc5b13f`, so the pre-built survey's line numbers hold exactly):
+                  the closure is **17860–18360**, a block arrow (`() => {`) closing on a
+                  2-space `};`, so recipe step 3 is the two-comparison dedent case. No
+                  6.3f misindent trap — the body is internally consistent at its own
+                  indent.
+                  **The false-positive pass found zero false hits.** All 37 component-scope
+                  names and all 6 module reads from the pre-built survey are real code
+                  uses — the block is dense JSX, so every candidate appears as a plain
+                  expression rather than inside a template literal or a comment. Sets 2,
+                  as billed (`setWatchlistSectionRenamingId`, `setWatchlistSymbolDisplay`).
+                  **What the pre-built survey missed, and it changes the module split:
+                  `getSymbolMarketDescription` cannot move in.** The survey's 4/2 split of
+                  the module reads says it keeps zero callers behind, and it does — but it
+                  *calls* `getSymbolAssetType` (`ChartWorkspace.tsx:4377`), which keeps a
+                  real caller behind at `:6503` and therefore stays. Moving the dependent
+                  without its dependency would mean importing back from the component
+                  module. So the split is **3 in / 3 down**: `WbCaretIcon` (`:5042`),
+                  `getAssetStatusLabel` (`:4379`) and `getBaseVolumeLabel` (`:4385`) move
+                  in with zero callers left behind; `getSymbolAssetType`,
+                  `getSymbolMarketDescription` and `SymbolLogo` stay. That is 6.3d-3's
+                  move-it-with-its-reader rule applied one level deeper than the survey
+                  went: **check the movers' own callees, not just their callers.**
+                  **The real bill is the prop types, exactly as 6.3e warned.** The body
+                  names one type (`MarketSession`, already importable from
+                  `./market-session`). The props name **seven**, all still declared in
+                  `ChartWorkspace.tsx`, and they are what makes this a two-commit session:
+                  | Type | line | keeps behind | home |
+                  | --- | ---: | ---: | --- |
+                  | `SymbolSearchCategory` | 652 | many | `types/market.ts` |
+                  | `SymbolSearchOption` | 664 | many | `types/market.ts` |
+                  | `WatchlistQuote` | 4897 | 2 | `types/watchlist.ts` (new) |
+                  | `StockSessionQuote` | 4909 | 1 | `types/watchlist.ts` |
+                  | `WatchlistSection` | 4919 | 3 | `types/watchlist.ts` |
+                  | `WatchlistList` | 4926 | 8 | `types/watchlist.ts` |
+                  | `WatchlistColumnSettings` | 4994 | 2 | `types/watchlist.ts` |
+                  | `WatchlistDisplaySettings` | 5001 | 5 | `types/watchlist.ts` |
+                  **A structural stand-in is not available here**, unlike 6.3d's
+                  `ChartPaneState`: the child reads *every* field of
+                  `WatchlistDisplaySettings` and of `WatchlistList`/`WatchlistSection`, so
+                  a narrowed shape would duplicate the whole interface in a second file.
+                  And `SymbolSearchOption` cannot be dodged by resolving at the boundary
+                  the way `formatSymbol` was — the block passes whole `option` objects to
+                  `SymbolLogo` inside a `.map`, so the type has to be nameable.
+                  **`SymbolLogo` moves to its own module rather than coming down as a
+                  prop.** It keeps 3 real callers behind (`:18557`, `:19398`, `:19640`), so
+                  the callers-left-behind rule says it stays in `ChartWorkspace` — but a
+                  *component* that two modules render is what a component module is for,
+                  and `exchange-logo.tsx` is the exact precedent. A component-typed prop
+                  would need `SymbolSearchOption` in its signature anyway, so it is the
+                  same type bill in a worse shape.
+                  **Predicted ESLint haul: 6 then 4**, computed by counting every one of
+                  the file's 324 imported names outside the removed ranges, not guessed.
+                  6.3j-1: `Building2`, `ChartNoAxesCombined`, `Coins`, `Divide`,
+                  `getAssetIconFallback`, `getTradingViewAssetIconUrl` — all six used only
+                  inside `SymbolLogo`. 6.3j-2: `MARKET_SESSION_LABEL`, `MarketSessionGlyph`,
+                  `PriceFlash`, `formatAssetDetailValue`. Treat both as a **floor**: 6.3i's
+                  arithmetic was exact only because neither of its blocks named a type, and
+                  this one names eight.
+                  **Two commits, because the coverage stories differ.**
+                  - [x] 6.3j-1 `types/market.ts` (+2 types), `types/watchlist.ts` (new, 6
+                        types) and `components/symbol-logo.tsx` — the prerequisites. **Green
+                        coverage for the only runtime part:** four `stock-symbols.spec.ts`
+                        tests assert `SymbolLogo`'s output through the *stay-behind* call
+                        site at `:18557` — `:640` and `:665` read
+                        `.symbol-badge .symbol-logo-fallback-label` and
+                        `data-symbol-logo-kind`, `:688` and `:772` read the same attribute,
+                        and `:708` drives the search-result badge at `:19640`. None of
+                        `stock-symbols.spec.ts` is in the pinned failing 16. The type moves
+                        are compile-time only.
+                  - [x] 6.3j-2 `components/watchlist-page.tsx` — `WatchlistPage`, plus
+                        `WbCaretIcon`, `getAssetStatusLabel` and `getBaseVolumeLabel`,
+                        private to it. **Half covered, and it is the details half.** Three
+                        green `stock-symbols.spec.ts` tests drive `.wb-details`, which
+                        lives inside this closure: `:512` (stock key stats — asserts
+                        `getSymbolMarketDescription`'s "Stocks · Equity",
+                        `selectedAssetStandard.label`, `getBaseVolumeLabel`'s
+                        "Volume (shares)", and `formatAssetDetailValue` field by field),
+                        `:803` (crypto spot) and `:818` (futures contract, scoped to
+                        `.wb-details` on purpose). **Uncovered:** the watchlist list itself
+                        (rows, sections, compact vs table view), the "Watchlist ⌄" dropdown,
+                        the add/advanced/settings header icons, and **both setters** —
+                        throwaway probe required for those. `stock-symbols.spec.ts:509` is
+                        not a fourth hit: it asserts the signed-out *gate*
+                        ("Sign up to use watchlists."), which never renders the page.
+                        Sets 2, so the dirty-gate probe is mandatory;
+                        `setWatchlistSymbolDisplay('name')` is the pixel-only signal, since
+                        relabelling watchlist rows changes **nothing** the canvas draws.
+                  **What it cost** (`71b8c7e`, `40362b2`), 20,810 -> 20,192 (-618):
+                  6.3j-1 -135 (eight type declarations and `SymbolLogo` out, three import
+                  statements in) and 6.3j-2 -483 (the 501-line block for a 43-line
+                  wrapper, plus `WbCaretIcon` and the two label helpers). All four moved
+                  bodies byte-identical: 1,331 / 287 / 1,072 collapsed chars on 6.3j-1 and
+                  15,686 on the closure. Orphan counts 16 and 5, all declared. Double-blank
+                  runs unchanged at 3 on both.
+                  **For a `{` arrow, assert the stronger dedent claim.** Re-indenting the
+                  new copy by two reproduced the original lines *exactly*, not merely to
+                  collapsed-char equality — which pins the uniform dedent as the only
+                  whitespace change rather than saying nothing else moved. Re-checked after
+                  every canary restore, and it still held at the end.
+                  **Both ESLint predictions were exact — 6 then 4 — and this time the block
+                  named a type.** That is the third session running the arithmetic has held,
+                  and it corrects 6.3i's explanation of *why*: 6.3i attributed it to naming
+                  zero types, but the prediction is reliable whenever it is computed by
+                  counting each imported name's real occurrences outside the removed ranges
+                  rather than reasoned from callers-left-behind. `MarketSession` is named by
+                  the moved body and survived anyway, on a single unrelated use at `:10186`
+                  — the count found that; a callers-left-behind guess would not have. Rule
+                  canary-checked on all three new modules with an injected unused *type*
+                  import.
+                  **The pre-built survey was right about the numbers and wrong about one
+                  split, and the reason generalises.** It said `getSymbolMarketDescription`
+                  keeps zero callers behind and therefore moves in. It does keep zero — but
+                  it *calls* `getSymbolAssetType`, which keeps a real caller behind at
+                  `:6503` and so stays. Moving the dependent without its dependency would
+                  mean importing back from the component module. **Check a mover's own
+                  callees, not just its callers** — the callers-left-behind rule is about
+                  what is left pointing *at* a declaration, and says nothing about what the
+                  declaration points at. Final split: 3 in (`WbCaretIcon`,
+                  `getAssetStatusLabel`, `getBaseVolumeLabel`), 3 down as props.
+                  **The prop types were the whole bill, exactly as 6.3e warned.** The body
+                  names one type; the props name eight, and a structural stand-in was
+                  unavailable for any of them — the page reads *every* field of
+                  `WatchlistDisplaySettings`, `WatchlistList` and `WatchlistSection`, and
+                  hands whole `option` objects to `SymbolLogo` inside a `.map`. That is the
+                  boundary case for 6.3d's stand-in trick: it works when the child reads
+                  one field off a big type, not when it reads the type.
+                  **A 39-prop wrapper needs a mechanical check `tsc` does not give you.**
+                  A *missing* prop is a compile error, but a *mis-wired* one
+                  (`watchlistMenuOpen={watchlistSettingsMenuOpen}`) typechecks perfectly.
+                  Asserting every wrapper prop is spelled `name={name}`, and that the
+                  wrapper's 39 match the interface's 39, is four lines of Python and closes
+                  the class. Worth reusing on 6.3k.
+                  **Dirty-gate probe** (deleted), canary-checked:
+                  | Gate | `paintsAfterSymbolDisplay` | `paintsAfterColumn` | pointer |
+                  | --- | ---: | ---: | ---: |
+                  | Intact (two runs) | 2 / 4 | 8 / 1 | 1 / 9 |
+                  | catch-all severed | **0** | **0** | 0 |
+                  Both signals are pixel-only: relabelling watchlist rows from ticker to
+                  instrument name, and showing the Volume column, each change **nothing**
+                  the canvas draws. Note how noisy the intact absolutes are (2 vs 4, 8 vs 1,
+                  1 vs 9) — only the 1+ -> 0 collapse is load-bearing, which is the third
+                  session to confirm it and the second to show the pointer delta reading
+                  low on a perfectly healthy gate.
+                  **A fifth way a canary misleads, and the assertion caught it: the anchor
+                  never matched because the comment was reflowed differently than
+                  remembered.** The first severing attempt asserted `count == 1` on a
+                  two-line anchor whose first line was actually the tail of a longer wrapped
+                  comment, so the edit did not land — and the probe then ran on the intact
+                  tree and *passed*, which reads exactly like a validated canary. Caught by
+                  the assertion and by `grep -c` on the marker returning 0. Keep both.
+                  Throwaway coverage probe (deleted), 7 specs for the uncovered half: the
+                  sections/rows/default columns, the "Watchlist ⌄" menu's nine entries and
+                  its scrim dismissal, the settings menu driving `toggleWatchlistColumn`,
+                  `setWatchlistSymbolDisplay` and table-vs-compact rows, add-section opening
+                  the rename input with Escape cancelling and Enter committing, section
+                  collapse/restore, and the two header icons. **Canary-checked in two
+                  rounds, because the first round validated only four of the seven** — a
+                  `className="wb-row"` -> `"wb-row wb-row-canary"` edit does not break a
+                  `.wb-row` locator, since the class is still in the list. Round two used
+                  `data-selected="false"` and `{true &&` on the collapse guard and took the
+                  other two red. **A canary edit that leaves the selector matching is the
+                  same failure as an anchor that never matched.**
+                  Full e2e **116 passed / 15 failed on both commits**, the same names both
+                  times: the pinned 16 minus `signed-out-auth.spec.ts:1336`. All of
+                  `stock-symbols.spec.ts` green in both runs, so the details half of the
+                  moved block and `SymbolLogo`'s stay-behind call sites genuinely ran.
+            - [x] **6.3k — the selected-drawing toolbar** (`renderSelectedDrawingToolbar`
+                  1,415). Plan, written before the first edit. **Re-measured on `c149b11`:**
+                  16271–17685, a block arrow (`() => {`) closing on a 2-space `};`, so the
+                  dedent-2 case again. **It is the first closure in 6.3 that takes a
+                  parameter** (`paneIndex: number`) and the first with nested `renderXxx`
+                  closures of its own — `renderDrawingSettingsDialog` (`:16925`) and
+                  `renderToolbarPanel` (`:16966`) are declared *inside* it at 4-space
+                  indent, so they move with the body and cost nothing extra.
+                  **The false-positive pass found zero false hits** across all 56
+                  candidates: 25 component-scope free names and 31 module reads, matching
+                  the pre-built survey exactly. Sets 3 (`setActiveDrawingSettingsTab`,
+                  `setActiveDrawingToolbarMenu`, `setDrawingToolbarStatus`).
+                  **The pre-built survey's 17/14 module split is 16/15, and it is 6.3j's
+                  trap firing a second time.** `getDrawingStatsSelectValue` keeps zero
+                  callers behind, so the survey has it moving in — but it *reads*
+                  `DRAWING_STATS_SELECT_KEYS`, which keeps one caller behind
+                  (`createDrawingStatsFromSelectValue`, itself a stayer). So it stays and
+                  comes down as a prop. Every other mover was checked the same way and is
+                  callee-clean. **Two sessions running, the survey's callers-left-behind
+                  count has been right and incomplete in the same way** — it measures what
+                  points *at* a declaration and says nothing about what the declaration
+                  points at.
+                  **What moves in, private to the new module: 85 lines, and 83 of them are
+                  contiguous.** The fifteen catalogs sit in one uninterrupted run at
+                  872–954 (`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`),
+                  and `isFibExtendableDrawingTool` is 2 lines at 1902–1903. No blank-line
+                  hygiene to worry about: 871 and 955 are both `const` lines, as are 1901
+                  and 1904. This is 6.3a's shape at a tenth of the size.
+                  **Zero type moves — the whole vocabulary already left.** The eleven types
+                  the catalogs name (`DrawingLineStyle`, `DrawingExtendMode`,
+                  `DrawingArrowEnd`, `DrawingTextAlignment`,
+                  `DrawingTextVerticalAlignment`, `DrawingStatsPosition`,
+                  `DrawingSettingsTab`, `DrawingStatsSelectValue`, `DrawingAlertCondition`,
+                  `DrawingAlertFrequency`, `DrawingVisibilityMode`) are all imports from
+                  `types/drawings` since 6.3c, and `DrawingToolId` from `types/drawing-tools`
+                  since 6.3a. The props add `ChartDrawing`, `ChartDrawingAnchor`,
+                  `DrawingStatsState`, `DrawingToolbarMenuId` (all imports) and `MenuOption`
+                  from `./toolbar-dropdown`. **This is the payoff for 6.3a and 6.3c**: the
+                  biggest closure in the file needs no type move at all.
+                  **One structural stand-in, and it is 6.3d's rule at its cleanest.** The
+                  body's only use of `drawingToolbarPosition` is `?.paneIndex`, so the prop
+                  is typed `{ paneIndex: number } | null` rather than dragging
+                  `DrawingToolbarPosition` out — which would also drag
+                  `DrawingToolbarDragState`, since that extends it and stays behind.
+                  **The 25 component-scope names all come down as props even though 13 of
+                  them have zero callers left behind**, which is 6.3i's content-tool-handler
+                  ruling: the move-it-with-its-reader rule needs the mover to be
+                  self-contained, and these read `drawings`, `selectedDrawingId`,
+                  `chartPanes` and a dozen setters that are not and should not become props.
+                  40 props in total plus the `paneIndex` parameter.
+                  **Predicted ESLint haul: 9**, computed over all imported names outside the
+                  removed ranges — `Bell`, `Bookmark`, `Eye`, `EyeOff`, `GripVertical`,
+                  `Layers`, `MoreHorizontal`, `Pencil`, `Trash2`, every one a lucide icon
+                  used only inside the toolbar. No type import dies, which is the condition
+                  under which the arithmetic has been exact; still a floor.
+                  **Coverage: mount only, and this is the alerts-page shape at 20x the
+                  size.** `indicator-pane-sizes.spec.ts:354` reads
+                  `getByRole('toolbar', { name: 'Selected drawing actions' })` at six points
+                  inside the test at **`:343`** ("pane state changes close hidden drawing UI
+                  without deleting drawings"), which is **not** in the pinned failing 16 —
+                  so the toolbar genuinely mounts in a green run as panes move, collapse,
+                  restore and the drawing is reselected. But every assertion on it is
+                  `toBeVisible` / `toHaveCount(0)`: **no spec anywhere clicks a single
+                  control inside it.** The only other hit,
+                  `signed-out-auth.spec.ts:1745`, sits in the test at `:1738`, which is
+                  pinned failing. 1,415 lines with a visibility assertion over them is the
+                  largest uncovered surface 6.3 has moved — budget the probe accordingly,
+                  and make it drive the three setters, since those are what the dirty gate
+                  turns on.
+                  **What it cost** (`7cbc19d`), 20,192 -> 18,725 (-1,467): the 1,415-line
+                  closure for a 45-line wrapper, plus the 83-line catalog run and
+                  `isFibExtendableDrawingTool` out. Moved body byte-identical at 36,051
+                  collapsed chars, and re-indenting the new copy by two reproduced the
+                  original lines exactly. Both movers matched at one occurrence on each
+                  side. **One orphan** in the removed-line accounting — the arrow header
+                  the wrapper replaced. Double-blank runs unchanged at 3. All 41 wrapper
+                  props verified `name={name}` and matched against the interface.
+                  **Zero type moves, and that is 6.3a and 6.3c being paid back.** The
+                  biggest closure in the file needed no type work at all: every one of the
+                  eleven types its catalogs name left in 6.3c, and `DrawingToolId` in
+                  6.3a. One structural stand-in, `drawingToolbarPosition` typed
+                  `{ paneIndex: number } | null`, because `?.paneIndex` is the body's only
+                  use and moving `DrawingToolbarPosition` would drag
+                  `DrawingToolbarDragState` with it.
+                  **Two prop types were guessed wrong and `tsc` named both**, which is the
+                  cheap half of writing the interface by hand:
+                  `getSelectedDrawingForPane` returns `ChartDrawing | null`, not
+                  `| undefined`, and `getCurrentAnchorLogicalIndex` returns `number`, not
+                  `number | null` — the second one surfaced three lines later as
+                  "'point.logicalIndex' is possibly null" rather than at the prop, so read
+                  the *body* errors as prop-type evidence.
+                  **The ESLint prediction under-called for the first time since 6.3g: 9
+                  predicted, 13 actual.** The four misses — `Copy`, `Lock`, `Type`,
+                  `Unlock` — are all ordinary English words that appear in **JSX text and
+                  string literals** on surviving lines (`'Copy failed'`, "Lock price to bar
+                  ratio", "Type to search…", `'Unlock drawing to delete it'`), which the
+                  counter read as live uses. **So the predictor has the same false-positive
+                  problem the survey does (6.3h's third axis), and it always errs low** —
+                  safe, since the recipe treats it as a floor. Stripping comments and
+                  quoted strings recovers 2 of the 4; the other 2 are bare JSX text, which
+                  is not cheaply separable from identifiers, so do not iterate on the
+                  regex. **This also revises 6.3i's explanation a second time**: the
+                  arithmetic is exact when the dying imports are not common words, not
+                  merely when the block names no types.
+                  **Dirty-gate probe** (deleted), canary-checked, two runs per condition:
+                  | Gate | `paintsAfterTabSwitch` | `paintsAfterMenuOpen` | pointer |
+                  | --- | ---: | ---: | ---: |
+                  | Intact | 1 / 3 | 3 / 5 | 23 / 23 |
+                  | catch-all severed | **0 / 0** | 1 / 1 | 10 / 10 |
+                  **Only one of the two setter signals is load-bearing, and the reason is
+                  reusable.** Switching the settings dialog's tab
+                  (`setActiveDrawingSettingsTab`) collapses cleanly to 0. Opening the
+                  colour popover (`setActiveDrawingToolbarMenu`) floors at **1** on a
+                  severed tree, reproducibly — its `toBeVisible` round-trip widens the
+                  window past 250 ms, so the 4 Hz countdown tick, one of the three
+                  documented dirty markers, lands inside it. **Keep the paints-after-X
+                  window under a countdown tick**: assert with the fastest DOM check
+                  available, and if a signal floors at 1, prefer the sharper sibling rather
+                  than reading the floor as a healthy gate.
+                  **Escape is not a popover dismissal here** — it deselects the drawing and
+                  unmounts the whole toolbar, so the probe closes a popover by toggling its
+                  own button. Fourth variant of the 6.3c Escape trap.
+                  Throwaway coverage probe (deleted), 7 specs over the surface no spec
+                  touched: the eleven quick-row controls, the colour menu's 7 swatches
+                  writing through to `procharting.drawings`, line width and line style
+                  writing through, the settings dialog's 4 tabs plus a coordinate edit,
+                  lock disabling delete and unlock restoring it, the `more` menu's two
+                  hover-revealed submenus, and the alert panel's status line. **Canary-
+                  checked in three rounds.** Round one aborted on `assert count == 1`:
+                  `aria-label="Line style"` occurs twice, in the dialog and in the toolbar
+                  radiogroup. Round two took 6 of 7 red; the survivor is the 6.3j lesson
+                  again in a new dress — renaming `Line style` to `Line styles` does not
+                  break `getByRole(..., { name: 'Line style' })`, because **`getByRole`
+                  matches the accessible name by substring unless `exact: true`**. Round
+                  three used a non-superstring rename and took it red. **A canary rename
+                  must not leave the old name as a substring of the new one.**
+                  Full e2e **116 passed / 15 failed**, the same names as 6.3j: the pinned
+                  16 minus `signed-out-auth.spec.ts:1336`.
+            - [x] **6.3l — the pane overlays** (`renderPaneOverlays` 61), the rider that
+                  **closes 6.3**. Re-measured on `26afd31`: 16396–16456, a block arrow,
+                  dedent 2, and the second closure in 6.3 to take parameters
+                  (`paneIndex`, `attachLegendRef`). Survey held exactly: **8 free names,
+                  0 module reads, 0 setters** — `displayPanes`, `railZoomMarquee`,
+                  `retryPane` and the five render closures it fans out to.
+                  **The five sub-surfaces come down as `(paneIndex) => ReactNode` render
+                  props**, which is `widgetbar.tsx`'s and `drawing-tool-rail.tsx`'s
+                  existing convention, so only the surfaces a pane needs are built. One
+                  structural stand-in for `displayPanes`
+                  (`{ loading; error; candles: readonly unknown[] }[]`): the body reads
+                  three fields, and `ChartPaneState` is the big type still parked in the
+                  component. `RailZoomMarquee` was already an import.
+                  **What it cost** (`19ac858`), 18,725 -> 18,679 (-46): a 61-line closure
+                  for a 14-line wrapper. Body byte-identical at 1,233 collapsed chars,
+                  re-indent reproduces the original exactly, 2 orphans (the arrow header
+                  and its `};`, both replaced by the wrapper's `);`), double-blank runs
+                  unchanged at 3, 10 props all `name={name}` and matched.
+                  **ESLint predicted 0 and found 0** — the first genuinely clean
+                  extraction since 6.3i, and for the same reason: the block names one
+                  type and it is already an import, and every lucide icon it touches has
+                  callers elsewhere. Rule canary-checked with an injected type import.
+                  **Dirty-gate probe, and this is the `sets: 0` case 6.3h-2 warned about.**
+                  With no setter of its own the signal has to come from a child, and after
+                  this move `PaneOverlays` is the **only** mount path for the
+                  selected-drawing toolbar — so the 6.3k tab-switch signal now exercises
+                  the new component. Canary-checked:
+                  | Gate | `paintsAfterTabSwitch` | pointer |
+                  | --- | ---: | ---: |
+                  | Intact | 2 | 20 |
+                  | catch-all severed | **0** | 10 |
+                  Throwaway coverage probe (deleted, 4 specs, all canary-checked): the
+                  error panel with a 502 feed plus Retry recovering, the no-candles panel
+                  on an empty array, the loading panel held open by a deferred route, and
+                  the rail zoom marquee sized during a drag and gone after mouseup. **Two
+                  assertions were wrong while the code was right** (the eighth and ninth
+                  in this phase): failing only the *first* candle request is not enough to
+                  hold a pane in error, because the chart pages history backwards and a
+                  later page succeeds; and the rail's zoom toggle is `aria-label="Zoom
+                  in"`, which also matches the pane-stack navigation control — scope to
+                  `.drawing-tool-rail`, exactly the collision the handoff already
+                  recorded for `signed-out-auth.spec.ts:468`.
+                  **A third stale-anchor catch, and a new variant.** The canary anchor
+                  `              className="chart-zoom-marquee"` did not match, because
+                  **the moved body is dedented by two** — pre-move indentation is wrong by
+                  construction in the new module. Anchor on content, not on leading
+                  whitespace.
+                  Full e2e **116 passed / 15 failed**, the same names as 6.3j and 6.3k.
+                  **6.3 is closed: 22 of 22 closures out.** The scan now reports four
+                  entries over the 25-line threshold —`renderSelectedDrawingToolbar` 45,
+                  `renderWatchlistPage` 43, `renderDrawingToolRail` 37 and
+                  `renderIndicatorLegend` 31 — and all four are thin prop-binding
+                  wrappers, over the line on prop count alone, exactly as the handoff
+                  predicted for wide-surface closures. **ChartWorkspace.tsx 27,329 ->
+                  18,679 across the phase; 6.3 alone took 24,024 -> 18,679.**
             - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
                   6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
                   (1,415) and `renderPaneOverlays` (61), which is a rider once its last

@@ -1,0 +1,55 @@
+import type { MarketSession } from '../components/market-session';
+
+export interface WatchlistQuote {
+  last: number;
+  change: number;
+  changePercent: number;
+  high: number;
+  low: number;
+  volume: number;
+  quoteVolume: number;
+  session?: MarketSession;
+}
+
+// Live extended-hours readout for one ticker, pushed by the Yahoo relay.
+export interface StockSessionQuote {
+  session: MarketSession;
+  extendedPrice?: number;
+  extendedChange?: number;
+  extendedChangePercent?: number;
+  extendedTime?: number;
+}
+
+// Multiple named watchlists, each grouped into collapsible sections (TV's
+// "Watchlist ⌄" menu: Create new list / Make a copy / Add section / etc).
+export interface WatchlistSection {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  symbols: string[];
+}
+
+export interface WatchlistList {
+  id: string;
+  name: string;
+  shared: boolean;
+  createdAt: number;
+  updatedAt: number;
+  sections: WatchlistSection[];
+}
+
+// "Settings" (⋯) dropdown on the Watchlist widget — table view toggle, per-column
+// visibility, and symbol/name + logo display, mirroring TV's watchlist settings menu.
+export interface WatchlistColumnSettings {
+  last: boolean;
+  change: boolean;
+  changePercent: boolean;
+  volume: boolean;
+}
+
+export interface WatchlistDisplaySettings {
+  tableView: boolean;
+  columns: WatchlistColumnSettings;
+  showLogo: boolean;
+  symbolDisplay: 'symbol' | 'name';
+}
