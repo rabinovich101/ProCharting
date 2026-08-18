@@ -1198,7 +1198,7 @@ the bundle half of that table.
                   largest uncovered surface 6.3 has moved — budget the probe accordingly,
                   and make it drive the three setters, since those are what the dirty gate
                   turns on.
-                  **What it cost** (`<SHA3>`), 20,192 -> 18,725 (-1,467): the 1,415-line
+                  **What it cost** (`7cbc19d`), 20,192 -> 18,725 (-1,467): the 1,415-line
                   closure for a 45-line wrapper, plus the 83-line catalog run and
                   `isFibExtendableDrawingTool` out. Moved body byte-identical at 36,051
                   collapsed chars, and re-indenting the new copy by two reproduced the
