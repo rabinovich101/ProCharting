@@ -1050,7 +1050,7 @@ the bundle half of that table.
                         Sets 2, so the dirty-gate probe is mandatory;
                         `setWatchlistSymbolDisplay('name')` is the pixel-only signal, since
                         relabelling watchlist rows changes **nothing** the canvas draws.
-                  **What it cost** (`71b8c7e`, `<SHA2>`), 20,810 -> 20,192 (-618):
+                  **What it cost** (`71b8c7e`, `40362b2`), 20,810 -> 20,192 (-618):
                   6.3j-1 -135 (eight type declarations and `SymbolLogo` out, three import
                   statements in) and 6.3j-2 -483 (the 501-line block for a 43-line
                   wrapper, plus `WbCaretIcon` and the two label helpers). All four moved
