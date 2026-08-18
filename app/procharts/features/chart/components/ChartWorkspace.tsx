@@ -355,6 +355,7 @@ import { ChartPane } from './chart-pane';
 import { SymbolLogo } from './symbol-logo';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
 import { ChartSettingsDialog } from './chart-settings-dialog';
+import { BrokerDialog, FeatureDialog, type FeatureDialogCopy } from './header-misc-dialogs';
 import {
   WatchlistAdvancedView,
   WatchlistNameDialog,
@@ -974,23 +975,13 @@ const AUTH_ACTION_LABELS: Partial<Record<HeaderPanelKey | QuickActionId, string>
   trade: 'broker trading',
   publish: 'publishing',
 };
-const FEATURE_DIALOGS: Record<'alert', { title: string; eyebrow: string; body: string }> = {
+const FEATURE_DIALOGS: Record<'alert', FeatureDialogCopy> = {
   alert: {
     title: 'Never miss a trade again',
     eyebrow: 'Create alert',
     body: 'Get notified when price, indicators, or drawing levels meet the condition you care about.',
   },
 };
-const BROKER_OPTIONS = [
-  'Paper Trading',
-  'Fusion Markets',
-  'OKX',
-  'Gate',
-  'Bybit',
-  'Binance',
-  'Capital.com',
-  'TradeStation',
-];
 const PUBLISH_OPTIONS = [
   {
     label: 'Publish idea',
@@ -16859,85 +16850,14 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             />
           )}
           {featureDialog && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal feature-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label={featureDialog.eyebrow}
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>{featureDialog.eyebrow}</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="feature-dialog-body">
-                  <strong>{featureDialog.title}</strong>
-                  <span>{featureDialog.body}</span>
-                  <div className="feature-dialog-actions">
-                    <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
-                      Join for free
-                    </button>
-                    <button type="button" onClick={closeHeaderOverlays}>
-                      Learn more
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <FeatureDialog featureDialog={featureDialog} closeHeaderOverlays={closeHeaderOverlays} />
           )}
           {headerPanel === 'trade' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal broker-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Trade with your broker"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Trade with your broker</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="broker-dialog-body">
-                  <div className="broker-tabs" role="tablist" aria-label="Broker categories">
-                    <button type="button" role="tab" aria-selected="true" data-active="true">
-                      Featured
-                    </button>
-                    <button type="button" role="tab" aria-selected="false">
-                      Crypto
-                    </button>
-                    <button type="button" role="tab" aria-selected="false">
-                      Futures
-                    </button>
-                  </div>
-                  <div className="broker-grid" role="list" aria-label="Featured brokers">
-                    {BROKER_OPTIONS.map((broker) => (
-                      <button
-                        key={broker}
-                        type="button"
-                        role="listitem"
-                        data-active={selectedBroker === broker}
-                        onClick={() => setSelectedBroker(broker)}
-                      >
-                        <strong>{broker}</strong>
-                        <small>{broker === 'Paper Trading' ? 'Simulated account' : 'Broker connection'}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="settings-footer">
-                  <span className="selected-broker-status">{selectedBroker}</span>
-                  <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
-                    Connect
-                  </button>
-                </div>
-              </div>
-            </div>
+            <BrokerDialog
+              selectedBroker={selectedBroker}
+              setSelectedBroker={setSelectedBroker}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'symbolSearch' && (
             <SymbolSearchPanel
