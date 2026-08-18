@@ -1322,26 +1322,110 @@ the bundle half of that table.
                   wrappers, over the line on prop count alone, exactly as the handoff
                   predicted for wide-surface closures. **ChartWorkspace.tsx 27,329 ->
                   18,679 across the phase; 6.3 alone took 24,024 -> 18,679.**
-            - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
-                  6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
-                  (1,415) and `renderPaneOverlays` (61), which is a rider once its last
-                  dependency is gone and which closes 6.3. Re-measured on `fc5b13f`:
-                  **3 closures, 1,977 lines** still inline. The scan also prints
-                  `renderDrawingToolRail` at 37 and `renderIndicatorLegend` at 31; both
-                  are thin wrappers, not work remaining.
-                  **The survey for all three is already done** — see "Pre-built survey
-                  for 6.3j–6.3l" in the handoff, run at the end of the 6.3i session when
-                  verification had already finished and the time was free. Extents, arrow
-                  forms, free-name counts, the module-scope callers-left-behind split and
-                  a coverage map with every spec resolved to its enclosing test and
-                  cross-checked against the pinned failing list. **Do not redo it.** The
-                  survey table is wrong about all three, and in a direction that matters:
-                  `renderSelectedDrawingToolbar` has the *narrowest* component surface of
-                  the three (25, not the billed 43) and the widest module-scope one (31
-                  declarations, 17 of which move in with it — 6.3a's shape at a quarter
-                  the size). The only per-closure work left is the false-positive pass:
-                  grep each candidate's real occurrences before writing it into a prop
-                  interface.
+            - [x] **6.4a — Group A, the header dialog stack, CLOSED in one session,
+                  five commits.** Eleven of the twelve `{cond && (…)}` panels are out;
+                  **ChartWorkspace.tsx 18,679 -> 17,707 (-972)** and the 1,031-line stack
+                  is now 92 lines of wrappers. `authMode` is deliberately left inline —
+                  it is already nothing but an `<AuthDialog …>` call, so wrapping it
+                  would trade ten lines for nine and buy no render isolation.
+                  | Commit | Module | Lines |
+                  | --- | --- | ---: |
+                  | `951992c` | `indicator-settings-dialog.tsx` + `header-save-dialogs.tsx` + `lib/indicator-settings-defaults.ts` | -135 |
+                  | `62e6be3` | `watchlist-dialogs.tsx` + 3 types to `types/watchlist.ts` | -252 |
+                  | `86b5ec0` | `symbol-search-panel.tsx` + `QuickAction`/`QuickActionId` to `types/rendering.ts` | -206 |
+                  | `cf50cd9` | `chart-settings-dialog.tsx` + `PriceScaleAppearanceToggle` to `types/rendering.ts` | -299 |
+                  | `f74cbcc` | `header-misc-dialogs.tsx` | -80 |
+                  **The regex free-name survey used through 6.3 is retired — use the
+                  compiler.** It under-reported the watchlist advanced view by ten names,
+                  because its string-literal stripper swallows real code around the CSV
+                  export's regex literals; an unbalanced apostrophe in JSX text does the
+                  same thing to the ESLint prediction. The replacement is exact and takes
+                  one `tsc` run: write the module with the bodies and **no props**, then
+                  harvest `Cannot find name 'X'`. It returned 25 where the regex said 15,
+                  and 41 for the search + settings batch. Do not iterate on the regex —
+                  the handoff has said so since 6.3k and this is the second axis it
+                  breaks.
+                  **The callee sweep decided the module split in every commit**, and it
+                  split three ways rather than two. Zero callers left behind *and* an
+                  importable callee → the catalog travels with its block
+                  (`SYMBOL_SEARCH_TABS`, `SETTINGS_TABS`, `BROKER_OPTIONS`). Callers left
+                  behind → either a prop (`formatSymbol` 13, `CHART_STYLE_OPTIONS` 1) or,
+                  when the name is SCREAMING_CASE or a type, a shared module
+                  (`lib/indicator-settings-defaults.ts`, `WatchlistSortColumn`,
+                  `QuickActionId`/`QuickAction`, `PriceScaleAppearanceToggle`). One prop
+                  is spelled `CHART_STYLE_OPTIONS` on the interface on purpose: renaming
+                  it would have made the moved body non-verbatim and cost the byte-diff.
+                  **Structural stand-ins held where the handoff said they would.**
+                  `activePane` -> `{ priceScaleAppearance }`, `selectedLayout` ->
+                  `{ label }`, `activeIndicators` -> `readonly unknown[]`,
+                  `activeFeedStatus` -> `string`. They did *not* hold for
+                  `WatchlistAdvancedSort`, `WatchlistNameDialogState`, `QuickAction` or
+                  `FeatureDialogCopy`, where the child reads every field — and
+                  `executeQuickAction` is contravariant in `QuickActionId`, so an
+                  `id: string` stand-in would not even have typechecked.
+                  **Recipe step 5 caught a defect `tsc` passed**, in 6.4a-1: the extracted
+                  body files had no trailing newline, so `</div>` and `);` were
+                  concatenated onto one line in all three modules — valid TypeScript,
+                  invisible to the compiler, and the "present verbatim" check missed it
+                  too because the body is still a substring. Assert `body + '\n'`, not
+                  `body`.
+                  **`assert count == 1` fired three more times, all stale anchors**, and
+                  the accounting caught the consequence once: in 6.4a-4 the aborted script
+                  had written nothing, so the block was still in place and `git diff -U0`
+                  showed 2 removed lines instead of 321. Two of the three were
+                  *no-blank-line-after* (`SETTINGS_TABS` runs straight into
+                  `QUICK_ACTIONS`; `PriceScaleAppearanceToggle` sits in a run of type
+                  aliases), one was a substring collision
+                  (`indicator-settings-dialog` also occurs inside
+                  `indicator-settings-dialog-body`).
+                  **A seventh way a canary misleads, and it is new.** In 6.4a-4 the first
+                  canary took only 2 of 8 specs red: renaming the container's
+                  `role="tablist"` leaves every button's `role="tab"` intact, so
+                  `getByRole('tab')` never noticed. Retarget at what *every* spec goes
+                  through — here the dialog's own accessible name, which took all 8 red.
+                  A partial canary is a failed canary.
+                  **Coverage, all four shapes in one session.** Clean gap: the two save
+                  dialogs, all three watchlist dialogs, the quick-search palette, and both
+                  misc dialogs — nothing anywhere. Pinned-failing-only, i.e. not coverage:
+                  the indicator settings dialog (`signed-out-auth.spec.ts:1508`/`:1636`).
+                  Half covered: the chart settings dialog, where `:918` is green and drives
+                  only the Scales and lines tab. Genuinely covered and needing no probe:
+                  `SymbolSearchPanel`, the best-covered surface in Group A —
+                  `stock-symbols.spec.ts` drives its tabs, input, options, badges,
+                  ArrowDown/ArrowUp navigation and layering, and `dismiss-layer.spec.ts:65`
+                  its Escape sweep. Watch for the false friend: that spec's *title* says
+                  "quick-search" but it drives the **symbol** search dialog.
+                  **A third aria-label collision** after the handoff's `Zoom in`:
+                  `Advanced view` also labels an inert button in the details widget, and
+                  `Settings` also labels the widgetbar's ⋯ button. Scope to
+                  `.wb-watchlist` and `.chart-topbar`.
+                  **Six probe assertions were wrong while the code was right** (the tenth
+                  through fifteenth of the phase): Defaults resets the SMA to its
+                  *definition* default of 9, not the seeded layout's 20; the layout summary
+                  prints the raw `BTCUSDT` and `1D`; the segmented control renders
+                  `shortLabel` (`Candle`, not `Candles`); the default theme is light; and
+                  the canvas carries no `data-chart-style`.
+                  **Dirty gate, canary-checked on all five commits**, one pixel-only signal
+                  per commit — the indicator settings tab strip, typing in the watchlist
+                  rename field, the palette query plus the symbol-search category tab, the
+                  settings tab strip, and picking a broker. Intact 1-5, severed **0** every
+                  time; pointer 6-8 halving to 3. `FeatureDialog` is a `sets: 0` child and
+                  took its signal from its commit-mate, the 6.3h-2/6.3l rule again.
+                  Full e2e **116 passed / 15 failed**, the pinned 16 minus
+                  `signed-out-auth.spec.ts:1336`, identical to 6.3j-6.3l.
+            - [ ] next: **6.4b — Group B, the command bar controls** (415 lines, four
+                  blocks at the top of the return), then **6.4c — Group C, the
+                  `<section>` pane grid** (774 lines, 77 free names, 6 setters) plus the
+                  18-line tail, in its own session. See "Pre-built survey for 6.4" in the
+                  handoff for both; the extents have shifted by 6.4a's -972 lines, so
+                  re-locate by content, not by the recorded line numbers. Group B's only
+                  block with real width is the 252-line layout/account menu, and it is
+                  the one that still reads `CHART_STYLE_OPTIONS` — decide there whether
+                  that catalog finally moves to a shared module instead of riding as a
+                  prop. Group C is where `ChartPaneState` will want to move for real:
+                  it reads `displayPanes`, `activePane` and `getCurrentPriceRange`, and
+                  seven of its 77 names are `renderXxx` wrappers that come down as render
+                  props exactly as `PaneOverlays` took its five.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 

@@ -459,6 +459,82 @@ state and the Leave button are covered — not Stay, the backdrop, or the save
 checkbox, whose real `<input>` is visually hidden behind `.replay-check-box`, so
 a test must click the `.replay-check` label rather than the input.
 
+### The header dialog stack
+
+`ChartWorkspace`'s JSX return used to end with twelve independent
+`{condition && (…)}` siblings — 1,031 lines of modal panels stacked inside
+`<header class="chart-topbar">`, each with no dependency on any other. Eleven are
+now components and the stack is 92 lines of wrappers. **The guard stays at the
+call site**, so each child receives its subject already narrowed to non-null and
+nothing renders at all when the panel is closed:
+
+```tsx
+{settingsTargetIndicator && (
+  <IndicatorSettingsDialog settingsTargetIndicator={settingsTargetIndicator} … />
+)}
+```
+
+`components/indicator-settings-dialog.tsx` is the indicator settings modal — the
+three tabs, the Defaults button and the Cancel/Ok footer. The tab body stays a
+**render prop** (`renderIndicatorSettingsFields`) so only the showing tab's fields
+are built, the same convention `pane-overlays.tsx` and `widgetbar.tsx` use.
+
+`components/header-save-dialogs.tsx` has `TemplateSaveDialog` and
+`LayoutSaveDialog` — "Save indicator template" and "Save chart layout". The layout
+dialog summarises what the snapshot will carry, and takes `selectedLayout` narrowed
+to `{ label }` and `activeIndicators` as `readonly unknown[]`, since it reads one
+field off the first and only `.length` off the second.
+
+`components/watchlist-dialogs.tsx` has the three watchlist modals:
+`WatchlistNameDialog` (one dialog serving rename / create / make-a-copy — `mode`
+only changes the title and the confirm label), `WatchlistOpenPicker`, and
+`WatchlistAdvancedView`, the full-screen sortable table with the share toggle and
+CSV export. The advanced view keeps its row derivation, sort and CSV builder inside
+a returned IIFE exactly as they were inline.
+
+`components/symbol-search-panel.tsx` has `SymbolSearchPanel` and
+`QuickSearchPanel`. The search panel owns `SYMBOL_SEARCH_TABS`, which travelled
+with it because nothing else referenced it; the palette renders `QUICK_ACTIONS`,
+which stays in `ChartWorkspace` and arrives pre-filtered.
+
+`components/chart-settings-dialog.tsx` is the seven-tab settings modal and owns
+`SETTINGS_TABS`. It takes `activePane` narrowed to `{ priceScaleAppearance }` —
+the only field it touches — and `activeFeedStatus` as a plain `string`, because it
+interpolates the value into text and never reads it as the `FeedStatus` union.
+`StateUpdate` is exported from `state/chart-workspace-store.ts` so the dialog can
+name `setChartStyle`'s contract instead of duplicating it.
+
+`components/header-misc-dialogs.tsx` has `FeatureDialog` (the account-gate upsell)
+and `BrokerDialog` ("Trade with your broker", which owns `BROKER_OPTIONS`). It
+exports `FeatureDialogCopy`, the shape of one `FEATURE_DIALOGS` entry;
+`ChartWorkspace` keeps the catalog, resolves the entry from `headerPanel`, and
+annotates the catalog with the imported type.
+
+**`authMode` is deliberately still inline.** It is already nothing but an
+`<AuthDialog …>` call, so a wrapper would trade ten lines for nine and buy no
+render isolation — extraction is worth it when it removes markup, not when it adds
+a layer.
+
+Two new shared modules came out of the stack, both for the same reason: a
+declaration whose callers are split across the boundary cannot live in either
+side's private module. `lib/indicator-settings-defaults.ts` holds the two option
+records the Style and Visibility tabs reset to — the dialog resets to them,
+`ChartWorkspace` seeds its `useState` with them. `types/watchlist.ts` gains
+`WatchlistSortColumn`, `WatchlistAdvancedSort` and `WatchlistNameDialogState`;
+`types/rendering.ts` gains `QuickActionId`, `QuickAction` and
+`PriceScaleAppearanceToggle`.
+
+Coverage across the stack is uneven in every direction, and the grep is the only
+way to know which. `SymbolSearchPanel` is the best-covered surface here —
+`stock-symbols.spec.ts` drives its category tabs, input, result options, badges,
+ArrowDown/ArrowUp navigation and layering, all green. The chart settings dialog is
+half covered: `signed-out-auth.spec.ts:918` reaches it through the pane gear's
+"More settings…" and drives only the Scales and lines tab. The indicator settings
+dialog is touched *only* by two specs that are both in the pinned failing list, so
+it has never guarded a green run. Everything else — both save dialogs, all three
+watchlist dialogs, the quick-search palette and both misc dialogs — had no spec of
+any kind.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,
