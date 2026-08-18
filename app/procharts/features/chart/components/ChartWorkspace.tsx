@@ -313,6 +313,8 @@ import type {
   ReplayDateDraft,
   ReplayMenuKey,
   SettingsTab,
+  QuickAction,
+  QuickActionId,
   ThemeName,
   ViewRange,
 } from '@/features/chart/types/rendering';
@@ -350,6 +352,7 @@ import {
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
 import { SymbolLogo } from './symbol-logo';
+import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
 import {
   WatchlistAdvancedView,
   WatchlistNameDialog,
@@ -361,7 +364,6 @@ import { WatchlistPage } from './watchlist-page';
 import { DrawingTextEditor } from './drawing-text-editor';
 import { IconToolMenu } from './icon-tool-menu';
 import { DrawingToolRail } from './drawing-tool-rail';
-import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
 import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
@@ -527,23 +529,6 @@ interface FloatingMenuPlacement {
   compact?: boolean;
 }
 
-type QuickActionId =
-  | 'symbol'
-  | 'timeframe'
-  | 'chartStyle'
-  | 'indicators'
-  | 'templates'
-  | 'layout'
-  | 'settings'
-  | 'snapshot'
-  | 'alert'
-  | 'replay'
-  | 'save'
-  | 'trade'
-  | 'publish'
-  | 'fullscreen'
-  | 'reset';
-
 interface IndicatorTemplate {
   id: string;
   name: string;
@@ -619,12 +604,6 @@ interface ChartPaneState {
   invertPriceScale: boolean;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
-}
-
-interface QuickAction {
-  id: QuickActionId;
-  label: string;
-  description: string;
 }
 
 interface BinanceTickerOption {
@@ -1072,19 +1051,6 @@ const createDefaultDrawingTimeframeVisibility = () =>
     visibilityByTimeframe[timeframe] = true;
     return visibilityByTimeframe;
   }, {});
-const SYMBOL_SEARCH_TABS: Array<{ id: SymbolSearchCategory; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'stocks', label: 'Stocks' },
-  { id: 'funds', label: 'Funds' },
-  { id: 'futures', label: 'Futures' },
-  { id: 'forex', label: 'Forex' },
-  { id: 'crypto', label: 'Crypto' },
-  { id: 'indices', label: 'Indices' },
-  { id: 'bonds', label: 'Bonds' },
-  { id: 'economy', label: 'Economy' },
-  { id: 'options', label: 'Options' },
-];
-
 const withSymbolIcon = (option: SymbolSearchOption): SymbolSearchOption => ({
   ...option,
   iconUrl: option.iconUrl ?? getAssetIconUrl(option.base),
@@ -16982,203 +16948,31 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {headerPanel === 'symbolSearch' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal symbol-search-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Symbol search"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Symbol search</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <label className="symbol-search-input">
-                  <HeaderIcon name="search" />
-                  <input
-                    ref={symbolSearchInputRef}
-                    autoFocus
-                    type="text"
-                    aria-label="Search symbols"
-                    aria-controls="symbol-search-results"
-                    aria-activedescendant={
-                      filteredSymbolOptions[activeSymbolSearchIndex]
-                        ? `symbol-search-option-${activeSymbolSearchIndex}`
-                        : undefined
-                    }
-                    placeholder="Symbol or company name"
-                    value={symbolSearchQuery}
-                    onChange={(event) => {
-                      setSymbolSearchQuery(event.target.value);
-                      setActiveSymbolSearchIndex(0);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        event.preventDefault();
-                        closeHeaderOverlays();
-                        return;
-                      }
-
-                      // Both arrows move from the *clamped* index, not the raw
-                      // state, so a shrunken result list cannot leave the
-                      // highlight needing several presses to come back.
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        setActiveSymbolSearchIndex(
-                          Math.min(
-                            activeSymbolSearchIndex + 1,
-                            Math.max(filteredSymbolOptions.length - 1, 0),
-                          ),
-                        );
-                        return;
-                      }
-
-                      if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        setActiveSymbolSearchIndex(Math.max(activeSymbolSearchIndex - 1, 0));
-                        return;
-                      }
-
-                    if (event.key === 'Enter') {
-                      const expression = parseSymbolExpression(symbolSearchQuery);
-                      // Enter must never act on a list the deferred query has
-                      // not caught up to yet, so on the rare stale frame the
-                      // options are rebuilt from the query actually typed.
-                      const currentOptions =
-                        deferredSymbolSearchQuery === symbolSearchQuery
-                          ? filteredSymbolOptions
-                          : buildSymbolSearchOptions(symbolSearchQuery);
-                      const selectedOption = currentOptions[activeSymbolSearchIndex];
-                      if (expression || selectedOption) {
-                        event.preventDefault();
-                        selectSymbolSearchOption(expression?.symbol ?? selectedOption!.symbol);
-                      }
-                    }
-                    }}
-                  />
-                  {symbolSearchQuery.length > 0 && (
-                    <button
-                      type="button"
-                      className="symbol-search-clear"
-                      aria-label="Clear symbol search"
-                      onClick={() => {
-                        setSymbolSearchQuery('');
-                        setActiveSymbolSearchIndex(0);
-                      }}
-                    >
-                      ×
-                    </button>
-                  )}
-                </label>
-                <div className="symbol-search-tabs" role="tablist" aria-label="Symbol categories">
-                  {SYMBOL_SEARCH_TABS.map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={symbolSearchCategory === tab.id}
-                      data-active={symbolSearchCategory === tab.id}
-                      onClick={() => {
-                        setSymbolSearchCategory(tab.id);
-                        setActiveSymbolSearchIndex(0);
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="symbol-search-status" role="status" data-pending={symbolSearchPending}>
-                  {symbolSearchPending
-                    ? 'Searching company listings…'
-                    : symbolSearchQuery.trim().length > 0
-                      ? `${filteredSymbolOptions.length} matching symbols`
-                      : 'Search by ticker or company name'}
-                </div>
-                <div
-                  id="symbol-search-results"
-                  className="symbol-search-results"
-                  role="listbox"
-                  aria-label="Symbol search results"
-                >
-                  {filteredSymbolOptions.map((option, index) => {
-                    const active = index === activeSymbolSearchIndex;
-
-                    return (
-                      <button
-                        key={option.symbol}
-                        id={`symbol-search-option-${index}`}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        className="symbol-search-result"
-                        data-active={active}
-                        data-current={option.symbol === activeSymbol}
-                        onMouseEnter={() => setActiveSymbolSearchIndex(index)}
-                        onClick={() => selectSymbolSearchOption(option.symbol)}
-                      >
-                        <SymbolLogo option={option} className="symbol-result-badge" />
-                        <span className="symbol-result-main">
-                          <strong>{stripExchangePrefix(option.symbol)}</strong>
-                          <span>{option.name}</span>
-                        </span>
-                        <span className="symbol-result-tags" aria-label={option.tags.join(' ')}>
-                          {option.tags.slice(0, 3).map((tag) => (
-                            <small key={tag}>{tag}</small>
-                          ))}
-                        </span>
-                        <span className="symbol-result-exchange">
-                          {option.exchange}
-                          <ExchangeLogo exchange={option.exchange} className="exchange-mark" />
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {filteredSymbolOptions.length === 0 && (
-                    <span className="header-panel-empty symbol-search-empty">No symbols found</span>
-                  )}
-                </div>
-              </div>
-            </div>
+            <SymbolSearchPanel
+              symbolSearchQuery={symbolSearchQuery}
+              setSymbolSearchQuery={setSymbolSearchQuery}
+              deferredSymbolSearchQuery={deferredSymbolSearchQuery}
+              symbolSearchCategory={symbolSearchCategory}
+              setSymbolSearchCategory={setSymbolSearchCategory}
+              symbolSearchPending={symbolSearchPending}
+              symbolSearchInputRef={symbolSearchInputRef}
+              filteredSymbolOptions={filteredSymbolOptions}
+              buildSymbolSearchOptions={buildSymbolSearchOptions}
+              activeSymbolSearchIndex={activeSymbolSearchIndex}
+              setActiveSymbolSearchIndex={setActiveSymbolSearchIndex}
+              activeSymbol={activeSymbol}
+              selectSymbolSearchOption={selectSymbolSearchOption}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'quickSearch' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal quick-search-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Search tool or function"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Search tool or function</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <label className="quick-search-input">
-                  <HeaderIcon name="search" />
-                  <input
-                    autoFocus
-                    type="search"
-                    placeholder="Type to search for drawings, functions and settings"
-                    value={quickSearchQuery}
-                    onChange={(event) => setQuickSearchQuery(event.target.value)}
-                  />
-                </label>
-                <div className="quick-action-list" role="menu" aria-label="Search results">
-                  {filteredQuickActions.map((action) => (
-                    <button key={action.id} type="button" role="menuitem" onClick={() => executeQuickAction(action.id)}>
-                      <strong>{action.label}</strong>
-                      <small>{action.description}</small>
-                    </button>
-                  ))}
-                  {filteredQuickActions.length === 0 && <span className="header-panel-empty">No matching tools</span>}
-                </div>
-              </div>
-            </div>
+            <QuickSearchPanel
+              quickSearchQuery={quickSearchQuery}
+              setQuickSearchQuery={setQuickSearchQuery}
+              filteredQuickActions={filteredQuickActions}
+              executeQuickAction={executeQuickAction}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'settings' && (
             <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>

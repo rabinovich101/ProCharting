@@ -153,6 +153,30 @@ export type HeaderPanelKey =
   | 'trade'
   | 'publish';
 
+/** The "Search tool or function" palette's entries. */
+export type QuickActionId =
+  | 'symbol'
+  | 'timeframe'
+  | 'chartStyle'
+  | 'indicators'
+  | 'templates'
+  | 'layout'
+  | 'settings'
+  | 'snapshot'
+  | 'alert'
+  | 'replay'
+  | 'save'
+  | 'trade'
+  | 'publish'
+  | 'fullscreen'
+  | 'reset';
+
+export interface QuickAction {
+  id: QuickActionId;
+  label: string;
+  description: string;
+}
+
 /** Which tab the chart settings dialog is showing. */
 export type SettingsTab = 'symbol' | 'status' | 'scales' | 'canvas' | 'trading' | 'alerts' | 'events';
 
