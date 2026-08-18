@@ -1267,6 +1267,61 @@ the bundle half of that table.
                   must not leave the old name as a substring of the new one.**
                   Full e2e **116 passed / 15 failed**, the same names as 6.3j: the pinned
                   16 minus `signed-out-auth.spec.ts:1336`.
+            - [x] **6.3l — the pane overlays** (`renderPaneOverlays` 61), the rider that
+                  **closes 6.3**. Re-measured on `26afd31`: 16396–16456, a block arrow,
+                  dedent 2, and the second closure in 6.3 to take parameters
+                  (`paneIndex`, `attachLegendRef`). Survey held exactly: **8 free names,
+                  0 module reads, 0 setters** — `displayPanes`, `railZoomMarquee`,
+                  `retryPane` and the five render closures it fans out to.
+                  **The five sub-surfaces come down as `(paneIndex) => ReactNode` render
+                  props**, which is `widgetbar.tsx`'s and `drawing-tool-rail.tsx`'s
+                  existing convention, so only the surfaces a pane needs are built. One
+                  structural stand-in for `displayPanes`
+                  (`{ loading; error; candles: readonly unknown[] }[]`): the body reads
+                  three fields, and `ChartPaneState` is the big type still parked in the
+                  component. `RailZoomMarquee` was already an import.
+                  **What it cost** (`<SHA4>`), 18,725 -> 18,679 (-46): a 61-line closure
+                  for a 14-line wrapper. Body byte-identical at 1,233 collapsed chars,
+                  re-indent reproduces the original exactly, 2 orphans (the arrow header
+                  and its `};`, both replaced by the wrapper's `);`), double-blank runs
+                  unchanged at 3, 10 props all `name={name}` and matched.
+                  **ESLint predicted 0 and found 0** — the first genuinely clean
+                  extraction since 6.3i, and for the same reason: the block names one
+                  type and it is already an import, and every lucide icon it touches has
+                  callers elsewhere. Rule canary-checked with an injected type import.
+                  **Dirty-gate probe, and this is the `sets: 0` case 6.3h-2 warned about.**
+                  With no setter of its own the signal has to come from a child, and after
+                  this move `PaneOverlays` is the **only** mount path for the
+                  selected-drawing toolbar — so the 6.3k tab-switch signal now exercises
+                  the new component. Canary-checked:
+                  | Gate | `paintsAfterTabSwitch` | pointer |
+                  | --- | ---: | ---: |
+                  | Intact | 2 | 20 |
+                  | catch-all severed | **0** | 10 |
+                  Throwaway coverage probe (deleted, 4 specs, all canary-checked): the
+                  error panel with a 502 feed plus Retry recovering, the no-candles panel
+                  on an empty array, the loading panel held open by a deferred route, and
+                  the rail zoom marquee sized during a drag and gone after mouseup. **Two
+                  assertions were wrong while the code was right** (the eighth and ninth
+                  in this phase): failing only the *first* candle request is not enough to
+                  hold a pane in error, because the chart pages history backwards and a
+                  later page succeeds; and the rail's zoom toggle is `aria-label="Zoom
+                  in"`, which also matches the pane-stack navigation control — scope to
+                  `.drawing-tool-rail`, exactly the collision the handoff already
+                  recorded for `signed-out-auth.spec.ts:468`.
+                  **A third stale-anchor catch, and a new variant.** The canary anchor
+                  `              className="chart-zoom-marquee"` did not match, because
+                  **the moved body is dedented by two** — pre-move indentation is wrong by
+                  construction in the new module. Anchor on content, not on leading
+                  whitespace.
+                  Full e2e **116 passed / 15 failed**, the same names as 6.3j and 6.3k.
+                  **6.3 is closed: 22 of 22 closures out.** The scan now reports four
+                  entries over the 25-line threshold —`renderSelectedDrawingToolbar` 45,
+                  `renderWatchlistPage` 43, `renderDrawingToolRail` 37 and
+                  `renderIndicatorLegend` 31 — and all four are thin prop-binding
+                  wrappers, over the line on prop count alone, exactly as the handoff
+                  predicted for wide-surface closures. **ChartWorkspace.tsx 27,329 ->
+                  18,679 across the phase; 6.3 alone took 24,024 -> 18,679.**
             - [ ] next: **6.3j — `renderWatchlistPage`** (501 lines), then **6.3k +
                   6.3l in one session, two commits** — `renderSelectedDrawingToolbar`
                   (1,415) and `renderPaneOverlays` (61), which is a rider once its last

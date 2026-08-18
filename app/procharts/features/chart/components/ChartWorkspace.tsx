@@ -349,6 +349,7 @@ import {
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
 import { SymbolLogo } from './symbol-logo';
+import { PaneOverlays } from './pane-overlays';
 import { SelectedDrawingToolbar } from './selected-drawing-toolbar';
 import { WatchlistPage } from './watchlist-page';
 import { DrawingTextEditor } from './drawing-text-editor';
@@ -16393,67 +16394,20 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       handleContentImageFile={handleContentImageFile}
     />
   );
-  const renderPaneOverlays = (paneIndex: number, attachLegendRef: boolean) => {
-    // Overlays sit on top of the drawn chart, so they read the same truncated series.
-    const pane = displayPanes[paneIndex];
-    if (!pane) return null;
-
-    return (
-      <>
-        {renderInstrumentLegend(paneIndex)}
-        {renderIndicatorLegend(paneIndex, attachLegendRef)}
-        {renderLegendContextMenu()}
-        {renderSelectedDrawingToolbar(paneIndex)}
-        {renderDrawingTextEditor(paneIndex)}
-
-        {railZoomMarquee &&
-          railZoomMarquee.paneIndex === paneIndex &&
-          railZoomMarquee.width > 0 &&
-          railZoomMarquee.height > 0 && (
-            <div
-              className="chart-zoom-marquee"
-              style={{
-                left: railZoomMarquee.left,
-                top: railZoomMarquee.top,
-                width: railZoomMarquee.width,
-                height: railZoomMarquee.height,
-              }}
-            />
-          )}
-
-        {pane.loading && (
-          <div className="chart-overlay">
-            <div className="loading-panel">
-              <span className="loading-line" />
-              <span className="loading-line short" />
-              <span className="state-copy">Loading market data</span>
-            </div>
-          </div>
-        )}
-
-        {!pane.loading && pane.error && (
-          <div className="chart-overlay">
-            <div className="state-panel">
-              <strong>Market data unavailable</strong>
-              <span>{pane.error}</span>
-              <button type="button" onClick={() => retryPane(paneIndex)}>
-                Retry
-              </button>
-            </div>
-          </div>
-        )}
-
-        {!pane.loading && !pane.error && pane.candles.length === 0 && (
-          <div className="chart-overlay">
-            <div className="state-panel">
-              <strong>No candles returned</strong>
-              <span>Try another symbol or timeframe.</span>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  };
+  const renderPaneOverlays = (paneIndex: number, attachLegendRef: boolean) => (
+    <PaneOverlays
+      paneIndex={paneIndex}
+      attachLegendRef={attachLegendRef}
+      displayPanes={displayPanes}
+      railZoomMarquee={railZoomMarquee}
+      renderDrawingTextEditor={renderDrawingTextEditor}
+      renderIndicatorLegend={renderIndicatorLegend}
+      renderInstrumentLegend={renderInstrumentLegend}
+      renderLegendContextMenu={renderLegendContextMenu}
+      renderSelectedDrawingToolbar={renderSelectedDrawingToolbar}
+      retryPane={retryPane}
+    />
+  );
   const featureDialog = headerPanel === 'alert' ? FEATURE_DIALOGS[headerPanel] : null;
 
   return (

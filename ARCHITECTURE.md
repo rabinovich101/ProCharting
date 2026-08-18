@@ -186,6 +186,21 @@ executes. Verify changes here by placing one through the "Text and notes" menu
 and asserting the editor's box is non-trivial and that the committed text raises
 the plot's non-background pixel count.
 
+`components/pane-overlays.tsx` is what sits on top of one pane's canvas, and it
+is the fan-out point for everything above: the instrument and indicator legends
+and their context menu, the selected-drawing toolbar, the inline text editor, the
+rail's zoom marquee, and the pane's loading / error / empty states. The five
+sub-surfaces arrive as `(paneIndex) => ReactNode` render props rather than as
+elements, so only what a pane needs is built. It reads the panes structurally —
+`{ loading, error, candles }` — rather than naming `ChartPaneState`, which is
+still parked in `ChartWorkspace`.
+
+It is the only path to the two legends and the drawing toolbar, so the green
+specs that assert those (`stock-symbols.spec.ts:424` on the OHLC legend,
+`indicator-pane-sizes.spec.ts:343` on the toolbar) cover its mount. Its own three
+state panels and the zoom marquee have no spec — the two that mention "Loading
+market data" assert its absence — so changes there need a probe.
+
 `components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
 the selected drawing, and the largest component 6.3 produced. It renders a quick
 row (drag handle, templates, colour, text, line width, line style, settings,
