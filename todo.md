@@ -1280,7 +1280,7 @@ the bundle half of that table.
                   (`{ loading; error; candles: readonly unknown[] }[]`): the body reads
                   three fields, and `ChartPaneState` is the big type still parked in the
                   component. `RailZoomMarquee` was already an import.
-                  **What it cost** (`<SHA4>`), 18,725 -> 18,679 (-46): a 61-line closure
+                  **What it cost** (`19ac858`), 18,725 -> 18,679 (-46): a 61-line closure
                   for a 14-line wrapper. Body byte-identical at 1,233 collapsed chars,
                   re-indent reproduces the original exactly, 2 orphans (the arrow header
                   and its `};`, both replaced by the wrapper's `);`), double-blank runs
