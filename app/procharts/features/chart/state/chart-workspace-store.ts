@@ -25,7 +25,7 @@ export type ChartStyle =
 export type CursorToolId = 'cross' | 'dot' | 'arrow' | 'demonstration' | 'magic' | 'eraser';
 export type WidgetbarPageId = 'watchlist' | 'alerts' | 'objectTree';
 
-type StateUpdate<T> = T | ((current: T) => T);
+export type StateUpdate<T> = T | ((current: T) => T);
 
 export interface ChartWorkspaceState {
   activePaneIndex: number;

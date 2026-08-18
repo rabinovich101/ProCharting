@@ -46,6 +46,9 @@ export interface PriceScaleAppearance {
   showHighLowLines: boolean;
 }
 
+/** Every `PriceScaleAppearance` flag the settings dialog can toggle (all but `position`). */
+export type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
+
 export interface Palette {
   canvasTop: string;
   canvasBottom: string;
