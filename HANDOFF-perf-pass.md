@@ -11,8 +11,13 @@ the prompt is to make the next session *read* it rather than re-derive it.
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
 Read HANDOFF-perf-pass.md first — "Where phase 6 is", "Pre-built survey for 6.4",
-"What 6.4a added", the six-step extraction recipe, "Check e2e coverage before you
-trust a green run", and the eight traps — then the phase 6 sections of todo.md.
+"What 6.4a added", the six-step extraction recipe, "Reusable scripts for one
+extraction", "Check e2e coverage before you trust a green run", and the eight
+traps — then the phase 6 sections of todo.md.
+
+"Reusable scripts" has all five scripts an extraction needs, already correct.
+COPY THEM; do not rewrite them. Three sessions rebuilt them from scratch and each
+one encodes a lesson that cost a round.
 
 State: **6.3 is CLOSED (22/22 closures) and 6.4a — Group A, the header dialog
 stack — is CLOSED too**, five commits in one session, 18,679 -> 17,707. Eleven of
@@ -1025,6 +1030,146 @@ One BSD-`sed` trap inside step 3: `\b` is **not** a word boundary on macOS `sed`
 normalising `s/\bfoo\b/bar/g` silently does nothing and the diff then reports a rename you
 already made as a difference. Use `sed -E` with explicit `([^A-Za-z0-9_$])` guards.
 
+### Reusable scripts for one extraction — copy these, do not rewrite them
+
+Five scripts carry a 6.4-style extraction end to end. They were rebuilt from scratch in three
+separate sessions before being written down here; each one already encodes a lesson that cost a
+round. Run them from `app/procharts/features/chart/components` unless noted. **Use absolute paths
+or `cd` in the same command** — a failed `cd` short-circuits `&&` and the write silently never
+happens, which is how 6.4a-4 nearly committed a duplicated dialog.
+
+**1. Extract a block and its dedented body.** Locate by content, never by remembered line numbers.
+
+```python
+import pathlib, re
+S = '<scratchpad>'
+lines = pathlib.Path('ChartWorkspace.tsx').read_text().split('\n')
+a = next(i for i, l in enumerate(lines, 1) if re.match(r"^ {10}\{headerPanel === 'settings'", l))
+b = next(i for i in range(a + 1, len(lines) + 1) if re.match(r'^ {10}\)\}', lines[i-1]))
+blk = '\n'.join(lines[a-1:b])
+pathlib.Path(f'{S}/blk.txt').write_text(blk)
+inner = blk.split('\n')[1:-1]                      # drop the guard line and its `)}`
+for l in inner:
+    assert not l.strip() or l.startswith(' ' * 8)  # proves the dedent is uniform
+pathlib.Path(f'{S}/body.txt').write_text('\n'.join(l[8:] if l.strip() else '' for l in inner))
+```
+
+**2. Harvest the free names with the compiler.** This replaces the retired regex survey. Write the
+module with the bodies and **no props**, then:
+
+```bash
+npx tsc --noEmit -p tsconfig.json 2>&1 | grep "<new-module>" \
+  | grep -oE "Cannot find name '[A-Za-z_$][A-Za-z0-9_$]*'" | sed "s/Cannot find name '//;s/'//" | sort -u
+```
+
+Then classify each name — import / ChartWorkspace module-scope / component-scope — and run the
+callee sweep on the module-scope ones only:
+
+```python
+import pathlib, re
+src = pathlib.Path('ChartWorkspace.tsx').read_text()
+for n in NAMES:
+    if re.search(rf'^import .*\b{n}\b|^  {n},$', src, re.M):                       kind = 'IMPORT'
+    elif re.search(rf'^(const|function|type|interface) {n}\b', src, re.M):         kind = 'MODULE'
+    else:                                                                          kind = 'comp'
+    print(f'{n:30s} {kind}')
+```
+
+`useState` setters land in neither of the first two patterns and are component-scope — that is
+expected, not a miss.
+
+**3. Byte-diff every moved body BEFORE deleting anything.** Note `body + '\n'`, not `body`: the
+substring form passes even when `</div>` and `);` were concatenated onto one line, which is exactly
+what happened in all three of 6.4a-1's modules and which `tsc` also passed.
+
+```python
+comp = lambda t: re.sub(r'[ \n]', '', t)
+o = comp('\n'.join(orig[a-1:b]))
+body = pathlib.Path(f'{S}/body.txt').read_text()
+mod  = pathlib.Path('<new-module>.tsx').read_text()
+print('IDENTICAL      ', o == comp(body))
+print('once, with NL  ', mod.count(body + '\n') == 1)
+print('re-indents back', '\n'.join(('        ' + l) if l.strip() else '' for l in body.split('\n'))
+                          == '\n'.join(orig[a-1:b]))
+```
+
+**4. Delete with a one-occurrence assertion, then account for every removed line.** The assertion
+is what catches stale anchors; the accounting is what catches an aborted script that wrote nothing.
+
+```python
+blk = pathlib.Path(f'{S}/blk.txt').read_text()
+assert src.count(blk) == 1, src.count(blk)
+src = src.replace(blk, WRAPPER)
+```
+
+Watch the trailing blank line: `blk + '\n\n'` is right when the block is followed by one, and wrong
+when it runs straight into the next declaration — both cases occurred in 6.4a-4. Then, from the
+repo root:
+
+```bash
+git diff -U0 -- <path> | grep '^-' | grep -v '^---' | sed 's/^-//' | sort > removed.txt
+```
+
+and `comm`-style match each removed line against the concatenated new modules on `strip()`ped
+content (normalising `export const ` → `const `). What is left should only be signatures the commit
+deliberately rewrote. **A suspiciously small removed count means the edit never landed.**
+
+Also compare double-blank runs before and after — `git diff` cannot see them, since both sides are
+context lines:
+
+```bash
+awk 'prev=="" && $0=="" {c++} {prev=$0} END{print c+0}' <file>
+```
+
+**5. Verify prop wiring mechanically.** A missing prop is a compile error; a mis-wired one of the
+same type typechecks silently.
+
+```python
+want = [m.group(1) for m in re.finditer(r'^  ([A-Za-z_$][\w$]*)[?]?:',
+        re.sub(r'/\*.*?\*/', '', re.search(rf'interface {TAG}Props \{{(.*?)\n\}}', mod, re.S).group(1), flags=re.S), re.M)]
+m   = re.search(rf'<{TAG}\n(.*?)\n            />', src, re.S)
+got = re.findall(r'^\s+([A-Za-z_$][\w$]*)=\{([^}]*)\}\s*$', m.group(1), re.M)
+assert len(want) == len(got) and sorted(want) == sorted(n for n, _ in got)
+assert not [n for n, v in got if n != v.strip()]        # every prop spelled name={name}
+```
+
+**The ESLint prediction** is the plain word-boundary count over everything after the import block —
+**do not add string-literal stripping**, which is what made the regex survey unusable:
+
+```python
+dead = sorted(n for n in imported
+              if not re.search(rf'(?<![\w$.]){re.escape(n)}(?![\w$])', body_after_imports))
+```
+
+`dynamic` always appears as a false positive (it is used above the last import line). Treat the
+number as a floor and let ESLint be the authority.
+
+**The dirty-gate probe skeleton.** Install the paint counter in `addInitScript` before load —
+`drawChart` clears with `setTransform`, never `clearRect`:
+
+```ts
+const probe = window as unknown as { __paints?: number };
+probe.__paints = 0;
+const proto = CanvasRenderingContext2D.prototype;
+const original = proto.setTransform;
+proto.setTransform = function patched(this: CanvasRenderingContext2D, ...args: unknown[]) {
+  probe.__paints = (probe.__paints ?? 0) + 1;
+  return (original as (...a: unknown[]) => void).apply(this, args);
+} as typeof proto.setTransform;
+```
+
+Then: read paints, fire **one setter from inside the moved child**, assert the fastest DOM check
+available, read paints again. Close any modal before the pointer sweep — a backdrop over the canvas
+gives `pointerDelta = 0` and looks like a broken gate. Assert `paintsAfterX` **before** the pointer
+delta, or the severed-gate canary aborts before printing the number that matters. Sever the gate by
+replacing `chartDirtyRef.current = true` with a comment, anchoring on the comment **above** it (the
+line itself moves every commit). Restore from a `cp` backup, never `git checkout --`, which would
+revert your uncommitted extraction.
+
+`app/procharts` is the correct cwd for `npx playwright test` and `npx eslint` — running either from
+`tests/e2e` picks up no config and fails with "Cannot navigate to invalid URL" or "No files
+matching the pattern".
+
 ### Check e2e coverage before you trust a green run
 
 **A green 115/16 does not mean your extraction is verified.** No spec in `tests/e2e` switches chart
@@ -1261,17 +1406,22 @@ grep -E "^\s+[0-9]+\) \[chromium\]" <log> \
    up with `cp` and restore from that. Cost 6.3g a whole verification round.
 
 8. **A canary that does not land, or lands without being observable, reads exactly like a canary
-   that passed** — the probe then runs on an effectively unmodified tree and goes green. Six
-   variants are now on record, three of them found in the 6.3j–6.3l session alone: an anchor that
+   that passed** — the probe then runs on an effectively unmodified tree and goes green. **Seven
+   variants are now on record**, three found in the 6.3j–6.3l session and one more in 6.4a: an anchor that
    matched **zero** times (wrapped-comment text, or **pre-move indentation** — moved bodies are
    dedented by two, so anchors copied from the original file are wrong by construction), an anchor
    that matched **twice**, a rename that leaves the old name as a **substring** of the new one
    (`getByRole(..., { name })` matches by substring unless `exact: true`), a class **added** to a
    class list (`.wb-row` still matches `"wb-row wb-row-canary"`), an edit that changes nothing the
    failing assertion can see, and an edit that breaks the probe's **setup** so it aborts before the
-   assertion. Defences, all cheap: `assert count == 1` on every anchored edit, `grep -c` the marker
-   after applying, rename to something disjoint, restore from a `cp` backup, and check
-   `git status` before committing.
+   assertion. The seventh, from 6.4a, is the **partial canary**: renaming the settings dialog's
+   container `role="tablist"` left every button's own `role="tab"` intact, so `getByRole('tab')`
+   never noticed and only **2 of 8** specs went red. That reads like a success if you only skim the
+   summary line — **a partial canary is a failed canary**; retarget at whatever every spec goes
+   through (there, the dialog's own accessible name, which took all 8). Defences, all cheap:
+   `assert count == 1` on every anchored edit, `grep -c` the marker after applying, rename to
+   something disjoint, restore from a `cp` backup, require **every** spec that touches the surface
+   to go red, and check `git status` before committing.
 
 ## The one invariant you must not break
 
