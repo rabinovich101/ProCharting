@@ -147,6 +147,10 @@ import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import {
+  DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS,
+  createDefaultIndicatorVisibilityControls,
+} from '@/features/chart/lib/indicator-settings-defaults';
+import {
   drawBars,
   drawCandleBodies,
   drawTimePriceOpportunity,
@@ -216,12 +220,6 @@ import {
   scaleValueToPrice,
   translatePriceByScaleDelta,
 } from '@/features/chart/lib/price-scale';
-import {
-  formatWbChange,
-  formatWbCompact,
-  formatWbPercent,
-  formatWbPrice,
-} from '@/features/chart/lib/widgetbar-format';
 import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
@@ -281,6 +279,9 @@ import type {
   WatchlistList,
   WatchlistQuote,
   WatchlistSection,
+  WatchlistAdvancedSort,
+  WatchlistNameDialogState,
+  WatchlistSortColumn,
 } from '@/features/chart/types/watchlist';
 import type {
   AutomaticTrendLineInputField,
@@ -306,12 +307,15 @@ import type {
   PaneHoverState,
   PriceRange,
   PriceScaleAppearance,
+  PriceScaleAppearanceToggle,
   PriceScaleMode,
   PriceScalePosition,
   RailZoomMarquee,
   ReplayDateDraft,
   ReplayMenuKey,
   SettingsTab,
+  QuickAction,
+  QuickActionId,
   ThemeName,
   ViewRange,
 } from '@/features/chart/types/rendering';
@@ -349,15 +353,24 @@ import {
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
 import { SymbolLogo } from './symbol-logo';
+import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
+import { ChartSettingsDialog } from './chart-settings-dialog';
+import { BrokerDialog, FeatureDialog, type FeatureDialogCopy } from './header-misc-dialogs';
+import {
+  WatchlistAdvancedView,
+  WatchlistNameDialog,
+  WatchlistOpenPicker,
+} from './watchlist-dialogs';
 import { PaneOverlays } from './pane-overlays';
 import { SelectedDrawingToolbar } from './selected-drawing-toolbar';
 import { WatchlistPage } from './watchlist-page';
 import { DrawingTextEditor } from './drawing-text-editor';
 import { IconToolMenu } from './icon-tool-menu';
 import { DrawingToolRail } from './drawing-tool-rail';
-import { ExchangeLogo } from './exchange-logo';
 import { HeaderIcon } from './header-icon';
+import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
+import { IndicatorSettingsDialog } from './indicator-settings-dialog';
 import { IndicatorLegend } from './indicator-legend';
 import { IndicatorsDropdown } from './indicators-dropdown';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
@@ -368,7 +381,6 @@ import {
 } from './market-session';
 import { ReplayDialogs } from './replay-dialogs';
 import { ReplayToolbar } from './replay-toolbar';
-import { WbIcon } from './widgetbar-icon';
 import { Widgetbar } from './widgetbar';
 import { ContentToolDialog } from './content-tool-dialog';
 import { WidgetbarAlertsPage, type WidgetbarAlertsTab } from './widgetbar-alerts';
@@ -385,7 +397,6 @@ import {
   type MenuOption,
 } from './toolbar-dropdown';
 import {
-  ChevronDown,
   ChevronLeft,
   Check,
   ChevronRight,
@@ -393,7 +404,6 @@ import {
   Plus,
   RotateCcw,
   Settings,
-  X,
 } from 'lucide-react';
 
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
@@ -403,7 +413,6 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'point-figure',
   'range',
 ]);
-type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
 type FeedStatus = 'connecting' | 'live' | 'offline';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
@@ -508,26 +517,6 @@ interface DrawingStylePreset {
   rightEnd: DrawingArrowEnd;
 }
 
-const createDefaultIndicatorVisibilityControls = (): IndicatorVisibilityControls => ({
-  ticks: true,
-  ranges: true,
-  timeframes: {
-    seconds: { enabled: true, min: 1, max: 59, limit: 59 },
-    minutes: { enabled: true, min: 1, max: 59, limit: 59 },
-    hours: { enabled: true, min: 1, max: 24, limit: 24 },
-    days: { enabled: true, min: 1, max: 366, limit: 366 },
-    weeks: { enabled: true, min: 1, max: 52, limit: 52 },
-    months: { enabled: true, min: 1, max: 12, limit: 12 },
-  },
-});
-
-const DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS: IndicatorStyleDialogOptions = {
-  precision: 'default',
-  labelsOnPriceScale: true,
-  valuesInStatusLine: true,
-  inputsInStatusLine: true,
-};
-
 interface PaneIndicatorSeriesCache {
   candles: Candle[];
   indicators: ActiveIndicator[];
@@ -541,23 +530,6 @@ interface FloatingMenuPlacement {
   maxHeight: number;
   compact?: boolean;
 }
-
-type QuickActionId =
-  | 'symbol'
-  | 'timeframe'
-  | 'chartStyle'
-  | 'indicators'
-  | 'templates'
-  | 'layout'
-  | 'settings'
-  | 'snapshot'
-  | 'alert'
-  | 'replay'
-  | 'save'
-  | 'trade'
-  | 'publish'
-  | 'fullscreen'
-  | 'reset';
 
 interface IndicatorTemplate {
   id: string;
@@ -634,12 +606,6 @@ interface ChartPaneState {
   invertPriceScale: boolean;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
-}
-
-interface QuickAction {
-  id: QuickActionId;
-  label: string;
-  description: string;
 }
 
 interface BinanceTickerOption {
@@ -951,15 +917,6 @@ const isEditableKeyboardTarget = (target: EventTarget | null) => {
   );
 };
 
-const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
-  { id: 'symbol', label: 'Symbol' },
-  { id: 'status', label: 'Status line' },
-  { id: 'scales', label: 'Scales and lines' },
-  { id: 'canvas', label: 'Canvas' },
-  { id: 'trading', label: 'Trading' },
-  { id: 'alerts', label: 'Alerts' },
-  { id: 'events', label: 'Events' },
-];
 const QUICK_ACTIONS: QuickAction[] = [
   { id: 'symbol', label: 'Symbol search', description: 'Change market symbol' },
   { id: 'timeframe', label: 'Change interval', description: 'Open timeframe menu' },
@@ -1018,23 +975,13 @@ const AUTH_ACTION_LABELS: Partial<Record<HeaderPanelKey | QuickActionId, string>
   trade: 'broker trading',
   publish: 'publishing',
 };
-const FEATURE_DIALOGS: Record<'alert', { title: string; eyebrow: string; body: string }> = {
+const FEATURE_DIALOGS: Record<'alert', FeatureDialogCopy> = {
   alert: {
     title: 'Never miss a trade again',
     eyebrow: 'Create alert',
     body: 'Get notified when price, indicators, or drawing levels meet the condition you care about.',
   },
 };
-const BROKER_OPTIONS = [
-  'Paper Trading',
-  'Fusion Markets',
-  'OKX',
-  'Gate',
-  'Bybit',
-  'Binance',
-  'Capital.com',
-  'TradeStation',
-];
 const PUBLISH_OPTIONS = [
   {
     label: 'Publish idea',
@@ -1087,19 +1034,6 @@ const createDefaultDrawingTimeframeVisibility = () =>
     visibilityByTimeframe[timeframe] = true;
     return visibilityByTimeframe;
   }, {});
-const SYMBOL_SEARCH_TABS: Array<{ id: SymbolSearchCategory; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'stocks', label: 'Stocks' },
-  { id: 'funds', label: 'Funds' },
-  { id: 'futures', label: 'Futures' },
-  { id: 'forex', label: 'Forex' },
-  { id: 'crypto', label: 'Crypto' },
-  { id: 'indices', label: 'Indices' },
-  { id: 'bonds', label: 'Bonds' },
-  { id: 'economy', label: 'Economy' },
-  { id: 'options', label: 'Options' },
-];
-
 const withSymbolIcon = (option: SymbolSearchOption): SymbolSearchOption => ({
   ...option,
   iconUrl: option.iconUrl ?? getAssetIconUrl(option.base),
@@ -4787,8 +4721,6 @@ const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySetting
   };
 };
 
-type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
-
 export function ChartWorkspace() {
   return (
     <ChartWorkspaceStoreProvider>
@@ -4986,10 +4918,7 @@ function ChartWorkspaceContent() {
   const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
   const [activeWatchlistId, setActiveWatchlistId] = useState<string>(DEFAULT_WATCHLIST_ID);
   const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
-  const [watchlistNameDialog, setWatchlistNameDialog] = useState<{
-    mode: 'rename' | 'create' | 'copy';
-    value: string;
-  } | null>(null);
+  const [watchlistNameDialog, setWatchlistNameDialog] = useState<WatchlistNameDialogState | null>(null);
   const [watchlistOpenPickerOpen, setWatchlistOpenPickerOpen] = useState(false);
   const [watchlistShareStatus, setWatchlistShareStatus] = useState('');
   const [watchlistSectionRenamingId, setWatchlistSectionRenamingId] = useState<string | null>(null);
@@ -5001,10 +4930,7 @@ function ChartWorkspaceContent() {
   const [watchlistSettingsMenuOpen, setWatchlistSettingsMenuOpen] = useState(false);
   // "Advanced view" — full-screen sortable table across every section of the active list.
   const [watchlistAdvancedViewOpen, setWatchlistAdvancedViewOpen] = useState(false);
-  const [watchlistAdvancedSort, setWatchlistAdvancedSort] = useState<{
-    column: WatchlistSortColumn;
-    direction: 'asc' | 'desc';
-  } | null>(null);
+  const [watchlistAdvancedSort, setWatchlistAdvancedSort] = useState<WatchlistAdvancedSort | null>(null);
   // Fraction of the widget page height occupied by the watchlist (rest is details),
   // mirroring TV's draggable widget handle between the two stacked widgets.
   const [watchlistSplit, setWatchlistSplit] = useState(0.5);
@@ -16849,160 +16775,41 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             </div>
           )}
           {settingsTargetIndicator && (
-            <div
-              className="header-modal-backdrop indicator-settings-backdrop"
-              onMouseDown={() => closeIndicatorSettings(false)}
-            >
-              <div
-                className="header-modal indicator-settings-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="indicator-settings-title"
-                data-tab={indicatorSettingsTab}
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title indicator-settings-title-row">
-                  <strong id="indicator-settings-title">{settingsTargetIndicatorName}</strong>
-                  <button
-                    type="button"
-                    aria-label={`Close ${settingsTargetIndicatorName} settings`}
-                    onClick={() => closeIndicatorSettings(false)}
-                  >
-                    <X aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="indicator-settings-tabs" role="tablist" aria-label="Indicator settings sections">
-                  {(['inputs', 'style', 'visibility'] as IndicatorSettingsTab[]).map((tab) => (
-                    <button
-                      type="button"
-                      role="tab"
-                      id={`indicator-settings-${tab}-tab`}
-                      aria-controls={`indicator-settings-${tab}-panel`}
-                      aria-selected={indicatorSettingsTab === tab}
-                      tabIndex={indicatorSettingsTab === tab ? 0 : -1}
-                      key={tab}
-                      onClick={() => setIndicatorSettingsTab(tab)}
-                    >
-                      {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                    </button>
-                  ))}
-                </div>
-                <div className="indicator-settings-dialog-body">
-                  <div
-                    className="indicator-settings-panel"
-                    role="tabpanel"
-                    id={`indicator-settings-${indicatorSettingsTab}-panel`}
-                    aria-labelledby={`indicator-settings-${indicatorSettingsTab}-tab`}
-                  >
-                    {renderIndicatorSettingsFields(settingsTargetIndicator, indicatorSettingsTab)}
-                  </div>
-                </div>
-                <div className="settings-footer indicator-settings-footer">
-                  <button
-                    type="button"
-                    className="indicator-defaults-button"
-                    onClick={() => {
-                      resetIndicatorSettings(settingsTargetIndicator.id);
-                      setIndicatorVisibilityControls(createDefaultIndicatorVisibilityControls());
-                      setIndicatorStyleDialogOptions(DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS);
-                      setIndicatorStyleRowsEnabled({});
-                    }}
-                  >
-                    <span>Defaults</span>
-                    <ChevronDown aria-hidden="true" />
-                  </button>
-                  <div className="indicator-settings-footer-actions">
-                    <button type="button" onClick={() => closeIndicatorSettings(false)}>
-                      Cancel
-                    </button>
-                    <button type="button" className="settings-ok" onClick={() => closeIndicatorSettings(true)}>
-                      Ok
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <IndicatorSettingsDialog
+              settingsTargetIndicator={settingsTargetIndicator}
+              settingsTargetIndicatorName={settingsTargetIndicatorName}
+              indicatorSettingsTab={indicatorSettingsTab}
+              setIndicatorSettingsTab={setIndicatorSettingsTab}
+              closeIndicatorSettings={closeIndicatorSettings}
+              renderIndicatorSettingsFields={renderIndicatorSettingsFields}
+              resetIndicatorSettings={resetIndicatorSettings}
+              setIndicatorVisibilityControls={setIndicatorVisibilityControls}
+              setIndicatorStyleDialogOptions={setIndicatorStyleDialogOptions}
+              setIndicatorStyleRowsEnabled={setIndicatorStyleRowsEnabled}
+            />
           )}
           {headerPanel === 'templateSave' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal template-save-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Save indicator template"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Save indicator template</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="template-save-body">
-                  <label className="header-panel-field">
-                    <span>Template name</span>
-                    <input autoFocus value={templateName} onChange={(event) => setTemplateName(event.target.value)} />
-                  </label>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={() => setHeaderPanel('templates')}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={confirmIndicatorTemplateSave}>
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
+            <TemplateSaveDialog
+              templateName={templateName}
+              setTemplateName={setTemplateName}
+              setHeaderPanel={setHeaderPanel}
+              confirmIndicatorTemplateSave={confirmIndicatorTemplateSave}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'save' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal template-save-dialog layout-save-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Save chart layout"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Save chart layout</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="template-save-body layout-save-body">
-                  <label className="header-panel-field">
-                    <span>Layout name</span>
-                    <input autoFocus value={layoutName} onChange={(event) => setLayoutName(event.target.value)} />
-                  </label>
-                  <div className="layout-save-summary" aria-label="Saved layout contents">
-                    <span>
-                      <strong>{selectedLayout.label}</strong>
-                      <small>{paneCount} chart panes</small>
-                    </span>
-                    <span>
-                      <strong>{activeIndicators.length}</strong>
-                      <small>Indicators</small>
-                    </span>
-                    <span>
-                      <strong>{activeSymbol}</strong>
-                      <small>{formatTimeframeLabel(activeTimeframe)} active pane</small>
-                    </span>
-                  </div>
-                  <span className="header-panel-status">
-                    Saves symbols, intervals, layout grid, indicators, settings, and current view ranges.
-                  </span>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={closeHeaderOverlays}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={confirmChartLayoutSave}>
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
+            <LayoutSaveDialog
+              layoutName={layoutName}
+              setLayoutName={setLayoutName}
+              selectedLayout={selectedLayout}
+              paneCount={paneCount}
+              activeIndicators={activeIndicators}
+              activeSymbol={activeSymbol}
+              activeTimeframe={activeTimeframe}
+              formatTimeframeLabel={formatTimeframeLabel}
+              confirmChartLayoutSave={confirmChartLayoutSave}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {authMode && (
             <AuthDialog
@@ -17015,869 +16822,90 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             />
           )}
           {watchlistNameDialog && (
-            <div className="header-modal-backdrop" onMouseDown={() => setWatchlistNameDialog(null)}>
-              <div
-                className="header-modal template-save-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label={
-                  watchlistNameDialog.mode === 'rename'
-                    ? 'Rename list'
-                    : watchlistNameDialog.mode === 'copy'
-                      ? 'Make a copy'
-                      : 'Create new list'
-                }
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>
-                    {watchlistNameDialog.mode === 'rename'
-                      ? 'Rename list'
-                      : watchlistNameDialog.mode === 'copy'
-                        ? 'Make a copy'
-                        : 'Create new list'}
-                  </strong>
-                  <button type="button" aria-label="Close menu" onClick={() => setWatchlistNameDialog(null)}>
-                    ×
-                  </button>
-                </div>
-                <div className="template-save-body">
-                  <label className="header-panel-field">
-                    <span>List name</span>
-                    <input
-                      autoFocus
-                      value={watchlistNameDialog.value}
-                      onChange={(event) =>
-                        setWatchlistNameDialog((current) =>
-                          current ? { ...current, value: event.target.value } : current
-                        )
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          confirmWatchlistNameDialog();
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={() => setWatchlistNameDialog(null)}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={confirmWatchlistNameDialog}>
-                    {watchlistNameDialog.mode === 'rename'
-                      ? 'Rename'
-                      : watchlistNameDialog.mode === 'copy'
-                        ? 'Copy'
-                        : 'Create'}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <WatchlistNameDialog
+              watchlistNameDialog={watchlistNameDialog}
+              setWatchlistNameDialog={setWatchlistNameDialog}
+              confirmWatchlistNameDialog={confirmWatchlistNameDialog}
+            />
           )}
           {watchlistOpenPickerOpen && (
-            <div className="header-modal-backdrop" onMouseDown={() => setWatchlistOpenPickerOpen(false)}>
-              <div
-                className="header-modal watchlist-open-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Open list"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Open list</strong>
-                  <button type="button" aria-label="Close menu" onClick={() => setWatchlistOpenPickerOpen(false)}>
-                    ×
-                  </button>
-                </div>
-                <div className="watchlist-open-list">
-                  {watchlistLists.map((list) => {
-                    const symbolCount = list.sections.reduce((sum, section) => sum + section.symbols.length, 0);
-                    return (
-                      <button
-                        key={list.id}
-                        type="button"
-                        className="watchlist-open-row"
-                        data-active={list.id === activeWatchlistId ? 'true' : 'false'}
-                        onClick={() => switchActiveWatchlist(list.id)}
-                      >
-                        <span className="watchlist-open-row-name">{list.name}</span>
-                        <span className="watchlist-open-row-count">{symbolCount} symbols</span>
-                        {watchlistLists.length > 1 && (
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            className="watchlist-open-row-delete"
-                            aria-label={`Delete ${list.name}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              deleteWatchlistList(list.id);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                deleteWatchlistList(list.id);
-                              }
-                            }}
-                          >
-                            <WbIcon name="ot-trash" size={18} />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+            <WatchlistOpenPicker
+              watchlistLists={watchlistLists}
+              activeWatchlistId={activeWatchlistId}
+              switchActiveWatchlist={switchActiveWatchlist}
+              deleteWatchlistList={deleteWatchlistList}
+              setWatchlistOpenPickerOpen={setWatchlistOpenPickerOpen}
+            />
           )}
           {watchlistAdvancedViewOpen && (
-            <div className="header-modal-backdrop" onMouseDown={closeWatchlistAdvancedView}>
-              <div
-                className="header-modal watchlist-advanced-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Advanced view"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                {(() => {
-                  const resolveOption = resolveSymbolSearchOption;
-
-                  type AdvancedRow = {
-                    section: string;
-                    symbol: string;
-                    option: SymbolSearchOption;
-                    quote: WatchlistQuote | null;
-                  };
-                  const rows: AdvancedRow[] = [];
-                  for (const section of activeWatchlistList.sections) {
-                    for (const symbol of section.symbols) {
-                      const option = resolveOption(symbol);
-                      if (!option) continue;
-                      rows.push({ section: section.name, symbol, option, quote: resolveWatchlistQuote(symbol) });
-                    }
-                  }
-
-                  if (watchlistAdvancedSort) {
-                    const { column, direction } = watchlistAdvancedSort;
-                    const sign = direction === 'asc' ? 1 : -1;
-                    rows.sort((a, b) => {
-                      if (column === 'symbol') return sign * a.option.base.localeCompare(b.option.base);
-                      const pick = (row: AdvancedRow) =>
-                        column === 'last'
-                          ? row.quote?.last
-                          : column === 'change'
-                            ? row.quote?.change
-                            : column === 'changePercent'
-                              ? row.quote?.changePercent
-                              : row.quote?.volume;
-                      const aValue = pick(a) ?? -Infinity;
-                      const bValue = pick(b) ?? -Infinity;
-                      return sign * (aValue - bValue);
-                    });
-                  }
-
-                  const exportWatchlistCsv = () => {
-                    const header = ['Section', 'Symbol', 'Name', 'Last', 'Change', 'Change %', 'Volume'];
-                    const lines = [header.join(',')];
-                    for (const row of rows) {
-                      const cells = [
-                        row.section,
-                        row.option.base,
-                        row.option.name,
-                        row.quote ? row.quote.last : '',
-                        row.quote ? row.quote.change : '',
-                        row.quote ? row.quote.changePercent : '',
-                        row.quote ? row.quote.volume : '',
-                      ];
-                      lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
-                    }
-                    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = `${activeWatchlistList.name.trim().replace(/\s+/g, '-').toLowerCase() || 'watchlist'}.csv`;
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-                    URL.revokeObjectURL(url);
-                  };
-
-                  const sortIndicator = (column: WatchlistSortColumn) =>
-                    watchlistAdvancedSort?.column === column ? (watchlistAdvancedSort.direction === 'asc' ? '▲' : '▼') : '';
-
-                  return (
-                    <>
-                      <div className="header-modal-title watchlist-advanced-title">
-                        <strong>{activeWatchlistList.name}</strong>
-                        <div className="watchlist-advanced-title-actions">
-                          <label className="wb-wlmenu-switch-wrap" aria-label="Share list">
-                            <input
-                              type="checkbox"
-                              className="layout-sync-input"
-                              checked={activeWatchlistList.shared}
-                              onChange={toggleWatchlistShare}
-                            />
-                            <span className="layout-sync-switch" aria-hidden="true" />
-                          </label>
-                          <span className="watchlist-advanced-share-label">Share list</span>
-                          <button type="button" className="wb-icon-button" aria-label="Download CSV" onClick={exportWatchlistCsv}>
-                            <WbIcon name="wl-download" />
-                          </button>
-                          <button type="button" aria-label="Close menu" onClick={closeWatchlistAdvancedView}>
-                            ×
-                          </button>
-                        </div>
-                      </div>
-                      <div className="watchlist-advanced-body">
-                        <div className="watchlist-advanced-heading">Symbols</div>
-                        <div className="watchlist-advanced-table">
-                          <div className="watchlist-advanced-row watchlist-advanced-header">
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('symbol')}>
-                              Symbol {sortIndicator('symbol')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('last')}>
-                              Last {sortIndicator('last')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('change')}>
-                              Chg {sortIndicator('change')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('changePercent')}>
-                              Chg% {sortIndicator('changePercent')}
-                            </button>
-                            <button type="button" onClick={() => toggleWatchlistAdvancedSort('volume')}>
-                              Volume {sortIndicator('volume')}
-                            </button>
-                          </div>
-                          {rows.map((row) => {
-                            const positive = (row.quote?.changePercent ?? 0) >= 0;
-                            const toneClass = positive ? 'wb-up' : 'wb-down';
-                            return (
-                              <button
-                                type="button"
-                                key={row.symbol}
-                                className="watchlist-advanced-row"
-                                onClick={() => {
-                                  selectSymbolSearchOption(row.symbol);
-                                  closeWatchlistAdvancedView();
-                                }}
-                              >
-                                <span className="watchlist-advanced-symbol-cell">
-                                  <SymbolLogo option={row.option} className="wb-row-logo" />
-                                  <span className="wb-row-name">{row.option.base}</span>
-                                  <span className="watchlist-advanced-name">{row.option.name}</span>
-                                </span>
-                                <span className="wb-col-num">{row.quote ? formatWbPrice(row.quote.last, row.symbol) : '—'}</span>
-                                <span className={`wb-col-num ${toneClass}`}>
-                                  {row.quote ? formatWbChange(row.quote.change, row.quote.last, false, row.symbol) : '—'}
-                                </span>
-                                <span className={`wb-col-num ${toneClass}`}>
-                                  {row.quote ? formatWbPercent(row.quote.changePercent) : '—'}
-                                </span>
-                                <span className="wb-col-num">{row.quote ? formatWbCompact(row.quote.volume) : '—'}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
+            <WatchlistAdvancedView
+              activeWatchlistList={activeWatchlistList}
+              watchlistAdvancedSort={watchlistAdvancedSort}
+              toggleWatchlistAdvancedSort={toggleWatchlistAdvancedSort}
+              toggleWatchlistShare={toggleWatchlistShare}
+              resolveSymbolSearchOption={resolveSymbolSearchOption}
+              resolveWatchlistQuote={resolveWatchlistQuote}
+              selectSymbolSearchOption={selectSymbolSearchOption}
+              closeWatchlistAdvancedView={closeWatchlistAdvancedView}
+            />
           )}
           {featureDialog && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal feature-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label={featureDialog.eyebrow}
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>{featureDialog.eyebrow}</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="feature-dialog-body">
-                  <strong>{featureDialog.title}</strong>
-                  <span>{featureDialog.body}</span>
-                  <div className="feature-dialog-actions">
-                    <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
-                      Join for free
-                    </button>
-                    <button type="button" onClick={closeHeaderOverlays}>
-                      Learn more
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <FeatureDialog featureDialog={featureDialog} closeHeaderOverlays={closeHeaderOverlays} />
           )}
           {headerPanel === 'trade' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal broker-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Trade with your broker"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Trade with your broker</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="broker-dialog-body">
-                  <div className="broker-tabs" role="tablist" aria-label="Broker categories">
-                    <button type="button" role="tab" aria-selected="true" data-active="true">
-                      Featured
-                    </button>
-                    <button type="button" role="tab" aria-selected="false">
-                      Crypto
-                    </button>
-                    <button type="button" role="tab" aria-selected="false">
-                      Futures
-                    </button>
-                  </div>
-                  <div className="broker-grid" role="list" aria-label="Featured brokers">
-                    {BROKER_OPTIONS.map((broker) => (
-                      <button
-                        key={broker}
-                        type="button"
-                        role="listitem"
-                        data-active={selectedBroker === broker}
-                        onClick={() => setSelectedBroker(broker)}
-                      >
-                        <strong>{broker}</strong>
-                        <small>{broker === 'Paper Trading' ? 'Simulated account' : 'Broker connection'}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="settings-footer">
-                  <span className="selected-broker-status">{selectedBroker}</span>
-                  <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
-                    Connect
-                  </button>
-                </div>
-              </div>
-            </div>
+            <BrokerDialog
+              selectedBroker={selectedBroker}
+              setSelectedBroker={setSelectedBroker}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'symbolSearch' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal symbol-search-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Symbol search"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Symbol search</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <label className="symbol-search-input">
-                  <HeaderIcon name="search" />
-                  <input
-                    ref={symbolSearchInputRef}
-                    autoFocus
-                    type="text"
-                    aria-label="Search symbols"
-                    aria-controls="symbol-search-results"
-                    aria-activedescendant={
-                      filteredSymbolOptions[activeSymbolSearchIndex]
-                        ? `symbol-search-option-${activeSymbolSearchIndex}`
-                        : undefined
-                    }
-                    placeholder="Symbol or company name"
-                    value={symbolSearchQuery}
-                    onChange={(event) => {
-                      setSymbolSearchQuery(event.target.value);
-                      setActiveSymbolSearchIndex(0);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        event.preventDefault();
-                        closeHeaderOverlays();
-                        return;
-                      }
-
-                      // Both arrows move from the *clamped* index, not the raw
-                      // state, so a shrunken result list cannot leave the
-                      // highlight needing several presses to come back.
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        setActiveSymbolSearchIndex(
-                          Math.min(
-                            activeSymbolSearchIndex + 1,
-                            Math.max(filteredSymbolOptions.length - 1, 0),
-                          ),
-                        );
-                        return;
-                      }
-
-                      if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        setActiveSymbolSearchIndex(Math.max(activeSymbolSearchIndex - 1, 0));
-                        return;
-                      }
-
-                    if (event.key === 'Enter') {
-                      const expression = parseSymbolExpression(symbolSearchQuery);
-                      // Enter must never act on a list the deferred query has
-                      // not caught up to yet, so on the rare stale frame the
-                      // options are rebuilt from the query actually typed.
-                      const currentOptions =
-                        deferredSymbolSearchQuery === symbolSearchQuery
-                          ? filteredSymbolOptions
-                          : buildSymbolSearchOptions(symbolSearchQuery);
-                      const selectedOption = currentOptions[activeSymbolSearchIndex];
-                      if (expression || selectedOption) {
-                        event.preventDefault();
-                        selectSymbolSearchOption(expression?.symbol ?? selectedOption!.symbol);
-                      }
-                    }
-                    }}
-                  />
-                  {symbolSearchQuery.length > 0 && (
-                    <button
-                      type="button"
-                      className="symbol-search-clear"
-                      aria-label="Clear symbol search"
-                      onClick={() => {
-                        setSymbolSearchQuery('');
-                        setActiveSymbolSearchIndex(0);
-                      }}
-                    >
-                      ×
-                    </button>
-                  )}
-                </label>
-                <div className="symbol-search-tabs" role="tablist" aria-label="Symbol categories">
-                  {SYMBOL_SEARCH_TABS.map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={symbolSearchCategory === tab.id}
-                      data-active={symbolSearchCategory === tab.id}
-                      onClick={() => {
-                        setSymbolSearchCategory(tab.id);
-                        setActiveSymbolSearchIndex(0);
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="symbol-search-status" role="status" data-pending={symbolSearchPending}>
-                  {symbolSearchPending
-                    ? 'Searching company listings…'
-                    : symbolSearchQuery.trim().length > 0
-                      ? `${filteredSymbolOptions.length} matching symbols`
-                      : 'Search by ticker or company name'}
-                </div>
-                <div
-                  id="symbol-search-results"
-                  className="symbol-search-results"
-                  role="listbox"
-                  aria-label="Symbol search results"
-                >
-                  {filteredSymbolOptions.map((option, index) => {
-                    const active = index === activeSymbolSearchIndex;
-
-                    return (
-                      <button
-                        key={option.symbol}
-                        id={`symbol-search-option-${index}`}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        className="symbol-search-result"
-                        data-active={active}
-                        data-current={option.symbol === activeSymbol}
-                        onMouseEnter={() => setActiveSymbolSearchIndex(index)}
-                        onClick={() => selectSymbolSearchOption(option.symbol)}
-                      >
-                        <SymbolLogo option={option} className="symbol-result-badge" />
-                        <span className="symbol-result-main">
-                          <strong>{stripExchangePrefix(option.symbol)}</strong>
-                          <span>{option.name}</span>
-                        </span>
-                        <span className="symbol-result-tags" aria-label={option.tags.join(' ')}>
-                          {option.tags.slice(0, 3).map((tag) => (
-                            <small key={tag}>{tag}</small>
-                          ))}
-                        </span>
-                        <span className="symbol-result-exchange">
-                          {option.exchange}
-                          <ExchangeLogo exchange={option.exchange} className="exchange-mark" />
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {filteredSymbolOptions.length === 0 && (
-                    <span className="header-panel-empty symbol-search-empty">No symbols found</span>
-                  )}
-                </div>
-              </div>
-            </div>
+            <SymbolSearchPanel
+              symbolSearchQuery={symbolSearchQuery}
+              setSymbolSearchQuery={setSymbolSearchQuery}
+              deferredSymbolSearchQuery={deferredSymbolSearchQuery}
+              symbolSearchCategory={symbolSearchCategory}
+              setSymbolSearchCategory={setSymbolSearchCategory}
+              symbolSearchPending={symbolSearchPending}
+              symbolSearchInputRef={symbolSearchInputRef}
+              filteredSymbolOptions={filteredSymbolOptions}
+              buildSymbolSearchOptions={buildSymbolSearchOptions}
+              activeSymbolSearchIndex={activeSymbolSearchIndex}
+              setActiveSymbolSearchIndex={setActiveSymbolSearchIndex}
+              activeSymbol={activeSymbol}
+              selectSymbolSearchOption={selectSymbolSearchOption}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'quickSearch' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal quick-search-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Search tool or function"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Search tool or function</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <label className="quick-search-input">
-                  <HeaderIcon name="search" />
-                  <input
-                    autoFocus
-                    type="search"
-                    placeholder="Type to search for drawings, functions and settings"
-                    value={quickSearchQuery}
-                    onChange={(event) => setQuickSearchQuery(event.target.value)}
-                  />
-                </label>
-                <div className="quick-action-list" role="menu" aria-label="Search results">
-                  {filteredQuickActions.map((action) => (
-                    <button key={action.id} type="button" role="menuitem" onClick={() => executeQuickAction(action.id)}>
-                      <strong>{action.label}</strong>
-                      <small>{action.description}</small>
-                    </button>
-                  ))}
-                  {filteredQuickActions.length === 0 && <span className="header-panel-empty">No matching tools</span>}
-                </div>
-              </div>
-            </div>
+            <QuickSearchPanel
+              quickSearchQuery={quickSearchQuery}
+              setQuickSearchQuery={setQuickSearchQuery}
+              filteredQuickActions={filteredQuickActions}
+              executeQuickAction={executeQuickAction}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
           {headerPanel === 'settings' && (
-            <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
-              <div
-                className="header-modal settings-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Settings"
-                onMouseDown={(event) => event.stopPropagation()}
-              >
-                <div className="header-modal-title">
-                  <strong>Settings</strong>
-                  <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
-                    ×
-                  </button>
-                </div>
-                <div className="settings-body">
-                  <div className="settings-tabs" role="tablist" aria-label="Settings sections">
-                    {SETTINGS_TABS.map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={settingsTab === tab.id}
-                        data-active={settingsTab === tab.id}
-                        onClick={() => setSettingsTab(tab.id)}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="settings-content">
-                    {settingsTab === 'symbol' && (
-                      <>
-                        <strong>Symbol</strong>
-                        <span className="settings-current-symbol">{formatSymbol(activeSymbol, symbolSearchOptions)}</span>
-                        <div className="settings-segmented settings-segmented--wrap" aria-label="Chart type">
-                          {CHART_STYLE_OPTIONS.map((option) => (
-                            <button
-                              key={option.value}
-                              type="button"
-                              data-active={chartStyle === option.value}
-                              onClick={() => setChartStyle(option.value)}
-                            >
-                              {option.shortLabel || option.label}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="settings-static-list" aria-label="Symbol visual settings">
-                          <span className="setting-row static-setting">
-                            <span>Color bars based on previous close</span>
-                            <small>On</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Body</span>
-                            <small>Up / Down</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Borders</span>
-                            <small>Visible</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Wick</span>
-                            <small>Visible</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Data modification</span>
-                            <small>Off</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Precision</span>
-                            <small>Default</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Timezone</span>
-                            <small>UTC</small>
-                          </span>
-                          <span className="setting-row static-setting">
-                            <span>Template</span>
-                            <small>Default</small>
-                          </span>
-                        </div>
-                      </>
-                    )}
-                    {settingsTab === 'status' && (
-                      <>
-                        <strong>Status line</strong>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showSymbolTitle}
-                            onChange={(event) => updateChartSetting('showSymbolTitle', event.target.checked)}
-                          />
-                          <span>Symbol title</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showStatusLine}
-                            onChange={(event) => updateChartSetting('showStatusLine', event.target.checked)}
-                          />
-                          <span>Chart values</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showBarChangeValues}
-                            onChange={(event) => updateChartSetting('showBarChangeValues', event.target.checked)}
-                          />
-                          <span>Bar change values</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showVolumeValue}
-                            onChange={(event) => updateChartSetting('showVolumeValue', event.target.checked)}
-                          />
-                          <span>Volume</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showLastDayChange}
-                            onChange={(event) => updateChartSetting('showLastDayChange', event.target.checked)}
-                          />
-                          <span>Last day change values</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showChartLogo}
-                            onChange={(event) => updateChartSetting('showChartLogo', event.target.checked)}
-                          />
-                          <span>Show chart logo</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showIndicatorLegendTitles}
-                            onChange={(event) => updateChartSetting('showIndicatorLegendTitles', event.target.checked)}
-                          />
-                          <span>Indicator titles</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showIndicatorLegendInputs}
-                            onChange={(event) => updateChartSetting('showIndicatorLegendInputs', event.target.checked)}
-                          />
-                          <span>Indicator inputs</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showIndicatorLegend}
-                            onChange={(event) => updateChartSetting('showIndicatorLegend', event.target.checked)}
-                          />
-                          <span>Indicator values</span>
-                        </label>
-                      </>
-                    )}
-                    {settingsTab === 'scales' && (
-                      <>
-                        <strong>Scales and lines</strong>
-                        <span id="current-price-display-master-note" className="sr-only">
-                          Enable Current price display for the active pane's last-price label,
-                          price line, and countdown controls.
-                        </span>
-                        <span id="current-price-countdown-note" className="sr-only">
-                          Enable Symbol last price label to show the countdown.
-                        </span>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showGridLines}
-                            onChange={(event) => updateChartSetting('showGridLines', event.target.checked)}
-                          />
-                          <span>Grid lines</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showCurrentPriceLine}
-                            onChange={(event) => updateChartSetting('showCurrentPriceLine', event.target.checked)}
-                          />
-                          <span>Current price display (all panes)</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={activePane.priceScaleAppearance.showLastPriceLabel}
-                            disabled={!chartSettings.showCurrentPriceLine}
-                            aria-describedby={
-                              !chartSettings.showCurrentPriceLine
-                                ? 'current-price-display-master-note'
-                                : undefined
-                            }
-                            onChange={(event) =>
-                              setPriceScaleAppearanceValue(
-                                activePaneIndex,
-                                'showLastPriceLabel',
-                                event.target.checked
-                              )
-                            }
-                          />
-                          <span>Symbol last price label</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={activePane.priceScaleAppearance.showLastPriceLine}
-                            disabled={!chartSettings.showCurrentPriceLine}
-                            aria-describedby={
-                              !chartSettings.showCurrentPriceLine
-                                ? 'current-price-display-master-note'
-                                : undefined
-                            }
-                            onChange={(event) =>
-                              setPriceScaleAppearanceValue(
-                                activePaneIndex,
-                                'showLastPriceLine',
-                                event.target.checked
-                              )
-                            }
-                          />
-                          <span>Price line</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={activePane.priceScaleAppearance.showCountdown}
-                            disabled={
-                              !chartSettings.showCurrentPriceLine ||
-                              !activePane.priceScaleAppearance.showLastPriceLabel
-                            }
-                            aria-describedby={
-                              !chartSettings.showCurrentPriceLine
-                                ? 'current-price-display-master-note'
-                                : !activePane.priceScaleAppearance.showLastPriceLabel
-                                  ? 'current-price-countdown-note'
-                                  : undefined
-                            }
-                            onChange={(event) =>
-                              setPriceScaleAppearanceValue(
-                                activePaneIndex,
-                                'showCountdown',
-                                event.target.checked
-                              )
-                            }
-                          />
-                          <span>Countdown to bar close</span>
-                        </label>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showCrosshair}
-                            onChange={(event) => updateChartSetting('showCrosshair', event.target.checked)}
-                          />
-                          <span>Crosshair labels</span>
-                        </label>
-                      </>
-                    )}
-                    {settingsTab === 'canvas' && (
-                      <>
-                        <strong>Canvas</strong>
-                        <div className="settings-segmented" aria-label="Theme">
-                          <button type="button" data-active={theme === 'dark'} onClick={() => setTheme('dark')}>
-                            Dark
-                          </button>
-                          <button type="button" data-active={theme === 'light'} onClick={() => setTheme('light')}>
-                            Light
-                          </button>
-                        </div>
-                      </>
-                    )}
-                    {settingsTab === 'trading' && (
-                      <>
-                        <strong>Trading</strong>
-                        <label className="setting-row">
-                          <input
-                            type="checkbox"
-                            checked={chartSettings.showVolumePane}
-                            onChange={(event) => updateChartSetting('showVolumePane', event.target.checked)}
-                          />
-                          <span>Volume on chart</span>
-                        </label>
-                      </>
-                    )}
-                    {settingsTab === 'alerts' && (
-                      <>
-                        <strong>Alerts</strong>
-                        <span className="settings-current-symbol">Feed {activeFeedStatus}</span>
-                      </>
-                    )}
-                    {settingsTab === 'events' && (
-                      <>
-                        <strong>Events</strong>
-                        <span className="settings-current-symbol">BTC/USDT spot</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="settings-footer">
-                  <button type="button" onClick={closeHeaderOverlays}>
-                    Cancel
-                  </button>
-                  <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
-                    Ok
-                  </button>
-                </div>
-              </div>
-            </div>
+            <ChartSettingsDialog
+              settingsTab={settingsTab}
+              setSettingsTab={setSettingsTab}
+              chartSettings={chartSettings}
+              updateChartSetting={updateChartSetting}
+              chartStyle={chartStyle}
+              setChartStyle={setChartStyle}
+              CHART_STYLE_OPTIONS={CHART_STYLE_OPTIONS}
+              theme={theme}
+              setTheme={setTheme}
+              activeSymbol={activeSymbol}
+              symbolSearchOptions={symbolSearchOptions}
+              formatSymbol={formatSymbol}
+              activeFeedStatus={activeFeedStatus}
+              activePane={activePane}
+              activePaneIndex={activePaneIndex}
+              setPriceScaleAppearanceValue={setPriceScaleAppearanceValue}
+              closeHeaderOverlays={closeHeaderOverlays}
+            />
           )}
         </div>
       </header>
