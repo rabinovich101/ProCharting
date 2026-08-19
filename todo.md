@@ -10,6 +10,157 @@ Repository-owned remaining-work authority: `PHASE6_ROADMAP.md`. Historical
 unchecked experiments below are not automatically open work; the roadmap
 classifies the active, measured, deferred and closed items.
 
+## Phase 6.5b — widget-bar resize/layout controller
+
+Baseline measured on `codex/backtester-python` before application edits: after
+fetching `origin`, the worktree was clean and **0 ahead / 0 behind** at
+`7cb4dc2` (`refactor(chart): extract price-scale settings controller`), with
+required phase-6.4c commit `3645cae` in its ancestry. `ChartWorkspace.tsx` was
+**16,214 lines** with **104 `useState` / 76 `useRef` / 53 `useEffect`** calls
+inside `ChartWorkspaceContent`. Scope is exactly one 2-state / 1-ref / 2-handler /
+0-input / 5-return controller; no second hook group, child ownership, dismiss
+registration, effect, setter return or behavior change is allowed.
+
+- [x] Read `AGENTS.md`, `NEXT_SESSION.md` and `PHASE6_ROADMAP.md` completely;
+      read the phase-6.5a/chart-stage notes, Chart Render Loop Contract and
+      Dismiss Layer Contract in `ARCHITECTURE.md`; review the phase-6.5a result in
+      this file; and apply the relevant Vercel guidance on direct imports,
+      cohesive hook ownership, stable dependencies and avoiding needless
+      memoization.
+- [x] Fetch `origin`, prove `codex/backtester-python` is clean and 0/0
+      synchronized, confirm `7cb4dc2` has the required phase-6.5a subject and
+      `3645cae` is an ancestor, and record the parent line/hook baseline.
+- [x] Use CodeGraph first to inspect `ChartWorkspaceContent`, `watchlistSplit`,
+      `widgetbarWidth`, `widgetbarPagesRef`, both drag handlers and the
+      `WatchlistPage`/`Widgetbar`/dirty-marker paths; then inspect only the exact
+      literal source, test and historical verification anchors the structural
+      result does not expose.
+- [x] Create a task-specific temporary directory outside the tracked tree and
+      capture the exact declaration/comment and handler blocks by content
+      anchors. Record hashes for the original parent, `WatchlistPage`,
+      `Widgetbar`, `ChartStage`, their relevant prop-wiring snippets and the
+      unconditional dirty-marker snippet before editing.
+- [x] Add one directly imported `useWidgetbarResizeController()` under
+      `features/chart/lib/`. Move exactly `watchlistSplit` (0.5),
+      `widgetbarWidth` (302), `widgetbarPagesRef`,
+      `handleWidgetbarResizeDrag` and `handleWatchlistSplitDrag`; accept no
+      inputs, add no effects/dismiss registration, return exactly those five
+      public bindings, and keep both setters private.
+- [x] Replace the moved parent blocks with one direct hook invocation in
+      `ChartWorkspaceContent`, destructuring the same five names. Preserve the
+      rounded 204–520 width clamp, 0.15–0.85 split clamp, pointer-down bounds,
+      `preventDefault()`, `window` listener registration/removal, handler identity
+      wiring, child prop interfaces/JSX/CSS and the parent-render dirty route.
+- [x] Verify the extraction mechanically: reconstruct the original parent from
+      the extracted parent plus captured blocks; compare both handler bodies
+      after Prettier normalization; account for removed lines; assert the exact
+      2/1/2/0/5 inventory, private setters, one direct import/call, absent parent
+      definitions, unchanged child/stage and prop-wiring hashes, and an unchanged
+      unconditional dirty marker. Do not whole-file-format the legacy parent.
+- [x] Format/check only the new hook and touched snippets as appropriate; run
+      TypeScript and ESLint on both touched TypeScript files. Add a reversible
+      one-occurrence unused-import canary, require the expected lint failure,
+      restore the exact task backup and rerun lint clean.
+- [x] Run all 15 app unit groups and the committed Playwright test `keeps
+      workspace UI state synchronized across pane, chart, cursor, and widget
+      controls`.
+- [x] Add the smallest disposable Playwright resize probe for `.wb-resizer` and
+      `.wb-widgethandle`: normal drags, both clamp endpoints, captured
+      pointer-down geometry, pointerup listener removal, final `.wb-pages` width
+      and watchlist `flex-basis`. Break one one-occurrence production clamp
+      observable, require its specific assertion to fail, restore the exact
+      source and rerun green.
+- [x] Prove the dirty gate causally through the moved width setter: after a prior
+      paint, dispatch the `window` pointermove route without crossing a chart
+      canvas, require a width change and setter-driven paint within 250 ms;
+      sever only the unconditional `chartDirtyRef.current = true`, require zero
+      setter paints while a real canvas pointer move still paints, restore the
+      exact source and rerun intact.
+- [x] Run the full Chromium suite exactly once and compare every failure name to
+      the pinned 16-name allowance, treating `signed-out-auth.spec.ts:1336` as the
+      sole optional flake. Then run headed Chromium with
+      `--auto-open-devtools-for-tabs`, prove a DevTools target exists, exercise
+      both resizers and clamps plus canvas repaint, and record page exceptions and
+      console errors.
+- [x] Use CodeGraph first on the post-6.5b tree, refresh parent line/hook counts
+      and either define one exact honest phase-6.5c boundary or record why phase 6
+      should close. Update `ARCHITECTURE.md`, this Review,
+      `PHASE6_ROADMAP.md` and replace `NEXT_SESSION.md` with the measured result,
+      evidence, exclusions and paste-ready next prompt.
+- [x] Remove only session-created probes, configs, reports, traces, screenshots,
+      backups, `.next` and Playwright artifacts while preserving the ten
+      pre-existing root `.playwright-mcp` files. Inspect `git diff --check`, the
+      complete unstaged diff and status; stage only intended files; inspect the
+      staged diff; commit, push, and prove the branch is clean and 0/0
+      synchronized.
+
+### Review
+
+Extracted one direct-imported `useWidgetbarResizeController` under
+`features/chart/lib/` and kept it invoked by `ChartWorkspaceContent`. It owns
+exactly the existing `watchlistSplit` (0.5) and `widgetbarWidth` (302) states,
+`widgetbarPagesRef`, `handleWidgetbarResizeDrag` and
+`handleWatchlistSplitDrag`. It takes no inputs, registers no effect or dismiss
+layer, returns exactly those five bindings and keeps both setters private. The
+rounded 204–520 width clamp, 0.15–0.85 split clamp, pointer-down geometry,
+`preventDefault()` and `window` listener lifecycle are unchanged. No state moved
+into `Widgetbar`, `WatchlistPage`, `ChartStage` or another child, and no second
+hook group was started.
+
+The mechanical verifier reconstructed the exact pre-edit parent, reproducing
+SHA-256
+`8a1fed08eaea4c89d6c2147eb1e4a98f9c4a1471c9911c51c24e6042861b5fc5`.
+Both handler blocks matched their captured originals after the same Prettier
+normalization. Static assertions proved the 2-state / 1-ref / 2-handler /
+0-input / 5-return inventory, private setters, one direct import and one parent
+call, absent parent definitions, unchanged public names/wiring and unchanged
+unconditional dirty marker. `WatchlistPage`, `Widgetbar` and `ChartStage`
+remained byte-identical. `ChartWorkspace.tsx` fell from 16,214 to **16,181
+lines** and its inline surface from 104/76/53 to **102 `useState` / 75 `useRef` /
+53 `useEffect`**; the new hook is 54 lines.
+
+Static and unit verification passed: TypeScript, touched-file ESLint and all 15
+unit groups. The reversible unused-import canary produced exactly one expected
+`useMemo` lint error; restoring the exact task backup returned lint to green.
+The committed workspace synchronization Playwright test passed **1/1**.
+
+The disposable resize probe covered normal width and split drags, all four clamp
+endpoints, one-time pointer-down geometry capture, `preventDefault()`, exact
+pointermove/pointerup add/remove behavior and no movement after pointerup. It
+finished at 520px width and 85% watchlist `flex-basis`. Changing the unique
+production 520 clamp to 519 made the width assertion fail specifically with
+expected 520 / received 519; the exact hook backup was restored and the focused
+set returned **3/3** green.
+
+The causal dirty-gate proof dispatched the extracted width setter's `window`
+pointermove route without crossing the chart canvas. With the marker intact the
+bar reached 420px and produced two setter-driven paints, first after 22.2 ms;
+real canvas movement produced two paints. Severing only the unconditional
+`chartDirtyRef.current = true` left the 420px DOM update intact but produced
+zero setter paints over 225 ms, while real canvas movement still produced one.
+The exact parent backup and hash were restored and the intact proof passed
+again.
+
+The one full Chromium comparison finished **116 passed / 15 failed**. Every
+failure name matched the pinned allowance: `custom-indicators.spec.ts` lines
+188/313; `signed-out-auth.spec.ts` lines 698/808/1249/1401/1478/1508/1636/
+1697/1738/1761/1821; and `strategy-lab.spec.ts` lines 152/240. The optional
+`signed-out-auth.spec.ts:1336` flake passed. Headed Chromium launched with
+DevTools auto-opened, observed one DevTools target, drove the width clamps to
+204/520 and split clamps to 15/85, and observed two canvas paints with zero page
+exceptions and zero console errors.
+
+The post-6.5b CodeGraph survey closed phase 6 instead of manufacturing a 6.5c
+mega-hook. Symbol search shares catalog and focus lifecycles with parent paths;
+replay crosses display derivation, input, timers, sub-bar fetch/cache and
+live-follow refs; and watchlist quote/detail state has multiple writers. The
+next bounded task is the generated emoji/icon picker-data split: the current
+generated sources measure exactly **105,300 bytes** (69,131 emoji + 36,169
+icon), while historical emoji/icon rendering must stay synchronous. A separate
+read-only audit found no implementation scope violation. Final cleanup,
+staged-diff inspection, commit, push and synchronization proof follow this
+recorded Review.
+
 ## Phase 6.5a — price-scale settings-menu controller
 
 Baseline measured on `codex/backtester-python` before application edits: the
@@ -253,7 +404,8 @@ the bundle half of that table.
       dropped the unused `@headlessui/react`. `/` is **1364 → 1332 KB**, largest chunk
       **756 → 733 KB**. Verified on a production build: opening Log in fetches exactly one new
       chunk on demand and the dialog renders.
-      - [ ] Lazy emoji + icon data (~96 KB) — **not done**, blocked on a real refactor, see below.
+      - [ ] Lazy emoji + icon picker data (**105,300 generated source bytes**) — the next bounded
+            task; the exact split and synchronous-rendering constraint are in `NEXT_SESSION.md`.
       - [~] `UniverseSelectorDialog` — **tried and reverted**, made a green spec flaky, see below.
       - [~] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
       - `ProScriptEditor` deliberately not split: it is the backtester's primary editor, visible

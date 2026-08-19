@@ -233,6 +233,28 @@ their original names. `ChartWorkspaceContent` still invokes it directly and
 passes those bindings through to `ChartStage`; neither the stage nor another
 child gained state ownership.
 
+Phase 6.5b subsequently moved the widget-bar geometry controller into
+`lib/use-widgetbar-resize-controller.ts`. That hook owns exactly the existing
+`watchlistSplit` and `widgetbarWidth` states, shared `widgetbarPagesRef`, and the
+two pointer-drag handlers. It accepts no input, registers no dismiss layer or
+effect, and returns exactly those five public bindings while keeping both
+setters private. The 302/0.5 initial values, rounded 204–520 width clamp,
+0.15–0.85 split clamp, pointer-down geometry capture, `preventDefault()` and
+`window` pointermove/pointerup lifecycle are unchanged. The hook is invoked
+directly by `ChartWorkspaceContent`; `Widgetbar`, `WatchlistPage`, `ChartStage`
+and their prop wiring remain unchanged. The workspace is now **16,181 lines**
+with **102 `useState`, 75 `useRef`, and 53 `useEffect` calls**.
+
+The measured post-6.5b survey closes phase 6 rather than manufacturing a 6.5c
+mega-hook. Symbol search shares its catalog writer with stock-resolution paths
+and its focus lifecycle with the header panel; replay crosses display
+derivation, keyboard/pointer input, timers, sub-bar fetch/cache and live-follow
+refs; and watchlist quote/detail state has multiple independent transport and
+detail writers. None is a smaller cohesive controller with an honest input and
+return surface. The next performance boundary is therefore the generated
+emoji/icon picker-data split recorded in `PHASE6_ROADMAP.md` and
+`NEXT_SESSION.md`, not another `ChartWorkspaceContent` hook group.
+
 `components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
 the selected drawing, and the largest component 6.3 produced. It renders a quick
 row (drag handle, templates, colour, text, line width, line style, settings,
@@ -334,6 +356,12 @@ and the two symbol→label helpers that keep callers behind
 Only the details half is covered by e2e: three green `stock-symbols.spec.ts`
 tests read `.wb-details` for stock, crypto and futures. The list, both menus and
 both setters have no spec, so changes there need a throwaway probe.
+
+The bar's two geometry states and their shared DOM ref now live in
+`useWidgetbarResizeController`, but this does not give a child ownership: the
+hook executes on the `ChartWorkspaceContent` fiber and its five returned values
+are wired through under the same names. Consequently each resize setter still
+re-renders the workspace and reaches the render-loop dirty marker.
 
 **None of the five owns state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
@@ -2662,6 +2690,15 @@ pointer movement still produced ten; restoring the exact extracted source
 returned the setter route to two paints and pointer movement to 21. This proves
 the custom-hook setter still relies on — and reaches — the parent-render dirty
 route rather than adding a hidden repaint path.
+
+Phase 6.5b repeated the causal proof through the extracted width setter. With
+the marker intact, a `window` pointermove changed the widget bar to 420px and
+produced two setter-driven paints, the first after 22.2 ms; a real canvas move
+produced two further paints. Severing only the unconditional component-body
+dirty assignment still changed the DOM width to 420px but produced zero setter
+paints over 225 ms, while a real canvas move still produced one paint. Restoring
+the exact parent source returned the intact result. The resize hook therefore
+preserves route 1 without adding a private repaint path.
 
 ## Dismiss Layer Contract
 
