@@ -3,8 +3,8 @@
 Last verified: **2026-08-19** on `codex/backtester-python`.
 
 This is the repository-owned master roadmap for **all work that remains** after
-`ChartWorkspace` phase 6.5a. It exists so a fresh session does not have to infer
-the finish line from historical notes.
+`ChartWorkspace` phase 6 closed with phase 6.5b. It exists so a fresh session
+does not have to infer the finish line from historical notes.
 
 ## Which document is authoritative
 
@@ -31,19 +31,23 @@ rewrite `NEXT_SESSION.md` with the next exact inventory.
 
 - Repository: `/Users/olegrabinovich/Documents/ooo/ProCharting`
 - Branch: `codex/backtester-python`
-- Required ancestry baseline: `3645cae` (`refactor(chart): extract chart stage
-pane grid`); phase 6.5a was completed on top of synchronized roadmap commit
-  `17d85d6`.
-- `ChartWorkspace.tsx`: **16,214 lines**, down from **27,329** at the start of
+- Required ancestry baseline: `7cb4dc2`
+  (`refactor(chart): extract price-scale settings controller`), which contains
+  `3645cae` (`refactor(chart): extract chart stage pane grid`). Phase 6.5b is
+  closed by the focused commit with
+  subject `refactor(chart): extract widgetbar resize controller`.
+- `ChartWorkspace.tsx`: **16,181 lines**, down from **27,329** at the start of
   phase 6.
-- Remaining inline parent hook surface: **104 `useState`, 76 `useRef`, 53
+- Remaining inline parent hook surface: **102 `useState`, 75 `useRef`, 53
   `useEffect`**.
 - Closed and not to be reopened: phase 6.3 (22/22 render closures), 6.4a (header
   dialog stack), 6.4b (command-bar controls), and 6.4c (chart-stage pane grid and
-  lazy tail), and 6.5a (price-scale settings-menu controller).
-- Immediate work: **6.5b only**, the widget-bar resize controller in
+  lazy tail), 6.5a (price-scale settings-menu controller), and 6.5b (widget-bar
+  resize/layout controller). The measured 6.5c survey closed without another
+  extraction, so phase 6 is complete.
+- Immediate work: **generated emoji/icon picker-data split only**, as bounded in
   `NEXT_SESSION.md`.
-- The 6.5a full Playwright comparison was **116 passed / 15 failed** with exactly
+- The 6.5b full Playwright comparison was **116 passed / 15 failed** with exactly
   the pinned names; the optional `signed-out-auth.spec.ts:1336` flake passed.
   Future runs must still compare names rather than accepting a count.
 
@@ -56,9 +60,9 @@ state into `ChartStage` or another child is a behavior change and is forbidden.
 
 There are three different finish lines:
 
-1. **Phase 6 finished:** the remaining cohesive hook/controller seams have been
-   extracted or deliberately left in the workspace with a documented reason;
-   state ownership and the dirty-render contract remain intact.
+1. **Phase 6 finished — complete:** the remaining cohesive hook/controller seams
+   were extracted or deliberately left in the workspace with a documented
+   reason; state ownership and the dirty-render contract remain intact.
 2. **Vercel performance pass finished:** phase 6 is finished, the generated
    emoji/icon data split is closed, and the measured `EmojiGlyphCell` candidate
    is either landed or closed with evidence.
@@ -95,11 +99,11 @@ unit groups, focused Playwright, the focus canary, the causal dirty-gate proof,
 the full failure-name comparison and headed Chromium/DevTools all passed. No
 second hook group was included.
 
-### 2. Phase 6.5b — widget-bar resize controller (ready now)
+### 2. Phase 6.5b — widget-bar resize controller (complete)
 
-One dedicated session. Extract exactly one
+One dedicated session extracted exactly one
 `useWidgetbarResizeController()` hook under `features/chart/lib/`, invoked
-directly by `ChartWorkspaceContent`. Move exactly:
+directly by `ChartWorkspaceContent`. It moved exactly:
 
 - 2 states: `watchlistSplit` and `widgetbarWidth`;
 - 1 ref: `widgetbarPagesRef`;
@@ -109,83 +113,74 @@ directly by `ChartWorkspaceContent`. Move exactly:
 - exactly 5 returned bindings: both state values, the shared ref and both
   handlers. Do not return either setter.
 
-The two handlers exclusively own the setters and measure the same `.wb-pages`
-element, making this the smallest cohesive post-6.5a controller. Preserve the
-302/0.5 initial values, 204–520 rounded width clamp, 0.15–0.85 split clamp,
-pointer-down bounds capture, `preventDefault()`, and exact `window`
-pointermove/pointerup registration and cleanup. Preserve identity wiring into
-`WatchlistPage` and `Widgetbar`.
+The two handlers still exclusively own their setters and measure the same
+`.wb-pages` element. Mechanical reconstruction returned the exact original
+parent hash, normalized handler bodies matched, and the verifier proved the
+2/1/2/0/5 inventory, private setters, one direct import/call, unchanged child
+wiring and unchanged dirty marker. `ChartWorkspace.tsx` fell from 16,214 to
+16,181 lines and from 104/76/53 to **102 `useState` / 75 `useRef` / 53
+`useEffect`**.
 
-Everything else remains out of scope: watchlist data, quotes, lists, menus,
-settings, dialogs, auth, localStorage, polling and effects; widget-bar store
-selectors, tabs and Strategy Lab; JSX, prop interfaces, CSS, dismiss layers,
-`ChartStage`, pointer-cancel/capture changes, persistence, memoization and any
-second hook group. The complete extraction and test recipe is authoritative in
-`NEXT_SESSION.md`.
+TypeScript, touched-file ESLint plus its one-match canary, all 15 unit groups,
+the committed workspace synchronization test, the disposable resize probe and
+its production clamp canary all passed. The causal dirty proof observed two
+setter paints (first after 22.2 ms) with the marker intact and zero over 225 ms
+when only that marker was severed, while real canvas pointer movement still
+painted. The full comparison finished 116 passed / 15 pinned failures. Headed
+Chromium opened one DevTools target, exercised both clamp ranges and canvas
+repaint, and recorded zero page exceptions or console errors. No child, JSX,
+prop, CSS, dismiss, persistence or second-hook scope moved.
 
-### 3. Phase 6.5c — remaining honest hook seam (rolling scope)
+### 3. Phase 6.5c — remaining honest hook seam (closed without implementation)
 
-Budget **zero or one session after 6.5b**. Its scope is intentionally not frozen
-before 6.5b changes the dependency surface. At the end of 6.5b, use CodeGraph
-first and refresh the hook inventory before deciding whether one more honest
-boundary exists or phase 6 should close.
+The required post-6.5b CodeGraph survey did not reveal another small cohesive
+controller:
 
-The current structural survey found these ownership domains:
+- symbol search shares its catalog setter with parent stock-resolution paths
+  and its focus lifecycle with the shared header panel;
+- replay crosses display derivation, keyboard and pointer input, timers,
+  sub-bar fetch/prefetch/cache cleanup and live-market-follow refs; and
+- watchlist quote/detail state has multiple independent transport and detail
+  writers.
 
-- watchlist/widget-bar state, resize handlers and quote/detail effects;
-- replay state, playback clock, sub-bar fetch/prefetch and cache cleanup;
-- symbol-search catalogs, deferred query, remote search and focus management;
-- drawing/icon-picker state, rail zoom, drawing persistence and editor refs;
-- indicator settings, pane sizing/order and shared-indicator refresh;
-- account/session state and saved-chart-layout local/remote synchronization;
-- pane history loading plus Binance, Bybit and Yahoo live-market transports;
-- canvas input attachment and the dirty-gated paint loop.
+Extracting any one of these as surveyed would require a large input/return
+surface and merely hide the coupling. The remaining drawing, indicator,
+account/layout, market-transport, canvas-input and paint-loop domains are at
+least as broad. Phase 6 therefore closes after 6.5b with no 6.5c code change.
+The raw parent hook count remains a baseline, not a mandate to build a mega-hook.
 
-This is an inventory, not permission to move all of it together. If 6.5c is
-still needed, prefer one effect-heavy runtime seam whose refs, cleanup and
-repaint route can be proved as a unit. Split it again if market transport,
-pointer input and painting need different coverage stories.
-
-Every new `NEXT_SESSION.md` must name the exact states, refs, handlers, effects,
-inputs and returned values, plus what remains out of scope. If the survey does
-not reveal a smaller honest contract, record that fact and close phase 6 without
-manufacturing a mega-hook.
-
-Phase 6.5 is complete only after:
-
-- the moved bodies and dependency arrays are mechanically accounted for;
-- the custom hook still runs inside `ChartWorkspaceContent`;
-- a state setter on the moved surface paints with the dirty marker intact,
-  paints zero times when only that marker is severed, and real pointer movement
-  still paints;
-- TypeScript, touched-file ESLint with its canary, all unit groups, focused
-  Playwright, the full failure-name comparison and headed Chromium DevTools pass;
-- `ARCHITECTURE.md`, `todo.md`, this roadmap and `NEXT_SESSION.md` contain the
-  measured result and next boundary;
-- temporary tests, reports, traces, screenshots, backups, scratch files and
-  session-created `.next`/Playwright artifacts are removed; and
-- the focused commit is pushed with the branch clean and synchronized.
-
-### 4. Generated emoji/icon data split — remaining Vercel finding
+### 4. Generated emoji/icon data split — ready now
 
 Budget **one dedicated session after phase 6**. This is the only Vercel rule
-still genuinely unaddressed: about **96 KB** of generated emoji/icon catalogs is
-on the initial chart path.
+still genuinely unaddressed: generated `emoji-data.ts` is **69,131 bytes** and
+generated `icon-data.ts` is **36,169 bytes**, for an exact current source total
+of **105,300 bytes** on the static chart import path.
 
-It is not a one-line dynamic import. `EMOJI_CATEGORIES` and `ICON_CATEGORIES` are
-read by picker initialization, while `twemojiSvgUrl`, `iconSvgDataUrl` and glyph
-lookup behavior are needed to render icons already placed on a chart. The safe
-shape is to:
+It is not a one-line dynamic import. `ChartWorkspace.tsx` reads each catalog's
+first category id for state initialization and reset; `IconToolMenu` reads both
+full catalogs and is statically imported even though the rail renders it only
+behind `activeDrawingMenu === 'icon-tools'`. Meanwhile
+`drawing-tool-menu-items.tsx` and `text-drawing-model.ts` need synchronous emoji
+URL helpers, and `text-drawing-model.ts` needs token lookup and SVG rendering for
+icons already saved on a chart. The safe shape is to:
 
-- split the large generated arrays from the small synchronous helper modules;
-- update both `scripts/gen-emoji-data.mjs` and `scripts/gen-icon-data.mjs` so
-  regeneration preserves that boundary;
-- lazy-load only the picker catalogs while keeping already-placed drawing
-  rendering synchronous;
-- measure a clean production build with `report-route-bytes.mjs` and verify the
-  picker chunk is absent before first open and fetched after open; and
-- cover an already-placed emoji/icon, first picker open, category switching and
-  selection with Playwright and headed DevTools.
+- dynamically load `IconToolMenu` behind its existing render guard;
+- split picker-only category catalogs from synchronous helpers/lookups and add
+  small default-category-id constants so the parent stops reading either large
+  array;
+- update `app/procharts/scripts/gen-emoji-data.mjs` and
+  `app/procharts/scripts/gen-icon-data.mjs` so regeneration deterministically
+  preserves that boundary;
+- keep historical placed emoji/icon rendering synchronous and report honestly
+  if the icon SVG lookup payload must remain in the initial chunk;
+- measure a clean production build with `report-route-bytes.mjs`, proving the
+  picker catalog chunk is absent before first open and fetched after open; and
+- cover generator reproducibility, an already-placed emoji and icon, first
+  picker open, tab/category switching and selection with Playwright and headed
+  DevTools.
+
+`EmojiGlyphCell` memoization is explicitly outside this implementation scope. It
+remains the separate measured closeout decision below.
 
 ### 5. `EmojiGlyphCell` hot-spot decision — measured closeout
 
@@ -239,19 +234,18 @@ extraction.
 
 ## Honest remaining-session estimate
 
-| Finish line                             | Sessions remaining | Planning note                                                                       |
-| --------------------------------------- | -----------------: | ----------------------------------------------------------------------------------- |
-| Phase 6 decomposition                   |            **1–2** | 6.5b plus at most one measured 6.5c session                                         |
-| Full Vercel/performance pass            |            **2–4** | phase 6 + icon-data split; upper bound allows a separate measured emoji-cell commit |
-| Performance + security                  |            **3–6** | adds the coupled ownership/signed-export project                                    |
-| Performance + security + polling change |            **4–7** | a no-change product decision adds no implementation session                         |
+| Finish line                             | Sessions remaining | Planning note                                                               |
+| --------------------------------------- | -----------------: | --------------------------------------------------------------------------- |
+| Phase 6 decomposition                   |              **0** | complete after 6.5b; the measured 6.5c survey closed without implementation |
+| Full Vercel/performance pass            |            **1–2** | picker-data split plus at most one separate measured emoji-cell decision    |
+| Performance + security                  |            **2–4** | adds the one-to-two-session ownership/signed-export project                 |
+| Performance + security + polling change |            **3–5** | only the approved behavior-changing polling implementation adds a session   |
 
-The practical planning number for the performance pass is **about three more
-sessions**. Two is the best case; four is the safe outer bound. Verification
-has a fixed cost of roughly 25 minutes per implementation session, so line counts
-alone are not a useful schedule. These are implementation-session estimates
-after any required product/data-model approval; they exclude the optional
-test/environment debt listed above.
+The practical planning number for the remaining performance pass is **one to
+two sessions**. Verification has a fixed cost of roughly 25 minutes per
+implementation session, so source byte counts alone are not a useful schedule.
+These are implementation-session estimates after any required product/data-model
+approval; they exclude the optional test/environment debt listed above.
 
 ## Closed work — do not reopen
 
@@ -268,7 +262,8 @@ test/environment debt listed above.
 - The shared `procharting.proscript.source.v1` key is intentional Strategy Lab →
   backtester hand-off behavior confirmed by the owner.
 - The localStorage envelope was rejected; the schema-version migration is done.
-- Phase 6.3, 6.4a, 6.4b, 6.4c and 6.5a are closed.
+- Phase 6.3, 6.4a, 6.4b, 6.4c, 6.5a and 6.5b are closed; the measured 6.5c
+  survey closed without implementation, so phase 6 is complete.
 - `drawOscillatorPanes` and `getChannelFillColor` are optional behavior/cleanup
   questions, not completion blockers.
 
