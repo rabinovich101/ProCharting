@@ -201,6 +201,27 @@ specs that assert those (`stock-symbols.spec.ts:424` on the OHLC legend,
 state panels and the zoom marquee have no spec — the two that mention "Loading
 market data" assert its absence — so changes there need a probe.
 
+`components/chart-stage.tsx` now owns the complete chart-stage composition: the
+layout grid and pane-stack rows, `ChartPane`/`PaneControls`, the price-scale menu
+portals, the drawing rail, widget bar, replay toolbar and the replay/editor/
+Strategy-Lab tail. It is a module-level, stateless component. Its generic
+`TPane extends ChartStagePane` exposes only the pane fields the copied JSX reads
+while preserving the concrete pane type needed by `getCanvasCursor`; the private
+`ChartPaneState` and every state/ref/handler remain in `ChartWorkspaceContent`.
+The six section helpers still arrive as render props, with `renderReplayDialogs`
+following the section exactly where it did before. Neither the component nor
+its render-time handler surface is memoized, because those closures do not offer
+a meaningful shallow-comparison bailout.
+
+The Indicator Editor and Strategy Lab dynamic declarations moved with their
+render sites, and both boolean guards remain outside the lazy components so the
+chunks are absent until first open. The stage-private navigation zoom factor and
+price-scale label/line catalogs moved into the component; the mode catalog is in
+`data/price-scale-options.ts` because both the stage menu and the parent's
+persistence validator read it through direct imports. The extraction moved no
+hooks: the post-6.4c workspace still has 108 `useState`, 80 `useRef`, and 56
+`useEffect` calls, so the render-loop contract below is unchanged.
+
 `components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
 the selected drawing, and the largest component 6.3 produced. It renders a quick
 row (drag handle, templates, colour, text, line width, line style, settings,
@@ -534,6 +555,48 @@ dialog is touched *only* by two specs that are both in the pinned failing list, 
 it has never guarded a green run. Everything else — both save dialogs, all three
 watchlist dialogs, the quick-search palette and both misc dialogs — had no spec of
 any kind.
+
+### The command bar controls
+
+`components/chart-primary-controls.tsx` owns the always-mounted left side of the
+chart command bar: the symbol trigger, feed status, timeframe and chart-style
+dropdowns, and indicator picker binding. It is a module-level component so React
+keeps one component identity across `ChartWorkspace` renders; all state, store
+subscriptions and domain handlers stay in `ChartWorkspace` and arrive as props;
+the child creates only the small UI adapter lambdas already present in the moved
+body. It is deliberately not wrapped in `React.memo`: most handlers are ordinary
+render-time closures, so memoization would not create a useful bailout.
+
+`data/chart-style-options.ts` is the shared chart-style UI catalog. Both the
+primary command bar and `ChartSettingsDialog` import it directly; neither component
+owns a duplicate list, and `ChartWorkspace` no longer ferries a SCREAMING_CASE prop
+between them. The catalog remains typed against `ChartStyle` and `MenuOption` via
+direct type imports, preserving the feature's no-barrel module boundary.
+
+`components/authenticated-chart-commands.tsx` owns the account-only middle group:
+indicator templates, alert, replay, and the disabled undo/redo placeholders. The
+`isAuthenticated` guard remains in `ChartWorkspace`, so the child never mounts for
+a guest. Its template row is generic over the three fields it renders while keeping
+the list item and `applyIndicatorTemplate` callback correlated; this avoids moving
+the persistence-only `IndicatorTemplate` shape or weakening a contravariant callback.
+Replay is narrowed to `object | null`, because the command reads only whether replay
+is active and delegates both transitions back to the workspace.
+
+`components/chart-account-controls.tsx` owns the authentication-aware right side:
+layout selection and sync, saved-layout management, quick search, settings,
+fullscreen, snapshots, Trade, Publish, sign-out, and the guest Log in/Sign up
+actions. The spacer and all header dialogs remain sibling-owned by
+`ChartWorkspace`, while the complete authenticated/guest ternary moves as one
+module-level component. All state and domain handlers remain in the workspace;
+the child owns only the UI adapter lambdas already present in the moved body.
+Saved layouts use a generic `{ id, name }` minimum so each concrete list item stays
+correlated with its apply and metadata callbacks without exporting the private
+persistence snapshot type. The layout-sync labels/hints and publish menu catalog
+are private module constants, and the component imports layout options and icons
+directly rather than receiving catalogs through props. Like the other command-bar
+components, it is not wrapped in `React.memo`: the workspace currently supplies
+render-time handler closures, so shallow prop comparison would not provide a
+reliable bailout.
 
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine

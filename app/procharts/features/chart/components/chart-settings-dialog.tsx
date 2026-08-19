@@ -10,7 +10,7 @@ import type {
   ThemeName,
 } from '@/features/chart/types/rendering';
 
-import type { MenuOption } from './toolbar-dropdown';
+import { CHART_STYLE_OPTIONS } from '../data/chart-style-options';
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'symbol', label: 'Symbol' },
@@ -29,12 +29,6 @@ interface ChartSettingsDialogProps {
   updateChartSetting: (key: keyof ChartSettingsState, checked: boolean) => void;
   chartStyle: ChartStyle;
   setChartStyle: (update: StateUpdate<ChartStyle>) => void;
-  /**
-   * The style catalog. It keeps a caller in the command bar's `ToolbarDropdown`, so it
-   * could not travel with the dialog; the SCREAMING_CASE prop name is what keeps the
-   * moved body verbatim.
-   */
-  CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>>;
   theme: ThemeName;
   setTheme: Dispatch<SetStateAction<ThemeName>>;
   activeSymbol: string;
@@ -67,7 +61,6 @@ export function ChartSettingsDialog({
   updateChartSetting,
   chartStyle,
   setChartStyle,
-  CHART_STYLE_OPTIONS,
   theme,
   setTheme,
   activeSymbol,

@@ -2,17 +2,26 @@
 
 Read this first, then `todo.md`. Everything below is verified, not assumed.
 
-## Paste this to start the next session
+## Archived 6.4b launch prompt — do not paste
 
-Copy the block verbatim. It is deliberately short — the detail lives in this file, and the point of
-the prompt is to make the next session *read* it rather than re-derive it.
+This prompt is retained only as phase history. It predates the completed 6.4b
+commits and is no longer safe to use. The authoritative state and current
+copy-paste prompt live in `NEXT_SESSION.md`.
+
+<details>
+<summary>Show the obsolete 6.4b prompt</summary>
 
 ```text
 Continue the phase 6 decomposition of ChartWorkspace.tsx on branch codex/backtester-python.
 
 Read HANDOFF-perf-pass.md first — "Where phase 6 is", "Pre-built survey for 6.4",
-"What 6.4a added", the six-step extraction recipe, "Check e2e coverage before you
-trust a green run", and the eight traps — then the phase 6 sections of todo.md.
+"What 6.4a added", the six-step extraction recipe, "Reusable scripts for one
+extraction", "Check e2e coverage before you trust a green run", and the eight
+traps — then the phase 6 sections of todo.md.
+
+"Reusable scripts" has all five scripts an extraction needs, already correct.
+COPY THEM; do not rewrite them. Three sessions rebuilt them from scratch and each
+one encodes a lesson that cost a round.
 
 State: **6.3 is CLOSED (22/22 closures) and 6.4a — Group A, the header dialog
 stack — is CLOSED too**, five commits in one session, 18,679 -> 17,707. Eleven of
@@ -88,6 +97,8 @@ Update todo.md and ARCHITECTURE.md as you go, and read "The one invariant you mu
 not break" before touching anything stateful.
 ```
 
+</details>
+
 If CI goes red on the merge, read trap 6 before assuming you broke something.
 
 ## What this is
@@ -96,15 +107,16 @@ A performance pass over `app/procharts` against the 70 Vercel React/Next rules
 (`/vercel-react-best-practices`). `packages/*` and `services/*` contain no React and are out of
 scope. Phases 1–5 are landed on `codex/backtester-python`, along with the two security findings the
 audit turned up and all three phase-4 leftovers. **Phase 6 (decompose `ChartWorkspace.tsx`) is what
-is left, and it is well under way** — twenty-seven extractions landed, 27,329 → 18,679 lines,
-`drawChart` is fully decomposed, and **6.3 is closed at 22 of 22 closures**. The JSX return (6.4)
-and the hook surface (6.5) are what remain. It is a multi-session
+is left, and it is well under way** — thirty-five extraction commits landed, 27,329 → 17,293 lines,
+`drawChart` is fully decomposed, and **6.3, 6.4a and 6.4b are closed**. The pane-grid remainder of
+the JSX return (6.4c) and the hook surface (6.5) are what remain. It is a multi-session
 refactor; the recipe below is what makes each step safe, and it is not optional.
 
 Phase 5 was **evaluated and reverted**: the React Compiler is correctness-safe here (identical e2e
 spec list) but drew level with phase 4's explicit memoization while costing bundle bytes. Full
-numbers in `todo.md`. One open item needs a product decision, not code — the shared
-`procharting.proscript.source.v1` key; see the end of `todo.md`.
+numbers in `todo.md`. One open item needs a product decision, not code — backtester poll
+amplification. The shared `procharting.proscript.source.v1` key was confirmed as an intentional
+Strategy Lab → backtester hand-off and must not be split; see the end of `todo.md`.
 
 **The full per-rule audit is not in this repo** — it is in the plan file at
 `~/.claude/plans/run-against-all-repo-dreamy-ladybug.md`, with every finding anchored to a
@@ -113,16 +125,17 @@ will have drifted; re-locate by symbol name.
 
 ## Where phase 6 is
 
-`ChartWorkspace.tsx`: **27,329 → 17,707 lines**, leaf-first, one module per commit.
+`ChartWorkspace.tsx`: **27,329 → 17,293 lines**, leaf-first, one module per commit.
 
-**State stamp — measured 2026-08-18 at `19ac858`, working tree clean.** 18,679 lines,
-**zero `renderXxx` closures still inline**, 108 `useState` / 80 `useRef` / 56 `useEffect`, and a
-final JSX return of 2,267 lines at 16413–18679. The measuring scan still lists four entries over
+**State stamp — measured 2026-08-19 at `92832a4`, pushed with a clean tree.** 17,293 lines,
+**zero heavy `renderXxx` bodies still inline**, 108 `useState` / 80 `useRef` / 56 `useEffect`, with
+only 6.4c's 774-line pane-grid section and 18-line tail left in the JSX decomposition. The last
+measuring scan lists four entries over
 its 25-line threshold — `renderSelectedDrawingToolbar` 45, `renderWatchlistPage` 43,
 `renderDrawingToolRail` 37, `renderIndicatorLegend` 31 — and **all four are thin prop-binding
 wrappers**, over the line on prop count alone, exactly as this file predicted for wide-surface
 closures. Read committed line counts with `git show <commit>:<path> | wc -l`, not from a mid-edit
-count. At the time of writing `19ac858` and its predecessors are on
+count. At the time of writing `92832a4` and its predecessors are on
 `origin/codex/backtester-python` but **not yet in `origin/main`** — the merge automation is slow
 and unreliable, so begin by re-running `git branch -r --contains HEAD` rather than assuming either
 way, and never re-push or self-merge to force it.
@@ -161,6 +174,9 @@ way, and never re-push or self-merge to force it.
 | `86b5ec0` | **6.4a-3** `components/symbol-search-panel.tsx` + `QuickAction`/`QuickActionId` → `types/rendering.ts` (−206) |
 | `cf50cd9` | **6.4a-4** `components/chart-settings-dialog.tsx` + `PriceScaleAppearanceToggle` → `types/rendering.ts` (−299) |
 | `f74cbcc` | **6.4a-5** `components/header-misc-dialogs.tsx` — **closes Group A** (−80) |
+| `ae55026` | **6.4b-1** `components/chart-primary-controls.tsx` + `data/chart-style-options.ts` (−66) |
+| `3bf4681` | **6.4b-2** `components/authenticated-chart-commands.tsx` (−79) |
+| `92832a4` | **6.4b-3** `components/chart-account-controls.tsx` — **closes Group B** (−269) |
 
 **`drawChart` is now fully decomposed** — a sequence of painter calls over three env objects
 (`ChartSeriesPaintEnv`/`ChartCandlePaintEnv`, `ChartGridPaintEnv`/`ChartChromePaintEnv`,
@@ -176,13 +192,11 @@ level up — `PaneOverlays` sets nothing, so its gate probe had to take its sign
 
 **Next, in order:**
 
-1. **6.4b — Group B, the command bar controls**, 415 lines across four blocks; only the 252-line
-   layout/account menu has real width, and it is the one that still reads `CHART_STYLE_OPTIONS`.
-2. **6.4c — Group C, the `<section>` pane grid**, 774 lines, **77 free names**, 6 setters, plus the
-   18-line tail. Its own session. Seven of the 77 are `renderXxx` wrappers that come down as render
-   props exactly as `PaneOverlays` took its five, and it is where `ChartPaneState` will finally want
-   to move.
-3. **6.5 — the hook surface.** 108 `useState`, 80 `useRef`, 56 `useEffect`.
+1. **6.4c — Group C, the `<section>` pane grid**, 774 lines, an old planning estimate of **77 free
+   names**, 6 setter-shaped dependencies, plus the 18-line tail. Its own session. The current body
+   has six direct `renderXxx` wrappers that come down as render props exactly as `PaneOverlays`
+   took its five, and it is where `ChartPaneState` may finally want to move.
+2. **6.5 — the hook surface.** 108 `useState`, 80 `useRef`, 56 `useEffect` at the last survey.
 
 **Types are no longer a blocker, and that is 6.3's main structural legacy.** The drawing-tool,
 drawing-shape, widget-bar, indicator-settings, watchlist and symbol-catalog vocabularies have all
@@ -817,20 +831,18 @@ tab, the settings tab strip, and picking a broker. **Intact 1–5, severed 0, ev
 pointer delta at 6–8 halving to 3. `FeatureDialog` is a `sets: 0` child and took its signal from its
 commit-mate, which is 6.3h-2's and 6.3l's rule a third time.
 
-### Pre-built survey for 6.4 — measured on `ae13996`; Group A is SPENT, B and C still stand
+### Pre-built survey for 6.4 — measured on `ae13996`; Groups A and B are SPENT, C still stands
 
-**Group A landed as 6.4a and this table's Group A half is history.** Groups B and C below are
-still accurate in extent, free-name count and setter count — but **every line number predates
-6.4a's −972 lines, so re-locate by content, never by the recorded numbers.** The two things
-still to do per group are unchanged: the false-positive pass and the callee sweep — except that
-the free-name half of the survey should now be run with the compiler, not the regex tool (see
-"What 6.4a added", lesson 1).
+**Groups A and B landed as 6.4a and 6.4b; their table rows are history.** Only Group C remains.
+Its 774-line extent still holds, but **every recorded line number predates 6.4a and 6.4b's combined
+−1,386 lines, so re-locate by content, never by the recorded numbers.** Treat 77 free names as a
+planning estimate: write the body-only module and let the compiler produce the authoritative
+interface, then run the callee sweep (see “What 6.4a added”, lesson 1).
 
 Run at the end of the 6.3l session, the same way the 6.3j–6.3l survey was, and for the same
 reason: front-loading it is what let that session land four commits where this file had budgeted
-two sessions. **Every number below is measured against the tree.** What still needs doing per
-group is the false-positive pass (grep each candidate's real occurrences) and the **callee sweep**
-on the module reads — the two axes that broke the last pre-built survey.
+two sessions. **Every historical number below was measured against that tree.** Group C still
+needs the compiler harvest, false-positive review and **callee sweep** on its module reads.
 
 **The return is 2,267 lines and it is not one thing. It is three, and they differ by an order of
 magnitude in cost.** `<main>` (16414–18677) has exactly two children plus an 18-line tail:
@@ -856,7 +868,7 @@ the cheap majority of 6.4 and it is where the batching win is.
 | `headerPanel === 'quickSearch'` | 17533–17569 | 37 | 6 | 1 | 0 |
 | `headerPanel === 'settings'` | 17570–17881 | 312 | 16 | 4 | 3 |
 
-**Group B — the command bar controls, 16417–16831, 415 lines across four blocks.**
+**Group B — SPENT in 6.4b: the command bar controls, originally 16417–16831, 415 lines.**
 
 | Block | Range | Lines | comp free | sets | module reads |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -872,12 +884,13 @@ moved — 6 setters and 7 module reads (`CHART_NAVIGATION_ZOOM_FACTOR`, the thre
 Roughly half its surface is the price-scale settings menu (`scaleSettings*` ×7, the toggles,
 `selectPriceScaleMode`, `movePriceScale`) and the pane-stack controls; the other half is the
 pointer/touch handler set (`handleMouseDown/Move/Up/Leave`, `handleTouch*`) and the pane row map.
-**Seven of the 77 are `renderXxx` wrappers** (`renderPaneOverlays`, `renderDrawingToolRail`,
+**Six direct calls are `renderXxx` wrappers** (`renderPaneOverlays`, `renderDrawingToolRail`,
 `renderWidgetbar`, `renderReplayToolbar`, `renderContentToolDialog`, `renderDrawingTextEditor`)
 — those come down as render props exactly as `PaneOverlays` took its five.
 
 The 18-line tail (18659–18676: replay dialogs, the gated indicator editor and Strategy Lab) is a
-rider for whichever commit takes Group C.
+rider for whichever commit takes Group C. Preserve both dynamic-component guards so neither lazy
+chunk downloads for a visitor who never opens it.
 
 **Suggested split, and it is deliberately more aggressive than 6.3's.** Group A's panels are
 independent and small enough that the per-commit overhead dominates the work, so batch them by
@@ -886,8 +899,8 @@ domain rather than one per commit:
 1. **6.4a — Group A, one session, ~4 commits**: indicator-settings + templateSave + save (156
    lines); the three watchlist dialogs (273); symbolSearch + quickSearch + settings (511); auth +
    feature + trade (91). Four coverage stories, four commits.
-2. **6.4b — Group B, folded into the same session if it is going well**, otherwise its own. The
-   252-line layout/account block is the only part with real width.
+2. **6.4b — DONE:** Group B landed in three commits and moved `CHART_STYLE_OPTIONS` to the shared
+   direct-import module `data/chart-style-options.ts`.
 3. **6.4c — Group C plus the tail, its own session.** 77 free names needs the room, and its
    coverage is the best in the file (every chart spec drives the pane grid), so the probe cost is
    low but the prop-interface cost is high.
@@ -1025,12 +1038,153 @@ One BSD-`sed` trap inside step 3: `\b` is **not** a word boundary on macOS `sed`
 normalising `s/\bfoo\b/bar/g` silently does nothing and the diff then reports a rename you
 already made as a difference. Use `sed -E` with explicit `([^A-Za-z0-9_$])` guards.
 
+### Reusable scripts for one extraction — copy these, do not rewrite them
+
+Five scripts carry a 6.4-style extraction end to end. They were rebuilt from scratch in three
+separate sessions before being written down here; each one already encodes a lesson that cost a
+round. Run them from `app/procharts/features/chart/components` unless noted. **Use absolute paths
+or `cd` in the same command** — a failed `cd` short-circuits `&&` and the write silently never
+happens, which is how 6.4a-4 nearly committed a duplicated dialog.
+
+**1. Extract a block and its dedented body.** Locate by content, never by remembered line numbers.
+
+```python
+import pathlib, re
+S = '<scratchpad>'
+lines = pathlib.Path('ChartWorkspace.tsx').read_text().split('\n')
+a = next(i for i, l in enumerate(lines, 1) if re.match(r"^ {10}\{headerPanel === 'settings'", l))
+b = next(i for i in range(a + 1, len(lines) + 1) if re.match(r'^ {10}\)\}', lines[i-1]))
+blk = '\n'.join(lines[a-1:b])
+pathlib.Path(f'{S}/blk.txt').write_text(blk)
+inner = blk.split('\n')[1:-1]                      # drop the guard line and its `)}`
+for l in inner:
+    assert not l.strip() or l.startswith(' ' * 8)  # proves the dedent is uniform
+pathlib.Path(f'{S}/body.txt').write_text('\n'.join(l[8:] if l.strip() else '' for l in inner))
+```
+
+**2. Harvest the free names with the compiler.** This replaces the retired regex survey. Write the
+module with the bodies and **no props**, then:
+
+```bash
+npx tsc --noEmit -p tsconfig.json 2>&1 | grep "<new-module>" \
+  | grep -oE "Cannot find name '[A-Za-z_$][A-Za-z0-9_$]*'" | sed "s/Cannot find name '//;s/'//" | sort -u
+```
+
+Then classify each name — import / ChartWorkspace module-scope / component-scope — and run the
+callee sweep on the module-scope ones only:
+
+```python
+import pathlib, re
+src = pathlib.Path('ChartWorkspace.tsx').read_text()
+for n in NAMES:
+    if re.search(rf'^import .*\b{n}\b|^  {n},$', src, re.M):                       kind = 'IMPORT'
+    elif re.search(rf'^(const|function|type|interface) {n}\b', src, re.M):         kind = 'MODULE'
+    else:                                                                          kind = 'comp'
+    print(f'{n:30s} {kind}')
+```
+
+`useState` setters land in neither of the first two patterns and are component-scope — that is
+expected, not a miss.
+
+**3. Byte-diff every moved body BEFORE deleting anything.** Note `body + '\n'`, not `body`: the
+substring form passes even when `</div>` and `);` were concatenated onto one line, which is exactly
+what happened in all three of 6.4a-1's modules and which `tsc` also passed.
+
+```python
+comp = lambda t: re.sub(r'[ \n]', '', t)
+o = comp('\n'.join(orig[a-1:b]))
+body = pathlib.Path(f'{S}/body.txt').read_text()
+mod  = pathlib.Path('<new-module>.tsx').read_text()
+print('IDENTICAL      ', o == comp(body))
+print('once, with NL  ', mod.count(body + '\n') == 1)
+print('re-indents back', '\n'.join(('        ' + l) if l.strip() else '' for l in body.split('\n'))
+                          == '\n'.join(orig[a-1:b]))
+```
+
+**4. Delete with a one-occurrence assertion, then account for every removed line.** The assertion
+is what catches stale anchors; the accounting is what catches an aborted script that wrote nothing.
+
+```python
+blk = pathlib.Path(f'{S}/blk.txt').read_text()
+assert src.count(blk) == 1, src.count(blk)
+src = src.replace(blk, WRAPPER)
+```
+
+Watch the trailing blank line: `blk + '\n\n'` is right when the block is followed by one, and wrong
+when it runs straight into the next declaration — both cases occurred in 6.4a-4. Then, from the
+repo root:
+
+```bash
+git diff -U0 -- <path> | grep '^-' | grep -v '^---' | sed 's/^-//' | sort > removed.txt
+```
+
+and `comm`-style match each removed line against the concatenated new modules on `strip()`ped
+content (normalising `export const ` → `const `). What is left should only be signatures the commit
+deliberately rewrote. **A suspiciously small removed count means the edit never landed.**
+
+Also compare double-blank runs before and after — `git diff` cannot see them, since both sides are
+context lines:
+
+```bash
+awk 'prev=="" && $0=="" {c++} {prev=$0} END{print c+0}' <file>
+```
+
+**5. Verify prop wiring mechanically.** A missing prop is a compile error; a mis-wired one of the
+same type typechecks silently.
+
+```python
+want = [m.group(1) for m in re.finditer(r'^  ([A-Za-z_$][\w$]*)[?]?:',
+        re.sub(r'/\*.*?\*/', '', re.search(rf'interface {TAG}Props \{{(.*?)\n\}}', mod, re.S).group(1), flags=re.S), re.M)]
+m   = re.search(rf'<{TAG}\n(.*?)\n            />', src, re.S)
+got = re.findall(r'^\s+([A-Za-z_$][\w$]*)=\{([^}]*)\}\s*$', m.group(1), re.M)
+assert len(want) == len(got) and sorted(want) == sorted(n for n, _ in got)
+assert not [n for n, v in got if n != v.strip()]        # every prop spelled name={name}
+```
+
+**The ESLint prediction** is the plain word-boundary count over everything after the import block —
+**do not add string-literal stripping**, which is what made the regex survey unusable:
+
+```python
+dead = sorted(n for n in imported
+              if not re.search(rf'(?<![\w$.]){re.escape(n)}(?![\w$])', body_after_imports))
+```
+
+`dynamic` always appears as a false positive (it is used above the last import line). Treat the
+number as a floor and let ESLint be the authority.
+
+**The dirty-gate probe skeleton.** Install the paint counter in `addInitScript` before load —
+`drawChart` clears with `setTransform`, never `clearRect`:
+
+```ts
+const probe = window as unknown as { __paints?: number };
+probe.__paints = 0;
+const proto = CanvasRenderingContext2D.prototype;
+const original = proto.setTransform;
+proto.setTransform = function patched(this: CanvasRenderingContext2D, ...args: unknown[]) {
+  probe.__paints = (probe.__paints ?? 0) + 1;
+  return (original as (...a: unknown[]) => void).apply(this, args);
+} as typeof proto.setTransform;
+```
+
+Then: read paints, fire **one setter from inside the moved child**, assert the fastest DOM check
+available, read paints again. Close any modal before the pointer sweep — a backdrop over the canvas
+gives `pointerDelta = 0` and looks like a broken gate. Assert `paintsAfterX` **before** the pointer
+delta, or the severed-gate canary aborts before printing the number that matters. Sever the gate by
+replacing `chartDirtyRef.current = true` with a comment, anchoring on the comment **above** it (the
+line itself moves every commit). Restore from a `cp` backup, never `git checkout --`, which would
+revert your uncommitted extraction.
+
+`app/procharts` is the correct cwd for `npx playwright test` and `npx eslint` — running either from
+`tests/e2e` picks up no config and fails with "Cannot navigate to invalid URL" or "No files
+matching the pattern".
+
 ### Check e2e coverage before you trust a green run
 
-**A green 115/16 does not mean your extraction is verified.** No spec in `tests/e2e` switches chart
-style — grep them for `renko`/`kagi`/`baseline`/`point-figure` and you get nothing. All nine
-painters in `a0f78dd` could have been deleted outright and the suite would still have come back at
-baseline. Grep for what you moved before believing the suite covered it.
+**A green 115/16 does not mean your extraction is verified.** A green workspace-sync test in
+`signed-out-auth.spec.ts` switches the chart control to Line, but asserts only the control/menu
+state; no green spec asserts the rendered painter output. Grep for `renko`/`kagi`/`baseline`/
+`point-figure` and you still get nothing. The nine painters in `a0f78dd` could be broken while the
+suite remains at baseline. Grep for what you moved before believing the suite covered it.
 
 The chart *chrome* is the same story: nothing anywhere touches the grid or the crosshair, and the
 only assertions that read `priceScaleLabelCount` or the `priceScaleTick*` datasets sit in
@@ -1261,17 +1415,22 @@ grep -E "^\s+[0-9]+\) \[chromium\]" <log> \
    up with `cp` and restore from that. Cost 6.3g a whole verification round.
 
 8. **A canary that does not land, or lands without being observable, reads exactly like a canary
-   that passed** — the probe then runs on an effectively unmodified tree and goes green. Six
-   variants are now on record, three of them found in the 6.3j–6.3l session alone: an anchor that
+   that passed** — the probe then runs on an effectively unmodified tree and goes green. **Seven
+   variants are now on record**, three found in the 6.3j–6.3l session and one more in 6.4a: an anchor that
    matched **zero** times (wrapped-comment text, or **pre-move indentation** — moved bodies are
    dedented by two, so anchors copied from the original file are wrong by construction), an anchor
    that matched **twice**, a rename that leaves the old name as a **substring** of the new one
    (`getByRole(..., { name })` matches by substring unless `exact: true`), a class **added** to a
    class list (`.wb-row` still matches `"wb-row wb-row-canary"`), an edit that changes nothing the
    failing assertion can see, and an edit that breaks the probe's **setup** so it aborts before the
-   assertion. Defences, all cheap: `assert count == 1` on every anchored edit, `grep -c` the marker
-   after applying, rename to something disjoint, restore from a `cp` backup, and check
-   `git status` before committing.
+   assertion. The seventh, from 6.4a, is the **partial canary**: renaming the settings dialog's
+   container `role="tablist"` left every button's own `role="tab"` intact, so `getByRole('tab')`
+   never noticed and only **2 of 8** specs went red. That reads like a success if you only skim the
+   summary line — **a partial canary is a failed canary**; retarget at whatever every spec goes
+   through (there, the dialog's own accessible name, which took all 8). Defences, all cheap:
+   `assert count == 1` on every anchored edit, `grep -c` the marker after applying, rename to
+   something disjoint, restore from a `cp` backup, require **every** spec that touches the surface
+   to go red, and check `git status` before committing.
 
 ## The one invariant you must not break
 
@@ -1281,7 +1440,7 @@ tick. **A repaint driven by a timer or stream that touches no state will simply 
 it calls `markChartDirty()`. This matters most in phase 6, where moving state into hooks could
 quietly sever the "any render marks dirty" catch-all.
 
-## How much is left — measured on `f74cbcc`, not estimated from memory
+## How much is left — measured on `92832a4`, not estimated from memory
 
 **6.3 is closed. Zero `renderXxx` closures remain inline**; reproduce that with the scan in
 "Measuring" below, which now prints four entries over its 25-line threshold —
@@ -1292,22 +1451,16 @@ change.
 
 **Two steps remain:**
 
-- **6.4 — the final JSX return. Group A is done**; what is left is **Group B (415 lines) and
-  Group C (774 lines) plus an 18-line tail**, roughly 1,207 of the original 2,267. **Surveyed —
-  see "Pre-built survey for 6.4", whose line numbers have drifted by −972.** Budget **1 further
-  session if Group B and C are split across it aggressively, otherwise 2**. The original note read: Group A's twelve header dialogs are
-  independent and small (2–16 free names each), so per-commit overhead dominates and they batch
-  ~4 to a session; Group B folds in behind them; Group C, the 774-line `<section>` pane grid with
-  **77 free names**, takes the second session on its own. The earlier guess that the bill would
-  sit in the header was half right — the header is 1,446 of the 2,267 lines but almost all of it
-  is cheap, and the real concentration is the pane grid.
+- **6.4 — the final JSX return. Groups A and B are done**; only **Group C's 774-line pane grid plus
+  the 18-line tail** remains. See “Pre-built survey for 6.4”; its recorded line numbers predate
+  the completed groups by −1,386, so use content anchors. Budget **one dedicated session**.
 - **6.5 — the hook surface: 108 `useState`, 80 `useRef`, 56 `useEffect`.** This is the one step
   where the dirty-gate invariant is the *whole* risk rather than a side concern — moving state
   into a custom hook is fine (the workspace still re-renders), but moving it into a child
   component is the failure the probe exists to catch. Budget 2–3 sessions, and re-read "The one
   invariant you must not break" at the start of each.
 
-**Total remaining: roughly 4 sessions — 2 for 6.4, 2 for 6.5.** The twelve 6.3 sessions moved 1,029 / 819 / 435 / 899 /
+**Total remaining: roughly 3–4 sessions — 1 for 6.4c and 2–3 for 6.5.** The twelve 6.3 sessions moved 1,029 / 819 / 435 / 899 /
 420 / 343 / 476 / 138 / 618 / 1,467 / 46 net lines; do not extrapolate that linearly in either
 direction. 6.3k is the counterexample in both: at 1,467 net lines it is the largest single step of
 the phase, and it was one of the *cheapest* per line, because 6.3a and 6.3c had already moved
@@ -1329,8 +1482,8 @@ those are seconds and they are what have actually caught things.
 
 ## What is left, in priority order
 
-**Phase 6** — decompose `ChartWorkspace.tsx` (now **18,679 lines**, 108 `useState`, one JSX
-return). Leaf-first, one module per commit, full e2e after each. The per-session breakdown and the
+**Phase 6** — decompose `ChartWorkspace.tsx` (now **17,293 lines**, 108 `useState` at the last
+survey, one JSX return). Leaf-first, one module per commit, full e2e once per session. The per-session breakdown and the
 remaining line counts are in "How much is left" above; the landed extractions are in "Where phase 6
 is". Note that the compiler is a known-safe replacement for phase 4's hand-placed memoization if
 this step ever strips it out.
