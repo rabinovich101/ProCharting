@@ -3,7 +3,7 @@
 Last verified: **2026-08-19** on `codex/backtester-python`.
 
 This is the repository-owned master roadmap for **all work that remains** after
-`ChartWorkspace` phase 6.4c. It exists so a fresh session does not have to infer
+`ChartWorkspace` phase 6.5a. It exists so a fresh session does not have to infer
 the finish line from historical notes.
 
 ## Which document is authoritative
@@ -31,19 +31,21 @@ rewrite `NEXT_SESSION.md` with the next exact inventory.
 
 - Repository: `/Users/olegrabinovich/Documents/ooo/ProCharting`
 - Branch: `codex/backtester-python`
-- Latest application baseline: `3645cae` (`refactor(chart): extract chart stage
-pane grid`), pushed and synchronized when this roadmap was prepared.
-- `ChartWorkspace.tsx`: **16,522 lines**, down from **27,329** at the start of
+- Required ancestry baseline: `3645cae` (`refactor(chart): extract chart stage
+pane grid`); phase 6.5a was completed on top of synchronized roadmap commit
+  `17d85d6`.
+- `ChartWorkspace.tsx`: **16,214 lines**, down from **27,329** at the start of
   phase 6.
-- Remaining hook surface: **108 `useState`, 80 `useRef`, 56 `useEffect`**.
+- Remaining inline parent hook surface: **104 `useState`, 76 `useRef`, 53
+  `useEffect`**.
 - Closed and not to be reopened: phase 6.3 (22/22 render closures), 6.4a (header
   dialog stack), 6.4b (command-bar controls), and 6.4c (chart-stage pane grid and
-  lazy tail).
-- Immediate work: **6.5a only**, the price-scale settings-menu controller in
+  lazy tail), and 6.5a (price-scale settings-menu controller).
+- Immediate work: **6.5b only**, the widget-bar resize controller in
   `NEXT_SESSION.md`.
-- Full Playwright comparison: normally **116 passed / 15 failed**, or 16 known
-  failures when `signed-out-auth.spec.ts:1336` flakes. Compare failure names to
-  the pinned list in `NEXT_SESSION.md`; never accept a count by itself.
+- The 6.5a full Playwright comparison was **116 passed / 15 failed** with exactly
+  the pinned names; the optional `signed-out-auth.spec.ts:1336` flake passed.
+  Future runs must still compare names rather than accepting a count.
 
 The chart dirty gate is the central phase-6 invariant. State may move into a
 custom hook only while that hook executes inside `ChartWorkspaceContent`, so its
@@ -70,7 +72,7 @@ decomposition. Extract only a cohesive owner with a smaller, testable contract.
 
 ## Ordered implementation queue
 
-### 1. Phase 6.5a — price-scale settings menu (ready now)
+### 1. Phase 6.5a — price-scale settings menu (complete)
 
 One dedicated session. Move exactly:
 
@@ -84,16 +86,49 @@ One dedicated session. Move exactly:
 - one popup `useDismissLayer` registration;
 - three focus/positioning effects.
 
-The hook must be invoked directly by `ChartWorkspaceContent`. Preserve every
-public name so the 89-prop `ChartStage` wiring does not churn. Do not combine a
-second hook group into 6.5a. The complete mechanical proof, dirty-gate probe,
-test sequence, cleanup rules and acceptance criteria are in `NEXT_SESSION.md`.
+`usePriceScaleSettingsMenuController` now owns that exact 4/4/5/1/3 inventory
+and remains directly invoked by `ChartWorkspaceContent`. Its sole input is the
+latest pane ref narrowed to `priceScaleAppearance.position`, and it returns all
+17 pre-existing bindings by their original names. `ChartStage` is unchanged.
+Mechanical reconstruction, TypeScript, touched-file ESLint plus canary, all 15
+unit groups, focused Playwright, the focus canary, the causal dirty-gate proof,
+the full failure-name comparison and headed Chromium/DevTools all passed. No
+second hook group was included.
 
-### 2. Phase 6.5b–6.5c — remaining honest hook seams (rolling scope)
+### 2. Phase 6.5b — widget-bar resize controller (ready now)
 
-Budget **one or two sessions after 6.5a**. These scopes are intentionally not
-frozen before 6.5a changes the dependency surface. At the end of 6.5a, use
-CodeGraph first and refresh the hook inventory before writing the next prompt.
+One dedicated session. Extract exactly one
+`useWidgetbarResizeController()` hook under `features/chart/lib/`, invoked
+directly by `ChartWorkspaceContent`. Move exactly:
+
+- 2 states: `watchlistSplit` and `widgetbarWidth`;
+- 1 ref: `widgetbarPagesRef`;
+- 2 handlers: `handleWidgetbarResizeDrag` and
+  `handleWatchlistSplitDrag`;
+- zero dismiss-layer registrations, effects or external inputs; and
+- exactly 5 returned bindings: both state values, the shared ref and both
+  handlers. Do not return either setter.
+
+The two handlers exclusively own the setters and measure the same `.wb-pages`
+element, making this the smallest cohesive post-6.5a controller. Preserve the
+302/0.5 initial values, 204–520 rounded width clamp, 0.15–0.85 split clamp,
+pointer-down bounds capture, `preventDefault()`, and exact `window`
+pointermove/pointerup registration and cleanup. Preserve identity wiring into
+`WatchlistPage` and `Widgetbar`.
+
+Everything else remains out of scope: watchlist data, quotes, lists, menus,
+settings, dialogs, auth, localStorage, polling and effects; widget-bar store
+selectors, tabs and Strategy Lab; JSX, prop interfaces, CSS, dismiss layers,
+`ChartStage`, pointer-cancel/capture changes, persistence, memoization and any
+second hook group. The complete extraction and test recipe is authoritative in
+`NEXT_SESSION.md`.
+
+### 3. Phase 6.5c — remaining honest hook seam (rolling scope)
+
+Budget **zero or one session after 6.5b**. Its scope is intentionally not frozen
+before 6.5b changes the dependency surface. At the end of 6.5b, use CodeGraph
+first and refresh the hook inventory before deciding whether one more honest
+boundary exists or phase 6 should close.
 
 The current structural survey found these ownership domains:
 
@@ -106,14 +141,10 @@ The current structural survey found these ownership domains:
 - pane history loading plus Binance, Bybit and Yahoo live-market transports;
 - canvas input attachment and the dirty-gated paint loop.
 
-This is an inventory, not permission to move all of it together. Recommended
-ordering is:
-
-1. **6.5b:** controller/persistence seams that have bounded DOM or storage
-   contracts and do not own the feed or paint loop.
-2. **6.5c, only if still needed:** one effect-heavy runtime seam whose refs,
-   cleanup and repaint route can be proved as a unit. Split it again if market
-   transport, pointer input and painting need different coverage stories.
+This is an inventory, not permission to move all of it together. If 6.5c is
+still needed, prefer one effect-heavy runtime seam whose refs, cleanup and
+repaint route can be proved as a unit. Split it again if market transport,
+pointer input and painting need different coverage stories.
 
 Every new `NEXT_SESSION.md` must name the exact states, refs, handlers, effects,
 inputs and returned values, plus what remains out of scope. If the survey does
@@ -135,7 +166,7 @@ Phase 6.5 is complete only after:
   session-created `.next`/Playwright artifacts are removed; and
 - the focused commit is pushed with the branch clean and synchronized.
 
-### 3. Generated emoji/icon data split — remaining Vercel finding
+### 4. Generated emoji/icon data split — remaining Vercel finding
 
 Budget **one dedicated session after phase 6**. This is the only Vercel rule
 still genuinely unaddressed: about **96 KB** of generated emoji/icon catalogs is
@@ -156,7 +187,7 @@ shape is to:
 - cover an already-placed emoji/icon, first picker open, category switching and
   selection with Playwright and headed DevTools.
 
-### 4. `EmojiGlyphCell` hot-spot decision — measured closeout
+### 5. `EmojiGlyphCell` hot-spot decision — measured closeout
 
 Budget **zero extra sessions if it fits the icon session; otherwise one**.
 Opening the emoji tab mounts **1,898** cells. `React.memo` is currently defeated
@@ -210,13 +241,13 @@ extraction.
 
 | Finish line                             | Sessions remaining | Planning note                                                                       |
 | --------------------------------------- | -----------------: | ----------------------------------------------------------------------------------- |
-| Phase 6 decomposition                   |            **2–3** | 6.5a plus one or two measured follow-on sessions                                    |
-| Full Vercel/performance pass            |            **3–5** | phase 6 + icon-data split; upper bound allows a separate measured emoji-cell commit |
-| Performance + security                  |            **4–7** | adds the coupled ownership/signed-export project                                    |
-| Performance + security + polling change |            **5–8** | a no-change product decision adds no implementation session                         |
+| Phase 6 decomposition                   |            **1–2** | 6.5b plus at most one measured 6.5c session                                         |
+| Full Vercel/performance pass            |            **2–4** | phase 6 + icon-data split; upper bound allows a separate measured emoji-cell commit |
+| Performance + security                  |            **3–6** | adds the coupled ownership/signed-export project                                    |
+| Performance + security + polling change |            **4–7** | a no-change product decision adds no implementation session                         |
 
-The practical planning number for the performance pass is **about four more
-sessions**. Three is the best case; five is the safe outer bound. Verification
+The practical planning number for the performance pass is **about three more
+sessions**. Two is the best case; four is the safe outer bound. Verification
 has a fixed cost of roughly 25 minutes per implementation session, so line counts
 alone are not a useful schedule. These are implementation-session estimates
 after any required product/data-model approval; they exclude the optional
@@ -237,7 +268,7 @@ test/environment debt listed above.
 - The shared `procharting.proscript.source.v1` key is intentional Strategy Lab →
   backtester hand-off behavior confirmed by the owner.
 - The localStorage envelope was rejected; the schema-version migration is done.
-- Phase 6.3, 6.4a, 6.4b and 6.4c are closed.
+- Phase 6.3, 6.4a, 6.4b, 6.4c and 6.5a are closed.
 - `drawOscillatorPanes` and `getChannelFillColor` are optional behavior/cleanup
   questions, not completion blockers.
 

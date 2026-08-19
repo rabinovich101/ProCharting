@@ -206,8 +206,10 @@ layout grid and pane-stack rows, `ChartPane`/`PaneControls`, the price-scale men
 portals, the drawing rail, widget bar, replay toolbar and the replay/editor/
 Strategy-Lab tail. It is a module-level, stateless component. Its generic
 `TPane extends ChartStagePane` exposes only the pane fields the copied JSX reads
-while preserving the concrete pane type needed by `getCanvasCursor`; the private
-`ChartPaneState` and every state/ref/handler remain in `ChartWorkspaceContent`.
+while preserving the concrete pane type needed by `getCanvasCursor`. At the 6.4c
+boundary, the private `ChartPaneState` and every state/ref/handler still remained
+on the `ChartWorkspaceContent` fiber; later custom hooks preserve that same
+parent-fiber ownership.
 The six section helpers still arrive as render props, with `renderReplayDialogs`
 following the section exactly where it did before. Neither the component nor
 its render-time handler surface is memoized, because those closures do not offer
@@ -218,9 +220,18 @@ render sites, and both boolean guards remain outside the lazy components so the
 chunks are absent until first open. The stage-private navigation zoom factor and
 price-scale label/line catalogs moved into the component; the mode catalog is in
 `data/price-scale-options.ts` because both the stage menu and the parent's
-persistence validator read it through direct imports. The extraction moved no
-hooks: the post-6.4c workspace still has 108 `useState`, 80 `useRef`, and 56
-`useEffect` calls, so the render-loop contract below is unchanged.
+persistence validator read it through direct imports. The stage extraction moved
+no hooks: the post-6.4c workspace still had 108 `useState`, 80 `useRef`, and 56
+`useEffect` calls. Phase 6.5a subsequently moved the price-scale settings-menu
+controller into `lib/use-price-scale-settings-menu-controller.ts`, leaving the
+workspace at **104 `useState`, 76 `useRef`, and 53 `useEffect` calls** and 16,214
+lines. The hook owns exactly the menu's four states, four DOM-ref collections,
+five keyboard/open/close handlers, popup dismiss registration and three
+focus/positioning effects. It takes only the latest pane ref, narrowed to the
+price-scale side needed for placement, and returns the existing 17 bindings by
+their original names. `ChartWorkspaceContent` still invokes it directly and
+passes those bindings through to `ChartStage`; neither the stage nor another
+child gained state ownership.
 
 `components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
 the selected drawing, and the largest component 6.3 produced. It renders a quick
@@ -2641,6 +2652,16 @@ hooks are invoked directly inside `ChartWorkspaceContent`. A custom-hook setter
 still schedules the workspace render and therefore trips route 1; moving the
 same state into `ChartStage` or another child does not. The rolling extraction
 order and completion gates live in `PHASE6_ROADMAP.md`.
+
+The phase-6.5a price-scale extraction has a causal proof of that contract. A
+keyboard `ArrowDown` route through `setScaleSettingsPaneIndex` produced two
+setter-driven canvas paints before any pointer movement (first paint 16.4 ms in
+the initial run and 33.8 ms after restoration). Severing only the unconditional
+component-body dirty assignment reduced that route to zero paints while real
+pointer movement still produced ten; restoring the exact extracted source
+returned the setter route to two paints and pointer movement to 21. This proves
+the custom-hook setter still relies on — and reaches — the parent-render dirty
+route rather than adding a hidden repaint path.
 
 ## Dismiss Layer Contract
 

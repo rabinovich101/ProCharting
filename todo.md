@@ -10,6 +10,129 @@ Repository-owned remaining-work authority: `PHASE6_ROADMAP.md`. Historical
 unchecked experiments below are not automatically open work; the roadmap
 classifies the active, measured, deferred and closed items.
 
+## Phase 6.5a — price-scale settings-menu controller
+
+Baseline measured on `codex/backtester-python` before application edits: the
+branch was clean and synchronized with `origin/codex/backtester-python`,
+contained the required `3645cae` phase-6.4c commit, and `ChartWorkspace.tsx` was
+**16,522 lines** with **108 `useState` / 80 `useRef` / 56 `useEffect`**
+occurrences inside `ChartWorkspaceContent`. Scope was exactly the one 4-state /
+4-ref / 5-handler / 1-dismiss-layer / 3-effect controller below; every other
+hook group and all `ChartStage` ownership remained out of scope.
+
+- [x] Read `AGENTS.md`, `NEXT_SESSION.md`, `PHASE6_ROADMAP.md`, the chart-stage
+      extraction note and Chart Render Loop Contract in `ARCHITECTURE.md`, the
+      closed 6.4c review, and the relevant Vercel guidance on direct imports,
+      module-level ownership, memoization, effect dependencies and cohesive hooks.
+- [x] Confirm `codex/backtester-python` was clean and 0/0 synchronized, prove
+      `3645cae` was an ancestor by matching its merge base, and record the current
+      line/hook inventory before editing.
+- [x] Use CodeGraph first to inspect `ChartWorkspaceContent`, the named controller,
+      `FloatingMenuPlacement`, `paneStatesRef`, `useDismissLayer` and all
+      `ChartStage` consumers; then inspect literal controller/test anchors and
+      prior verification recipes CodeGraph could not expose inside the large function.
+- [x] Capture the original controller blocks by content into a task-specific
+      temporary directory. Extract one direct-imported
+      `usePriceScaleSettingsMenuController` hook under `features/chart/lib/`, move
+      exactly the 4 states, 4 refs, 5 handlers, popup dismiss registration and 3
+      effects without changing their bodies, and move the controller-only
+      placement shape with it.
+- [x] Invoke the hook directly from `ChartWorkspaceContent`, passing only a
+      readonly latest-pane ref narrowed to `priceScaleAppearance.position`.
+      Identity-destructure every existing public state value, setter, ref and
+      handler so the 89-prop `ChartStage` wiring and child ownership do not churn.
+- [x] Mechanically prove the move: compare captured and extracted bodies after
+      Prettier normalization, assert the 4/4/5/1/3 inventory, account for removed
+      lines, prove old state/ref/handler/effect definitions are absent from
+      `ChartWorkspace.tsx`, prove one direct parent hook call and unchanged
+      identity prop bindings, and inspect formatting/whitespace drift.
+- [x] Run Prettier only on the touched TypeScript files, TypeScript, touched-file
+      ESLint and all 15 app unit groups. Add a one-match unused-import ESLint
+      canary, verify its intended failure, restore from a task backup rather than
+      Git checkout, and rerun lint clean.
+- [x] Run the existing focused price-scale appearance/mode coverage plus the
+      smallest disposable Playwright probe for menu focus, submenu keyboard,
+      outside/Escape dismissal, and resize/captured-scroll portal positioning.
+      Break one unique observable, prove the probe fails at that assertion, restore
+      it, and rerun the focused set green.
+- [x] Run the causal dirty-gate probe from a price-scale setter: require a canvas
+      paint before pointer motion and within 250 ms, sever only the unconditional
+      `chartDirtyRef.current = true` render marker, require setter paints to fall
+      to zero while real pointer movement still paints, restore the exact backup,
+      and rerun the intact assertion.
+- [x] Run the full Playwright suite once and compare every failing test name with
+      the 16-name pinned allowance (including the optional
+      `signed-out-auth.spec.ts:1336` flake), accepting no new failure name. Then run
+      a headed Chromium smoke with DevTools open across mouse/keyboard menu open,
+      both submenu paths, portal positioning, outside/Escape dismissal and canvas
+      repaint; record page exceptions and console errors.
+- [x] Refresh committed line/hook counts and use CodeGraph first to measure the
+      next honest hook seam. Update `ARCHITECTURE.md`, this Review,
+      `PHASE6_ROADMAP.md` and replace `NEXT_SESSION.md` with the exact next scope,
+      exclusions, evidence and paste-ready prompt.
+- [x] Remove the temporary spec/config, reports, traces, screenshots, backups,
+      scratch directory, session-created `.playwright-mcp`, `.next` and other test
+      artifacts. Inspect `git diff --check`, the complete diff and status, stage
+      only intended files, inspect the staged diff, commit, push, and prove the
+      branch is clean and synchronized.
+
+### Review
+
+Extracted `usePriceScaleSettingsMenuController` under `features/chart/lib/` and
+kept it directly invoked by `ChartWorkspaceContent`. The hook moves exactly the
+planned 4 states, 4 refs, 5 handlers, one popup dismiss registration and 3
+focus/positioning effects. Its only input is the existing latest `paneStatesRef`,
+structurally narrowed to the readonly `priceScaleAppearance.position` field used
+for menu alignment; `FloatingMenuPlacement` is now private to the hook. All 17
+existing public bindings are identity-destructured in the workspace, so the
+89-prop `ChartStage` call and child ownership remain unchanged. The only
+intentional dependency-array change is the stable `paneStatesRef` input on the
+positioning effect.
+
+The mechanical verifier reconstructed the original parent exactly from the
+post-extraction parent plus hook blocks, compared every moved body after Prettier
+normalization, asserted the exact 4/4/5/1/3 inventory, proved the original
+definitions absent, and confirmed the unchanged stage wrapper, identity prop
+wiring and unconditional dirty marker. `ChartWorkspace.tsx` fell from 16,522 to
+16,214 lines; its own hook surface fell from 108/80/56 to **104 `useState` / 76
+`useRef` / 53 `useEffect`**. Whole-file formatting of the legacy 16K-line parent
+is intentionally not part of this change: both the baseline and extracted file
+fail the installed whole-file Prettier check, while the new hook is clean and
+the normalized moved-block proof passes.
+
+Static and unit verification passed: TypeScript, touched-file ESLint, and all 15
+unit groups. The deliberately added one-match unused-import canary failed once
+at the expected lint rule, then the exact post-extraction backup was restored
+and lint passed. Focused Playwright passed **4/4** (the two committed price-scale
+tests plus the disposable controller and dirty-gate probes). A one-match focus
+canary failed specifically at the selected `Regular` assertion; restoring the
+exact post-extraction hook source returned the focused set green.
+
+The causal dirty-gate probe drove keyboard `ArrowDown` through
+`setScaleSettingsPaneIndex`. With the parent marker intact it observed two
+setter paints before pointer input, with first-paint latency 16.4 ms initially
+and 33.8 ms after final restoration, plus 20–21 pointer paints. Severing only
+`chartDirtyRef.current = true` produced exactly zero setter paints while real
+pointer movement still produced ten. The exact extracted source was then
+restored and re-proved intact.
+
+The one full Chromium comparison finished **116 passed / 15 failed**. Every
+failure name matched the pinned allowance: `custom-indicators.spec.ts` lines
+188/313; `signed-out-auth.spec.ts` lines 698/808/1249/1401/1478/1508/1636/
+1697/1738/1761/1821; and `strategy-lab.spec.ts` lines 152/240. The optional
+`signed-out-auth.spec.ts:1336` flake passed. The headed Chromium smoke launched
+with DevTools auto-opened, observed one DevTools target, exercised mouse and
+keyboard opening, both submenu paths, resize/captured-scroll positioning,
+outside/Escape dismissal and canvas repaint, and recorded 12 pointer paints,
+zero page exceptions and zero console errors.
+
+The post-6.5a CodeGraph survey selected phase 6.5b's smallest honest seam: a
+`useWidgetbarResizeController()` with exactly 2 states (`watchlistSplit`,
+`widgetbarWidth`), 1 shared `.wb-pages` ref, 2 pointer-drag handlers, no effects
+or inputs, and 5 returned bindings without either setter. Broader watchlist,
+auth, storage, polling, component and `ChartStage` work remains out of scope and
+is recorded in `NEXT_SESSION.md` and `PHASE6_ROADMAP.md`.
+
 ## Durable remaining-work roadmap — 2026-08-19
 
 - [x] Reconcile the clean pushed branch, completed phase-6 boundary, current
@@ -178,9 +301,9 @@ the bundle half of that table.
             owner-confirmed** — do not split it.
 - [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
       against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
-- [~] **6. Decompose `ChartWorkspace.tsx`** — 27,329 → 16,522 lines. Leaf-first,
-      one module per commit, full e2e once per session. **6.3 and 6.4a–c are
-      closed; 6.5a is next.** See `NEXT_SESSION.md` for the exact scope and
+- [~] **6. Decompose `ChartWorkspace.tsx`** — 27,329 → 16,214 lines. Leaf-first,
+      one module per commit, full e2e once per session. **6.3, 6.4a–c and 6.5a are
+      closed; 6.5b is next.** See `NEXT_SESSION.md` for the exact scope and
       `PHASE6_ROADMAP.md` for the finish line.
       - [x] `features/chart/lib/canvas-text.ts` (`60087c6`) — `getUiFontStack`, `getCanvasFont`,
             `fitCanvasText`, `getFittedCanvasFontSize`, `CHART_AXIS_FONT_FALLBACK`. The
