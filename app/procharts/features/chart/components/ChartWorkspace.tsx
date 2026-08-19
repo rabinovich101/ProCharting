@@ -352,7 +352,7 @@ import {
   ICON_TOKEN_PREFIX,
 } from '../data/icon-data';
 import { ChartPane } from './chart-pane';
-import { SymbolLogo } from './symbol-logo';
+import { ChartPrimaryControls } from './chart-primary-controls';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
 import { ChartSettingsDialog } from './chart-settings-dialog';
 import { BrokerDialog, FeatureDialog, type FeatureDialogCopy } from './header-misc-dialogs';
@@ -372,7 +372,6 @@ import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
 import { IndicatorSettingsDialog } from './indicator-settings-dialog';
 import { IndicatorLegend } from './indicator-legend';
-import { IndicatorsDropdown } from './indicators-dropdown';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
 import { LayoutOptionIcon } from './layout-option-icon';
 import { PaneControls } from './pane-controls';
@@ -391,7 +390,6 @@ import {
   type WidgetbarObjectTreeTab,
 } from './widgetbar-object-tree';
 import {
-  ToolbarDropdown,
   focusMenuItem,
   type MenuKey,
   type MenuOption,
@@ -1233,29 +1231,6 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   indices: [],
   expression: [],
 };
-const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
-  { value: 'bars', label: 'Bars', shortLabel: 'Bars', description: 'OHLC bars', group: 'Candlestick' },
-  { value: 'candles', label: 'Candles', shortLabel: 'Candle', description: 'OHLC candles', group: 'Candlestick' },
-{ value: 'hollow-candles', label: 'Hollow candles', shortLabel: 'Hollow', description: 'Outline candles', group: 'Candlestick' },
-{ value: 'volume-candles', label: 'Volume candles', shortLabel: 'Vol candle', description: 'Width scaled by volume', group: 'Candlestick' },
-  { value: 'volume-footprint', label: 'Volume footprint', shortLabel: 'Footprint', description: 'Buy/sell volume rows', group: 'Candlestick' },
-  { value: 'time-price-opportunity', label: 'Time Price Opportunity', shortLabel: 'TPO', description: 'Market Profile time-at-price rows', group: 'Candlestick' },
-{ value: 'line', label: 'Line', shortLabel: 'Line', description: 'Close price line', group: 'Line' },
-  { value: 'line-markers', label: 'Line with markers', shortLabel: 'Line+', description: 'Line with point markers', group: 'Line' },
-  { value: 'step-line', label: 'Step line', shortLabel: 'Step', description: 'Stepped close price line', group: 'Line' },
-  { value: 'area', label: 'Area', shortLabel: 'Area', description: 'Filled close price line', group: 'Area' },
-  { value: 'hlc-area', label: 'HLC area', shortLabel: 'HLC', description: 'High/low/close bands', group: 'Area' },
-  { value: 'baseline', label: 'Baseline', shortLabel: 'Baseline', description: 'Split above/below a baseline', group: 'Area' },
-  { value: 'columns', label: 'Columns', shortLabel: 'Columns', description: 'Close price columns', group: 'Bars' },
-  { value: 'high-low', label: 'High-low', shortLabel: 'Hi-Lo', description: 'High/low range only', group: 'Bars' },
-  { value: 'heikin-ashi', label: 'Heikin Ashi', shortLabel: 'HA', description: 'Smoothed trend candles', group: 'Heikin Ashi' },
-  { value: 'renko', label: 'Renko', shortLabel: 'Renko', description: 'Fixed price-box bricks', group: 'Non-standard' },
-  { value: 'line-break', label: 'Line break', shortLabel: 'LineBrk', description: '3-line break bricks', group: 'Non-standard' },
-  { value: 'kagi', label: 'Kagi', shortLabel: 'Kagi', description: 'Reversal-based line', group: 'Non-standard' },
-  { value: 'point-figure', label: 'Point & figure', shortLabel: 'P&F', description: 'X/O box columns', group: 'Non-standard' },
-  { value: 'range', label: 'Range', shortLabel: 'Range', description: 'Fixed price-range bars', group: 'Non-standard' },
-];
-
 // TradingView fills a channel with a lightened tint of the line colour, not the raw colour
 // (its default line rgb(119,52,153) pairs with fill rgb(180,167,214)), then applies
 // `transparency`. Deriving the tint keeps that weight for any line colour the user picks.
@@ -16340,71 +16315,31 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     <main className="chart-terminal" data-theme={theme}>
       <header className="chart-topbar" aria-label="Chart command bar">
         <div ref={controlRackRef} className="top-command-bar" aria-label="Chart controls">
-          <div className="toolbar-dropdown symbol-dropdown">
-            <button
-              type="button"
-              className="toolbar-trigger symbol-search-trigger"
-              aria-label="Symbol search"
-              aria-haspopup="dialog"
-              aria-expanded={headerPanel === 'symbolSearch'}
-              onClick={openSymbolSearch}
-            >
-              <SymbolLogo option={selectedSymbolOption} className="symbol-badge" />
-              <span className="symbol-trigger-copy">
-                <span className="trigger-label">{stripExchangePrefix(activeSymbol)}</span>
-                <small>{selectedSymbolOption.exchange}</small>
-              </span>
-              <span className="symbol-data-switch" aria-hidden="true">
-                <HeaderIcon name="caret" />
-              </span>
-            </button>
-          </div>
-          <span className={`feed-dot ${activeFeedStatus}`} aria-label={`Feed ${activeFeedStatus}`} role="status" />
-
-          <span className="command-divider" aria-hidden="true" />
-
-          <ToolbarDropdown
-            menuKey="timeframe"
-            label="Timeframe"
-            className="timeframe-dropdown"
-            options={timeframeOptions}
-            value={activeTimeframe}
+          <ChartPrimaryControls
+            headerPanel={headerPanel}
+            openSymbolSearch={openSymbolSearch}
+            selectedSymbolOption={selectedSymbolOption}
+            activeSymbol={activeSymbol}
+            activeFeedStatus={activeFeedStatus}
+            timeframeOptions={timeframeOptions}
+            activeTimeframe={activeTimeframe}
             openMenu={openMenu}
             setOpenMenu={setOpenMenu}
-            onChange={updateActiveTimeframe}
-            onLockedSelect={() => openAuthPanel('signup', 'other timeframes')}
-          />
-
-          <ToolbarDropdown
-            menuKey="chartStyle"
-            label="Chart type"
-            align="right"
-            className="chart-style-dropdown"
-            options={CHART_STYLE_OPTIONS}
-            value={chartStyle}
-            openMenu={openMenu}
-            setOpenMenu={setOpenMenu}
-            onChange={setChartStyle}
-            renderIcon={(optionValue) => <span className={`chart-type-glyph ${optionValue}`} aria-hidden="true" />}
-          />
-
-          <IndicatorsDropdown
-            count={indicatorCount}
-            openMenu={openMenu}
-            setOpenMenu={setOpenMenu}
-            locked={!isAuthenticated}
-            onLocked={() => openAuthPanel('signup', 'indicators')}
+            updateActiveTimeframe={updateActiveTimeframe}
+            openAuthPanel={openAuthPanel}
+            chartStyle={chartStyle}
+            setChartStyle={setChartStyle}
+            indicatorCount={indicatorCount}
+            isAuthenticated={isAuthenticated}
             activeIndicators={activeIndicators}
-            onAddIndicator={addIndicator}
+            addIndicator={addIndicator}
             favoriteIndicatorIds={favoriteIndicatorIds}
-            onToggleFavorite={toggleIndicatorFavorite}
+            toggleIndicatorFavorite={toggleIndicatorFavorite}
             savedProScriptIndicators={savedProScriptIndicators}
-            sharedCatalogStatus={sharedIndicatorCatalogStatus}
-            onCreateIndicator={openIndicatorEditor}
-            onAddProScriptIndicator={addSavedProScriptIndicator}
-            onRefreshProScriptIndicators={() => {
-              void refreshSharedProScriptIndicators();
-            }}
+            sharedIndicatorCatalogStatus={sharedIndicatorCatalogStatus}
+            openIndicatorEditor={openIndicatorEditor}
+            addSavedProScriptIndicator={addSavedProScriptIndicator}
+            refreshSharedProScriptIndicators={refreshSharedProScriptIndicators}
           />
 
           {isAuthenticated && (
@@ -16894,7 +16829,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               updateChartSetting={updateChartSetting}
               chartStyle={chartStyle}
               setChartStyle={setChartStyle}
-              CHART_STYLE_OPTIONS={CHART_STYLE_OPTIONS}
               theme={theme}
               setTheme={setTheme}
               activeSymbol={activeSymbol}

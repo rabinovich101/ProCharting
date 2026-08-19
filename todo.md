@@ -1414,18 +1414,57 @@ the bundle half of that table.
                   Full e2e **116 passed / 15 failed**, the pinned 16 minus
                   `signed-out-auth.spec.ts:1336`, identical to 6.3j-6.3l.
             - [ ] next: **6.4b — Group B, the command bar controls** (415 lines, four
-                  blocks at the top of the return), then **6.4c — Group C, the
-                  `<section>` pane grid** (774 lines, 77 free names, 6 setters) plus the
-                  18-line tail, in its own session. See "Pre-built survey for 6.4" in the
-                  handoff for both; the extents have shifted by 6.4a's -972 lines, so
-                  re-locate by content, not by the recorded line numbers. Group B's only
-                  block with real width is the 252-line layout/account menu, and it is
-                  the one that still reads `CHART_STYLE_OPTIONS` — decide there whether
-                  that catalog finally moves to a shared module instead of riding as a
-                  prop. Group C is where `ChartPaneState` will want to move for real:
-                  it reads `displayPanes`, `activePane` and `getCurrentPriceRange`, and
-                  seven of its 77 names are `renderXxx` wrappers that come down as render
-                  props exactly as `PaneOverlays` took its five.
+                  blocks at the top of the return). This session uses three lossless,
+                  coverage-scoped commits rather than one 50-prop component:
+                  - [x] **6.4b-1 — primary selectors.** Extract the symbol trigger and the
+                        feed/timeframe/chart-style/indicator controls into module-level
+                        components. Move `CHART_STYLE_OPTIONS` to a shared catalog so the
+                        command bar and `ChartSettingsDialog` import the same value; keep
+                        all workspace/store state and setters in `ChartWorkspace`.
+                        **Landed locally:** `components/chart-primary-controls.tsx` and
+                        `data/chart-style-options.ts`; 17,707 -> 17,641 (-66). The
+                        66-line JSX body and 22-line catalog compare byte-identically,
+                        all 24 props are mechanically `name={name}`, removed-line
+                        accounting leaves only the intended import/catalog-prop changes,
+                        and double-blank runs stay 3 -> 3. Compiler, four-file ESLint
+                        (clean result canary-checked), and all 15 unit groups pass.
+                        Existing green specs cover every interactive primary selector;
+                        the feed dot has no direct e2e assertion, so its static binding is
+                        covered by the byte comparison and `name={name}` wiring proof.
+                        The temporary dirty-gate probe changed chart style in 16 ms:
+                        intact `paintsAfterStyle=1`, severed **0**; the pointer delta
+                        halved 20 -> 10. The probe and its failure artifacts were deleted.
+                  - [ ] **6.4b-2 — authenticated commands.** Extract the indicator-template,
+                        alert, replay, undo and redo controls. Preserve the authentication
+                        guard at the call site and use a generic template shape if the
+                        callback's contravariant parameter would otherwise force unrelated
+                        workspace persistence types into the child.
+                  - [ ] **6.4b-3 — layout/account cluster.** Extract the layout picker,
+                        layout save/manage menu, quick search, settings, fullscreen,
+                        snapshot, trade, publish, sign-out and signed-out account actions.
+                        Keep the auth ternary and every handler/body byte-equivalent; use a
+                        generic saved-layout shape for the correlated list and callbacks.
+                  - [ ] For every extraction: create the body-only module first and harvest
+                        compiler `Cannot find name` diagnostics; run the three-way callee
+                        sweep; copy bodies verbatim; assert `body + "\n"` exactly once;
+                        delete by content anchor; reconcile every removed line and the
+                        double-blank count; and mechanically prove `name={name}` wiring.
+                  - [ ] Re-run the e2e coverage grep per surface. Canary-check any temporary
+                        coverage probe, then run the dirty-gate probe with the setter-driven
+                        paint assertion before the pointer ratio. Run `tsc`, ESLint on every
+                        touched file, and all unit suites after each commit; run the full
+                        Playwright suite once for the session and compare failing spec names.
+                  - [ ] Update `ARCHITECTURE.md`, this checklist and the phase-6 review with
+                        measured line counts and verification evidence; commit, push and
+                        leave the branch clean.
+                  Then take **6.4c — Group C, the `<section>` pane grid** (774 lines,
+                  77 free names, 6 setters) plus the 18-line tail in its own session. See
+                  "Pre-built survey for 6.4" in the handoff for both; the extents have
+                  shifted by 6.4a's -972 lines, so re-locate by content, not by the recorded
+                  line numbers. Group C is where `ChartPaneState` will want to move for
+                  real: it reads `displayPanes`, `activePane` and `getCurrentPriceRange`,
+                  and seven of its 77 names are `renderXxx` wrappers that come down as
+                  render props exactly as `PaneOverlays` took its five.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
 

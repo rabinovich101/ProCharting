@@ -535,6 +535,23 @@ it has never guarded a green run. Everything else — both save dialogs, all thr
 watchlist dialogs, the quick-search palette and both misc dialogs — had no spec of
 any kind.
 
+### The command bar controls
+
+`components/chart-primary-controls.tsx` owns the always-mounted left side of the
+chart command bar: the symbol trigger, feed status, timeframe and chart-style
+dropdowns, and indicator picker binding. It is a module-level component so React
+keeps one component identity across `ChartWorkspace` renders; all state, store
+subscriptions and domain handlers stay in `ChartWorkspace` and arrive as props;
+the child creates only the small UI adapter lambdas already present in the moved
+body. It is deliberately not wrapped in `React.memo`: most handlers are ordinary
+render-time closures, so memoization would not create a useful bailout.
+
+`data/chart-style-options.ts` is the shared chart-style UI catalog. Both the
+primary command bar and `ChartSettingsDialog` import it directly; neither component
+owns a duplicate list, and `ChartWorkspace` no longer ferries a SCREAMING_CASE prop
+between them. The catalog remains typed against `ChartStyle` and `MenuOption` via
+direct type imports, preserving the feature's no-barrel module boundary.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,
