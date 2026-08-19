@@ -4,13 +4,10 @@ import type { DrawingToolId, IconToolTab } from '@/features/chart/types/drawing-
 import type { ThemeName } from '@/features/chart/types/rendering';
 
 import { ICON_TOOL_TABS } from '../data/drawing-tool-catalog';
-import { EMOJI_CATEGORIES, twemojiSvgUrl } from '../data/emoji-data';
-import {
-  ICON_CATEGORIES,
-  ICON_TOKEN_PREFIX,
-  STICKER_EMOJIS,
-  iconSvgDataUrl,
-} from '../data/icon-data';
+import { twemojiSvgUrl } from '../data/emoji-data';
+import { EMOJI_CATEGORIES } from '../data/emoji-picker-data';
+import { ICON_TOKEN_PREFIX, iconSvgDataUrl } from '../data/icon-data';
+import { ICON_CATEGORIES, STICKER_EMOJIS } from '../data/icon-picker-data';
 import { EmojiGlyphCell } from './drawing-tool-menu-items';
 
 interface IconToolMenuProps {
@@ -78,7 +75,13 @@ export function IconToolMenu({
             data-active={activeEmojiCategory === c.id}
             onClick={() => selectIconCategory(c.id)}
           >
-            <img className="icon-tool-category-img" src={twemojiSvgUrl(c.icon)} alt="" aria-hidden="true" draggable={false} />
+            <img
+              className="icon-tool-category-img"
+              src={twemojiSvgUrl(c.icon)}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+            />
           </button>
         ))}
       </div>
@@ -117,7 +120,13 @@ export function IconToolMenu({
               data-active={activeIconCategory === c.id}
               onClick={() => selectIconCategory(c.id)}
             >
-              <img className="icon-tool-category-svg" src={iconSvgDataUrl(rep.svg, iconPickerColor)} alt="" aria-hidden="true" draggable={false} />
+              <img
+                className="icon-tool-category-svg"
+                src={iconSvgDataUrl(rep.svg, iconPickerColor)}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+              />
             </button>
           );
         })}
@@ -142,7 +151,13 @@ export function IconToolMenu({
                 data-active={active}
                 onClick={() => selectIconDrawingItem(token, 28)}
               >
-                <img className="icon-tool-svg" src={iconSvgDataUrl(glyph.svg, iconPickerColor)} alt="" aria-hidden="true" draggable={false} />
+                <img
+                  className="icon-tool-svg"
+                  src={iconSvgDataUrl(glyph.svg, iconPickerColor)}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                />
               </button>
             );
           })}

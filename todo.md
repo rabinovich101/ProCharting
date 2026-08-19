@@ -10,6 +10,164 @@ Repository-owned remaining-work authority: `PHASE6_ROADMAP.md`. Historical
 unchecked experiments below are not automatically open work; the roadmap
 classifies the active, measured, deferred and closed items.
 
+## Generated emoji/icon picker-data split
+
+Baseline measured on `codex/backtester-python` before application or generator
+edits: after fetching `origin`, the worktree was clean and **0 ahead / 0
+behind** at phase-6.5b commit `b3136b0` (`refactor(chart): extract widgetbar
+resize controller`), with required commit `7cb4dc2` in its ancestry.
+`ChartWorkspace.tsx` was **16,181 lines** with **102 `useState` / 75 `useRef` /
+53 `useEffect` calls** inside `ChartWorkspaceContent`. Generated source was
+exactly **105,300 bytes**: `emoji-data.ts` **69,131** plus `icon-data.ts`
+**36,169**. A clean production build put **1,395,511 initial JS bytes** on
+`/page`; the initial chunk containing both catalogs was **782,222 raw / 205,726
+gzip / 165,652 Brotli bytes**. The captured catalogs contain 1,898 emojis in 8
+ordered categories, 76 icons in 6 ordered categories and 30 stickers, with
+default category ids `smileys` and `gestures`.
+
+- [x] Read `AGENTS.md`, `NEXT_SESSION.md` and `PHASE6_ROADMAP.md` completely;
+      read the generated emoji/icon, `DrawingToolRail` and Chart Render Loop
+      notes in `ARCHITECTURE.md`; review the phase-6.5b result in this file; and
+      apply the Vercel rules for direct statically analyzable dynamic imports,
+      conditional loading, avoiding barrels, measured bundle sizing and
+      evidence-based memoization.
+- [x] Fetch `origin`, prove `codex/backtester-python` is clean and 0/0
+      synchronized, confirm `7cb4dc2` is an ancestor and phase 6.5b is commit
+      `b3136b0`, and reproduce the 16,181-line / 102-state / 75-ref / 53-effect
+      and 105,300-byte starting baselines.
+- [x] Use CodeGraph first to inspect `IconToolMenu`, the existing
+      `activeDrawingMenu === 'icon-tools'` guard, both category catalogs,
+      `twemojiSvgUrl`, `getIconGlyphById`, `iconSvgDataUrl` and every consumer;
+      then inspect the two generator bodies and exact literal reset/import/build
+      paths not covered structurally.
+- [x] Create a task-specific directory outside the tracked tree; capture exact
+      generated files, generators and consumers, the pinned Unicode 15.1 input,
+      catalog counts/order/default ids/helper fingerprints, source hashes, a
+      clean production route-byte report, relevant manifests and the
+      catalog-bearing initial chunk with raw/compressed sizes.
+- [x] Update `gen-emoji-data.mjs` to emit a small synchronous helper/default-id
+      module plus a generated picker-only catalog module. Preserve the Unicode
+      15.1 warning/attribution, all 1,898 entries, eight category records and
+      Twemoji code/URL byte semantics.
+- [x] Update `gen-icon-data.mjs` to emit a synchronous flat glyph lookup,
+      token/SVG helpers and default id plus a picker-only category/sticker
+      module. Preserve all 76 ids/names/SVG strings, six category records, 30
+      stickers and order without duplicating the SVG payload.
+- [x] Replace `ChartWorkspace`'s category-array initializer/reset reads with
+      `DEFAULT_EMOJI_CATEGORY_ID` and `DEFAULT_ICON_CATEGORY_ID`, and replace
+      the static `IconToolMenu` import with one direct literal `next/dynamic`
+      declaration. Keep every picker state/ref/handler/effect in
+      `ChartWorkspaceContent` and retain the existing rail render guard.
+- [x] Update `IconToolMenu` alone to consume both lazy catalogs while retaining
+      the synchronous Twemoji and saved-icon helpers. Preserve every tab,
+      category anchor, cell, label, active state, size, scroll/reset and
+      selection behavior; do not memoize `EmojiGlyphCell` or change persistence.
+- [x] Prove the split mechanically: compare the pre-edit and regenerated emoji
+      catalogs, icon catalogs reconstructed through the synchronous lookup,
+      stickers, defaults, helper outputs, token prefix and every SVG data URL;
+      assert exact counts/order/values and source attribution. Generate from the
+      pinned inputs twice, require byte-identical hashes, and require the second
+      run to leave no new Git diff.
+- [x] Prove the static boundary: the parent imports no picker catalog;
+      `IconToolMenu` is the sole full-catalog consumer and has one direct dynamic
+      import behind the unchanged guard; synchronous drawing modules import no
+      lazy data and resolve every historical emoji/icon without opening the
+      picker. Check only touched/generated files with Prettier.
+- [x] Run TypeScript and touched-file ESLint. Add one reversible
+      one-occurrence unused-import canary, require its specific lint failure,
+      restore the exact backup and rerun clean. Run all 15 app unit groups.
+- [x] Add the smallest disposable Playwright probe with a validity gate for an
+      emoji and vector icon seeded as saved drawings before any picker request;
+      prove no picker chunk on initial load, first Icons click fetches it, all
+      three tabs and category navigation/reset render, selecting an item keeps
+      the existing active tool/value behavior, reopening resets as before, and
+      no console error/page exception occurs.
+- [x] Canary-check the disposable probe by reversibly breaking exactly one
+      production initial-no-picker or catalog-equivalence observable, require
+      the named assertion to fail, restore the exact backup, rerun green, and
+      remove the probe/config.
+- [x] Remove `.next`, build production clean, run `report-route-bytes.mjs`
+      against the same-session baseline and record exact initial and lazy chunk
+      raw/gzip/Brotli bytes. Prove the picker component/catalog chunk is absent
+      from the initial `/page` manifest and requested only on first open; report
+      honestly that the saved-icon SVG lookup remains initial if required.
+- [x] Run the full Chromium comparison exactly once and compare failure names,
+      not counts, against the 15 pinned names plus only the optional
+      `signed-out-auth.spec.ts:1336` environment flake.
+- [x] Run headed Chromium with `--auto-open-devtools-for-tabs`, prove a DevTools
+      target exists, verify initial/lazy requests through CDP, exercise emojis,
+      stickers, icons, category/reset/selection and an already-placed drawing,
+      and record page exceptions plus console warnings/errors.
+- [x] Update `ARCHITECTURE.md`, `PHASE6_ROADMAP.md`, `NEXT_SESSION.md` and this
+      Review with the final module ownership, exact bundle/equivalence/test
+      evidence and the separate measured `EmojiGlyphCell` decision prompt.
+- [x] Remove only session-created inputs, probes, configs, builds, reports,
+      traces, screenshots, logs and backups while preserving pre-existing root
+      `.playwright-mcp` files. Run final generation-equivalence, TypeScript,
+      ESLint, touched formatting and `git diff --check`; inspect all untracked
+      files and the complete diff, stage only intended paths, inspect the staged
+      diff, commit, push, fetch, and prove a clean 0/0 synchronized branch.
+
+### Review
+
+Implemented the generated picker-data boundary without moving picker state,
+changing persistence or memoizing `EmojiGlyphCell`. `ChartWorkspace` now uses a
+single direct literal `next/dynamic` declaration for `IconToolMenu`, retains the
+existing `icon-tools` render guard and reads only the new synchronous default-id
+constants. `IconToolMenu` is the sole consumer of `emoji-picker-data.ts` and
+`icon-picker-data.ts`. The synchronous `emoji-data.ts` keeps Twemoji helpers;
+`icon-data.ts` keeps the token, 76-glyph lookup and SVG renderer required to
+paint historical saved icons before the picker opens. Both generators emit and
+own the four-file boundary.
+
+Mechanical comparison preserved all 1,898 emojis in eight ordered categories,
+76 icons in six ordered categories, 30 stickers, both defaults, the `icon:`
+prefix, all Twemoji helper values and 228 icon SVG/color variants. The catalog
+hashes remain `00659dc171ba6c362f8a1b0a542b56fd27654b4964e2097d88241cd6a90161ab`,
+`f8261eb05beedd274254117740b00a6c3a7292db21a7c6a8289c4b50a09065a0` and
+`440a0753a1c5c57f872940671ed139227810c78d70bb6bd767a2f31b16b2b98b`.
+Two regeneration runs were byte-identical. A reversible one-name production
+canary failed at the exact deep-equality assertion, then the file compared
+byte-for-byte with its backup and the verifier returned green.
+
+Generated source is now `emoji-data.ts` **1,259 bytes**,
+`emoji-picker-data.ts` **68,179**, `icon-data.ts` **33,694** and
+`icon-picker-data.ts` **4,368**. The synchronous path is **34,953 bytes**; the
+icon SVG lookup honestly remains initial. A clean build reduced `/page` initial
+JavaScript from **1,395,511** to **1,314,793 bytes** (−80,718) and the largest
+initial chunk from **782,222** to **701,480 bytes** (−80,742; 187,087 gzip /
+150,777 Brotli). The picker chunk is **82,540 raw / 19,558 gzip / 15,623 Brotli
+bytes**, is absent from `/page`'s initial manifest and is requested once on
+first open.
+
+TypeScript, touched-file ESLint, generator syntax, format-clean touched/generated
+Prettier and all 15 unit groups passed. `ChartWorkspace.tsx`, `ARCHITECTURE.md`,
+`HANDOFF-perf-pass.md` and this historical log remain baseline-nonconforming;
+their `HEAD` copies fail the same whole-file Prettier check, so no broad legacy
+format churn was applied. The reversible unused-import lint canary emitted
+exactly the expected `@typescript-eslint/no-unused-vars` error and returned
+clean after byte-exact restoration. The disposable production Playwright probe
+proved saved emoji and `icon:smile` rendering before any picker request, then
+verified all 1,898 emojis / 30 stickers / 76 icons, category scroll, selection,
+reset, one-request caching and zero console errors/page exceptions before being
+removed.
+
+The full Chromium suite was run exactly once and finished **116 passed / 15
+failed**. Every failure name exactly matched the pinned set:
+`custom-indicators.spec.ts:188,313`,
+`signed-out-auth.spec.ts:698,808,1249,1401,1478,1508,1636,1697,1738,1761,1821`
+and `strategy-lab.spec.ts:152,240`; optional line 1336 passed. A final headed
+Chromium run exposed a real `devtools://.../devtools_app.html` page target,
+observed 18 canvas paints for each seeded saved drawing before the lazy request,
+fetched the picker chunk once, exercised every picker family and reset path,
+and recorded zero page exceptions or console warnings/errors.
+
+The separate `EmojiGlyphCell` measurement decision is intentionally left for
+`NEXT_SESSION.md`. A read-only final scope review found no implementation,
+performance or exclusion violation. Session-created probes, configs, build
+output, traces, browser profiles, reports, logs and backups were removed; the
+pre-existing root `.playwright-mcp` artifacts remain untouched.
+
 ## Phase 6.5b — widget-bar resize/layout controller
 
 Baseline measured on `codex/backtester-python` before application edits: after
