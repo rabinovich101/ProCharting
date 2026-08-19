@@ -1,222 +1,227 @@
-# Next session — `ChartWorkspace` phase 6.5a
+# Next session — `ChartWorkspace` phase 6.5b
 
-Last refreshed: **2026-08-19**. Phase 6.4c is closed by the commit containing
-this handoff. The next session may begin only the bounded hook extraction below;
-it must not combine another hook group into the same change.
+Last refreshed: **2026-08-19**. Phase 6.5a is closed by the current branch-tip
+commit with subject `refactor(chart): extract price-scale settings controller`.
+The next implementation boundary is one widget-bar resize hook and nothing else.
+
+The durable queue, remaining-session estimate and deferred product/security work
+live in `PHASE6_ROADMAP.md`. This file is authoritative for the one scope that may
+start now.
 
 ## Paste this in a fresh session
 
 ```text
 Continue the Vercel React best-practices phase-6 decomposition of
 ChartWorkspace.tsx on branch codex/backtester-python.
-
-Before taking action, read AGENTS.md and NEXT_SESSION.md completely, then read
-the Chart Render Loop Contract and chart-stage extraction notes in
-ARCHITECTURE.md and use the vercel-react-best-practices skill. Use CodeGraph
-first for structural questions and prefix every shell command with rtk.
-
-The only implementation scope is phase 6.5a: extract the existing price-scale
-settings-menu controller from ChartWorkspaceContent into one custom hook. Move
-exactly its 4 states, 4 refs, 5 handlers, one popup useDismissLayer registration
-and 3 focus/positioning effects. Keep the hook invoked by
-ChartWorkspaceContent, preserve every public value/handler and do not move state
-into ChartStage or another child. Do not start a second hook group.
-
+Confirm the branch is clean and synchronized, contains 3645cae and the completed
+phase-6.5a commit `refactor(chart): extract price-scale settings controller`
+before editing.
+Before taking action, read AGENTS.md, NEXT_SESSION.md and PHASE6_ROADMAP.md
+completely, then read the Chart Render Loop Contract and phase-6.5a extraction
+notes in ARCHITECTURE.md and use the vercel-react-best-practices skill. Use
+CodeGraph first for structural questions and prefix every shell command with rtk.
+The only implementation scope is phase 6.5b: extract the existing widget-bar
+resize/layout controller from ChartWorkspaceContent into one custom hook. Move
+exactly its 2 states, 1 ref and 2 handlers. The hook has no dismiss registration,
+effects or external inputs and returns exactly 5 bindings; do not return either
+setter. Keep the hook invoked by ChartWorkspaceContent, preserve every public
+value/ref/handler and do not move state into Widgetbar, WatchlistPage, ChartStage
+or another child. Do not start a second hook group.
 Inspect first, add a detailed checkbox plan and Review section to todo.md before
 code edits, preserve behavior and the dirty-render invariant, verify the
 extraction mechanically and with TypeScript/ESLint/unit/e2e tests, run a focused
 dirty-gate proof plus one full Playwright comparison and a headed Chromium
-DevTools smoke, update ARCHITECTURE.md/todo.md/NEXT_SESSION.md, remove temporary
-artifacts, inspect and stage the final diff, commit, push, and leave the branch
-clean and synchronized.
+DevTools smoke, update ARCHITECTURE.md/todo.md/PHASE6_ROADMAP.md/NEXT_SESSION.md,
+remove temporary artifacts, inspect and stage the final diff, commit, push, and
+leave the branch clean and synchronized.
 ```
 
-## Authoritative state
+## Verified starting state
 
 - Repository: `/Users/olegrabinovich/Documents/ooo/ProCharting`
 - Branch: `codex/backtester-python`
-- Required historical implementation baseline: the branch contains `92832a4`.
-- Phase 6 started with `ChartWorkspace.tsx` at **27,329 lines**.
-- After 6.4c it is **16,522 lines**. `chart-stage.tsx` is **1,212 lines** and
-  `data/price-scale-options.ts` is **12 lines**.
-- **Closed:** 6.3 (all 22 render closures), 6.4a (header dialog stack), 6.4b
-  (command-bar controls), and 6.4c (the chart-stage pane grid and lazy tail).
-- Post-6.4c hook counts are **108 `useState`, 80 `useRef`, and 56 `useEffect`**.
-- **Next:** 6.5a only, the price-scale settings-menu controller described below.
+- Required ancestors: `3645cae` (closed 6.4c) and the branch-tip phase-6.5a
+  commit named above.
+- `ChartWorkspace.tsx`: **16,214 lines**, down from 27,329 at phase-6 start.
+- Remaining parent hook surface: **104 `useState`, 76 `useRef`, 53
+  `useEffect`**.
+- `chart-stage.tsx`: 1,212 lines and unchanged by phase 6.5a.
+- Phase 6.5a added
+  `features/chart/lib/use-price-scale-settings-menu-controller.ts`; it is the
+  only current phase-6.5 controller hook.
+- Normal full Chromium comparison: **116 passed / 15 failed**. The allowed set
+  has 16 names because `signed-out-auth.spec.ts:1336` is the sole optional
+  environment flake.
 
-## Closed 6.4c result
+Before editing, prove the branch and counts rather than trusting this stamp.
 
-`components/chart-stage.tsx` owns the 774-line `<section
-className="chart-stage">` body and its 18-line replay/editor/Strategy-Lab tail.
-`ChartStage` is module-level, stateless and intentionally not memoized. Its
-generic `TPane extends ChartStagePane` exposes only the fields the copied JSX
-reads while preserving the concrete pane type required by `getCanvasCursor`.
-`ChartPaneState`, every hook, ref and domain handler remain in
-`ChartWorkspaceContent`.
+## Closed 6.5a result
 
-The stage takes 89 identity-wired props. The six section render helpers plus
-`renderReplayDialogs` keep their original order. `IndicatorEditorDialog` and
-`StrategyLab` moved with their render sites, and both boolean guards still wrap
-the lazy components. The zoom factor and label/line catalogs are private to the
-stage; `PRICE_SCALE_MODE_OPTIONS` is a focused data-module export because the
-stage and the parent's persistence validator both use it through direct imports.
+`usePriceScaleSettingsMenuController` owns exactly 4 states, 4 refs, 5 handlers,
+one popup `useDismissLayer` registration and 3 focus/positioning effects. It is
+invoked directly by `ChartWorkspaceContent`, accepts only the existing latest
+pane ref narrowed to readonly `priceScaleAppearance.position`, and returns the
+same 17 public bindings. `ChartStage` was not changed.
 
-Mechanical evidence:
+Mechanical reconstruction, TypeScript, touched-file ESLint plus a one-match
+canary, all 15 unit groups, focused Playwright **4/4**, a focus canary, the
+dirty-gate proof, the full 116/15 failure-name comparison and headed Chromium
+with DevTools all passed. Do not reopen this controller or combine it with 6.5b.
 
-- captured section **774 lines**, tail **18 lines**;
-- content-anchored deletion **792 lines**, replacement wrapper **91 lines**;
-- normalized equality, body-plus-newline uniqueness, reindent, auxiliary move,
-  removed-line accounting and final Prettier-vs-Prettier proofs all passed;
-- wrapper/interface **89/89**, all bindings `name={name}`;
-- parent double-blank runs **3 before / 3 after**.
+## Required reading before 6.5b
 
-Verification evidence:
+Read completely before application edits:
 
-- TypeScript clean; touched-file ESLint clean with a successful one-match unused-
-  import canary; all **15** app unit groups passed.
-- Disposable coverage passed stage/grid/canvas mount, mouse and CDP touch paths,
-  scale-price-chart-only and invert-scale, legends, replay, Indicator Editor and
-  Strategy Lab. The one-match root-class canary failed at its intended assertion.
-- Dirty gate: setter **2 paints intact / 0 severed**, first intact paint about
-  **46 ms**; ten mouse moves **20 paints intact / 10 severed**. The exact backup
-  was restored and the intact probe passed again.
-- Full Playwright: **116 passed / 15 failed**, exactly the pinned set below
-  minus the known-flaky `signed-out-auth.spec.ts:1336`; no new failure name.
-- Headed Chromium with DevTools open passed all focused surfaces. Both lazy
-  chunks were absent before first open and their two JS/two CSS resources loaded
-  after opening. There were zero page exceptions; the three console errors were
-  expected 500-resource responses from the unavailable local Supabase endpoint.
-- The temporary probe/config, reports, traces, screenshots, scratch directory,
-  backups and `.next` must be absent from the committed tree.
+1. `AGENTS.md`.
+2. This file.
+3. `PHASE6_ROADMAP.md`.
+4. `ARCHITECTURE.md`: the phase-6.5a/chart-stage extraction notes, **Chart
+   Render Loop Contract** and **Dismiss Layer Contract**.
+5. `todo.md`: the phase-6.5a Review and the new 6.5b plan added before code.
+6. The `vercel-react-best-practices` skill and only the rules relevant to direct
+   imports, cohesive hook ownership, stable dependencies and memoization.
 
-## Required reading before 6.5a
+Use CodeGraph first to inspect `ChartWorkspaceContent`, the two states, shared
+ref, both handlers and consumers in `WatchlistPage`/`Widgetbar`. Literal source
+anchors, tests and historical command recipes may then be inspected with native
+tools.
 
-Read in this order:
+## Exact 6.5b boundary
 
-1. `AGENTS.md` completely.
-2. This file completely.
-3. `ARCHITECTURE.md`: the `components/chart-stage.tsx` note and “Chart Render
-   Loop Contract”.
-4. `todo.md`: the closed phase 6.4c Review and the new 6.5a plan you add before
-   editing.
-5. The installed `vercel-react-best-practices` skill, especially module-level
-   components, useful memoization, effect dependencies and direct imports.
+Create one direct-imported hook under `features/chart/lib/`, preferably
+`use-widgetbar-resize-controller.ts`, exporting
+`useWidgetbarResizeController()`.
 
-Use CodeGraph before raw search for definitions, callers, callees, impact and
-flow. Literal anchors, test names and exact markup may use `rtk grep` after the
-structural survey.
+Move exactly:
 
-## Exact 6.5a boundary
+- 2 states:
+  - `watchlistSplit`, initialized to `0.5`;
+  - `widgetbarWidth`, initialized to `302`.
+- 1 ref:
+  - `widgetbarPagesRef`.
+- 2 handlers:
+  - `handleWidgetbarResizeDrag`;
+  - `handleWatchlistSplitDrag`.
+- 0 `useDismissLayer` registrations.
+- 0 effects.
+- 0 external inputs.
 
-Extract one custom hook for the price-scale settings menu, likely under
-`features/chart/lib/` after checking the existing feature convention. Capture by
-symbol/content rather than trusting line numbers.
+Return exactly these 5 bindings, preserving their names:
 
-The complete in-scope controller is:
+- `watchlistSplit`;
+- `widgetbarWidth`;
+- `widgetbarPagesRef`;
+- `handleWidgetbarResizeDrag`;
+- `handleWatchlistSplitDrag`.
 
-- **4 states:** `scaleSettingsPaneIndex`, `scaleSettingsSubmenu`,
-  `scaleSettingsMenuPlacement`, `scaleSettingsSubmenuPlacement`;
-- **4 refs:** `scaleSettingsTriggerRefs`, `scaleSettingsMenuRefs`,
-  `scaleSettingsSubmenuMenuRefs`, `scaleSettingsSubmenuTriggerRefs`;
-- **5 handlers:** `closeScaleSettingsMenu`, `closeScaleSettingsSubmenu`,
-  `openScaleSettingsSubmenu`, `handleScaleSettingsMenuKeyDown`,
-  `handleScaleSettingsSubmenuKeyDown`;
-- the popup `useDismissLayer` registration whose active condition is
-  `scaleSettingsPaneIndex !== null`;
-- **3 effects:** focus the selected mode, focus the opened submenu, and measure/
-  reposition both portals on animation frame, resize and captured scroll.
+Do not return `setWatchlistSplit` or `setWidgetbarWidth`; no caller outside the
+two handlers currently uses either setter. Destructure the five bindings from
+one direct hook call inside `ChartWorkspaceContent`. Preserve identity wiring to
+`WatchlistPage` and `Widgetbar`; do not edit either child just to accommodate the
+hook.
 
-The positioning effect reads only the latest pane price-scale side from
-`paneStatesRef`, `clamp`, and DOM geometry. Give the hook the smallest honest
-latest-pane input; do not use `any`, duplicate `ChartPaneState`, or turn a fresh
-render-time callback into a silently stale effect dependency. The
-`FloatingMenuPlacement` shape may move with the hook if CodeGraph confirms it has
-no other owner.
+Capture the declarations/comments and handler bodies by content anchors before
+moving them. Line numbers are only orientation: they will drift.
 
-The hook must be called directly by `ChartWorkspaceContent`. State updates made
-inside a custom hook still re-render that parent and therefore still trip the
-unconditional `chartDirtyRef.current = true` marker. Moving any of this state
-into `ChartStage`, memoizing away the parent render, or changing the dirty marker
-is out of scope.
+## Behavior that must remain byte-for-byte equivalent
 
-Also out of scope:
+- The width drag reads `.wb-pages` through `widgetbarPagesRef`, captures its
+  right edge on pointer-down, calls `preventDefault()`, rounds
+  `rightEdge - clientX`, and clamps the result to **204–520**.
+- The split drag captures the same element's bounds on pointer-down, calls
+  `preventDefault()`, computes `(clientY - bounds.top) / max(bounds.height, 1)`,
+  and clamps the result to **0.15–0.85**.
+- Each handler installs `window` `pointermove` and `pointerup` listeners and
+  removes both in its `onUp` closure.
+- Preserve current behavior exactly: do not add pointer capture, `pointercancel`,
+  persistence, callbacks, effects or cleanup changes.
+- The hook must remain directly invoked by `ChartWorkspaceContent`; its state
+  setters must continue to render that parent and trip the unconditional chart
+  dirty marker.
 
-- every other state/ref/effect group;
-- JSX/component extraction, including changes to the closed `ChartStage` body;
-- phase 6.4 modules, styling, data models, persistence and product behavior;
-- React Compiler work or speculative callback memoization.
+## Explicit exclusions
 
-## Required execution sequence
+Do not move or change:
 
-1. Run `rtk git status --short --branch` and confirm the branch is clean and
-   synchronized. Preserve unrelated user changes; never edit `AGENTS.md` or
-   `.env`.
-2. Add a detailed 6.5a checkbox plan and Review subsection to `todo.md` before
-   application edits. Record current line/hook counts.
-3. Use CodeGraph to inspect the named states, refs, handlers, effects,
-   `FloatingMenuPlacement`, `paneStatesRef`, `useDismissLayer`, and the
-   `ChartStage` prop consumers. Survey test coverage before choosing a probe.
-4. Capture the exact controller by content anchors. Build the hook without
-   changing bodies, then replace the parent block with one hook call and an
-   identity-shaped destructure. Keep names stable so `ChartStage` wiring does not
-   churn.
-5. Mechanically compare every moved body, count the 4/4/5/1/3 inventory, account
-   for every removed line and assert the old definitions occur nowhere in
-   `ChartWorkspace.tsx`. Run Prettier only on touched files and inspect formatting
-   drift.
-6. Run TypeScript, touched-file ESLint and all app unit groups. Prove a clean
-   ESLint result with a one-match unused-import canary, restoring from a task
-   backup rather than `git checkout --`.
-7. Use existing e2e coverage where it is real. Add only a disposable focused
-   probe for uncovered keyboard focus, submenu, outside/Escape dismissal and
-   resize/scroll positioning. Prove any one-match observable canary fails at the
-   intended assertion, then restore it.
-8. Repeat the dirty-gate causality check from a price-scale setter: assert a paint
-   before pointer motion and within 250 ms, sever only the unconditional parent
-   render marker, require setter paints to become zero while real pointer paints
-   remain nonzero, restore from backup, and rerun intact.
-9. Run the full Playwright suite once and compare failure names, not counts. Then
-   run a headed Chromium smoke with DevTools open over scale-menu mouse/keyboard,
-   submenu, portal positioning, dismissal and canvas repaint; record page
-   exceptions and console errors.
-10. Update `ARCHITECTURE.md`, `todo.md`, and this handoff with measured results.
-    Remove all temporary specs, reports, screenshots, traces, backups, scratch
-    files, session-created `.playwright-mcp` artifacts and `.next`. Inspect
-    `rtk git diff --check`, the full diff and the staged diff; commit, push, and
-    confirm clean synchronization.
+- watchlist lists, quotes, sessions, details, menus, display settings, dialogs,
+  auth gates, localStorage, upload/share behavior, polling or effects;
+- `widgetbarPage`, its store selectors, alerts/object-tree tabs or Strategy Lab;
+- `WatchlistPage`, `Widgetbar`, `ChartStage`, their prop interfaces, JSX or CSS;
+- any dismiss-layer registration;
+- pointer-cancel/capture behavior, persistence, memoization or callback identity;
+- the price-scale controller; or
+- any second hook group.
+
+## Execution and verification recipe
+
+1. Confirm clean 0/0 synchronization and required ancestry. Record parent line
+   and hook counts.
+2. Add a detailed 6.5b checkbox plan plus Review placeholder to `todo.md` before
+   application edits.
+3. Use CodeGraph first, then capture the exact declaration/ref/handler blocks in
+   a task-specific temporary directory. Record the parent, child and dirty-marker
+   hashes.
+4. Move only the 2/1/2 inventory. Add one direct import and one direct parent
+   hook call returning exactly five bindings.
+5. Mechanically reconstruct the original parent from the post-extraction parent
+   plus moved blocks. Compare handler bodies after Prettier normalization, prove
+   the old declarations absent, the two setters hook-private, one parent call,
+   exact return inventory, unchanged child prop wiring and unchanged dirty
+   marker. Do not whole-file-format the legacy 16K-line parent; normalize the
+   moved blocks and format the new hook.
+6. Run TypeScript, touched-file ESLint, and all 15 unit groups. Add a reversible
+   one-match unused-import ESLint canary, prove the expected failure, restore the
+   exact task backup and rerun clean.
+7. Run the committed test `keeps workspace UI state synchronized across pane,
+chart, cursor, and widget controls`. Add the smallest disposable Playwright
+   probe covering `.wb-resizer` and `.wb-widgethandle`: normal drag, both clamp
+   endpoints, captured pointer-down bounds, pointerup listener removal, final
+   `.wb-pages` width and watchlist `flex-basis`. Break one one-occurrence
+   production clamp observable, require its specific assertion to fail, restore
+   the exact source, and rerun green.
+8. Prove the dirty gate causally from the moved width setter. After a resizer
+   pointer-down, synchronize immediately after a prior paint, dispatch the window
+   pointermove route without moving over a chart canvas, assert `.wb-pages` width
+   changed, and require a setter-driven paint within 250 ms. The sub-250 ms
+   window prevents the 4 Hz countdown from masking the route. Sever only
+   `chartDirtyRef.current = true`, require the same width-changing setter route
+   to produce zero paints while a real canvas pointer move still paints, restore
+   the exact source and rerun intact.
+9. Run the full Chromium suite once and compare every failure name to the pinned
+   set below. Then run headed Chromium with
+   `--auto-open-devtools-for-tabs`, prove a DevTools target exists, exercise both
+   resizers and clamps plus canvas repaint, and record page exceptions and
+   console errors.
+10. Use CodeGraph first to survey the post-6.5b tree. Either define one exact
+    honest 6.5c boundary or record why phase 6 should close. Update all four
+    handoff documents, remove temporary artifacts, inspect complete and staged
+    diffs, commit, push, and prove clean synchronization. Preserve the ten
+    pre-existing root `.playwright-mcp` files; remove only session-created files.
 
 ## Pinned Playwright comparison
 
-The environment baseline has 16 known failures; `signed-out-auth.spec.ts:1336`
-is flaky, so a matching run has either 15 or 16 failures. The allowed names are:
+The environment baseline allows exactly these 16 names; line 1336 is optional:
 
 - `custom-indicators.spec.ts`: 188, 313
 - `signed-out-auth.spec.ts`: 698, 808, 1249, 1336, 1401, 1478, 1508, 1636,
   1697, 1738, 1761, 1821
 - `strategy-lab.spec.ts`: 152, 240
 
-Any other failure is a regression. Do not accept a total count without matching
-the names.
+Any other failure is a regression. Compare names, not totals.
 
 ## Dirty-gate invariant
 
-The chart renderer paints only when `chartDirtyRef.current` is set. Its three
-routes are a workspace React render, pointer movement, and the 4 Hz countdown.
-Anything that changes canvas-visible state must use one of them; a timer or
-stream that mutates refs only must call `markChartDirty()` directly.
+The chart renderer paints only when `chartDirtyRef.current` is set. Its routes
+are a workspace React render, direct pointer dirtying and the 4 Hz countdown.
+The new hook stays inside `ChartWorkspaceContent`, so its setters must continue
+to schedule that parent render. Moving either state into `Widgetbar`,
+`WatchlistPage`, `ChartStage` or another child is not equivalent.
 
-Custom hooks are safe only while they execute inside `ChartWorkspaceContent`:
-their state setters schedule that same parent render. Child-owned state is not a
-drop-in replacement and must not be introduced in 6.5a.
+## 6.5b acceptance
 
-## 6.5a acceptance
-
-6.5a is complete only when the exact 4/4/5/1/3 controller inventory is accounted
-for, behavior/focus/positioning and parent state ownership are preserved,
-TypeScript/ESLint/unit verification is clean, the intact/severed dirty probe is
-causal, Playwright matches the pinned names, headed DevTools is clean,
-documentation records measurements, temporary artifacts are gone, and the
-commit is pushed on a clean synchronized branch.
-
-Unrelated product and security follow-ups in `HANDOFF-perf-pass.md` are not part
-of 6.5a.
+6.5b is complete only when the exact 2-state / 1-ref / 2-handler / 0-input /
+5-return controller is accounted for; both setters are private; behavior,
+identity wiring and parent ownership are preserved; mechanical, static, unit,
+focused, canary, dirty-gate, full-suite and headed-DevTools evidence passes;
+documentation names the next boundary or phase-6 closeout; temporary artifacts
+are gone; and the focused commit is pushed on a clean synchronized branch.

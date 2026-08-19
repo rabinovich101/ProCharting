@@ -1,6 +1,9 @@
 # Handoff — Vercel React/Next performance pass
 
-Read this first, then `todo.md`. Everything below is verified, not assumed.
+For the current launch, read `NEXT_SESSION.md`; for the full remaining queue and
+estimate, read `PHASE6_ROADMAP.md`. This file is the verified historical record
+and source of reusable extraction scripts. Its older current-state stamps are
+superseded by those two repository-owned documents.
 
 ## Archived 6.4b launch prompt — do not paste
 
