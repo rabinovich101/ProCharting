@@ -1,8 +1,11 @@
 # Next session — `ChartWorkspace` phase 6.5a
 
-Last refreshed: **2026-08-19**. Phase 6.4c is closed by the commit containing
-this handoff. The next session may begin only the bounded hook extraction below;
-it must not combine another hook group into the same change.
+Last refreshed: **2026-08-19**. Phase 6.4c is closed by `3645cae`. The next
+session may begin only the bounded hook extraction below; it must not combine
+another hook group into the same change.
+
+The full remaining queue and session estimate live in `PHASE6_ROADMAP.md`. This
+file remains authoritative for the one scope that may start next.
 
 ## Paste this in a fresh session
 
@@ -10,10 +13,14 @@ it must not combine another hook group into the same change.
 Continue the Vercel React best-practices phase-6 decomposition of
 ChartWorkspace.tsx on branch codex/backtester-python.
 
-Before taking action, read AGENTS.md and NEXT_SESSION.md completely, then read
-the Chart Render Loop Contract and chart-stage extraction notes in
-ARCHITECTURE.md and use the vercel-react-best-practices skill. Use CodeGraph
-first for structural questions and prefix every shell command with rtk.
+Confirm the branch contains the completed 6.4c baseline commit 3645cae before
+editing.
+
+Before taking action, read AGENTS.md, NEXT_SESSION.md and PHASE6_ROADMAP.md
+completely, then read the Chart Render Loop Contract and chart-stage extraction
+notes in ARCHITECTURE.md and use the vercel-react-best-practices skill. Use
+CodeGraph first for structural questions and prefix every shell command with
+rtk.
 
 The only implementation scope is phase 6.5a: extract the existing price-scale
 settings-menu controller from ChartWorkspaceContent into one custom hook. Move
@@ -26,16 +33,17 @@ Inspect first, add a detailed checkbox plan and Review section to todo.md before
 code edits, preserve behavior and the dirty-render invariant, verify the
 extraction mechanically and with TypeScript/ESLint/unit/e2e tests, run a focused
 dirty-gate proof plus one full Playwright comparison and a headed Chromium
-DevTools smoke, update ARCHITECTURE.md/todo.md/NEXT_SESSION.md, remove temporary
-artifacts, inspect and stage the final diff, commit, push, and leave the branch
-clean and synchronized.
+DevTools smoke, update ARCHITECTURE.md/todo.md/PHASE6_ROADMAP.md/NEXT_SESSION.md,
+remove temporary artifacts, inspect and stage the final diff, commit, push, and
+leave the branch clean and synchronized.
 ```
 
 ## Authoritative state
 
 - Repository: `/Users/olegrabinovich/Documents/ooo/ProCharting`
 - Branch: `codex/backtester-python`
-- Required historical implementation baseline: the branch contains `92832a4`.
+- Required implementation baseline: the branch contains `3645cae` (and therefore
+  the earlier `92832a4` command-bar baseline).
 - Phase 6 started with `ChartWorkspace.tsx` at **27,329 lines**.
 - After 6.4c it is **16,522 lines**. `chart-stage.tsx` is **1,212 lines** and
   `data/price-scale-options.ts` is **12 lines**.
@@ -95,11 +103,12 @@ Read in this order:
 
 1. `AGENTS.md` completely.
 2. This file completely.
-3. `ARCHITECTURE.md`: the `components/chart-stage.tsx` note and “Chart Render
+3. `PHASE6_ROADMAP.md` completely for the durable finish line and exclusions.
+4. `ARCHITECTURE.md`: the `components/chart-stage.tsx` note and “Chart Render
    Loop Contract”.
-4. `todo.md`: the closed phase 6.4c Review and the new 6.5a plan you add before
+5. `todo.md`: the closed phase 6.4c Review and the new 6.5a plan you add before
    editing.
-5. The installed `vercel-react-best-practices` skill, especially module-level
+6. The installed `vercel-react-best-practices` skill, especially module-level
    components, useful memoization, effect dependencies and direct imports.
 
 Use CodeGraph before raw search for definitions, callers, callees, impact and
@@ -179,11 +188,11 @@ Also out of scope:
    run a headed Chromium smoke with DevTools open over scale-menu mouse/keyboard,
    submenu, portal positioning, dismissal and canvas repaint; record page
    exceptions and console errors.
-10. Update `ARCHITECTURE.md`, `todo.md`, and this handoff with measured results.
-    Remove all temporary specs, reports, screenshots, traces, backups, scratch
-    files, session-created `.playwright-mcp` artifacts and `.next`. Inspect
-    `rtk git diff --check`, the full diff and the staged diff; commit, push, and
-    confirm clean synchronization.
+10. Update `ARCHITECTURE.md`, `todo.md`, `PHASE6_ROADMAP.md` and this handoff with
+    measured results. Remove all temporary specs, reports, screenshots, traces,
+    backups, scratch files, session-created `.playwright-mcp` artifacts and
+    `.next`. Inspect `rtk git diff --check`, the full diff and the staged diff;
+    commit, push, and confirm clean synchronization.
 
 ## Pinned Playwright comparison
 
@@ -218,5 +227,5 @@ causal, Playwright matches the pinned names, headed DevTools is clean,
 documentation records measurements, temporary artifacts are gone, and the
 commit is pushed on a clean synchronized branch.
 
-Unrelated product and security follow-ups in `HANDOFF-perf-pass.md` are not part
-of 6.5a.
+Unrelated product and security follow-ups in `PHASE6_ROADMAP.md` are not part of
+6.5a.

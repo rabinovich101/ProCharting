@@ -2636,6 +2636,12 @@ A repaint that depends on none of the three will not happen. If a future feature
 animates from a timer or a stream without touching state, it must call
 `markChartDirty()` itself.
 
+Phase 6.5 may group this state and its effects into custom hooks only when those
+hooks are invoked directly inside `ChartWorkspaceContent`. A custom-hook setter
+still schedules the workspace render and therefore trips route 1; moving the
+same state into `ChartStage` or another child does not. The rolling extraction
+order and completion gates live in `PHASE6_ROADMAP.md`.
+
 ## Dismiss Layer Contract
 
 "Click outside or press Escape to close" is owned by one shared stack in

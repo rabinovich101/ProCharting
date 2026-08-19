@@ -6,6 +6,64 @@ imports and zero `.tsx` files.
 
 Full plan (with every finding and its file anchor): `~/.claude/plans/run-against-all-repo-dreamy-ladybug.md`
 
+Repository-owned remaining-work authority: `PHASE6_ROADMAP.md`. Historical
+unchecked experiments below are not automatically open work; the roadmap
+classifies the active, measured, deferred and closed items.
+
+## Durable remaining-work roadmap — 2026-08-19
+
+- [x] Reconcile the clean pushed branch, completed phase-6 boundary, current
+      `ChartWorkspace.tsx` line/hook counts, open Vercel finding and separate
+      product/security follow-ups against Git, CodeGraph, `NEXT_SESSION.md` and
+      the named historical handoff sections.
+- [x] Survey the remaining `ChartWorkspaceContent` hook surface by cohesive
+      ownership domain, preserving the chart dirty-render contract, and turn the
+      survey into bounded future sessions without reopening closed work.
+- [x] Add a repository-owned `PHASE6_ROADMAP.md` that records the full remaining
+      sequence, per-session scope and exclusions, dependencies, acceptance gates,
+      honest session estimate and completion definition.
+- [x] Keep `NEXT_SESSION.md` focused on the immediate 6.5a extraction, link it to
+      the durable roadmap and make its fresh-session prompt the canonical text to
+      paste next.
+- [x] Reconcile any newly recorded architecture facts in `ARCHITECTURE.md`, then
+      validate all changed Markdown, links, counts and cross-document boundaries.
+- [x] Run a proportional documentation-only Playwright check plus a headed
+      Chromium DevTools smoke, remove generated artifacts, and record measured
+      results in the Review below.
+- [x] Inspect the complete and staged diffs, commit only the roadmap documentation,
+      push `codex/backtester-python`, and prove the branch clean and synchronized.
+
+### Review
+
+Created `PHASE6_ROADMAP.md` as the repository-owned master finish line while
+keeping `NEXT_SESSION.md` authoritative for one immediate scope. The roadmap
+records the pushed `3645cae`/16,522-line baseline, exact 6.5a inventory,
+rolling 6.5b–c ownership survey, shared dirty-gate acceptance, the generated
+emoji/icon split, the measured `EmojiGlyphCell` decision, separate polling and
+security tracks, closed work and the end-of-session handoff contract. The honest
+remaining ranges are **2–3 phase-6 sessions**, **3–5 performance-pass sessions**,
+**4–7 including security**, or **5–8 only if polling behavior also changes**.
+
+`NEXT_SESSION.md` now pins the actual `3645cae` application baseline, links the
+roadmap and includes it in both required reading and end-of-session updates. The
+historical handoff points current readers to the two authoritative documents;
+the architecture contract now states why a custom hook inside
+`ChartWorkspaceContent` preserves dirty marking while child-owned state does
+not. The current checklist also stops presenting reverted experiments and the
+owner-confirmed ProScript key as open work. No application code changed.
+
+Validation: the roadmap and immediate handoff pass Prettier, every changed path
+passes `git diff --check`, and two independent read-only audits confirmed the
+open/closed classification, estimate arithmetic and final cross-document
+consistency after their findings were applied. Playwright's two focused
+dismiss-layer tests passed **2/2**. In headed Chromium with DevTools open, the
+smoke found one `.chart-stage` and one canvas, opened the price-scale menu and
+Labels submenu, then verified two Escape presses closed submenu and parent in
+order. The final session recorded zero page exceptions and no console warnings
+or errors. The browser/server were closed and generated `.next` and
+`test-results` artifacts were removed. Final staged-diff, commit, push and clean
+branch confirmation follow this recorded review.
+
 ## Next-session handoff refresh — 2026-08-19
 
 - [x] Reconcile the clean pushed branch, completed phase-6 work, verified test
@@ -67,18 +125,19 @@ the bundle half of that table.
 - [x] **2. Server hot paths** — scanner `Set` lookups + memoized number parsing, hoisted `Intl`
       formatters, PDF fonts read once, parallel TradingView scans, `after()` for user-tracking,
       shared cache for the stocks SSE poll, bounded route caches.
-      - [ ] 2.5 `React.cache` on `getActiveAdminCredentials` — **deliberately skipped**, see below.
+      - [~] 2.5 `React.cache` on `getActiveAdminCredentials` — **deliberately skipped**, see below.
 - [x] **3. Code-splitting** — `next/dynamic` for StrategyLab / AuthDialog / IndicatorEditorDialog,
       dropped the unused `@headlessui/react`. `/` is **1364 → 1332 KB**, largest chunk
       **756 → 733 KB**. Verified on a production build: opening Log in fetches exactly one new
       chunk on demand and the dialog renders.
       - [ ] Lazy emoji + icon data (~96 KB) — **not done**, blocked on a real refactor, see below.
-      - [ ] `UniverseSelectorDialog` — **tried and reverted**, made a green spec flaky, see below.
-      - [ ] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
+      - [~] `UniverseSelectorDialog` — **tried and reverted**, made a green spec flaky, see below.
+      - [~] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
       - `ProScriptEditor` deliberately not split: it is the backtester's primary editor, visible
         on load, so deferring it would only add a loading gap.
-- [~] **4. Re-render and client hot spots** — the named items are done; three are left, all
-      recorded below with why.
+- [~] **4. Re-render and client hot spots** — the implemented items are done; the
+      measured `EmojiGlyphCell` candidate and one product decision remain, both
+      classified in `PHASE6_ROADMAP.md`.
       - [x] indicators-dropdown gated on `isOpen` + memoized, hoisted `Intl.Collator`.
       - [x] `getIndicatorDefinition` reads from a `Map` instead of a 92-entry `.find()`.
       - [x] `setAndPersistActiveIndicators` accepts an updater — **a correctness fix**, not perf:
@@ -115,13 +174,14 @@ the bundle half of that table.
             `activePaneIndexRef.current`, matching the sibling shortcut branches.
       - [x] localStorage migration hygiene — done as a **schema-version counter, not a `{ v, data }`
             envelope**. The envelope was rejected on inspection; reasoning in "Notes / boundaries".
-            **The `procharting.proscript.source.v1` collision is a product question, not a bug to
-            split** — also below, and it needs your call.
+            **The shared `procharting.proscript.source.v1` key is intentional and
+            owner-confirmed** — do not split it.
 - [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
       against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
-- [~] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
-      Leaf-first, one module per commit, full e2e once per session. **6.3, 6.4a and 6.4b are
-      closed; 6.4c is next.**
+- [~] **6. Decompose `ChartWorkspace.tsx`** — 27,329 → 16,522 lines. Leaf-first,
+      one module per commit, full e2e once per session. **6.3 and 6.4a–c are
+      closed; 6.5a is next.** See `NEXT_SESSION.md` for the exact scope and
+      `PHASE6_ROADMAP.md` for the finish line.
       - [x] `features/chart/lib/canvas-text.ts` (`60087c6`) — `getUiFontStack`, `getCanvasFont`,
             `fitCanvasText`, `getFittedCanvasFontSize`, `CHART_AXIS_FONT_FALLBACK`. The
             `resolvedUiFontStack` memo moved with it and stays module-scoped.
