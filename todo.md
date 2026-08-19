@@ -1434,11 +1434,23 @@ the bundle half of that table.
                         The temporary dirty-gate probe changed chart style in 16 ms:
                         intact `paintsAfterStyle=1`, severed **0**; the pointer delta
                         halved 20 -> 10. The probe and its failure artifacts were deleted.
-                  - [ ] **6.4b-2 — authenticated commands.** Extract the indicator-template,
+                  - [x] **6.4b-2 — authenticated commands.** Extract the indicator-template,
                         alert, replay, undo and redo controls. Preserve the authentication
                         guard at the call site and use a generic template shape if the
                         callback's contravariant parameter would otherwise force unrelated
                         workspace persistence types into the child.
+                        **Landed locally:** `components/authenticated-chart-commands.tsx`;
+                        17,641 -> 17,562 (-79). The 91-line fragment is byte-identical,
+                        all 9 props are `name={name}`, removed-line accounting has zero
+                        orphans, and double-blank runs remain 3 -> 3. Compiler, two-file
+                        ESLint (clean result canary-checked), and all 15 unit groups pass.
+                        A two-spec throwaway probe drove template open/apply, alert,
+                        replay presence and disabled undo/redo; renaming the unique open-
+                        template menu label took the coverage spec red at the intended
+                        assertion. The template setter painted in 25 ms: intact 1,
+                        severed **0**, with pointer paints halving 20 -> 10. The restored
+                        probe passed again, then the spec and Playwright artifacts were
+                        deleted.
                   - [ ] **6.4b-3 — layout/account cluster.** Extract the layout picker,
                         layout save/manage menu, quick search, settings, fullscreen,
                         snapshot, trade, publish, sign-out and signed-out account actions.

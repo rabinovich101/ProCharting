@@ -552,6 +552,15 @@ owns a duplicate list, and `ChartWorkspace` no longer ferries a SCREAMING_CASE p
 between them. The catalog remains typed against `ChartStyle` and `MenuOption` via
 direct type imports, preserving the feature's no-barrel module boundary.
 
+`components/authenticated-chart-commands.tsx` owns the account-only middle group:
+indicator templates, alert, replay, and the disabled undo/redo placeholders. The
+`isAuthenticated` guard remains in `ChartWorkspace`, so the child never mounts for
+a guest. Its template row is generic over the three fields it renders while keeping
+the list item and `applyIndicatorTemplate` callback correlated; this avoids moving
+the persistence-only `IndicatorTemplate` shape or weakening a contravariant callback.
+Replay is narrowed to `object | null`, because the command reads only whether replay
+is active and delegates both transitions back to the workspace.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,
