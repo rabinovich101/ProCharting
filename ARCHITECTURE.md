@@ -561,6 +561,22 @@ the persistence-only `IndicatorTemplate` shape or weakening a contravariant call
 Replay is narrowed to `object | null`, because the command reads only whether replay
 is active and delegates both transitions back to the workspace.
 
+`components/chart-account-controls.tsx` owns the authentication-aware right side:
+layout selection and sync, saved-layout management, quick search, settings,
+fullscreen, snapshots, Trade, Publish, sign-out, and the guest Log in/Sign up
+actions. The spacer and all header dialogs remain sibling-owned by
+`ChartWorkspace`, while the complete authenticated/guest ternary moves as one
+module-level component. All state and domain handlers remain in the workspace;
+the child owns only the UI adapter lambdas already present in the moved body.
+Saved layouts use a generic `{ id, name }` minimum so each concrete list item stays
+correlated with its apply and metadata callbacks without exporting the private
+persistence snapshot type. The layout-sync labels/hints and publish menu catalog
+are private module constants, and the component imports layout options and icons
+directly rather than receiving catalogs through props. Like the other command-bar
+components, it is not wrapped in `React.memo`: the workspace currently supplies
+render-time handler closures, so shallow prop comparison would not provide a
+reliable bailout.
+
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
 non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,

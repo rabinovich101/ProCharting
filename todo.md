@@ -1413,7 +1413,7 @@ the bundle half of that table.
                   took its signal from its commit-mate, the 6.3h-2/6.3l rule again.
                   Full e2e **116 passed / 15 failed**, the pinned 16 minus
                   `signed-out-auth.spec.ts:1336`, identical to 6.3j-6.3l.
-            - [ ] next: **6.4b — Group B, the command bar controls** (415 lines, four
+            - [x] **6.4b — Group B, the command bar controls, CLOSED** (415 lines, four
                   blocks at the top of the return). This session uses three lossless,
                   coverage-scoped commits rather than one 50-prop component:
                   - [x] **6.4b-1 — primary selectors.** Extract the symbol trigger and the
@@ -1451,22 +1451,46 @@ the bundle half of that table.
                         severed **0**, with pointer paints halving 20 -> 10. The restored
                         probe passed again, then the spec and Playwright artifacts were
                         deleted.
-                  - [ ] **6.4b-3 — layout/account cluster.** Extract the layout picker,
+                  - [x] **6.4b-3 — layout/account cluster.** Extract the layout picker,
                         layout save/manage menu, quick search, settings, fullscreen,
                         snapshot, trade, publish, sign-out and signed-out account actions.
                         Keep the auth ternary and every handler/body byte-equivalent; use a
                         generic saved-layout shape for the correlated list and callbacks.
-                  - [ ] For every extraction: create the body-only module first and harvest
+                        **Completed locally:**
+                        `components/chart-account-controls.tsx`; 17,562 -> 17,293
+                        (-269). The current ternary is 271 lines (the handoff's 252-line
+                        survey is older); it and both moved catalog blocks compare
+                        byte-identically. All 30 props are mechanically `name={name}`;
+                        removed-line accounting leaves only the intentional
+                        `LAYOUT_GROUPS` import reflow, and double-blank runs stay 3 -> 3.
+                        Compiler, two-file ESLint (clean result canary-checked), and all
+                        15 unit groups pass; an independent review found no defect.
+                        Existing green coverage directly drives layout selection and
+                        mounts Trade plus the guest branch; a two-spec throwaway probe
+                        closed the remaining authenticated actions, layout sync, saved
+                        layouts, both guest auth buttons, and sign-out. Its authenticated
+                        and guest root-label canaries each failed at the intended
+                        assertion. The Auto-save setter painted once with the gate intact
+                        and **0** when severed; ten pointer moves measured 20 vs 9. The
+                        restored probe passed 2/2 and was deleted.
+                  - [x] For every extraction: create the body-only module first and harvest
                         compiler `Cannot find name` diagnostics; run the three-way callee
                         sweep; copy bodies verbatim; assert `body + "\n"` exactly once;
                         delete by content anchor; reconcile every removed line and the
                         double-blank count; and mechanically prove `name={name}` wiring.
-                  - [ ] Re-run the e2e coverage grep per surface. Canary-check any temporary
+                  - [x] Re-run the e2e coverage grep per surface. Canary-check any temporary
                         coverage probe, then run the dirty-gate probe with the setter-driven
                         paint assertion before the pointer ratio. Run `tsc`, ESLint on every
                         touched file, and all unit suites after each commit; run the full
                         Playwright suite once for the session and compare failing spec names.
-                  - [ ] Update `ARCHITECTURE.md`, this checklist and the phase-6 review with
+                        **Session result:** full Playwright 116 passed / 15 failed, exactly
+                        the pinned baseline minus only the known-flaky
+                        `signed-out-auth.spec.ts:1336`; no new failure. A headed Chromium
+                        smoke with DevTools open verified one authenticated right cluster,
+                        Auto-save, all three Publish rows and the visible chart canvas with
+                        zero page exceptions. The sole console error was the environment's
+                        unresolved external Google Tag Manager request.
+                  - [x] Update `ARCHITECTURE.md`, this checklist and the phase-6 review with
                         measured line counts and verification evidence; commit, push and
                         leave the branch clean.
                   Then take **6.4c — Group C, the `<section>` pane grid** (774 lines,
@@ -1700,6 +1724,35 @@ phases 1–4.
 The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon split, which needs a
 generator refactor), **two product calls raised rather than committed** (backtester poll
 amplification, the shared ProScript source key), and **phase 6 started** — see below.
+
+### Phase 6.4b — command bar controls
+
+Group B is closed in three lossless components. `chart-primary-controls.tsx`
+owns the always-mounted symbol/feed/timeframe/style/indicator group;
+`authenticated-chart-commands.tsx` owns templates, Alert, Replay and the
+undo/redo placeholders behind the existing authentication guard; and
+`chart-account-controls.tsx` owns the complete authenticated/guest right-side
+ternary. `ChartWorkspace.tsx` is **17,707 -> 17,293** across the group (-414).
+
+The Vercel React guidance shaped the boundary rather than adding speculative
+optimizations: each child is module-level, imports its catalogs and leaf components
+directly, owns no state, and receives the existing workspace handlers. None is
+wrapped in `React.memo`, because the parent still creates most handler props during
+render, so shallow comparison would not provide a dependable bailout. Both persisted
+template/layout lists use narrow generics to preserve callback correlation without
+exporting private storage shapes.
+
+All moved JSX/catalog bodies are byte-identical after indentation normalization,
+every wrapper prop is mechanically `name={name}`, removed-line and double-blank
+accounting are clean, and each commit passed TypeScript, touched-file ESLint and all
+15 unit groups. The final surface probe passed 2/2 after authenticated/guest coverage
+canaries; the dirty-gate canary measured Auto-save **1 -> 0** paints and pointer
+movement **20 -> 9** when the unconditional render marker was severed. The full suite
+returned **116 passed / 15 failed**, exactly the pinned set minus the known-flaky
+`signed-out-auth.spec.ts:1336`. Headed Chromium with DevTools open also passed the
+authenticated right-cluster smoke with zero page exceptions; only the external Google
+Tag Manager request failed DNS resolution. Temporary specs, traces and smoke scripts
+are not part of the change.
 
 ### Phase 6 — leaf extractions so far
 
