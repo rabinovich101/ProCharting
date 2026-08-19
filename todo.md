@@ -6,6 +6,42 @@ imports and zero `.tsx` files.
 
 Full plan (with every finding and its file anchor): `~/.claude/plans/run-against-all-repo-dreamy-ladybug.md`
 
+## Next-session handoff refresh — 2026-08-19
+
+- [x] Reconcile the clean pushed branch, completed phase-6 work, verified test
+      baseline and remaining 6.4c scope against Git, this checklist,
+      `ARCHITECTURE.md`, `HANDOFF-perf-pass.md` and CodeGraph.
+- [x] Create a concise repository-owned `NEXT_SESSION.md` with the authoritative
+      state stamp, exact 6.4c boundary, invariants, extraction/verification recipe,
+      cleanup rules and a copy-paste prompt for a fresh session.
+- [x] Retire the stale launch prompt at the top of `HANDOFF-perf-pass.md` in favor
+      of the new canonical handoff while preserving its detailed historical notes
+      and reusable scripts.
+- [x] Review the documentation-only diff for internal consistency, run the
+      applicable checks, update the review below, commit, push and leave the branch
+      clean and synchronized.
+
+### Review
+
+Added `NEXT_SESSION.md` as the single current launch handoff. It records the
+pushed 6.4b baseline, corrects the old seven-wrapper estimate to the six calls in
+the current pane grid, bounds the next session to 6.4c, preserves both lazy-tail
+guards and the dirty-render invariant, and supplies a short prompt plus the exact
+extraction, verification, cleanup and completion sequence. The obsolete prompt
+in `HANDOFF-perf-pass.md` is now visibly archived; its current-state, remaining-
+work, coverage and product-decision summaries were reconciled with Git and the
+current code. No application architecture changed, so `ARCHITECTURE.md` required
+no update.
+
+Two independent read-only audits confirmed the branch/commit, line counts,
+content boundaries, dependencies, test baseline and final documentation
+consistency. `NEXT_SESSION.md` passes Prettier and `git diff --check` is clean. A
+proportional documentation-only runtime check passed Playwright's two green
+dismiss-layer tests, then a headed Chromium/DevTools smoke showed one visible
+`.chart-stage`, one canvas and no console warnings/errors or page exceptions.
+The temporary browser/server were closed and the generated `.next` and
+`test-results` directories were removed before the final commit.
+
 ## Baseline (recorded before any edit)
 
 | Measure | Before |
@@ -84,7 +120,8 @@ the bundle half of that table.
 - [x] **5. React Compiler** — enabled, measured, **reverted**. Correctness-safe but bought nothing
       against phase 4's explicit memoization, and cost bundle bytes. Numbers below.
 - [~] **6. Decompose `ChartWorkspace.tsx`** — 27k lines, 109 `useState`, one 2,250-line JSX return.
-      Leaf-first, one module per commit, full e2e after each. **Started; 6.1 under way.**
+      Leaf-first, one module per commit, full e2e once per session. **6.3, 6.4a and 6.4b are
+      closed; 6.4c is next.**
       - [x] `features/chart/lib/canvas-text.ts` (`60087c6`) — `getUiFontStack`, `getCanvasFont`,
             `fitCanvasText`, `getFittedCanvasFontSize`, `CHART_AXIS_FONT_FALLBACK`. The
             `resolvedUiFontStack` memo moved with it and stays module-scoped.
@@ -1499,7 +1536,7 @@ the bundle half of that table.
                   shifted by 6.4a's -972 lines, so re-locate by content, not by the recorded
                   line numbers. Group C is where `ChartPaneState` will want to move for
                   real: it reads `displayPanes`, `activePane` and `getCurrentPriceRange`,
-                  and seven of its 77 names are `renderXxx` wrappers that come down as
+                  and six of its planning-estimate 77 names are direct `renderXxx` wrappers that come down as
                   render props exactly as `PaneOverlays` took its five.
 
 ## Results so far (phases 1–2, commit `f2eeae4`)
@@ -1722,8 +1759,9 @@ genuine hot-path win, and a modest one. The measurable performance in this pass 
 phases 1–4.
 
 The pass ends with **one rule genuinely unaddressed** (the ~96 KB emoji/icon split, which needs a
-generator refactor), **two product calls raised rather than committed** (backtester poll
-amplification, the shared ProScript source key), and **phase 6 started** — see below.
+generator refactor), **one product call raised rather than committed** (backtester poll
+amplification), and **phase 6 started** — see below. The shared ProScript source key is closed as
+owner-confirmed Strategy Lab → backtester hand-off behavior and must not be split.
 
 ### Phase 6.4b — command bar controls
 
