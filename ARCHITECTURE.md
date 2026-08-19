@@ -104,8 +104,11 @@ their matching `*_TOOL_ICONS` maps; `ICON_TOOL_TABS`/`ICON_TOOL_ICONS`; and the
 does, because the shortcut table is its only reader). It is pure data plus
 inline SVG — no component state is read — which is what lets a tool-menu
 component render an entry without importing back into `ChartWorkspace` and
-forming a cycle. It joins `data/emoji-data.ts` and the generated
-`data/icon-data.ts` under the same `features/chart/data/` roof.
+forming a cycle. It joins the generated synchronous `data/emoji-data.ts` and
+`data/icon-data.ts` modules plus their picker-only `data/emoji-picker-data.ts`
+and `data/icon-picker-data.ts` companions under the same
+`features/chart/data/` roof. `scripts/gen-emoji-data.mjs` and
+`scripts/gen-icon-data.mjs` own both halves of each boundary.
 
 `components/drawing-tool-menu-items.tsx` holds the three leaf items the rail
 renders in a loop — `EmojiGlyphCell` (one cell in the icon/sticker picker),
@@ -139,15 +142,32 @@ else read them. The seven `is*DrawingTool` predicates stay in `ChartWorkspace`
 `activePane` and `railZoomHistory` are structural stand-ins for the one field each
 that the body actually reads.
 
-`components/icon-tool-menu.tsx` has `IconToolMenu`, the rail's Icons flyout, which
-the rail renders through a `renderIconToolMenu` prop so `ChartWorkspace` keeps
-owning the picker's state. Emojis and Icons show a category bar of scroll-to
-anchors over one continuous section-headed scroll — TradingView's shape, not a
-per-category swap — while Stickers has no category bar at all. Emoji and sticker
-cells are full-colour Twemoji images; icon cells are inline SVG data URIs tinted
-with the theme foreground, so the tab you are on decides which of the two cell
-shapes renders. `DrawingMenuId` lives in `types/drawing-tools.ts` next to
-`IconToolTab`, since both this module and the rail name it in their props.
+`components/icon-tool-menu.tsx` has `IconToolMenu`, the rail's Icons flyout.
+`ChartWorkspace` declares it with one direct literal `next/dynamic` import, and
+the rail still calls its `renderIconToolMenu` prop only behind the existing
+`activeDrawingMenu === 'icon-tools'` guard. The parent continues to own every
+picker state, ref, handler and effect; it reads only the small synchronous
+`DEFAULT_EMOJI_CATEGORY_ID` and `DEFAULT_ICON_CATEGORY_ID` constants for
+initialization and reset. The menu is the sole consumer of the picker-only
+category modules. Emojis and Icons show a category bar of scroll-to anchors over
+one continuous section-headed scroll — TradingView's shape, not a per-category
+swap — while Stickers has no category bar at all. Emoji and sticker cells are
+full-colour Twemoji images; icon cells are inline SVG data URIs tinted with the
+theme foreground, so the tab you are on decides which of the two cell shapes
+renders. `DrawingMenuId` lives in `types/drawing-tools.ts` next to `IconToolTab`,
+since both this module and the rail name it in their props.
+
+The generated split deliberately leaves Twemoji URL helpers and the full
+76-glyph icon lookup synchronous, because `text-drawing-model.ts` must paint a
+saved emoji or `icon:<id>` before the picker has ever opened. The synchronous
+generated path is now **34,953 source bytes** (`emoji-data.ts` 1,259 plus
+`icon-data.ts` 33,694); the picker-only modules are 68,179 and 4,368 bytes. A
+clean production build reduced `/page` initial JavaScript from **1,395,511** to
+**1,314,793 bytes** and its largest initial chunk from **782,222** to **701,480
+bytes** (187,087 gzip / 150,777 Brotli). The picker is a separate **82,540-byte**
+chunk (19,558 gzip / 15,623 Brotli), absent from the initial route manifest and
+requested once on first open. Mechanical comparison preserves all 1,898
+emojis, 76 icons, 30 stickers, category order, helper outputs and SVG rendering.
 
 None of the three is wrapped in `React.memo`, deliberately. `ChartWorkspace`
 builds its handlers as plain arrows on every render, so a memo boundary here
@@ -251,9 +271,9 @@ and its focus lifecycle with the header panel; replay crosses display
 derivation, keyboard/pointer input, timers, sub-bar fetch/cache and live-follow
 refs; and watchlist quote/detail state has multiple independent transport and
 detail writers. None is a smaller cohesive controller with an honest input and
-return surface. The next performance boundary is therefore the generated
-emoji/icon picker-data split recorded in `PHASE6_ROADMAP.md` and
-`NEXT_SESSION.md`, not another `ChartWorkspaceContent` hook group.
+return surface. The subsequent generated emoji/icon picker-data split is also
+closed above; it changed the bundle boundary without moving state ownership or
+altering the Chart Render Loop Contract.
 
 `components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
 the selected drawing, and the largest component 6.3 produced. It renders a quick
@@ -3491,11 +3511,13 @@ The chart app supports:
   `app/globals.css` standardizes stroke weight, hover plates, and active states
   around that local map plus `lucide-react` controls. Chart-style selector
   glyphs remain CSS-drawn per option in `app/globals.css`.
-- The drawing Icons tab catalog in `features/chart/data/icon-data.ts` is generated by
-  `scripts/gen-icon-data.mjs` from `@phosphor-icons/core` regular SVG
-  assets. The generator scales Phosphor's 256 viewBox paths into the app's
-  existing 0 0 24 SVG contract and preserves stable `icon:` glyph ids for
-  saved drawings.
+- The drawing Icons tab catalogs in `features/chart/data/icon-data.ts` and
+  `features/chart/data/icon-picker-data.ts` are generated together by
+  `scripts/gen-icon-data.mjs` from `@phosphor-icons/core` regular SVG assets.
+  The generator scales Phosphor's 256 viewBox paths into the app's existing
+  0 0 24 SVG contract and preserves stable `icon:` glyph ids for saved
+  drawings; the synchronous file owns their lookup/rendering while the lazy
+  file owns category grouping and stickers.
 - Header modals, including Symbol search, are fixed descendants of the top
   command bar. The top bar's stacking context intentionally sits above
   chart-stage controls so modal backdrops cover the authenticated drawing-tool

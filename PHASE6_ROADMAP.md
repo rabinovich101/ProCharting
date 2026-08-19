@@ -3,8 +3,9 @@
 Last verified: **2026-08-19** on `codex/backtester-python`.
 
 This is the repository-owned master roadmap for **all work that remains** after
-`ChartWorkspace` phase 6 closed with phase 6.5b. It exists so a fresh session
-does not have to infer the finish line from historical notes.
+`ChartWorkspace` phase 6 closed with phase 6.5b and the generated picker-data
+split closed the last bundle-boundary finding. It exists so a fresh session does
+not have to infer the finish line from historical notes.
 
 ## Which document is authoritative
 
@@ -36,8 +37,9 @@ rewrite `NEXT_SESSION.md` with the next exact inventory.
   `3645cae` (`refactor(chart): extract chart stage pane grid`). Phase 6.5b is
   closed by the focused commit with
   subject `refactor(chart): extract widgetbar resize controller`.
-- `ChartWorkspace.tsx`: **16,181 lines**, down from **27,329** at the start of
-  phase 6.
+- `ChartWorkspace.tsx`: **16,186 lines**, down from **27,329** at the start of
+  phase 6. The five-line increase is the direct dynamic declaration and split
+  generated imports; no state or effect moved.
 - Remaining inline parent hook surface: **102 `useState`, 75 `useRef`, 53
   `useEffect`**.
 - Closed and not to be reopened: phase 6.3 (22/22 render closures), 6.4a (header
@@ -45,11 +47,15 @@ rewrite `NEXT_SESSION.md` with the next exact inventory.
   lazy tail), 6.5a (price-scale settings-menu controller), and 6.5b (widget-bar
   resize/layout controller). The measured 6.5c survey closed without another
   extraction, so phase 6 is complete.
-- Immediate work: **generated emoji/icon picker-data split only**, as bounded in
-  `NEXT_SESSION.md`.
-- The 6.5b full Playwright comparison was **116 passed / 15 failed** with exactly
-  the pinned names; the optional `signed-out-auth.spec.ts:1336` flake passed.
-  Future runs must still compare names rather than accepting a count.
+- The generated emoji/icon picker-data split is closed by the focused commit
+  with subject `perf(chart): lazy-load picker catalogs`.
+- Immediate work: **measure and decide the `EmojiGlyphCell` memoization
+  candidate only**, as bounded in `NEXT_SESSION.md`; do not assume it should
+  land before collecting comparable browser timings.
+- The picker split's full Playwright comparison was **116 passed / 15 failed**
+  with exactly the pinned names; the optional
+  `signed-out-auth.spec.ts:1336` flake passed. Future runs must still compare
+  names rather than accepting a count.
 
 The chart dirty gate is the central phase-6 invariant. State may move into a
 custom hook only while that hook executes inside `ChartWorkspaceContent`, so its
@@ -63,9 +69,9 @@ There are three different finish lines:
 1. **Phase 6 finished — complete:** the remaining cohesive hook/controller seams
    were extracted or deliberately left in the workspace with a documented
    reason; state ownership and the dirty-render contract remain intact.
-2. **Vercel performance pass finished:** phase 6 is finished, the generated
-   emoji/icon data split is closed, and the measured `EmojiGlyphCell` candidate
-   is either landed or closed with evidence.
+2. **Vercel performance pass finished:** phase 6 and the generated emoji/icon
+   data split are finished; only the measured `EmojiGlyphCell` candidate must
+   either land or close with evidence.
 3. **All audit follow-ups finished:** the performance pass is finished and the
    separately approved product/security work is also complete. Product and
    security work must not be smuggled into phase-6 commits.
@@ -149,51 +155,65 @@ account/layout, market-transport, canvas-input and paint-loop domains are at
 least as broad. Phase 6 therefore closes after 6.5b with no 6.5c code change.
 The raw parent hook count remains a baseline, not a mandate to build a mega-hook.
 
-### 4. Generated emoji/icon data split — ready now
+### 4. Generated emoji/icon data split — complete
 
-Budget **one dedicated session after phase 6**. This is the only Vercel rule
-still genuinely unaddressed: generated `emoji-data.ts` is **69,131 bytes** and
-generated `icon-data.ts` is **36,169 bytes**, for an exact current source total
-of **105,300 bytes** on the static chart import path.
+The focused split is closed. `ChartWorkspace` now declares `IconToolMenu` with
+one direct literal `next/dynamic` import while the existing
+`activeDrawingMenu === 'icon-tools'` render guard remains unchanged. The parent
+uses `DEFAULT_EMOJI_CATEGORY_ID` and `DEFAULT_ICON_CATEGORY_ID` instead of
+reading the first records of either catalog. It retains every picker state,
+ref, handler, effect and reset.
 
-It is not a one-line dynamic import. `ChartWorkspace.tsx` reads each catalog's
-first category id for state initialization and reset; `IconToolMenu` reads both
-full catalogs and is statically imported even though the rail renders it only
-behind `activeDrawingMenu === 'icon-tools'`. Meanwhile
-`drawing-tool-menu-items.tsx` and `text-drawing-model.ts` need synchronous emoji
-URL helpers, and `text-drawing-model.ts` needs token lookup and SVG rendering for
-icons already saved on a chart. The safe shape is to:
+Both generators now emit two deterministic modules. `emoji-data.ts` contains
+only the Twemoji helpers and default id while `emoji-picker-data.ts` owns the
+1,898-entry catalog. `icon-data.ts` keeps the 76-glyph lookup, token parsing, SVG
+rendering and default id required by saved drawings; `icon-picker-data.ts`
+reconstructs ordered categories from that lookup and owns the 30 stickers, so
+SVG strings are not duplicated. The synchronous generated source path fell
+from **105,300** to **34,953 bytes**. The icon lookup honestly remains initial
+so historical `icon:<id>` drawings paint before the picker opens.
 
-- dynamically load `IconToolMenu` behind its existing render guard;
-- split picker-only category catalogs from synchronous helpers/lookups and add
-  small default-category-id constants so the parent stops reading either large
-  array;
-- update `app/procharts/scripts/gen-emoji-data.mjs` and
-  `app/procharts/scripts/gen-icon-data.mjs` so regeneration deterministically
-  preserves that boundary;
-- keep historical placed emoji/icon rendering synchronous and report honestly
-  if the icon SVG lookup payload must remain in the initial chunk;
-- measure a clean production build with `report-route-bytes.mjs`, proving the
-  picker catalog chunk is absent before first open and fetched after open; and
-- cover generator reproducibility, an already-placed emoji and icon, first
-  picker open, tab/category switching and selection with Playwright and headed
-  DevTools.
+Mechanical comparison proved exact equality for eight emoji categories, six
+icon categories, all stickers, default ids, 1,898 Twemoji helper outputs and
+228 icon SVG/color variants. Two regeneration passes were byte-identical; the
+catalog hashes remain `00659dc1…`, `f8261eb0…` and `440a0753…`. The production
+catalog canary changed one emoji name, failed at the exact deep-equality
+assertion, then returned green after byte-exact restoration.
 
-`EmojiGlyphCell` memoization is explicitly outside this implementation scope. It
-remains the separate measured closeout decision below.
+A clean production build reduced `/page` initial JavaScript from **1,395,511**
+to **1,314,793 bytes** (−80,718). Its largest initial chunk fell from **782,222**
+to **701,480 bytes** (−80,742; 187,087 gzip / 150,777 Brotli). The picker is a
+separate **82,540-byte** chunk (19,558 gzip / 15,623 Brotli), absent from the
+initial route manifest and fetched exactly once on first open. A focused
+production probe proved saved emoji and vector-icon rendering before that
+request, all 1,898 emojis / 30 stickers / 76 icons, category navigation,
+selection, reset and cache behavior. TypeScript, touched ESLint plus its canary,
+all 15 unit groups and the one full Chromium comparison passed within the
+established contract (**116 passed / 15 pinned failures**). Headed Chromium
+opened a real DevTools page target, observed 18 pre-picker paints for each saved
+drawing, fetched the chunk once, exercised all three picker families and
+recorded zero page exceptions or console warnings/errors.
 
-### 5. `EmojiGlyphCell` hot-spot decision — measured closeout
+`EmojiGlyphCell` memoization stayed explicitly outside this implementation
+scope and remains the one measured closeout decision below.
 
-Budget **zero extra sessions if it fits the icon session; otherwise one**.
-Opening the emoji tab mounts **1,898** cells. `React.memo` is currently defeated
-by the fresh `selectIconDrawingItem` handler. Stabilizing that handler must read
-the latest active pane at click time (for example through the existing latest
-ref); an empty-dependency callback that captures the mount-time pane is wrong.
+### 5. `EmojiGlyphCell` hot-spot decision — ready next
 
-Memoize only `EmojiGlyphCell`, not the seven cursor entries or roughly 61 drawing
-menu entries. Compare CDP `ScriptDuration` for the same picker interaction. Land
-the change only if measurement shows a useful win; otherwise record the no-change
-result and mark the candidate closed. This does **not** reopen phase 6.3.
+Budget **one measurement/decision session at most**. Opening the lazy emoji tab
+mounts **1,898** cells. `React.memo` is currently defeated by the fresh
+`selectIconDrawingItem` handler. Stabilizing that path must still call the
+latest `selectDrawingTool`, which reads `activePaneIndex`; an empty-dependency
+callback that captures a mount-time pane is wrong.
+
+Measure a fixed picker open/reopen interaction with CDP `ScriptDuration` on the
+same production build and browser conditions before and after the smallest
+candidate. Memoize only `EmojiGlyphCell`, not the seven cursor entries or
+roughly 61 drawing menu entries, and stabilize only the handler chain required
+to make that boundary effective. Include a validity/canary check that proves the
+measurement sees the candidate and a multi-pane selection check that proves the
+latest pane is used. Land the change only for a repeatable, useful win;
+otherwise restore exactly, document the no-change result and mark the candidate
+closed. This does **not** reopen phase 6.3 or authorize other refactoring.
 
 ## Separate decisions and follow-ups
 
@@ -237,15 +257,16 @@ extraction.
 | Finish line                             | Sessions remaining | Planning note                                                               |
 | --------------------------------------- | -----------------: | --------------------------------------------------------------------------- |
 | Phase 6 decomposition                   |              **0** | complete after 6.5b; the measured 6.5c survey closed without implementation |
-| Full Vercel/performance pass            |            **1–2** | picker-data split plus at most one separate measured emoji-cell decision    |
-| Performance + security                  |            **2–4** | adds the one-to-two-session ownership/signed-export project                 |
-| Performance + security + polling change |            **3–5** | only the approved behavior-changing polling implementation adds a session   |
+| Full Vercel/performance pass            |            **0–1** | only the measured emoji-cell land-or-close decision remains                 |
+| Performance + security                  |            **1–3** | adds the one-to-two-session ownership/signed-export project                 |
+| Performance + security + polling change |            **2–4** | only the approved behavior-changing polling implementation adds a session   |
 
-The practical planning number for the remaining performance pass is **one to
-two sessions**. Verification has a fixed cost of roughly 25 minutes per
-implementation session, so source byte counts alone are not a useful schedule.
-These are implementation-session estimates after any required product/data-model
-approval; they exclude the optional test/environment debt listed above.
+The practical planning number for the remaining performance pass is **one
+measurement/decision session at most**. Verification has a fixed cost of roughly
+25 minutes per implementation session, so source byte counts alone are not a
+useful schedule. These are implementation-session estimates after any required
+product/data-model approval; they exclude the optional test/environment debt
+listed above.
 
 ## Closed work — do not reopen
 
@@ -264,6 +285,8 @@ approval; they exclude the optional test/environment debt listed above.
 - The localStorage envelope was rejected; the schema-version migration is done.
 - Phase 6.3, 6.4a, 6.4b, 6.4c, 6.5a and 6.5b are closed; the measured 6.5c
   survey closed without implementation, so phase 6 is complete.
+- The generated emoji/icon picker-data split is closed; do not move its catalogs
+  back onto the initial path or make saved drawing rendering asynchronous.
 - `drawOscillatorPanes` and `getChannelFillColor` are optional behavior/cleanup
   questions, not completion blockers.
 

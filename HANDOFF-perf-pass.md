@@ -1538,6 +1538,44 @@ Also worth knowing: **render count is the wrong metric for `useDeferredValue`.**
 the pass count (56–60 → 68–70 for an 11-key burst) while cutting main-thread busy time ~20×.
 Counting renders would have read the symbol-search change as a regression. Measure time.
 
+### Generated emoji/icon picker split (closed)
+
+The generated picker-data finding is no longer open. The safe boundary turned
+out to be four generated modules, not a dynamic import by itself:
+
+- `emoji-data.ts` is the 1,259-byte synchronous Twemoji helper/default-id module;
+  `emoji-picker-data.ts` owns the ordered 1,898-entry picker catalog.
+- `icon-data.ts` is the 33,694-byte synchronous token/SVG/76-glyph lookup needed
+  by saved drawings; `icon-picker-data.ts` reconstructs the six picker categories
+  from that lookup and owns 30 stickers, without duplicating SVG strings.
+- `ChartWorkspace` imports only the two default ids and declares
+  `IconToolMenu` through a direct literal `next/dynamic` call. The existing
+  `activeDrawingMenu === 'icon-tools'` guard is unchanged, and the menu alone
+  imports the picker catalogs.
+
+Do not judge this by the four generated source files' combined 107,500 bytes;
+the relevant synchronous path fell from 105,300 to **34,953 bytes**. A clean
+build put **1,314,793** JS bytes on `/page`, down 80,718, and cut the largest
+initial chunk from 782,222 to **701,480 bytes**. The lazy picker chunk is
+**82,540 raw / 19,558 gzip / 15,623 Brotli bytes** and absent from the initial
+manifest. The 33,694-byte icon lookup honestly stays initial because
+`text-drawing-model.ts` must paint historical `icon:<id>` drawings before the
+picker opens.
+
+The throwaway production probe is worth copying for future lazy boundaries: it
+seeded one emoji and one vector icon in `procharting.drawings`, hooked canvas
+`drawImage`, and required both to paint before any picker-chunk request. It then
+asserted 1,898 / 30 / 76 cells, category scroll/reset, selection, one-request
+caching, and no browser errors. A one-name production catalog canary made the
+deep-equivalence verifier fail and byte-exact restoration returned it green.
+Headed Chromium with `--auto-open-devtools-for-tabs` exposed a real
+`devtools://.../devtools_app.html` target and reproduced the same contract.
+
+The only remaining performance-pass decision is `EmojiGlyphCell`: measure CDP
+`ScriptDuration` before deciding whether to memoize its 1,898 instances. Its
+handler must still reach the latest `selectDrawingTool`/active pane; do not trade
+correct multi-pane selection for a stable callback.
+
 Audited and genuinely clean — do not "fix": `rerender-no-inline-components`,
 `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
 `bundle-analyzable-paths`, `async-cheap-condition-before-await`, `server-serialization`,
@@ -1576,10 +1614,10 @@ node scripts/report-route-bytes.mjs --save .perf-baseline.json   # after a build
 node scripts/report-route-bytes.mjs --against .perf-baseline.json
 ```
 
-Current: `/page` 1333 KB, largest chunk 734 KB (from 1364 / 756). The largest remaining single item
-is the emoji + icon data (~96 KB); it needs the generated arrays split from their small helpers
-(`twemojiSvgUrl`, `iconSvgDataUrl`) plus generator updates, because both are read at mount and when
-rendering already-placed drawings.
+Current clean build: `/page` **1,314,793 bytes**, largest initial chunk
+**701,480 bytes**, plus one non-initial **82,540-byte** picker chunk. The
+generated picker split is closed; re-measure only the remaining `EmojiGlyphCell`
+interaction candidate, not this bundle boundary.
 
 **`rm -rf .next` before you build to measure.** The e2e run leaves that directory full of `next dev`
 output, and a production build on top of it reports dev-sized chunks — `/page` came back as 17 MB

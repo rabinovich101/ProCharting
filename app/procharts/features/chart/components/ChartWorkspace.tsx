@@ -80,6 +80,12 @@ const AuthDialog = dynamic(
   () => import('@/features/auth/components/AuthDialog').then((module) => module.AuthDialog),
   { ssr: false }
 );
+// The generated picker catalogs stay behind the rail's existing `icon-tools`
+// render guard, so neither the component nor its catalog chunk loads initially.
+const IconToolMenu = dynamic(
+  () => import('./icon-tool-menu').then((module) => module.IconToolMenu),
+  { ssr: false }
+);
 import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import {
   DEFAULT_LAYOUT_ID,
@@ -330,9 +336,9 @@ import {
   DRAWING_TOOL_LABELS,
   DRAWING_TOOL_SHORTCUTS,
 } from '../data/drawing-tool-catalog';
-import { EMOJI_CATEGORIES } from '../data/emoji-data';
+import { DEFAULT_EMOJI_CATEGORY_ID } from '../data/emoji-data';
 import {
-  ICON_CATEGORIES,
+  DEFAULT_ICON_CATEGORY_ID,
   ICON_TOKEN_PREFIX,
 } from '../data/icon-data';
 import { AuthenticatedChartCommands } from './authenticated-chart-commands';
@@ -351,7 +357,6 @@ import { PaneOverlays } from './pane-overlays';
 import { SelectedDrawingToolbar } from './selected-drawing-toolbar';
 import { WatchlistPage } from './watchlist-page';
 import { DrawingTextEditor } from './drawing-text-editor';
-import { IconToolMenu } from './icon-tool-menu';
 import { DrawingToolRail } from './drawing-tool-rail';
 import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
 import { IndicatorSettingsFields } from './indicator-settings-fields';
@@ -4753,8 +4758,8 @@ function ChartWorkspaceContent() {
   const [lastTextTool, setLastTextTool] = useState<DrawingToolId>('text');
   const [lastIconTool, setLastIconTool] = useState<IconDrawingToolId>('emoji');
   const [activeIconToolTab, setActiveIconToolTab] = useState<IconToolTab>('emojis');
-  const [activeEmojiCategory, setActiveEmojiCategory] = useState<string>(EMOJI_CATEGORIES[0].id);
-  const [activeIconCategory, setActiveIconCategory] = useState<string>(ICON_CATEGORIES[0].id);
+  const [activeEmojiCategory, setActiveEmojiCategory] = useState<string>(DEFAULT_EMOJI_CATEGORY_ID);
+  const [activeIconCategory, setActiveIconCategory] = useState<string>(DEFAULT_ICON_CATEGORY_ID);
   const [selectedIconDrawingValue, setSelectedIconDrawingValue] = useState(DEFAULT_EMOJI_DRAWING_VALUE);
   const [selectedIconDrawingSize, setSelectedIconDrawingSize] = useState(28);
   const iconToolScrollRef = useRef<HTMLDivElement | null>(null);
@@ -15578,8 +15583,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   useEffect(() => {
     if (activeDrawingMenu !== 'icon-tools') return;
     if (iconToolScrollRef.current) iconToolScrollRef.current.scrollTop = 0;
-    if (activeIconToolTab === 'emojis') setActiveEmojiCategory(EMOJI_CATEGORIES[0].id);
-    else if (activeIconToolTab === 'icons') setActiveIconCategory(ICON_CATEGORIES[0].id);
+    if (activeIconToolTab === 'emojis') setActiveEmojiCategory(DEFAULT_EMOJI_CATEGORY_ID);
+    else if (activeIconToolTab === 'icons') setActiveIconCategory(DEFAULT_ICON_CATEGORY_ID);
   }, [activeDrawingMenu, activeIconToolTab]);
   const renderIconToolMenu = () => (
     <IconToolMenu
