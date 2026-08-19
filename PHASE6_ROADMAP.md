@@ -2,17 +2,19 @@
 
 Last verified: **2026-08-19** on `codex/backtester-python`.
 
-This is the repository-owned master roadmap for **all work that remains** after
-`ChartWorkspace` phase 6 closed with phase 6.5b and the generated picker-data
-split closed the last bundle-boundary finding. It exists so a fresh session does
-not have to infer the finish line from historical notes.
+This is the repository-owned master roadmap after `ChartWorkspace` phase 6, the
+generated picker-data split and the final measured `EmojiGlyphCell` decision all
+closed. The Vercel performance pass is complete; only separately approved
+product/security follow-ups remain. This file exists so a fresh session does not
+infer an implementation queue from historical notes.
 
 ## Which document is authoritative
 
 Use the documents in this order:
 
-1. `NEXT_SESSION.md` — the one exact implementation boundary and prompt that may
-   be pasted now.
+1. `NEXT_SESSION.md` — the current closeout state and approval boundary. It has
+   no automatic implementation prompt while the remaining work needs an owner
+   decision.
 2. This roadmap — the complete remaining queue, ordering, estimates and deferred
    decisions.
 3. `ARCHITECTURE.md` — the behavior and ownership contracts that every extraction
@@ -24,9 +26,8 @@ Use the documents in this order:
    Review section there before application edits.
 
 When two documents disagree about what starts next, `NEXT_SESSION.md` wins. Do
-not implement a provisional later milestone directly from this roadmap. The
-session that closes the current milestone must measure the remaining tree and
-rewrite `NEXT_SESSION.md` with the next exact inventory.
+not implement a provisional product/security follow-up directly from this
+roadmap; the owner must approve its behavior or data model first.
 
 ## Verified baseline
 
@@ -49,9 +50,11 @@ rewrite `NEXT_SESSION.md` with the next exact inventory.
   extraction, so phase 6 is complete.
 - The generated emoji/icon picker-data split is closed by the focused commit
   with subject `perf(chart): lazy-load picker catalogs`.
-- Immediate work: **measure and decide the `EmojiGlyphCell` memoization
-  candidate only**, as bounded in `NEXT_SESSION.md`; do not assume it should
-  land before collecting comparable browser timings.
+- The measured `EmojiGlyphCell` candidate is closed without implementation. Its
+  combined untouched production `ScriptDuration` median was **148.893 ms**
+  against **144.398 ms** for the memo/latest-ref candidate, only **4.495 ms /
+  3.02%** — below the predeclared 5 ms and 10% gates. Exact restoration left no
+  application-source diff.
 - The picker split's full Playwright comparison was **116 passed / 15 failed**
   with exactly the pinned names; the optional
   `signed-out-auth.spec.ts:1336` flake passed. Future runs must still compare
@@ -69,9 +72,9 @@ There are three different finish lines:
 1. **Phase 6 finished — complete:** the remaining cohesive hook/controller seams
    were extracted or deliberately left in the workspace with a documented
    reason; state ownership and the dirty-render contract remain intact.
-2. **Vercel performance pass finished:** phase 6 and the generated emoji/icon
-   data split are finished; only the measured `EmojiGlyphCell` candidate must
-   either land or close with evidence.
+2. **Vercel performance pass finished — complete:** phase 6, the generated
+   emoji/icon data split and the measured `EmojiGlyphCell` no-change decision
+   are all closed with evidence.
 3. **All audit follow-ups finished:** the performance pass is finished and the
    separately approved product/security work is also complete. Product and
    security work must not be smuggled into phase-6 commits.
@@ -197,23 +200,34 @@ recorded zero page exceptions or console warnings/errors.
 `EmojiGlyphCell` memoization stayed explicitly outside this implementation
 scope and remains the one measured closeout decision below.
 
-### 5. `EmojiGlyphCell` hot-spot decision — ready next
+### 5. `EmojiGlyphCell` hot-spot decision — closed without implementation
 
-Budget **one measurement/decision session at most**. Opening the lazy emoji tab
-mounts **1,898** cells. `React.memo` is currently defeated by the fresh
-`selectIconDrawingItem` handler. Stabilizing that path must still call the
-latest `selectDrawingTool`, which reads `activePaneIndex`; an empty-dependency
-callback that captures a mount-time pane is wrong.
+The fixed production Chromium workload opened and reopened the lazy picker,
+required all **1,898** emoji cells on both mounts and triggered five active-pane
+parent renders per sample. After one warm-up, each build recorded ten CDP
+samples. Initial untouched, minimal memo/latest-`selectDrawingTool`-ref candidate
+and byte-restored untouched `ScriptDuration` medians were **147.485**,
+**144.398** and **153.286 ms**. Candidate half medians were **128.475 / 145.425
+ms**, while the two untouched runs were **142.878 / 150.399** and **155.507 /
+151.065 ms**. The combined 20-sample untouched median was **148.893 ms**: an
+apparent **4.495 ms / 3.02%** gain, below both the 5 ms and 10% gates. Initial
+comparison was only **3.087 ms / 2.09%**, and just 6/10 candidate samples beat
+that baseline median. Layout medians remained **22.666 / 22.666 / 22.710 ms**.
 
-Measure a fixed picker open/reopen interaction with CDP `ScriptDuration` on the
-same production build and browser conditions before and after the smallest
-candidate. Memoize only `EmojiGlyphCell`, not the seven cursor entries or
-roughly 61 drawing menu entries, and stabilize only the handler chain required
-to make that boundary effective. Include a validity/canary check that proves the
-measurement sees the candidate and a multi-pane selection check that proves the
-latest pane is used. Land the change only for a repeatable, useful win;
-otherwise restore exactly, document the no-change result and mark the candidate
-closed. This does **not** reopen phase 6.3 or authorize other refactoring.
+The validity canary required 1,899 cells and failed against the observed 1,898;
+a second canary shortened the workload and failed at four versus five pane
+switches. Both were restored byte-exactly and the final ten-sample probe passed
+with no page or console errors. The experimental memo, stable callback and
+latest ref were removed. The captured two-file candidate patch contained only
+9 insertions / 5 deletions (SHA-256 `0093904c…`). A focused production proof
+created the callback with pane one explicitly active, activated pane two and
+selected an emoji. A disposable internal probe directly observed
+`drawingDragRef.current.paneIndex === 1`, and a separate placement check
+persisted it at `paneIndex: 1`, confirming latest-ref semantics before
+restoration. `ChartWorkspace.tsx` and
+`drawing-tool-menu-items.tsx` returned to SHA-256 `9ceb7ba3…` and `d6fa96c8…`,
+and their Git diff is empty. Do not memoize the other leaf items or reopen this
+candidate; the Vercel performance pass is complete.
 
 ## Separate decisions and follow-ups
 
@@ -257,16 +271,13 @@ extraction.
 | Finish line                             | Sessions remaining | Planning note                                                               |
 | --------------------------------------- | -----------------: | --------------------------------------------------------------------------- |
 | Phase 6 decomposition                   |              **0** | complete after 6.5b; the measured 6.5c survey closed without implementation |
-| Full Vercel/performance pass            |            **0–1** | only the measured emoji-cell land-or-close decision remains                 |
-| Performance + security                  |            **1–3** | adds the one-to-two-session ownership/signed-export project                 |
-| Performance + security + polling change |            **2–4** | only the approved behavior-changing polling implementation adds a session   |
+| Full Vercel/performance pass            |              **0** | complete; the emoji-cell candidate closed without implementation            |
+| Performance + security                  |            **1–2** | adds the one-to-two-session ownership/signed-export project                 |
+| Performance + security + polling change |            **2–3** | only the approved behavior-changing polling implementation adds a session   |
 
-The practical planning number for the remaining performance pass is **one
-measurement/decision session at most**. Verification has a fixed cost of roughly
-25 minutes per implementation session, so source byte counts alone are not a
-useful schedule. These are implementation-session estimates after any required
-product/data-model approval; they exclude the optional test/environment debt
-listed above.
+The practical planning number for the remaining performance pass is **zero**.
+The estimates above begin only after any required product/data-model approval
+and exclude the optional test/environment debt listed above.
 
 ## Closed work — do not reopen
 
@@ -287,6 +298,9 @@ listed above.
   survey closed without implementation, so phase 6 is complete.
 - The generated emoji/icon picker-data split is closed; do not move its catalogs
   back onto the initial path or make saved drawing rendering asynchronous.
+- The measured `EmojiGlyphCell` memo/latest-ref candidate is closed without a
+  code change; the production signal missed both useful-win gates and exact
+  restoration was proved. Do not reopen it or memoize the other two leaf items.
 - `drawOscillatorPanes` and `getChannelFillColor` are optional behavior/cleanup
   questions, not completion blockers.
 
@@ -298,12 +312,13 @@ Every implementation session must leave the next one a deterministic start:
 2. record static, unit, focused, full Playwright and headed DevTools evidence;
 3. update this roadmap's status/estimate if the measured dependency surface
    changed;
-4. replace `NEXT_SESSION.md` with one exact next scope and paste-ready prompt;
+4. update `NEXT_SESSION.md` with either one owner-approved exact next scope or a
+   clear no-implementation approval boundary;
 5. leave historical extraction recipes in `HANDOFF-perf-pass.md` rather than
    rebuilding them;
 6. remove temporary artifacts; and
 7. inspect/stage the full diff, commit, push, and prove the branch clean and
    synchronized.
 
-The prompt to paste **now** is always the fenced block under “Paste this in a
-fresh session” in `NEXT_SESSION.md`.
+There is currently no prompt to paste. `NEXT_SESSION.md` records which separate
+decisions need owner approval before another implementation session begins.

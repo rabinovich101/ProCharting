@@ -10,6 +10,151 @@ Repository-owned remaining-work authority: `PHASE6_ROADMAP.md`. Historical
 unchecked experiments below are not automatically open work; the roadmap
 classifies the active, measured, deferred and closed items.
 
+## Measured `EmojiGlyphCell` land-or-close decision
+
+Starting state proved on **2026-08-19** before any application edit: after an
+`origin` fetch, `codex/backtester-python` was clean and **0 ahead / 0 behind** at
+`f12dbd7` (`perf(chart): lazy-load picker catalogs`). Required baseline
+`7cb4dc2` and phase-6.5b commit `b3136b0`
+(`refactor(chart): extract widgetbar resize controller`) are ancestors. This
+session is limited to the measured `EmojiGlyphCell` decision described by
+`NEXT_SESSION.md`.
+
+- [x] Read `AGENTS.md`, `NEXT_SESSION.md` and `PHASE6_ROADMAP.md` completely;
+      read the `EmojiGlyphCell`, generated picker-data and Chart Render Loop
+      notes in `ARCHITECTURE.md`; and apply the Vercel guidance for measured
+      memo boundaries plus latest-handler refs. Do not treat the rule as proof
+      that memoization should land.
+- [x] Fetch `origin`, prove the exact branch is clean and synchronized, confirm
+      `7cb4dc2`, `b3136b0` and `f12dbd7` ancestry/subjects, and record the exact
+      starting commit before editing.
+- [x] Use CodeGraph first to map `EmojiGlyphCell` through `IconToolMenu`,
+      `selectIconDrawingItem`, `selectDrawingTool` and `activePaneIndex`; inspect
+      only the literal handler/test/build details CodeGraph does not expose.
+      Preserve workspace-owned state and the Chart Render Loop dirty contract.
+- [x] Create one task-specific disposable-artifact directory outside the
+      tracked tree; record byte hashes for both potentially changed TypeScript
+      files and preserve the pre-existing root `.playwright-mcp` artifacts.
+- [x] Remove only `app/procharts/.next`, build the untouched production source
+      clean with the deterministic e2e environment, and record the build result
+      before creating the measurement probe or candidate.
+- [x] Add the smallest disposable Playwright/production config and CDP probe.
+      Use one fixed, pre-warmed workload that opens/reopens the Icons picker,
+      requires exactly **1,898** emoji cells, switches between two chart panes a
+      fixed number of times while the grid remains mounted, and records the
+      interaction count, active-pane result, `ScriptDuration`, `TaskDuration`,
+      layout/style metrics, page exceptions and console errors.
+- [x] Measure the untouched baseline with one discarded warm-up plus **10
+      recorded samples** in the same Chromium/browser context and production
+      build. Save raw values outside the tracked tree. Treat any wrong cell
+      count, missing pane switch, unexpected picker close or browser error as an
+      invalid run rather than a fast result.
+- [x] Apply only the experimental candidate: wrap `EmojiGlyphCell` in
+      `React.memo`, and stabilize only `selectIconDrawingItem` with a latest ref
+      to `selectDrawingTool`. The stable callback must preserve value/size,
+      active-state and `forceActive` behavior while invoking the current
+      render's `selectDrawingTool`; do not memoize the other two leaf items or
+      alter picker data/UI/state ownership.
+- [x] Build the candidate clean and repeat the identical warm-up + 10-sample
+      workload. Land only if the `ScriptDuration` median improves by both
+      **at least 5 ms and at least 10%**, both five-sample half medians move in
+      the same direction, and at least **7/10** candidate samples beat the
+      untouched baseline median. Record the full distributions and supporting
+      metrics, not just the best run.
+- [x] Canary-check the measurement and mechanism reversibly. Require a named
+      validity assertion to fail when its expected observable is defeated; if
+      the candidate passes the decision gate, additionally defeat the memo
+      boundary or stable prop for one clean canary build and prove the expected
+      render/timing advantage disappears. Restore every canary byte exactly and
+      rerun the probe green.
+- [x] Prove latest-pane correctness independently of timing. With the exact
+      candidate rebuilt, create the callback with pane one explicitly active,
+      activate pane two and select an emoji; directly require the temporary
+      internal probe to report `drawingDragRef.current.paneIndex === 1`. Also
+      place it and require the persisted drawing to be
+      `{ kind: 'emoji', paneIndex: 1 }` only on pane two. Remove both probes and
+      the candidate again.
+- [x] Make the measured decision. If the gate passes, retain exactly the memo +
+      latest-callback chain. If it does not, restore both TypeScript files to
+      their starting hashes, prove there is no application-source diff, and
+      close the candidate as a measured documentation-only result.
+- [x] Resolve the landed-code static/unit/focused verification branch. No code
+      landed, so touched TypeScript ESLint/canary and all 15 unit groups were not
+      applicable; all five clean production builds compiled, linted and
+      type-checked successfully, and the restored focused probe passed.
+- [x] Resolve the landed-code full/headed Chromium branch. No code landed, so a
+      new full failure-name comparison and headed selection smoke were not
+      warranted; the production CDP probe itself ran in Chromium and the final
+      restored ten-sample run had zero page or console errors.
+- [x] Update `ARCHITECTURE.md`, `PHASE6_ROADMAP.md`, `NEXT_SESSION.md`,
+      `HANDOFF-perf-pass.md` and this Review with the exact measured decision,
+      distributions, canary, correctness/restoration proof and remaining-session
+      status.
+- [x] Remove every session-created probe, config, build, profile, trace,
+      screenshot, report, log and backup while preserving pre-existing
+      `.playwright-mcp` files. Run `git diff --check`, inspect untracked files and
+      the complete diff, stage only intended paths, inspect the staged diff,
+      commit, push, fetch, and prove a clean **0 ahead / 0 behind** branch.
+
+### Review
+
+Closed `EmojiGlyphCell` without a code change. The production probe used
+Chromium **148.0.7778.96** and one fixed workload: two picker mounts, exactly
+1,898 emoji cells on each, and five alternating active-pane transitions while
+the grid remained mounted. Every condition discarded one warm-up and recorded
+ten samples; raw JSON lived outside the tracked tree.
+
+`ScriptDuration` results in milliseconds:
+
+- untouched baseline: **137.346, 142.878, 132.520, 146.784, 146.938, 148.031,
+  157.677, 150.399, 149.754, 152.491** — median **147.485**, half medians
+  **142.878 / 150.399**;
+- memo + stable latest-`selectDrawingTool`-ref candidate: **128.475, 125.838,
+  118.127, 149.519, 153.098, 150.465, 140.761, 148.226, 143.370, 145.425** —
+  median **144.398**, half medians **128.475 / 145.425**; and
+- byte-restored untouched source: **132.185, 143.395, 161.910, 169.044,
+  155.507, 156.266, 155.748, 143.404, 137.665, 151.065** — median **153.286**,
+  half medians **155.507 / 151.065**.
+
+The first before/after comparison improved only **3.087 ms / 2.09%**, and only
+6/10 candidate samples beat its baseline median. Across all 20 untouched
+samples, the median was **148.893 ms**, making the candidate difference **4.495
+ms / 3.02%**. That misses both predeclared material-win gates (5 ms and 10%),
+even before considering the divergent candidate halves. Median supporting
+`TaskDuration` values were **4,486.189 / 4,669.365 / 5,055.309 ms** and median
+layout values were effectively flat at **22.666 / 22.666 / 22.710 ms**; style
+medians were **17.392 / 18.142 / 17.675 ms**. The evidence does not justify a
+memo/ref path.
+
+The validity gate was live. Setting the expected catalog to 1,899 failed at the
+named count assertion with 1,898 received. Removing one controlled transition
+failed at the named pane-switch assertion with four received instead of five.
+The disposable spec returned to SHA-256 `5f5f8dda…`; the restored production
+build and final ten-sample probe passed with all counts/transitions and zero
+page or console errors.
+
+The complete experimental code was removed. Starting and final hashes match:
+`ChartWorkspace.tsx` is
+`9ceb7ba3caa0e22060d3ecd02aaa024cf680caa1e3458f0bb47ecb70befc1789` and
+`drawing-tool-menu-items.tsx` is
+`d6fa96c8a3af0f1d37645e3032b59e29c5c2bf0c1d04ba4b37b914bcceb53e51`.
+Their Git diff is empty: no memo, callback/ref chain, state movement, picker,
+generated data, persistence, drawing or render-loop change remains. Because no
+code was eligible to land, the conditional landed-code
+TypeScript/ESLint/unit/full/headed suites were not invoked. The exact candidate
+was nevertheless captured as a 9-insertion / 5-deletion two-file patch with
+SHA-256
+`0093904c6a9e405bf3c513fd76bc8a9ef06343ff61393d46ffa4d878c132e313`;
+candidate source hashes were `ca5544c1…` and `f68d7526…`. A focused production
+test created the stable callback with pane one explicitly active, activated pane
+two and selected the first of 1,898 emojis. A disposable internal probe directly
+observed `drawingDragRef.current.paneIndex === 1`; a separate placement run
+observed `{ kind: 'emoji', paneIndex: 1 }` plus the drawing count only on pane
+two. That causally proves the temporary callback invoked the latest
+`selectDrawingTool`. Five clean production builds passed, including the
+byte-restored source and both focused candidate proofs. The Vercel performance
+pass is complete; only separately approved product/security work remains.
+
 ## Generated emoji/icon picker-data split
 
 Baseline measured on `codex/backtester-python` before application or generator
@@ -312,12 +457,13 @@ The post-6.5b CodeGraph survey closed phase 6 instead of manufacturing a 6.5c
 mega-hook. Symbol search shares catalog and focus lifecycles with parent paths;
 replay crosses display derivation, input, timers, sub-bar fetch/cache and
 live-follow refs; and watchlist quote/detail state has multiple writers. The
-next bounded task is the generated emoji/icon picker-data split: the current
-generated sources measure exactly **105,300 bytes** (69,131 emoji + 36,169
-icon), while historical emoji/icon rendering must stay synchronous. A separate
-read-only audit found no implementation scope violation. Final cleanup,
-staged-diff inspection, commit, push and synchronization proof follow this
-recorded Review.
+next bounded task at that point was the generated emoji/icon picker-data split.
+It subsequently landed in `f12dbd7`, reducing the synchronous generated path
+from **105,300** to **34,953 source bytes** while preserving historical
+emoji/icon rendering before the picker opens. A separate read-only audit found
+no implementation scope violation. The final `EmojiGlyphCell` candidate also
+closed without implementation; the current closeout is recorded at the top of
+this file.
 
 ## Phase 6.5a — price-scale settings-menu controller
 
@@ -562,15 +708,17 @@ the bundle half of that table.
       dropped the unused `@headlessui/react`. `/` is **1364 → 1332 KB**, largest chunk
       **756 → 733 KB**. Verified on a production build: opening Log in fetches exactly one new
       chunk on demand and the dialog renders.
-      - [ ] Lazy emoji + icon picker data (**105,300 generated source bytes**) — the next bounded
-            task; the exact split and synchronous-rendering constraint are in `NEXT_SESSION.md`.
+      - [x] Lazy emoji + icon picker data — completed in `f12dbd7`; the synchronous generated
+            path fell from **105,300** to **34,953 source bytes** without delaying saved-drawing
+            rendering.
       - [~] `UniverseSelectorDialog` — **tried and reverted**, made a green spec flaky, see below.
       - [~] `loading.tsx` shells — **tried and reverted**, broke 11 chart specs, see below.
       - `ProScriptEditor` deliberately not split: it is the backtester's primary editor, visible
         on load, so deferring it would only add a loading gap.
-- [~] **4. Re-render and client hot spots** — the implemented items are done; the
-      measured `EmojiGlyphCell` candidate and one product decision remain, both
-      classified in `PHASE6_ROADMAP.md`.
+- [x] **4. Re-render and client hot spots** — the implemented items and measured
+      `EmojiGlyphCell` closeout are done. Backtester polling is tracked as a
+      separate owner-gated product decision in `PHASE6_ROADMAP.md`, not an
+      unfinished performance-pass item.
       - [x] indicators-dropdown gated on `isOpen` + memoized, hoisted `Intl.Collator`.
       - [x] `getIndicatorDefinition` reads from a `Map` instead of a 92-entry `.find()`.
       - [x] `setAndPersistActiveIndicators` accepts an updater — **a correctness fix**, not perf:

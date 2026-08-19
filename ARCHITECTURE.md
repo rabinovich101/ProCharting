@@ -169,13 +169,26 @@ chunk (19,558 gzip / 15,623 Brotli), absent from the initial route manifest and
 requested once on first open. Mechanical comparison preserves all 1,898
 emojis, 76 icons, 30 stickers, category order, helper outputs and SVG rendering.
 
-None of the three is wrapped in `React.memo`, deliberately. `ChartWorkspace`
-builds its handlers as plain arrows on every render, so a memo boundary here
-would be inert — the "accepted and inert" failure mode. `EmojiGlyphCell` is the
-one real candidate (1,898 instances mount together when the emoji tab opens
-against 7 and ~61 for the other two), and memoizing it first needs a stable
-`selectIconDrawingItem`, which in turn needs a latest-ref read for
-`selectDrawingTool` because that function reads `activePaneIndex`.
+None of the three is wrapped in `React.memo`, deliberately. The only credible
+candidate, `EmojiGlyphCell`, was measured in a production Chromium workload
+that mounted all 1,898 cells twice and triggered five active-pane parent renders
+per sample. The smallest experiment memoized only that cell and stabilized
+`selectIconDrawingItem` through a latest `selectDrawingTool` ref. Its 10-sample
+CDP `ScriptDuration` median was **144.398 ms**, versus **147.485 ms** in the
+initial untouched build and **153.286 ms** after exact source restoration. The
+combined 20-sample untouched median was **148.893 ms**, making the apparent gain
+only **4.495 ms / 3.02%** — below the predeclared 5 ms and 10% gates — while
+layout medians stayed effectively identical. Cell-count and pane-switch canaries
+failed at the intended 1,899-vs-1,898 and 5-vs-4 assertions, then returned green
+after restoration. A focused production proof created the stable callback with
+pane one explicitly active, activated pane two and selected an emoji; a
+temporary internal probe directly observed
+`drawingDragRef.current.paneIndex === 1`, and a placement check persisted the
+drawing at `paneIndex: 1`. The latest-ref path therefore did not capture
+mount-time state. Both TypeScript files returned to their original hashes, so
+no memo or callback/ref path landed. The fresh handler is therefore a measured
+tradeoff, not an unexamined memoization opportunity; the other two leaf items
+remain explicitly out of scope.
 
 `features/chart/types/drawings.ts` owns what a drawing *is* — `ChartDrawing`,
 `ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,

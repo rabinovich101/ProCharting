@@ -1,15 +1,17 @@
 # Handoff — Vercel React/Next performance pass
 
-For the current launch, read `NEXT_SESSION.md`; for the full remaining queue and
-estimate, read `PHASE6_ROADMAP.md`. This file is the verified historical record
-and source of reusable extraction scripts. Its older current-state stamps are
-superseded by those two repository-owned documents.
+For the current closeout and approval boundary, read `NEXT_SESSION.md`; for the
+remaining separate product/security decisions, read `PHASE6_ROADMAP.md`. The
+Vercel performance pass is complete and has no copy-paste implementation prompt.
+This file is the verified historical record and source of reusable extraction
+scripts. Its older current-state stamps are superseded by those two
+repository-owned documents.
 
 ## Archived 6.4b launch prompt — do not paste
 
 This prompt is retained only as phase history. It predates the completed 6.4b
-commits and is no longer safe to use. The authoritative state and current
-copy-paste prompt live in `NEXT_SESSION.md`.
+commits and is no longer safe to use. The authoritative closeout state and
+approval boundary live in `NEXT_SESSION.md`.
 
 <details>
 <summary>Show the obsolete 6.4b prompt</summary>
@@ -381,14 +383,15 @@ Thirteen stale imports on this one — nine values and four types — with `tsc`
 thirteen. Eleven of thirteen extractions have left at least one behind.
 
 **Neither `React.memo` nor the section heading's "memo'd" should be taken literally.** Memo on a
-child whose props are rebuilt every parent render is inert, and `ChartWorkspace` builds its
-handlers as plain arrows (four `useCallback` in 23.5k lines). Check instance count *and* prop
-identity before adding it. Of the four moved so far, only `EmojiGlyphCell` is a real candidate —
-1,898 instances mount together when the emoji tab opens, against 7 for the cursor menu and ~61
-for a drawing menu — and it is blocked on stabilising `selectIconDrawingItem`, which needs a
-latest-ref read for `selectDrawingTool` because that function reads `activePaneIndex`. A `[]`-dep
-`useCallback` there would reintroduce the stale-pane bug this file already had once. Do that as
-its own commit, with a CDP `ScriptDuration` measurement, not as a rider on an extraction.
+child whose props are rebuilt every parent render is inert, and `ChartWorkspace` builds most
+handlers as plain arrows. Check instance count *and* prop identity before adding it. Of the four
+moved leaves, only `EmojiGlyphCell` was credible — 1,898 instances mount together, against 7 for
+the cursor menu and ~61 for a drawing menu — so it received its own production CDP experiment.
+The minimal latest-ref + stable-handler + memo candidate improved the combined untouched
+`ScriptDuration` median by only **4.495 ms / 3.02%**, below the predeclared useful threshold, and
+was restored exactly. No memo boundary or callback ref landed. The stale-pane warning remains
+important for any future callback work, but this measured candidate is closed and must not be
+reintroduced as a rider on another change.
 
 **The 6.3-specific hazard, concretely.** `ChartWorkspace.tsx:8739` sets
 `chartDirtyRef.current = true` at component-body scope on **every** render — that is the
@@ -1571,10 +1574,25 @@ deep-equivalence verifier fail and byte-exact restoration returned it green.
 Headed Chromium with `--auto-open-devtools-for-tabs` exposed a real
 `devtools://.../devtools_app.html` target and reproduced the same contract.
 
-The only remaining performance-pass decision is `EmojiGlyphCell`: measure CDP
-`ScriptDuration` before deciding whether to memoize its 1,898 instances. Its
-handler must still reach the latest `selectDrawingTool`/active pane; do not trade
-correct multi-pane selection for a stable callback.
+The final performance-pass decision, `EmojiGlyphCell`, closed without a code
+change. The fixed production workload opened/reopened the picker, required all
+1,898 cells and switched active panes five times. Initial untouched,
+memo/latest-ref candidate and byte-restored untouched `ScriptDuration` medians
+were **147.485**, **144.398** and **153.286 ms**; the combined untouched median
+was **148.893 ms**, so the candidate saved only **4.495 ms / 3.02%**. The first
+comparison saved just **3.087 ms / 2.09%**, and candidate half medians
+(**128.475 / 145.425 ms**) showed why one favorable early batch was not enough.
+Supporting layout medians were **22.666 / 22.666 / 22.710 ms**. A wrong 1,899
+cell expectation and a four-switch workload both failed at their named gates;
+the restored probe passed all ten samples with no page or console errors.
+The exact two-file candidate patch was 9 insertions / 5 deletions with SHA-256
+`0093904c…`; a focused production proof created the callback on pane one, then
+activated pane two and selected an emoji. Its disposable internal probe directly
+observed `drawingDragRef.current.paneIndex === 1`; a separate placement check
+persisted the emoji at `paneIndex: 1`.
+`ChartWorkspace.tsx` and `drawing-tool-menu-items.tsx` returned to SHA-256
+`9ceb7ba3…` and `d6fa96c8…`, with an empty application diff. The Vercel
+performance pass is complete; do not reopen this memo candidate.
 
 Audited and genuinely clean — do not "fix": `rerender-no-inline-components`,
 `rerender-lazy-state-init` (chart), `rendering-conditional-render`, `js-tosorted-immutable`,
@@ -1616,8 +1634,8 @@ node scripts/report-route-bytes.mjs --against .perf-baseline.json
 
 Current clean build: `/page` **1,314,793 bytes**, largest initial chunk
 **701,480 bytes**, plus one non-initial **82,540-byte** picker chunk. The
-generated picker split is closed; re-measure only the remaining `EmojiGlyphCell`
-interaction candidate, not this bundle boundary.
+generated picker split and the measured `EmojiGlyphCell` no-change decision are
+both closed; there is no remaining interaction candidate in this pass.
 
 **`rm -rf .next` before you build to measure.** The e2e run leaves that directory full of `next dev`
 output, and a production build on top of it reports dev-sized chunks — `/page` came back as 17 MB
