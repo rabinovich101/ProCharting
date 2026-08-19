@@ -1792,6 +1792,104 @@ authenticated right-cluster smoke with zero page exceptions; only the external G
 Tag Manager request failed DNS resolution. Temporary specs, traces and smoke scripts
 are not part of the change.
 
+### Phase 6.4c — chart stage pane grid (completion)
+
+Baseline measured on `codex/backtester-python` at `c5fb003` (which contains the
+required `92832a4` implementation baseline): the branch is clean and synchronized,
+`ChartWorkspace.tsx` is **17,293 lines**, the `<section className="chart-stage">`
+body is **774 lines**, its replay/editor/Strategy-Lab tail is **18 lines**, and the
+source has **3** double-blank runs. Scope is 6.4c only; 6.5 remains out of scope.
+
+- [x] Read `AGENTS.md`, `NEXT_SESSION.md`, only the named handoff/todo sections,
+      the relevant architecture contracts, and the Vercel React best-practices
+      guidance on module-level components, useful memoization and direct imports.
+- [x] Confirm the branch/baseline and use CodeGraph first for the stage symbols,
+      callers, callees and `ChartPaneState` impact before reading the literal JSX
+      boundary.
+- [x] Copy the handoff's five reusable extraction scripts verbatim into a
+      task-specific temporary directory; capture the stage and tail by literal
+      anchors rather than remembered line numbers.
+- [x] Build the new module first with the copied JSX and no props, run TypeScript,
+      harvest every `Cannot find name` diagnostic, and classify each dependency as
+      a direct import, module-scope declaration or component-scope prop.
+- [x] Run the three-way callee sweep and survey every prop-named type. Choose the
+      smallest honest structural pane view unless callback variance or a shared
+      helper proves the real `ChartPaneState` type must move; keep all React state
+      and domain handlers in `ChartWorkspaceContent`.
+- [x] Extract one module-level stage/pane-grid component plus the smallest honest
+      tail treatment. Preserve the six `renderXxx` calls as render props, preserve
+      both lazy-component guards, use direct imports, and do not add `React.memo`
+      while handler props remain render-time closures.
+- [x] Before deleting the original, prove whitespace-normalized byte equivalence,
+      assert each copied body plus its newline occurs exactly once, and verify the
+      re-indentation proof. Delete with a one-occurrence content assertion, account
+      for every removed line, compare double-blank runs, and mechanically prove the
+      wrapper/interface prop counts and every `name={name}` binding.
+- [x] Run TypeScript, touched-file ESLint and all app unit groups. Canary-check a
+      clean ESLint result with an unused import, restore from a task backup (never
+      `git checkout --`), and verify the extraction remains present in `git status`.
+- [x] Grep committed e2e coverage for the moved pane-grid, pointer/touch, scale,
+      overlay and replay interactions. Add only the smallest temporary coverage
+      probe for a real gap; prove each one-match observable canary fails at its
+      intended assertion and passes again after restoration.
+- [x] Run the dirty-render gate from a setter on the moved surface: count
+      `CanvasRenderingContext2D.setTransform`, assert the setter paint before any
+      pointer sweep and within one 250 ms tick, close overlays, compare real mouse
+      moves with the same-session severed gate, then restore from backup.
+- [x] Run the full Playwright suite once and compare failing spec names with the
+      pinned baseline. Then run a headed Chromium smoke with DevTools open covering
+      the pane grid, pointer/touch path, scale controls, overlays, replay and canvas;
+      record page exceptions and console errors.
+- [x] Update `ARCHITECTURE.md`, this review and `NEXT_SESSION.md` with measured
+      boundaries, type/ownership decisions and verification results without
+      starting 6.5. Remove all scratch specs, reports, screenshots, traces, backups
+      and session-created `.playwright-mcp`/`.next` artifacts.
+- [x] Inspect `git diff --check` and the complete diff, stage only the intended
+      files, inspect the staged diff, commit with a focused 6.4c message, push, and
+      verify the branch is clean and synchronized.
+
+#### Review
+
+- Implementation: `ChartStage` is a module-level, stateless, non-memoized
+  component with an honest generic pane view; all state, refs and domain handlers
+  remain in `ChartWorkspaceContent`. Its 89-prop interface and wrapper are
+  identity-wired, the six section render helpers and replay-dialog render prop
+  stay ordered, and both lazy-tail guards remain intact. The shared
+  `PRICE_SCALE_MODE_OPTIONS` catalog moved to a direct-import data module; the
+  other scale catalogs and zoom factor are private to the stage.
+- Mechanical proof: the copied section is 774 lines and the tail is 18. The
+  content-anchored deletion removed exactly 792 lines and inserted a 91-line
+  wrapper. Pre-deletion normalized/body/reindent proofs and the final
+  Prettier-vs-Prettier body proof passed; removed-line accounting covered all 851
+  moved/rewritten lines, wrapper/interface counts are 89/89, every binding is
+  `name={name}`, and parent double-blank runs stayed 3 -> 3.
+- Static/unit verification: TypeScript and touched-file ESLint are clean; the
+  one-match unused-import canary failed as intended and restoration returned lint
+  to green. All 15 app unit groups passed. An independent final diff review found
+  no behavior, ownership, typing, import or scope findings.
+- Browser verification: the disposable focused probe passed stage/grid/canvas,
+  both price-scale toggles, ten mouse moves, real CDP touch start/move/end/cancel,
+  positive Indicator Editor and Strategy Lab mounts, legends and replay. Its
+  root-class canary failed at the intended assertion. The dirty gate measured
+  setter paints **2 intact / 0 severed** (first intact paint about **46 ms**) and
+  pointer paints **20 intact / 10 severed**, then passed again after exact backup
+  restoration. Full Playwright returned **116 passed / 15 failed**, exactly the
+  pinned names minus known-flaky `signed-out-auth.spec.ts:1336`, with no new
+  failure. Headed Chromium with DevTools open passed the same surfaces with
+  lazy-tail resources **0 before open / 4 JS+CSS resources after open**, zero page
+  exceptions and three expected browser 500-resource errors from the unavailable
+  local Supabase endpoint.
+- Final boundary and cleanup: `ChartWorkspace.tsx` is **16,522 lines** (17,293 ->
+  16,522), `chart-stage.tsx` is **1,212 lines**, and
+  `price-scale-options.ts` is **12 lines**. The post-extraction hook surface is
+  unchanged at **108 `useState` / 80 `useRef` / 56 `useEffect`**, and
+  `NEXT_SESSION.md` bounds 6.5a without implementing it. The temporary spec,
+  headed config, reports, traces, screenshots, backups, scratch directory and
+  `.next` are removed; the pre-existing `.playwright-mcp` directory was untouched.
+  The complete staged diff is limited to the six intended paths and passes
+  `git diff --cached --check`; commit/push and the clean-branch confirmation
+  follow this recorded review.
+
 ### Phase 6 — leaf extractions so far
 
 | Commit | Module | ChartWorkspace.tsx |

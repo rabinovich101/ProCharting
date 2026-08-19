@@ -201,6 +201,27 @@ specs that assert those (`stock-symbols.spec.ts:424` on the OHLC legend,
 state panels and the zoom marquee have no spec — the two that mention "Loading
 market data" assert its absence — so changes there need a probe.
 
+`components/chart-stage.tsx` now owns the complete chart-stage composition: the
+layout grid and pane-stack rows, `ChartPane`/`PaneControls`, the price-scale menu
+portals, the drawing rail, widget bar, replay toolbar and the replay/editor/
+Strategy-Lab tail. It is a module-level, stateless component. Its generic
+`TPane extends ChartStagePane` exposes only the pane fields the copied JSX reads
+while preserving the concrete pane type needed by `getCanvasCursor`; the private
+`ChartPaneState` and every state/ref/handler remain in `ChartWorkspaceContent`.
+The six section helpers still arrive as render props, with `renderReplayDialogs`
+following the section exactly where it did before. Neither the component nor
+its render-time handler surface is memoized, because those closures do not offer
+a meaningful shallow-comparison bailout.
+
+The Indicator Editor and Strategy Lab dynamic declarations moved with their
+render sites, and both boolean guards remain outside the lazy components so the
+chunks are absent until first open. The stage-private navigation zoom factor and
+price-scale label/line catalogs moved into the component; the mode catalog is in
+`data/price-scale-options.ts` because both the stage menu and the parent's
+persistence validator read it through direct imports. The extraction moved no
+hooks: the post-6.4c workspace still has 108 `useState`, 80 `useRef`, and 56
+`useEffect` calls, so the render-loop contract below is unchanged.
+
 `components/selected-drawing-toolbar.tsx` is TradingView's floating toolbar for
 the selected drawing, and the largest component 6.3 produced. It renders a quick
 row (drag handle, templates, colour, text, line width, line style, settings,

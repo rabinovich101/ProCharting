@@ -12,7 +12,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
@@ -76,21 +75,8 @@ import {
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
-// Three dialogs that most visitors never open, split out of the initial chart chunk.
-// Each render site is already behind a boolean, so the chunk is fetched on first open.
-// `ssr: false` is right here and not a shortcut: all three are interaction-only overlays
-// that render nothing on first paint, so there is no server markup worth producing.
-const StrategyLab = dynamic(
-  () => import('@/features/strategy/components/StrategyLab').then((module) => module.StrategyLab),
-  { ssr: false }
-);
-const IndicatorEditorDialog = dynamic(
-  () =>
-    import('@/features/indicators/components/IndicatorEditorDialog').then(
-      (module) => module.IndicatorEditorDialog
-    ),
-  { ssr: false }
-);
+// The auth dialog is interaction-only and remains gated at its render site, so
+// its chunk is fetched only when a visitor opens the corresponding surface.
 const AuthDialog = dynamic(
   () => import('@/features/auth/components/AuthDialog').then((module) => module.AuthDialog),
   { ssr: false }
@@ -103,6 +89,7 @@ import {
   type ChartLayoutOption,
   type LayoutSyncKey,
 } from '@/features/chart/lib/chart-layout-options';
+import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
 import {
   ASSET_DETAILS_ENDPOINT,
   BINANCE_COINM_SYMBOL_PREFIX,
@@ -208,7 +195,6 @@ import {
 } from '@/features/chart/lib/price-format';
 import {
   chartYToPrice,
-  formatPriceToBarRatio,
   getPriceScaleBase,
   getPriceToBarRatio,
   isLatestCandleVisible,
@@ -322,9 +308,7 @@ import {
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
   PRICE_PANE_STACK_ID,
-  getPaneStackGridTemplateRows,
   normalizePaneStackSizes,
-  orderPaneStackSizes,
   paneStackSizesFromPercents,
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
@@ -352,8 +336,8 @@ import {
 } from '../data/icon-data';
 import { AuthenticatedChartCommands } from './authenticated-chart-commands';
 import { ChartAccountControls } from './chart-account-controls';
-import { ChartPane } from './chart-pane';
 import { ChartPrimaryControls } from './chart-primary-controls';
+import { ChartStage } from './chart-stage';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
 import { ChartSettingsDialog } from './chart-settings-dialog';
 import { BrokerDialog, FeatureDialog, type FeatureDialogCopy } from './header-misc-dialogs';
@@ -373,7 +357,6 @@ import { IndicatorSettingsFields } from './indicator-settings-fields';
 import { IndicatorSettingsDialog } from './indicator-settings-dialog';
 import { IndicatorLegend } from './indicator-legend';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
-import { PaneControls } from './pane-controls';
 import {
   type MarketSession,
 } from './market-session';
@@ -393,15 +376,6 @@ import {
   type MenuKey,
   type MenuOption,
 } from './toolbar-dropdown';
-import {
-  ChevronLeft,
-  Check,
-  ChevronRight,
-  Minus,
-  Plus,
-  RotateCcw,
-  Settings,
-} from 'lucide-react';
 
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'renko',
@@ -687,16 +661,6 @@ const normalizePersistedChartSettings = (
   };
 };
 const DEFAULT_PRICE_SCALE_MODE: PriceScaleMode = 'regular';
-const PRICE_SCALE_MODE_OPTIONS: ReadonlyArray<{
-  value: PriceScaleMode;
-  label: string;
-  shortcut?: string;
-}> = [
-  { value: 'regular', label: 'Regular' },
-  { value: 'percent', label: 'Percent', shortcut: 'Alt + P' },
-  { value: 'indexed-to-100', label: 'Indexed to 100' },
-  { value: 'logarithmic', label: 'Logarithmic', shortcut: 'Alt + L' },
-];
 const isPriceScaleMode = (value: unknown): value is PriceScaleMode =>
   PRICE_SCALE_MODE_OPTIONS.some((option) => option.value === value);
 const DEFAULT_PRICE_SCALE_APPEARANCE: PriceScaleAppearance = {
@@ -755,39 +719,6 @@ const createPriceScaleAppearance = (
       ? value.showHighLowLines
       : DEFAULT_PRICE_SCALE_APPEARANCE.showHighLowLines,
 });
-const PRICE_SCALE_LABEL_OPTIONS: ReadonlyArray<{
-  key: PriceScaleAppearanceToggle | null;
-  label: string;
-  requiresPreviousClose?: boolean;
-}> = [
-  { key: 'showSymbolNameLabel', label: 'Symbol name label' },
-  { key: 'showLastPriceLabel', label: 'Symbol last price label' },
-  {
-    key: 'showPreviousCloseLabel',
-    label: 'Symbol previous day close price label',
-    requiresPreviousClose: true,
-  },
-  { key: null, label: 'Pre/post/night market price label' },
-  { key: 'showHighLowLabels', label: 'High and low price labels' },
-  { key: null, label: 'Bid and ask labels' },
-  { key: 'showCountdown', label: 'Countdown to bar close' },
-  { key: 'avoidLabelOverlap', label: 'No overlapping labels' },
-];
-const PRICE_SCALE_LINE_OPTIONS: ReadonlyArray<{
-  key: PriceScaleAppearanceToggle | null;
-  label: string;
-  requiresPreviousClose?: boolean;
-}> = [
-  { key: 'showLastPriceLine', label: 'Price line' },
-  {
-    key: 'showPreviousCloseLine',
-    label: 'Previous day close price line',
-    requiresPreviousClose: true,
-  },
-  { key: null, label: 'Pre/post/night market price line' },
-  { key: 'showHighLowLines', label: 'High and low price lines' },
-  { key: null, label: 'Bid and ask lines' },
-];
 const DRAWING_DEFAULT_COLOR = '#2962ff';
 // TradingView's Measure tool tints the measured body by direction: blue up, red down.
 const MEASURE_UP_COLOR = '#2962ff';
@@ -1263,7 +1194,6 @@ const PALETTES: Record<ThemeName, Palette> = {
 const MIN_VISIBLE_BARS = 18;
 const MAX_VISIBLE_BARS = 50000;
 const MAX_FUTURE_BARS = 120;
-const CHART_NAVIGATION_ZOOM_FACTOR = 0.8;
 const CHART_NAVIGATION_SCROLL_FRACTION = 0.1;
 // TradingView zoom-out parity: bars can shrink to half a CSS pixel before zoom-out stops.
 const MIN_PLOT_BAR_SPACING_PX = 0.5;
@@ -16496,798 +16426,97 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         </div>
       </header>
 
-      <section
-        className="chart-stage"
-        data-has-drawing-rail="true"
-        data-layout-count={selectedLayout.count}
-        data-layout-id={selectedLayout.id}
-        data-legend-version={legendRenderVersion}
-      >
-        {renderDrawingToolRail()}
-        <div
-          className="chart-layout-grid"
-          style={{
-            gridTemplateColumns: selectedLayout.templateColumns,
-            gridTemplateRows: selectedLayout.templateRows,
-          }}
-        >
-            {selectedLayoutCells.map((cellSpec, paneIndex) => {
-              const pane = displayPanes[paneIndex] ?? activePane;
-              const hoverState = getPaneHoverState(paneIndex);
-              const paneStackSizes = getPaneStackSizes(paneIndex);
-              const visiblePaneOscillatorIndicators = getVisibleOscillatorIndicatorsForPane(paneIndex);
-              const orderedRowIds = getPaneStackRowOrder(paneIndex);
-              const orderedPaneStackSizes = orderPaneStackSizes(paneStackSizes, orderedRowIds);
-              const collapsedRowIds = new Set(
-                [...getCollapsedPaneRowIds(paneIndex)].filter((rowId) => orderedRowIds.includes(rowId))
-              );
-              const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
-              const timeScaleOwnerRowId = getPaneTimeScaleOwnerRowId(paneIndex);
-              const rowOrderById = new Map(
-                orderedRowIds.map((rowId, visualIndex) => [rowId, visualIndex * 2])
-              );
-              const indicatorById = new Map(
-                visiblePaneOscillatorIndicators.map((indicator) => [indicator.id, indicator])
-              );
-              const getPaneRowLabel = (rowId: string) =>
-                rowId === PRICE_PANE_STACK_ID
-                  ? formatSymbol(pane.symbol, symbolSearchOptions)
-                  : getIndicatorLegendName(indicatorById.get(rowId)!, pane.symbol);
-              const paneResizeHandles = orderedRowIds.slice(1).map((afterRowId, boundaryIndex) => {
-                const beforeRowId = orderedRowIds[boundaryIndex]!;
-                const disabled =
-                  maximizedRowId !== null ||
-                  collapsedRowIds.has(beforeRowId) ||
-                  collapsedRowIds.has(afterRowId);
-
-                return (
-                  <button
-                    key={`${paneIndex}-${beforeRowId}-${afterRowId}-resize`}
-                    type="button"
-                    className="chart-pane-resize-handle"
-                    style={{ order: boundaryIndex * 2 + 1 }}
-                    disabled={disabled}
-                    aria-label={`Resize ${getPaneRowLabel(beforeRowId)} and ${getPaneRowLabel(afterRowId)} panes`}
-                    onPointerDown={(event) =>
-                      handleIndicatorPaneResizeStart(
-                        paneIndex,
-                        beforeRowId,
-                        afterRowId,
-                        event
-                      )
-                    }
-                  />
-                );
-              });
-              const indicatorPanes = (
-                <>
-                  {paneResizeHandles}
-                  {visiblePaneOscillatorIndicators.map((indicator) => {
-                    const visualIndex = orderedRowIds.indexOf(indicator.id);
-                    const collapsed = collapsedRowIds.has(indicator.id);
-                    const hiddenByMaximize =
-                      maximizedRowId !== null && maximizedRowId !== indicator.id;
-                    const ownsTimeScale = timeScaleOwnerRowId === indicator.id;
-                    const indicatorName = getIndicatorLegendName(indicator, pane.symbol);
-
-                    return (
-                      <div
-                        key={`${paneIndex}-${indicator.id}`}
-                        className="chart-pane-row chart-indicator-pane-row"
-                        data-pane-row={indicator.id}
-                        data-indicator-id={indicator.id}
-                        data-collapsed={collapsed ? 'true' : undefined}
-                        data-maximized={
-                          maximizedRowId === indicator.id ? 'true' : undefined
-                        }
-                        data-hidden-by-maximize={hiddenByMaximize ? 'true' : undefined}
-                        data-time-scale-owner={ownsTimeScale ? 'true' : undefined}
-                        style={{ order: rowOrderById.get(indicator.id) }}
-                        onDoubleClick={(event) =>
-                          handlePaneRowDoubleClick(paneIndex, indicator.id, event)
-                        }
-                        ref={(node) => {
-                          const store = (indicatorPaneRowRefs.current[paneIndex] ??= {});
-                          if (node) {
-                            store[indicator.id] = node;
-                            requestLegendRender();
-                          } else {
-                            delete store[indicator.id];
-                          }
-                        }}
-                      >
-                        <canvas
-                          ref={(node) => setIndicatorCanvasRef(paneIndex, indicator.id, node)}
-                          className="chart-canvas chart-indicator-canvas"
-                          aria-label={`${indicatorName} indicator pane`}
-                          data-cursor-tool={cursorTool}
-                          data-active-drawing-tool={activeDrawingTool ?? ''}
-                          data-pointer-area={
-                            hoverState.indicatorId === indicator.id
-                              ? hoverState.pointerArea
-                              : 'outside'
-                          }
-                          data-drawings-count={getIndicatorPaneDrawingCount(paneIndex, indicator.id)}
-                          style={{ cursor: getCursorToolCanvasCursor() }}
-                          onMouseDown={(event) =>
-                            handleMouseDown(paneIndex, event, {
-                              indicatorId: indicator.id,
-                              isLast: ownsTimeScale,
-                            })
-                          }
-                          onMouseUp={handleMouseUp}
-                          onMouseMove={(event) =>
-                            handleIndicatorPaneMouseMove(
-                              paneIndex,
-                              indicator.id,
-                              ownsTimeScale,
-                              event
-                            )
-                          }
-                          onMouseLeave={(event) =>
-                            handleIndicatorPaneMouseLeave(paneIndex, event)
-                          }
-                        />
-                        {collapsed && (
-                          <div className="chart-pane-collapsed-header">
-                            <span>{indicatorName}</span>
-                          </div>
-                        )}
-                        {!collapsed && !hiddenByMaximize &&
-                          renderDrawingTextEditor(paneIndex, indicator.id)}
-                        <PaneControls
-                          canMoveUp={visualIndex > 0}
-                          canMoveDown={visualIndex < orderedRowIds.length - 1}
-                          canDelete
-                          collapsed={collapsed}
-                          maximized={maximizedRowId === indicator.id}
-                          onMoveUp={() => movePaneRow(paneIndex, indicator.id, -1)}
-                          onMoveDown={() => movePaneRow(paneIndex, indicator.id, 1)}
-                          onDelete={() => removeIndicator(indicator.id)}
-                          onToggleCollapse={() =>
-                            togglePaneRowCollapsed(paneIndex, indicator.id)
-                          }
-                          onToggleMaximize={() =>
-                            togglePaneRowMaximized(paneIndex, indicator.id)
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                </>
-              );
-            const currentPriceRange = getCurrentPriceRange(paneIndex);
-            const currentPriceToBarRatio = pane.lockedPriceToBarRatio ??
-              (currentPriceRange ? getPriceToBarRatio(currentPriceRange, pane.viewRange) : null);
-            const autoPriceScale = pane.manualPriceRange === null && pane.lockedPriceToBarRatio === null;
-            const scaleSettingsOpen = scaleSettingsPaneIndex === paneIndex;
-            const hasPreviousSessionClose =
-              getPreviousSessionClose(pane.candles, pane.timeframe) !== null;
-
-            return (
-              <ChartPane
-                key={`${selectedLayout.id}-${paneIndex + 1}`}
-                cell={cellSpec}
-                paneIndex={paneIndex}
-                active={activePaneIndex === paneIndex}
-                onActivate={() => setActivePaneIndex(paneIndex)}
-                stackRef={(node) => {
-                  indicatorPaneStackRefs.current[paneIndex] = node;
-                }}
-                canvasRef={(node) => {
-                  canvasRefs.current[paneIndex] = node;
-                }}
-                stackStyle={{
-                  gridTemplateRows: getPaneStackGridTemplateRows(orderedPaneStackSizes, {
-                    collapsedRowIds,
-                    maximizedRowId,
-                  }),
-                }}
-                priceRowOrder={rowOrderById.get(PRICE_PANE_STACK_ID)}
-                priceRowMaximized={maximizedRowId === PRICE_PANE_STACK_ID}
-                priceOwnsTimeScale={timeScaleOwnerRowId === PRICE_PANE_STACK_ID}
-                hasMaximizedRow={maximizedRowId !== null}
-                onPriceRowDoubleClick={(event) =>
-                  handlePaneRowDoubleClick(paneIndex, PRICE_PANE_STACK_ID, event)
-                }
-                paneControls={
-                  <PaneControls
-                    canMoveUp={orderedRowIds.indexOf(PRICE_PANE_STACK_ID) > 0}
-                    canMoveDown={
-                      orderedRowIds.indexOf(PRICE_PANE_STACK_ID) < orderedRowIds.length - 1
-                    }
-                    maximized={maximizedRowId === PRICE_PANE_STACK_ID}
-                    onMoveUp={() => movePaneRow(paneIndex, PRICE_PANE_STACK_ID, -1)}
-                    onMoveDown={() => movePaneRow(paneIndex, PRICE_PANE_STACK_ID, 1)}
-                    onToggleMaximize={() =>
-                      togglePaneRowMaximized(paneIndex, PRICE_PANE_STACK_ID)
-                    }
-                  />
-                }
-                className={`chart-price-scale-${pane.priceScaleAppearance.position}`}
-                indicatorPanes={indicatorPanes}
-                navigationControls={
-                  <>
-                    <div className="chart-navigation-controls-trigger" aria-hidden="true" />
-                    <div className="chart-navigation-controls" role="toolbar" aria-label={`Chart navigation for pane ${paneIndex + 1}`}>
-                      <div className="chart-navigation-controls-group">
-                        <button
-                          type="button"
-                          aria-label="Zoom out"
-                          title="Zoom out"
-                          disabled={pane.candles.length === 0}
-                          onClick={() => zoomPaneView(paneIndex, 1 / CHART_NAVIGATION_ZOOM_FACTOR)}
-                        >
-                          <Minus aria-hidden="true" size={15} strokeWidth={2} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Zoom in"
-                          title="Zoom in"
-                          disabled={pane.candles.length === 0}
-                          onClick={() => zoomPaneView(paneIndex, CHART_NAVIGATION_ZOOM_FACTOR)}
-                        >
-                          <Plus aria-hidden="true" size={15} strokeWidth={2} />
-                        </button>
-                      </div>
-                      <span className="chart-navigation-controls-divider" aria-hidden="true" />
-                      <div className="chart-navigation-controls-group">
-                        <button
-                          type="button"
-                          aria-label="Scroll to the left"
-                          title="Scroll to the left"
-                          disabled={pane.candles.length === 0}
-                          onClick={() => scrollPaneView(paneIndex, -1)}
-                        >
-                          <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Scroll to the right"
-                          title="Scroll to the right"
-                          disabled={pane.candles.length === 0}
-                          onClick={() => scrollPaneView(paneIndex, 1)}
-                        >
-                          <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
-                        </button>
-                      </div>
-                      <span className="chart-navigation-controls-divider" aria-hidden="true" />
-                      <button
-                        type="button"
-                        aria-label="Reset chart view"
-                        title="Reset chart view"
-                        disabled={pane.candles.length === 0}
-                        onClick={() => {
-                          setActivePaneIndex(paneIndex);
-                          resetView(paneIndex);
-                        }}
-                      >
-                        <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
-                      </button>
-                    </div>
-                    {(maximizedRowId === null ||
-                      maximizedRowId === PRICE_PANE_STACK_ID) && (
-                      <div
-                        className="chart-scale-settings"
-                        data-chart-scale-settings="true"
-                        data-price-scale-position={pane.priceScaleAppearance.position}
-                      >
-                      <button
-                        ref={(node) => {
-                          scaleSettingsTriggerRefs.current[paneIndex] = node;
-                        }}
-                        type="button"
-                        className="chart-scale-settings-trigger"
-                        aria-controls={`chart-scale-settings-menu-${paneIndex}`}
-                        aria-expanded={scaleSettingsOpen}
-                        aria-haspopup="menu"
-                        aria-label="Price scale settings"
-                        title="Price scale settings"
-                        onClick={() => {
-                          setActivePaneIndex(paneIndex);
-                          if (scaleSettingsOpen) {
-                            closeScaleSettingsMenu(paneIndex, false);
-                          } else {
-                            setScaleSettingsSubmenu(null);
-                            setScaleSettingsMenuPlacement(null);
-                            setScaleSettingsSubmenuPlacement(null);
-                            setScaleSettingsPaneIndex(paneIndex);
-                          }
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'ArrowDown') return;
-                          event.preventDefault();
-                          setActivePaneIndex(paneIndex);
-                          setScaleSettingsMenuPlacement(null);
-                          setScaleSettingsSubmenuPlacement(null);
-                          setScaleSettingsPaneIndex(paneIndex);
-                        }}
-                      >
-                        <Settings aria-hidden="true" size={16} strokeWidth={1.8} />
-                      </button>
-                      {scaleSettingsOpen &&
-                        createPortal(
-                        <div
-                          ref={(node) => {
-                            scaleSettingsMenuRefs.current[paneIndex] = node;
-                          }}
-                          id={`chart-scale-settings-menu-${paneIndex}`}
-                          className="chart-scale-settings-menu"
-                          data-chart-scale-settings-overlay="true"
-                          data-price-scale-position={pane.priceScaleAppearance.position}
-                          role="menu"
-                          aria-label={`Price scale settings for pane ${paneIndex + 1}`}
-                          style={
-                            scaleSettingsMenuPlacement?.paneIndex === paneIndex
-                              ? {
-                                  left: scaleSettingsMenuPlacement.left,
-                                  top: scaleSettingsMenuPlacement.top,
-                                  maxHeight: scaleSettingsMenuPlacement.maxHeight,
-                                }
-                              : { visibility: 'hidden' }
-                          }
-                          onKeyDown={(event) => handleScaleSettingsMenuKeyDown(paneIndex, event)}
-                        >
-                          {PRICE_SCALE_MODE_OPTIONS.map((option) => (
-                            <button
-                              key={option.value}
-                              type="button"
-                              className="chart-scale-settings-item"
-                              role="menuitemradio"
-                              aria-checked={pane.priceScaleMode === option.value}
-                              tabIndex={pane.priceScaleMode === option.value ? 0 : -1}
-                              onClick={() => selectPriceScaleMode(paneIndex, option.value)}
-                            >
-                              <span className="chart-scale-settings-check" aria-hidden="true">
-                                {pane.priceScaleMode === option.value && <Check size={17} strokeWidth={1.8} />}
-                              </span>
-                              <span className="chart-scale-settings-label">{option.label}</span>
-                              {option.shortcut && (
-                                <span className="chart-scale-settings-shortcut" aria-hidden="true">
-                                  {option.shortcut}
-                                </span>
-                              )}
-                            </button>
-                          ))}
-                          <div className="chart-scale-settings-separator" role="separator" />
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitemcheckbox"
-                            aria-checked={autoPriceScale}
-                            tabIndex={-1}
-                            disabled={pane.candles.length === 0 || pane.lockedPriceToBarRatio !== null}
-                            onClick={() => toggleAutoPriceScale(paneIndex)}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true">
-                              {autoPriceScale && <Check size={17} strokeWidth={1.8} />}
-                            </span>
-                            <span className="chart-scale-settings-label">Auto (fits data to screen)</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitemcheckbox"
-                            aria-checked={pane.lockedPriceToBarRatio !== null}
-                            tabIndex={-1}
-                            disabled={pane.candles.length === 0 || !currentPriceRange}
-                            onClick={() => togglePriceToBarRatioLock(paneIndex)}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true">
-                              {pane.lockedPriceToBarRatio !== null && <Check size={17} strokeWidth={1.8} />}
-                            </span>
-                            <span className="chart-scale-settings-label">Lock price to bar ratio</span>
-                            <span className="chart-scale-settings-ratio" aria-hidden="true">
-                              {formatPriceToBarRatio(currentPriceToBarRatio)}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitemcheckbox"
-                            aria-checked={pane.scalePriceChartOnly}
-                            tabIndex={-1}
-                            disabled={pane.candles.length === 0}
-                            onClick={() => toggleScalePriceChartOnly(paneIndex)}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true">
-                              {pane.scalePriceChartOnly && <Check size={17} strokeWidth={1.8} />}
-                            </span>
-                            <span className="chart-scale-settings-label">Scale price chart only</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitemcheckbox"
-                            aria-checked={pane.invertPriceScale}
-                            tabIndex={-1}
-                            disabled={pane.candles.length === 0}
-                            onClick={() => toggleInvertPriceScale(paneIndex)}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true">
-                              {pane.invertPriceScale && <Check size={17} strokeWidth={1.8} />}
-                            </span>
-                            <span className="chart-scale-settings-label">Invert scale</span>
-                            <span className="chart-scale-settings-shortcut" aria-hidden="true">
-                              Alt + I
-                            </span>
-                          </button>
-                          <div className="chart-scale-settings-separator" role="separator" />
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitem"
-                            tabIndex={-1}
-                            onClick={() => movePriceScale(paneIndex)}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true" />
-                            <span className="chart-scale-settings-label">
-                              Move scale to {pane.priceScaleAppearance.position === 'right' ? 'left' : 'right'}
-                            </span>
-                          </button>
-                          <button
-                            ref={(node) => {
-                              const store = (scaleSettingsSubmenuTriggerRefs.current[paneIndex] ??= {});
-                              store.labels = node;
-                            }}
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitem"
-                            tabIndex={-1}
-                            data-scale-settings-submenu="labels"
-                            aria-expanded={scaleSettingsSubmenu === 'labels'}
-                            aria-haspopup="menu"
-                            onClick={() => {
-                              if (scaleSettingsSubmenu === 'labels') {
-                                closeScaleSettingsSubmenu(paneIndex, 'labels');
-                              } else {
-                                openScaleSettingsSubmenu(paneIndex, 'labels');
-                              }
-                            }}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true" />
-                            <span className="chart-scale-settings-label">Labels</span>
-                            <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
-                          </button>
-                          {scaleSettingsSubmenu === 'labels' &&
-                            createPortal(
-                            <div
-                              ref={(node) => {
-                                const store =
-                                  (scaleSettingsSubmenuMenuRefs.current[paneIndex] ??= {});
-                                store.labels = node;
-                              }}
-                              className="chart-scale-settings-submenu"
-                              data-chart-scale-settings-overlay="true"
-                              data-compact={
-                                scaleSettingsSubmenuPlacement?.paneIndex === paneIndex &&
-                                scaleSettingsSubmenuPlacement.compact
-                                  ? 'true'
-                                  : 'false'
-                              }
-                              data-price-scale-position={pane.priceScaleAppearance.position}
-                              data-scale-settings-submenu-menu="labels"
-                              role="menu"
-                              aria-label="Price scale labels"
-                              style={
-                                scaleSettingsSubmenuPlacement?.paneIndex === paneIndex
-                                  ? {
-                                      left: scaleSettingsSubmenuPlacement.left,
-                                      top: scaleSettingsSubmenuPlacement.top,
-                                      maxHeight: scaleSettingsSubmenuPlacement.maxHeight,
-                                    }
-                                  : { visibility: 'hidden' }
-                              }
-                              onKeyDown={(event) =>
-                                handleScaleSettingsSubmenuKeyDown(paneIndex, 'labels', event)
-                              }
-                            >
-                              <button
-                                type="button"
-                                className="chart-scale-settings-item chart-scale-settings-submenu-back"
-                                role="menuitem"
-                                tabIndex={-1}
-                                onClick={() => closeScaleSettingsSubmenu(paneIndex, 'labels')}
-                              >
-                                <span className="chart-scale-settings-check" aria-hidden="true">
-                                  <ChevronLeft size={16} strokeWidth={1.8} />
-                                </span>
-                                <span className="chart-scale-settings-label">
-                                  Back to price scale settings
-                                </span>
-                              </button>
-                              <span
-                                id={`price-scale-labels-unavailable-${paneIndex}`}
-                                className="sr-only"
-                              >
-                                Unavailable for this feed or chart history.
-                              </span>
-                              <span
-                                id={`price-scale-current-display-disabled-${paneIndex}`}
-                                className="sr-only"
-                              >
-                                Enable Current price display in More settings to use this option.
-                              </span>
-                              <span
-                                id={`price-scale-countdown-disabled-${paneIndex}`}
-                                className="sr-only"
-                              >
-                                Enable Symbol last price label to show the countdown.
-                              </span>
-                              {PRICE_SCALE_LABEL_OPTIONS.map((option) => {
-                                const currentDisplayDisabled =
-                                  !chartSettings.showCurrentPriceLine &&
-                                  (option.key === 'showLastPriceLabel' ||
-                                    option.key === 'showCountdown');
-                                const countdownDisabled =
-                                  option.key === 'showCountdown' &&
-                                  !pane.priceScaleAppearance.showLastPriceLabel;
-                                const unavailable =
-                                  option.key === null ||
-                                  (option.requiresPreviousClose === true &&
-                                    !hasPreviousSessionClose) ||
-                                  currentDisplayDisabled ||
-                                  countdownDisabled;
-                                const unavailableDescriptionId = currentDisplayDisabled
-                                  ? `price-scale-current-display-disabled-${paneIndex}`
-                                  : countdownDisabled
-                                    ? `price-scale-countdown-disabled-${paneIndex}`
-                                    : `price-scale-labels-unavailable-${paneIndex}`;
-                                const unavailableTitle = currentDisplayDisabled
-                                  ? 'Enable Current price display in More settings'
-                                  : countdownDisabled
-                                    ? 'Enable Symbol last price label first'
-                                    : 'Unavailable for this feed or chart history';
-                                return (
-                                  <button
-                                    key={option.label}
-                                    type="button"
-                                    className="chart-scale-settings-item"
-                                    role="menuitemcheckbox"
-                                    aria-checked={
-                                      option.key ? pane.priceScaleAppearance[option.key] : false
-                                    }
-                                    aria-disabled={unavailable}
-                                    aria-describedby={
-                                      unavailable ? unavailableDescriptionId : undefined
-                                    }
-                                    title={unavailable ? unavailableTitle : undefined}
-                                    tabIndex={-1}
-                                    onClick={() => {
-                                      if (unavailable || option.key === null) return;
-                                      togglePriceScaleAppearance(paneIndex, option.key, false);
-                                    }}
-                                  >
-                                    <span className="chart-scale-settings-check" aria-hidden="true">
-                                      {option.key && pane.priceScaleAppearance[option.key] && (
-                                        <Check size={17} strokeWidth={1.8} />
-                                      )}
-                                    </span>
-                                    <span className="chart-scale-settings-label">{option.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>,
-                            document.querySelector('.chart-terminal') ?? document.body
-                          )}
-                          <button
-                            ref={(node) => {
-                              const store = (scaleSettingsSubmenuTriggerRefs.current[paneIndex] ??= {});
-                              store.lines = node;
-                            }}
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitem"
-                            tabIndex={-1}
-                            data-scale-settings-submenu="lines"
-                            aria-expanded={scaleSettingsSubmenu === 'lines'}
-                            aria-haspopup="menu"
-                            onClick={() => {
-                              if (scaleSettingsSubmenu === 'lines') {
-                                closeScaleSettingsSubmenu(paneIndex, 'lines');
-                              } else {
-                                openScaleSettingsSubmenu(paneIndex, 'lines');
-                              }
-                            }}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true" />
-                            <span className="chart-scale-settings-label">Lines</span>
-                            <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
-                          </button>
-                          {scaleSettingsSubmenu === 'lines' &&
-                            createPortal(
-                            <div
-                              ref={(node) => {
-                                const store =
-                                  (scaleSettingsSubmenuMenuRefs.current[paneIndex] ??= {});
-                                store.lines = node;
-                              }}
-                              className="chart-scale-settings-submenu chart-scale-settings-submenu-lines"
-                              data-chart-scale-settings-overlay="true"
-                              data-compact={
-                                scaleSettingsSubmenuPlacement?.paneIndex === paneIndex &&
-                                scaleSettingsSubmenuPlacement.compact
-                                  ? 'true'
-                                  : 'false'
-                              }
-                              data-price-scale-position={pane.priceScaleAppearance.position}
-                              data-scale-settings-submenu-menu="lines"
-                              role="menu"
-                              aria-label="Price scale lines"
-                              style={
-                                scaleSettingsSubmenuPlacement?.paneIndex === paneIndex
-                                  ? {
-                                      left: scaleSettingsSubmenuPlacement.left,
-                                      top: scaleSettingsSubmenuPlacement.top,
-                                      maxHeight: scaleSettingsSubmenuPlacement.maxHeight,
-                                    }
-                                  : { visibility: 'hidden' }
-                              }
-                              onKeyDown={(event) =>
-                                handleScaleSettingsSubmenuKeyDown(paneIndex, 'lines', event)
-                              }
-                            >
-                              <button
-                                type="button"
-                                className="chart-scale-settings-item chart-scale-settings-submenu-back"
-                                role="menuitem"
-                                tabIndex={-1}
-                                onClick={() => closeScaleSettingsSubmenu(paneIndex, 'lines')}
-                              >
-                                <span className="chart-scale-settings-check" aria-hidden="true">
-                                  <ChevronLeft size={16} strokeWidth={1.8} />
-                                </span>
-                                <span className="chart-scale-settings-label">
-                                  Back to price scale settings
-                                </span>
-                              </button>
-                              <span
-                                id={`price-scale-lines-unavailable-${paneIndex}`}
-                                className="sr-only"
-                              >
-                                Unavailable for this feed or chart history.
-                              </span>
-                              <span
-                                id={`price-scale-current-display-disabled-${paneIndex}`}
-                                className="sr-only"
-                              >
-                                Enable Current price display in More settings to use this option.
-                              </span>
-                              {PRICE_SCALE_LINE_OPTIONS.map((option) => {
-                                const currentDisplayDisabled =
-                                  !chartSettings.showCurrentPriceLine &&
-                                  option.key === 'showLastPriceLine';
-                                const unavailable =
-                                  option.key === null ||
-                                  (option.requiresPreviousClose === true &&
-                                    !hasPreviousSessionClose) ||
-                                  currentDisplayDisabled;
-                                return (
-                                  <button
-                                    key={option.label}
-                                    type="button"
-                                    className="chart-scale-settings-item"
-                                    role="menuitemcheckbox"
-                                    aria-checked={
-                                      option.key ? pane.priceScaleAppearance[option.key] : false
-                                    }
-                                    aria-disabled={unavailable}
-                                    aria-describedby={
-                                      unavailable
-                                        ? currentDisplayDisabled
-                                          ? `price-scale-current-display-disabled-${paneIndex}`
-                                          : `price-scale-lines-unavailable-${paneIndex}`
-                                        : undefined
-                                    }
-                                    title={
-                                      unavailable
-                                        ? currentDisplayDisabled
-                                          ? 'Enable Current price display in More settings'
-                                          : 'Unavailable for this feed or chart history'
-                                        : undefined
-                                    }
-                                    tabIndex={-1}
-                                    onClick={() => {
-                                      if (unavailable || option.key === null) return;
-                                      togglePriceScaleAppearance(paneIndex, option.key, false);
-                                    }}
-                                  >
-                                    <span className="chart-scale-settings-check" aria-hidden="true">
-                                      {option.key && pane.priceScaleAppearance[option.key] && (
-                                        <Check size={17} strokeWidth={1.8} />
-                                      )}
-                                    </span>
-                                    <span className="chart-scale-settings-label">{option.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>,
-                            document.querySelector('.chart-terminal') ?? document.body
-                          )}
-                          <div className="chart-scale-settings-separator" role="separator" />
-                          <button
-                            type="button"
-                            className="chart-scale-settings-item"
-                            role="menuitem"
-                            tabIndex={-1}
-                            onClick={() => openMorePriceScaleSettings(paneIndex)}
-                          >
-                            <span className="chart-scale-settings-check" aria-hidden="true" />
-                            <span className="chart-scale-settings-label">More settings…</span>
-                          </button>
-                        </div>,
-                        document.querySelector('.chart-terminal') ?? document.body
-                      )}
-                      </div>
-                    )}
-                  </>
-                }
-                canvasProps={{
-                  'aria-label': `${formatSymbol(pane.symbol, symbolSearchOptions)} ${pane.timeframe} chart pane ${paneIndex + 1}`,
-                  'data-active-pane': activePaneIndex === paneIndex ? 'true' : 'false',
-                  'data-active-drawing-tool': activeDrawingTool ?? '',
-                  'data-cursor-tool': cursorTool,
-                  'data-drag-mode': pane.dragMode,
-                  'data-drawing-drag-mode':
-                    drawingDragRef.current.paneIndex === paneIndex ? drawingDragRef.current.mode : 'none',
-                  'data-drawing-hover-target': hoverState.drawingHoverTarget ?? 'none',
-                  'data-drawings-count': getPaneDrawingCount(paneIndex),
-                  'data-price-scale-mode': pane.priceScaleMode,
-                  'data-price-scale-position': pane.priceScaleAppearance.position,
-                  'data-price-scale-last-label': pane.priceScaleAppearance.showLastPriceLabel ? 'true' : 'false',
-                  'data-price-scale-last-line': pane.priceScaleAppearance.showLastPriceLine ? 'true' : 'false',
-                  'data-price-scale-auto': autoPriceScale ? 'true' : 'false',
-                  'data-price-to-bar-ratio': currentPriceToBarRatio?.toString() ?? '',
-                  'data-price-to-bar-ratio-locked': pane.lockedPriceToBarRatio ? 'true' : 'false',
-                  'data-manual-price-scale': pane.manualPriceRange ? 'true' : 'false',
-                  'data-pointer-area': hoverState.pointerArea,
-                  'data-price-max': pane.manualPriceRange ? pane.manualPriceRange.maxPrice.toFixed(2) : '',
-                  'data-price-min': pane.manualPriceRange ? pane.manualPriceRange.minPrice.toFixed(2) : '',
-                  'data-selected-drawing': getSelectedDrawingStateLabel(paneIndex),
-                  'data-view-end': pane.viewRange.endIndex.toFixed(2),
-                  'data-view-start': pane.viewRange.startIndex.toFixed(2),
-                  tabIndex: 0,
-                  style: { cursor: getCanvasCursor(paneIndex, pane) },
-                  onFocus: () => {
-                    setActivePaneIndex(paneIndex);
-                  },
-                  onMouseMove: (event) => handleMouseMove(paneIndex, event),
-                  onMouseDown: (event) => handleMouseDown(paneIndex, event),
-                  onMouseUp: handleMouseUp,
-                  onMouseLeave: (event) => handleMouseLeave(paneIndex, event),
-                  onTouchStart: (event) => handleTouchStart(paneIndex, event),
-                  onTouchMove: (event) => handleTouchMove(paneIndex, event),
-                  onTouchEnd: (event) => handleTouchEnd(paneIndex, event),
-                  onTouchCancel: (event) => handleTouchCancel(paneIndex, event),
-                }}
-              >
-                {renderPaneOverlays(paneIndex, activePaneIndex === paneIndex)}
-              </ChartPane>
-            );
-          })}
-        </div>
-        {renderWidgetbar()}
-        {renderContentToolDialog()}
-        {renderReplayToolbar()}
-      </section>
-      {renderReplayDialogs()}
-      {/* Gated before it is lazily imported: rendering it unconditionally with an `open`
-          prop would download the chunk for every visitor whether or not they ever open it. */}
-      {indicatorEditorOpen && (
-        <IndicatorEditorDialog
-          open={indicatorEditorOpen}
-          onClose={closeIndicatorEditor}
-          onSave={saveProScriptIndicator}
-        />
-      )}
-      {strategyLabOpen && (
-        <StrategyLab
-          candles={activePane.candles}
-          symbol={formatSymbol(activePane.symbol, symbolSearchOptions)}
-          timeframe={activePane.timeframe}
-          onClose={() => setStrategyLabOpen(false)}
-        />
-      )}
+      <ChartStage
+        activeDrawingTool={activeDrawingTool}
+        activePane={activePane}
+        activePaneIndex={activePaneIndex}
+        canvasRefs={canvasRefs}
+        chartSettings={chartSettings}
+        closeIndicatorEditor={closeIndicatorEditor}
+        closeScaleSettingsMenu={closeScaleSettingsMenu}
+        closeScaleSettingsSubmenu={closeScaleSettingsSubmenu}
+        cursorTool={cursorTool}
+        displayPanes={displayPanes}
+        drawingDragRef={drawingDragRef}
+        formatSymbol={formatSymbol}
+        getCanvasCursor={getCanvasCursor}
+        getCollapsedPaneRowIds={getCollapsedPaneRowIds}
+        getCurrentPriceRange={getCurrentPriceRange}
+        getCursorToolCanvasCursor={getCursorToolCanvasCursor}
+        getIndicatorLegendName={getIndicatorLegendName}
+        getIndicatorPaneDrawingCount={getIndicatorPaneDrawingCount}
+        getPaneDrawingCount={getPaneDrawingCount}
+        getPaneHoverState={getPaneHoverState}
+        getPaneStackRowOrder={getPaneStackRowOrder}
+        getPaneStackSizes={getPaneStackSizes}
+        getPaneTimeScaleOwnerRowId={getPaneTimeScaleOwnerRowId}
+        getPreviousSessionClose={getPreviousSessionClose}
+        getSelectedDrawingStateLabel={getSelectedDrawingStateLabel}
+        getValidMaximizedPaneRowId={getValidMaximizedPaneRowId}
+        getVisibleOscillatorIndicatorsForPane={getVisibleOscillatorIndicatorsForPane}
+        handleIndicatorPaneMouseLeave={handleIndicatorPaneMouseLeave}
+        handleIndicatorPaneMouseMove={handleIndicatorPaneMouseMove}
+        handleIndicatorPaneResizeStart={handleIndicatorPaneResizeStart}
+        handleMouseDown={handleMouseDown}
+        handleMouseLeave={handleMouseLeave}
+        handleMouseMove={handleMouseMove}
+        handleMouseUp={handleMouseUp}
+        handlePaneRowDoubleClick={handlePaneRowDoubleClick}
+        handleScaleSettingsMenuKeyDown={handleScaleSettingsMenuKeyDown}
+        handleScaleSettingsSubmenuKeyDown={handleScaleSettingsSubmenuKeyDown}
+        handleTouchCancel={handleTouchCancel}
+        handleTouchEnd={handleTouchEnd}
+        handleTouchMove={handleTouchMove}
+        handleTouchStart={handleTouchStart}
+        indicatorEditorOpen={indicatorEditorOpen}
+        indicatorPaneRowRefs={indicatorPaneRowRefs}
+        indicatorPaneStackRefs={indicatorPaneStackRefs}
+        legendRenderVersion={legendRenderVersion}
+        movePaneRow={movePaneRow}
+        movePriceScale={movePriceScale}
+        openMorePriceScaleSettings={openMorePriceScaleSettings}
+        openScaleSettingsSubmenu={openScaleSettingsSubmenu}
+        removeIndicator={removeIndicator}
+        renderContentToolDialog={renderContentToolDialog}
+        renderDrawingTextEditor={renderDrawingTextEditor}
+        renderDrawingToolRail={renderDrawingToolRail}
+        renderPaneOverlays={renderPaneOverlays}
+        renderReplayDialogs={renderReplayDialogs}
+        renderReplayToolbar={renderReplayToolbar}
+        renderWidgetbar={renderWidgetbar}
+        requestLegendRender={requestLegendRender}
+        resetView={resetView}
+        saveProScriptIndicator={saveProScriptIndicator}
+        scaleSettingsMenuPlacement={scaleSettingsMenuPlacement}
+        scaleSettingsMenuRefs={scaleSettingsMenuRefs}
+        scaleSettingsPaneIndex={scaleSettingsPaneIndex}
+        scaleSettingsSubmenu={scaleSettingsSubmenu}
+        scaleSettingsSubmenuMenuRefs={scaleSettingsSubmenuMenuRefs}
+        scaleSettingsSubmenuPlacement={scaleSettingsSubmenuPlacement}
+        scaleSettingsSubmenuTriggerRefs={scaleSettingsSubmenuTriggerRefs}
+        scaleSettingsTriggerRefs={scaleSettingsTriggerRefs}
+        scrollPaneView={scrollPaneView}
+        selectPriceScaleMode={selectPriceScaleMode}
+        selectedLayout={selectedLayout}
+        selectedLayoutCells={selectedLayoutCells}
+        setActivePaneIndex={setActivePaneIndex}
+        setIndicatorCanvasRef={setIndicatorCanvasRef}
+        setScaleSettingsMenuPlacement={setScaleSettingsMenuPlacement}
+        setScaleSettingsPaneIndex={setScaleSettingsPaneIndex}
+        setScaleSettingsSubmenu={setScaleSettingsSubmenu}
+        setScaleSettingsSubmenuPlacement={setScaleSettingsSubmenuPlacement}
+        setStrategyLabOpen={setStrategyLabOpen}
+        strategyLabOpen={strategyLabOpen}
+        symbolSearchOptions={symbolSearchOptions}
+        toggleAutoPriceScale={toggleAutoPriceScale}
+        toggleInvertPriceScale={toggleInvertPriceScale}
+        togglePaneRowCollapsed={togglePaneRowCollapsed}
+        togglePaneRowMaximized={togglePaneRowMaximized}
+        togglePriceScaleAppearance={togglePriceScaleAppearance}
+        togglePriceToBarRatioLock={togglePriceToBarRatioLock}
+        toggleScalePriceChartOnly={toggleScalePriceChartOnly}
+        zoomPaneView={zoomPaneView}
+      />
     </main>
   );
 }
