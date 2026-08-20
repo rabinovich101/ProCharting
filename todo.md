@@ -3082,7 +3082,7 @@ Implementation choices:
 - [x] Run formatting/diff checks, TypeScript, relevant Playwright coverage, lint, and production build.
 - [x] Verify the high-indicator interaction in Playwright, inspect the control visually in the browser,
   and check DevTools console/layout state while exercising collapse/expand and row-hover behavior.
-- [ ] Remove temporary browser/Playwright artifacts, review the final diff, commit, push, and confirm
+- [x] Remove temporary browser/Playwright artifacts, review the final diff, commit, push, and confirm
   the working tree contains only the other agent's pre-existing changes.
 
 ## Review
