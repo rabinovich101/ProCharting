@@ -1341,6 +1341,26 @@ calculator headlessly for its `trendlineResistanceDistance` / `trendlineSupportD
 see *Auto Trend Lines: how far price is from a sloped line* under the scanner — which is why that
 "currently valid only" contract is also what bounds how stale a break the scanner can find.
 
+## Built-in Supertrend
+
+The built-in Supertrend follows TradingView's Pine v6 `ta.supertrend(factor, atrPeriod)` state
+machine bar for bar: true range is smoothed with Wilder RMA, raw `hl2 ± factor × ATR` bands are
+carried from their prior finalized values using Pine's `nz(..., 0)` behavior, and reversals compare
+the close strictly against the finalized current band. Direction retains Pine's convention of
+`+1` for downtrend and `-1` for uptrend, including downtrend initialization while the prior ATR is
+unavailable.
+
+The computed output mirrors the supplied Pine plot contract rather than exposing one recolored
+line. It contains null-gapped `Up Trend` and `Down Trend` series, suppresses the first dataset bar,
+and retains a hidden `(open + close) / 2` `Body Middle` series solely as the boundary for separate
+10%-opacity green and red fills. Hidden computed lines remain available to the generic fill painter
+but are excluded from strokes, legends, autoscaling, and magnet snapping. Because fills flush every
+run at a null endpoint, they have the same non-bridging behavior as Pine's `fillgaps = false`.
+Supertrend alone accepts Pine's input bounds—ATR length at least `1` and factor at least `0.01` in
+`0.01` steps—without inheriting the generic indicator caps. Pine `alertcondition()` declarations
+register alert choices rather than calculating the plotted series; indicator-trigger alert
+registration remains outside the chart's current static alerts surface.
+
 ## Custom ProScript Indicators
 
 The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the chart's built-in and community indicator UI is account-gated; publication additionally requires a valid account session.

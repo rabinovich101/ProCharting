@@ -1,3 +1,46 @@
+# TradingView-identical Supertrend
+
+Goal: make the built-in Supertrend indicator match the supplied Pine Script v6
+`ta.supertrend(factor, atrPeriod)` calculation and visual plot contract while keeping the
+change isolated to the existing indicator model, painter behavior, settings, and tests.
+
+- [x] Port TradingView's Supertrend state machine exactly: Wilder ATR, `hl2` bands,
+      carried final bands, downtrend initialization, current-band reversal checks, and
+      Pine's `-1 = uptrend` / `+1 = downtrend` direction convention.
+- [x] Match the supplied script's rendered series: separate line-break Up Trend and Down
+      Trend plots, first-chart-bar suppression, hidden `(open + close) / 2` body midpoint,
+      and non-gap-filling green/red backgrounds at 90 Pine transparency.
+- [x] Align Supertrend-specific defaults and settings with the script (`10`, `3.0`, factor
+      minimum/step `0.01`) without changing the limits or rendering of unrelated indicators.
+- [x] Add independent Pine-reference and computed-plot regression coverage, including
+      initialization, direction changes, current-band reversal edge cases, hidden midpoint,
+      split plots, fills, defaults, and input normalization.
+- [x] Update `ARCHITECTURE.md` with the Supertrend calculation/rendering contract and the
+      hidden computed-line behavior used by fills.
+- [x] Run focused indicator tests, TypeScript, touched-file lint/format checks, diff checks,
+      and a clean production build.
+- [x] Exercise Supertrend in Chromium with Playwright/agent-browser, inspect the rendered
+      canvas and settings through devtools, require zero page/console errors, and remove all
+      generated browser/build artifacts.
+- [ ] Review the complete diff, commit only task files, push the current branch, fetch, and
+      prove the worktree is clean and synchronized with `origin`.
+
+## Review
+
+Implemented Pine-exact Supertrend math and direction signs, separate null-gapped Up/Down plots,
+the hidden body-midpoint fill boundary, non-bridged 10%-opacity fills, Pine colors/defaults, and
+Supertrend-only input bounds. Hidden computed lines are excluded from strokes, legends, scale
+fitting, and magnet snapping while remaining available to the generic fill painter.
+
+Verification passed: all 112,928 indicator checks (including explicit current-band and strict
+equality reversal vectors), TypeScript, lint, `git diff --check`, production build, and the focused
+Chromium regression. Agent-browser/devtools confirmed the live `10`/`3` defaults, `1` and `0.01`
+minima, `0.01` factor step, absent maxima, exactly two visible styles/legend values, both Pine
+colors on a nonblank canvas, and no page, console, or same-origin response errors. Temporary
+browser screenshots and Playwright artifacts were removed. Pine `alertcondition()` declarations
+register alert choices rather than alter the series; the direction-transition semantics match,
+while alert registration remains outside the application's current static alerts surface.
+
 # Remove Support & Resistance (Touches) indicator
 
 Goal: remove the touch-count support/resistance indicator from the product while preserving

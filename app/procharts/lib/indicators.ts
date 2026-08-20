@@ -178,6 +178,8 @@ export interface IndicatorLineSeries {
   label: string;
   color: string;
   values: Array<number | null>;
+  /** Keep this series available to fills without drawing or exposing it as an indicator value. */
+  hidden?: boolean;
   style?: IndicatorLineStyle;
   lineWidth?: number;
   colors?: Array<string | null>;
@@ -868,42 +870,43 @@ export const calculateDonchianSeries = (candles: Candle[], period: number) => {
 
 export const calculateSupertrendSeries = (candles: Candle[], atrPeriod: number, factor: number) => {
   const atr = averageTrueRangeValues(candles, atrPeriod);
+  const upperBand = emptySeries(candles.length);
+  const lowerBand = emptySeries(candles.length);
   const supertrend = emptySeries(candles.length);
   const direction: Array<1 | -1 | null> = new Array(candles.length).fill(null);
-  let prevUpper: number | null = null;
-  let prevLower: number | null = null;
-  let prevTrend: 1 | -1 = 1;
-  let started = false;
 
   candles.forEach((candle, index) => {
     const atrValue = atr[index];
-    if (atrValue === null) return;
-
     const mid = (candle.high + candle.low) / 2;
-    let upper = mid + factor * atrValue;
-    let lower = mid - factor * atrValue;
-    const previousClose = candles[index - 1]?.close ?? candle.close;
+    let upper = atrValue === null ? null : mid + factor * atrValue;
+    let lower = atrValue === null ? null : mid - factor * atrValue;
+    const previousClose = candles[index - 1]?.close;
+    const previousUpper = upperBand[index - 1] ?? 0;
+    const previousLower = lowerBand[index - 1] ?? 0;
 
-    if (started) {
-      if (prevLower !== null && !(lower > prevLower || previousClose < prevLower)) lower = prevLower;
-      if (prevUpper !== null && !(upper < prevUpper || previousClose > prevUpper)) upper = prevUpper;
-    }
+    const keepRawLower =
+      (lower !== null && lower > previousLower) ||
+      (previousClose !== undefined && previousClose < previousLower);
+    const keepRawUpper =
+      (upper !== null && upper < previousUpper) ||
+      (previousClose !== undefined && previousClose > previousUpper);
+    if (!keepRawLower) lower = previousLower;
+    if (!keepRawUpper) upper = previousUpper;
 
-    let trend: 1 | -1;
-    if (!started) {
-      trend = 1;
-      started = true;
-    } else if (prevTrend === -1) {
-      trend = candle.close > prevUpper! ? 1 : -1;
+    upperBand[index] = upper;
+    lowerBand[index] = lower;
+
+    let trendDirection: 1 | -1;
+    if (atr[index - 1] === null || atr[index - 1] === undefined) {
+      trendDirection = 1;
+    } else if (supertrend[index - 1] === previousUpper) {
+      trendDirection = candle.close > upper! ? -1 : 1;
     } else {
-      trend = candle.close < prevLower! ? -1 : 1;
+      trendDirection = candle.close < lower! ? 1 : -1;
     }
 
-    supertrend[index] = trend === 1 ? lower : upper;
-    direction[index] = trend;
-    prevUpper = upper;
-    prevLower = lower;
-    prevTrend = trend;
+    supertrend[index] = trendDirection === -1 ? lower : upper;
+    direction[index] = trendDirection;
   });
 
   return { supertrend, direction };
@@ -2319,7 +2322,13 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
   const highs = getCandleHighs(candles);
   const lows = getCandleLows(candles);
   const volumes = getCandleVolumes(candles);
-  const period = sanitizePeriod(settings.period, defaults.period ?? 20);
+  const isSupertrend = definition.formula === 'supertrend';
+  const period = sanitizePeriod(
+    settings.period,
+    defaults.period ?? 20,
+    1,
+    isSupertrend ? Number.MAX_SAFE_INTEGER : 500
+  );
   const period2 = sanitizePeriod(settings.period2, defaults.period2 ?? 20);
   const period3 = sanitizePeriod(settings.period3, defaults.period3 ?? 20);
   const period4 = sanitizePeriod(settings.period4, defaults.period4 ?? 20);
@@ -2332,7 +2341,12 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     definition.formula === 'macd' ? 50 : 500
   );
   const stdDev = sanitizeFloat(settings.stdDev, defaults.stdDev ?? 2, 0.1, 10);
-  const multiplier = sanitizeFloat(settings.multiplier, defaults.multiplier ?? 2, 0.1, 50);
+  const multiplier = sanitizeFloat(
+    settings.multiplier,
+    defaults.multiplier ?? 2,
+    isSupertrend ? 0.01 : 0.1,
+    isSupertrend ? Number.MAX_VALUE : 50
+  );
   const percent = sanitizeFloat(settings.percent, defaults.percent ?? 10, 0.01, 100);
   const offsetValue = sanitizeFloat(settings.offset, defaults.offset ?? 0, -100, 100);
   const sigma = sanitizeFloat(settings.sigma, defaults.sigma ?? 6, 0.1, 100);
@@ -2594,15 +2608,36 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
 
     case 'supertrend': {
       const { supertrend, direction } = calculateSupertrendSeries(candles, period, multiplier);
-      const colors = direction.map((trend) => (trend === null ? null : trend === 1 ? color : secondaryColor));
+      const plottedSupertrend = supertrend.map((value, index) => (index === 0 ? null : value));
+      const upTrend = plottedSupertrend.map((value, index) => (direction[index] === -1 ? value : null));
+      const downTrend = plottedSupertrend.map((value, index) => (direction[index] === 1 ? value : null));
+      const bodyMiddle = candles.map((candle, index) =>
+        index === 0 ? null : (candle.open + candle.close) / 2
+      );
+
       return {
+        fills: [
+          { upper: 2, lower: 0, color: 'rgba(76, 175, 80, 0.1)' },
+          { upper: 2, lower: 1, color: 'rgba(242, 54, 69, 0.1)' },
+        ],
         lines: [
           {
-            label: 'Supertrend',
+            label: 'Up Trend',
             color,
-            values: supertrend,
-            colors,
-            lineWidth: 2,
+            values: upTrend,
+            lineWidth: 1,
+          },
+          {
+            label: 'Down Trend',
+            color: secondaryColor,
+            values: downTrend,
+            lineWidth: 1,
+          },
+          {
+            label: 'Body Middle',
+            color: 'rgba(0, 0, 0, 0)',
+            hidden: true,
+            values: bodyMiddle,
           },
         ],
       };
@@ -4916,7 +4951,7 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     category: 'Trend',
     pane: 'price',
     formula: 'supertrend',
-    defaults: { period: 10, multiplier: 3, color: '#089981', secondaryColor: '#f23645' },
+    defaults: { period: 10, multiplier: 3, color: '#4caf50', secondaryColor: '#f23645' },
   },
   {
     id: 'twap',

@@ -553,8 +553,8 @@ export function IndicatorSettingsFields({
           <span>{settingLabel('period')}</span>
           <input
             type="number"
-            min={periodLimits.min}
-            max={periodLimits.max}
+            min={definition.formula === 'supertrend' ? 1 : periodLimits.min}
+            max={definition.formula === 'supertrend' ? undefined : periodLimits.max}
             value={
               automaticTrendLineValues
                 ? automaticTrendLineInputDrafts.period ?? String(automaticTrendLineValues.period)
@@ -733,9 +733,9 @@ export function IndicatorSettingsFields({
           <span>{settingLabel('multiplier')}</span>
           <input
             type="number"
-            min={multiplierLimits.min}
-            max={multiplierLimits.max}
-            step={multiplierLimits.step}
+            min={definition.formula === 'supertrend' ? 0.01 : multiplierLimits.min}
+            max={definition.formula === 'supertrend' ? undefined : multiplierLimits.max}
+            step={definition.formula === 'supertrend' ? 0.01 : multiplierLimits.step}
             value={
               automaticTrendLineValues
                 ? automaticTrendLineInputDrafts.multiplier ??
