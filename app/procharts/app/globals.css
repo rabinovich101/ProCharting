@@ -3037,6 +3037,12 @@ button.watchlist-advanced-row:hover {
   font-style: normal;
 }
 
+.chart-brand-row {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+}
+
 .chart-brand-badge {
   background: transparent;
   border: 0;
@@ -3051,6 +3057,38 @@ button.watchlist-advanced-row:hover {
   pointer-events: none;
   position: relative;
   width: 140px;
+}
+
+.indicator-legend-toggle {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 24px;
+  justify-content: center;
+  outline: 0;
+  padding: 0;
+  width: 24px;
+}
+
+.indicator-legend-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.indicator-legend-toggle:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  color: var(--text-strong);
+}
+
+.indicator-legend-toggle svg {
+  height: 15px;
+  stroke-width: 1.8;
+  width: 15px;
 }
 
 .chart-brand-badge::after {
@@ -3184,8 +3222,16 @@ button.watchlist-advanced-row:hover {
   max-height: min(38vh, 188px);
   overflow-y: auto;
   padding-right: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   top: 8px;
+}
+
+.indicator-legend-overlay-price::-webkit-scrollbar {
+  display: none;
+}
+
+.indicator-legend-overlay-price[data-collapsed='true'] {
+  display: none;
 }
 
 .indicator-legend-overlay-price[data-instrument-legend-line='visible'] {

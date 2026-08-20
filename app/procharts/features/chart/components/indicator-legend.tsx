@@ -17,6 +17,7 @@ import {
   type IndicatorComputedSeries,
   type IndicatorDefinition,
 } from '@/lib/indicators';
+import { useIndicatorLegendCollapse } from './indicator-legend-collapse-context';
 
 interface IndicatorLegendProps {
   paneIndex: number;
@@ -75,9 +76,10 @@ interface IndicatorLegendProps {
  * TradingView. Each row carries the title/inputs/values TradingView shows and the four
  * hover actions (hide, settings, remove, more).
  *
- * It owns no state. `setMoreTarget`/`setSettingsTarget` and the six indicator mutators come
- * down as props, so a legend interaction re-renders `ChartWorkspace` and trips the chart's
- * dirty gate — the invariant the `paintsAfterHideSma` probe pins.
+ * Its pane-local collapsed state comes from `PaneOverlays`. `setMoreTarget`/`setSettingsTarget`
+ * and the six indicator mutators still come down as props, so row interactions re-render
+ * `ChartWorkspace` and trip the chart's dirty gate — the invariant the `paintsAfterHideSma`
+ * probe pins.
  */
 export function IndicatorLegend({
   paneIndex,
@@ -108,6 +110,7 @@ export function IndicatorLegend({
   removeIndicator,
   moveIndicator,
 }: IndicatorLegendProps) {
+  const { collapsed: indicatorLegendCollapsed } = useIndicatorLegendCollapse();
   const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(paneIndex);
   const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
   const paneIndicators = getIndicatorsForPane(paneIndex);
@@ -350,10 +353,13 @@ export function IndicatorLegend({
       >
         {priceIndicators.length > 0 && (
           <div
+            id={`price-indicator-legend-${paneIndex}`}
             className="indicator-legend-overlay indicator-legend-overlay-price"
             data-visual-pane="price"
+            data-collapsed={indicatorLegendCollapsed}
             data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
             data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
+            aria-hidden={indicatorLegendCollapsed}
             aria-label={`Price indicators pane ${paneIndex + 1}`}
         >
           {priceIndicators.map((indicator) => renderLegendRow(indicator, 'below', priceIndicatorIds))}

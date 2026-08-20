@@ -2990,3 +2990,71 @@ Implementation choices:
   P0/P1/P2 drift; project-root `design-qa.md` ends with `final result: passed`.
 - Preserved the final comparison evidence under the Codex visualization workspace, removed
   temporary captures and Playwright output, and completed the delivery commit/push workflow.
+
+---
+
+# Collapsible Indicator Legend Without Visible Scrollbar — 2026-08-20
+
+## Goal
+
+Remove the unstable vertical scrollbar that appears inside the price-indicator legend when many
+indicators are active, and add a fixed up/down-arrow control beside the primary chart logo that
+collapses and expands the legend rows without changing the plotted indicators.
+
+## Source audit and implementation decisions
+
+- [x] Inspect the 13.08-second, 1914 × 1004 reference recording and distinguish the jumping gray
+  scrollbar thumb from the chart crosshair, axes, and indicator plots.
+- [x] Trace the legend ownership through `ChartWorkspace`, `InstrumentLegend`, `IndicatorLegend`,
+  and the related overlay CSS before choosing the smallest shared-state boundary.
+- [x] Confirm the root cause: `.indicator-legend-overlay-price` caps its height and uses
+  `overflow-y: auto`, while the scroll container's width follows dynamic legend values and
+  hover-revealed actions, causing its visible scrollbar to jump horizontally.
+- [x] Preserve wheel/touch access to overflowing rows and hide only the scrollbar chrome; removing
+  overflow entirely would let a long legend cover the chart and make lower rows unreachable.
+
+Implementation choices:
+
+- Keep one transient collapse boolean in the per-pane `PaneOverlays` boundary, the nearest shared
+  owner of the logo-owning instrument legend and the price-indicator legend. A focused context
+  avoids routing display-only state through the actively changing `ChartWorkspace` surface.
+- Put the control in a dedicated logo row, immediately after the logo, so changing values and row
+  hover actions cannot shift it. Use a semantic button with `aria-expanded`, a descriptive label,
+  and the project's existing Lucide chevrons.
+- Collapse only the price-pane legend stack that appears under the primary logo. Do not toggle
+  indicator visibility, remove indicators, alter plots, or change oscillator-pane layout.
+- Keep the state session-local: this is a compact viewing action, not a chart-layout preference.
+
+## Implementation checklist
+
+- [x] Add pane-local collapsed state and expose it only to the two legend components that need it.
+- [x] Add the stable logo/header row and accessible up/down chevron toggle.
+- [x] Suppress scrollbar chrome in Firefox/WebKit while retaining `overflow-y: auto` behavior.
+- [x] Add focused Playwright coverage for overflow, hidden scrollbar chrome, collapse/expand labels,
+  arrow direction, restored rows, and unchanged indicator plots.
+- [x] Update `ARCHITECTURE.md` with the legend-state ownership and scroll/collapse contract.
+- [x] Run formatting/diff checks, TypeScript, relevant Playwright coverage, lint, and production build.
+- [x] Verify the high-indicator interaction in Playwright, inspect the control visually in the browser,
+  and check DevTools console/layout state while exercising collapse/expand and row-hover behavior.
+- [ ] Remove temporary browser/Playwright artifacts, review the final diff, commit, push, and confirm
+  the working tree contains only the other agent's pre-existing changes.
+
+## Review
+
+- Replaced the visible thin scrollbar with cross-browser hidden scrollbar chrome while preserving
+  real `overflow-y: auto` scrolling for long price-indicator stacks.
+- Added pane-local collapse state at `PaneOverlays`, a fixed logo-row chevron with correct
+  `aria-controls`/`aria-expanded`/accessible names, and a presentation-only collapse that leaves
+  active indicator data, plotted pixels, oscillator panes, and row controls unchanged.
+- Added a nine-price-indicator Playwright regression that proves the container genuinely overflows,
+  remains scrollable, exposes no scrollbar chrome, keeps the logo toggle fixed during row hover,
+  flips up/down arrows, restores all rows, preserves the nine-active count, and leaves canvas pixels
+  byte-identical across collapse.
+- Passed `git diff --check`, focused Prettier validation for the new module, TypeScript, lint with zero
+  warnings/errors, the focused regression, the complete 10-test indicator-pane suite, and a production
+  build (including 28/28 static pages and Pagefind postbuild). The isolated build reported only the
+  repository's lockfile/Turbopack and build-time ESLint-installation notices plus expected Nextra
+  Git-timestamp warnings from the temporary detached worktree; the standalone lint command passed.
+- In-app Browser and DevTools verification found a 4px logo-to-button gap, zero vertical-center drift,
+  correct expanded/collapsed DOM states, computed `scrollbar-width: none`, and zero console warnings
+  or errors. The temporary validation worktree and its build/test artifacts were removed.

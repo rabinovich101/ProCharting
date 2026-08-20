@@ -1,4 +1,4 @@
-import { Check, Settings } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { ProChartingLogo } from '@/components/brand-logo';
@@ -12,6 +12,7 @@ import type {
   Palette,
   SettingsTab,
 } from '@/features/chart/types/rendering';
+import { useIndicatorLegendCollapse } from './indicator-legend-collapse-context';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, type MarketSession } from './market-session';
 
 /** Where the legend's right-click menu opened, and which pane owns it. */
@@ -68,8 +69,9 @@ interface InstrumentLegendProps {
  * pre-resolved `symbolLabel`, which cannot be used here because the symbol comes from the
  * snapshot this component fetches itself.
  *
- * It owns no state: `setActivePaneIndex`/`setLegendMenu` come down as props so a legend
- * interaction still re-renders `ChartWorkspace` and trips the chart's dirty gate.
+ * Pane-local indicator-collapse state comes from `PaneOverlays`; the menu setters still come
+ * down as props so a context-menu interaction re-renders `ChartWorkspace` and trips the chart's
+ * dirty gate.
  */
 export function InstrumentLegend({
   paneIndex,
@@ -82,6 +84,8 @@ export function InstrumentLegend({
   setActivePaneIndex,
   setLegendMenu,
 }: InstrumentLegendProps) {
+  const { collapsed: indicatorLegendCollapsed, toggle: toggleIndicatorLegendCollapsed } =
+    useIndicatorLegendCollapse();
   const {
     pane,
     legendCandle,
@@ -100,9 +104,15 @@ export function InstrumentLegend({
     showVolumeValue,
     showLastDayChange,
     showChartLogo,
+    showIndicatorLegend,
+    showIndicatorLegendTitles,
+    showIndicatorLegendInputs,
   } = chartSettings;
   const showLegendLine = showSymbolTitle || showStatusLine || showVolumeValue || showLastDayChange;
   const showPrimaryChartLogo = paneIndex === 0 && showChartLogo;
+  const showIndicatorLegendToggle =
+    showPrimaryChartLogo &&
+    (showIndicatorLegend || showIndicatorLegendTitles || showIndicatorLegendInputs);
   if (!showLegendLine && !showPrimaryChartLogo) return null;
 
   const timeframeLabel = formatTimeframeLabel(pane.timeframe);
@@ -202,8 +212,29 @@ export function InstrumentLegend({
         </div>
       )}
       {showPrimaryChartLogo && (
-        <div className="chart-brand-badge" aria-hidden="true">
-          <ProChartingLogo className="chart-brand-logo" />
+        <div className="chart-brand-row">
+          <div className="chart-brand-badge" aria-hidden="true">
+            <ProChartingLogo className="chart-brand-logo" />
+          </div>
+          {showIndicatorLegendToggle && (
+            <button
+              type="button"
+              className="indicator-legend-toggle"
+              aria-controls={`price-indicator-legend-${paneIndex}`}
+              aria-expanded={!indicatorLegendCollapsed}
+              aria-label={
+                indicatorLegendCollapsed ? 'Expand indicator legend' : 'Collapse indicator legend'
+              }
+              title={indicatorLegendCollapsed ? 'Expand indicators' : 'Collapse indicators'}
+              onClick={toggleIndicatorLegendCollapsed}
+            >
+              {indicatorLegendCollapsed ? (
+                <ChevronDown aria-hidden="true" />
+              ) : (
+                <ChevronUp aria-hidden="true" />
+              )}
+            </button>
+          )}
         </div>
       )}
     </div>

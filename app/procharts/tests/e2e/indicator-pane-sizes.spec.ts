@@ -209,6 +209,28 @@ const addOscillatorIndicators = async (page: Page) => {
   await waitForOscillatorPanes(page);
 };
 
+/** Seeds enough price overlays to overflow the compact legend without adding lower panes. */
+const addOverflowingPriceIndicators = async (page: Page) => {
+  await page.evaluate(() => {
+    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+    const layout = layouts[0];
+    layout.indicators = Array.from({ length: 9 }, (_unused, index) => ({
+      id: `legend-sma-${index}`,
+      definitionId: 'sma',
+      visible: true,
+      settings: {
+        period: 10 + index * 3,
+        source: 'close',
+        color: '#f5c84b',
+      },
+    }));
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+  });
+  await page.reload();
+  await expect(page.locator('#price-indicator-legend-0 .indicator-legend-row')).toHaveCount(9);
+};
+
 /** Drags the first divider down, which grows the price pane and shrinks the RSI pane. */
 const shrinkRsiPane = async (page: Page, distance = 60) => {
   const handle = page.locator('.chart-pane-resize-handle').first();
@@ -236,6 +258,70 @@ const openApp = async (page: Page, server: FakeLayoutServer) => {
 };
 
 test.describe('indicator pane sizes', () => {
+  test('overflowing price legend scrolls without chrome and collapses beside the logo', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOverflowingPriceIndicators(page);
+
+    const priceLegend = page.getByLabel('Price indicators pane 1');
+    const legendRows = priceLegend.locator('.indicator-legend-row');
+    const toggle = page.locator('.indicator-legend-toggle');
+    const priceCanvas = page.locator('.chart-price-pane-row > canvas').first();
+
+    await expect(priceLegend).toBeVisible();
+    await expect(legendRows).toHaveCount(9);
+    await expect(toggle).toHaveAccessibleName('Collapse indicator legend');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle.locator('.lucide-chevron-up')).toHaveCount(1);
+
+    const overflow = await priceLegend.evaluate((element) => {
+      const style = window.getComputedStyle(element);
+      return {
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+        scrollbarWidth: style.scrollbarWidth,
+      };
+    });
+    expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
+    expect(overflow.scrollbarWidth).toBe('none');
+
+    await priceLegend.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await priceLegend.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await priceLegend.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+
+    const toggleBoxBeforeHover = await toggle.boundingBox();
+    expect(toggleBoxBeforeHover).not.toBeNull();
+    await legendRows.first().hover();
+    await expect(legendRows.first().locator('.indicator-legend-actions')).toBeVisible();
+    const toggleBoxAfterHover = await toggle.boundingBox();
+    expect(toggleBoxAfterHover).not.toBeNull();
+    expect(Math.abs(toggleBoxAfterHover!.x - toggleBoxBeforeHover!.x)).toBeLessThan(1);
+    expect(Math.abs(toggleBoxAfterHover!.y - toggleBoxBeforeHover!.y)).toBeLessThan(1);
+
+    const canvasBeforeCollapse = await priceCanvas.evaluate((element) =>
+      (element as HTMLCanvasElement).toDataURL(),
+    );
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAccessibleName('Expand indicator legend');
+    await expect(toggle.locator('.lucide-chevron-down')).toHaveCount(1);
+    await expect(priceLegend).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Indicators, 9 active' })).toBeVisible();
+    expect(
+      await priceCanvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL()),
+    ).toBe(canvasBeforeCollapse);
+
+    await toggle.click();
+    await expect(toggle).toHaveAccessibleName('Collapse indicator legend');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(priceLegend).toBeVisible();
+    await expect(legendRows).toHaveCount(9);
+  });
+
   test('pane hover controls match TradingView and follow visual row order', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);
