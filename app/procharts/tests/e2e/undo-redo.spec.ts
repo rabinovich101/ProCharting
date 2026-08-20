@@ -20,6 +20,24 @@ const createMockKlines = () => {
   });
 };
 
+const createMockStockCandles = (basePrice: number) => {
+  const start = Date.UTC(2026, 0, 1, 0, 0, 0);
+
+  return Array.from({ length: 240 }, (_unused, index) => {
+    const open = basePrice + index * 0.1;
+    const close = open + 1;
+
+    return [
+      start + index * 86_400_000,
+      open,
+      Math.max(open, close) + 1.25,
+      Math.min(open, close) - 1.1,
+      close,
+      950_000 + index * 1_500,
+    ];
+  });
+};
+
 const installAppMocks = async (page: Page) => {
   await page.addInitScript(() => {
     class MockWebSocket {
@@ -42,7 +60,27 @@ const installAppMocks = async (page: Page) => {
       send() {}
     }
 
-    Object.assign(window, { WebSocket: MockWebSocket });
+    class MockEventSource extends EventTarget {
+      static readonly CONNECTING = 0;
+      static readonly OPEN = 1;
+      static readonly CLOSED = 2;
+
+      readyState = MockEventSource.OPEN;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onopen: ((event: Event) => void) | null = null;
+
+      constructor(readonly url: string) {
+        super();
+        window.setTimeout(() => this.onopen?.(new Event('open')), 0);
+      }
+
+      close() {
+        this.readyState = MockEventSource.CLOSED;
+      }
+    }
+
+    Object.assign(window, { EventSource: MockEventSource, WebSocket: MockWebSocket });
     window.localStorage.setItem('procharting.chartLayouts', '[]');
     window.localStorage.removeItem('procharting.activeChartLayoutId');
     window.localStorage.setItem('procharting.drawings', '[]');
@@ -84,6 +122,52 @@ const installAppMocks = async (page: Page) => {
         contentType: 'application/json',
         status: 200,
       });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks',
+    async (route) => {
+      const symbol = new URL(route.request().url()).searchParams.get('symbol');
+      await route.fulfill({
+        body: JSON.stringify(createMockStockCandles(symbol === 'MSFT' ? 500 : 100)),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks/search',
+    async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('q')?.toUpperCase();
+      const results = [
+        { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ' },
+        { symbol: 'MSFT', name: 'Microsoft Corporation', exchange: 'NASDAQ' },
+      ].filter((entry) => entry.symbol.includes(query ?? ''));
+      await route.fulfill({
+        body: JSON.stringify({ results }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks/snapshots',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify({ tickers: [] }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/finnhub/profile' || url.pathname === '/api/asset-details',
+    async (route) => {
+      await route.fulfill({ body: '{}', contentType: 'application/json', status: 200 });
     },
   );
 
@@ -184,6 +268,18 @@ const openApp = async (page: Page) => {
   });
 };
 
+const selectStock = async (page: Page, symbol: string, expectedClose: string) => {
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByLabel('Search symbols').fill(symbol);
+  const option = page.getByRole('option').filter({ hasText: symbol }).first();
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(symbol);
+  const legend = page.getByLabel(`${symbol} 1D OHLC legend pane 1`);
+  await expect(legend).toBeVisible();
+  await expect(legend).toContainText(expectedClose);
+};
+
 test.describe('chart undo and redo', () => {
   test.describe.configure({ timeout: 90_000 });
 
@@ -219,6 +315,50 @@ test.describe('chart undo and redo', () => {
     await expect(undo).toHaveAccessibleName('Undo create trendline');
     await expect(undo).toBeEnabled();
     await expect(redo).toBeDisabled();
+  });
+
+  test('stock navigation participates in the same undo and redo history', async ({ page }) => {
+    const undo = undoButton(page);
+    const redo = redoButton(page);
+    const stockCandleRequests: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/stocks') {
+        stockCandleRequests.push(url.searchParams.get('symbol') ?? '');
+      }
+    });
+
+    await selectStock(page, 'AAPL', '124.90');
+    await selectStock(page, 'MSFT', '524.90');
+    await expect(undo).toHaveAccessibleName('Undo change symbol');
+    await expect(redo).toBeDisabled();
+    await expect.poll(() => stockCandleRequests).toContain('AAPL');
+    await expect.poll(() => stockCandleRequests).toContain('MSFT');
+
+    const appleLoadsBeforeUndo = stockCandleRequests.filter((symbol) => symbol === 'AAPL').length;
+    await undo.click();
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
+    await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toContainText('124.90');
+    await expect(redo).toHaveAccessibleName('Redo change symbol');
+    await expect
+      .poll(() => stockCandleRequests.filter((symbol) => symbol === 'AAPL').length)
+      .toBeGreaterThan(appleLoadsBeforeUndo);
+
+    // Re-selecting the current stock is a no-op and must not destroy the redo branch.
+    await selectStock(page, 'AAPL', '124.90');
+    await expect(redo).toHaveAccessibleName('Redo change symbol');
+    await expect(redo).toBeEnabled();
+
+    await redo.click();
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('MSFT');
+    await expect(page.getByLabel('MSFT 1D OHLC legend pane 1')).toContainText('524.90');
+    await expect(undo).toHaveAccessibleName('Undo change symbol');
+    await expect(redo).toBeDisabled();
+
+    await page.keyboard.press('Control+Z');
+    await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toContainText('124.90');
+    await page.keyboard.press('Control+Y');
+    await expect(page.getByLabel('MSFT 1D OHLC legend pane 1')).toContainText('524.90');
   });
 
   test('keyboard shortcuts work outside editable targets and leave editable targets alone', async ({

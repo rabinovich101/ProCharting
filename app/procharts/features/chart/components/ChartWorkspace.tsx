@@ -548,6 +548,7 @@ interface SavedChartLayout {
 interface ChartHistorySnapshot {
   drawings: ChartDrawing[];
   indicators: ActiveIndicator[];
+  paneSymbols: string[];
   chartStyle: ChartStyle;
   theme: ThemeName;
   chartSettings: ChartSettingsState;
@@ -1480,6 +1481,7 @@ const cloneDrawing = (drawing: ChartDrawing): ChartDrawing => ({
 const cloneChartHistorySnapshot = (snapshot: ChartHistorySnapshot): ChartHistorySnapshot => ({
   drawings: snapshot.drawings.map(cloneDrawing),
   indicators: copyActiveIndicatorsWithMigrations(snapshot.indicators),
+  paneSymbols: [...snapshot.paneSymbols],
   chartStyle: snapshot.chartStyle,
   theme: snapshot.theme,
   chartSettings: { ...snapshot.chartSettings },
@@ -6120,6 +6122,7 @@ function ChartWorkspaceContent() {
   const readChartHistorySnapshot = (): ChartHistorySnapshot => ({
     drawings: drawingsRef.current,
     indicators: activeIndicatorsRef.current,
+    paneSymbols: livePaneStatesRef.current.map((pane) => pane.symbol),
     chartStyle: chartStyleRef.current,
     theme: themeRef.current,
     chartSettings: chartSettingsRef.current,
@@ -6207,6 +6210,11 @@ function ChartWorkspaceContent() {
     const nextSnapshot = cloneChartHistorySnapshot(snapshot);
     const indicatorsChanged =
       JSON.stringify(activeIndicatorsRef.current) !== JSON.stringify(nextSnapshot.indicators);
+    resetPaneHoverStates(
+      (pane, paneIndex) =>
+        nextSnapshot.paneSymbols[paneIndex] !== undefined &&
+        nextSnapshot.paneSymbols[paneIndex] !== pane.symbol,
+    );
     drawingsRef.current = nextSnapshot.drawings;
     activeIndicatorsRef.current = nextSnapshot.indicators;
     chartStyleRef.current = nextSnapshot.chartStyle;
@@ -6226,16 +6234,35 @@ function ChartWorkspaceContent() {
     setChartStyle(nextSnapshot.chartStyle);
     setTheme(nextSnapshot.theme);
     setChartSettings(nextSnapshot.chartSettings);
-    const restorePriceScaleAppearances = (panes: ChartPaneState[]) =>
+    const restorePaneHistoryState = (panes: ChartPaneState[]) =>
       panes.map((pane, paneIndex) => {
+        const symbol = nextSnapshot.paneSymbols[paneIndex] ?? pane.symbol;
         const appearance = nextSnapshot.priceScaleAppearances[paneIndex];
-        return appearance
-          ? { ...pane, priceScaleAppearance: { ...appearance } }
-          : pane;
+        const symbolChanged = symbol !== pane.symbol;
+
+        if (!appearance && !symbolChanged) return pane;
+
+        return {
+          ...pane,
+          ...(symbolChanged
+            ? {
+                symbol,
+                candles: [],
+                loading: true,
+                error: null,
+                mousePos: null,
+                lockedPriceToBarRatio: null,
+                manualPriceRange: null,
+              }
+            : null),
+          ...(appearance ? { priceScaleAppearance: { ...appearance } } : null),
+        };
       });
-    livePaneStatesRef.current = restorePriceScaleAppearances(livePaneStatesRef.current);
-    paneStatesRef.current = restorePriceScaleAppearances(paneStatesRef.current);
-    setChartPanes(restorePriceScaleAppearances);
+    livePaneStatesRef.current = restorePaneHistoryState(livePaneStatesRef.current);
+    paneStatesRef.current = restorePaneHistoryState(paneStatesRef.current);
+    setChartPanes(restorePaneHistoryState);
+    const restoredActiveSymbol = nextSnapshot.paneSymbols[activePaneIndexRef.current];
+    if (restoredActiveSymbol) setSymbolSearchQuery(stripExchangePrefix(restoredActiveSymbol));
     setSelectedDrawingId(null);
     setPendingDrawing(null);
     setDrawingTextEditor(null);
@@ -7391,7 +7418,7 @@ function ChartWorkspaceContent() {
   };
 
   const resetPaneHoverStates = (shouldReset: (pane: ChartPaneState, index: number) => boolean) => {
-    chartPanes.forEach((pane, index) => {
+    livePaneStatesRef.current.forEach((pane, index) => {
       if (shouldReset(pane, index)) {
         resetPaneHoverState(index);
       }
@@ -15093,27 +15120,34 @@ function ChartWorkspaceContent() {
   const selectSymbolSearchOption = (nextSymbol: string) => {
     const expression = parseSymbolExpression(nextSymbol);
     const resolvedSymbol = expression?.symbol ?? nextSymbol;
+    const shouldChangeSymbol = (pane: ChartPaneState, index: number) =>
+      (layoutSync.symbol || index === activePaneIndexRef.current) && pane.symbol !== resolvedSymbol;
+    const symbolChanged = livePaneStatesRef.current.some(shouldChangeSymbol);
 
-    resetPaneHoverStates((_pane, index) => layoutSync.symbol || index === activePaneIndex);
-    setChartPanes((current) =>
-      current.map((pane, index) =>
-        layoutSync.symbol || index === activePaneIndex
-          ? {
-              ...pane,
-              symbol: resolvedSymbol,
-              loading: true,
-              error: null,
-              mousePos: null,
-              lockedPriceToBarRatio: null,
-              manualPriceRange: null,
-            }
-        : pane
-      )
-    );
-    // Drawings are symbol-scoped, so anything selected or half-drawn belongs to the symbol
-    // we are leaving; keeping either would leave the toolbar acting on a hidden drawing.
-    setSelectedDrawingId(null);
-    setPendingDrawing(null);
+    if (symbolChanged) {
+      recordChartHistory('change symbol');
+      resetPaneHoverStates(shouldChangeSymbol);
+      setChartPanes((current) =>
+        current.map((pane, index) =>
+          shouldChangeSymbol(pane, index)
+            ? {
+                ...pane,
+                symbol: resolvedSymbol,
+                candles: [],
+                loading: true,
+                error: null,
+                mousePos: null,
+                lockedPriceToBarRatio: null,
+                manualPriceRange: null,
+              }
+            : pane,
+        ),
+      );
+      // Drawings are symbol-scoped, so anything selected or half-drawn belongs to the symbol
+      // we are leaving; keeping either would leave the toolbar acting on a hidden drawing.
+      setSelectedDrawingId(null);
+      setPendingDrawing(null);
+    }
     setSymbolSearchQuery(resolvedSymbol);
     setOpenMenu(null);
     setHeaderPanel(null);
