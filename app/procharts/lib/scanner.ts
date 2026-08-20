@@ -1,3 +1,9 @@
+import {
+  SCANNER_INDEXES,
+  isScannerIndexId,
+  type ScannerIndexId,
+} from './scannerIndexes.ts';
+
 export const SCANNER_ASSET_GROUPS = ['stocks', 'indices', 'spot', 'futures'] as const;
 const USD_EQUIVALENT_QUOTES = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI']);
 export type ScannerAssetGroup = (typeof SCANNER_ASSET_GROUPS)[number];
@@ -1072,6 +1078,8 @@ export interface ScannerRow {
   low: number;
   volume: number;
   quoteVolume: number;
+  /** Canonical TradingView index ids this stock belongs to (for example `SP:SPX`). */
+  indexIds?: ScannerIndexId[];
   open?: number;
   sector?: string;
   industry?: string;
@@ -1145,6 +1153,8 @@ export interface ScannerRow {
 
 export interface ScannerFilterState {
   assetGroups: ScannerAssetGroup[];
+  /** Optional at the persistence boundary so saved screens from before index filtering remain valid. */
+  indexIds?: ScannerIndexId[];
   query: string;
   minPrice: string;
   maxPrice: string;
@@ -1187,6 +1197,7 @@ export interface ScannerResponse {
 
 export const DEFAULT_SCANNER_FILTERS: ScannerFilterState = {
   assetGroups: ['stocks'],
+  indexIds: [],
   query: '',
   minPrice: '',
   maxPrice: '',
@@ -1682,9 +1693,13 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
     );
   const requestedSort = searchParams.get('sort');
   const requestedDirection = searchParams.get('direction');
+  const requestedIndexIds = (searchParams.get('indexes') ?? '')
+    .split(',')
+    .filter(isScannerIndexId);
 
   return {
     assetGroups: requestedGroups.length > 0 ? Array.from(new Set(requestedGroups)) : ['stocks'],
+    indexIds: Array.from(new Set(requestedIndexIds)),
     query: (searchParams.get('query') ?? '').trim().slice(0, 80),
     minPrice: searchParams.get('minPrice') ?? '',
     maxPrice: searchParams.get('maxPrice') ?? '',
@@ -1822,9 +1837,13 @@ export const filterScannerRows = (
   const minVolume = parseScannerNumber(query.minVolume);
   const maxVolume = parseScannerNumber(query.maxVolume);
   const fieldFilters = query.fieldFilters ?? [];
+  const selectedIndexIds = query.indexIds?.length ? new Set(query.indexIds) : null;
 
   return rows.filter((row) => {
     if (!query.assetGroups.includes(row.assetGroup)) return false;
+    if (selectedIndexIds && !row.indexIds?.some((indexId) => selectedIndexIds.has(indexId))) {
+      return false;
+    }
     if (
       search &&
       !`${row.symbol} ${row.name} ${row.market} ${row.currency}`
@@ -1881,6 +1900,10 @@ export const isScannerFilterState = (value: unknown): value is ScannerFilterStat
     Array.isArray(candidate.assetGroups) &&
     candidate.assetGroups.length > 0 &&
     candidate.assetGroups.every((group) => SCANNER_ASSET_GROUPS.includes(group)) &&
+    (candidate.indexIds === undefined ||
+      (Array.isArray(candidate.indexIds) &&
+        candidate.indexIds.length <= SCANNER_INDEXES.length &&
+        candidate.indexIds.every(isScannerIndexId))) &&
     typeof candidate.query === 'string' &&
     typeof candidate.minPrice === 'string' &&
     typeof candidate.maxPrice === 'string' &&
@@ -1899,13 +1922,27 @@ export const isScannerFilterState = (value: unknown): value is ScannerFilterStat
 export const isScannerTableView = (value: unknown): value is ScannerTableView =>
   typeof value === 'string' && SCANNER_TABLE_VIEWS.includes(value as ScannerTableView);
 
+const normalizePersistedScannerFilterState = (value: unknown): ScannerFilterState | null => {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as Partial<ScannerFilterState> & { indexIds?: unknown };
+  const normalized = {
+    ...candidate,
+    ...(Array.isArray(candidate.indexIds)
+      ? { indexIds: Array.from(new Set(candidate.indexIds.filter(isScannerIndexId))) }
+      : {}),
+  };
+  return isScannerFilterState(normalized) ? normalized : null;
+};
+
 export const parseScannerPresetDefinition = (value: unknown): ScannerPresetDefinition | null => {
-  if (isScannerFilterState(value)) return { filters: value, tableView: 'custom' };
+  const legacyFilters = normalizePersistedScannerFilterState(value);
+  if (legacyFilters) return { filters: legacyFilters, tableView: 'custom' };
   if (!value || typeof value !== 'object') return null;
   const candidate = value as Partial<ScannerPresetDefinition>;
-  if (!isScannerFilterState(candidate.filters)) return null;
+  const filters = normalizePersistedScannerFilterState(candidate.filters);
+  if (!filters) return null;
   return {
-    filters: candidate.filters,
+    filters,
     tableView: isScannerTableView(candidate.tableView) ? candidate.tableView : 'custom',
   };
 };

@@ -28,6 +28,7 @@ const rows = [
     low: 205,
     volume: 50_000_000,
     quoteVolume: 10_500_000_000,
+    indexIds: ['SP:SPX'],
     marketCap: 3_100_000_000_000,
     sector: 'Technology Services',
     peRatio: 31.5,
@@ -91,6 +92,7 @@ const rows = [
     low: 174,
     volume: 80_000_000,
     quoteVolume: 14_400_000_000,
+    indexIds: ['NASDAQ:NDX'],
     marketCap: 4_200_000_000_000,
     sector: 'Electronic Technology',
     peRatio: 45.6,
@@ -221,6 +223,7 @@ const fulfillApi = async (route: Route) => {
   }
   if (url.pathname === '/api/scanner') {
     const groups = (url.searchParams.get('assets') ?? 'stocks').split(',');
+    const indexIds = (url.searchParams.get('indexes') ?? '').split(',').filter(Boolean);
     const query = (url.searchParams.get('query') ?? '').toUpperCase();
     const minChange = Number(url.searchParams.get('minChange') || '-Infinity');
     const fieldFilters = JSON.parse(url.searchParams.get('filters') ?? '[]') as Array<{
@@ -240,6 +243,11 @@ const fulfillApi = async (route: Route) => {
     const limit = Number(url.searchParams.get('limit') ?? 100);
     const filtered = rows
       .filter((row) => groups.includes(row.assetGroup))
+      .filter(
+        (row) =>
+          indexIds.length === 0 ||
+          ('indexIds' in row && row.indexIds.some((indexId) => indexIds.includes(indexId))),
+      )
       .filter(
         (row) => !query || `${row.symbol} ${row.name} ${row.market}`.toUpperCase().includes(query),
       )
@@ -434,9 +442,9 @@ test('opens from the existing rail icon and scans multiple asset types', async (
   await expect(spot).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Bitcoin / Tether')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Indices' }).click();
+  await page.getByRole('button', { name: 'Indices', exact: true }).click();
   await page.getByRole('button', { name: 'Perpetual futures' }).click();
-  await expect(page.getByRole('button', { name: 'Indices' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Indices', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -448,6 +456,70 @@ test('opens from the existing rail icon and scans multiple asset types', async (
   await page.getByPlaceholder('Search symbols').fill('btc');
   await expect(page.getByText('Bitcoin / Tether')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('filters stocks by one or more searchable indices', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+
+  const trigger = page.getByRole('button', { name: 'Choose indices' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Choose indices' });
+  const search = dialog.getByRole('searchbox', { name: 'Search indices' });
+  await expect(dialog.getByRole('listbox', { name: 'Indices' })).toBeVisible();
+
+  await search.fill('nasdaq 100');
+  const nasdaq100 = dialog.getByRole('checkbox', { name: 'NDX - NASDAQ 100' });
+  await expect(nasdaq100).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: 'SPX - S&P 500' })).toHaveCount(0);
+
+  const nasdaqRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('indexes') === 'NASDAQ:NDX'
+    );
+  });
+  await nasdaq100.check();
+  expect(new URL((await nasdaqRequest).url()).searchParams.get('indexes')).toBe('NASDAQ:NDX');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  await search.fill('s&p 500');
+  const unionRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('indexes') === 'SP:SPX,NASDAQ:NDX'
+    );
+  });
+  await dialog.getByRole('checkbox', { name: 'SPX - S&P 500' }).check();
+  await unionRequest;
+  await expect(page.getByRole('button', { name: 'Index: 2 selected' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+
+  const resetRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('indexes') === ''
+    );
+  });
+  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
+  await resetRequest;
+  await expect(page.getByRole('button', { name: 'Choose indices' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Choose indices' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
 });
 
 test('continuously appends scanner results without numbered pages', async ({ page }) => {

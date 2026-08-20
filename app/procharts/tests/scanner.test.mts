@@ -18,6 +18,7 @@ import {
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
   parseScannerNumber,
+  parseScannerPresetDefinition,
   parseScannerSearchParams,
   resolveScannerLevelValue,
   scannerFilterIdentity,
@@ -32,6 +33,7 @@ import {
   type ScannerRow,
 } from '../lib/scanner.ts';
 import {
+  assertTradingViewIndexMembership,
   normalizeTradingViewTechnicals,
   normalizeTradingViewStockRows,
   TRADINGVIEW_STOCK_COLUMNS,
@@ -391,6 +393,13 @@ const tradingViewRows = normalizeTradingViewStockRows({
         ATR: 6.5,
         relative_volume_10d_calc: 1.7,
         earnings_release_next_date: 1_786_752_000,
+        indexes: [
+          { proname: 'SP:SPX' },
+          { proname: 'NASDAQ:NDX' },
+          { proname: 'SP:SPX' },
+          { proname: 'NOT:A_REAL_INDEX' },
+          null,
+        ],
       }),
     },
     {
@@ -440,9 +449,15 @@ assert.equal(tradingViewRows[0]?.rsi, 61.2);
 assert.equal(tradingViewRows[0]?.atr, 6.5);
 assert.equal(tradingViewRows[0]?.relativeVolume10d, 1.7);
 assert.equal(tradingViewRows[0]?.earningsNextDate, 1_786_752_000_000);
+assert.deepEqual(tradingViewRows[0]?.indexIds, ['SP:SPX', 'NASDAQ:NDX']);
 assert.equal(tradingViewRows[0]?.iconUrl, 'https://s3-symbol-logo.tradingview.com/nvidia--big.svg');
 assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
 assert.equal(tradingViewRows[1]?.symbol, 'BRK.A');
+assert.doesNotThrow(() => assertTradingViewIndexMembership(tradingViewRows));
+assert.throws(
+  () => assertTradingViewIndexMembership(tradingViewRows.slice(1)),
+  /no recognized stock index memberships/,
+);
 
 const rows: ScannerRow[] = [
   {
@@ -460,6 +475,7 @@ const rows: ScannerRow[] = [
     low: 205,
     volume: 50_000_000,
     quoteVolume: 10_500_000_000,
+    indexIds: ['SP:SPX'],
     marketCap: 3_100_000_000_000,
     sector: 'Technology Services',
     peRatio: 31.5,
@@ -498,6 +514,7 @@ const rows: ScannerRow[] = [
     low: 174,
     volume: 80_000_000,
     quoteVolume: 14_400_000_000,
+    indexIds: ['NASDAQ:NDX'],
     marketCap: 4_200_000_000_000,
     sector: 'Electronic Technology',
     peRatio: 45.6,
@@ -511,6 +528,28 @@ const defaults = parseScannerSearchParams(new URLSearchParams());
 assert.deepEqual(defaults.assetGroups, ['stocks']);
 assert.equal(defaults.sort, 'quoteVolume');
 assert.equal(defaults.limit, 50);
+
+const indexFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    assets: 'stocks,spot',
+    indexes: 'SP:SPX,NOT:A_REAL_INDEX,NASDAQ:NDX,SP:SPX',
+  }),
+);
+assert.deepEqual(indexFilters.indexIds, ['SP:SPX', 'NASDAQ:NDX']);
+assert.deepEqual(
+  applyScannerQuery(rows, indexFilters).rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL'],
+);
+assert.deepEqual(
+  parseScannerPresetDefinition({
+    filters: {
+      ...defaults,
+      indexIds: ['SP:SPX', 'RETIRED:INDEX', 'SP:SPX'],
+    },
+    tableView: 'overview',
+  })?.filters.indexIds,
+  ['SP:SPX'],
+);
 
 // ADX is TradingView's fixed native series: timeframe changes the column, but no invented
 // length parameter is accepted.

@@ -1,4 +1,5 @@
 import type { ScannerRow } from './scanner';
+import { isScannerIndexId, type ScannerIndexId } from './scannerIndexes.ts';
 
 export const TRADINGVIEW_STOCK_COLUMNS = [
   'name',
@@ -80,6 +81,7 @@ export const TRADINGVIEW_STOCK_COLUMNS = [
   'number_of_employees',
   'earnings_release_next_date',
   'earnings_release_date',
+  'indexes',
 ] as const;
 
 type TradingViewStockColumn = (typeof TRADINGVIEW_STOCK_COLUMNS)[number];
@@ -109,6 +111,20 @@ const epochMillisecondsValue = (value: unknown): number | undefined => {
   return parsed < 1_000_000_000_000 ? parsed * 1000 : parsed;
 };
 
+const indexIdsValue = (value: unknown): ScannerIndexId[] => {
+  if (!Array.isArray(value)) return [];
+  const indexIds = value.flatMap((entry): ScannerIndexId[] => {
+    if (!isRecord(entry) || !isScannerIndexId(entry.proname)) return [];
+    return [entry.proname];
+  });
+  return Array.from(new Set(indexIds));
+};
+
+export const assertTradingViewIndexMembership = (rows: readonly ScannerRow[]) => {
+  if (rows.some((row) => (row.indexIds?.length ?? 0) > 0)) return;
+  throw new Error('TradingView returned no recognized stock index memberships.');
+};
+
 export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] => {
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
     throw new Error('TradingView returned an unexpected stock scanner payload.');
@@ -135,6 +151,7 @@ export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] =>
     const volume = numberValue(field('volume'));
     const tradedValue = numberValue(field('Value.Traded'));
     const logoId = textValue(field('logoid'));
+    const indexIds = indexIdsValue(field('indexes'));
     rows.set(id, {
       id,
       symbol,
@@ -150,6 +167,7 @@ export const normalizeTradingViewStockRows = (payload: unknown): ScannerRow[] =>
       low: numberValue(field('low')),
       volume,
       quoteVolume: tradedValue > 0 ? tradedValue : price * volume,
+      ...(indexIds.length > 0 ? { indexIds } : {}),
       open: optionalNumberValue(field('open')),
       sector: textValue(field('sector')) || undefined,
       industry: textValue(field('industry')) || undefined,

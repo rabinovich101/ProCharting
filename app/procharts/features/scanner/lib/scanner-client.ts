@@ -5,6 +5,7 @@ import {
   type ScannerFilterState,
   type ScannerRow,
 } from '@/lib/scanner';
+import { isScannerIndexId } from '@/lib/scannerIndexes';
 import { scannerColumnValue, type ScannerTableColumn } from '@/lib/scannerTable';
 
 export const SCANNER_PAGE_SIZE = 100;
@@ -22,6 +23,7 @@ const LEGACY_INDICATOR_FILTERS: Partial<
 };
 
 export function migrateScannerFilters(filters: ScannerFilterState): ScannerFilterState {
+  const indexIds = Array.from(new Set((filters.indexIds ?? []).filter(isScannerIndexId)));
   if ((filters.fieldFilters ?? []).length > 0) {
     const migratedFilters = (filters.fieldFilters ?? []).map((filter) => {
       const legacy = LEGACY_INDICATOR_FILTERS[filter.field];
@@ -30,6 +32,7 @@ export function migrateScannerFilters(filters: ScannerFilterState): ScannerFilte
     const identities = new Set<string>();
     return {
       ...filters,
+      indexIds,
       fieldFilters: migratedFilters.filter((filter) => {
         const identity = scannerFilterIdentity(filter);
         if (identities.has(identity)) return false;
@@ -52,12 +55,13 @@ export function migrateScannerFilters(filters: ScannerFilterState): ScannerFilte
   addRange('price', filters.minPrice, filters.maxPrice);
   addRange('changePercent', filters.minChange, filters.maxChange);
   addRange('quoteVolume', filters.minVolume, filters.maxVolume);
-  return { ...filters, fieldFilters };
+  return { ...filters, indexIds, fieldFilters };
 }
 
 export function createScannerSearchParams(filters: ScannerFilterState, offset: number) {
   const params = new URLSearchParams({
     assets: filters.assetGroups.join(','),
+    indexes: (filters.indexIds ?? []).join(','),
     query: filters.query,
     minPrice: filters.minPrice,
     maxPrice: filters.maxPrice,
