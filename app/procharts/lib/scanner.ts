@@ -123,6 +123,7 @@ export const SCANNER_FILTER_FIELDS = [
   'adx',
   'atr',
   'atrPercent',
+  'supertrend',
   'srResistanceDistance',
   'srSupportDistance',
   'srVolumeResistanceDistance',
@@ -226,6 +227,23 @@ export const SCANNER_INDICATOR_TIMEFRAMES = [
 ] as const;
 export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
 export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
+
+export type ScannerSupertrendField = 'supertrend';
+export type ScannerSupertrendDirection = ScannerCrossDirection;
+export const SCANNER_SUPERTREND_DIRECTIONS = SCANNER_CROSS_DIRECTIONS;
+export const SCANNER_MAX_SUPERTREND_AGE = 100;
+
+export const isScannerSupertrendField = (
+  value: ScannerFilterField,
+): value is ScannerSupertrendField => value === 'supertrend';
+
+/** Exact Supertrend age is a whole number of candles; one is the current flip candle. */
+export const parseScannerSupertrendAge = (value: string | undefined): number | null => {
+  const normalized = (value ?? '').trim();
+  if (!/^\d{1,3}$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return parsed >= 1 && parsed <= SCANNER_MAX_SUPERTREND_AGE ? parsed : null;
+};
 
 /**
  * Every moving-average length TradingView serves, in order. The provider returns `null`
@@ -881,6 +899,18 @@ export const scannerTrendlinePreviousColumn = (
     timeframe,
   )}`;
 
+/** Synthetic keys for the built-in Supertrend's current direction and consecutive-candle age. */
+export type ScannerSupertrendDirectionColumn = `STD${string}`;
+export type ScannerSupertrendAgeColumn = `STA${string}`;
+export type ScannerSupertrendColumn = ScannerSupertrendDirectionColumn | ScannerSupertrendAgeColumn;
+
+export const scannerSupertrendDirectionColumn = (
+  timeframe?: string,
+): ScannerSupertrendDirectionColumn => `STD${indicatorTimeframeSuffix(timeframe)}`;
+
+export const scannerSupertrendAgeColumn = (timeframe?: string): ScannerSupertrendAgeColumn =>
+  `STA${indicatorTimeframeSuffix(timeframe)}`;
+
 /** The lookback is typed, so it is whole bars inside the cap or nothing. */
 export const parseScannerSlopeLookback = (value: string | undefined): number | null => {
   const normalized = (value ?? '').trim();
@@ -1040,6 +1070,10 @@ export interface ScannerFieldFilter {
   slopeValue?: string;
   /** Optional upper percentage bound of the move. */
   slopeValueTo?: string;
+  /** Exact candles in the current Supertrend direction; one is the flip candle. */
+  trendAge?: string;
+  /** Requires the chosen Supertrend direction on every supported scanner timeframe. */
+  allTimeframes?: true;
 }
 
 export interface ScannerSlopeRequest {
@@ -1060,6 +1094,10 @@ export interface ScannerVolumeLevelRequest {
 }
 
 export interface ScannerTrendlineRequest {
+  timeframe: ScannerIndicatorTimeframe;
+}
+
+export interface ScannerSupertrendRequest {
   timeframe: ScannerIndicatorTimeframe;
 }
 
@@ -1253,6 +1291,7 @@ const parseScannerNumberUncached = (value: string): number | null => {
 
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
   if (filter.operator === 'missing') return true;
+  if (isScannerSupertrendField(filter.field)) return isScannerSupertrendFilterActive(filter);
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
@@ -1272,6 +1311,15 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
     return parseScannerNumber(filter.value) !== null;
   }
   return filter.value.trim().length > 0;
+}
+
+export function isScannerSupertrendFilterActive(filter: ScannerFieldFilter): boolean {
+  if (!isScannerSupertrendField(filter.field) || filter.operator !== 'is') return false;
+  if (!SCANNER_SUPERTREND_DIRECTIONS.includes(filter.value as ScannerSupertrendDirection)) {
+    return false;
+  }
+  if (filter.allTimeframes && filter.trendAge !== undefined) return false;
+  return filter.trendAge === undefined || parseScannerSupertrendAge(filter.trendAge) !== null;
 }
 
 /**
@@ -1370,11 +1418,52 @@ export const collectScannerTrendlineRequests = (
   return Array.from(requests.values());
 };
 
+/** One request per timeframe; an all-timeframe alignment expands to the complete supported set. */
+export const scannerSupertrendTimeframes = (
+  filter: ScannerFieldFilter,
+): readonly ScannerIndicatorTimeframe[] => {
+  if (filter.allTimeframes) return SCANNER_INDICATOR_TIMEFRAMES;
+  return [
+    SCANNER_INDICATOR_TIMEFRAMES.includes(filter.timeframe as ScannerIndicatorTimeframe)
+      ? (filter.timeframe as ScannerIndicatorTimeframe)
+      : SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  ];
+};
+
+export const collectScannerSupertrendRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerSupertrendRequest[] => {
+  const requests = new Map<ScannerIndicatorTimeframe, ScannerSupertrendRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerSupertrendFilterActive(filter)) continue;
+    for (const timeframe of scannerSupertrendTimeframes(filter)) {
+      requests.set(timeframe, { timeframe });
+    }
+  }
+  return Array.from(requests.values());
+};
+
 /** The timeframe a level filter reads, defaulting the way every indicator filter does. */
 export const scannerLevelTimeframe = (filter: ScannerFieldFilter): ScannerIndicatorTimeframe =>
   SCANNER_INDICATOR_TIMEFRAMES.includes(filter.timeframe as ScannerIndicatorTimeframe)
     ? (filter.timeframe as ScannerIndicatorTimeframe)
     : SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+
+export const resolveScannerSupertrendDirection = (
+  row: ScannerRow,
+  timeframe: ScannerIndicatorTimeframe,
+): number | undefined => {
+  const value = row.technicals?.[scannerSupertrendDirectionColumn(timeframe)];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+};
+
+export const resolveScannerSupertrendAge = (
+  row: ScannerRow,
+  timeframe: ScannerIndicatorTimeframe,
+): number | undefined => {
+  const value = row.technicals?.[scannerSupertrendAgeColumn(timeframe)];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+};
 
 /**
  * The gap between the last price and the level, as a signed percentage of price. Positive
@@ -1438,13 +1527,27 @@ const matchesScannerTrendlineCross = (row: ScannerRow, filter: ScannerFieldFilte
 
 /**
  * The same filters without the halves that need locally rebuilt values, for the pass that
- * picks which rows are worth fetching bars for. Slopes lose their extra condition; a level
- * filter has nothing left once its value is gone, so it drops out entirely.
+ * picks which rows are worth fetching bars for. Slopes lose their extra condition; level and
+ * Supertrend filters have nothing left once their locally rebuilt values are gone, so they drop.
  */
 export const stripScannerLocalFilters = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ScannerFieldFilter[] =>
-  stripScannerSlopes(fieldFilters).filter((filter) => !isScannerLevelField(filter.field));
+  stripScannerSlopes(fieldFilters).filter(
+    (filter) => !isScannerLevelField(filter.field) && !isScannerSupertrendField(filter.field),
+  );
+
+const matchesScannerSupertrendFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  if (!isScannerSupertrendFilterActive(filter)) return false;
+  const expectedDirection = filter.value === 'up' ? 1 : -1;
+  const expectedAge =
+    filter.trendAge === undefined ? null : parseScannerSupertrendAge(filter.trendAge);
+  if (filter.trendAge !== undefined && expectedAge === null) return false;
+  return scannerSupertrendTimeframes(filter).every((timeframe) => {
+    if (resolveScannerSupertrendDirection(row, timeframe) !== expectedDirection) return false;
+    return expectedAge === null || resolveScannerSupertrendAge(row, timeframe) === expectedAge;
+  });
+};
 
 /** Evaluates the average against its own value `slopeLookback` bars back. */
 const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
@@ -1470,6 +1573,12 @@ const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilte
 };
 
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
+  if (isScannerSupertrendField(filter.field)) {
+    const timeframe = filter.allTimeframes
+      ? 'all'
+      : (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
+    return `${filter.field}:${timeframe}`;
+  }
   if (isScannerBreakLevelField(filter.field)) {
     // Two S/R chips differ only by their geometry and timeframe, so both belong to the
     // identity or editing one would reopen — and removing one would delete — the other.
@@ -1512,11 +1621,45 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     (candidate.line === undefined || typeof candidate.line === 'string') &&
     (candidate.slopeLookback === undefined || typeof candidate.slopeLookback === 'string') &&
     (candidate.slopeValue === undefined || typeof candidate.slopeValue === 'string') &&
-    (candidate.slopeValueTo === undefined || typeof candidate.slopeValueTo === 'string');
+    (candidate.slopeValueTo === undefined || typeof candidate.slopeValueTo === 'string') &&
+    (candidate.trendAge === undefined || typeof candidate.trendAge === 'string') &&
+    (candidate.allTimeframes === undefined || typeof candidate.allTimeframes === 'boolean');
   if (!hasValidShape) return false;
   if (!isScannerSlopedFilter(candidate)) return false;
   const field = candidate.field as ScannerFilterField;
   if (candidate.operator === 'missing' && field !== 'analystRating') return false;
+  if (isScannerSupertrendField(field)) {
+    if (
+      candidate.length !== undefined ||
+      candidate.length2 !== undefined ||
+      candidate.line !== undefined ||
+      candidate.target !== undefined ||
+      candidate.targetLength !== undefined ||
+      candidate.targetLine !== undefined ||
+      candidate.slopeOperator !== undefined ||
+      candidate.slopeLookback !== undefined ||
+      candidate.slopeValue !== undefined ||
+      candidate.slopeValueTo !== undefined
+    )
+      return false;
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
+    if (candidate.allTimeframes !== undefined && candidate.allTimeframes !== true) return false;
+    if (candidate.allTimeframes && candidate.timeframe !== undefined) return false;
+    if (candidate.allTimeframes && candidate.trendAge !== undefined) return false;
+    if (candidate.trendAge !== undefined && parseScannerSupertrendAge(candidate.trendAge) === null)
+      return false;
+    if (!isScannerTargetedFilter(candidate)) return false;
+    return (
+      candidate.operator === 'is' &&
+      SCANNER_SUPERTREND_DIRECTIONS.includes(candidate.value as ScannerSupertrendDirection) &&
+      candidate.valueTo === undefined
+    );
+  }
+  if (candidate.trendAge !== undefined || candidate.allTimeframes !== undefined) return false;
   if (isScannerIndicatorField(field)) {
     const lengths = SCANNER_INDICATOR_LENGTHS[field];
     if (candidate.length !== undefined && !lengths.includes(candidate.length)) return false;
@@ -1655,9 +1798,15 @@ export const normalizeScannerFieldFilters = (
 ): ScannerFieldFilter[] => {
   const filters: ScannerFieldFilter[] = [];
   const activeIndicatorFilters = new Set<string>();
+  const activeSupertrendFilters = new Set<string>();
   const dynamicIndicatorColumns = new Set<string>();
   for (const candidate of values) {
     if (!isScannerFieldFilter(candidate)) continue;
+    if (isScannerSupertrendFilterActive(candidate)) {
+      const identity = scannerFilterIdentity(candidate);
+      if (activeSupertrendFilters.has(identity)) continue;
+      activeSupertrendFilters.add(identity);
+    }
     if (isScannerIndicatorField(candidate.field) && isScannerFieldFilterActive(candidate)) {
       const identity = scannerFilterIdentity(candidate);
       if (activeIndicatorFilters.has(identity)) continue;
@@ -1760,6 +1909,9 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   // The slope stacks on top of the chip's own condition, and can also stand on its own.
   if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
   if (!isScannerFieldFilterActive(filter)) return true;
+  if (isScannerSupertrendField(filter.field)) {
+    return matchesScannerSupertrendFilter(row, filter);
+  }
   if (isScannerCrossField(filter.field)) {
     return resolveScannerCrossDirection(row, filter) === filter.value;
   }

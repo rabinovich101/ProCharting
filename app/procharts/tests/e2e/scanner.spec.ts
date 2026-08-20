@@ -53,6 +53,28 @@ const rows = [
       'BB.lower_50|60': 200,
       ADX: 18,
       'ADX|1W': 27,
+      // Supertrend is up on every supported timeframe. Daily and 1h are first-candle flips;
+      // the other ages make the all-timeframe result columns prove each series is returned.
+      STD: 1,
+      STA: 1,
+      'STD|1': 1,
+      'STA|1': 2,
+      'STD|5': 1,
+      'STA|5': 3,
+      'STD|15': 1,
+      'STA|15': 4,
+      'STD|30': 1,
+      'STA|30': 5,
+      'STD|60': 1,
+      'STA|60': 1,
+      'STD|120': 1,
+      'STA|120': 7,
+      'STD|240': 1,
+      'STA|240': 8,
+      'STD|1W': 1,
+      'STA|1W': 9,
+      'STD|1M': 1,
+      'STA|1M': 10,
       // S/R Breaks levels: resistance 1% above the 210 close, support 5% below it. A tighter
       // pivot geometry puts resistance further away, and the weekly series is its own answer
       // again, so both the bars and the timeframe change what the filter reads.
@@ -118,6 +140,28 @@ const rows = [
       'BB.lower_50|60': 170,
       ADX: 32,
       'ADX|1W': 22,
+      // NVIDIA has already spent five daily candles in its up trend and is down on 1W, so it
+      // fails both the first-candle scan and an otherwise-up all-timeframe alignment.
+      STD: 1,
+      STA: 5,
+      'STD|1': 1,
+      'STA|1': 2,
+      'STD|5': 1,
+      'STA|5': 3,
+      'STD|15': 1,
+      'STA|15': 4,
+      'STD|30': 1,
+      'STA|30': 5,
+      'STD|60': 1,
+      'STA|60': 6,
+      'STD|120': 1,
+      'STA|120': 7,
+      'STD|240': 1,
+      'STA|240': 8,
+      'STD|1W': -1,
+      'STA|1W': 2,
+      'STD|1M': 1,
+      'STA|1M': 10,
       // Already 1% through its resistance, and 10% clear of support.
       'SRR@15:15': 178.2,
       'SRS@15:15': 162,
@@ -1045,6 +1089,7 @@ test('discovers canonical indicator names and restores indicator parameters', as
     'Relative Strength Index (RSI)',
     'MACD Level (MACD)',
     'Average Directional Index (ADX)',
+    'Supertrend',
     'Average True Range (ATR)',
     'Average True Range Percent (ATR %)',
     'Distance to resistance (S/R Vol) %',
@@ -1609,6 +1654,113 @@ test('screens the native ADX value on the selected timeframe', async ({ page }) 
   await reopened.getByRole('combobox', { name: 'Timeframe' }).selectOption('1W');
   await reopened.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByRole('button', { name: 'ADX 1W greater than or equal 25' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+});
+
+test('screens the first Supertrend candle and an all-timeframe alignment', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  await catalog.getByRole('button', { name: 'Supertrend', exact: true }).click();
+
+  const editor = page.getByRole('dialog', { name: 'Supertrend filter' });
+  const direction = editor.getByRole('combobox', { name: 'Supertrend direction' });
+  const timeframe = editor.getByRole('combobox', { name: 'Supertrend timeframe' });
+  const trendState = editor.getByRole('combobox', { name: 'Trend state' });
+  await expect(direction).toHaveValue('up');
+  await expect(direction.locator('option')).toHaveText(['Up trend', 'Down trend']);
+  await expect(timeframe.locator('option')).toHaveCount(11);
+  await expect(timeframe.getByRole('option', { name: 'All timeframes', exact: true })).toHaveCount(
+    1,
+  );
+  await expect(trendState.locator('option')).toHaveText([
+    'Current trend',
+    'First candle after flip',
+    'Exact candles since flip',
+  ]);
+  await trendState.selectOption({ label: 'Exact candles since flip' });
+  const exactCandles = editor.getByLabel('Candles since flip');
+  await exactCandles.fill('101');
+  await expect(exactCandles).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByText('Enter a whole number from 1 to 100.')).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  await exactCandles.fill('7');
+  await expect(exactCandles).toHaveValue('7');
+  await expect(exactCandles).toHaveAttribute('aria-invalid', 'false');
+  await timeframe.selectOption('60');
+  await trendState.selectOption({ label: 'First candle after flip' });
+
+  const firstCandleRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'supertrend');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  expect(
+    JSON.parse(new URL((await firstCandleRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'supertrend',
+      operator: 'is',
+      value: 'up',
+      timeframe: '60',
+      trendAge: '1',
+    },
+  ]);
+
+  const firstCandleChip = page.getByRole('button', {
+    name: 'Supertrend 1h up · first candle',
+  });
+  await expect(firstCandleChip).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /Supertrend.*1h Direction/ })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /Trend age.*1h Candles/ })).toBeVisible();
+  const appleRow = page.locator('tbody tr[role="link"]').filter({ hasText: 'Apple Inc.' });
+  await expect(appleRow.getByRole('cell', { name: 'Up', exact: true })).toBeVisible();
+  await expect(appleRow.getByRole('cell', { name: '1', exact: true })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await firstCandleChip.click();
+  const reopened = page.getByRole('dialog', { name: 'Supertrend filter' });
+  await expect(
+    reopened.getByRole('combobox', { name: 'Supertrend timeframe' }).locator('option:checked'),
+  ).toHaveText('1 hour');
+  await expect(
+    reopened.getByRole('combobox', { name: 'Trend state' }).locator('option:checked'),
+  ).toHaveText('First candle after flip');
+
+  const allTimeframesRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      allTimeframes?: boolean;
+    }>;
+    return filters.some((filter) => filter.allTimeframes);
+  });
+  await reopened
+    .getByRole('combobox', { name: 'Supertrend timeframe' })
+    .selectOption({ label: 'All timeframes' });
+  await reopened.getByRole('button', { name: 'Apply' }).click();
+  expect(
+    JSON.parse(new URL((await allTimeframesRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'supertrend',
+      operator: 'is',
+      value: 'up',
+      allTimeframes: true,
+    },
+  ]);
+
+  await expect(page.getByRole('button', { name: 'Supertrend all timeframes up' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /Supertrend.*Direction/ })).toHaveCount(10);
+  await expect(page.getByRole('columnheader', { name: /Trend age.*Candles/ })).toHaveCount(10);
+  await expect(appleRow.getByRole('cell', { name: 'Up', exact: true })).toHaveCount(10);
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });

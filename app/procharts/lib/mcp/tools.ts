@@ -1,6 +1,7 @@
 import {
   applyScannerQuery,
   collectScannerIndicatorColumns,
+  collectScannerSupertrendRequests,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerLevelFilterActive,
@@ -15,6 +16,7 @@ import {
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
+  SCANNER_MAX_SUPERTREND_AGE,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
   SCANNER_SORT_KEYS,
@@ -25,6 +27,7 @@ import {
 } from '@/lib/scanner';
 import { resolveScannerLocalSeries } from '@/lib/scannerBars';
 import { loadScannerAssetGroup } from '@/lib/scannerProviders';
+import { scannerSupertrendEvidence } from '@/lib/scannerSupertrend';
 import { screenUniverse } from '@/lib/backtesterScreen';
 import {
   BACKTESTER_GUIDE_INTRO,
@@ -138,6 +141,14 @@ const scannerLevelSummary = (
   return summary;
 };
 
+const scannerSupertrendSummary = (
+  row: ScannerRow,
+  fieldFilters: readonly ScannerFieldFilter[],
+): Record<string, unknown> => {
+  const evidence = scannerSupertrendEvidence(row, collectScannerSupertrendRequests(fieldFilters));
+  return Object.keys(evidence).length > 0 ? { supertrend: evidence } : {};
+};
+
 const asStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
@@ -162,6 +173,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
           ) {
             return [];
           }
+          const allTimeframes = candidate.allTimeframes === true;
           const normalized = {
             field: candidate.field as ScannerFieldFilter['field'],
             operator: candidate.operator as ScannerFieldFilter['operator'],
@@ -171,7 +183,9 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
               : {}),
             ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
             ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
-            ...(typeof candidate.timeframe === 'string' ? { timeframe: candidate.timeframe } : {}),
+            ...(!allTimeframes && typeof candidate.timeframe === 'string'
+              ? { timeframe: candidate.timeframe }
+              : {}),
             ...(typeof candidate.line === 'string' ? { line: candidate.line } : {}),
             ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
             ...(typeof candidate.targetLength === 'string'
@@ -192,6 +206,10 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
             ...(typeof candidate.slopeValueTo === 'string'
               ? { slopeValueTo: candidate.slopeValueTo.slice(0, 80) }
               : {}),
+            ...(typeof candidate.trendAge === 'string'
+              ? { trendAge: candidate.trendAge.slice(0, 80) }
+              : {}),
+            ...(allTimeframes ? { allTimeframes: true as const } : {}),
           };
           return isScannerFieldFilter(normalized) ? [normalized] : [];
         })
@@ -244,6 +262,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     rows: matched.map((row) => ({
       ...trimScannerRow(row, extraFields),
       ...scannerLevelSummary(row, fieldFilters),
+      ...scannerSupertrendSummary(row, fieldFilters),
     })),
   };
 };
@@ -918,6 +937,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'trendlineSupportDistance is a breakdown below it; a cross needs no value. The indicator ' +
       'keeps only currently valid geometry and deletes a line once price sustains a break, so a ' +
       'negative distance always means a fresh break rather than an old one. ' +
+      'supertrend accepts operator "is" with value "up" or "down". timeframe selects one ' +
+      'timeframe, trendAge selects the exact number of candles since the latest flip, and ' +
+      'allTimeframes: true requires the same direction across every scanner timeframe. ' +
+      'When allTimeframes is true, any supplied timeframe is ignored; trendAge and ' +
+      'allTimeframes cannot be combined. Matching rows include a supertrend object keyed by ' +
+      'timeframe with direction and candlesSinceFlip ("100+" when the exact flip is older or unknown). ' +
       'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
       'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
@@ -1004,6 +1029,16 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 description:
                   'Optional upper percentage bound of the move. Empty leaves the band open-ended.',
               },
+              trendAge: {
+                type: 'string',
+                description: `For supertrend only, the exact candle count since the latest direction flip (1-${SCANNER_MAX_SUPERTREND_AGE}); "1" is the first candle.`,
+              },
+              allTimeframes: {
+                type: 'boolean',
+                enum: [true],
+                description:
+                  'For supertrend only, require the selected direction on all scanner timeframes. Any supplied timeframe is ignored; cannot be combined with trendAge.',
+              },
             },
             required: ['field', 'operator', 'value'],
           },
@@ -1012,6 +1047,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             '{field: "bollingerBands", line: "lower", operator: "crossesUp", value: "", length: "20", target: "price", timeframe: "1D"}, ' +
             '{field: "sma", operator: "crossesUp", value: "", length: "50", target: "sma", targetLength: "200", timeframe: "1D"} ' +
             'for a golden cross, {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}, ' +
+            '{field: "supertrend", operator: "is", value: "up", timeframe: "1D", trendAge: "1"} for a fresh daily bullish flip, ' +
             'or {field: "sma", operator: "belowPercent", value: "5", valueTo: "10", length: "150", target: "price", ' +
             'slopeOperator: "gt", slopeLookback: "10"} for an SMA 150 that sits 5-10% under price and is higher than it was 10 bars ago.',
         },

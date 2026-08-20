@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { scannerFilterIdentity, type ScannerFieldFilter, type ScannerRow } from '../lib/scanner';
+import {
+  scannerFilterIdentity,
+  scannerSupertrendAgeColumn,
+  scannerSupertrendDirectionColumn,
+  type ScannerFieldFilter,
+  type ScannerRow,
+} from '../lib/scanner';
 import {
   createScannerCsv,
   createScannerPdf,
@@ -127,6 +133,89 @@ test('reconnects a serialized S/R Vol column to its timeframe-specific filter', 
   );
   assert.ok(columns);
   assert.equal(formatScannerTableValue(row, columns[0]), '+2.00%');
+});
+
+test('reconnects Supertrend evidence columns and preserves their display semantics', async () => {
+  const filter: ScannerFieldFilter = {
+    field: 'supertrend',
+    operator: 'is',
+    value: 'up',
+    timeframe: '60',
+    trendAge: '1',
+  };
+  const supertrendColumns: ScannerTableColumn[] = [
+    {
+      key: scannerSupertrendDirectionColumn('60'),
+      label: 'Supertrend',
+      sublabel: '1h Direction',
+      format: 'trendDirection',
+    },
+    {
+      key: scannerSupertrendAgeColumn('60'),
+      label: 'Trend age',
+      sublabel: '1h Candles',
+      format: 'trendAge',
+    },
+  ];
+  const columns = parseScannerExportColumns(serializeScannerExportColumns(supertrendColumns), [
+    filter,
+  ]);
+  assert.ok(columns);
+
+  const firstCandleRow: ScannerRow = {
+    ...row,
+    technicals: {
+      ...row.technicals,
+      [scannerSupertrendDirectionColumn('60')]: 1,
+      [scannerSupertrendAgeColumn('60')]: 1,
+    },
+  };
+  assert.deepEqual(
+    columns.map((column) => formatScannerTableValue(firstCandleRow, column)),
+    ['Up', '1'],
+  );
+
+  const overflowRow: ScannerRow = {
+    ...firstCandleRow,
+    technicals: {
+      ...firstCandleRow.technicals,
+      [scannerSupertrendDirectionColumn('60')]: -1,
+      [scannerSupertrendAgeColumn('60')]: 101,
+    },
+  };
+  assert.deepEqual(
+    columns.map((column) => formatScannerTableValue(overflowRow, column)),
+    ['Down', '100+'],
+  );
+
+  const csv = await createScannerCsv({
+    rows: [firstCandleRow],
+    columns,
+    title: 'Fresh Supertrend flips',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+  });
+  assert.match(csv, /"Supertrend \(1h Direction\)","Trend age \(1h Candles\)"/);
+  assert.match(csv, /"Up","1"/);
+});
+
+test('rejects forged or mismatched Supertrend export columns', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'supertrend',
+    operator: 'is',
+    value: 'up',
+    timeframe: '60',
+  };
+  const directionColumn = {
+    key: scannerSupertrendDirectionColumn('60'),
+    label: 'Supertrend',
+    format: 'trendDirection',
+  };
+  assert.equal(parseScannerExportColumns([directionColumn], []), null);
+  assert.equal(
+    parseScannerExportColumns([{ ...directionColumn, format: 'trendAge' }], [filter]),
+    null,
+  );
 });
 
 test('accepts the current Custom and Income statement view columns', () => {
