@@ -197,6 +197,57 @@ html, body {
 
 .is-disabled { opacity: 0.45; pointer-events: none; }
 
+.pc-history-controls {
+  align-items: center;
+  display: inline-flex;
+}
+
+.pc-history-control {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--text-strong);
+  cursor: pointer;
+  display: inline-flex;
+  height: 38px;
+  justify-content: center;
+  padding: 0;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    opacity var(--motion-fast);
+  width: 38px;
+}
+
+.pc-history-control svg {
+  fill: none;
+  height: 28px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  width: 28px;
+}
+
+.pc-history-control:hover,
+.pc-history-control.is-hover,
+.pc-history-control.is-focus {
+  background: color-mix(in srgb, var(--text-strong) 7%, transparent);
+}
+
+.pc-history-control.is-focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  outline-offset: -2px;
+}
+
+.pc-history-control.is-disabled,
+.pc-history-control:disabled {
+  color: var(--text-strong);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 /* ---------- menu ---------- */
 
 .pc-menu {
