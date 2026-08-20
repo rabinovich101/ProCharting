@@ -454,8 +454,9 @@ rather than reading the DOM.
 
 ### The pane legends
 
-Two modules, one per legend, both stateless for the same render-loop reason as
-the widget bar.
+Two modules, one per legend. Their chart data and row-action state stay outside
+the components for the same render-loop reason as the widget bar; the transient
+price-legend collapse state lives at their nearest shared pane boundary.
 
 `components/instrument-legend.tsx` has `InstrumentLegend`, TradingView's top-left
 status line for one pane — session glyph, symbol, timeframe, the OHLC block,
@@ -488,6 +489,20 @@ actions (hide, settings, remove, more), and "More actions" adds favorite,
 duplicate and the two move arrows, whose enabled state comes from the row's
 index inside its *visual* group.
 
+`components/indicator-legend-collapse-context.tsx` is provided once by each
+`PaneOverlays` instance and consumed only by the instrument and indicator legends.
+The primary brand row registers a stable host beside the logo; `IndicatorLegend`
+materializes its price rows once and portals the accessible up/down chevron into that
+host only when at least one price row actually renders. Consequently the button's
+`aria-controls` target always exists, oscillator-only/empty/inputless configurations
+have no no-op control, and right-clicking the portalled chevron is forwarded to the
+same legend settings menu as the rest of the instrument legend. The chevron collapses
+only the price-pane legend stack; oscillator panes and all plotted series are unchanged.
+The state is deliberately session-local display state rather than part of a saved
+chart layout. Long price stacks keep `overflow-y: auto` so wheel/touch access remains
+available, but both standard and WebKit scrollbar chrome are hidden to prevent the
+thumb from moving horizontally with dynamic values and hover actions.
+
 Both take `getPaneLegendSnapshot` typed structurally (`pane: { symbol; timeframe;
 candles }`), so neither names `ChartPaneState`, which is still in
 `ChartWorkspace`; `stockSessions` is typed by the four fields the legend reads
@@ -499,8 +514,12 @@ Coverage here is better than the widget bar's or the settings dialog's, but not
 even: `stock-symbols.spec.ts` asserts the instrument legend's aria-label and the
 brand badge, `bar-replay.spec.ts` reads its text through a replay,
 `dismiss-layer.spec.ts` right-clicks it and dismisses the menu, and
-`indicator-pane-sizes.spec.ts` hovers an RSI legend row and drives Hide/Show —
-all green. The two surfaces with **no** green coverage are the `.indicator-more-panel`
+`indicator-pane-sizes.spec.ts` hovers an RSI legend row and drives Hide/Show, and
+also seeds an overflowing price stack to cover hidden scrollbar chrome, stable
+logo-row placement, collapse/expand semantics, the inherited legend context menu,
+and unchanged canvas pixels. Oscillator-only and inputs-only/inputless layouts pin
+the absence of an empty no-op chevron — all green. The two surfaces with **no** green
+coverage are the `.indicator-more-panel`
 menu and the context menu's individual items; the only specs that touch either
 (`signed-out-auth.spec.ts:1821` and the rest of that file's legend work) are in
 the pinned failing set. The legend action buttons are hover-revealed, so any test
@@ -1328,6 +1347,26 @@ signal that was knowable before its confirming touches occurred. The scanner con
 calculator headlessly for its `trendlineResistanceDistance` / `trendlineSupportDistance` filters —
 see *Auto Trend Lines: how far price is from a sloped line* under the scanner — which is why that
 "currently valid only" contract is also what bounds how stale a break the scanner can find.
+
+## Built-in Supertrend
+
+The built-in Supertrend follows TradingView's Pine v6 `ta.supertrend(factor, atrPeriod)` state
+machine bar for bar: true range is smoothed with Wilder RMA, raw `hl2 ± factor × ATR` bands are
+carried from their prior finalized values using Pine's `nz(..., 0)` behavior, and reversals compare
+the close strictly against the finalized current band. Direction retains Pine's convention of
+`+1` for downtrend and `-1` for uptrend, including downtrend initialization while the prior ATR is
+unavailable.
+
+The computed output mirrors the supplied Pine plot contract rather than exposing one recolored
+line. It contains null-gapped `Up Trend` and `Down Trend` series, suppresses the first dataset bar,
+and retains a hidden `(open + close) / 2` `Body Middle` series solely as the boundary for separate
+10%-opacity green and red fills. Hidden computed lines remain available to the generic fill painter
+but are excluded from strokes, legends, autoscaling, and magnet snapping. Because fills flush every
+run at a null endpoint, they have the same non-bridging behavior as Pine's `fillgaps = false`.
+Supertrend alone accepts Pine's input bounds—ATR length at least `1` and factor at least `0.01` in
+`0.01` steps—without inheriting the generic indicator caps. Pine `alertcondition()` declarations
+register alert choices rather than calculating the plotted series; indicator-trigger alert
+registration remains outside the chart's current static alerts surface.
 
 ## Custom ProScript Indicators
 
@@ -2585,8 +2624,10 @@ radius, backdrop blur, or card shadow. The image adds a compact navy
 alpha-following contour and cyan edge highlight, while the one-shot gloss uses
 the same SVG as a CSS mask so the sheen is painted only inside the letters and
 icon. Reduced-motion mode removes the masked sweep while retaining the static
-contour. Price-indicator legend clearance reserves the extra row only in pane
-zero; mobile breakpoints add clearance when the full OHLC/change line wraps to
+contour. `.chart-brand-row` fixes the indicator-legend collapse/expand chevron
+immediately after the badge, so changing legend values and hover-revealed row
+actions cannot move the control. Price-indicator legend clearance reserves the
+extra row only in pane zero; mobile breakpoints add clearance when the full OHLC/change line wraps to
 two or three rows. This prevents duplicate branding, empty vertical gaps in
 split layouts, and collisions at 360px without hiding chart data. The overlay
 change does not alter renderer, candle, or trading-panel boundaries.

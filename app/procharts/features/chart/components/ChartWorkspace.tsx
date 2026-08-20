@@ -4486,11 +4486,13 @@ const getIndicatorLegendValues = ({
   }
 
   const values: IndicatorLegendValue[] =
-    computed?.lines.map((line) => ({
-      label: line.label,
-      color: line.color,
-      value: legendIndex >= 0 ? line.values[legendIndex] : null,
-    })) ?? [];
+    computed?.lines
+      .filter((line) => !line.hidden)
+      .map((line) => ({
+        label: line.label,
+        color: line.color,
+        value: legendIndex >= 0 ? line.values[legendIndex] : null,
+      })) ?? [];
   const histogramValue = legendIndex >= 0 ? computed?.histogram?.[legendIndex] : null;
 
   if (computed?.histogram) {
@@ -6186,7 +6188,7 @@ function ChartWorkspaceContent() {
     const candleWidth = clamp(candleSpacing * 0.64, 1, 12);
     const xForIndex = (index: number) => chartArea.left + (index - viewRange.startIndex + 0.5) * candleSpacing;
     const visibleValues = [
-      ...computed.lines.flatMap((line) =>
+      ...computed.lines.filter((line) => !line.hidden).flatMap((line) =>
         visibleIndexedCandles
           .map(({ index }) => line.values[index])
           .filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
@@ -9911,7 +9913,7 @@ function ChartWorkspaceContent() {
       const logicalIndex = index + 0.5;
       const candleX = xForLogicalIndex(logicalIndex);
       const candidateValues = indicatorLines
-        ? indicatorLines.map((line) => line.values[index])
+        ? indicatorLines.filter((line) => !line.hidden).map((line) => line.values[index])
         : [candle.open, candle.high, candle.low, candle.close];
       for (const price of candidateValues) {
         if (price === null || price === undefined || !Number.isFinite(price)) continue;
@@ -13954,7 +13956,7 @@ function ChartWorkspaceContent() {
       const computed = activeIndicatorSeries[indicator.id];
       if (!computed) return [];
 
-      return computed.lines.flatMap((line) =>
+      return computed.lines.filter((line) => !line.hidden).flatMap((line) =>
         visibleIndexedCandles
           .map(({ index }) => line.values[index])
           .filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))

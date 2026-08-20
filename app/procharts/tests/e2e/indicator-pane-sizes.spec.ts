@@ -209,6 +209,72 @@ const addOscillatorIndicators = async (page: Page) => {
   await waitForOscillatorPanes(page);
 };
 
+/** Seeds one visible lower-pane indicator and no rows in the price indicator legend. */
+const addOscillatorOnlyIndicator = async (page: Page) => {
+  await page.evaluate(() => {
+    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+    const layout = layouts[0];
+    layout.indicators = [
+      {
+        id: 'rsi-only-seed',
+        definitionId: 'rsi',
+        visible: true,
+        settings: { period: 14, source: 'close', color: '#7e57c2' },
+      },
+    ];
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+  });
+  await page.reload();
+  await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(1);
+};
+
+/** Leaves only Volume while the legend is configured to show inputs that Volume does not have. */
+const addInputlessPriceIndicatorWithInputsOnlyLegend = async (page: Page) => {
+  await page.evaluate(() => {
+    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+    const layout = layouts[0];
+    const volumeIndicator = layout.indicators.find(
+      (indicator: { definitionId: string }) => indicator.definitionId === 'volume',
+    );
+    if (!volumeIndicator) throw new Error('Expected the default layout to contain Volume.');
+
+    layout.indicators = [volumeIndicator];
+    layout.chartSettings = {
+      ...layout.chartSettings,
+      showIndicatorLegend: false,
+      showIndicatorLegendTitles: false,
+      showIndicatorLegendInputs: true,
+    };
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Indicators, 1 active' })).toBeVisible();
+};
+
+/** Seeds enough price overlays to overflow the compact legend without adding lower panes. */
+const addOverflowingPriceIndicators = async (page: Page) => {
+  await page.evaluate(() => {
+    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+    const layout = layouts[0];
+    layout.indicators = Array.from({ length: 9 }, (_unused, index) => ({
+      id: `legend-sma-${index}`,
+      definitionId: 'sma',
+      visible: true,
+      settings: {
+        period: 10 + index * 3,
+        source: 'close',
+        color: '#f5c84b',
+      },
+    }));
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+  });
+  await page.reload();
+  await expect(page.locator('#price-indicator-legend-0 .indicator-legend-row')).toHaveCount(9);
+};
+
 /** Drags the first divider down, which grows the price pane and shrinks the RSI pane. */
 const shrinkRsiPane = async (page: Page, distance = 60) => {
   const handle = page.locator('.chart-pane-resize-handle').first();
@@ -236,6 +302,95 @@ const openApp = async (page: Page, server: FakeLayoutServer) => {
 };
 
 test.describe('indicator pane sizes', () => {
+  test('overflowing price legend scrolls without chrome and collapses beside the logo', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOverflowingPriceIndicators(page);
+
+    const priceLegend = page.getByLabel('Price indicators pane 1');
+    const legendRows = priceLegend.locator('.indicator-legend-row');
+    const toggle = page.locator('.indicator-legend-toggle');
+    const priceCanvas = page.locator('.chart-price-pane-row > canvas').first();
+
+    await expect(priceLegend).toBeVisible();
+    await expect(legendRows).toHaveCount(9);
+    await expect(toggle).toHaveAccessibleName('Collapse indicator legend');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle.locator('.lucide-chevron-up')).toHaveCount(1);
+
+    const overflow = await priceLegend.evaluate((element) => {
+      const style = window.getComputedStyle(element);
+      return {
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+        scrollbarWidth: style.scrollbarWidth,
+      };
+    });
+    expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
+    expect(overflow.scrollbarWidth).toBe('none');
+
+    await priceLegend.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await priceLegend.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await priceLegend.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+
+    const toggleBoxBeforeHover = await toggle.boundingBox();
+    expect(toggleBoxBeforeHover).not.toBeNull();
+    await legendRows.first().hover();
+    await expect(legendRows.first().locator('.indicator-legend-actions')).toBeVisible();
+    const toggleBoxAfterHover = await toggle.boundingBox();
+    expect(toggleBoxAfterHover).not.toBeNull();
+    expect(Math.abs(toggleBoxAfterHover!.x - toggleBoxBeforeHover!.x)).toBeLessThan(1);
+    expect(Math.abs(toggleBoxAfterHover!.y - toggleBoxBeforeHover!.y)).toBeLessThan(1);
+
+    await toggle.click({ button: 'right' });
+    await expect(page.getByRole('menu', { name: 'Legend settings pane 1' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Legend settings pane 1' })).toHaveCount(0);
+
+    const canvasBeforeCollapse = await priceCanvas.evaluate((element) =>
+      (element as HTMLCanvasElement).toDataURL(),
+    );
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAccessibleName('Expand indicator legend');
+    await expect(toggle.locator('.lucide-chevron-down')).toHaveCount(1);
+    await expect(priceLegend).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Indicators, 9 active' })).toBeVisible();
+    expect(
+      await priceCanvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL()),
+    ).toBe(canvasBeforeCollapse);
+
+    await toggle.click();
+    await expect(toggle).toHaveAccessibleName('Collapse indicator legend');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(priceLegend).toBeVisible();
+    await expect(legendRows).toHaveCount(9);
+  });
+
+  test('oscillator-only layout does not show a price legend toggle', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorOnlyIndicator(page);
+
+    await expect(page.locator('.indicator-legend-toggle')).toHaveCount(0);
+    await expect(page.getByLabel('Price indicators pane 1')).toHaveCount(0);
+    await expect(page.getByLabel('Relative Strength Index pane 1')).toBeVisible();
+  });
+
+  test('inputs-only setting does not show a toggle for an empty price legend', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addInputlessPriceIndicatorWithInputsOnlyLegend(page);
+
+    await expect(page.locator('.indicator-legend-toggle')).toHaveCount(0);
+    await expect(page.getByLabel('Price indicators pane 1')).toHaveCount(0);
+    await expect(page.locator('.indicator-legend-row')).toHaveCount(0);
+  });
+
   test('pane hover controls match TradingView and follow visual row order', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);

@@ -204,6 +204,52 @@ const refTR = (cs: Candle[]): number[] =>
     return Math.max(c.high - c.low, Math.abs(c.high - pc), Math.abs(c.low - pc));
   });
 
+const refSupertrend = (cs: Candle[], atrPeriod: number, factor: number) => {
+  const atr = refRMA(refTR(cs), atrPeriod);
+  const upperBand: S = new Array(cs.length).fill(null);
+  const lowerBand: S = new Array(cs.length).fill(null);
+  const supertrend: S = new Array(cs.length).fill(null);
+  const direction: Array<1 | -1 | null> = new Array(cs.length).fill(null);
+
+  cs.forEach((candle, index) => {
+    const atrValue = atr[index];
+    const mid = (candle.high + candle.low) / 2;
+    let upper = atrValue === null ? null : mid + factor * atrValue;
+    let lower = atrValue === null ? null : mid - factor * atrValue;
+    const previousClose = cs[index - 1]?.close;
+    const previousUpper = upperBand[index - 1] ?? 0;
+    const previousLower = lowerBand[index - 1] ?? 0;
+
+    const keepRawLower =
+      (lower !== null && lower > previousLower) ||
+      (previousClose !== undefined && previousClose < previousLower);
+    const keepRawUpper =
+      (upper !== null && upper < previousUpper) ||
+      (previousClose !== undefined && previousClose > previousUpper);
+    if (!keepRawLower) lower = previousLower;
+    if (!keepRawUpper) upper = previousUpper;
+
+    upperBand[index] = upper;
+    lowerBand[index] = lower;
+
+    const nextDirection =
+      atr[index - 1] === null || atr[index - 1] === undefined
+        ? 1
+        : supertrend[index - 1] === previousUpper
+          ? candle.close > upper!
+            ? -1
+            : 1
+          : candle.close < lower!
+            ? 1
+            : -1;
+
+    direction[index] = nextDirection;
+    supertrend[index] = nextDirection === -1 ? lower : upper;
+  });
+
+  return { direction, supertrend };
+};
+
 const refRSI = (values: number[], len: number): S => {
   const ups: number[] = [];
   const downs: number[] = [];
@@ -237,6 +283,37 @@ assertSeriesEqual(weightedMovingAverageValues(closes, 9), refWMA(closes, 9), 'WM
 assertSeriesEqual(standardDeviationValues(closes, 20), refStdev(closes, 20), 'Stdev(20)');
 assertSeriesEqual(calculateRsiValues(closes, 14), refRSI(closes, 14), 'RSI(14)');
 assertSeriesEqual(averageTrueRangeValues(candles, 14), refRMA(refTR(candles), 14), 'ATR(14) RMA');
+
+for (const [atrPeriod, factor] of [
+  [10, 3],
+  [7, 0.5],
+  [1, 0.01],
+] as const) {
+  const actual = calculateSupertrendSeries(candles, atrPeriod, factor);
+  const expected = refSupertrend(candles, atrPeriod, factor);
+  assertSeriesEqual(actual.supertrend, expected.supertrend, `Supertrend(${atrPeriod}, ${factor}) values`);
+  assertSeriesEqual(actual.direction, expected.direction, `Supertrend(${atrPeriod}, ${factor}) direction`);
+}
+
+{
+  const edgeCandles: Candle[] = [
+    { time: 1, open: 10, high: 11, low: 9, close: 10, volume: 1 },
+    { time: 2, open: 10, high: 11, low: 9, close: 10, volume: 1 },
+    { time: 3, open: 10, high: 10.5, low: 10, close: 10.4, volume: 1 },
+    { time: 4, open: 10.4, high: 10.5, low: 10.25, close: 10.25, volume: 1 },
+  ];
+  const actual = calculateSupertrendSeries(edgeCandles, 1, 0.25);
+
+  assertSeriesEqual(actual.direction, [1, 1, -1, 1], 'Supertrend uses finalized current bands for reversals');
+  assertSeriesEqual(actual.supertrend, [0, 10.5, 10.125, 10.4375], 'Supertrend current-band reversal values');
+
+  const equalityCandles = edgeCandles.slice(0, 3).map((candle, index) =>
+    index === 2 ? { ...candle, close: 10.375 } : candle
+  );
+  const equality = calculateSupertrendSeries(equalityCandles, 1, 0.25);
+  assertSeriesEqual(equality.direction, [1, 1, 1], 'Supertrend equality does not reverse direction');
+  assertSeriesEqual(equality.supertrend, [0, 10.5, 10.375], 'Supertrend equality keeps the current upper band');
+}
 
 {
   const bb = calculateBollingerBands(closes, 20, 2);
@@ -510,13 +587,13 @@ console.log('Structural checks');
   candles.forEach((candle, i) => {
     const st = supertrend[i];
     const dir = direction[i];
-    if (st === null || dir === null) return;
+    if (i < 9 || st === null || dir === null) return;
 
     assert(Number.isFinite(st), `supertrend finite at ${i}`);
 
     if (previousDir !== null && previousSt !== null) {
       if (dir === previousDir) {
-        if (dir === 1) {
+        if (dir === -1) {
           checks += 1;
           if (st < previousSt - 1e-9) fail(`supertrend up-trend stop decreased at ${i}`);
         } else {
@@ -536,10 +613,10 @@ console.log('Structural checks');
   candles.forEach((candle, i) => {
     const st = supertrend[i];
     const dir = direction[i];
-    if (st === null || dir === null) return;
+    if (i < 9 || st === null || dir === null) return;
     checks += 1;
-    if (dir === 1 && st > Math.max(candle.close, candle.high)) fail(`supertrend above price in uptrend at ${i}`);
-    if (dir === -1 && st < Math.min(candle.close, candle.low)) fail(`supertrend below price in downtrend at ${i}`);
+    if (dir === -1 && st > Math.max(candle.close, candle.high)) fail(`supertrend above price in uptrend at ${i}`);
+    if (dir === 1 && st < Math.min(candle.close, candle.low)) fail(`supertrend below price in downtrend at ${i}`);
   });
 }
 
@@ -649,6 +726,74 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
     candles
   );
 };
+
+{
+  const definition = getIndicatorDefinition('supertrend');
+  const computed = computeById('supertrend');
+  const reference = refSupertrend(candles, 10, 3);
+  const plotted = reference.supertrend.map((value, index) => (index === 0 ? null : value));
+  const expectedUp = plotted.map((value, index) => (reference.direction[index] === -1 ? value : null));
+  const expectedDown = plotted.map((value, index) => (reference.direction[index] === 1 ? value : null));
+  const expectedBodyMiddle = candles.map((candle, index) =>
+    index === 0 ? null : (candle.open + candle.close) / 2
+  );
+
+  assert(definition.defaults.period === 10, 'supertrend defaults to ATR length 10');
+  assert(definition.defaults.multiplier === 3, 'supertrend defaults to factor 3');
+  assert(definition.defaults.color === '#4caf50', 'supertrend uses Pine color.green');
+  assert(definition.defaults.secondaryColor === '#f23645', 'supertrend uses Pine color.red');
+  assert(computed.lines.length === 3, 'supertrend exposes two plots plus hidden body midpoint');
+  assert(computed.lines[0]?.label === 'Up Trend', 'supertrend names the up-trend plot');
+  assert(computed.lines[1]?.label === 'Down Trend', 'supertrend names the down-trend plot');
+  assert(computed.lines[2]?.label === 'Body Middle', 'supertrend names the hidden fill midpoint');
+  assert(computed.lines[0]?.lineWidth === 1, 'supertrend up-trend plot uses Pine default width');
+  assert(computed.lines[1]?.lineWidth === 1, 'supertrend down-trend plot uses Pine default width');
+  assert(computed.lines[2]?.hidden === true, 'supertrend body midpoint is display-none');
+  assertSeriesEqual(computed.lines[0]!.values, expectedUp, 'supertrend computed up-trend plot');
+  assertSeriesEqual(computed.lines[1]!.values, expectedDown, 'supertrend computed down-trend plot');
+  assertSeriesEqual(computed.lines[2]!.values, expectedBodyMiddle, 'supertrend computed body midpoint');
+  assert(computed.fills?.length === 2, 'supertrend creates separate up/down fills');
+  assert(
+    computed.fills?.[0]?.upper === 2 &&
+      computed.fills[0].lower === 0 &&
+      computed.fills[0].color === 'rgba(76, 175, 80, 0.1)',
+    'supertrend uptrend fill matches color.new(color.green, 90)'
+  );
+  assert(
+    computed.fills?.[1]?.upper === 2 &&
+      computed.fills[1].lower === 1 &&
+      computed.fills[1].color === 'rgba(242, 54, 69, 0.1)',
+    'supertrend downtrend fill matches color.new(color.red, 90)'
+  );
+
+  const lowFactorComputed = computeById('supertrend', { period: 1, multiplier: 0.01 });
+  const lowFactorReference = refSupertrend(candles, 1, 0.01);
+  const lowFactorPlotted = lowFactorReference.supertrend.map((value, index) => (index === 0 ? null : value));
+  assertSeriesEqual(
+    lowFactorComputed.lines[0]!.values,
+    lowFactorPlotted.map((value, index) => (lowFactorReference.direction[index] === -1 ? value : null)),
+    'supertrend preserves factor 0.01 up-trend values'
+  );
+  assertSeriesEqual(
+    lowFactorComputed.lines[1]!.values,
+    lowFactorPlotted.map((value, index) => (lowFactorReference.direction[index] === 1 ? value : null)),
+    'supertrend preserves factor 0.01 down-trend values'
+  );
+
+  const longPeriodComputed = computeById('supertrend', { period: 600, multiplier: 3 });
+  const longPeriodReference = refSupertrend(candles, 600, 3);
+  const longPeriodPlotted = longPeriodReference.supertrend.map((value, index) => (index === 0 ? null : value));
+  assertSeriesEqual(
+    longPeriodComputed.lines[0]!.values,
+    longPeriodPlotted.map((value, index) => (longPeriodReference.direction[index] === -1 ? value : null)),
+    'supertrend does not clamp ATR length to 500'
+  );
+  assertSeriesEqual(
+    longPeriodComputed.lines[1]!.values,
+    longPeriodPlotted.map((value, index) => (longPeriodReference.direction[index] === 1 ? value : null)),
+    'supertrend long ATR down-trend values match Pine'
+  );
+}
 
 // ---------- automatic trend lines ----------
 

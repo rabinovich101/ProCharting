@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { RailZoomMarquee } from '@/features/chart/types/rendering';
+import { IndicatorLegendCollapseProvider } from './indicator-legend-collapse-context';
 
 interface PaneOverlaysProps {
   paneIndex: number;
@@ -42,7 +43,7 @@ export function PaneOverlays({
   if (!pane) return null;
 
   return (
-    <>
+    <IndicatorLegendCollapseProvider>
       {renderInstrumentLegend(paneIndex)}
       {renderIndicatorLegend(paneIndex, attachLegendRef)}
       {renderLegendContextMenu()}
@@ -94,6 +95,6 @@ export function PaneOverlays({
           </div>
         </div>
       )}
-    </>
+    </IndicatorLegendCollapseProvider>
   );
 }

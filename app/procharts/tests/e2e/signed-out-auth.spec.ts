@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { signInAsTestUser } from './support/session';
+import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const createMockKlines = () => {
   const start = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -239,7 +239,7 @@ const INDICATOR_SETTINGS_AUDIT: readonly IndicatorSettingsAuditItem[] = [
   {
     menuName: 'Supertrend ATR trailing stop trend line Supertrend',
     settingsName: 'Supertrend',
-    expectedLabels: ['Up trend', 'Down trend', 'ATR length', 'Factor'],
+    expectedLabels: ['Up Trend', 'Down Trend', 'ATR Length', 'Factor'],
   },
   {
     menuName: 'Ichimoku Cloud Cloud with conversion, base, and spans Ichimoku',
@@ -1816,6 +1816,124 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
     expect(canvasState.height).toBeGreaterThan(0);
     expect(canvasState.nonBlank).toBeGreaterThan(0);
     expect(pageErrors).toEqual([]);
+  });
+
+  test('matches the supplied Pine Supertrend settings and visible-series contract', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    const failedResponses: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('response', (response) => {
+      if (response.url().startsWith(E2E_BASE_URL) && response.status() >= 400) {
+        failedResponses.push(`${response.status()} ${response.url()}`);
+      }
+    });
+
+    await installMarketMocks(page);
+    await page.route(
+      (url) => url.pathname === '/api/indicators',
+      async (route) => {
+        await route.fulfill({
+          body: JSON.stringify({ indicators: [] }),
+          contentType: 'application/json',
+          status: 200,
+        });
+      },
+    );
+    await page.route(
+      (url) => url.pathname === '/rest/v1/chart_layouts',
+      async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+          return;
+        }
+        if (route.request().method() === 'POST') {
+          await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+          return;
+        }
+        await route.fulfill({ body: '', status: 204 });
+      },
+    );
+    await signInAsTestUser(page);
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
+    await page
+      .locator('#indicators-menu')
+      .getByRole('menuitemcheckbox', {
+        name: 'Supertrend ATR trailing stop trend line Supertrend',
+      })
+      .click();
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const settingsButton = page.getByRole('button', { name: 'Settings for Supertrend' });
+    await settingsButton.focus();
+    await settingsButton.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Supertrend' });
+    await expect(dialog).toBeVisible();
+
+    const atrLength = settingControlByLabel(dialog, 'ATR Length');
+    const factor = settingControlByLabel(dialog, 'Factor');
+    await expect(atrLength).toHaveValue('10');
+    await expect(atrLength).toHaveAttribute('min', '1');
+    await expect(atrLength).not.toHaveAttribute('max');
+    await expect(factor).toHaveValue('3');
+    await expect(factor).toHaveAttribute('min', '0.01');
+    await expect(factor).toHaveAttribute('step', '0.01');
+    await expect(factor).not.toHaveAttribute('max');
+
+    await dialog.getByRole('tab', { name: 'Style' }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Up Trend' })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'Down Trend' })).toBeChecked();
+    await expect(dialog.getByText('Body Middle')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Ok' }).click();
+
+    const legendRow = page.locator('.indicator-legend-row').filter({ has: settingsButton });
+    await expect(legendRow.locator('.indicator-legend-value')).toHaveCount(2);
+    await expect(legendRow).not.toContainText('Body Middle');
+
+    const canvasColors = await page.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) => {
+      const context = canvas.getContext('2d');
+      if (!context || canvas.width === 0 || canvas.height === 0) {
+        return { height: canvas.height, pineGreen: 0, pineRed: 0, width: canvas.width };
+      }
+
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let pineGreen = 0;
+      let pineRed = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (
+          pixels[index] === 76 &&
+          pixels[index + 1] === 175 &&
+          pixels[index + 2] === 80 &&
+          pixels[index + 3] === 255
+        ) {
+          pineGreen += 1;
+        }
+        if (
+          pixels[index] === 242 &&
+          pixels[index + 1] === 54 &&
+          pixels[index + 2] === 69 &&
+          pixels[index + 3] === 255
+        ) {
+          pineRed += 1;
+        }
+      }
+
+      return { height: canvas.height, pineGreen, pineRed, width: canvas.width };
+    });
+
+    expect(canvasColors.width).toBeGreaterThan(0);
+    expect(canvasColors.height).toBeGreaterThan(0);
+    expect(canvasColors.pineGreen).toBeGreaterThan(0);
+    expect(canvasColors.pineRed).toBeGreaterThan(0);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
   });
 
   test('shows hover actions and TradingView-style settings for lower-pane MACD', async ({ page }) => {

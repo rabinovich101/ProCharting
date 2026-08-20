@@ -1,3 +1,46 @@
+# TradingView-identical Supertrend
+
+Goal: make the built-in Supertrend indicator match the supplied Pine Script v6
+`ta.supertrend(factor, atrPeriod)` calculation and visual plot contract while keeping the
+change isolated to the existing indicator model, painter behavior, settings, and tests.
+
+- [x] Port TradingView's Supertrend state machine exactly: Wilder ATR, `hl2` bands,
+      carried final bands, downtrend initialization, current-band reversal checks, and
+      Pine's `-1 = uptrend` / `+1 = downtrend` direction convention.
+- [x] Match the supplied script's rendered series: separate line-break Up Trend and Down
+      Trend plots, first-chart-bar suppression, hidden `(open + close) / 2` body midpoint,
+      and non-gap-filling green/red backgrounds at 90 Pine transparency.
+- [x] Align Supertrend-specific defaults and settings with the script (`10`, `3.0`, factor
+      minimum/step `0.01`) without changing the limits or rendering of unrelated indicators.
+- [x] Add independent Pine-reference and computed-plot regression coverage, including
+      initialization, direction changes, current-band reversal edge cases, hidden midpoint,
+      split plots, fills, defaults, and input normalization.
+- [x] Update `ARCHITECTURE.md` with the Supertrend calculation/rendering contract and the
+      hidden computed-line behavior used by fills.
+- [x] Run focused indicator tests, TypeScript, touched-file lint/format checks, diff checks,
+      and a clean production build.
+- [x] Exercise Supertrend in Chromium with Playwright/agent-browser, inspect the rendered
+      canvas and settings through devtools, require zero page/console errors, and remove all
+      generated browser/build artifacts.
+- [x] Review the complete diff, commit only task files, push the current branch, fetch, and
+      prove the worktree is clean and synchronized with `origin`.
+
+## Review
+
+Implemented Pine-exact Supertrend math and direction signs, separate null-gapped Up/Down plots,
+the hidden body-midpoint fill boundary, non-bridged 10%-opacity fills, Pine colors/defaults, and
+Supertrend-only input bounds. Hidden computed lines are excluded from strokes, legends, scale
+fitting, and magnet snapping while remaining available to the generic fill painter.
+
+Verification passed: all 112,928 indicator checks (including explicit current-band and strict
+equality reversal vectors), TypeScript, lint, `git diff --check`, production build, and the focused
+Chromium regression. Agent-browser/devtools confirmed the live `10`/`3` defaults, `1` and `0.01`
+minima, `0.01` factor step, absent maxima, exactly two visible styles/legend values, both Pine
+colors on a nonblank canvas, and no page, console, or same-origin response errors. Temporary
+browser screenshots and Playwright artifacts were removed. Pine `alertcondition()` declarations
+register alert choices rather than alter the series; the direction-transition semantics match,
+while alert registration remains outside the application's current static alerts surface.
+
 # Remove Support & Resistance (Touches) indicator
 
 Goal: remove the touch-count support/resistance indicator from the product while preserving
@@ -2990,3 +3033,77 @@ Implementation choices:
   P0/P1/P2 drift; project-root `design-qa.md` ends with `final result: passed`.
 - Preserved the final comparison evidence under the Codex visualization workspace, removed
   temporary captures and Playwright output, and completed the delivery commit/push workflow.
+
+---
+
+# Collapsible Indicator Legend Without Visible Scrollbar — 2026-08-20
+
+## Goal
+
+Remove the unstable vertical scrollbar that appears inside the price-indicator legend when many
+indicators are active, and add a fixed up/down-arrow control beside the primary chart logo that
+collapses and expands the legend rows without changing the plotted indicators.
+
+## Source audit and implementation decisions
+
+- [x] Inspect the 13.08-second, 1914 × 1004 reference recording and distinguish the jumping gray
+  scrollbar thumb from the chart crosshair, axes, and indicator plots.
+- [x] Trace the legend ownership through `ChartWorkspace`, `InstrumentLegend`, `IndicatorLegend`,
+  and the related overlay CSS before choosing the smallest shared-state boundary.
+- [x] Confirm the root cause: `.indicator-legend-overlay-price` caps its height and uses
+  `overflow-y: auto`, while the scroll container's width follows dynamic legend values and
+  hover-revealed actions, causing its visible scrollbar to jump horizontally.
+- [x] Preserve wheel/touch access to overflowing rows and hide only the scrollbar chrome; removing
+  overflow entirely would let a long legend cover the chart and make lower rows unreachable.
+
+Implementation choices:
+
+- Keep one transient collapse boolean in the per-pane `PaneOverlays` boundary, the nearest shared
+  owner of the logo-owning instrument legend and the price-indicator legend. A focused context
+  avoids routing display-only state through the actively changing `ChartWorkspace` surface.
+- Put a dedicated host in the logo row, immediately after the logo, so changing values and row hover
+  actions cannot shift the control. Let the price legend portal a semantic button with
+  `aria-expanded`, a descriptive label, and the project's existing Lucide chevrons into that host
+  only when at least one price row actually renders.
+- Collapse only the price-pane legend stack that appears under the primary logo. Do not toggle
+  indicator visibility, remove indicators, alter plots, or change oscillator-pane layout.
+- Keep the state session-local: this is a compact viewing action, not a chart-layout preference.
+
+## Implementation checklist
+
+- [x] Add pane-local collapsed state and expose it only to the two legend components that need it.
+- [x] Add the stable logo/header row and accessible up/down chevron toggle.
+- [x] Gate the control and its `aria-controls` target on a rendered price row, including
+  oscillator-only and inputs-only/inputless edge cases, while preserving the legend context menu.
+- [x] Suppress scrollbar chrome in Firefox/WebKit while retaining `overflow-y: auto` behavior.
+- [x] Add focused Playwright coverage for overflow, hidden scrollbar chrome, collapse/expand labels,
+  arrow direction, restored rows, and unchanged indicator plots.
+- [x] Update `ARCHITECTURE.md` with the legend-state ownership and scroll/collapse contract.
+- [x] Run formatting/diff checks, TypeScript, relevant Playwright coverage, lint, and production build.
+- [x] Verify the high-indicator interaction in Playwright, inspect the control visually in the browser,
+  and check DevTools console/layout state while exercising collapse/expand and row-hover behavior.
+- [x] Remove temporary browser/Playwright artifacts, review the final diff, commit, push, and confirm
+  the working tree contains only the other agent's pre-existing changes.
+
+## Review
+
+- Replaced the visible thin scrollbar with cross-browser hidden scrollbar chrome while preserving
+  real `overflow-y: auto` scrolling for long price-indicator stacks.
+- Added pane-local collapse state at `PaneOverlays`, a fixed logo-row chevron with correct
+  `aria-controls`/`aria-expanded`/accessible names, and a presentation-only collapse that leaves
+  active indicator data, plotted pixels, oscillator panes, and row controls unchanged. The price
+  legend owns the portalled button, so it appears only beside a real rendered price stack and still
+  forwards right-clicks to the instrument legend settings menu.
+- Added a nine-price-indicator Playwright regression that proves the container genuinely overflows,
+  remains scrollable, exposes no scrollbar chrome, keeps the logo toggle fixed during row hover,
+  flips up/down arrows, restores all rows, preserves the nine-active count, and leaves canvas pixels
+  byte-identical across collapse. Oscillator-only and inputs-only Volume regressions prove an empty
+  price legend does not expose a no-op toggle.
+- Passed `git diff --check`, focused Prettier validation for the new module, TypeScript, lint with zero
+  warnings/errors, the focused regression, the complete 12-test indicator-pane suite, and a production
+  build (including 28/28 static pages and Pagefind postbuild). The isolated build reported only the
+  repository's lockfile/Turbopack and build-time ESLint-installation notices plus expected Nextra
+  Git-timestamp warnings from the temporary detached worktree; the standalone lint command passed.
+- In-app Browser and DevTools verification found a 4px logo-to-button gap, zero vertical-center drift,
+  correct expanded/collapsed DOM states, computed `scrollbar-width: none`, and zero console warnings
+  or errors. The temporary validation worktree and its build/test artifacts were removed.

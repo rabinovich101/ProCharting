@@ -78,6 +78,8 @@ export const drawIndicatorSeriesLine = (
   valueToY: (value: number) => number,
   defaultLineWidth: number
 ) => {
+  if (line.hidden) return;
+
   const style = line.style ?? 'line';
   const lineWidth = line.lineWidth ?? defaultLineWidth;
   const firstIndex = Math.max(0, startIndex);
@@ -415,7 +417,7 @@ export const drawOscillatorPanes = ({
     if (!computed || pane.height <= 0) return;
 
     const visibleValues = [
-      ...computed.lines.flatMap((line) =>
+      ...computed.lines.filter((line) => !line.hidden).flatMap((line) =>
         visibleIndexedCandles
           .map(({ index }) => line.values[index])
           .filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
