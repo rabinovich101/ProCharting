@@ -166,6 +166,62 @@ const expectPaneControls = async (
   ).toEqual(expectedTitles);
 };
 
+const parseSrgb = (color: string): [number, number, number] => {
+  const channels = color
+    .match(/-?(?:\d+\.?\d*|\.\d+)/g)
+    ?.slice(0, 3)
+    .map(Number);
+  if (!channels || channels.length !== 3) {
+    throw new Error(`Unsupported computed color: ${color}`);
+  }
+
+  const scale = color.startsWith('color(srgb') ? 1 : 255;
+  return [channels[0]! / scale, channels[1]! / scale, channels[2]! / scale];
+};
+
+const getContrastRatio = (foreground: string, background: string) => {
+  const getLuminance = (color: string) => {
+    const [red, green, blue] = parseSrgb(color).map((channel) =>
+      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+  };
+
+  const foregroundLuminance = getLuminance(foreground);
+  const backgroundLuminance = getLuminance(background);
+  return (
+    (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
+    (Math.min(foregroundLuminance, backgroundLuminance) + 0.05)
+  );
+};
+
+const expectPaneRestoreGlyphContrast = async (row: ReturnType<Page['locator']>) => {
+  await hoverPaneRow(row);
+  const restoreButton = row.getByRole('button', { name: 'Restore pane' });
+  const expectRenderedContrast = async () => {
+    const colors = await restoreButton.evaluate((button) => {
+      const buttonStyle = getComputedStyle(button);
+      const iconPath = button.querySelector<SVGPathElement>('path');
+      if (!iconPath) throw new Error('Restore pane button is missing its icon path.');
+      const iconStyle = getComputedStyle(iconPath);
+
+      return {
+        background: buttonStyle.backgroundColor,
+        foreground: buttonStyle.color,
+        icon: iconStyle.fill === 'none' ? iconStyle.stroke : iconStyle.fill,
+      };
+    });
+
+    expect(colors.background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(colors.icon).toBe(colors.foreground);
+    expect(getContrastRatio(colors.foreground, colors.background)).toBeGreaterThanOrEqual(3);
+  };
+
+  await expectRenderedContrast();
+  await restoreButton.hover();
+  await expectRenderedContrast();
+};
+
 const dragResizeHandle = async (page: Page, handleIndex: number, distance: number) => {
   const handle = page.locator('.chart-pane-resize-handle').nth(handleIndex);
   const box = await handle.boundingBox();
@@ -585,6 +641,7 @@ test.describe('indicator pane sizes', () => {
     await addOscillatorIndicators(page);
 
     const stack = page.locator('.chart-pane-stack');
+    const priceRow = page.locator('[data-pane-row="price"]');
     const rsiId = await page.locator('.chart-indicator-pane-row').nth(0).getAttribute('data-indicator-id');
     const macdId = await page.locator('.chart-indicator-pane-row').nth(1).getAttribute('data-indicator-id');
     const rsiRow = page.locator(`[data-indicator-id="${rsiId}"]`);
@@ -604,6 +661,13 @@ test.describe('indicator pane sizes', () => {
     await rsiRow.getByRole('button', { name: 'Restore pane' }).click();
     await expect(rsiRow).not.toHaveAttribute('data-collapsed', 'true');
 
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Maximize pane' }).click();
+    await expect(priceRow).toHaveAttribute('data-maximized', 'true');
+    await expectPaneRestoreGlyphContrast(priceRow);
+    await priceRow.getByRole('button', { name: 'Restore pane' }).click();
+    await expect(priceRow).not.toHaveAttribute('data-maximized', 'true');
+
     await hoverPaneRow(macdRow);
     await macdRow.getByRole('button', { name: 'Maximize pane' }).click();
     await expect(stack).toHaveAttribute('data-has-maximized', 'true');
@@ -616,6 +680,7 @@ test.describe('indicator pane sizes', () => {
       'Collapse pane',
       'Restore pane',
     ]);
+    await expectPaneRestoreGlyphContrast(macdRow);
     await macdRow.getByRole('button', { name: 'Restore pane' }).click();
     await expect(stack).not.toHaveAttribute('data-has-maximized', 'true');
 

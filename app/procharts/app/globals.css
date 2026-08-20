@@ -5783,13 +5783,13 @@ button.watchlist-advanced-row:hover {
 }
 
 .chart-pane-controls[data-maximized="true"] button[data-pane-control="restore"] {
-  background: var(--text-bright);
-  border-color: var(--text-bright);
+  background: var(--text-strong);
+  border-color: var(--text-strong);
   color: var(--surface-0);
 }
 
 .chart-pane-controls[data-maximized="true"] button[data-pane-control="restore"]:hover {
-  background: color-mix(in srgb, var(--text-bright) 88%, var(--text-muted));
+  background: color-mix(in srgb, var(--text-strong) 88%, var(--text-muted));
   color: var(--surface-0);
 }
 
