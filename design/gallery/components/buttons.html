@@ -25,6 +25,42 @@
   </section>
 
   <section class="spec-section">
+    <h2>chart-history-control — TradingView Undo / Redo (38px)</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-history-controls" role="group" aria-label="Chart history rest state">
+          <button class="pc-history-control" type="button" aria-label="Undo create trendline">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7-5 5 5 5"/><path d="M4 12h9.5a6.5 6.5 0 0 1 6.5 6.5"/></svg>
+          </button>
+          <button class="pc-history-control is-disabled" type="button" aria-label="Redo" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5"/><path d="M20 12h-9.5A6.5 6.5 0 0 0 4 18.5"/></svg>
+          </button>
+        </div>
+        <span class="spec-tag">rest + disabled · contextual names</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-history-control is-hover" type="button" aria-label="Undo create trendline">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7-5 5 5 5"/><path d="M4 12h9.5a6.5 6.5 0 0 1 6.5 6.5"/></svg>
+        </button>
+        <span class="spec-tag">hover · 7% strong-ink wash</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-history-control is-focus" type="button" aria-label="Redo create trendline">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5"/><path d="M20 12h-9.5A6.5 6.5 0 0 0 4 18.5"/></svg>
+        </button>
+        <span class="spec-tag">keyboard focus · inset accent outline</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-history-control is-disabled" type="button" aria-label="Redo" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5"/><path d="M20 12h-9.5A6.5 6.5 0 0 0 4 18.5"/></svg>
+        </button>
+        <span class="spec-tag">disabled · TradingView 50% opacity</span>
+      </div>
+    </div>
+    <p class="spec-note">Borderless adjacent commands, 28px mirrored long-return arrows, no pill or active state. The 50% disabled state is the approved reference-specific exception to the universal 45% rule.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>button-primary / button-ghost — dialog pair</h2>
     <div class="spec-row">
       <div class="spec-item"><button class="pc-btn-primary" type="button">Apply</button><span class="spec-tag">primary rest</span></div>

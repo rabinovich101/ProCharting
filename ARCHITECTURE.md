@@ -665,9 +665,11 @@ between them. The catalog remains typed against `ChartStyle` and `MenuOption` vi
 direct type imports, preserving the feature's no-barrel module boundary.
 
 `components/authenticated-chart-commands.tsx` owns the account-only middle group:
-indicator templates, alert, replay, and the disabled undo/redo placeholders. The
+indicator templates, alert, replay, and the functional undo/redo controls. The
 `isAuthenticated` guard remains in `ChartWorkspace`, so the child never mounts for
-a guest. Its template row is generic over the three fields it renders while keeping
+a guest. The history props are limited to availability, contextual labels, and the
+two command callbacks; the stacks remain workspace-private. Its template row is
+generic over the three fields it renders while keeping
 the list item and `applyIndicatorTemplate` callback correlated; this avoids moving
 the persistence-only `IndicatorTemplate` shape or weakening a contravariant callback.
 Replay is narrowed to `object | null`, because the command reads only whether replay
@@ -3851,7 +3853,7 @@ As of June 4, 2026, the chart test app uses a TradingView-style single top
 command bar rather than separate instrument and control blocks. That command
 bar owns the symbol search trigger/dialog, live-feed dot, timeframe dropdown,
 chart-style icon dropdown, Indicators menu, indicator-template button, Alert/Replay
-buttons, disabled undo/redo placeholders, and a desktop right-side control
+buttons, functional undo/redo history controls, and a desktop right-side control
 cluster for layout, save/menu, quick search, settings, fullscreen, snapshot,
 Trade, and Publish. The header no longer duplicates latest price/change data;
 market values live in the chart legend and current-price axis marker. There is
@@ -3873,8 +3875,50 @@ direct document fullscreen toggle, and snapshot opens a menu for download,
 clipboard, link, new-tab, and Tweet actions. Alert and Replay open
 TradingView-like feature/sign-in dialogs, Save opens a persisted chart-layout
 dialog, Trade opens a broker-selection dialog, and Publish opens the compact
-idea/video/note menu. Undo and redo intentionally remain disabled in the
-clean-chart state, matching TradingView before chart history is created.
+idea/video/note menu. Undo and redo remain disabled only while their respective
+history stacks are empty.
+
+### Chart edit history
+
+Chart edit history is browser-session state owned by `ChartWorkspace`. The pure
+`features/chart/state/chart-history.ts` engine keeps immutable, labeled undo and
+redo stacks with a maximum depth of 100. Each entry stores the snapshot from
+immediately before one committed user action. Undo moves the current snapshot to
+redo and applies the stored predecessor; redo mirrors that transfer. Recording a
+new edit after undo discards the redo branch. The current entry labels drive the
+header's contextual accessible names and tooltips (`Undo create trendline`,
+`Redo create trendline`) without subscribing React to the full stacks: history
+objects stay in a ref and only the four availability/label fields enter state.
+
+A history snapshot contains the complete browser-local drawing collection,
+active indicators, chart style, theme, global chart settings, and each pane's
+price-scale appearance flags/position. It deliberately
+excludes candles and feed state, symbol/timeframe and time-range navigation,
+replay, chart pan/zoom, pane sizes, selection, hover/crosshair, active tools,
+menus, dialogs, and in-progress drawing state. Applying a snapshot uses the same
+drawing autosave and active-layout indicator persistence seams as an ordinary
+edit, then clears transient drawing/indicator UI. Hydration, legacy drawing
+migrations, live updates, history application itself, and saved-layout restore
+never record entries; replacing a layout or changing authenticated user identity
+clears both stacks and discards any open indicator-settings transaction so
+account-only indicator state cannot cross sign-out/account boundaries.
+
+Action boundaries follow user intent rather than React update frequency. Drawing
+creation, deletion, duplication, order, lock/visibility, indicator actions, and
+chart appearance changes each record once. Rapid changes to the same drawing
+property are briefly coalesced; if a coalesced group returns to its starting
+value, the pre-group history state (including its redo branch) is restored rather
+than retaining a no-op action. Drawing-array commands also reject reference-equal
+sequences, so sending an already-back drawing backward (or bringing an already-front
+drawing forward) does not create an entry. A drawing move/resize records once when the
+pointer gesture ends; inline text records once when editing commits (and an empty
+discarded Text object records nothing). Invoking Undo or Redo first commits any
+open inline-text, indicator-settings, or drawing-drag transaction, then traverses
+history, so the visible in-progress edit is always the first state reversed.
+`Ctrl/Cmd+Z` undoes, TradingView's `Ctrl/Cmd+Y` redoes, and
+`Ctrl/Cmd+Shift+Z` is accepted as an additional redo convention. Editable
+text controls retain the browser's native text history; focused checkboxes,
+radios, ranges, buttons, and selects still route these shortcuts to chart history.
 
 Saved chart layouts in the standalone QA app persist to browser `localStorage`
 under `procharting.chartLayouts`. Each saved layout stores the selected split

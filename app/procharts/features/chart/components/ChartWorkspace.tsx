@@ -218,7 +218,12 @@ import {
   sendUserTrackingEvent,
   type UserTrackingEventType,
 } from '@/features/chart/services/user-tracking';
-import { type ChartStyle, type CursorToolId } from '@/features/chart/state/chart-workspace-store';
+import {
+  type ChartStyle,
+  type CursorToolId,
+  type StateUpdate,
+} from '@/features/chart/state/chart-workspace-store';
+import { createChartHistory, type ChartHistory } from '@/features/chart/state/chart-history';
 import {
   ChartWorkspaceStoreProvider,
   useChartWorkspaceStore,
@@ -540,6 +545,44 @@ interface SavedChartLayout {
   panes: SavedChartPaneSnapshot[];
 }
 
+interface ChartHistorySnapshot {
+  drawings: ChartDrawing[];
+  indicators: ActiveIndicator[];
+  chartStyle: ChartStyle;
+  theme: ThemeName;
+  chartSettings: ChartSettingsState;
+  priceScaleAppearances: PriceScaleAppearance[];
+}
+
+interface ChartHistoryStatus {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+}
+
+interface PendingChartHistoryTransaction {
+  drawingId: string;
+  label: string;
+  snapshot: ChartHistorySnapshot;
+}
+
+interface ChartHistoryCoalesceInput {
+  key: string;
+  beforeFingerprint: string;
+  nextFingerprint: string;
+}
+
+interface ChartHistoryCoalesceGroup {
+  key: string;
+  recordedAt: number;
+  historyBefore: ChartHistory<ChartHistorySnapshot>;
+  snapshot: ChartHistorySnapshot;
+  label: string;
+  initialFingerprint: string;
+  recorded: boolean;
+}
+
 const hasPendingIndicatorSettingsMigration = (indicators: ActiveIndicator[]) =>
   indicators.some(
     (indicator) =>
@@ -830,6 +873,24 @@ const isEditableKeyboardTarget = (target: EventTarget | null) => {
     target instanceof HTMLSelectElement ||
     target.isContentEditable
   );
+};
+const isNativeTextUndoTarget = (target: EventTarget | null) => {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLTextAreaElement || target.isContentEditable) return true;
+  if (!(target instanceof HTMLInputElement)) return false;
+
+  return ![
+    'button',
+    'checkbox',
+    'color',
+    'file',
+    'hidden',
+    'image',
+    'radio',
+    'range',
+    'reset',
+    'submit',
+  ].includes(target.type);
 };
 
 const QUICK_ACTIONS: QuickAction[] = [
@@ -1411,8 +1472,22 @@ const cloneDrawing = (drawing: ChartDrawing): ChartDrawing => ({
   ...drawing,
   anchors: cloneDrawingAnchors(drawing.anchors),
   fibLevels: drawing.fibLevels.map((level) => ({ ...level })),
+  stats: { ...drawing.stats },
+  timeframeVisibility: { ...drawing.timeframeVisibility },
   patternBars: drawing.patternBars?.map((bar) => ({ ...bar })),
+  tableCells: drawing.tableCells?.map((row) => [...row]),
 });
+const cloneChartHistorySnapshot = (snapshot: ChartHistorySnapshot): ChartHistorySnapshot => ({
+  drawings: snapshot.drawings.map(cloneDrawing),
+  indicators: copyActiveIndicatorsWithMigrations(snapshot.indicators),
+  chartStyle: snapshot.chartStyle,
+  theme: snapshot.theme,
+  chartSettings: { ...snapshot.chartSettings },
+  priceScaleAppearances: snapshot.priceScaleAppearances.map((appearance) => ({ ...appearance })),
+});
+const getDrawingHistoryLabel = (action: string, drawing: ChartDrawing) =>
+  `${action} ${(DRAWING_TOOL_LABELS[drawing.kind] ?? 'drawing').toLowerCase()}`;
+const CHART_HISTORY_COALESCE_MS = 450;
 const isDrawingToolId = (value: unknown): value is DrawingToolId =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(DRAWING_TOOL_LABELS, value);
 const isDrawingMagnetMode = (value: unknown): value is DrawingMagnetMode =>
@@ -5302,6 +5377,27 @@ function ChartWorkspaceContent() {
   const [snapshotStatus, setSnapshotStatus] = useState('');
   const [selectedBroker, setSelectedBroker] = useState('Paper Trading');
   const [chartSettings, setChartSettings] = useState<ChartSettingsState>(DEFAULT_CHART_SETTINGS);
+  const chartStyleRef = useRef(chartStyle);
+  const themeRef = useRef(theme);
+  const chartSettingsRef = useRef(chartSettings);
+  const chartHistoryRef = useRef<ChartHistory<ChartHistorySnapshot> | null>(null);
+  if (chartHistoryRef.current === null) {
+    chartHistoryRef.current = createChartHistory({ clone: cloneChartHistorySnapshot });
+  }
+  const [chartHistoryStatus, setChartHistoryStatus] = useState<ChartHistoryStatus>({
+    canUndo: false,
+    canRedo: false,
+    undoLabel: null,
+    redoLabel: null,
+  });
+  const chartHistoryCoalesceRef = useRef<ChartHistoryCoalesceGroup | null>(null);
+  const drawingDragHistoryRef = useRef<PendingChartHistoryTransaction | null>(null);
+  const drawingTextHistoryRef = useRef<PendingChartHistoryTransaction | null>(null);
+  const clearChartHistoryRef = useRef<() => void>(() => undefined);
+  const authHistoryIdentityRef = useRef<string | null | undefined>(undefined);
+  const persistActiveSavedChartLayoutRef = useRef<(indicators: ActiveIndicator[]) => void>(
+    () => undefined,
+  );
   const [legendMenu, setLegendMenu] = useState<{ paneIndex: number; x: number; y: number } | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
@@ -6014,10 +6110,199 @@ function ChartWorkspaceContent() {
   livePaneStatesRef.current = chartPanes;
   activeIndicatorsRef.current = activeIndicators;
   drawingsRef.current = drawings;
+  chartStyleRef.current = chartStyle;
+  themeRef.current = theme;
+  chartSettingsRef.current = chartSettings;
   pendingDrawingRef.current = pendingDrawing;
   selectedDrawingIdRef.current = selectedDrawingId;
   drawingTextEditorRef.current = drawingTextEditor;
   activePaneIndexRef.current = activePaneIndex;
+  const readChartHistorySnapshot = (): ChartHistorySnapshot => ({
+    drawings: drawingsRef.current,
+    indicators: activeIndicatorsRef.current,
+    chartStyle: chartStyleRef.current,
+    theme: themeRef.current,
+    chartSettings: chartSettingsRef.current,
+    priceScaleAppearances: livePaneStatesRef.current.map((pane) => pane.priceScaleAppearance),
+  });
+  const captureChartHistorySnapshot = () => cloneChartHistorySnapshot(readChartHistorySnapshot());
+  const syncChartHistoryStatus = (history: ChartHistory<ChartHistorySnapshot>) => {
+    const nextStatus: ChartHistoryStatus = {
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
+      undoLabel: history.undoLabel,
+      redoLabel: history.redoLabel,
+    };
+    setChartHistoryStatus((current) =>
+      current.canUndo === nextStatus.canUndo &&
+      current.canRedo === nextStatus.canRedo &&
+      current.undoLabel === nextStatus.undoLabel &&
+      current.redoLabel === nextStatus.redoLabel
+        ? current
+        : nextStatus,
+    );
+  };
+  const replaceChartHistory = (history: ChartHistory<ChartHistorySnapshot>) => {
+    chartHistoryRef.current = history;
+    syncChartHistoryStatus(history);
+  };
+  const recordChartHistorySnapshot = (snapshot: ChartHistorySnapshot, label: string) => {
+    const normalizedLabel = label.trim();
+    if (!normalizedLabel) return;
+
+    chartHistoryCoalesceRef.current = null;
+    replaceChartHistory(chartHistoryRef.current!.record(snapshot, normalizedLabel));
+  };
+  const recordChartHistory = (label: string, coalesce?: ChartHistoryCoalesceInput) => {
+    const normalizedLabel = label.trim();
+    if (!normalizedLabel) return;
+
+    const recordedAt = Date.now();
+    const previousGroup = chartHistoryCoalesceRef.current;
+    if (
+      coalesce &&
+      previousGroup?.key === coalesce.key &&
+      recordedAt - previousGroup.recordedAt <= CHART_HISTORY_COALESCE_MS
+    ) {
+      const recorded = coalesce.nextFingerprint !== previousGroup.initialFingerprint;
+      if (recorded !== previousGroup.recorded) {
+        replaceChartHistory(
+          recorded
+            ? previousGroup.historyBefore.record(previousGroup.snapshot, previousGroup.label)
+            : previousGroup.historyBefore,
+        );
+      }
+      chartHistoryCoalesceRef.current = { ...previousGroup, recordedAt, recorded };
+      return;
+    }
+
+    const historyBefore = chartHistoryRef.current!;
+    const snapshot = captureChartHistorySnapshot();
+    const recorded = !coalesce || coalesce.beforeFingerprint !== coalesce.nextFingerprint;
+    if (recorded) replaceChartHistory(historyBefore.record(snapshot, normalizedLabel));
+    chartHistoryCoalesceRef.current = coalesce
+      ? {
+          key: coalesce.key,
+          recordedAt,
+          historyBefore,
+          snapshot,
+          label: normalizedLabel,
+          initialFingerprint: coalesce.beforeFingerprint,
+          recorded,
+        }
+      : null;
+  };
+  const clearChartHistory = () => {
+    chartHistoryCoalesceRef.current = null;
+    drawingDragHistoryRef.current = null;
+    drawingTextHistoryRef.current = null;
+    indicatorSettingsSnapshotRef.current = null;
+    setAutomaticTrendLineInputDrafts({});
+    setSettingsTarget(null);
+    setMoreTarget(null);
+    replaceChartHistory(chartHistoryRef.current!.clear());
+  };
+  clearChartHistoryRef.current = clearChartHistory;
+  const applyChartHistorySnapshot = (snapshot: ChartHistorySnapshot) => {
+    const nextSnapshot = cloneChartHistorySnapshot(snapshot);
+    const indicatorsChanged =
+      JSON.stringify(activeIndicatorsRef.current) !== JSON.stringify(nextSnapshot.indicators);
+    drawingsRef.current = nextSnapshot.drawings;
+    activeIndicatorsRef.current = nextSnapshot.indicators;
+    chartStyleRef.current = nextSnapshot.chartStyle;
+    themeRef.current = nextSnapshot.theme;
+    chartSettingsRef.current = nextSnapshot.chartSettings;
+    selectedDrawingIdRef.current = null;
+    pendingDrawingRef.current = null;
+    drawingTextEditorRef.current = null;
+    drawingDragHistoryRef.current = null;
+    drawingTextHistoryRef.current = null;
+    indicatorSettingsSnapshotRef.current = null;
+    chartHistoryCoalesceRef.current = null;
+
+    setDrawings(nextSnapshot.drawings);
+    setActiveIndicators(nextSnapshot.indicators);
+    if (indicatorsChanged) persistActiveSavedChartLayoutRef.current(nextSnapshot.indicators);
+    setChartStyle(nextSnapshot.chartStyle);
+    setTheme(nextSnapshot.theme);
+    setChartSettings(nextSnapshot.chartSettings);
+    const restorePriceScaleAppearances = (panes: ChartPaneState[]) =>
+      panes.map((pane, paneIndex) => {
+        const appearance = nextSnapshot.priceScaleAppearances[paneIndex];
+        return appearance
+          ? { ...pane, priceScaleAppearance: { ...appearance } }
+          : pane;
+      });
+    livePaneStatesRef.current = restorePriceScaleAppearances(livePaneStatesRef.current);
+    paneStatesRef.current = restorePriceScaleAppearances(paneStatesRef.current);
+    setChartPanes(restorePriceScaleAppearances);
+    setSelectedDrawingId(null);
+    setPendingDrawing(null);
+    setDrawingTextEditor(null);
+    setActiveDrawingToolbarMenu(null);
+    setDrawingToolbarStatus('');
+    setSettingsTarget(null);
+    setMoreTarget(null);
+    freehandDrawingRef.current = null;
+    measureDrawingDragRef.current = null;
+    drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
+    requestLegendRender();
+  };
+  const commitPendingChartHistoryTransactions = () => {
+    if (drawingTextEditorRef.current && drawingTextHistoryRef.current) {
+      closeDrawingTextEditor();
+    }
+    if (indicatorSettingsSnapshotRef.current) {
+      closeIndicatorSettingsRef.current(true);
+    }
+    const drawingDragHistory = drawingDragHistoryRef.current;
+    if (drawingDragHistory && hasDrawingChangedSince(drawingDragHistory)) {
+      recordChartHistorySnapshot(drawingDragHistory.snapshot, drawingDragHistory.label);
+    }
+    drawingDragHistoryRef.current = null;
+  };
+  const undoChartHistory = () => {
+    commitPendingChartHistoryTransactions();
+    const step = chartHistoryRef.current!.undo(readChartHistorySnapshot());
+    if (!step.moved) return;
+
+    replaceChartHistory(step.history);
+    applyChartHistorySnapshot(step.snapshot);
+  };
+  const redoChartHistory = () => {
+    commitPendingChartHistoryTransactions();
+    const step = chartHistoryRef.current!.redo(readChartHistorySnapshot());
+    if (!step.moved) return;
+
+    replaceChartHistory(step.history);
+    applyChartHistorySnapshot(step.snapshot);
+  };
+  const setDrawingsWithHistory = (
+    nextDrawings: ChartDrawing[] | ((current: ChartDrawing[]) => ChartDrawing[]),
+    label: string,
+  ) => {
+    const current = drawingsRef.current;
+    const resolved = typeof nextDrawings === 'function' ? nextDrawings(current) : nextDrawings;
+    if (
+      resolved === current ||
+      (resolved.length === current.length &&
+        resolved.every((drawing, index) => drawing === current[index]))
+    ) {
+      return current;
+    }
+
+    recordChartHistory(label);
+    drawingsRef.current = resolved;
+    setDrawings(resolved);
+    return resolved;
+  };
+  const hasDrawingChangedSince = (transaction: PendingChartHistoryTransaction) => {
+    const before =
+      transaction.snapshot.drawings.find((drawing) => drawing.id === transaction.drawingId) ?? null;
+    const after =
+      drawingsRef.current.find((drawing) => drawing.id === transaction.drawingId) ?? null;
+    return JSON.stringify(before) !== JSON.stringify(after);
+  };
   /**
    * Scoring and sorting the whole catalogue — which grows without bound as live
    * search appends — sits on the keystroke path of an input inside a very large
@@ -6674,7 +6959,18 @@ function ChartWorkspaceContent() {
   }, []);
 
   useEffect(() => {
+    const updateAuthUser = (user: User | null) => {
+      const nextIdentity = user?.id ?? null;
+      const previousIdentity = authHistoryIdentityRef.current;
+      authHistoryIdentityRef.current = nextIdentity;
+      if (previousIdentity !== undefined && previousIdentity !== nextIdentity) {
+        clearChartHistoryRef.current();
+      }
+      setAuthUser(user);
+    };
+
     if (!supabase) {
+      updateAuthUser(null);
       setAuthResolved(true);
       return;
     }
@@ -6684,7 +6980,7 @@ function ChartWorkspaceContent() {
     void supabase.auth.getSession().then(({ data }) => {
       if (isActive) {
         authSessionRef.current = data.session;
-        setAuthUser(data.session?.user ?? null);
+        updateAuthUser(data.session?.user ?? null);
         setAuthResolved(true);
         trackAuthSessionEvent(data.session, 'session_seen');
       }
@@ -6694,7 +6990,7 @@ function ChartWorkspaceContent() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       authSessionRef.current = session;
-      setAuthUser(session?.user ?? null);
+      updateAuthUser(session?.user ?? null);
       setAuthResolved(true);
       if (session?.user) {
         const trackingEvent =
@@ -6745,7 +7041,10 @@ function ChartWorkspaceContent() {
           )
         : current
     );
-    setActiveIndicators(createDefaultActiveIndicators());
+    const guestIndicators = createDefaultActiveIndicators();
+    clearChartHistoryRef.current();
+    activeIndicatorsRef.current = guestIndicators;
+    setActiveIndicators(guestIndicators);
     setWidgetbarPage(null);
   }, [authResolved, isAuthenticated]);
 
@@ -7647,9 +7946,13 @@ function ChartWorkspaceContent() {
       pane: script.pane,
     },
   });
+  const getIndicatorHistoryLabel = (action: string, indicator: ActiveIndicator) =>
+    `${action} ${indicator.proScript?.title ?? getIndicatorDefinition(indicator.definitionId).name}`;
 
   const addSavedProScriptIndicator = (script: SharedProScriptIndicator) => {
-    setAndPersistActiveIndicators((current) => [...current, createActiveProScriptIndicator(script)]);
+    const indicator = createActiveProScriptIndicator(script);
+    recordChartHistory(getIndicatorHistoryLabel('add', indicator));
+    setAndPersistActiveIndicators((current) => [...current, indicator]);
   };
 
   const closeIndicatorEditor = () => {
@@ -7681,7 +7984,9 @@ function ChartWorkspaceContent() {
       ...current.filter((candidate) => candidate.id !== script.id),
     ]);
     setSharedIndicatorCatalogStatus('ready');
-    setAndPersistActiveIndicators((current) => [...current, createActiveProScriptIndicator(script)]);
+    const indicator = createActiveProScriptIndicator(script);
+    recordChartHistory(getIndicatorHistoryLabel('add', indicator));
+    setAndPersistActiveIndicators((current) => [...current, indicator]);
   };
 
   const addIndicator = (definitionId: string) => {
@@ -7700,6 +8005,8 @@ function ChartWorkspaceContent() {
           indicator.definitionId === definition.id && isIndicatorAssignedToPane(indicator, activePaneIndex)
       );
       if (existing) {
+        if (existing.visible) return;
+        recordChartHistory(getIndicatorHistoryLabel('show', existing));
         setAndPersistActiveIndicators(
           activeIndicators.map((indicator) =>
             indicator.id === existing.id ? { ...indicator, visible: true } : indicator
@@ -7709,10 +8016,13 @@ function ChartWorkspaceContent() {
       }
     }
 
-    setAndPersistActiveIndicators([
-      ...activeIndicators,
-      createActiveIndicator(definition.id, `${Date.now()}-${activeIndicators.length}`, activePaneIndex),
-    ]);
+    const indicator = createActiveIndicator(
+      definition.id,
+      `${Date.now()}-${activeIndicators.length}`,
+      activePaneIndex,
+    );
+    recordChartHistory(getIndicatorHistoryLabel('add', indicator));
+    setAndPersistActiveIndicators([...activeIndicators, indicator]);
   };
 
   const clearDrawingInteractionForSurface = (paneIndex: number, indicatorId?: string) => {
@@ -7730,6 +8040,7 @@ function ChartWorkspaceContent() {
       selectedDrawing &&
       matchesSurface(selectedDrawing.paneIndex, selectedDrawing.indicatorId)
     ) {
+      selectedDrawingIdRef.current = null;
       setSelectedDrawingId(null);
       setActiveDrawingToolbarMenu(null);
       setDrawingToolbarStatus('');
@@ -7752,6 +8063,8 @@ function ChartWorkspaceContent() {
 
   const removeIndicator = (indicatorId: string) => {
     const removedIndicator = activeIndicators.find((indicator) => indicator.id === indicatorId);
+    if (!removedIndicator) return;
+    recordChartHistory(getIndicatorHistoryLabel('remove', removedIndicator));
     for (let paneIndex = 0; paneIndex < paneCount; paneIndex += 1) {
       if (removedIndicator && isIndicatorAssignedToPane(removedIndicator, paneIndex)) {
         clearDrawingInteractionForSurface(paneIndex, indicatorId);
@@ -7808,15 +8121,20 @@ function ChartWorkspaceContent() {
     requestLegendRender();
     // Removing an indicator removes its pane — and, like TradingView, every drawing
     // that lived on that pane goes with it.
-    setDrawings((current) => {
-      const next = current.filter((drawing) => drawing.indicatorId !== indicatorId);
-      if (next.length === current.length) return current;
-      persistDrawingsToStorage(next);
-      return next;
-    });
+    const nextDrawings = drawingsRef.current.filter(
+      (drawing) => drawing.indicatorId !== indicatorId,
+    );
+    if (nextDrawings.length !== drawingsRef.current.length) {
+      drawingsRef.current = nextDrawings;
+      setDrawings(nextDrawings);
+      persistDrawingsToStorage(nextDrawings);
+    }
   };
 
   const toggleIndicatorVisibility = (indicatorId: string) => {
+    const target = activeIndicators.find((indicator) => indicator.id === indicatorId);
+    if (!target) return;
+    recordChartHistory(getIndicatorHistoryLabel(target.visible ? 'hide' : 'show', target));
     setAndPersistActiveIndicators(
       activeIndicators.map((indicator) =>
         indicator.id === indicatorId ? { ...indicator, visible: !indicator.visible } : indicator
@@ -7847,6 +8165,7 @@ function ChartWorkspaceContent() {
     const sourceIndicator = activeIndicators.find((indicator) => indicator.id === indicatorId);
     if (!sourceIndicator) return;
 
+    recordChartHistory(getIndicatorHistoryLabel('duplicate', sourceIndicator));
     setAndPersistActiveIndicators([
       ...activeIndicators,
       {
@@ -7869,6 +8188,8 @@ function ChartWorkspaceContent() {
     const targetIndex = activeIndicators.findIndex((indicator) => indicator.id === targetId);
     if (index < 0 || targetIndex < 0) return;
 
+    const indicator = activeIndicators[index]!;
+    recordChartHistory(getIndicatorHistoryLabel('move', indicator));
     const next = [...activeIndicators];
     [next[index], next[targetIndex]] = [next[targetIndex]!, next[index]!];
     setAndPersistActiveIndicators(next);
@@ -8057,6 +8378,18 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const editableTarget = isEditableKeyboardTarget(event.target);
+      const nativeTextUndoTarget = isNativeTextUndoTarget(event.target);
+
+      if (!nativeTextUndoTarget && !event.altKey && (event.ctrlKey || event.metaKey)) {
+        const wantsUndo = event.code === 'KeyZ' && !event.shiftKey;
+        const wantsRedo = event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey);
+        if (wantsUndo || wantsRedo) {
+          event.preventDefault();
+          if (wantsUndo) undoChartHistory();
+          else redoChartHistory();
+          return;
+        }
+      }
 
       // Replay transport, matching the reference's own shortcuts.
       if (replayRef.current && event.shiftKey && !event.ctrlKey && !event.metaKey && !editableTarget) {
@@ -8191,18 +8524,22 @@ function ChartWorkspaceContent() {
       ) {
         const drawingId = selectedDrawingIdRef.current;
         const selectedDrawing = drawingsRef.current.find((drawing) => drawing.id === drawingId);
+        if (!selectedDrawing) return;
         if (selectedDrawing?.locked) {
           setDrawingToolbarStatus('Unlock drawing to delete it');
           event.preventDefault();
           return;
         }
 
-        setDrawings((current) => current.filter((drawing) => drawing.id !== drawingId));
+        setDrawingsWithHistory(
+          (current) => current.filter((drawing) => drawing.id !== drawingId),
+          getDrawingHistoryLabel('delete', selectedDrawing)
+        );
         setSelectedDrawingId(null);
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
         setPendingDrawing(null);
-        drawingDragRef.current = createDrawingDragState(activePaneIndex);
+        drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
         event.preventDefault();
       }
     };
@@ -9695,6 +10032,8 @@ function ChartWorkspaceContent() {
     key: PriceScaleAppearanceToggle,
     closeMenu = true
   ) => {
+    if (!livePaneStatesRef.current[paneIndex]) return;
+    recordChartHistory('change chart settings');
     setActivePaneIndex(paneIndex);
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
@@ -9711,6 +10050,9 @@ function ChartWorkspaceContent() {
     key: PriceScaleAppearanceToggle,
     checked: boolean
   ) => {
+    const pane = livePaneStatesRef.current[paneIndex];
+    if (!pane || pane.priceScaleAppearance[key] === checked) return;
+    recordChartHistory('change chart settings');
     setActivePaneIndex(paneIndex);
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
@@ -9722,6 +10064,8 @@ function ChartWorkspaceContent() {
   };
 
   const movePriceScale = (paneIndex: number) => {
+    if (!livePaneStatesRef.current[paneIndex]) return;
+    recordChartHistory('change chart settings');
     setActivePaneIndex(paneIndex);
     updatePaneState(paneIndex, (pane) => ({
       ...pane,
@@ -10681,7 +11025,20 @@ function ChartWorkspaceContent() {
     };
   };
   const addCompletedDrawing = (drawing: ChartDrawing) => {
-    setDrawings((current) => [...current, drawing]);
+    const label = getDrawingHistoryLabel('create', drawing);
+    if (isInlineEditTextDrawingTool(drawing.kind)) {
+      drawingTextHistoryRef.current = {
+        drawingId: drawing.id,
+        label,
+        snapshot: captureChartHistorySnapshot(),
+      };
+      const nextDrawings = [...drawingsRef.current, drawing];
+      drawingsRef.current = nextDrawings;
+      setDrawings(nextDrawings);
+    } else {
+      setDrawingsWithHistory((current) => [...current, drawing], label);
+    }
+    selectedDrawingIdRef.current = drawing.id;
     setSelectedDrawingId(drawing.id);
     setPendingDrawing(null);
     freehandDrawingRef.current = null;
@@ -10699,31 +11056,49 @@ function ChartWorkspaceContent() {
       const drawing = drawingsRef.current.find((current) => current.id === editor.drawingId);
       // TradingView discards a Text drawing committed with no content.
       if (drawing && drawing.kind === 'text' && drawing.text.trim().length === 0) {
-        setDrawings((current) => current.filter((item) => item.id !== editor.drawingId));
+        const nextDrawings = drawingsRef.current.filter((item) => item.id !== editor.drawingId);
+        drawingsRef.current = nextDrawings;
+        setDrawings(nextDrawings);
+        selectedDrawingIdRef.current =
+          selectedDrawingIdRef.current === editor.drawingId ? null : selectedDrawingIdRef.current;
         setSelectedDrawingId((current) => (current === editor.drawingId ? null : current));
       }
     }
+    const transaction = drawingTextHistoryRef.current;
+    if (
+      commit &&
+      transaction?.drawingId === editor.drawingId &&
+      hasDrawingChangedSince(transaction)
+    ) {
+      recordChartHistorySnapshot(transaction.snapshot, transaction.label);
+    }
+    drawingTextHistoryRef.current = null;
+    drawingTextEditorRef.current = null;
     setDrawingTextEditor(null);
   };
   const updateDrawingTextEditorValue = (value: string) => {
     const editor = drawingTextEditorRef.current;
     if (!editor) return;
 
-    setDrawings((current) =>
-      current.map((drawing) => {
-        if (drawing.id !== editor.drawingId) return drawing;
+    const nextDrawings = drawingsRef.current.map((drawing) => {
+      if (drawing.id !== editor.drawingId) return drawing;
 
-        if (drawing.kind === 'table' && editor.cellRow !== undefined && editor.cellCol !== undefined) {
-          const rows = clamp(drawing.tableRows ?? TEXT_TABLE_DEFAULT_ROWS, 1, TEXT_TABLE_MAX_ROWS);
-          const cols = clamp(drawing.tableCols ?? TEXT_TABLE_DEFAULT_COLS, 1, TEXT_TABLE_MAX_COLS);
-          const cells = resizeTableCells(drawing.tableCells, rows, cols);
-          if (cells[editor.cellRow]) cells[editor.cellRow]![editor.cellCol] = value.slice(0, 200);
-          return { ...drawing, tableCells: cells, updatedAt: Date.now() };
-        }
+      if (
+        drawing.kind === 'table' &&
+        editor.cellRow !== undefined &&
+        editor.cellCol !== undefined
+      ) {
+        const rows = clamp(drawing.tableRows ?? TEXT_TABLE_DEFAULT_ROWS, 1, TEXT_TABLE_MAX_ROWS);
+        const cols = clamp(drawing.tableCols ?? TEXT_TABLE_DEFAULT_COLS, 1, TEXT_TABLE_MAX_COLS);
+        const cells = resizeTableCells(drawing.tableCells, rows, cols);
+        if (cells[editor.cellRow]) cells[editor.cellRow]![editor.cellCol] = value.slice(0, 200);
+        return { ...drawing, tableCells: cells, updatedAt: Date.now() };
+      }
 
-        return { ...drawing, text: value.slice(0, 500), showText: true, updatedAt: Date.now() };
-      })
-    );
+      return { ...drawing, text: value.slice(0, 500), showText: true, updatedAt: Date.now() };
+    });
+    drawingsRef.current = nextDrawings;
+    setDrawings(nextDrawings);
   };
   const closeContentToolDialog = () => {
     setContentToolDialog(null);
@@ -10829,16 +11204,80 @@ function ChartWorkspaceContent() {
   const updateSelectedDrawing = (updater: (drawing: ChartDrawing) => ChartDrawing) => {
     if (!selectedDrawingId) return;
 
-    setDrawings((current) =>
-      current.map((drawing) =>
-        drawing.id === selectedDrawingId ? updater({ ...drawing, anchors: cloneDrawingAnchors(drawing.anchors) }) : drawing
-      )
+    const nextDrawings = drawingsRef.current.map((drawing) =>
+      drawing.id === selectedDrawingId
+        ? updater({ ...drawing, anchors: cloneDrawingAnchors(drawing.anchors) })
+        : drawing,
     );
+    drawingsRef.current = nextDrawings;
+    setDrawings(nextDrawings);
   };
   const patchSelectedDrawing = (updates: Partial<ChartDrawing>) => {
+    const drawing = drawingsRef.current.find((candidate) => candidate.id === selectedDrawingId);
+    if (!drawing) return;
+    const changedKeys = Object.keys(updates)
+      .filter(
+        (key) =>
+          !Object.is(drawing[key as keyof ChartDrawing], updates[key as keyof ChartDrawing]),
+      )
+      .sort();
+    if (changedKeys.length === 0) return;
+
+    recordChartHistory(
+      getDrawingHistoryLabel('change', drawing),
+      {
+        key: `drawing:${drawing.id}:${changedKeys.join(',')}`,
+        beforeFingerprint: JSON.stringify(
+          changedKeys.map((key) => [
+            drawing[key as keyof ChartDrawing] === undefined,
+            drawing[key as keyof ChartDrawing] ?? null,
+          ]),
+        ),
+        nextFingerprint: JSON.stringify(
+          changedKeys.map((key) => [
+            updates[key as keyof ChartDrawing] === undefined,
+            updates[key as keyof ChartDrawing] ?? null,
+          ]),
+        ),
+      },
+    );
     updateSelectedDrawing((drawing) => ({ ...drawing, ...updates, updatedAt: Date.now() }));
   };
-  const updateSelectedDrawingAnchor = (anchorIndex: number, updates: Partial<ChartDrawingAnchor>) => {
+  const updateSelectedDrawingAnchor = (
+    anchorIndex: number,
+    updates: Partial<ChartDrawingAnchor>,
+  ) => {
+    const drawing = drawingsRef.current.find((candidate) => candidate.id === selectedDrawingId);
+    const anchor = drawing?.anchors[anchorIndex];
+    if (!drawing || !anchor) return;
+    const changedKeys = Object.keys(updates)
+      .filter(
+        (key) =>
+          !Object.is(
+            anchor[key as keyof ChartDrawingAnchor],
+            updates[key as keyof ChartDrawingAnchor],
+          ),
+      )
+      .sort();
+    if (changedKeys.length === 0) return;
+    recordChartHistory(
+      getDrawingHistoryLabel('change', drawing),
+      {
+        key: `drawing:${drawing.id}:anchor:${anchorIndex}:${changedKeys.join(',')}`,
+        beforeFingerprint: JSON.stringify(
+          changedKeys.map((key) => [
+            anchor[key as keyof ChartDrawingAnchor] === undefined,
+            anchor[key as keyof ChartDrawingAnchor] ?? null,
+          ]),
+        ),
+        nextFingerprint: JSON.stringify(
+          changedKeys.map((key) => [
+            updates[key as keyof ChartDrawingAnchor] === undefined,
+            updates[key as keyof ChartDrawingAnchor] ?? null,
+          ]),
+        ),
+      },
+    );
     updateSelectedDrawing((drawing) => {
       if (!drawing.anchors[anchorIndex]) return drawing;
 
@@ -10881,12 +11320,16 @@ function ChartWorkspaceContent() {
   const toggleSelectedDrawingLock = () => {
     if (!selectedDrawingId) return;
 
-    setDrawings((current) =>
-      current.map((drawing) =>
-        drawing.id === selectedDrawingId
-          ? { ...drawing, locked: !drawing.locked, updatedAt: Date.now() }
-          : drawing
-      )
+    const drawing = drawingsRef.current.find((candidate) => candidate.id === selectedDrawingId);
+    if (!drawing) return;
+    setDrawingsWithHistory(
+      (current) =>
+        current.map((candidate) =>
+          candidate.id === selectedDrawingId
+            ? { ...candidate, locked: !candidate.locked, updatedAt: Date.now() }
+            : candidate,
+        ),
+      getDrawingHistoryLabel(drawing.locked ? 'unlock' : 'lock', drawing),
     );
   };
   const removeSelectedDrawing = () => {
@@ -10898,12 +11341,17 @@ function ChartWorkspaceContent() {
       return;
     }
 
-    setDrawings((current) => current.filter((drawing) => drawing.id !== selectedDrawingId));
+    if (!selectedDrawing) return;
+    setDrawingsWithHistory(
+      (current) => current.filter((drawing) => drawing.id !== selectedDrawingId),
+      getDrawingHistoryLabel('delete', selectedDrawing),
+    );
+    selectedDrawingIdRef.current = null;
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
     setPendingDrawing(null);
-    drawingDragRef.current = createDrawingDragState(activePaneIndex);
+    drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
   };
   const duplicateSelectedDrawing = () => {
     if (!selectedDrawingId) return;
@@ -10936,12 +11384,16 @@ function ChartWorkspaceContent() {
       updatedAt: Date.now(),
     };
 
-    setDrawings((current) => {
-      const next = [...current];
-      const insertIndex = current.findIndex((drawing) => drawing.id === selectedDrawingId);
-      next.splice(insertIndex >= 0 ? insertIndex + 1 : current.length, 0, duplicate);
-      return next;
-    });
+    setDrawingsWithHistory(
+      (current) => {
+        const next = [...current];
+        const insertIndex = current.findIndex((drawing) => drawing.id === selectedDrawingId);
+        next.splice(insertIndex >= 0 ? insertIndex + 1 : current.length, 0, duplicate);
+        return next;
+      },
+      getDrawingHistoryLabel('duplicate', sourceDrawing),
+    );
+    selectedDrawingIdRef.current = duplicate.id;
     setSelectedDrawingId(duplicate.id);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('Drawing cloned');
@@ -10962,13 +11414,17 @@ function ChartWorkspaceContent() {
   const moveSelectedDrawingVisualOrder = (direction: 'front' | 'back') => {
     if (!selectedDrawingId) return;
 
-    setDrawings((current) => {
-      const drawing = current.find((candidate) => candidate.id === selectedDrawingId);
-      if (!drawing) return current;
-
-      const remaining = current.filter((candidate) => candidate.id !== selectedDrawingId);
-      return direction === 'front' ? [...remaining, drawing] : [drawing, ...remaining];
-    });
+    const drawing = drawingsRef.current.find((candidate) => candidate.id === selectedDrawingId);
+    if (!drawing) return;
+    const previousDrawings = drawingsRef.current;
+    const nextDrawings = setDrawingsWithHistory(
+      (current) => {
+        const remaining = current.filter((candidate) => candidate.id !== selectedDrawingId);
+        return direction === 'front' ? [...remaining, drawing] : [drawing, ...remaining];
+      },
+      getDrawingHistoryLabel(direction === 'front' ? 'bring forward' : 'send backward', drawing),
+    );
+    if (nextDrawings === previousDrawings) return;
     setDrawingToolbarStatus(direction === 'front' ? 'Drawing brought to front' : 'Drawing sent to back');
   };
   const toggleDrawingToolbarMenu = (menu: DrawingToolbarMenuId) => {
@@ -11502,7 +11958,12 @@ function ChartWorkspaceContent() {
     if (area === 'plot' && cursorTool === 'eraser') {
       const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit && !drawingHit.drawing.locked) {
-        setDrawings((current) => current.filter((drawing) => drawing.id !== drawingHit.drawing.id));
+        setDrawingsWithHistory(
+          (current) => current.filter((drawing) => drawing.id !== drawingHit.drawing.id),
+          getDrawingHistoryLabel('delete', drawingHit.drawing),
+        );
+        if (selectedDrawingIdRef.current === drawingHit.drawing.id)
+          selectedDrawingIdRef.current = null;
         setSelectedDrawingId((current) => (current === drawingHit.drawing.id ? null : current));
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
@@ -11513,15 +11974,25 @@ function ChartWorkspaceContent() {
       const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit) {
         if (event.detail >= 2) paneDoubleClickSuppressRef.current = performance.now();
+        selectedDrawingIdRef.current = drawingHit.drawing.id;
         setSelectedDrawingId(drawingHit.drawing.id);
         setActiveDrawingToolbarMenu(null);
         setDrawingToolbarStatus('');
         setActiveDrawingTool(null);
         setPendingDrawing(null);
 
-        if (event.detail >= 2 && hasInlineTextEditor(drawingHit.drawing.kind) && !drawingHit.drawing.locked) {
+        if (
+          event.detail >= 2 &&
+          hasInlineTextEditor(drawingHit.drawing.kind) &&
+          !drawingHit.drawing.locked
+        ) {
           const cell = getTableCellAtPoint(drawingHit.drawing, paneIndex, x, y);
           if (drawingHit.drawing.kind !== 'table' || cell) {
+            drawingTextHistoryRef.current = {
+              drawingId: drawingHit.drawing.id,
+              label: getDrawingHistoryLabel('edit', drawingHit.drawing),
+              snapshot: captureChartHistorySnapshot(),
+            };
             setDrawingTextEditor({
               drawingId: drawingHit.drawing.id,
               paneIndex,
@@ -11535,6 +12006,14 @@ function ChartWorkspaceContent() {
         }
 
         if (!drawingHit.drawing.locked) {
+          drawingDragHistoryRef.current = {
+            drawingId: drawingHit.drawing.id,
+            label: getDrawingHistoryLabel(
+              drawingHit.target === 'body' ? 'move' : 'resize',
+              drawingHit.drawing,
+            ),
+            snapshot: captureChartHistorySnapshot(),
+          };
           drawingDragRef.current = {
             mode: drawingHit.target,
             paneIndex,
@@ -11545,6 +12024,7 @@ function ChartWorkspaceContent() {
             startAnchors: getCurrentTimeframeAnchors(paneIndex, drawingHit.drawing.anchors),
           };
         } else {
+          drawingDragHistoryRef.current = null;
           drawingDragRef.current = createDrawingDragState(paneIndex);
         }
 
@@ -11635,6 +12115,12 @@ function ChartWorkspaceContent() {
       }
       freehandDrawingRef.current = null;
     }
+
+    const drawingDragHistory = drawingDragHistoryRef.current;
+    if (drawingDragHistory && hasDrawingChangedSince(drawingDragHistory)) {
+      recordChartHistorySnapshot(drawingDragHistory.snapshot, drawingDragHistory.label);
+    }
+    drawingDragHistoryRef.current = null;
 
     if (drawingDragRef.current.mode !== 'none') {
       drawingDragRef.current = createDrawingDragState(drawingDragRef.current.paneIndex);
@@ -11808,48 +12294,54 @@ function ChartWorkspaceContent() {
         const priceScaleBase = chartBoundsRefs.current[paneIndex]?.priceScaleBase ?? 1;
         const priceScaleMode = surfaceId ? DEFAULT_PRICE_SCALE_MODE : pane.priceScaleMode;
 
-        setDrawings((current) =>
-          current.map((drawing) => {
-            if (drawing.id !== drawingDrag.drawingId || drawing.locked) return drawing;
+        const nextDrawings = drawingsRef.current.map((drawing) => {
+          if (drawing.id !== drawingDrag.drawingId || drawing.locked) return drawing;
 
-            let nextAnchors = cloneDrawingAnchors(drawingDrag.startAnchors);
-            if (drawingDrag.mode === 'body') {
-              nextAnchors = nextAnchors.map((anchor) => ({
-                logicalIndex:
-                  isHorizontalDrawingTool(drawing.kind) ? anchor.logicalIndex : anchor.logicalIndex + logicalDelta,
-                price: translatePriceByScaleDelta(anchor.price, scaleDelta, priceScaleMode, priceScaleBase),
-              }));
-            } else {
-              const anchorIndex = getDrawingAnchorIndexForHitTarget(drawingDrag.mode);
-              if (anchorIndex !== null && nextAnchors[anchorIndex]) {
-                nextAnchors[anchorIndex] = currentAnchor;
-                if (isPositionDrawingTool(drawing.kind)) {
-                  normalizePositionDrawingAnchors(drawing.kind, nextAnchors, anchorIndex);
-                }
-                // A closed polyline keeps its duplicated closing anchor glued to the first one.
-                if (drawing.kind === 'polyline' && anchorIndex === 0 && nextAnchors.length >= 4) {
-                  const lastIndex = nextAnchors.length - 1;
-                  const startFirst = drawingDrag.startAnchors[0];
-                  const startLast = drawingDrag.startAnchors[lastIndex];
-                  if (
-                    startFirst &&
-                    startLast &&
-                    startFirst.price === startLast.price &&
-                    startFirst.logicalIndex === startLast.logicalIndex
-                  ) {
-                    nextAnchors[lastIndex] = { ...currentAnchor };
-                  }
+          let nextAnchors = cloneDrawingAnchors(drawingDrag.startAnchors);
+          if (drawingDrag.mode === 'body') {
+            nextAnchors = nextAnchors.map((anchor) => ({
+              logicalIndex: isHorizontalDrawingTool(drawing.kind)
+                ? anchor.logicalIndex
+                : anchor.logicalIndex + logicalDelta,
+              price: translatePriceByScaleDelta(
+                anchor.price,
+                scaleDelta,
+                priceScaleMode,
+                priceScaleBase,
+              ),
+            }));
+          } else {
+            const anchorIndex = getDrawingAnchorIndexForHitTarget(drawingDrag.mode);
+            if (anchorIndex !== null && nextAnchors[anchorIndex]) {
+              nextAnchors[anchorIndex] = currentAnchor;
+              if (isPositionDrawingTool(drawing.kind)) {
+                normalizePositionDrawingAnchors(drawing.kind, nextAnchors, anchorIndex);
+              }
+              // A closed polyline keeps its duplicated closing anchor glued to the first one.
+              if (drawing.kind === 'polyline' && anchorIndex === 0 && nextAnchors.length >= 4) {
+                const lastIndex = nextAnchors.length - 1;
+                const startFirst = drawingDrag.startAnchors[0];
+                const startLast = drawingDrag.startAnchors[lastIndex];
+                if (
+                  startFirst &&
+                  startLast &&
+                  startFirst.price === startLast.price &&
+                  startFirst.logicalIndex === startLast.logicalIndex
+                ) {
+                  nextAnchors[lastIndex] = { ...currentAnchor };
                 }
               }
             }
+          }
 
-            return {
-              ...drawing,
-              anchors: nextAnchors.map((anchor) => attachAnchorTime(paneIndex, anchor)),
-              updatedAt: Date.now(),
-            };
-          })
-        );
+          return {
+            ...drawing,
+            anchors: nextAnchors.map((anchor) => attachAnchorTime(paneIndex, anchor)),
+            updatedAt: Date.now(),
+          };
+        });
+        drawingsRef.current = nextDrawings;
+        setDrawings(nextDrawings);
       }
 
       updateHover();
@@ -14575,6 +15067,7 @@ function ChartWorkspaceContent() {
     // Drawings stay on the chart after signing out — drawing is part of the free
     // tier, so there is nothing here to tear down.
     closeHeaderOverlays();
+    clearChartHistory();
 
     if (!supabase) {
       setAuthUser(null);
@@ -14728,6 +15221,7 @@ function ChartWorkspaceContent() {
       return nextLayouts;
     });
   };
+  persistActiveSavedChartLayoutRef.current = persistActiveSavedChartLayout;
   // Save the pane-stack heights once a divider drag settles. Deliberately not auth-gated,
   // matching `setAndPersistActiveIndicators` — resizing panes is free. A signed-out reload
   // still shows defaults, but only because the guest-tier reset above drops the oscillator
@@ -14763,9 +15257,24 @@ function ChartWorkspaceContent() {
     const snapshot = indicatorSettingsSnapshotRef.current;
     const triggerIndicatorId = snapshot?.indicatorId ?? settingsTarget?.indicatorId;
 
+    if (commit && snapshot) {
+      const indicator = activeIndicatorsRef.current.find(
+        (candidate) => candidate.id === snapshot.indicatorId,
+      );
+      if (indicator && JSON.stringify(indicator.settings) !== JSON.stringify(snapshot.settings)) {
+        const before = captureChartHistorySnapshot();
+        before.indicators = before.indicators.map((candidate) =>
+          candidate.id === snapshot.indicatorId
+            ? { ...candidate, settings: { ...snapshot.settings } }
+            : candidate,
+        );
+        recordChartHistorySnapshot(before, getIndicatorHistoryLabel('change', indicator));
+      }
+    }
+
     if (!commit && snapshot) {
       setAndPersistActiveIndicators(
-        activeIndicators.map((indicator) =>
+        activeIndicatorsRef.current.map((indicator) =>
           indicator.id === snapshot.indicatorId
             ? { ...indicator, settings: { ...snapshot.settings } }
             : indicator
@@ -14841,6 +15350,7 @@ const copyCurrentChartLayout = () => {
   setLayoutSaveStatus('Saved copy');
 };
 const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true) => {
+  clearChartHistory();
   const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
   const paneSnapshots = layout.panes.length > 0 ? layout.panes : [createSavedPaneSnapshot(createChartPaneState())];
   const restoreNonce = Date.now();
@@ -14852,18 +15362,24 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     requestLegendRender();
     setSelectedLayoutId(layoutOption.id);
     setLayoutSync({ ...DEFAULT_LAYOUT_SYNC, ...layout.layoutSync });
+    chartStyleRef.current = layout.chartStyle;
     setChartStyle(layout.chartStyle);
+    themeRef.current = layout.theme;
     setTheme(layout.theme);
-    setChartSettings(normalizePersistedChartSettings(layout.chartSettings));
+    const restoredChartSettings = normalizePersistedChartSettings(layout.chartSettings);
+    chartSettingsRef.current = restoredChartSettings;
+    setChartSettings(restoredChartSettings);
     const restoredIndicators = copyActiveIndicatorsWithMigrations(layout.indicators).map((indicator, index) => ({
       ...indicator,
       id: `${indicator.definitionId}-${restoreNonce}-${index}`,
     }));
+    activeIndicatorsRef.current = restoredIndicators;
     setActiveIndicators(restoredIndicators);
     setIndicatorPaneSizesByPane(readSavedPaneStackSizes(layoutOption, paneSnapshots, restoredIndicators));
     setPricePaneRowIndexByPane({});
     setCollapsedPaneRowIdsByPane({});
     setMaximizedPaneRowIdByPane({});
+    selectedDrawingIdRef.current = null;
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
@@ -15114,6 +15630,7 @@ const removeSavedChartLayout = (layoutId: string) => {
 const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   if (!requireAuthenticatedAction('templates')) return;
 
+  recordChartHistory(`apply indicator template ${template.name}`);
   setPricePaneRowIndexByPane({});
   setCollapsedPaneRowIdsByPane({});
   setMaximizedPaneRowIdByPane({});
@@ -15133,8 +15650,26 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const updateLayoutSync = (key: LayoutSyncKey, checked: boolean) => {
     setLayoutSync((current) => ({ ...current, [key]: checked }));
   };
+  const updateChartStyle = (update: StateUpdate<ChartStyle>) => {
+    const nextChartStyle = typeof update === 'function' ? update(chartStyleRef.current) : update;
+    if (chartStyleRef.current === nextChartStyle) return;
+    recordChartHistory('change chart type');
+    chartStyleRef.current = nextChartStyle;
+    setChartStyle(nextChartStyle);
+  };
+  const updateTheme = (update: ThemeName | ((current: ThemeName) => ThemeName)) => {
+    const nextTheme = typeof update === 'function' ? update(themeRef.current) : update;
+    if (themeRef.current === nextTheme) return;
+    recordChartHistory('change chart theme');
+    themeRef.current = nextTheme;
+    setTheme(nextTheme);
+  };
   const updateChartSetting = (key: keyof ChartSettingsState, checked: boolean) => {
-    setChartSettings((current) => ({ ...current, [key]: checked }));
+    if (chartSettingsRef.current[key] === checked) return;
+    recordChartHistory('change chart settings');
+    const nextChartSettings = { ...chartSettingsRef.current, [key]: checked };
+    chartSettingsRef.current = nextChartSettings;
+    setChartSettings(nextChartSettings);
   };
   const openToolbarMenu = (menuKey: MenuKey) => {
     if (menuKey === 'indicators' && !isAuthenticated) {
@@ -15753,6 +16288,29 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
 
+  const updateObjectTreeDrawings = (
+    nextDrawings: ChartDrawing[] | ((current: ChartDrawing[]) => ChartDrawing[]),
+  ) => {
+    const current = drawingsRef.current;
+    const resolved = typeof nextDrawings === 'function' ? nextDrawings(current) : nextDrawings;
+    const removedDrawing = current.find(
+      (drawing) => !resolved.some((candidate) => candidate.id === drawing.id),
+    );
+    const visibilityChange = current.find((drawing) => {
+      const next = resolved.find((candidate) => candidate.id === drawing.id);
+      return next && next.visible !== drawing.visible;
+    });
+    const nextVisible = visibilityChange
+      ? resolved.find((drawing) => drawing.id === visibilityChange.id)?.visible
+      : undefined;
+    const label = removedDrawing
+      ? getDrawingHistoryLabel('delete', removedDrawing)
+      : visibilityChange
+        ? getDrawingHistoryLabel(nextVisible ? 'show' : 'hide', visibilityChange)
+        : 'change drawing';
+    setDrawingsWithHistory(resolved, label);
+  };
+
   const renderObjectTreeRows = () => (
     <WidgetbarObjectTreeRows
       activePaneIndex={activePaneIndex}
@@ -15762,7 +16320,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       exchangeLabel={selectedSymbolOption.exchange}
       drawings={drawings}
       selectedDrawingId={selectedDrawingId}
-      setDrawings={setDrawings}
+      setDrawings={updateObjectTreeDrawings}
       setSelectedDrawingId={setSelectedDrawingId}
       isDrawingOnPaneSymbol={isDrawingOnPaneSymbol}
       getIndicatorsForPane={getIndicatorsForPane}
@@ -15898,7 +16456,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             updateActiveTimeframe={updateActiveTimeframe}
             openAuthPanel={openAuthPanel}
             chartStyle={chartStyle}
-            setChartStyle={setChartStyle}
+            setChartStyle={updateChartStyle}
             indicatorCount={indicatorCount}
             isAuthenticated={isAuthenticated}
             activeIndicators={activeIndicators}
@@ -15923,6 +16481,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               replay={replay}
               requestCloseReplay={requestCloseReplay}
               openReplay={openReplay}
+              canUndo={chartHistoryStatus.canUndo}
+              canRedo={chartHistoryStatus.canRedo}
+              undoLabel={chartHistoryStatus.undoLabel}
+              redoLabel={chartHistoryStatus.redoLabel}
+              undo={undoChartHistory}
+              redo={redoChartHistory}
             />
           )}
 
@@ -16079,9 +16643,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               chartSettings={chartSettings}
               updateChartSetting={updateChartSetting}
               chartStyle={chartStyle}
-              setChartStyle={setChartStyle}
+              setChartStyle={updateChartStyle}
               theme={theme}
-              setTheme={setTheme}
+              setTheme={updateTheme}
               activeSymbol={activeSymbol}
               symbolSearchOptions={symbolSearchOptions}
               formatSymbol={formatSymbol}

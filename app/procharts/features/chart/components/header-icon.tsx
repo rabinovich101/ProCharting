@@ -49,14 +49,14 @@ export const HEADER_ICON_PATHS: Record<HeaderIconName, ReactNode> = {
   ),
   undo: (
     <>
-      <path d="M8.2 6.1H4.3v3.9" />
-      <path d="M4.5 9.8c2.3-3.6 7.5-4.1 10.4-1.2 1.5 1.5 2 3.5 1.5 5.4" />
+      <path d="m9 7-5 5 5 5" />
+      <path d="M4 12h9.5a6.5 6.5 0 0 1 6.5 6.5" />
     </>
   ),
   redo: (
     <>
-      <path d="M11.8 6.1h3.9v3.9" />
-      <path d="M15.5 9.8C13.2 6.2 8 5.7 5.1 8.6 3.6 10.1 3.1 12.1 3.6 14" />
+      <path d="m15 7 5 5-5 5" />
+      <path d="M20 12h-9.5A6.5 6.5 0 0 0 4 18.5" />
     </>
   ),
   layout: (
@@ -103,8 +103,10 @@ export const HEADER_ICON_PATHS: Record<HeaderIconName, ReactNode> = {
 };
 
 export function HeaderIcon({ name }: { name: HeaderIconName }) {
+  const viewBox = name === 'undo' || name === 'redo' ? '0 0 24 24' : '0 0 20 20';
+
   return (
-    <svg className="header-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+    <svg className="header-icon" viewBox={viewBox} aria-hidden="true" focusable="false">
       {HEADER_ICON_PATHS[name]}
     </svg>
   );

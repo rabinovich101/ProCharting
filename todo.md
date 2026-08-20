@@ -3278,3 +3278,111 @@ Implementation choices:
 - A final whole-app TypeScript rerun reached three errors only after the parallel undo/redo agent began
   editing `ChartWorkspace.tsx`; the typecheck passed before those external edits, and focused Playwright,
   targeted ESLint, and the task diff remain green. Those unrelated in-progress files were left intact.
+
+---
+
+# TradingView-Style Chart Undo / Redo — 2026-08-20
+
+## Goal
+
+Replace the inert, visually undersized Undo/Redo placeholders with TradingView-style chart-history
+controls that undo and redo real user mutations, expose accurate enabled/disabled and contextual
+accessible states, support native desktop shortcuts, and preserve the app's persistence contracts.
+
+## Source audit and architecture decisions
+
+- [x] Trace the existing controls from `AuthenticatedChartCommands` into `ChartWorkspace`; confirm
+      both buttons are permanently disabled placeholders and no chart-history state currently exists.
+- [x] Audit drawing creation, drag, text, style, duplicate, visibility, order, erase/delete, indicator,
+      chart-style, theme, and chart-setting mutation seams, separating user actions from hydration,
+      anchor migration, live-candle updates, replay, and pane-navigation state.
+- [x] Confirm drawing snapshots can reuse the existing immutable `ChartDrawing` model and persistence
+      path, while indicator restoration must update both `activeIndicatorsRef` and the saved-layout
+      persistence seam.
+- [x] Inspect the current TradingView controls in a live desktop chart: adjacent 38px borderless
+      buttons, 28px single-stroke curved arrows, full-strength enabled color, half-strength disabled
+      color, a quiet square hover, and contextual action copy such as `Undo create trendline`.
+- [x] Review Vercel React guidance: keep high-frequency history stacks in refs, subscribe React only
+      to the small availability/label projection, use functional immutable state updates, and avoid
+      effect-derived or render-wide history tracking.
+
+Implementation choices:
+
+- Add one generic, pure, bounded undo/redo stack under `features/chart/state`, storing a pre-action
+  snapshot plus its human-readable action label. Undo transfers the current snapshot to the redo
+  stack; redo mirrors that transfer; any new mutation after undo clears the redo branch.
+- A chart snapshot contains drawings, active indicators, chart style, theme, and
+  chart settings. It deliberately excludes candles, symbol/timeframe loading, replay, pointer/menu
+  state, chart pan/zoom, pane resizing, and account/layout-management records so market data and
+  navigation never become stale or memory-heavy history entries.
+- Record exactly one checkpoint for semantic drawing creation/deletion/duplication/order/visibility,
+  one checkpoint at the start of a drawing drag, and one on the first edit in an inline-text session.
+  Coalesce rapid updates to the same slider/text/property while keeping distinct actions separate.
+- Restore through the existing React/persistence seams, clear transient selection/editing/dragging
+  surfaces, and immediately update the history controls. Hydration, drawing migrations, saved-layout
+  restore, live candles, and undo/redo application never self-record; replacing a layout clears history.
+- Support `Ctrl/Cmd+Z` for undo and TradingView's current `Ctrl/Cmd+Y` for redo, while also accepting
+  the common `Cmd/Ctrl+Shift+Z` redo variant. Editable inputs retain native text undo behavior.
+
+## Design plan
+
+- Palette: derive every state from the existing chart tokens — `--surface-1` (rest), `--surface-3`
+  (hover), `--text-strong` (enabled), `--text-muted` (disabled), and `--accent` (keyboard focus).
+- Type: no visible label is added to the dense command bar; contextual action language lives in the
+  title/accessibility name and follows the chart's existing utility typography in browser tooltips.
+- Layout: keep the controls in the authenticated command sequence as one quiet two-button group:
+  `[ ↶ ][ ↷ ]`, each 38×38, with no ornamental container or permanent border.
+- Signature: enlarge the arrows to the same 28px visual footprint as TradingView and use one clean,
+  mirrored long-return stroke; the history pair should read instantly as an instrument control rather
+  than two generic tiny toolbar glyphs.
+- Critique: a pill container or colored active state would make these look like a toggle group, which
+  is semantically wrong. The revised direction keeps the chrome quiet and spends the visual emphasis
+  on the larger, recognizable arrow geometry and precise state transitions.
+
+## Implementation checklist
+
+- [x] Add and unit-test the bounded, labeled undo/redo history state machine, including multi-step
+      traversal, redo invalidation, history limits, and snapshot isolation.
+- [x] Integrate chart snapshots and restore logic with ref-backed availability/labels in
+      `ChartWorkspace`, including keyboard shortcuts and transient-state cleanup.
+- [x] Route drawing, indicator, chart-style, theme, and chart-setting user mutations through focused
+      history checkpoints without recording hydration, migration, persistence, or market updates.
+- [x] Replace the placeholder command props/markup and redraw/restyle the controls to match the
+      audited TradingView sizing, hover, focus, disabled, and contextual tooltip behavior.
+- [x] Promote the TradingView-matched rest, hover, focus, and disabled control states into the
+      project design-system Buttons spec and verify the gallery in both themes.
+- [x] Add authenticated Playwright coverage for pointer creation, multi-step button undo/redo,
+      keyboard shortcuts, disabled states, contextual labels, and redo-branch invalidation.
+- [x] Update `ARCHITECTURE.md` with snapshot scope, action boundaries, stack semantics, persistence,
+      shortcut handling, and explicitly excluded state.
+- [x] Run focused unit/E2E checks, TypeScript, lint, production build, diff/format checks, and a real
+      browser plus DevTools visual/console verification in light and dark themes.
+- [x] Review the final diff with parallel agents, remove generated browser/build artifacts, complete
+      the review notes below, commit, push, and confirm the branch is clean and synchronized.
+
+## Review
+
+- Added a pure immutable history engine capped at 100 entries and integrated complete chart-edit
+  snapshots for drawings, indicators, chart style, theme, global chart settings, and per-pane
+  price-scale appearance. New edits invalidate redo; net-zero coalesced groups restore their prior
+  history/redo branch; layout restore and authenticated-user changes clear history.
+- Drawing creation, deletion, duplication, visual order, visibility/lock, property edits, pointer
+  drags, and inline text now use semantic action boundaries. Indicator changes and settings dialogs,
+  chart style/theme/settings, and price-scale appearance use the same persistence-aware restore path.
+  Undo/Redo commits an open drag, inline-text, or indicator-settings transaction before traversal,
+  while no-op drawing-order commands do not create entries.
+- Replaced the undersized placeholders with the audited TradingView treatment: adjacent borderless
+  38×38 controls, mirrored 28×28 long-return arrows, 7% hover wash, visible keyboard focus, 50%
+  disabled opacity, contextual names/tooltips, and `Ctrl/Cmd+Z`, `Ctrl/Cmd+Y`, plus
+  `Ctrl/Cmd+Shift+Z`. Text-editing fields keep native undo; focused non-text controls keep chart undo.
+- Promoted the specialized controls into `design/DESIGN.md` and the Buttons gallery. Playwright
+  renders confirmed the rest/hover/focus/disabled states in dark and light; the in-app Browser and
+  DevTools check confirmed 38×38 controls, 28×28 icons, enabled/disabled/hover behavior, contextual
+  labels, successful create → Undo → Redo, no console errors, and no failed same-origin resources.
+- Parallel review identified and the implementation resolved account-boundary history leakage,
+  checkbox shortcut suppression, missing price-scale appearance history, net-zero coalescing,
+  nullable snapshot ambiguity, pending transaction traversal, and no-op visual-order entries.
+- Verification passed: chart-history unit tests **6/6**, TypeScript, touched-file ESLint, focused
+  Prettier for all new TypeScript test/state files, the hardcoded-color and `git diff --check` gates,
+  a clean 28-page Next.js production build, and the production-backed Chromium suite **9/9**.
+  Generated `.next`, Pagefind, Playwright result, and temporary screenshot artifacts were removed.

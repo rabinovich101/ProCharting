@@ -693,6 +693,59 @@ summary {
   transform: none;
 }
 
+.chart-history-controls {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.chart-history-control {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 4px;
+  color: var(--text-strong);
+  height: 38px;
+  opacity: 1;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+  width: 38px;
+}
+
+.chart-history-control .header-icon {
+  height: 28px;
+  stroke-width: 1.5;
+  width: 28px;
+}
+
+.chart-history-control:hover,
+.chart-history-control:focus-visible {
+  background: color-mix(in srgb, var(--text-strong) 7%, transparent);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-strong);
+}
+
+.chart-history-control:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  outline-offset: -2px;
+}
+
+.chart-history-control:hover .header-icon,
+.chart-history-control:focus-visible .header-icon {
+  filter: none;
+  transform: none;
+}
+
+.chart-history-control:disabled,
+.chart-history-control:disabled:hover,
+.chart-history-control:disabled:focus-visible {
+  color: var(--text-strong);
+  opacity: 0.5;
+  outline: 0;
+}
+
 .tv-publish-button:hover,
 .tv-publish-button:focus-visible {
   background: color-mix(in srgb, var(--accent) 84%, #ffffff);

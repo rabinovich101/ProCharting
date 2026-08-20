@@ -18,6 +18,12 @@ interface AuthenticatedChartCommandsProps<Template extends IndicatorTemplateSumm
   replay: object | null;
   requestCloseReplay: () => void;
   openReplay: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  undo: () => void;
+  redo: () => void;
 }
 
 /** Account-only template, alert, replay and history commands in the center of the header. */
@@ -31,7 +37,16 @@ export function AuthenticatedChartCommands<Template extends IndicatorTemplateSum
   replay,
   requestCloseReplay,
   openReplay,
+  canUndo,
+  canRedo,
+  undoLabel,
+  redoLabel,
+  undo,
+  redo,
 }: AuthenticatedChartCommandsProps<Template>) {
+  const undoAccessibleLabel = undoLabel ? `Undo ${undoLabel}` : 'Undo';
+  const redoAccessibleLabel = redoLabel ? `Redo ${redoLabel}` : 'Redo';
+
   return (
     <>
       <div className="header-tool-wrapper desktop-header-command">
@@ -105,24 +120,36 @@ export function AuthenticatedChartCommands<Template extends IndicatorTemplateSum
         <HeaderIcon name="replay" />
         <span>Replay</span>
       </button>
-      <button
-        type="button"
-        className="tool-toggle icon-tool desktop-header-command"
-        aria-label="Undo"
-        title="Undo"
-        disabled
+      <div
+        className="chart-history-controls desktop-header-command"
+        role="group"
+        aria-label="Chart history"
       >
-        <HeaderIcon name="undo" />
-      </button>
-      <button
-        type="button"
-        className="tool-toggle icon-tool desktop-header-command"
-        aria-label="Redo"
-        title="Redo"
-        disabled
-      >
-        <HeaderIcon name="redo" />
-      </button>
+        <button
+          type="button"
+          className="tool-toggle icon-tool chart-history-control"
+          aria-label={undoAccessibleLabel}
+          aria-keyshortcuts="Control+Z Meta+Z"
+          title={canUndo ? `${undoAccessibleLabel} (Ctrl/Cmd+Z)` : undefined}
+          tabIndex={canUndo ? undefined : -1}
+          disabled={!canUndo}
+          onClick={undo}
+        >
+          <HeaderIcon name="undo" />
+        </button>
+        <button
+          type="button"
+          className="tool-toggle icon-tool chart-history-control"
+          aria-label={redoAccessibleLabel}
+          aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z"
+          title={canRedo ? `${redoAccessibleLabel} (Ctrl/Cmd+Y)` : undefined}
+          tabIndex={canRedo ? undefined : -1}
+          disabled={!canRedo}
+          onClick={redo}
+        >
+          <HeaderIcon name="redo" />
+        </button>
+      </div>
     </>
   );
 }

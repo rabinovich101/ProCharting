@@ -242,6 +242,23 @@ components:
     backgroundColor: "{colors.accent-soft}"
     textColor: "{colors.text-strong}"
     border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+  chart-history-control:
+    backgroundColor: "transparent"
+    textColor: "{colors.text-strong}"
+    border: "1px solid transparent"
+    rounded: "{rounded.xs}"
+    size: 38px
+    iconSize: 28px
+    iconStrokeWidth: 1.5
+  chart-history-control-hover:
+    backgroundColor: "color-mix(in srgb, {colors.text-strong} 7%, transparent)"
+    textColor: "{colors.text-strong}"
+  chart-history-control-focused:
+    backgroundColor: "color-mix(in srgb, {colors.text-strong} 7%, transparent)"
+    outline: "2px solid color-mix(in srgb, {colors.accent} 62%, transparent)"
+    outlineOffset: -2px
+  chart-history-control-disabled:
+    opacity: 0.5
   button-primary:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-contrast}"
@@ -997,6 +1014,19 @@ touching those components.
 - `-active` (tool engaged / menu open): fill `{colors.accent-soft}`, 40% accent
   hairline, strong ink.
 - Transitions: background/color/border/shadow/transform at `{--motion-ui}` 160ms.
+
+**`chart-history-control`** — the TradingView-matched Undo/Redo pair in the chart
+command bar.
+- Two adjacent, borderless 38×38 controls with `{rounded.xs}` corners; each uses a
+  mirrored 28×28 long-return arrow at 1.5px stroke. There is no enclosing pill,
+  divider, selected state, or permanent fill: these are momentary commands.
+- Resting ink is `{colors.text-strong}`. Hover is a quiet 7% strong-ink wash;
+  keyboard focus keeps that wash and adds an inset 2px, 62%-accent outline.
+- Disabled retains the same ink at **50% opacity** and leaves the tab order. This
+  reference-specific half-strength state intentionally overrides the system's
+  general 45% disabled rule because the product brief requires TradingView parity.
+- Accessible names and browser tooltips are contextual (`Undo create trendline`,
+  `Redo change chart settings`); the clean state falls back to `Undo` / `Redo`.
 
 **`button-primary`** — one per surface: dialog confirm, order submit.
 - Lime fill, `{colors.accent-contrast}` ink, `{rounded.md}`, 32px, `0 14px`.
