@@ -239,7 +239,7 @@ const INDICATOR_SETTINGS_AUDIT: readonly IndicatorSettingsAuditItem[] = [
   {
     menuName: 'Supertrend ATR trailing stop trend line Supertrend',
     settingsName: 'Supertrend',
-    expectedLabels: ['Up trend', 'Down trend', 'ATR length', 'Factor'],
+    expectedLabels: ['Up Trend', 'Down Trend', 'ATR Length', 'Factor'],
   },
   {
     menuName: 'Ichimoku Cloud Cloud with conversion, base, and spans Ichimoku',
@@ -1876,7 +1876,7 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
     const dialog = page.getByRole('dialog', { name: 'Supertrend' });
     await expect(dialog).toBeVisible();
 
-    const atrLength = settingControlByLabel(dialog, 'ATR length');
+    const atrLength = settingControlByLabel(dialog, 'ATR Length');
     const factor = settingControlByLabel(dialog, 'Factor');
     await expect(atrLength).toHaveValue('10');
     await expect(atrLength).toHaveAttribute('min', '1');
@@ -1887,8 +1887,8 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
     await expect(factor).not.toHaveAttribute('max');
 
     await dialog.getByRole('tab', { name: 'Style' }).click();
-    await expect(dialog.getByRole('checkbox', { name: 'Up trend' })).toBeChecked();
-    await expect(dialog.getByRole('checkbox', { name: 'Down trend' })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'Up Trend' })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'Down Trend' })).toBeChecked();
     await expect(dialog.getByText('Body Middle')).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Ok' }).click();
 

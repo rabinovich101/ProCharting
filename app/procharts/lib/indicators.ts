@@ -5417,7 +5417,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
     signalPeriod: '%D smoothing',
   },
   smi: { period: '%K length', period2: '%D length' },
-  supertrend: { period: 'ATR length', multiplier: 'Factor' },
+  supertrend: { period: 'ATR Length', multiplier: 'Factor' },
   keltner: { period: 'Length', multiplier: 'Multiplier', period2: 'ATR length' },
   'chande-kroll': { period: 'P', multiplier: 'X', period2: 'Q' },
   ichimoku: {
@@ -5497,7 +5497,7 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   stochastic: { color: '%K color', secondaryColor: '%D color' },
   'stoch-rsi': { color: '%K color', secondaryColor: '%D color' },
   smi: { color: 'SMI color', secondaryColor: 'Signal color' },
-  supertrend: { color: 'Up trend', secondaryColor: 'Down trend' },
+  supertrend: { color: 'Up Trend', secondaryColor: 'Down Trend' },
   vstop: { color: 'Up trend', secondaryColor: 'Down trend' },
   'chande-kroll': { color: 'Long stop', secondaryColor: 'Short stop' },
   ichimoku: {
