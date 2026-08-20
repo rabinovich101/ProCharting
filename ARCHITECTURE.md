@@ -1236,27 +1236,9 @@ settings into JSON with no key whitelist — but it did expose that
 only the `.indicator-settings-section` variant excluded `.indicator-settings-checkbox-row`,
 which parked the label 220px from its checkbox.
 
-## Touch-Count Support and Resistance
-
-The `sr-touches` catalog entry (formula `srtouches`, same file) ranks levels purely by how
-many times the **entire loaded history** touched them — the third S/R lens beside `sr-volume`
-(traded value) and `sr-breaks` (latest swing). `calculateTouchSupportResistance` takes its
-candidates from `calculatePivotPointsHighLow` only, clusters the sorted pivot prices by the
-same running-centre merge rule the volume variant uses (minus the weighting — every pivot is
-one observation of a respected price), then scans every candle: a touch is any bar whose
-`[low, high]` range overlaps the band `centre ± Touch tolerance %`, and visits closer together
-than the pivot lookback count once, so a week of chop at the level is one test, not twenty.
-
-Two deliberate contrasts with `sr-volume`: no lookback window, because the count *is* the
-point of the indicator and windowing it would silently change every level's number; and no
-scoring mix — levels are ranked by raw touches (ties by recency), filtered by `Min touches`,
-capped by `Max levels`. Each qualifying level is classified against the last close, drawn as a
-full-width horizontal line (the level is defined by the whole history, so unlike `vwsr` it is
-not truncated at its first visit), width-stepped 1 → 2 → 3 at 3 and 6 touches, and badged at
-the bar of its last touch with the count itself (`R 10` / `S 11`) — anchored there rather than
-at the final bar because the renderer centre-aligns label text on its bar, which the price
-axis clips. Rendering uses the existing line and
-marker contracts; no renderer code was added.
+Saved layout and indicator-template restoration checks every stored definition id against the
+current or legacy indicator registry before applying settings migrations. Retired or unknown
+catalog entries are discarded instead of falling through to the default indicator definition.
 
 ## Automatic Trend Lines
 

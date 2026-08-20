@@ -8,6 +8,7 @@ import {
   INDICATOR_DEFINITIONS,
   computeIndicatorSeries,
   getIndicatorDefinition,
+  hasIndicatorDefinition,
   simpleMovingAverageValues,
   exponentialMovingAverageValues,
   wilderMovingAverageValues,
@@ -2204,74 +2205,6 @@ const refSrBreaks = (
   );
 }
 
-{
-  // Touch-count S/R: a square-wave fixture oscillating between 100 and 110. Trough bars print
-  // every 4th bar from index 0, peak bars every 4th from index 2, so each level is revisited
-  // well clear of the 2-bar de-chop window and every revisit counts as its own touch.
-  const touchFixture: Candle[] = [];
-  for (let index = 0; index < 41; index += 1) {
-    const phase = index % 4;
-    const high = phase === 2 ? 110 : 105;
-    const low = phase === 0 ? 100 : 105;
-    touchFixture.push({
-      time: Date.UTC(2024, 0, 1) + index * 3_600_000,
-      open: 105,
-      high,
-      low,
-      close: 105,
-      volume: 100,
-    });
-  }
-
-  const touchDefaults = getIndicatorDefinition('sr-touches').defaults;
-  const computeTouches = (minTouches: number) =>
-    computeIndicatorSeries(
-      {
-        id: 'sr-touches-fixture',
-        definitionId: 'sr-touches',
-        visible: true,
-        settings: { ...touchDefaults, period: 2, period3: minTouches },
-      },
-      touchFixture
-    );
-
-  const computed = computeTouches(2);
-  assert(computed.lines.length === 2, `expected exactly the 100 and 110 levels, got ${computed.lines.length}`);
-  // Lines come out price-sorted: support at 100 first, resistance at 110 second, both full width.
-  assert(
-    close(computed.lines[0].values[0], 100) && close(computed.lines[0].values[40], 100),
-    'support line spans the whole chart at 100'
-  );
-  assert(
-    close(computed.lines[1].values[0], 110) && close(computed.lines[1].values[40], 110),
-    'resistance line spans the whole chart at 110'
-  );
-  assert(
-    computed.lines[0].color === touchDefaults.secondaryColor && computed.lines[1].color === touchDefaults.color,
-    'support and resistance take their own colours'
-  );
-  // 11 trough bars (0,4,…,40) touch 100; 10 peak bars (2,6,…,38) touch 110.
-  assert(computed.lines[0].label === 'S11', `support touch count, got ${computed.lines[0].label}`);
-  assert(computed.lines[1].label === 'R10', `resistance touch count, got ${computed.lines[1].label}`);
-
-  const markers = computed.markers ?? [];
-  assert(markers.length === 2, 'one count label per level');
-  // Each label sits at the bar the level was last touched (the renderer clips labels at the
-  // very last bar against the price axis): support was last touched on the final trough,
-  // resistance on the final peak.
-  assert(
-    markers.some((marker) => marker.text === 'S 11' && marker.position === 'below' && marker.index === 40) &&
-      markers.some((marker) => marker.text === 'R 10' && marker.position === 'above' && marker.index === 38),
-    `count labels read kind + touches at the last touch, got ${markers
-      .map((marker) => `${marker.text}:${marker.position}@${marker.index}`)
-      .join(', ')}`
-  );
-
-  // The strongest level is 100 with 11 touches, so a 12-touch floor empties the chart.
-  const empty = computeTouches(12);
-  assert(empty.lines.length === 0 && empty.noData === true, 'min touches above the strongest level yields noData');
-}
-
 // ---------- full registry smoke test ----------
 
 console.log('Registry smoke test (every definition computes cleanly)');
@@ -2330,6 +2263,9 @@ assert(getIndicatorDefinition('sma-20').id === 'sma', 'legacy sma-20 → sma');
 assert(getIndicatorDefinition('rsi-14').id === 'rsi', 'legacy rsi-14 → rsi');
 assert(getIndicatorDefinition('vwap-session').id === 'vwap', 'legacy vwap-session → vwap');
 assert(getIndicatorDefinition('bb-20').id === 'bb', 'legacy bb-20 → bb');
+assert(hasIndicatorDefinition('rsi'), 'current indicator id is registered');
+assert(hasIndicatorDefinition('rsi-14'), 'legacy indicator id is recognized');
+assert(!hasIndicatorDefinition('retired-indicator'), 'retired indicator id is not registered');
 
 const technicalCount = INDICATOR_DEFINITIONS.filter((d) => d.category !== 'Fundamental').length;
 const fundamentalCount = INDICATOR_DEFINITIONS.filter((d) => d.category === 'Fundamental').length;

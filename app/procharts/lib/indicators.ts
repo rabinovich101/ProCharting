@@ -51,7 +51,6 @@ export type IndicatorFormula =
   | 'auto-trendlines'
   | 'vwsr'
   | 'srbreaks'
-  | 'srtouches'
   | 'zigzag'
   | 'fractals'
   | 'alligator'
@@ -1642,93 +1641,6 @@ export const calculateAutomaticTrendLines = (
   });
 };
 
-export interface TouchSupportResistanceLevel {
-  price: number;
-  kind: 'support' | 'resistance';
-  touches: number;
-  firstIndex: number;
-  lastIndex: number;
-}
-
-export interface TouchSupportResistanceOptions {
-  pivotBars: number;
-  tolerancePercent: number;
-  maxLevels: number;
-  minTouches: number;
-}
-
-// Touch-count support and resistance. Unlike the volume-scored variant below, the whole loaded
-// history is scanned and a level's only credential is how often price came back to it: the
-// touch count is the signal, so nothing is windowed and nothing is weighted.
-export const calculateTouchSupportResistance = (
-  candles: Candle[],
-  { pivotBars, tolerancePercent, maxLevels, minTouches }: TouchSupportResistanceOptions
-): TouchSupportResistanceLevel[] => {
-  const lookback = Math.max(2, Math.round(pivotBars));
-  if (candles.length < lookback * 2 + 2) return [];
-
-  const tolerance = tolerancePercent / 100;
-  const { highs, lows } = calculatePivotPointsHighLow(candles, lookback, lookback);
-
-  const candidates = [...highs, ...lows].map((pivot) => pivot.price).sort((a, b) => a - b);
-  if (candidates.length === 0) return [];
-
-  // Agglomerate the price-sorted pivots while the next one sits within the tolerance of the
-  // running centre — the same merge rule the volume-scored levels use, minus the weighting:
-  // every pivot is one observation of a price the market respected.
-  const clusters: Array<{ priceSum: number; count: number }> = [];
-  candidates.forEach((price) => {
-    const current = clusters[clusters.length - 1];
-    const center = current ? current.priceSum / current.count : 0;
-
-    if (current && center > 0 && (price - center) / center <= tolerance) {
-      current.priceSum += price;
-      current.count += 1;
-      return;
-    }
-
-    clusters.push({ priceSum: price, count: 1 });
-  });
-
-  const lastClose = candles[candles.length - 1].close;
-
-  const measured = clusters.map((cluster) => {
-    const center = cluster.priceSum / cluster.count;
-    const bandTop = center * (1 + tolerance);
-    const bandBottom = center * (1 - tolerance);
-
-    let touches = 0;
-    let previousTouch = -Infinity;
-    let firstIndex = -1;
-    let lastIndex = -1;
-
-    for (let index = 0; index < candles.length; index += 1) {
-      const candle = candles[index];
-      if (candle.high < bandBottom || candle.low > bandTop) continue;
-
-      if (firstIndex < 0) firstIndex = index;
-      lastIndex = index;
-
-      // A touch is any bar entering the band, but visits closer together than the pivot
-      // lookback are one visit — a week of chop at the level is one test, not twenty.
-      if (index - previousTouch < lookback) continue;
-      previousTouch = index;
-      touches += 1;
-    }
-
-    const kind: TouchSupportResistanceLevel['kind'] = center > lastClose ? 'resistance' : 'support';
-    return { price: center, kind, touches, firstIndex, lastIndex };
-  });
-
-  // Strongest first, ties broken by recency; the final list is re-sorted by price so the
-  // drawn lines read top to bottom.
-  return measured
-    .filter((level) => level.touches >= Math.max(1, Math.round(minTouches)))
-    .sort((a, b) => b.touches - a.touches || b.lastIndex - a.lastIndex)
-    .slice(0, Math.max(1, Math.round(maxLevels)))
-    .sort((a, b) => a.price - b.price);
-};
-
 export interface VolumeSupportResistanceLevel {
   price: number;
   score: number;
@@ -2864,46 +2776,6 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
           shape: 'label',
           color: levelColor,
           text: `${initial} ${level.score}${confirmed}`,
-          position: level.kind === 'resistance' ? 'above' : 'below',
-        });
-      });
-
-      return { lines, markers };
-    }
-
-    case 'srtouches': {
-      const levels = calculateTouchSupportResistance(candles, {
-        pivotBars: period,
-        tolerancePercent: percent,
-        maxLevels: period2,
-        minTouches: period3,
-      });
-      if (levels.length === 0) return { lines: [], noData: true };
-
-      const lines: IndicatorLineSeries[] = [];
-      const markers: IndicatorMarker[] = [];
-
-      levels.forEach((level) => {
-        const levelColor = level.kind === 'resistance' ? color : secondaryColor;
-        const initial = level.kind === 'resistance' ? 'R' : 'S';
-        // The level is defined by the whole history, so the line spans the whole chart.
-        const values: Series = emptySeries(candles.length);
-        for (let index = 0; index < candles.length; index += 1) {
-          values[index] = level.price;
-        }
-
-        lines.push({
-          label: `${initial}${level.touches}`,
-          color: levelColor,
-          values,
-          lineWidth: level.touches >= 6 ? 3 : level.touches >= 3 ? 2 : 1,
-        });
-        markers.push({
-          index: level.lastIndex,
-          price: level.price,
-          shape: 'label',
-          color: levelColor,
-          text: `${initial} ${level.touches}`,
           position: level.kind === 'resistance' ? 'above' : 'below',
         });
       });
@@ -4999,23 +4871,6 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     },
   },
   {
-    id: 'sr-touches',
-    name: 'Support & Resistance (Touches)',
-    shortName: 'S/R Touches',
-    description: 'Levels ranked by how many times the whole chart history touched them',
-    category: 'Trend',
-    pane: 'price',
-    formula: 'srtouches',
-    defaults: {
-      period: 10,
-      period2: 6,
-      period3: 2,
-      percent: 0.5,
-      color: '#f23645',
-      secondaryColor: '#089981',
-    },
-  },
-  {
     id: 'stochastic',
     name: 'Stochastic',
     shortName: 'Stoch',
@@ -5329,6 +5184,11 @@ const INDICATOR_DEFINITION_BY_ID = new Map(
   INDICATOR_DEFINITIONS.map((definition) => [definition.id, definition])
 );
 
+export const hasIndicatorDefinition = (definitionId: string): boolean =>
+  definitionId === PROSCRIPT_INDICATOR_DEFINITION_ID ||
+  INDICATOR_DEFINITION_BY_ID.has(definitionId) ||
+  Object.prototype.hasOwnProperty.call(LEGACY_INDICATOR_IDS, definitionId);
+
 export const getIndicatorDefinition = (definitionId: string): IndicatorDefinition => {
   if (definitionId === PROSCRIPT_INDICATOR_DEFINITION_ID) {
     return PROSCRIPT_INDICATOR_DEFINITION;
@@ -5439,8 +5299,6 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${period4} ${period} ${trim(percent)}%`;
     case 'srbreaks':
       return `${period} ${period2} ${trim(percent)}`;
-    case 'srtouches':
-      return `${period} ${trim(percent)}%`;
     case 'fractals':
       return `${period}`;
     case 'alligator':
@@ -5569,7 +5427,6 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
     multiplier: 'Fib confirmation %',
   },
   srbreaks: { period: 'Left Bars', period2: 'Right Bars', percent: 'Volume Threshold' },
-  srtouches: { period: 'Pivot lookback bars', period2: 'Max levels', period3: 'Min touches', percent: 'Touch tolerance %' },
   zigzag: { percent: 'Deviation %', period: 'Depth' },
   'linreg-channel': { period: 'Length', multiplier: 'Deviation' },
   env: { percent: 'Percent' },
@@ -5645,7 +5502,6 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
     tertiaryColor: 'Bullish break',
     quaternaryColor: 'Bearish break',
   },
-  srtouches: { color: 'Resistance color', secondaryColor: 'Support color' },
   fractals: { color: 'Up fractal', secondaryColor: 'Down fractal' },
   'woodies-cci': { secondaryColor: 'Turbo color' },
 };

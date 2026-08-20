@@ -1,3 +1,47 @@
+# Remove Support & Resistance (Touches) indicator
+
+Goal: remove the touch-count support/resistance indicator from the product while preserving
+the independent volume-scored and break-detection support/resistance indicators.
+
+- [x] Remove the `srtouches` formula, touch-level types/calculator, compute branch, catalog
+      definition, display summary, and settings/color metadata from `indicators.ts`.
+- [x] Remove the focused touch-count indicator fixture from the indicator unit suite while
+      retaining the registry-wide smoke coverage for every remaining definition.
+- [x] Remove the obsolete touch-count architecture section, retain the other support/resistance
+      implementations, and discard retired/unknown indicator ids during saved-state restore.
+- [x] Prove no `sr-touches`, `srtouches`, `calculateTouchSupportResistance`, or product label
+      references remain outside this task record.
+- [x] Run the focused indicator suite, TypeScript checks, lint/static checks, and a clean
+      production build.
+- [x] Use Playwright to open the indicators UI, prove the removed indicator cannot be found,
+      prove the remaining support/resistance indicators are still listed, and inspect browser
+      console/runtime diagnostics through devtools.
+- [x] Remove generated browser/build artifacts, review the complete diff, commit, push, and
+      verify the branch is clean and synchronized with `origin`.
+
+## Review
+
+Removed the touch-count indicator from the formula union, calculator/type surface, compute
+switch, catalog, legend suffix, settings labels, color labels, focused fixture, and architecture
+documentation. The independent volume-scored and break-detection support/resistance indicators
+remain registered. Saved layouts and indicator templates now drop retired or unknown definition
+ids before restoring active indicators, preventing the former fallback behavior from turning a
+removed entry into the catalog's first indicator.
+
+Verification completed on 2026-08-20:
+
+- `test:indicators`: **111,499 checks passed**; registry smoke covered **91 technical + 26
+  fundamental** remaining definitions.
+- App TypeScript check and touched-file ESLint passed; `git diff --check` passed and the retired
+  implementation/product strings have no repository matches outside this task record.
+- A clean Next.js 15.4.5 production build compiled, linted, type-checked, and generated all 28
+  static pages successfully.
+- Playwright loaded the authenticated chart with deterministic market/auth mocks. The picker had
+  zero touch-count matches, one volume-based S/R entry, and one breaks-based S/R entry. A saved
+  layout seeded with the retired definition restored at the original two active indicators, and
+  adding the volume-based indicator increased the active count to three. The final devtools pass
+  recorded zero page/console errors and zero failed requests.
+
 # Vercel React/Next performance pass — `app/procharts`
 
 Goal: run the 70 Vercel React/Next performance rules across the repo and fix what they find.

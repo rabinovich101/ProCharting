@@ -20,6 +20,7 @@ import {
   getIndicatorDefinition,
   getIndicatorLegendSuffix,
   getIndicatorPane,
+  hasIndicatorDefinition,
   migrateActiveIndicatorSettings,
   PROSCRIPT_INDICATOR_DEFINITION_ID,
   type ActiveIndicator,
@@ -547,7 +548,9 @@ const hasPendingIndicatorSettingsMigration = (indicators: ActiveIndicator[]) =>
         AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   );
 const copyActiveIndicatorsWithMigrations = (indicators: ActiveIndicator[]) =>
-  indicators.map(migrateActiveIndicatorSettings);
+  indicators
+    .filter((indicator) => hasIndicatorDefinition(indicator.definitionId))
+    .map(migrateActiveIndicatorSettings);
 const copyIndicatorTemplateWithMigrations = (template: IndicatorTemplate): IndicatorTemplate => ({
   ...template,
   indicators: copyActiveIndicatorsWithMigrations(template.indicators),
