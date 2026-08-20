@@ -1244,3 +1244,284 @@
     animation-duration: 1800ms;
   }
 }
+
+/* TradingView-style index universe selector. Its transient search/open state stays inside the
+   memoized component, while these classes deliberately reuse the scanner's existing tokens. */
+.indexSelector {
+  flex: 0 0 auto;
+  position: relative;
+}
+.indexSelectorTriggerGroup {
+  align-items: stretch;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: flex;
+  height: 34px;
+  overflow: hidden;
+}
+.indexSelectorTriggerGroup[data-active='true'] {
+  background: #2a2e39;
+  border-color: #2a2e39;
+}
+.indexSelectorTriggerGroup[data-active='true']:hover {
+  background: #363a45;
+  border-color: #363a45;
+}
+.indexSelectorTrigger,
+.indexSelectorClear {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 14px;
+  height: 100%;
+}
+.indexSelectorTrigger {
+  gap: 6px;
+  max-width: 210px;
+  padding: 0 12px;
+}
+.indexSelectorTriggerGroup[data-active='true'] .indexSelectorTrigger,
+.indexSelectorTriggerGroup[data-active='true'] .indexSelectorClear {
+  color: #ffffff;
+}
+.indexSelectorTriggerGroup[data-active='true'] .indexSelectorTrigger {
+  gap: 8px;
+  padding-inline: 14px;
+}
+.indexSelectorTriggerGroup:not([data-active='true']):hover,
+.indexSelectorTriggerGroup:not([data-active='true']):has(
+    .indexSelectorTrigger[aria-expanded='true']
+  ) {
+  background: var(--surface-soft);
+}
+.indexSelectorTrigger:focus-visible,
+.indexSelectorClear:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--blue);
+  outline: 0;
+}
+.indexSelectorTriggerLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.indexSelectorCount {
+  align-items: center;
+  background: #ffffff;
+  border-radius: 8px;
+  color: #2a2e39;
+  display: inline-flex;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-control-weight);
+  height: 18px;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 4px;
+}
+.indexSelectorClear {
+  border-left: 1px solid #454955;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+}
+.indexSelectorLogo {
+  align-items: center;
+  background: #e8eaed;
+  border-radius: 50%;
+  color: #4b4f5c;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 9px;
+  font-weight: var(--type-control-weight);
+  height: 18px;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  width: 18px;
+}
+.indexSelectorLogo img {
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  position: absolute;
+  width: 100%;
+}
+.indexSelectorDialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(19, 23, 34, 0.16);
+  display: flex;
+  flex-direction: column;
+  left: 0;
+  max-height: min(594px, calc(100vh - 280px));
+  overflow: hidden;
+  position: absolute;
+  top: 39px;
+  width: 360px;
+  z-index: 41;
+}
+.indexSelectorHeader {
+  align-items: center;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
+  display: flex;
+  height: 42px;
+  justify-content: space-between;
+  padding: 0 8px 0 12px;
+  flex: 0 0 auto;
+}
+.indexSelectorHeader > strong {
+  align-items: center;
+  display: flex;
+  font-size: var(--type-body-dense-size);
+  gap: 4px;
+}
+.indexSelectorHeader > strong svg {
+  color: var(--muted);
+}
+.indexSelectorHeader > div {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.indexSelectorHeader button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  height: 28px;
+  justify-content: center;
+  padding: 0 7px;
+}
+.indexSelectorHeader button:last-child {
+  width: 28px;
+}
+.indexSelectorHeader button:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.indexSelectorHeader button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+.indexSelectorHeader button:focus-visible,
+.indexSelectorSearch input:focus-visible,
+.indexSelectorOption:has(input:focus-visible),
+.indexSelectorFooter:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.indexSelectorSearch {
+  align-items: center;
+  background: var(--surface);
+  display: flex;
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 5px 6px;
+}
+.indexSelectorSearch input {
+  appearance: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-control-size);
+  height: 100%;
+  min-width: 0;
+  outline: 0;
+  padding: 0 7px;
+  width: 100%;
+}
+.indexSelectorSearch input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+.indexSelectorList {
+  background: var(--surface);
+  flex: 1 1 auto;
+  min-height: 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0;
+}
+.indexSelectorOption {
+  align-items: center;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--type-body-dense-size);
+  gap: 10px;
+  height: 32px;
+  padding: 0 12px;
+}
+.indexSelectorOption:hover {
+  background: var(--surface-soft);
+}
+.indexSelectorOption > input {
+  accent-color: #2a2e39;
+  cursor: pointer;
+  flex: 0 0 auto;
+  height: 18px;
+  margin: 0;
+  width: 18px;
+}
+.indexSelectorOption > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.indexSelectorOption strong {
+  font-weight: var(--type-body-dense-strong-weight);
+}
+.indexSelectorOption span span {
+  color: var(--muted);
+}
+.indexSelectorEmpty {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: var(--type-control-size);
+  height: 64px;
+  justify-content: center;
+}
+.indexSelectorFooter {
+  align-items: center;
+  background: var(--surface);
+  border-top: 1px solid var(--line-soft);
+  bottom: 0;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: var(--type-body-dense-size);
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px;
+}
+.indexSelectorFooter > svg {
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+@media (max-width: 720px) {
+  .indexSelectorDialog {
+    left: 50%;
+    max-height: min(520px, calc(100vh - 132px));
+    position: fixed;
+    right: auto;
+    top: 112px;
+    transform: translateX(-50%);
+    width: min(360px, calc(100vw - 20px));
+  }
+}

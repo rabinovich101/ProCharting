@@ -10,6 +10,7 @@ import {
   type ScannerRow,
 } from '@/lib/scanner';
 import {
+  assertTradingViewIndexMembership,
   normalizeTradingViewStockRows,
   normalizeTradingViewTechnicals,
   TRADINGVIEW_STOCK_COLUMNS,
@@ -424,12 +425,23 @@ const loadYahooGroup = (
     return results.filter((row): row is ScannerRow => row !== null);
   }, { allowStale: !options.strict, signal: options.signal });
 
-const loadTradingViewStocks = (signal?: AbortSignal, allowStale = true) =>
-  withCachedRows('tradingview-stocks:v2', TRADINGVIEW_STOCK_CACHE_MS, async () => {
-    const rows = normalizeTradingViewStockRows(await fetchTradingViewStocks(signal));
-    if (rows.length === 0) throw new Error('TradingView returned no stock scanner rows.');
-    return rows;
-  }, { allowStale, signal });
+const loadTradingViewStocks = async (
+  signal?: AbortSignal,
+  options: { allowStale?: boolean; requiresIndexData?: boolean } = {},
+) => {
+  const rows = await withCachedRows(
+    'tradingview-stocks:v3',
+    TRADINGVIEW_STOCK_CACHE_MS,
+    async () => {
+      const rows = normalizeTradingViewStockRows(await fetchTradingViewStocks(signal));
+      if (rows.length === 0) throw new Error('TradingView returned no stock scanner rows.');
+      return rows;
+    },
+    { allowStale: options.allowStale, signal },
+  );
+  if (options.requiresIndexData) assertTradingViewIndexMembership(rows);
+  return rows;
+};
 
 type TechnicalsBySymbol = Record<string, Record<string, number>>;
 type TechnicalsCacheEntry = { expiresAt: number; values: TechnicalsBySymbol };
@@ -547,7 +559,7 @@ export const loadScannerAssetGroup = async (
   group: ScannerAssetGroup,
   indicatorColumns: readonly string[] = [],
   requiresIndicatorData = indicatorColumns.length > 0,
-  options: { signal?: AbortSignal; strict?: boolean } = {},
+  options: { requiresIndexData?: boolean; signal?: AbortSignal; strict?: boolean } = {},
 ): Promise<ScannerRow[]> => {
   if (group === 'stocks') {
     try {
@@ -555,14 +567,23 @@ export const loadScannerAssetGroup = async (
       // joined by symbol afterwards. Awaiting the rows first meant the technicals request
       // did not even start until the (larger) rows response had fully landed.
       const [stockRows, technicals] = await Promise.all([
-        loadTradingViewStocks(options.signal, !options.strict),
+        loadTradingViewStocks(options.signal, {
+          allowStale: !options.strict && !options.requiresIndexData,
+          requiresIndexData: options.requiresIndexData,
+        }),
         indicatorColumns.length > 0
           ? loadTradingViewTechnicals(indicatorColumns, options.signal)
           : Promise.resolve(null),
       ]);
       return mergeStockTechnicals(stockRows, technicals);
     } catch (error) {
-      if (options.signal?.aborted || requiresIndicatorData || options.strict) throw error;
+      if (
+        options.signal?.aborted ||
+        requiresIndicatorData ||
+        options.requiresIndexData ||
+        options.strict
+      )
+        throw error;
       return loadYahooGroup('stocks', options);
     }
   }

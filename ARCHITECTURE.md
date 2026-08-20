@@ -2090,6 +2090,14 @@ catalogs, table views, preset definitions, and pure display helpers live in
 `features/scanner/services/scanner-client-service.ts`. Dynamic earnings-date presets
 remain lazy and are calculated only when their filter editor requests them.
 
+Index selection is an isolated boundary: `ScannerIndexSelector.tsx` owns the
+TradingView-style picker, while `lib/scannerIndexes.ts` owns the ordered canonical
+`exchange:symbol` catalog, labels, type guard, and optional logo paths. Genuine
+TradingView source marks are vendored under `public/scanner-indexes` and served locally,
+so the selector does not depend on the upstream logo host at runtime. Saved-filter
+migration de-duplicates index ids and drops unknown or retired catalog entries while
+keeping the rest of an older preset usable.
+
 `app/procharts/app/api/scanner/route.ts` is the browser's paginated scanner-data
 boundary. It parses the legacy price, daily/24-hour change, and traded-value
 ranges plus a validated structured filter list, server-side sort, and pagination,
@@ -2108,6 +2116,17 @@ successful groups remain usable. Five-second crypto
 and 15-second Yahoo caches use the existing resilient Redis L2 helper with a
 process-local stale fallback; the query-specific response remains private and
 uncached.
+
+TradingView's upstream `indexes` column is normalized from each constituent object's
+canonical `proname` into the catalog-backed `ScannerIndexId` set. Selecting multiple
+indexes uses OR-union semantics: a stock remains when it belongs to any selected index.
+An active index filter executes the stock provider only; it neither loads irrelevant
+non-stock groups nor permits expired TradingView membership or the curated Yahoo
+fallback to stand in for current constituents. A stock universe with no recognized
+membership is rejected as unavailable instead of being reported as an empty match set.
+Membership is internal query metadata:
+`lib/scannerServer.ts` filters with it before sorting and pagination, then strips it from
+every `ScannerRow` returned to browser and export clients.
 
 The browser requests that server-sorted result in 100-row offset batches. The
 first batch replaces the current table; an intersection sentinel near the result

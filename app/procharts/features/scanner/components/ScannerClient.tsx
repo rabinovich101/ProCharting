@@ -78,7 +78,9 @@ import {
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
+import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import { ScannerHeader } from './ScannerHeader';
+import { ScannerIndexSelector } from './ScannerIndexSelector';
 import { ScannerNotices } from './ScannerNotices';
 import { ScannerResultsTable } from './ScannerResultsTable';
 import { ScannerViewBar } from './ScannerViewBar';
@@ -370,6 +372,11 @@ function ScannerWorkspace() {
     });
   };
 
+  const changeIndexes = useCallback(
+    (indexIds: ScannerIndexId[]) => updateFilters({ indexIds }),
+    [updateFilters],
+  );
+
   // The four handlers the results table receives are `useCallback`ed, and its
   // columns memoized, so that a keystroke anywhere else in this 42-`useState`
   // component leaves every one of its props identical and `React.memo` can skip
@@ -402,6 +409,7 @@ function ScannerWorkspace() {
       filters: {
         ...filters,
         assetGroups: [...filters.assetGroups],
+        indexIds: [...(filters.indexIds ?? [])],
         fieldFilters: (filters.fieldFilters ?? []).map((filter) => ({ ...filter })),
       },
       tableView,
@@ -456,6 +464,7 @@ function ScannerWorkspace() {
     setFilters({
       ...migrated,
       assetGroups: [...migrated.assetGroups],
+      indexIds: [...(migrated.indexIds ?? [])],
       fieldFilters: [...(migrated.fieldFilters ?? [])],
     });
     setRows([]);
@@ -1085,6 +1094,7 @@ function ScannerWorkspace() {
                 onChange={(event) => updateFilters({ query: event.target.value })}
               />
             </label>
+            <ScannerIndexSelector selected={filters.indexIds ?? []} onChange={changeIndexes} />
             {FILTER_RAIL_FIELDS.map((field) => {
               const filter = activeFilterByField.get(field);
               const opener = `rail:${field}`;

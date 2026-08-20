@@ -2897,3 +2897,96 @@ dialog has that role or name** — the dialog is `role="dialog"` labelled by
 `#indicator-settings-title`. Those two specs are in the pinned failing 16 either way, so this
 changes nothing today, but if a future session fixes the local Supabase and expects them to go
 green, that locator is the second thing to fix. Scope to `.indicator-settings-dialog` instead.
+
+---
+
+# Scanner TradingView-Style Index Selection — 2026-08-20
+
+## Goal
+
+Add a real index-constituent filter to the existing multi-asset scanner and match the
+TradingView interaction captured in `Screen Recording 2026-08-20 at 12.34.36.mov`: a
+searchable 50-index multi-select popover whose choices update the result set immediately,
+stay open while several indexes are combined, and collapse into the same single-index or
+counted trigger states.
+
+## Source audit and architecture decisions
+
+- [x] Inspect the 43.171-second, 1914 × 1004 reference recording frame by frame and
+  record the closed, open, selected, scrolled, hover, and sticky-footer states.
+- [x] Inspect the live TradingView screener's DOM and computed layout to confirm the
+  semantic contract: `dialog` + searchable multi-select `listbox`, 360 px popover,
+  32 px rows, immediate OR-union selection, and 50 options in the recorded order.
+- [x] Verify the real TradingView scanner payload exposes each stock's `indexes`
+  membership as canonical `exchange:symbol` identifiers, so index results can be exact
+  rather than maintained from a stale hand-written constituent list.
+- [x] Map the existing scanner state, URL parser, saved-screen validation/migration,
+  TradingView normalization, shared query executor, request service, filter rail, and
+  current unit/E2E coverage before choosing the integration points.
+
+Implementation choices:
+
+- Keep the index catalog in one client/server-safe module so UI labels, logos, validation,
+  persisted ids, URL parsing, and upstream membership normalization cannot drift.
+- Append TradingView's `indexes` column to the existing stock scan and normalize only
+  supported catalog ids. Apply the selected indexes as an OR-union in the shared
+  `filterScannerRows` path so browser scans and exports agree.
+- Keep legacy saved screens valid by treating the new `indexIds` field as optional at the
+  validation boundary and normalizing it to an empty selection in client migration.
+- Isolate popover-only state in a focused component. This prevents search/open/scroll
+  interactions from rerendering the large scanner results table and follows the project's
+  existing direct-import and stable-callback React patterns.
+- Reuse the product's current Lucide icon family and scanner design tokens. Use the exact
+  TradingView-hosted logos where the source supplies artwork and the same neutral
+  letter-mark treatment where TradingView itself has no image asset.
+
+## Implementation checklist
+
+- [x] Add the typed 50-index catalog, canonical ids, labels, symbols, available logo URLs,
+  and an `isScannerIndexId` guard.
+- [x] Extend `ScannerRow` and `ScannerFilterState` with normalized index membership and
+  selection, including defaults, URL parsing/serialization, saved-screen migration and
+  validation, and reset/save/load behavior.
+- [x] Normalize TradingView's `indexes` payload and bump the stock cache namespace so
+  rows cached before this feature cannot silently produce empty index scans.
+- [x] Reject an index-filtered scan when the upstream or cached stock universe contains no
+  recognized index membership, and cover the missing-membership response with a regression test.
+- [x] Apply selected index ids as an OR-union in the shared query engine, leaving rows
+  without stock-index membership out of an active index scan.
+- [x] Build the searchable 50-option popover with the reference trigger states, pinned
+  header/search/footer, immediate checkbox selection, reset/trash/select-all behavior,
+  outside-click dismissal, Escape dismissal, and focus/ARIA semantics.
+- [x] Integrate the selector between symbol search and the existing scanner filter rail
+  without changing unrelated filters, views, exports, or table behavior.
+- [x] Add focused scanner unit assertions for catalog validation, URL parsing, upstream
+  membership normalization, and exact OR-union filtering.
+- [x] Add Playwright coverage for open/search/select/multi-select/reset/Escape behavior and
+  assert the mocked request carries the selected canonical index ids.
+- [x] Update `ARCHITECTURE.md` with the new catalog, provider column, persistence/query
+  semantics, export consistency, and client component boundary.
+- [x] Run formatter checks as applicable, scanner unit tests, focused Playwright tests,
+  TypeScript, lint, and production build; record any pre-existing failures separately.
+- [x] Capture the implementation at the same interaction state and viewport as the source,
+  combine both images for visual comparison, fix all P0/P1/P2 drift, and write the final
+  `design-qa.md` with `final result: passed`.
+- [x] Commit, push the current branch, remove temporary video/Playwright comparison files,
+  and confirm a clean worktree.
+
+## Review
+
+- Implemented the typed 50-index catalog and exact TradingView membership pipeline through
+  normalization, URL/preset state, shared OR-union filtering, exports, and the isolated,
+  memoized scanner selector UI.
+- Added focused unit and Playwright coverage for canonical-id parsing, membership
+  normalization, OR-union behavior, search, immediate single/multi selection, reset, Escape,
+  and request serialization.
+- Added a provider guard and regression assertion so missing or unrecognized upstream index
+  membership produces an availability warning instead of a misleading empty result.
+- Passed Prettier, `git diff --check`, scanner unit tests, TypeScript with the incremental cache
+  disabled, lint, production build, and the focused index-selector Playwright test. The in-app
+  browser DOM check also passed, and DevTools reported 0 console errors and 0 warnings.
+- The final full scanner Playwright suite passed all 30 tests in 47.4 seconds with exit code 0.
+- Native-density open/selected comparisons and the responsive capture found no actionable
+  P0/P1/P2 drift; project-root `design-qa.md` ends with `final result: passed`.
+- Preserved the final comparison evidence under the Codex visualization workspace, removed
+  temporary captures and Playwright output, and completed the delivery commit/push workflow.

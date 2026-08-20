@@ -4,6 +4,7 @@ import {
   hasActiveScannerIndicatorFilters,
   type ScannerQuery,
   type ScannerResponse,
+  type ScannerRow,
 } from '@/lib/scanner';
 import { resolveScannerLocalSeries, ScannerLocalSeriesLimitError } from '@/lib/scannerBars';
 import { loadScannerAssetGroup } from '@/lib/scannerProviders';
@@ -26,6 +27,9 @@ interface ScannerQueryExecutionOptions {
   strictProviders?: boolean;
 }
 
+const stripScannerIndexMembership = ({ indexIds: _indexIds, ...row }: ScannerRow): ScannerRow =>
+  row;
+
 export const executeScannerQuery = async (
   query: ScannerQuery,
   options: ScannerQueryExecutionOptions = {},
@@ -33,9 +37,22 @@ export const executeScannerQuery = async (
   options.signal?.throwIfAborted();
   const indicatorColumns = collectScannerIndicatorColumns(query.fieldFilters);
   const requiresIndicatorData = hasActiveScannerIndicatorFilters(query.fieldFilters);
+  const requiresIndexData = (query.indexIds?.length ?? 0) > 0;
+  if (requiresIndexData && !query.assetGroups.includes('stocks')) {
+    return {
+      rows: [],
+      total: 0,
+      offset: query.offset,
+      limit: query.limit,
+      updatedAt: Date.now(),
+      warnings: [],
+    };
+  }
+  const assetGroups = requiresIndexData ? (['stocks'] as const) : query.assetGroups;
   const results = await Promise.allSettled(
-    query.assetGroups.map((group) =>
+    assetGroups.map((group) =>
       loadScannerAssetGroup(group, indicatorColumns, requiresIndicatorData, {
+        requiresIndexData,
         signal: options.signal,
         strict: options.strictProviders,
       }),
@@ -44,7 +61,7 @@ export const executeScannerQuery = async (
   const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
   const warnings = results.flatMap((result, index) =>
     result.status === 'rejected'
-      ? [`${query.assetGroups[index]} data is temporarily unavailable.`]
+      ? [`${assetGroups[index]} data is temporarily unavailable.`]
       : [],
   );
   options.signal?.throwIfAborted();
@@ -79,6 +96,7 @@ export const executeScannerQuery = async (
   const result = applyScannerQuery(local.rows, query);
   return {
     ...result,
+    rows: result.rows.map(stripScannerIndexMembership),
     offset: query.offset,
     limit: query.limit,
     updatedAt: Date.now(),
