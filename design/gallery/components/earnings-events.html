@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Earnings events — ProCharting DS</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../tokens.css" />
+    <link rel="stylesheet" href="../preview.css" />
+  </head>
+  <body class="spec-page">
+    <header class="spec-header">
+      <div>
+        <span class="crumb">Chart canvas</span>
+        <h1>Earnings events</h1>
+      </div>
+      <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+    </header>
+
+    <svg style="display: none" aria-hidden="true">
+      <symbol id="earnings-e" viewBox="0 0 22 22">
+        <path
+          d="M1.5 20.5V7.2L11 1.5l9.5 5.7v13.3z"
+          fill="var(--earnings-marker-fill)"
+          stroke="currentColor"
+          stroke-width="1"
+          stroke-linejoin="round"
+        />
+        <text class="letter" x="11" y="15" fill="var(--earnings-marker-ink)" text-anchor="middle">
+          E
+        </text>
+      </symbol>
+    </svg>
+
+    <section class="spec-section">
+      <h2>22×22 marker — result, estimate, selected, focus</h2>
+      <div class="spec-row" style="align-items: flex-start">
+        <div class="spec-item">
+          <div class="pc-earnings-stage">
+            <svg class="pc-earnings-marker" aria-label="Positive earnings">
+              <use href="#earnings-e" />
+            </svg>
+            <svg class="pc-earnings-marker is-negative" aria-label="Negative earnings">
+              <use href="#earnings-e" />
+            </svg>
+            <svg class="pc-earnings-marker is-estimated" aria-label="Estimated earnings">
+              <use href="#earnings-e" />
+            </svg>
+            <svg class="pc-earnings-marker is-selected" aria-label="Selected positive earnings">
+              <use href="#earnings-e" />
+            </svg>
+            <svg
+              class="pc-earnings-marker is-selected is-focus"
+              aria-label="Keyboard-focused positive earnings"
+            >
+              <use href="#earnings-e" />
+            </svg>
+          </div>
+          <span class="spec-tag"
+            >event-centred · 2px bottom inset · positive · negative · estimated · selected ·
+            keyboard focus</span
+          >
+        </div>
+      </div>
+      <p class="spec-note">
+        The app renders this primitive in a DOM overlay over the price plot, above canvas-drawn
+        volume. Hover does not change it and no state fades or scales. The complete layer is present
+        at
+        <code>barSpacing ≥ 2 CSS px</code> and absent below that threshold.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>Density boundary — one repaint, no hysteresis</h2>
+      <div class="spec-row">
+        <div class="spec-item">
+          <div class="spec-stage">
+            <span class="pc-earnings-density">2.00 px/bar → markers visible</span>
+          </div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-stage">
+            <span class="pc-earnings-density">1.99 px/bar → marker layer absent</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="spec-section">
+      <h2>Click-open earnings card — 300px floating shell</h2>
+      <div class="spec-row" style="align-items: flex-start">
+        <div class="spec-item">
+          <div class="pc-earnings-card">
+            <div class="pc-earnings-card-title">
+              <svg class="pc-earnings-marker is-selected" aria-hidden="true">
+                <use href="#earnings-e" />
+              </svg>
+              <span>Earnings &amp; Revenue</span>
+            </div>
+            <div class="pc-earnings-card-grid">
+              <span>Date</span><span class="value">Thu 06 Aug '26</span> <span>Period ending</span
+              ><span class="value">Q2 2026</span>
+              <span class="pc-earnings-card-section">Earnings</span>
+              <span>Reported</span><span class="value">0.060</span> <span>Estimate</span
+              ><span class="value">0.015</span> <span class="positive">Surprise</span
+              ><span class="value positive">0.045 (296.48%)</span>
+              <span class="pc-earnings-card-section">Revenue</span>
+              <span>Reported</span><span class="value">191.92 M</span> <span>Estimate</span
+              ><span class="value">190.48 M</span> <span class="positive">Surprise</span
+              ><span class="value positive">1.44 M (0.76%)</span>
+            </div>
+          </div>
+          <span class="spec-tag"
+            >surface-1 · radius-xs · shadow-menu · 12px/12px/16px padding · mono values</span
+          >
+        </div>
+      </div>
+      <p class="spec-note">
+        The card is centred 10px above the marker, then clamped to the plot. It closes on outside
+        click, Escape, pan/zoom range change, interval change, or symbol change.
+      </p>
+    </section>
+
+    <script src="../preview.js"></script>
+  </body>
+</html>
