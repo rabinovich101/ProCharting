@@ -3107,3 +3107,114 @@ Implementation choices:
 - In-app Browser and DevTools verification found a 4px logo-to-button gap, zero vertical-center drift,
   correct expanded/collapsed DOM states, computed `scrollbar-width: none`, and zero console warnings
   or errors. The temporary validation worktree and its build/test artifacts were removed.
+
+---
+
+# Scanner Supertrend Direction and Flip Age — 2026-08-20
+
+## Goal
+
+Add Supertrend to the stock scanner so a trader can screen one timeframe or require the same
+Supertrend direction across every supported timeframe, distinguish an established trend from a
+fresh flip, and optionally require the exact number of candles since the most recent flip. A trend
+age of one is the first candle in the new direction.
+
+## Source audit and architecture decisions
+
+- [x] Trace scanner filter validation, URL/preset persistence, stock-provider loading, local
+      historical-series enrichment, row matching, filter-editor rendering, custom result columns,
+      exports, and current scanner tests.
+- [x] Confirm the chart already owns a TradingView/Pine-compatible `calculateSupertrendSeries`
+      implementation, including the default ATR period 10 and factor 3 used by the built-in overlay.
+- [x] Probe TradingView's stock-scan endpoint and current public field metadata: Supertrend and
+      Supertrend direction columns are not populated, so provider-column filtering cannot produce a
+      reliable scanner result.
+- [x] Review the applicable Vercel React guidance: derive editor validity and display columns during
+      render, avoid effect-backed derived state, retain functional state updates, and keep the memoized
+      results-table prop identities stable.
+
+Implementation choices:
+
+- Reuse the chart's Supertrend formula from one focused, pure scanner adapter. Do not create a
+  second formula or approximate trend state from price/ATR alone.
+- Run Supertrend in the existing local-series stage after ordinary/provider-backed filters narrow
+  the stock candidates. Reuse the existing timeframe-aware Alpaca cache, request batching,
+  cancellation, scan warming, and export safety limits.
+- Store two synthetic technical values per requested timeframe: direction (`1` up, `-1` down) and
+  consecutive candles in that direction. Count the current candle, so `1` means the flip occurred
+  on the current candle.
+- Keep the persisted filter compact: `value` is `up` or `down`; an optional `trendAge` is an exact
+  whole-candle count; and `allTimeframes` expands one alignment filter across all ten scanner
+  timeframes. All-timeframe alignment intentionally means current direction at any age; exact flip
+  age remains a single-timeframe condition because requiring ten markets to flip on the same
+  relative candle is not a useful screen.
+- Use the built-in Supertrend defaults (ATR 10, factor 3) so chart and scanner agree without adding
+  parameter complexity. Fetch enough warm-up history to settle Wilder ATR and measure every
+  supported flip-age value.
+- Add dynamic custom-view columns for every active Supertrend timeframe: one colored direction
+  column and one candles-in-trend column. This makes an all-timeframe alignment visible instead of
+  hiding the evidence behind a filter chip.
+- Treat Supertrend as stock-history work, not a TradingView dynamic indicator column. This avoids
+  null upstream fields, preserves the 16-column provider budget for existing indicators, and keeps
+  non-stock rows from silently satisfying a stock-only technical condition.
+
+## Implementation checklist
+
+- [x] Add typed Supertrend direction, exact-age parsing/caps, filter identity, persistence
+      validation, request collection, synthetic columns, and row-matching semantics.
+- [x] Add a pure scanner Supertrend adapter that reuses `calculateSupertrendSeries`, returns current
+      direction plus consecutive-candle age, isolates keys by timeframe, and defines the history budget.
+- [x] Extend local-series enrichment to request and calculate Supertrend for one or all supported
+      timeframes while preserving candidate narrowing, cache warming, cancellation, and export limits.
+- [x] Add the Supertrend filter to the technical catalog and rail with direction, timeframe/all-
+      timeframe, current-trend/first-candle/exact-age controls, validation hints, and clear chip text.
+- [x] Append memo-stable custom table columns for active Supertrend directions and ages, including
+      readable formatting, positive/negative tones, and export-compatible serialization.
+- [x] Cover pure formula parity, trend-age counting, timeframe isolation, filter validation,
+      single/all-timeframe matching, request de-duplication, local-filter stripping, persistence, and
+      table formatting with focused tests.
+- [x] Add focused Playwright coverage for opening Supertrend, selecting direction/timeframe, applying
+      first-candle and all-timeframe filters, rendered chips/columns, and serialized scanner requests.
+- [x] Update `ARCHITECTURE.md` with formula ownership, local-series flow, filter semantics, history
+      cost/limits, custom columns, and chart/scanner parity.
+- [x] Run diff/format checks, scanner/Supertrend tests, TypeScript, lint, production build, focused
+      and full scanner Playwright, independent agent-browser, and browser DevTools console/network checks.
+- [x] Review the final diff, record results below, remove temporary browser/test artifacts, commit,
+      push, and confirm the branch is clean and synchronized.
+
+## Review
+
+- Added a stock-only Supertrend filter that reuses the chart's Pine-compatible ATR 10 / factor 3
+  calculation. It supports Up/Down on one timeframe, the first candle after a flip, an exact age
+  from 1–100 candles, and direction alignment across all ten scanner timeframes. A flip older than
+  the observable range is retained as `100+` without ever satisfying an exact-age filter.
+- Integrated the calculation through the existing locally rebuilt history path, with candidate
+  narrowing, timeframe-aware caching, batching, warming, cancellation, and export limits intact.
+  Custom results expose direction and age for every requested timeframe; CSV/PDF reconstruction
+  accepts those synthetic columns only when an active validated filter requested them.
+- Added the technical-catalog/editor flow, readable Up trend / Down trend labels, accessible invalid
+  exact-age feedback, compact persisted filter identities, and memo-stable Custom-table columns.
+  `scan_market` accepts the same single/all-timeframe semantics, normalizes a redundant timeframe
+  in all-timeframe calls, and returns direction/age evidence keyed by timeframe.
+- Added focused parity/age/filter/persistence/request/evidence tests, export security and formatting
+  tests, and Playwright coverage for discovery, invalid-age feedback, first-candle filtering,
+  all-timeframe alignment, request serialization, chips, rows, and all 20 evidence columns.
+
+Verification completed on 2026-08-20:
+
+- `test:scanner-supertrend`, `test:scanner`, all 13 scanner-export tests, and all 20 MCP tests passed.
+- TypeScript, ESLint, `git diff --check`, and the final Next.js production build passed; the build
+  compiled, type-checked, generated all 28 static pages, and rebuilt the Pagefind index.
+- Focused Supertrend Playwright passed after the final accessibility labels, and the complete scanner
+  suite passed all 31 tests in 51.7 seconds. The expected unavailable local Supabase proxy logged
+  connection-refused noise, while deterministic mocks kept the scanner flow green.
+- Independent agent-browser and in-app Browser/DevTools checks loaded the real local scanner, found
+  the Supertrend rail entry, produced no page exceptions, and reported no browser warning/error logs.
+- Focused Prettier checks pass for every new file and every otherwise formatted touched file. Four
+  existing touched files already fail Prettier at `HEAD`; their formatter diffs were inspected and
+  the remaining hunks are pre-existing, unrelated wrapping only. No formatter write or unrelated
+  reflow was applied.
+- Two independent code reviews found and resolved a persistence-fixture mismatch, misleading crossed-
+  direction labels, MCP all-timeframe normalization/evidence gaps, and exact-age accessibility feedback.
+  Browser sessions, Playwright results, `.next`, Pagefind output, and incremental TypeScript artifacts
+  were removed after verification; each is reproducibly regenerated by its test/build command.

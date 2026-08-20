@@ -4,6 +4,7 @@ import { getAlpacaHeaders } from '@/app/api/stocks/_lib';
 import {
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
+  collectScannerSupertrendRequests,
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   filterScannerRows,
@@ -20,6 +21,7 @@ import {
   scannerLevelValues,
   scannerVolumeLevelValues,
 } from '@/lib/scannerLevels';
+import { requiredSupertrendBars, scannerSupertrendValues } from '@/lib/scannerSupertrend';
 import { requiredTrendlineBars, scannerTrendlineValues } from '@/lib/scannerTrendlines';
 import {
   requiredDailyBars,
@@ -35,10 +37,11 @@ import {
 
 /**
  * Daily bars for the conditions TradingView cannot serve as a column: the slope of an average
- * against its own past, because its columns stop at `[2]`, and the S/R level families, because
- * TradingView exposes neither the pivot nor volume-scored levels as scanner columns. Every value
- * a condition compares comes out of this one store, never mixed with a TradingView column, so a
- * source skew can never decide the comparison.
+ * against its own past, because its columns stop at `[2]`; the S/R level families, because
+ * TradingView exposes neither the pivot nor volume-scored levels as scanner columns; and
+ * Supertrend, whose upstream scanner columns are not populated. Every value a condition compares
+ * comes out of this one store, never mixed with a TradingView column, so source skew cannot decide
+ * the comparison.
  */
 const ALPACA_BARS_URL = 'https://data.alpaca.markets/v2/stocks/bars';
 const DAILY_BAR_CACHE_MS = 60 * 60 * 1000;
@@ -485,11 +488,13 @@ export const resolveScannerLocalSeries = async (
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
+  const supertrendRequests = collectScannerSupertrendRequests(query.fieldFilters);
   if (
     slopeRequests.length === 0 &&
     levelRequests.length === 0 &&
     volumeLevelRequests.length === 0 &&
-    trendlineRequests.length === 0
+    trendlineRequests.length === 0 &&
+    supertrendRequests.length === 0
   ) {
     return { rows: [...rows], warnings: [] };
   }
@@ -515,6 +520,9 @@ export const resolveScannerLocalSeries = async (
   }
   for (const request of trendlineRequests) {
     need(request.timeframe, requiredTrendlineBars([request]));
+  }
+  for (const request of supertrendRequests) {
+    need(request.timeframe, requiredSupertrendBars([request]));
   }
 
   if (options.complete && symbols.length > SCANNER_MAX_COMPLETE_LOCAL_CANDIDATES) {
@@ -588,6 +596,10 @@ export const resolveScannerLocalSeries = async (
       for (const request of trendlineRequests) {
         if (request.timeframe !== timeframe) continue;
         Object.assign(values, memoizedTrendlineValues(row.symbol, bars, request));
+      }
+      for (const request of supertrendRequests) {
+        if (request.timeframe !== timeframe) continue;
+        Object.assign(values, scannerSupertrendValues(toCandles(bars), request));
       }
     }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];

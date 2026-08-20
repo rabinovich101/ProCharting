@@ -1,12 +1,20 @@
 import {
+  SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MAX_SUPERTREND_AGE,
+  collectScannerSupertrendRequests,
   isScannerLevelField,
   resolveScannerLevelValue,
+  resolveScannerSupertrendAge,
+  resolveScannerSupertrendDirection,
   scannerFilterIdentity,
+  scannerSupertrendAgeColumn,
+  scannerSupertrendDirectionColumn,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerLevelField,
   type ScannerRow,
   type ScannerSortKey,
+  type ScannerSupertrendColumn,
 } from '@/lib/scanner';
 
 export const SCANNER_ASSET_LABELS: Record<ScannerAssetGroup, string> = {
@@ -25,12 +33,14 @@ export const SCANNER_TABLE_VALUE_FORMATS = [
   'price',
   'ratio',
   'text',
+  'trendAge',
+  'trendDirection',
 ] as const;
 
 export type ScannerTableValueFormat = (typeof SCANNER_TABLE_VALUE_FORMATS)[number];
 
 export interface ScannerTableColumn {
-  key: keyof ScannerRow | ScannerLevelField;
+  key: keyof ScannerRow | ScannerLevelField | ScannerSupertrendColumn;
   label: string;
   sublabel?: string;
   format: ScannerTableValueFormat;
@@ -196,6 +206,25 @@ const SCANNER_EXPORT_CELL_LIMITS = { csv: 2_000_000, pdf: 80_000 } as const;
 const exportColumnKeys = new Set<string>(SCANNER_EXPORT_COLUMN_KEYS);
 const tableValueFormats = new Set<string>(SCANNER_TABLE_VALUE_FORMATS);
 
+const supertrendExportColumns = new Map<
+  ScannerSupertrendColumn,
+  Pick<ScannerTableColumn, 'format' | 'resolve'>
+>();
+for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
+  const directionKey = scannerSupertrendDirectionColumn(timeframe);
+  const ageKey = scannerSupertrendAgeColumn(timeframe);
+  exportColumnKeys.add(directionKey);
+  exportColumnKeys.add(ageKey);
+  supertrendExportColumns.set(directionKey, {
+    format: 'trendDirection',
+    resolve: (row) => resolveScannerSupertrendDirection(row, timeframe),
+  });
+  supertrendExportColumns.set(ageKey, {
+    format: 'trendAge',
+    resolve: (row) => resolveScannerSupertrendAge(row, timeframe),
+  });
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -271,6 +300,14 @@ export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableCol
   }
   if (column.format === 'percent') return formatPercent(value);
   if (column.format === 'price') return formatPrice(value, row.currency);
+  if (column.format === 'trendDirection') {
+    return value === 1 ? 'Up' : value === -1 ? 'Down' : '—';
+  }
+  if (column.format === 'trendAge') {
+    return value > SCANNER_MAX_SUPERTREND_AGE
+      ? `${SCANNER_MAX_SUPERTREND_AGE}+`
+      : Math.trunc(value).toLocaleString('en-US');
+  }
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 };
 
@@ -301,6 +338,12 @@ export const parseScannerExportColumns = (
   const filtersByIdentity = new Map(
     fieldFilters.map((filter) => [scannerFilterIdentity(filter), filter] as const),
   );
+  const allowedSupertrendColumnKeys = new Set(
+    collectScannerSupertrendRequests(fieldFilters).flatMap(({ timeframe }) => [
+      scannerSupertrendDirectionColumn(timeframe),
+      scannerSupertrendAgeColumn(timeframe),
+    ]),
+  );
   const columns: ScannerTableColumn[] = [];
 
   for (const entry of value) {
@@ -310,15 +353,22 @@ export const parseScannerExportColumns = (
     if (!label || (entry.sublabel !== undefined && !sublabel)) return null;
     if (typeof entry.format !== 'string' || !tableValueFormats.has(entry.format)) return null;
 
-    const key = entry.key as ScannerExportColumnKey;
+    const key = entry.key as ScannerExportColumnKey | ScannerSupertrendColumn;
+    const supertrendColumn = supertrendExportColumns.get(key as ScannerSupertrendColumn);
+    if (supertrendColumn && !allowedSupertrendColumnKeys.has(key as ScannerSupertrendColumn)) {
+      return null;
+    }
+    if (supertrendColumn && entry.format !== supertrendColumn.format) return null;
     const column: ScannerTableColumn = {
       key,
       label,
-      format: SCANNER_EXPORT_COLUMN_FORMATS[key],
+      format:
+        supertrendColumn?.format ?? SCANNER_EXPORT_COLUMN_FORMATS[key as ScannerExportColumnKey],
       ...(sublabel ? { sublabel } : {}),
+      ...(supertrendColumn?.resolve ? { resolve: supertrendColumn.resolve } : {}),
     };
 
-    if (isScannerLevelField(key as ScannerLevelField)) {
+    if (!supertrendColumn && isScannerLevelField(key as ScannerLevelField)) {
       if (typeof entry.levelFilterIdentity !== 'string') return null;
       const filter = filtersByIdentity.get(entry.levelFilterIdentity);
       if (!filter || filter.field !== key) return null;

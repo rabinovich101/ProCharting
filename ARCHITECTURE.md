@@ -2366,6 +2366,49 @@ large scan and read as an error; provider outages still surface through the asse
 warnings the route raises. A slope filter counts as an indicator filter, so it keeps the
 stocks-only guard.
 
+### Supertrend: direction alignment and candles since the flip
+
+The scanner's `supertrend` field reuses `calculateSupertrendSeries` from
+`lib/indicators.ts`, so the scanner and built-in chart overlay have one Pine-compatible state
+machine. Scanner direction is normalized for filter ergonomics: chart/Pine `-1` (the lower,
+uptrend line) becomes `+1` / `up`, while chart/Pine `+1` becomes `-1` / `down`. The scanner
+uses the overlay's shipped ATR 10 and factor 3 settings; there is no second formula or
+scanner-only parameter surface.
+
+`ScannerFieldFilter.value` selects `up` or `down`. A single-timeframe filter carries the normal
+`timeframe` value and may carry an exact `trendAge` from 1 through 100; the current bar counts,
+so age 1 is the first candle after a direction flip. With no age it matches an established trend
+of any age. `allTimeframes: true` omits both timeframe and age and requires the selected direction
+on all ten scanner timeframes. Missing data on any requested timeframe fails the match rather than
+quietly weakening the alignment. Direction and age do not participate in filter identity, so
+editing either replaces the existing condition for that timeframe; the all-timeframe condition
+has its own `supertrend:all` identity.
+
+TradingView's public scanner returns null for its Supertrend fields, so
+`lib/scannerSupertrend.ts` calculates the values inside `resolveScannerLocalSeries` after
+provider-backed filters have narrowed the candidates. It requests 210 native Alpaca candles per
+timeframe: ATR history, the complete 100-candle exact-age window, and conservative Wilder warm-up.
+Age is exact only when the prior opposite direction is visible in that history. A trend older than
+100 candles, or a short/new listing whose flip predates available bars, stores the `101` overflow
+sentinel; the UI renders that as `100+`, and exact-age filters never match it. Values live in
+`row.technicals` as `STD` / `STA` on daily bars and use the standard suffix elsewhere (for example
+`STD|60` / `STA|60`). They share the existing timeframe-aware cache, request batching, candidate
+limits, background warming, strict export preflight, retry, and cancellation behavior with other
+local-series filters, and consume no TradingView dynamic-column slots.
+
+The filter editor exposes Direction, a single timeframe or All timeframes, and Current trend /
+First candle / Exact candles since flip. In the Custom table, each distinct requested timeframe
+adds a memo-stable Supertrend direction column and trend-age column; all-timeframe alignment thus
+shows the evidence for every timeframe. `lib/scannerTable.ts` owns `Up` / `Down` and age formatting,
+positive/negative direction tones, and export reconstruction. Serialized synthetic columns are
+accepted only when a matching validated Supertrend filter requested their timeframe; wide
+all-timeframe views remain CSV-exportable, while the existing 16-column PDF readability limit
+continues to direct them to CSV.
+
+The MCP `scan_market` path uses the same validation, local-series enrichment, and matching flow.
+Its returned row includes a `supertrend` object keyed by requested timeframe, with normalized
+`up`/`down` direction and `candlesSinceFlip`; an older or unobservable flip is reported as `100+`.
+
 ### S/R Breaks levels: how far price is from the break point
 
 `srResistanceDistance` and `srSupportDistance` bring the `sr-breaks` levels into the

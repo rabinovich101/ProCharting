@@ -26,6 +26,7 @@ import {
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
+  SCANNER_MAX_SUPERTREND_AGE,
   SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
@@ -46,16 +47,23 @@ import {
   isScannerRangeOperator,
   isScannerResistanceLevelField,
   isScannerSlopeField,
+  isScannerSupertrendField,
   isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
   parseScannerNumber,
   parseScannerPivotBars,
   parseScannerPresetDefinition,
   parseScannerSlopeLookback,
+  parseScannerSupertrendAge,
   resolveScannerLevelValue,
+  resolveScannerSupertrendAge,
+  resolveScannerSupertrendDirection,
   scannerFilterIdentity,
   scannerIndicatorDefaultLine,
   scannerLevelTimeframe,
+  scannerSupertrendAgeColumn,
+  scannerSupertrendDirectionColumn,
+  scannerSupertrendTimeframes,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
   serializeScannerPresetDefinition,
@@ -129,6 +137,13 @@ import {
   type ScannerExportFormat,
 } from '../services/scanner-client-service';
 
+type SupertrendAgeMode = 'current' | 'first' | 'exact';
+
+const SUPERTREND_DIRECTION_LABELS = {
+  up: 'Up trend',
+  down: 'Down trend',
+} as const;
+
 function ScannerWorkspace() {
   /**
    * `AuthGate` already drives a session subscription through this hook, and the
@@ -181,6 +196,10 @@ function ScannerWorkspace() {
   const [editingSlopeLookback, setEditingSlopeLookback] = useState('');
   const [editingSlopeValue, setEditingSlopeValue] = useState('');
   const [editingSlopeValueTo, setEditingSlopeValueTo] = useState('');
+  const [editingSupertrendAllTimeframes, setEditingSupertrendAllTimeframes] = useState(false);
+  const [editingSupertrendAgeMode, setEditingSupertrendAgeMode] =
+    useState<SupertrendAgeMode>('current');
+  const [editingSupertrendAge, setEditingSupertrendAge] = useState('2');
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const exportControllerRef = useRef<AbortController | null>(null);
 
@@ -542,14 +561,25 @@ function ScannerWorkspace() {
       existing?.operator ??
         (isScannerCrossField(field) ? 'is' : COMPARABLE_FILTERS.has(field) ? 'gte' : 'is'),
     );
-    setEditingValue(existing?.value ?? (isScannerCrossField(field) ? 'up' : ''));
+    setEditingValue(
+      existing?.value ??
+        (isScannerCrossField(field) || isScannerSupertrendField(field) ? 'up' : ''),
+    );
     setEditingValueTo(existing?.valueTo ?? '');
     setPresetSearch('');
     setEditingFromCatalog(manualOnCreate);
     const length = isScannerIndicatorField(field)
       ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
       : '';
-    if (isScannerIndicatorField(field)) {
+    if (isScannerSupertrendField(field)) {
+      setEditingLength('');
+      setEditingLength2('');
+      setEditingLine('');
+      setEditingTimeframe(
+        (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
+          SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
+    } else if (isScannerIndicatorField(field)) {
       setEditingLength(length);
       setEditingLine(existing?.line ?? scannerIndicatorDefaultLine(field) ?? '');
       setEditingLength2(
@@ -587,6 +617,13 @@ function ScannerWorkspace() {
     setEditingSlopeLookback(existing?.slopeLookback ?? '');
     setEditingSlopeValue(existing?.slopeValue ?? '');
     setEditingSlopeValueTo(existing?.slopeValueTo ?? '');
+    setEditingSupertrendAllTimeframes(existing?.allTimeframes === true);
+    setEditingSupertrendAgeMode(
+      existing?.trendAge === undefined ? 'current' : existing.trendAge === '1' ? 'first' : 'exact',
+    );
+    setEditingSupertrendAge(
+      existing?.trendAge && existing.trendAge !== '1' ? existing.trendAge : '2',
+    );
     const target = existing?.target ?? 'value';
     setEditingTarget(isScannerComparableIndicatorField(field) ? target : 'value');
     setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
@@ -672,25 +709,46 @@ function ScannerWorkspace() {
         parseScannerPivotBars(editingLength2) === null)
     )
       return;
+    const supertrendAge =
+      editingSupertrendAgeMode === 'first'
+        ? '1'
+        : editingSupertrendAgeMode === 'exact'
+          ? editingSupertrendAge.trim()
+          : undefined;
+    if (
+      isScannerSupertrendField(editingField) &&
+      (!['up', 'down'].includes(value) ||
+        (supertrendAge !== undefined && parseScannerSupertrendAge(supertrendAge) === null) ||
+        (editingSupertrendAllTimeframes && supertrendAge !== undefined))
+    )
+      return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
       field: editingField,
       operator,
       value: needsValue ? value : '',
-      ...(isScannerIndicatorField(editingField)
-        ? {
-            ...(editingLength ? { length: editingLength } : {}),
-            ...(SCANNER_INDICATOR_LINES[editingField]
-              ? {
-                  line: overrides?.line || editingLine || scannerIndicatorDefaultLine(editingField),
-                }
-              : {}),
-            ...(isScannerCrossField(editingField) && editingLength2
-              ? { length2: editingLength2 }
-              : {}),
-            timeframe: editingTimeframe,
-          }
-        : {}),
+      ...(isScannerSupertrendField(editingField)
+        ? editingSupertrendAllTimeframes
+          ? { allTimeframes: true as const }
+          : {
+              timeframe: editingTimeframe,
+              ...(supertrendAge !== undefined ? { trendAge: supertrendAge } : {}),
+            }
+        : isScannerIndicatorField(editingField)
+          ? {
+              ...(editingLength ? { length: editingLength } : {}),
+              ...(SCANNER_INDICATOR_LINES[editingField]
+                ? {
+                    line:
+                      overrides?.line || editingLine || scannerIndicatorDefaultLine(editingField),
+                  }
+                : {}),
+              ...(isScannerCrossField(editingField) && editingLength2
+                ? { length2: editingLength2 }
+                : {}),
+              timeframe: editingTimeframe,
+            }
+          : {}),
       // S/R Breaks carries its pivot geometry; every local level family carries timeframe.
       ...(isScannerBreakLevelField(editingField)
         ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
@@ -792,6 +850,23 @@ function ScannerWorkspace() {
   };
 
   const filterSummary = (filter: ScannerFieldFilter) => {
+    if (isScannerSupertrendField(filter.field)) {
+      const scope = filter.allTimeframes
+        ? 'all timeframes'
+        : INDICATOR_TIMEFRAME_SUMMARIES[
+            (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
+              SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+          ];
+      const age =
+        filter.trendAge === undefined
+          ? filter.allTimeframes
+            ? ''
+            : ' · current trend'
+          : filter.trendAge === '1'
+            ? ' · first candle'
+            : ` · ${filter.trendAge} candles since flip`;
+      return `Supertrend ${scope} ${filter.value}${age}`;
+    }
     if (isScannerCrossField(filter.field)) {
       const fastLength = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
       const slowLength = filter.length2 ?? SCANNER_CROSS_DEFAULT_SLOW_LENGTH;
@@ -886,8 +961,35 @@ function ScannerWorkspace() {
         levelFilterIdentity: scannerFilterIdentity(filter),
         resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
       }));
-    return tableView === 'custom' && levelColumns.length > 0
-      ? [...TABLE_COLUMNS.custom, ...levelColumns]
+    const requestedSupertrendTimeframes = new Set(
+      activeFieldFilters
+        .filter(
+          (filter) => isScannerSupertrendField(filter.field) && isScannerFieldFilterActive(filter),
+        )
+        .flatMap((filter) => scannerSupertrendTimeframes(filter)),
+    );
+    const supertrendColumns: ScannerTableColumn[] = SCANNER_INDICATOR_TIMEFRAMES.filter(
+      (timeframe) => requestedSupertrendTimeframes.has(timeframe),
+    ).flatMap((timeframe) => [
+      {
+        key: scannerSupertrendDirectionColumn(timeframe),
+        label: 'Supertrend',
+        sublabel: `${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} Direction`,
+        format: 'trendDirection' as const,
+        tone: 'change' as const,
+        resolve: (row: ScannerRow) => resolveScannerSupertrendDirection(row, timeframe),
+      },
+      {
+        key: scannerSupertrendAgeColumn(timeframe),
+        label: 'Trend age',
+        sublabel: `${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} Candles`,
+        format: 'trendAge' as const,
+        numeric: true,
+        resolve: (row: ScannerRow) => resolveScannerSupertrendAge(row, timeframe),
+      },
+    ]);
+    return tableView === 'custom' && (levelColumns.length > 0 || supertrendColumns.length > 0)
+      ? [...TABLE_COLUMNS.custom, ...levelColumns, ...supertrendColumns]
       : TABLE_COLUMNS[tableView];
   }, [activeFieldFilters, tableView]);
 
@@ -988,6 +1090,13 @@ function ScannerWorkspace() {
       isScannerBreakLevelField(editingField) &&
       (parseScannerPivotBars(editingLength) === null ||
         parseScannerPivotBars(editingLength2) === null),
+  );
+  const editingSupertrendAgeIncomplete = Boolean(
+    editingField &&
+      isScannerSupertrendField(editingField) &&
+      ((editingSupertrendAgeMode === 'exact' &&
+        parseScannerSupertrendAge(editingSupertrendAge) === null) ||
+        (editingSupertrendAllTimeframes && editingSupertrendAgeMode !== 'current')),
   );
 
   return (
@@ -1515,7 +1624,102 @@ function ScannerWorkspace() {
                         </>
                       ) : (
                         <>
-                          {isScannerCrossField(editingField) ? (
+                          {isScannerSupertrendField(editingField) ? (
+                            <>
+                              <div className={styles.valueFields}>
+                                <label className={styles.editorField}>
+                                  <span>Direction</span>
+                                  <select
+                                    aria-label="Supertrend direction"
+                                    value={editingValue}
+                                    onChange={(event) => setEditingValue(event.target.value)}
+                                    autoFocus
+                                  >
+                                    {Object.entries(SUPERTREND_DIRECTION_LABELS).map(
+                                      ([value, label]) => (
+                                        <option key={value} value={value}>
+                                          {label}
+                                        </option>
+                                      ),
+                                    )}
+                                  </select>
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>Timeframe</span>
+                                  <select
+                                    aria-label="Supertrend timeframe"
+                                    value={
+                                      editingSupertrendAllTimeframes ? 'all' : editingTimeframe
+                                    }
+                                    onChange={(event) => {
+                                      if (event.target.value === 'all') {
+                                        setEditingSupertrendAllTimeframes(true);
+                                        setEditingSupertrendAgeMode('current');
+                                        return;
+                                      }
+                                      setEditingSupertrendAllTimeframes(false);
+                                      changeEditingTimeframe(
+                                        event.target.value as ScannerIndicatorTimeframe,
+                                      );
+                                    }}
+                                  >
+                                    {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                      <option key={timeframe} value={timeframe}>
+                                        {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                      </option>
+                                    ))}
+                                    <option value="all">All timeframes</option>
+                                  </select>
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>Trend state</span>
+                                  <select
+                                    aria-label="Trend state"
+                                    value={editingSupertrendAgeMode}
+                                    disabled={editingSupertrendAllTimeframes}
+                                    onChange={(event) =>
+                                      setEditingSupertrendAgeMode(
+                                        event.target.value as SupertrendAgeMode,
+                                      )
+                                    }
+                                  >
+                                    <option value="current">Current trend</option>
+                                    <option value="first">First candle after flip</option>
+                                    <option value="exact">Exact candles since flip</option>
+                                  </select>
+                                </label>
+                              </div>
+                              {editingSupertrendAgeMode === 'exact' &&
+                                !editingSupertrendAllTimeframes && (
+                                  <label className={styles.editorField}>
+                                    <span>Candles since flip</span>
+                                    <input
+                                      aria-label="Candles since flip"
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={editingSupertrendAge}
+                                      aria-invalid={
+                                        parseScannerSupertrendAge(editingSupertrendAge) === null
+                                      }
+                                      aria-describedby="scanner-supertrend-age-hint"
+                                      onChange={(event) =>
+                                        setEditingSupertrendAge(event.target.value)
+                                      }
+                                      placeholder="2"
+                                    />
+                                  </label>
+                                )}
+                              <p id="scanner-supertrend-age-hint" className={styles.numericHint}>
+                                {editingSupertrendAgeMode === 'exact' &&
+                                  parseScannerSupertrendAge(editingSupertrendAge) === null &&
+                                  `Enter a whole number from 1 to ${SCANNER_MAX_SUPERTREND_AGE}. `}
+                                Uses the chart&apos;s built-in Supertrend settings (ATR 10, factor
+                                3). The flip candle is candle 1; exact ages run through{' '}
+                                {SCANNER_MAX_SUPERTREND_AGE}. All timeframes requires the same
+                                direction on every supported scanner timeframe.
+                              </p>
+                            </>
+                          ) : isScannerCrossField(editingField) ? (
                             <label className={styles.editorField}>
                               <span>Direction</span>
                               <select
@@ -1865,6 +2069,7 @@ function ScannerWorkspace() {
                                   editingSlopeFilter === null) ||
                                 editingSlopeIncomplete ||
                                 editingPivotBarsIncomplete ||
+                                editingSupertrendAgeIncomplete ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
                                 (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
