@@ -22,7 +22,7 @@ change isolated to the existing indicator model, painter behavior, settings, and
 - [x] Exercise Supertrend in Chromium with Playwright/agent-browser, inspect the rendered
       canvas and settings through devtools, require zero page/console errors, and remove all
       generated browser/build artifacts.
-- [ ] Review the complete diff, commit only task files, push the current branch, fetch, and
+- [x] Review the complete diff, commit only task files, push the current branch, fetch, and
       prove the worktree is clean and synchronized with `origin`.
 
 ## Review
