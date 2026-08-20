@@ -3311,10 +3311,10 @@ Implementation choices:
 - Add one generic, pure, bounded undo/redo stack under `features/chart/state`, storing a pre-action
   snapshot plus its human-readable action label. Undo transfers the current snapshot to the redo
   stack; redo mirrors that transfer; any new mutation after undo clears the redo branch.
-- A chart snapshot contains drawings, active indicators, chart style, theme, and
-  chart settings. It deliberately excludes candles, symbol/timeframe loading, replay, pointer/menu
-  state, chart pan/zoom, pane resizing, and account/layout-management records so market data and
-  navigation never become stale or memory-heavy history entries.
+- A chart snapshot contains drawings, active indicators, chart style, theme, chart settings, and the
+  lightweight per-pane symbol identity. It deliberately excludes candles, timeframe/loading payloads,
+  replay, pointer/menu state, chart pan/zoom, pane resizing, and account/layout-management records so
+  market data reloads through the normal fetch path instead of becoming a memory-heavy history entry.
 - Record exactly one checkpoint for semantic drawing creation/deletion/duplication/order/visibility,
   one checkpoint at the start of a drawing drag, and one on the first edit in an inline-text session.
   Coalesce rapid updates to the same slider/text/property while keeping distinct actions separate.
@@ -3386,3 +3386,46 @@ Implementation choices:
   Prettier for all new TypeScript test/state files, the hardcoded-color and `git diff --check` gates,
   a clean 28-page Next.js production build, and the production-backed Chromium suite **9/9**.
   Generated `.next`, Pagefind, Playwright result, and temporary screenshot artifacts were removed.
+
+### Follow-up: symbol navigation in chart history — 2026-08-20
+
+#### Root cause and implementation plan
+
+- [x] Trace symbol selection through `selectSymbolSearchOption` and history traversal through
+      `readChartHistorySnapshot` / `applyChartHistorySnapshot`. The selection path changes pane
+      symbols directly, while the snapshot intentionally omitted them, so no checkpoint can return
+      Stock B to Stock A.
+- [x] Add the per-pane symbol identity to the existing lightweight history snapshot; keep candles,
+      timeframe, replay, pan/zoom, live-feed payloads, and other market-derived state excluded.
+- [x] Record one `change symbol` checkpoint before a real symbol transition, covering both the
+      active-pane path and symbol-synced multi-pane layouts without recording a same-symbol no-op.
+- [x] Restore symbols through the existing pane-state seam so the normal candle loader fetches the
+      historical symbol again, while clearing the departed symbol's candles, stale loading errors,
+      hover/selection state, and manual price-range locks exactly as a direct selection does.
+- [x] Add focused authenticated Playwright coverage for Stock A → Stock B → Undo → Redo, including
+      contextual control labels, market-data reloads, disabled-state transitions, and same-symbol
+      redo-branch preservation.
+- [x] Update `ARCHITECTURE.md`, run the chart-history/unit/type/lint/build gates, verify the complete
+      interaction with Playwright plus the in-app browser DevTools, and complete the review below.
+- [x] Remove generated artifacts, review the final diff, commit and push only the task changes, and
+      report the unrelated pre-existing `todo.md` audit draft left untouched in the working tree.
+
+#### Follow-up review
+
+- Added the lightweight `paneSymbols` field to the existing ref-backed chart snapshot. A real symbol
+  transition records one `change symbol` checkpoint across the active/symbol-synced panes; choosing the
+  already-active symbol does not mutate pane state or invalidate a redo branch.
+- Undo/Redo restores pane identity through the normal market-request dependency. Both direct selection
+  and history restoration clear the departed symbol's candles and transient hover/error/manual-range
+  state first, preventing old prices from rendering under the restored ticker while fresh data loads.
+- Moved multi-pane hover resets to `livePaneStatesRef`, keeping the stable document shortcut listener
+  current without adding React subscriptions or reinstalling a global listener on every render.
+- Added authenticated Playwright coverage for BTC → AAPL → MSFT, button Undo/Redo, same-symbol no-op,
+  `Ctrl+Z`/`Ctrl+Y`, contextual history labels, repeated stock candle requests, and distinct AAPL/MSFT
+  prices so a label-only or stale-candle restore cannot pass.
+- Parallel review found and the implementation resolved the stale-candle transition and first-render
+  keyboard-closure edge cases; the focused re-review found no remaining correctness or minimality issue.
+- Verification passed: chart-history unit tests **6/6**, TypeScript, touched-file ESLint, focused test
+  Prettier, `git diff --check`, the full Chromium history suite **10/10**, and a clean 28-page production
+  build. The production-backed in-app browser confirmed AAPL → MSFT → Undo → Redo with fresh legends;
+  DevTools reported no console warnings or errors.

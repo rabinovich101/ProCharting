@@ -3891,16 +3891,21 @@ header's contextual accessible names and tooltips (`Undo create trendline`,
 objects stay in a ref and only the four availability/label fields enter state.
 
 A history snapshot contains the complete browser-local drawing collection,
-active indicators, chart style, theme, global chart settings, and each pane's
-price-scale appearance flags/position. It deliberately
-excludes candles and feed state, symbol/timeframe and time-range navigation,
-replay, chart pan/zoom, pane sizes, selection, hover/crosshair, active tools,
-menus, dialogs, and in-progress drawing state. Applying a snapshot uses the same
-drawing autosave and active-layout indicator persistence seams as an ordinary
-edit, then clears transient drawing/indicator UI. Hydration, legacy drawing
-migrations, live updates, history application itself, and saved-layout restore
-never record entries; replacing a layout or changing authenticated user identity
-clears both stacks and discards any open indicator-settings transaction so
+active indicators, chart style, theme, global chart settings, each pane's symbol,
+and each pane's price-scale appearance flags/position. It deliberately excludes
+candles and feed state, timeframe and time-range navigation, replay, chart pan/zoom,
+pane sizes, selection, hover/crosshair, active tools, menus, dialogs, and in-progress
+drawing state. A real symbol selection records one `change symbol` entry; a
+same-symbol selection is a no-op, and symbol-synced layouts capture and restore the
+affected panes together. Applying a symbol snapshot clears the departed symbol's candle
+view plus stale hover, loading-error, selection, and manual-price-range state, then changes
+the pane identity so the normal market-data effect fetches fresh candles instead of storing
+candle payloads in history.
+Other snapshot fields use the same drawing autosave and active-layout indicator
+persistence seams as an ordinary edit, then clear transient drawing/indicator UI.
+Hydration, legacy drawing migrations, live updates, history application itself, and
+saved-layout restore never record entries; replacing a layout or changing authenticated
+user identity clears both stacks and discards any open indicator-settings transaction so
 account-only indicator state cannot cross sign-out/account boundaries.
 
 Action boundaries follow user intent rather than React update frequency. Drawing
@@ -3919,6 +3924,9 @@ history, so the visible in-progress edit is always the first state reversed.
 `Ctrl/Cmd+Shift+Z` is accepted as an additional redo convention. Editable
 text controls retain the browser's native text history; focused checkboxes,
 radios, ranges, buttons, and selects still route these shortcuts to chart history.
+The one-time document listener reaches the current pane collection through
+`livePaneStatesRef`, so keyboard traversal cannot retain a first-render symbol or
+miss panes added by a later layout change.
 
 Saved chart layouts in the standalone QA app persist to browser `localStorage`
 under `procharting.chartLayouts`. Each saved layout stores the selected split
