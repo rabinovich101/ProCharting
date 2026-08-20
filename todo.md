@@ -38,7 +38,7 @@ visibility without changing the market-candle flow or non-stock panes.
 - [x] Run focused tests, TypeScript, touched-file lint/format checks, production build, and
       `git diff --check`; then compare same-viewport TradingView/reference and local screenshots,
       inspect DevTools console/network state, and record `final result: passed` in `design-qa.md`.
-- [ ] Remove all recording frames, browser screenshots, Playwright/build output, and other disposable
+- [x] Remove all recording frames, browser screenshots, Playwright/build output, and other disposable
       artifacts; review and stage only this task's hunks, commit, push, fetch, and verify the branch is
       synchronized while preserving the unrelated pre-existing tax-audit draft in this file.
 
@@ -58,6 +58,10 @@ Next.js production build with all 28 static pages plus Pagefind output. Agent-br
 live AAPL marker/card and the gallery in light and dark themes: computed marker/card geometry
 matched the reference, all earnings requests returned 200, and the page/console error logs were
 empty. Detailed evidence is recorded in `design-qa.md`.
+
+Delivery completed in feature commit `9e61b1a`, pushed to `origin/codex/backtester-python`; a
+post-push fetch verified the branch at `0 ahead / 0 behind`. The unrelated tax-audit draft and
+untracked `output/` directory remain preserved and excluded.
 
 # TradingView-identical Supertrend
 
