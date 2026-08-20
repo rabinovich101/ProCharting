@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 interface IndicatorLegendCollapseContextValue {
   collapsed: boolean;
+  setToggleHost: (node: HTMLSpanElement | null) => void;
   toggle: () => void;
+  toggleHost: HTMLSpanElement | null;
 }
 
 const IndicatorLegendCollapseContext = createContext<IndicatorLegendCollapseContextValue | null>(
@@ -11,10 +13,17 @@ const IndicatorLegendCollapseContext = createContext<IndicatorLegendCollapseCont
 
 export function IndicatorLegendCollapseProvider({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [toggleHost, setToggleHostNode] = useState<HTMLSpanElement | null>(null);
+  const setToggleHost = useCallback((node: HTMLSpanElement | null) => {
+    setToggleHostNode(node);
+  }, []);
   const toggle = useCallback(() => {
     setCollapsed((current) => !current);
   }, []);
-  const value = useMemo(() => ({ collapsed, toggle }), [collapsed, toggle]);
+  const value = useMemo(
+    () => ({ collapsed, setToggleHost, toggle, toggleHost }),
+    [collapsed, setToggleHost, toggle, toggleHost],
+  );
 
   return (
     <IndicatorLegendCollapseContext.Provider value={value}>

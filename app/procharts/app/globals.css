@@ -3059,6 +3059,10 @@ button.watchlist-advanced-row:hover {
   width: 140px;
 }
 
+.indicator-legend-toggle-host {
+  display: inline-flex;
+}
+
 .indicator-legend-toggle {
   align-items: center;
   background: transparent;

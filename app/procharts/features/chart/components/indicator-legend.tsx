@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { Eye, EyeOff, MoreHorizontal, Settings, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, MoreHorizontal, Settings, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { formatIndicatorNumber } from '@/features/chart/lib/painters/indicators';
@@ -110,7 +110,11 @@ export function IndicatorLegend({
   removeIndicator,
   moveIndicator,
 }: IndicatorLegendProps) {
-  const { collapsed: indicatorLegendCollapsed } = useIndicatorLegendCollapse();
+  const {
+    collapsed: indicatorLegendCollapsed,
+    toggle: toggleIndicatorLegendCollapsed,
+    toggleHost: indicatorLegendToggleHost,
+  } = useIndicatorLegendCollapse();
   const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(paneIndex);
   const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
   const paneIndicators = getIndicatorsForPane(paneIndex);
@@ -305,6 +309,48 @@ export function IndicatorLegend({
     );
   };
 
+  const priceLegendRows = priceIndicators.map((indicator) =>
+    renderLegendRow(indicator, 'below', priceIndicatorIds),
+  );
+  const hasRenderablePriceLegend = priceLegendRows.some((row) => row !== null);
+  const indicatorLegendTogglePortal =
+    hasRenderablePriceLegend && indicatorLegendToggleHost
+      ? createPortal(
+          <button
+            type="button"
+            className="indicator-legend-toggle"
+            aria-controls={`price-indicator-legend-${paneIndex}`}
+            aria-expanded={!indicatorLegendCollapsed}
+            aria-label={
+              indicatorLegendCollapsed ? 'Expand indicator legend' : 'Collapse indicator legend'
+            }
+            title={indicatorLegendCollapsed ? 'Expand indicators' : 'Collapse indicators'}
+            onClick={toggleIndicatorLegendCollapsed}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              indicatorLegendToggleHost
+                .closest('.instrument-legend-overlay')
+                ?.dispatchEvent(
+                  new MouseEvent('contextmenu', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: event.clientX,
+                    clientY: event.clientY,
+                  }),
+                );
+            }}
+          >
+            {indicatorLegendCollapsed ? (
+              <ChevronDown aria-hidden="true" />
+            ) : (
+              <ChevronUp aria-hidden="true" />
+            )}
+          </button>,
+          indicatorLegendToggleHost,
+          `${paneIndex}-indicator-legend-toggle`,
+        )
+      : null;
+
   // One portal for the whole oscillator legend stack: separate per-row portals keep
   // their original DOM order inside the shared container even after the panes are
   // reordered (Move up/down), leaving legends out of sync with the panes.
@@ -350,19 +396,20 @@ export function IndicatorLegend({
       ref={attachRef ? indicatorLegendRef : undefined}
       className="indicator-legend-layer"
       aria-label={`Active indicators pane ${paneIndex + 1}`}
-      >
-        {priceIndicators.length > 0 && (
-          <div
-            id={`price-indicator-legend-${paneIndex}`}
-            className="indicator-legend-overlay indicator-legend-overlay-price"
-            data-visual-pane="price"
-            data-collapsed={indicatorLegendCollapsed}
-            data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
-            data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
-            aria-hidden={indicatorLegendCollapsed}
-            aria-label={`Price indicators pane ${paneIndex + 1}`}
+    >
+      {indicatorLegendTogglePortal}
+      {hasRenderablePriceLegend && (
+        <div
+          id={`price-indicator-legend-${paneIndex}`}
+          className="indicator-legend-overlay indicator-legend-overlay-price"
+          data-visual-pane="price"
+          data-collapsed={indicatorLegendCollapsed}
+          data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
+          data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
+          aria-hidden={indicatorLegendCollapsed}
+          aria-label={`Price indicators pane ${paneIndex + 1}`}
         >
-          {priceIndicators.map((indicator) => renderLegendRow(indicator, 'below', priceIndicatorIds))}
+          {priceLegendRows}
         </div>
       )}
       {oscillatorLegendPortals}

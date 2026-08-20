@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, Settings } from 'lucide-react';
+import { Check, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { ProChartingLogo } from '@/components/brand-logo';
@@ -84,8 +84,7 @@ export function InstrumentLegend({
   setActivePaneIndex,
   setLegendMenu,
 }: InstrumentLegendProps) {
-  const { collapsed: indicatorLegendCollapsed, toggle: toggleIndicatorLegendCollapsed } =
-    useIndicatorLegendCollapse();
+  const { setToggleHost } = useIndicatorLegendCollapse();
   const {
     pane,
     legendCandle,
@@ -104,15 +103,9 @@ export function InstrumentLegend({
     showVolumeValue,
     showLastDayChange,
     showChartLogo,
-    showIndicatorLegend,
-    showIndicatorLegendTitles,
-    showIndicatorLegendInputs,
   } = chartSettings;
   const showLegendLine = showSymbolTitle || showStatusLine || showVolumeValue || showLastDayChange;
   const showPrimaryChartLogo = paneIndex === 0 && showChartLogo;
-  const showIndicatorLegendToggle =
-    showPrimaryChartLogo &&
-    (showIndicatorLegend || showIndicatorLegendTitles || showIndicatorLegendInputs);
   if (!showLegendLine && !showPrimaryChartLogo) return null;
 
   const timeframeLabel = formatTimeframeLabel(pane.timeframe);
@@ -216,25 +209,7 @@ export function InstrumentLegend({
           <div className="chart-brand-badge" aria-hidden="true">
             <ProChartingLogo className="chart-brand-logo" />
           </div>
-          {showIndicatorLegendToggle && (
-            <button
-              type="button"
-              className="indicator-legend-toggle"
-              aria-controls={`price-indicator-legend-${paneIndex}`}
-              aria-expanded={!indicatorLegendCollapsed}
-              aria-label={
-                indicatorLegendCollapsed ? 'Expand indicator legend' : 'Collapse indicator legend'
-              }
-              title={indicatorLegendCollapsed ? 'Expand indicators' : 'Collapse indicators'}
-              onClick={toggleIndicatorLegendCollapsed}
-            >
-              {indicatorLegendCollapsed ? (
-                <ChevronDown aria-hidden="true" />
-              ) : (
-                <ChevronUp aria-hidden="true" />
-              )}
-            </button>
-          )}
+          <span ref={setToggleHost} className="indicator-legend-toggle-host" />
         </div>
       )}
     </div>

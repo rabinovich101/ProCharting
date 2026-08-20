@@ -491,12 +491,17 @@ index inside its *visual* group.
 
 `components/indicator-legend-collapse-context.tsx` is provided once by each
 `PaneOverlays` instance and consumed only by the instrument and indicator legends.
-The primary brand row renders an accessible up/down chevron that collapses the
-price-pane legend stack for that pane; oscillator panes and all plotted series are
-unchanged. The state is deliberately session-local display state rather than part
-of a saved chart layout. Long price stacks keep `overflow-y: auto` so wheel/touch
-access remains available, but both standard and WebKit scrollbar chrome are hidden
-to prevent the thumb from moving horizontally with dynamic values and hover actions.
+The primary brand row registers a stable host beside the logo; `IndicatorLegend`
+materializes its price rows once and portals the accessible up/down chevron into that
+host only when at least one price row actually renders. Consequently the button's
+`aria-controls` target always exists, oscillator-only/empty/inputless configurations
+have no no-op control, and right-clicking the portalled chevron is forwarded to the
+same legend settings menu as the rest of the instrument legend. The chevron collapses
+only the price-pane legend stack; oscillator panes and all plotted series are unchanged.
+The state is deliberately session-local display state rather than part of a saved
+chart layout. Long price stacks keep `overflow-y: auto` so wheel/touch access remains
+available, but both standard and WebKit scrollbar chrome are hidden to prevent the
+thumb from moving horizontally with dynamic values and hover actions.
 
 Both take `getPaneLegendSnapshot` typed structurally (`pane: { symbol; timeframe;
 candles }`), so neither names `ChartPaneState`, which is still in
@@ -511,8 +516,10 @@ brand badge, `bar-replay.spec.ts` reads its text through a replay,
 `dismiss-layer.spec.ts` right-clicks it and dismisses the menu, and
 `indicator-pane-sizes.spec.ts` hovers an RSI legend row and drives Hide/Show, and
 also seeds an overflowing price stack to cover hidden scrollbar chrome, stable
-logo-row placement, collapse/expand semantics, and unchanged canvas pixels — all
-green. The two surfaces with **no** green coverage are the `.indicator-more-panel`
+logo-row placement, collapse/expand semantics, the inherited legend context menu,
+and unchanged canvas pixels. Oscillator-only and inputs-only/inputless layouts pin
+the absence of an empty no-op chevron — all green. The two surfaces with **no** green
+coverage are the `.indicator-more-panel`
 menu and the context menu's individual items; the only specs that touch either
 (`signed-out-auth.spec.ts:1821` and the rest of that file's legend work) are in
 the pinned failing set. The legend action buttons are hover-revealed, so any test

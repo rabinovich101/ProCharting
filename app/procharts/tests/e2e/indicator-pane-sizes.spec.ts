@@ -209,6 +209,50 @@ const addOscillatorIndicators = async (page: Page) => {
   await waitForOscillatorPanes(page);
 };
 
+/** Seeds one visible lower-pane indicator and no rows in the price indicator legend. */
+const addOscillatorOnlyIndicator = async (page: Page) => {
+  await page.evaluate(() => {
+    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+    const layout = layouts[0];
+    layout.indicators = [
+      {
+        id: 'rsi-only-seed',
+        definitionId: 'rsi',
+        visible: true,
+        settings: { period: 14, source: 'close', color: '#7e57c2' },
+      },
+    ];
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+  });
+  await page.reload();
+  await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(1);
+};
+
+/** Leaves only Volume while the legend is configured to show inputs that Volume does not have. */
+const addInputlessPriceIndicatorWithInputsOnlyLegend = async (page: Page) => {
+  await page.evaluate(() => {
+    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+    const layout = layouts[0];
+    const volumeIndicator = layout.indicators.find(
+      (indicator: { definitionId: string }) => indicator.definitionId === 'volume',
+    );
+    if (!volumeIndicator) throw new Error('Expected the default layout to contain Volume.');
+
+    layout.indicators = [volumeIndicator];
+    layout.chartSettings = {
+      ...layout.chartSettings,
+      showIndicatorLegend: false,
+      showIndicatorLegendTitles: false,
+      showIndicatorLegendInputs: true,
+    };
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Indicators, 1 active' })).toBeVisible();
+};
+
 /** Seeds enough price overlays to overflow the compact legend without adding lower panes. */
 const addOverflowingPriceIndicators = async (page: Page) => {
   await page.evaluate(() => {
@@ -302,6 +346,11 @@ test.describe('indicator pane sizes', () => {
     expect(Math.abs(toggleBoxAfterHover!.x - toggleBoxBeforeHover!.x)).toBeLessThan(1);
     expect(Math.abs(toggleBoxAfterHover!.y - toggleBoxBeforeHover!.y)).toBeLessThan(1);
 
+    await toggle.click({ button: 'right' });
+    await expect(page.getByRole('menu', { name: 'Legend settings pane 1' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Legend settings pane 1' })).toHaveCount(0);
+
     const canvasBeforeCollapse = await priceCanvas.evaluate((element) =>
       (element as HTMLCanvasElement).toDataURL(),
     );
@@ -320,6 +369,26 @@ test.describe('indicator pane sizes', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(priceLegend).toBeVisible();
     await expect(legendRows).toHaveCount(9);
+  });
+
+  test('oscillator-only layout does not show a price legend toggle', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorOnlyIndicator(page);
+
+    await expect(page.locator('.indicator-legend-toggle')).toHaveCount(0);
+    await expect(page.getByLabel('Price indicators pane 1')).toHaveCount(0);
+    await expect(page.getByLabel('Relative Strength Index pane 1')).toBeVisible();
+  });
+
+  test('inputs-only setting does not show a toggle for an empty price legend', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addInputlessPriceIndicatorWithInputsOnlyLegend(page);
+
+    await expect(page.locator('.indicator-legend-toggle')).toHaveCount(0);
+    await expect(page.getByLabel('Price indicators pane 1')).toHaveCount(0);
+    await expect(page.locator('.indicator-legend-row')).toHaveCount(0);
   });
 
   test('pane hover controls match TradingView and follow visual row order', async ({ page }) => {

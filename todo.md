@@ -3061,9 +3061,10 @@ Implementation choices:
 - Keep one transient collapse boolean in the per-pane `PaneOverlays` boundary, the nearest shared
   owner of the logo-owning instrument legend and the price-indicator legend. A focused context
   avoids routing display-only state through the actively changing `ChartWorkspace` surface.
-- Put the control in a dedicated logo row, immediately after the logo, so changing values and row
-  hover actions cannot shift it. Use a semantic button with `aria-expanded`, a descriptive label,
-  and the project's existing Lucide chevrons.
+- Put a dedicated host in the logo row, immediately after the logo, so changing values and row hover
+  actions cannot shift the control. Let the price legend portal a semantic button with
+  `aria-expanded`, a descriptive label, and the project's existing Lucide chevrons into that host
+  only when at least one price row actually renders.
 - Collapse only the price-pane legend stack that appears under the primary logo. Do not toggle
   indicator visibility, remove indicators, alter plots, or change oscillator-pane layout.
 - Keep the state session-local: this is a compact viewing action, not a chart-layout preference.
@@ -3072,6 +3073,8 @@ Implementation choices:
 
 - [x] Add pane-local collapsed state and expose it only to the two legend components that need it.
 - [x] Add the stable logo/header row and accessible up/down chevron toggle.
+- [x] Gate the control and its `aria-controls` target on a rendered price row, including
+  oscillator-only and inputs-only/inputless edge cases, while preserving the legend context menu.
 - [x] Suppress scrollbar chrome in Firefox/WebKit while retaining `overflow-y: auto` behavior.
 - [x] Add focused Playwright coverage for overflow, hidden scrollbar chrome, collapse/expand labels,
   arrow direction, restored rows, and unchanged indicator plots.
@@ -3088,13 +3091,16 @@ Implementation choices:
   real `overflow-y: auto` scrolling for long price-indicator stacks.
 - Added pane-local collapse state at `PaneOverlays`, a fixed logo-row chevron with correct
   `aria-controls`/`aria-expanded`/accessible names, and a presentation-only collapse that leaves
-  active indicator data, plotted pixels, oscillator panes, and row controls unchanged.
+  active indicator data, plotted pixels, oscillator panes, and row controls unchanged. The price
+  legend owns the portalled button, so it appears only beside a real rendered price stack and still
+  forwards right-clicks to the instrument legend settings menu.
 - Added a nine-price-indicator Playwright regression that proves the container genuinely overflows,
   remains scrollable, exposes no scrollbar chrome, keeps the logo toggle fixed during row hover,
   flips up/down arrows, restores all rows, preserves the nine-active count, and leaves canvas pixels
-  byte-identical across collapse.
+  byte-identical across collapse. Oscillator-only and inputs-only Volume regressions prove an empty
+  price legend does not expose a no-op toggle.
 - Passed `git diff --check`, focused Prettier validation for the new module, TypeScript, lint with zero
-  warnings/errors, the focused regression, the complete 10-test indicator-pane suite, and a production
+  warnings/errors, the focused regression, the complete 12-test indicator-pane suite, and a production
   build (including 28/28 static pages and Pagefind postbuild). The isolated build reported only the
   repository's lockfile/Turbopack and build-time ESLint-installation notices plus expected Nextra
   Git-timestamp warnings from the temporary detached worktree; the standalone lint command passed.
