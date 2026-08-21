@@ -99,12 +99,43 @@ keep `/api/mcp` as the path.
 The public server can:
 
 - scan stocks, indices, crypto spot, and crypto futures;
+- scan a ProScript entry or exit condition across up to 3,000 server-cached US stocks;
 - validate ProScript strategies with source-located errors;
 - backtest one symbol synchronously with metrics, trades, and an equity curve;
 - screen US-listed stocks and inspect existing durable multi-symbol runs.
 
 It does not place trades or connect to brokerage accounts. Starting or cancelling durable
 multi-symbol runs is intentionally disabled on the public endpoint.
+
+## Scan any ProScript condition
+
+Ask your client to call `scan_us_stocks_proscript` with a strategy and the signal to test. The
+default universe is the Russell 3000; you can instead name an index, add a market-cap condition, or
+pass explicit symbols. For example:
+
+```text copy
+Use the ProCharting MCP to scan the Russell 3000 for enterLong matches on 1d bars with 300 bars of
+history. Sort by POLE descending and use this ProScript:
+
+strategy "SPREAD 50/150 v6"
+initial_capital = 100000
+commission = 0.1%
+slippage = 0%
+position_size = 100%
+FAST = sma(close, 50)
+SLOW = sma(close, 150)
+slope_ok = SLOW >= SLOW[10]
+RET25 = close / close[25] - 1
+POLE = highest(RET25, 15)
+pole_ok = POLE >= 0.30
+enter long when FAST >= SLOW and slope_ok and pole_ok
+exit long when close < SLOW
+```
+
+The result identifies one common `asOf` bar, reports how much of the requested universe had current
+cached history, and returns each match with its named-series values and matching rule line. The scan
+is read-only and stateless: MCP users receive results, not SSH access, database credentials, server
+environment variables, or a durable run identifier.
 
 ## Hosted or local
 

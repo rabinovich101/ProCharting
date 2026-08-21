@@ -37,6 +37,7 @@ import {
 import {
   compileProScript,
   DEFAULT_PROSCRIPT_SOURCE,
+  PROSCRIPT_SIGNALS,
   ProScriptError,
   runProScript,
   selectCompletedStrategyCandles,
@@ -53,6 +54,7 @@ import {
   createBacktesterRun,
   fetchBacktesterResults,
   fetchBacktesterRun,
+  fetchProScriptScreen,
   fetchBacktesterTrades,
   fetchUniverseVersion,
   isBacktesterConfigured,
@@ -416,6 +418,10 @@ const handleValidateProscript = (args: Record<string, unknown>) => {
 const UTC_DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCREEN_TIMEOUT_MS = 20_000;
+const PROSCRIPT_SCREEN_MAX_SYMBOLS = 3_000;
+const PROSCRIPT_SCREEN_MAX_BARS = 1_500;
+const PROSCRIPT_SCREEN_MAX_SOURCE_BYTES = 32 * 1024;
+const PROSCRIPT_SCREEN_TIMEFRAMES = ['1d', '1w', '1M'] as const;
 const MAX_WAIT_SECONDS = 25;
 const WAIT_POLL_MS = 2_000;
 const VERBOSE_PAGE_LIMIT = 10;
@@ -664,6 +670,120 @@ const handleScreenUsStocks = async (args: Record<string, unknown>) => {
         }
       : {}),
     note: `Pass "symbols" straight to start_us_backtest (at most ${BACKTESTER_MAX_SYMBOLS} per run).`,
+  };
+};
+
+const handleScanUsStocksProscript = async (args: Record<string, unknown>) => {
+  const source = typeof args.source === 'string' ? args.source : '';
+  if (!source.trim()) throw new Error('source is required.');
+  if (Buffer.byteLength(source, 'utf8') > PROSCRIPT_SCREEN_MAX_SOURCE_BYTES) {
+    throw new Error(
+      `source is limited to ${PROSCRIPT_SCREEN_MAX_SOURCE_BYTES.toLocaleString('en-US')} bytes.`,
+    );
+  }
+
+  const rawSignal = typeof args.signal === 'string' ? args.signal : 'enterLong';
+  if (!(PROSCRIPT_SIGNALS as readonly string[]).includes(rawSignal)) {
+    throw new Error(`Unknown signal: ${rawSignal}.`);
+  }
+  const signal = rawSignal as (typeof PROSCRIPT_SIGNALS)[number];
+  const rawTimeframe = typeof args.timeframe === 'string' ? args.timeframe : '1d';
+  if (!(PROSCRIPT_SCREEN_TIMEFRAMES as readonly string[]).includes(rawTimeframe)) {
+    throw new Error(`Unsupported screening timeframe: ${rawTimeframe}.`);
+  }
+  const timeframe = rawTimeframe as (typeof PROSCRIPT_SCREEN_TIMEFRAMES)[number];
+
+  const requestedSymbols = asStringArray(args.symbols);
+  let symbols: string[];
+  let index: UniverseIndexId | null = null;
+  let cap: MarketCapFilter | null = null;
+  let universeRows: Awaited<ReturnType<typeof screenUniverse>> = [];
+  if (requestedSymbols.length > 0) {
+    symbols = Array.from(
+      new Set(requestedSymbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean)),
+    );
+    if (symbols.length > PROSCRIPT_SCREEN_MAX_SYMBOLS) {
+      throw new Error(
+        `symbols is limited to ${PROSCRIPT_SCREEN_MAX_SYMBOLS.toLocaleString('en-US')} unique tickers.`,
+      );
+    }
+    const invalid = symbols.find((symbol) => !/^[A-Z0-9^][A-Z0-9.^-]{0,29}$/.test(symbol));
+    if (invalid) throw new Error(`Invalid US ticker: ${invalid}.`);
+  } else {
+    const rawIndex = typeof args.index === 'string' ? args.index.trim() : 'russell3000';
+    if (rawIndex && !isUniverseIndexId(rawIndex)) {
+      throw new Error(
+        `Unknown index: ${rawIndex}. Use one of: ${UNIVERSE_INDEX_FILTERS.map((entry) => entry.id).join(', ')}.`,
+      );
+    }
+    index = isUniverseIndexId(rawIndex) ? rawIndex : null;
+    const rawOperator =
+      typeof args.marketCapOperator === 'string' ? args.marketCapOperator.trim() : '';
+    const rawValue = typeof args.marketCapValue === 'string' ? args.marketCapValue.trim() : '';
+    const rawValueTo =
+      typeof args.marketCapValueTo === 'string' ? args.marketCapValueTo.trim() : '';
+    if (rawOperator || rawValue) {
+      const parsed = parseMarketCapFilter(rawOperator, rawValue, rawValueTo);
+      if ('error' in parsed) throw new Error(parsed.error);
+      cap = parsed.filter;
+    }
+    universeRows = await screenUniverse({ cap, index }, AbortSignal.timeout(SCREEN_TIMEOUT_MS));
+    if (universeRows.length > PROSCRIPT_SCREEN_MAX_SYMBOLS) {
+      throw new Error(
+        `That universe contains ${universeRows.length.toLocaleString('en-US')} stocks; narrow it with an index or market-cap condition to ${PROSCRIPT_SCREEN_MAX_SYMBOLS.toLocaleString('en-US')} or fewer.`,
+      );
+    }
+    symbols = universeRows.map((row) => row.symbol);
+  }
+  if (symbols.length === 0) throw new Error('The requested US-stock universe is empty.');
+
+  const result = await fetchProScriptScreen({
+    source,
+    signal,
+    timeframe,
+    requestedBars: clampInteger(args.bars, 300, 50, PROSCRIPT_SCREEN_MAX_BARS),
+    symbols,
+    sortBy: typeof args.sortBy === 'string' ? args.sortBy.trim().slice(0, 80) : undefined,
+    direction: args.direction === 'desc' ? 'desc' : 'asc',
+    offset: clampInteger(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+    limit: clampInteger(args.limit, 25, 1, 100),
+  });
+  const details = new Map(universeRows.map((row) => [row.symbol, row]));
+
+  return {
+    strategy: result.title,
+    signal: result.signal,
+    timeframe: result.timeframe,
+    bars: result.requestedBars,
+    asOf: result.asOf === null ? null : new Date(result.asOf).toISOString(),
+    universe: {
+      index,
+      marketCap: cap,
+      total: result.universeSize,
+    },
+    coverage: result.coverage,
+    matched: result.matched,
+    offset: result.offset,
+    limit: result.limit,
+    nextOffset: result.nextOffset,
+    sortBy: result.sortBy,
+    direction: result.direction,
+    series: result.series,
+    rows: result.rows.map((row) => {
+      const detail = details.get(row.symbol);
+      return {
+        symbol: row.symbol,
+        ...(detail
+          ? { name: detail.name, exchange: detail.exchange, marketCap: detail.marketCap }
+          : {}),
+        time: new Date(row.time).toISOString(),
+        matchingRuleLines: row.matchingRuleLines,
+        values: Object.fromEntries(
+          Object.entries(row.values).map(([name, value]) => [name, rounded(value) ?? value]),
+        ),
+      };
+    }),
+    note: 'Read-only scan over server-cached history. Users receive results and coverage only; no SSH, database, environment, or service credentials are exposed.',
   };
 };
 
@@ -1171,6 +1291,75 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
   },
   {
+    name: 'scan_us_stocks_proscript',
+    description:
+      'Run an arbitrary ProScript strategy condition across server-cached US-stock history and ' +
+      'return the symbols whose selected entry/exit rule is true on one common completed bar. ' +
+      'This is synchronous, stateless and read-only: it creates no durable run and exposes no ' +
+      'SSH, database or service credentials. Defaults to the Russell 3000, enterLong, 1d and ' +
+      '300 bars. Use declared series such as FAST or POLE as sortBy to rank matches.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: {
+          type: 'string',
+          description:
+            'ProScript strategy source containing the condition as an enter/exit rule, up to 32 KiB.',
+        },
+        signal: {
+          type: 'string',
+          enum: [...PROSCRIPT_SIGNALS],
+          description: 'Rule to test on the common as-of bar. Defaults to enterLong.',
+        },
+        timeframe: {
+          type: 'string',
+          enum: [...PROSCRIPT_SCREEN_TIMEFRAMES],
+          description: 'Cached bar timeframe. Broad scans support 1d, 1w and 1M; defaults to 1d.',
+        },
+        bars: {
+          type: 'number',
+          description: `History per symbol, 50-${PROSCRIPT_SCREEN_MAX_BARS}. Defaults to 300.`,
+        },
+        symbols: {
+          type: 'array',
+          items: { type: 'string' },
+          description: `Optional explicit US tickers, at most ${PROSCRIPT_SCREEN_MAX_SYMBOLS.toLocaleString('en-US')}. When present, index and market-cap fields are ignored.`,
+        },
+        index: {
+          type: 'string',
+          enum: UNIVERSE_INDEX_FILTERS.map((entry) => entry.id),
+          description: 'Index universe when symbols is omitted. Defaults to russell3000.',
+        },
+        marketCapOperator: {
+          type: 'string',
+          enum: ['gt', 'gte', 'lt', 'lte', 'eq', 'between'],
+          description: 'Optional market-cap condition for the index/US universe.',
+        },
+        marketCapValue: {
+          type: 'string',
+          description: 'Market-cap bound as a number or K/M/B/T value, for example "10B".',
+        },
+        marketCapValueTo: {
+          type: 'string',
+          description: 'Upper market-cap bound, required when marketCapOperator is between.',
+        },
+        sortBy: {
+          type: 'string',
+          description:
+            'symbol, OHLCV, or a series name declared by the source. Defaults to symbol.',
+        },
+        direction: {
+          type: 'string',
+          enum: ['asc', 'desc'],
+          description: 'Result direction. Defaults to asc.',
+        },
+        limit: { type: 'number', description: 'Matching rows to return, 1-100. Defaults to 25.' },
+        offset: { type: 'number', description: 'Matching rows to skip for paging. Defaults to 0.' },
+      },
+      required: ['source'],
+    },
+  },
+  {
     name: 'start_us_backtest',
     description:
       'Start a durable backtest of one ProScript v1 strategy across many US-listed stocks and ' +
@@ -1371,6 +1560,7 @@ const BACKTESTER_READ_TOOLS = new Set([
 ]);
 /** Tools that create or cancel work on that host. */
 const BACKTESTER_WRITE_TOOLS = new Set(['start_us_backtest', 'cancel_us_backtest']);
+const MARKET_DATA_READ_TOOLS = new Set(['scan_us_stocks_proscript']);
 
 /**
  * Who is asking. The stdio binary runs on the caller's own machine, under their
@@ -1400,6 +1590,7 @@ export const listMcpTools = (scope: McpToolScope = {}): McpToolDefinition[] => {
   const durableBacktester = scope.durableBacktester ?? true;
   const configured = isBacktesterConfigured();
   return MCP_TOOL_DEFINITIONS.filter((tool) => {
+    if (MARKET_DATA_READ_TOOLS.has(tool.name) && !configured) return false;
     if (!durableBacktester && isDurableBacktesterTool(tool.name)) return false;
     if (BACKTESTER_WRITE_TOOLS.has(tool.name)) return configured && runsEnabled();
     if (BACKTESTER_READ_TOOLS.has(tool.name)) return configured;
@@ -1416,6 +1607,7 @@ export const callMcpTool = async (
   if (name === 'backtest_proscript') return handleBacktestProscript(args);
   if (name === 'validate_proscript') return handleValidateProscript(args);
   if (name === 'screen_us_stocks') return handleScreenUsStocks(args);
+  if (name === 'scan_us_stocks_proscript') return handleScanUsStocksProscript(args);
   if (name === 'get_us_backtest_guide') return handleGetUsBacktestGuide(args);
 
   if (scope.durableBacktester === false && isDurableBacktesterTool(name)) {

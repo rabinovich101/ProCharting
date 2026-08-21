@@ -5,6 +5,7 @@ import {
   compileProScriptIndicator,
   compileProScript,
   createStrategyReturnQuantileSketch,
+  evaluateCompiledProScriptSignal,
   mergeStrategyReturnQuantileSketches,
   readStrategyReturnQuantile,
   runCompiledProScript,
@@ -368,5 +369,30 @@ for (const forbiddenKey of [
 ]) {
   assert.equal(compactKeys.has(forbiddenKey), false, `Compact result exposed ${forbiddenKey}`);
 }
+
+const screenProgram = compileProScript(`strategy "Latest signal"
+fast = sma(close, 2)
+ret2 = close / close[2] - 1
+pole = highest(ret2, 2)
+enter long when fast >= 12 and pole >= 0.20
+exit long when close < fast`);
+const screenEvaluation = evaluateCompiledProScriptSignal(
+  screenProgram,
+  [candle(1, 10), candle(2, 10), candle(3, 12), candle(4, 14)],
+  'enterLong',
+);
+assert.equal(screenEvaluation.matched, true);
+assert.deepEqual(screenEvaluation.matchingRuleLines, [5]);
+assert.equal(screenEvaluation.time, 4);
+assert.equal(screenEvaluation.values.fast, 13);
+approximatelyEqual(screenEvaluation.values.pole ?? Number.NaN, 0.4);
+assert.equal(
+  evaluateCompiledProScriptSignal(
+    screenProgram,
+    [candle(1, 10), candle(2, 10), candle(3, 12), candle(4, 14)],
+    'exitLong',
+  ).matched,
+  false,
+);
 
 console.log('ProScript parser and deterministic strategy engine passed');

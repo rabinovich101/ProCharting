@@ -959,7 +959,7 @@ historical archive over time.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 
-The MCP server exposes ten tools to LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks) — and seven front the durable `/backtester` (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+The MCP server defines eleven tools for LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks); `scan_us_stocks_proscript` is a stateless read against the private market-data lake; and seven front the durable `/backtester` family (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
 
 ### Candle windowing
 
@@ -990,7 +990,7 @@ set, the opposite of Yahoo, so `resolveCryptoRange` narrows the window from the
 left to hold at most `bars` candles first; crypto trades 24/7, so that
 conversion is exact and needs no session padding.
 
-Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `app/procharts` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `app/procharts/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. Public here means directly reachable by native and server-side MCP clients without authentication; the production route does not emit cross-origin browser headers, so browser JavaScript needs a server-side connector rather than calling it directly. The ProScript sandbox boundary is unchanged — the server only calls the existing compile/run functions.
+Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `app/procharts` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `app/procharts/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. Public here means directly reachable by native and server-side MCP clients without authentication; the production route does not emit cross-origin browser headers, so browser JavaScript needs a server-side connector rather than calling it directly. The ProScript sandbox boundary is unchanged — source is parsed into the closed ProScript grammar and can neither execute arbitrary code nor access the filesystem, network, environment, or database API.
 
 ### Batch sweeps over the stdio transport
 
@@ -1019,6 +1019,43 @@ the top-level metrics — `downsampleEquity` only thins above
 baselining on the close *before* the window attributes a position carried in
 from warm-up to the correct period.
 
+### Stateless arbitrary-condition US-stock scans
+
+`scan_us_stocks_proscript` is the public, synchronous answer when the question is
+“which stocks satisfy this condition now?” rather than “how did this strategy
+perform?” The caller expresses any supported condition as a normal ProScript
+entry/exit rule and selects `enterLong`, `exitLong`, `enterShort`, or `exitShort`.
+The handler accepts an explicit symbol list or resolves an index plus optional
+market-cap condition through the existing cached `screenUniverse`; Russell 3000
+is the bounded default. It then sends only normalized symbols and the scan
+definition through `app/procharts/lib/mcp/backtester.ts` to the private service's
+`POST /screens/proscript` route (or the public app's read-only
+`/api/backtester/proscript-screen` proxy). MCP users never receive the upstream
+origin, SSH details, environment variables, database URL, query text, or direct
+service access.
+
+`services/market-data/src/proscript-screen.ts` compiles once and rejects missing
+signals or unknown sort series before database work. Broad scans are restricted
+to `1d`/`1w`/`1M`, 3,000 unique tickers, 1,500 bars per ticker, 32 KiB of source,
+100 response rows, a 256 KiB request body, at most two in-flight scans per service
+process, and four concurrent 100-symbol database batches per accepted scan.
+`selectBestCoveredCandleTime` performs one indexed latest-row lookup per symbol
+and chooses the newest timestamp having the greatest coverage. Every subsequent
+tail read ends at that timestamp; a symbol is evaluated only if its last cached
+bar equals it. The response therefore has one real `asOf` for every match and
+reports `withHistory`, `atAsOf`, `evaluated`, `insufficientBars`, and `failed`
+counts instead of silently mixing fresh and stale observations.
+
+`evaluateCompiledProScriptSignal` in `packages/proscript` materializes OHLCV and
+declared series once, reads the selected rules on the final supplied bar, and
+returns matching source lines plus the last finite value of every evidence
+series. It deliberately does not infer a signal from simulated trades: an entry
+condition can be true while a backtest is already in a position, and position
+state must not hide a current scanner match. The endpoint creates no durable run
+id, writes no user input/results, and performs no provider fetch during the
+request; the only database operations are parameterized reads over cached
+`market_candles`.
+
 ### Durable multi-symbol runs over MCP
 
 Seven tools front the `/backtester` service: `screen_us_stocks`,
@@ -1046,7 +1083,10 @@ own only their method, suffix, and format-specific behavior. This keeps the
 HTTP 400 boundary identical for the detail, results, trades, cancellation, and
 export endpoints instead of allowing five copied UUID expressions to drift.
 The MCP client and independently deployable market-data service retain their
-own input validation at their respective transport boundaries.
+own input validation at their respective transport boundaries. The path map also
+covers the stateless screen (`/screens/proscript` at the service and
+`/api/backtester/proscript-screen` at the app) without disclosing which private
+origin the hosted MCP selected.
 
 They also share one auth boundary. `lib/backtester-auth.ts` verifies a Supabase
 bearer token; `authenticateBacktesterRequest` is the whole check for the
@@ -1081,8 +1121,8 @@ Four details carry the design:
   `profitFactorState` in place of a `profitFactor` that would otherwise read as
   zero when it is really infinite. `verbose` returns the full objects and clamps
   the page to ten rows, since `server.ts` pretty-prints every response.
-- **Gating.** `listMcpTools()` advertises the read tools only when a host is
-  configured and the write tools only under `PROCHARTING_MCP_ENABLE_RUNS=1`
+- **Gating.** `listMcpTools()` advertises the service-backed read tools only when a host is
+  configured and the durable write tools only under `PROCHARTING_MCP_ENABLE_RUNS=1`
   (`scope: "full"` additionally under `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`, and
   never below a `1d` bar). A tool that is guaranteed to error is worse than an
   absent one.

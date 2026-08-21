@@ -13,6 +13,10 @@ import {
   type BacktestRunResource,
 } from '../src/backtests.ts';
 import type { Db } from '../src/db.ts';
+import {
+  ProScriptScreenValidationError,
+  type ProScriptScreenApi,
+} from '../src/proscript-screen.ts';
 
 const backtestRun = (): BacktestRunResource => ({
   id: '11111111-1111-4111-8111-111111111111',
@@ -661,6 +665,83 @@ test('backtest routes reject invalid filters and surface admission conflicts', a
       body: '{}',
     });
     assert.equal(conflict.status, 409);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('the ProScript screen route is bounded, read-only JSON with validation errors', async () => {
+  const calls: unknown[] = [];
+  const proscriptScreens: ProScriptScreenApi = {
+    scan: async (input) => {
+      calls.push(input);
+      if (input.source === 'broken') {
+        throw new ProScriptScreenValidationError('Line 1: invalid strategy.');
+      }
+      return {
+        title: 'MCP screen',
+        signal: 'enterLong',
+        timeframe: '1d',
+        requestedBars: 300,
+        asOf: 1_700_000_000_000,
+        universeSize: 2,
+        coverage: { withHistory: 2, atAsOf: 2, evaluated: 2, insufficientBars: 0, failed: 0 },
+        matched: 1,
+        offset: 0,
+        limit: 25,
+        nextOffset: null,
+        sortBy: 'symbol',
+        direction: 'asc',
+        series: ['FAST'],
+        rows: [
+          {
+            symbol: 'AAPL',
+            time: 1_700_000_000_000,
+            matchingRuleLines: [2],
+            values: { close: 190, FAST: 185 },
+          },
+        ],
+      };
+    },
+  };
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, {
+    backtests: {} as BacktestApi,
+    proscriptScreens,
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const base = `http://127.0.0.1:${address.port}`;
+    const response = await fetch(`${base}/screens/proscript`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'strategy "MCP screen"\nenter long when close > 0' }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(((await response.json()) as { matched: number }).matched, 1);
+    assert.equal(calls.length, 1);
+
+    const invalid = await fetch(`${base}/screens/proscript`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'broken' }),
+    });
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(await invalid.json(), { error: 'Line 1: invalid strategy.' });
+
+    const malformed = await fetch(`${base}/screens/proscript`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '[]',
+    });
+    assert.equal(malformed.status, 400);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

@@ -232,6 +232,99 @@ export const selectLatestCandles = async (
   return (result.rows as Candle[]).reverse();
 };
 
+export interface BestCoveredCandleTime {
+  time: number;
+  coverage: number;
+}
+
+/**
+ * Pick the latest-bar timestamp shared by the largest part of a requested
+ * universe. This keeps every evaluated symbol on one completed bar without a
+ * single stale ticker dragging the whole scan back months.
+ */
+export const selectBestCoveredCandleTime = async (
+  db: Db,
+  venue: Venue,
+  symbols: readonly string[],
+  interval: Interval,
+  end: number,
+): Promise<BestCoveredCandleTime | null> => {
+  if (symbols.length === 0) return null;
+  const result = await db.query(
+    `with requested as (
+       select symbol
+         from unnest($2::text[]) as symbols(symbol)
+     ), latest as (
+       select candle.time
+         from requested
+         cross join lateral (
+           select time
+             from public.market_candles
+            where venue = $1 and symbol = requested.symbol and interval = $3 and time <= $4
+            order by time desc
+            limit 1
+         ) as candle
+     )
+     select time, count(*)::int as coverage
+       from latest
+      group by time
+      order by coverage desc, time desc
+      limit 1`,
+    [venue, symbols, interval, end],
+  );
+  const row = result.rows[0] as { time?: number; coverage?: number } | undefined;
+  return typeof row?.time === 'number' && typeof row.coverage === 'number'
+    ? { time: row.time, coverage: row.coverage }
+    : null;
+};
+
+export interface SymbolCandleSeries {
+  symbol: string;
+  candles: Candle[];
+}
+
+/** Indexed tail reads for a bounded symbol batch, returned in request order. */
+export const selectLatestCandlesForSymbols = async (
+  db: Db,
+  venue: Venue,
+  symbols: readonly string[],
+  interval: Interval,
+  end: number,
+  limit: number,
+): Promise<SymbolCandleSeries[]> => {
+  if (symbols.length === 0) return [];
+  const result = await db.query(
+    `with requested as (
+       select symbol, ordinal
+         from unnest($2::text[]) with ordinality as symbols(symbol, ordinal)
+     )
+     select requested.symbol, candle.time, candle.open, candle.high, candle.low,
+            candle.close, candle.volume
+       from requested
+       cross join lateral (
+         select time, open, high, low, close, volume
+           from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = $3 and time <= $4
+          order by time desc
+          limit $5
+       ) as candle
+      order by requested.ordinal, candle.time asc`,
+    [venue, symbols, interval, end, limit],
+  );
+  const grouped = new Map(symbols.map((symbol) => [symbol, [] as Candle[]]));
+  for (const row of result.rows as Array<Candle & { symbol: string }>) {
+    grouped.get(row.symbol)?.push({
+      time: row.time,
+      open: row.open,
+      high: row.high,
+      low: row.low,
+      close: row.close,
+      volume: row.volume,
+    });
+  }
+  return symbols.map((symbol) => ({ symbol, candles: grouped.get(symbol) ?? [] }));
+};
+
 export const selectRangeCandles = async (
   db: Db,
   venue: Venue,

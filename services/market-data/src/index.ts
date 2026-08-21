@@ -4,6 +4,7 @@ import { createDb } from './db.ts';
 import { createServer } from './server.ts';
 import { loadBacktestUniverse } from './universe.ts';
 import { PythonRunnerClient } from './python-runner.ts';
+import { createProScriptScreenApi } from './proscript-screen.ts';
 
 if (!config.databaseUrl) {
   console.error('[market-data] DATABASE_URL is required.');
@@ -28,13 +29,14 @@ const backtests = createBacktestApi(db, universe, {
   maxActiveSelectedRuns: config.backtestMaxActiveSelectedRuns,
   pythonCompiler,
 });
+const proscriptScreens = createProScriptScreenApi(db, universe);
 const worker = new BacktestWorker(db, {
   leaseMs: config.backtestLeaseMs,
   pollMs: config.backtestPollMs,
   retentionMs: config.backtestRetentionDays * 24 * 60 * 60 * 1_000,
   cleanupIntervalMs: config.backtestCleanupIntervalMs,
 });
-const server = createServer(db, { backtests });
+const server = createServer(db, { backtests, proscriptScreens });
 
 if (config.backtestWorkerEnabled) worker.start();
 

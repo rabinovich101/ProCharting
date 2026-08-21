@@ -302,6 +302,16 @@ export interface CompiledProScript {
   trailingStop: RiskExitDefinition | null;
 }
 
+export const PROSCRIPT_SIGNALS = ['enterLong', 'exitLong', 'enterShort', 'exitShort'] as const;
+export type ProScriptSignal = (typeof PROSCRIPT_SIGNALS)[number];
+
+export interface ProScriptSignalEvaluation {
+  time: number;
+  matched: boolean;
+  matchingRuleLines: number[];
+  values: Record<string, number | null>;
+}
+
 export type ProScriptIndicatorPane = 'price' | 'oscillator';
 
 interface ProScriptIndicatorPlot {
@@ -1559,6 +1569,54 @@ const buildSeries = (
   program: { series: readonly SeriesDefinition[] },
   candles: readonly StrategyCandle[],
 ): Record<string, number[]> => buildSeriesContext(program, candles).series;
+
+const signalRule = (signal: ProScriptSignal): Pick<StrategyRule, 'action' | 'side'> => ({
+  action: signal.startsWith('enter') ? 'enter' : 'exit',
+  side: signal.endsWith('Long') ? 'long' : 'short',
+});
+
+/**
+ * Evaluate one strategy signal on the latest supplied bar without simulating
+ * positions or fills. Screeners need the rule's truth value itself: inferring
+ * it from a backtest trade would incorrectly hide valid entries while a
+ * simulated position is already open.
+ */
+export const evaluateCompiledProScriptSignal = (
+  program: CompiledProScript,
+  inputCandles: readonly StrategyCandle[],
+  signal: ProScriptSignal,
+): ProScriptSignalEvaluation => {
+  validateCandles(inputCandles);
+  const candles = inputCandles.map((candle) => ({ ...candle }));
+  const context = buildSeriesContext(program, candles);
+  const latestIndex = candles.length - 1;
+  const selected = signalRule(signal);
+  const matchingRuleLines = program.rules.flatMap((rule): number[] => {
+    if (rule.action !== selected.action || rule.side !== selected.side) return [];
+    return truthy(materialize(rule.condition, context)[latestIndex]) ? [rule.line] : [];
+  });
+  const names = [
+    'open',
+    'high',
+    'low',
+    'close',
+    'volume',
+    ...program.series.map((definition) => definition.name),
+  ];
+  const values = Object.fromEntries(
+    names.map((name) => {
+      const value = context.series[name]?.[latestIndex] ?? Number.NaN;
+      return [name, Number.isFinite(value) ? value : null];
+    }),
+  );
+
+  return {
+    time: candles[latestIndex].time,
+    matched: matchingRuleLines.length > 0,
+    matchingRuleLines,
+    values,
+  };
+};
 
 export const runProScriptIndicator = (
   source: string,

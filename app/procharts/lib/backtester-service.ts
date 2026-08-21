@@ -3,10 +3,13 @@ const BACKTESTER_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_00
 const BACKTESTER_EXPORT_HEADER_TIMEOUT_MS =
   Number(process.env.MARKET_DATA_EXPORT_HEADER_TIMEOUT_MS ?? 60_000) || 60_000;
 export const BACKTESTER_CREATE_MAX_BODY_BYTES = 128 * 1024;
+export const PROSCRIPT_SCREEN_MAX_BODY_BYTES = 256 * 1024;
 const BACKTESTER_RUN_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface BacktesterServiceRequest {
+  bodyLabel?: string;
+  maxBodyBytes?: number;
   method?: 'GET' | 'POST';
   path: string;
   request: Request;
@@ -20,13 +23,17 @@ export const isBacktesterRunId = (value: string): boolean => BACKTESTER_RUN_ID_P
 
 class BacktesterRequestBodyTooLargeError extends Error {}
 
-const readBoundedRequestBody = async (request: Request, signal: AbortSignal): Promise<string> => {
+const readBoundedRequestBody = async (
+  request: Request,
+  signal: AbortSignal,
+  maxBytes: number,
+): Promise<string> => {
   signal.throwIfAborted();
   const declaredLength = request.headers.get('content-length');
   if (
     declaredLength !== null &&
     /^\d+$/.test(declaredLength) &&
-    BigInt(declaredLength) > BACKTESTER_CREATE_MAX_BODY_BYTES
+    BigInt(declaredLength) > maxBytes
   ) {
     void request.body?.cancel().catch(() => {});
     throw new BacktesterRequestBodyTooLargeError();
@@ -50,7 +57,7 @@ const readBoundedRequestBody = async (request: Request, signal: AbortSignal): Pr
         continue;
       }
       bytes += value.byteLength;
-      if (bytes > BACKTESTER_CREATE_MAX_BODY_BYTES) {
+      if (bytes > maxBytes) {
         void reader.cancel().catch(() => {});
         throw new BacktesterRequestBodyTooLargeError();
       }
@@ -63,6 +70,8 @@ const readBoundedRequestBody = async (request: Request, signal: AbortSignal): Pr
 };
 
 export const proxyBacktesterService = async ({
+  bodyLabel = 'Backtest',
+  maxBodyBytes = BACKTESTER_CREATE_MAX_BODY_BYTES,
   method = 'GET',
   path,
   request,
@@ -88,7 +97,8 @@ export const proxyBacktesterService = async ({
 
   try {
     const response = await fetch(serviceUrl, {
-      body: method === 'POST' ? await readBoundedRequestBody(request, signal) : undefined,
+      body:
+        method === 'POST' ? await readBoundedRequestBody(request, signal, maxBodyBytes) : undefined,
       cache: 'no-store',
       headers:
         method === 'POST'
@@ -121,7 +131,7 @@ export const proxyBacktesterService = async ({
     if (error instanceof BacktesterRequestBodyTooLargeError) {
       return Response.json(
         {
-          error: `Backtest requests are limited to ${BACKTESTER_CREATE_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+          error: `${bodyLabel} requests are limited to ${maxBodyBytes.toLocaleString('en-US')} bytes.`,
         },
         { headers: { 'cache-control': 'private, no-store' }, status: 413 },
       );
