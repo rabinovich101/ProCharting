@@ -79,8 +79,8 @@ const buildRequests = (panes: readonly StockEarningsPaneInput[]): StockEarningsR
   }
 
   return Array.from(requests.values())
-    .map((request) => ({ ...request, paneSymbols: request.paneSymbols.toSorted() }))
-    .toSorted((left, right) => left.key.localeCompare(right.key));
+    .map((request) => ({ ...request, paneSymbols: [...request.paneSymbols].sort() }))
+    .sort((left, right) => left.key.localeCompare(right.key));
 };
 
 const loadRequest = async (request: StockEarningsRequest): Promise<StockEarningsEvent[]> => {
@@ -137,7 +137,7 @@ const mergeEvents = (
       event,
     );
   }
-  return Array.from(merged.values()).toSorted(
+  return Array.from(merged.values()).sort(
     (left, right) => getEarningsEventTimestamp(left) - getEarningsEventTimestamp(right),
   );
 };

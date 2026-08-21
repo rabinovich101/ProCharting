@@ -1,3 +1,50 @@
+# VM Node 18 earnings prerender compatibility — 2026-08-21
+
+## Goal
+
+Restore the production VM deployment after the earnings-marker release by keeping the new request
+ordering immutable without relying on `Array.prototype.toSorted`, which is unavailable in the
+repository's supported Node 18 SSR/build runtime.
+
+## Plan and checklist
+
+- [x] Read the complete deployment log and inspect the earnings request path, VM deploy script,
+      workflow runtime selection, package engine declarations, deployment tests, and architecture.
+      Separate the fatal prerender exception from non-fatal npm, engine, ESLint, and audit warnings.
+- [x] Replace only the three earnings-hook `toSorted` calls with copy-then-`sort` equivalents so
+      request signatures, pane-symbol ordering, event ordering, and React immutability stay unchanged.
+- [x] Confirm no other `toSorted` use exists in the deployed Next.js app and update
+      `ARCHITECTURE.md` with the supported-runtime SSR compatibility boundary discovered here.
+- [x] Run earnings units, TypeScript, touched-file ESLint/Prettier, deploy-script tests, and
+      `git diff --check`; then run a clean production prerender with Node 18 to reproduce the exact VM
+      runtime and the normal local production build.
+- [x] Re-run the focused Chromium earnings-marker regression and inspect the production app with
+      browser DevTools for page/console/network errors; remove all generated build/browser artifacts.
+- [x] Review and stage only this hotfix's hunks, commit, push, fetch, and verify the branch is
+      synchronized while preserving the unrelated tax-audit draft and untracked `output/` directory.
+
+## Review
+
+The deployment failed only when Next.js prerendered `/` under Node 18.19.1: the earnings hook's three
+ES2023 `toSorted` calls reached the server bundle, where that API does not exist. The npm peer/engine,
+audit, deprecation, lockfile, ESLint, and Supabase runtime messages in the supplied log were non-fatal
+for this run; compilation and page-data collection continued until the prerender `TypeError`.
+
+Replaced only those calls with equivalent sorts on fresh arrays, preserving immutable pane-symbol,
+request, and event ordering. `ARCHITECTURE.md` now records the Node 18 SSR compatibility boundary.
+Independent review confirmed the fix's correctness and minimality and found no deploy-script or
+workflow change necessary for this incident.
+
+Verification passed: earnings units **7/7**, TypeScript, touched-hook ESLint and Prettier,
+`git diff --check`, deploy-script tests, and a source scan with no remaining app `toSorted` calls. A
+clean build under the VM's exact Node **18.19.1** and the normal Node **22.22.2** build each generated
+all 28 pages successfully; the normal build also generated Pagefind output. The focused Chromium
+two-pixel boundary regression passed **1/1**. Agent-browser/CDP loaded the production AAPL chart,
+observed all three earnings-window requests return **200**, and recorded zero console or page errors.
+The only other same-origin diagnostic was the documented `/api/indicators` 503 fallback because the
+local smoke server had no Supabase service credentials; it is unrelated to earnings and degraded
+gracefully. All generated build, Pagefind, Playwright, and browser artifacts were removed.
+
 # TradingView-matched earnings event markers — 2026-08-20
 
 ## Goal
