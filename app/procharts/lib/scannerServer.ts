@@ -87,7 +87,7 @@ export const executeScannerQuery = async (
   } catch (error) {
     if (options.signal?.aborted) throw error;
     throw new ScannerDataError(
-      error instanceof Error ? error.message : 'Historical scanner conditions are unavailable.',
+      error instanceof Error ? error.message : 'Slope and S/R conditions are unavailable.',
       warnings,
       error instanceof ScannerLocalSeriesLimitError ? 413 : 502,
     );

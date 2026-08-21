@@ -743,7 +743,7 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
   },
   changePercent: {
     title: 'Price change %',
-    context: 'Choose the candle timeframe and how many recent bars to check',
+    context: '1 day',
     manualLabel: 'Manual setup',
     presets: MOVEMENT_PRESETS,
   },

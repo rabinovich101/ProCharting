@@ -710,7 +710,7 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await filterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
   const changeEditor = page.getByRole('dialog', { name: 'Change % filter' });
   await changeEditor.getByRole('button', { name: 'Manual setup' }).click();
-  await changeEditor.getByRole('textbox', { name: 'Value' }).fill('2');
+  await changeEditor.getByRole('textbox').fill('2');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('Chg % greater than or equal 2')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
@@ -747,7 +747,7 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await updatedFilterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
   const updatedChangeEditor = page.getByRole('dialog', { name: 'Change % filter' });
   await updatedChangeEditor.getByRole('button', { name: 'Manual setup' }).click();
-  await updatedChangeEditor.getByRole('textbox', { name: 'Value' }).fill('2');
+  await updatedChangeEditor.getByRole('textbox').fill('2');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(savedScreens).toHaveValue(originalPresetId);
 
@@ -811,71 +811,6 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
 });
 
-test('applies and restores a Change % timeframe with a custom bar lookback', async ({ page }) => {
-  await installMocks(page);
-  await page.goto('/scanner');
-
-  await addScannerFilter(page, 'Change %');
-  const editor = page.getByRole('dialog', { name: 'Change % filter' });
-  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
-  const lookback = editor.getByRole('textbox', { name: 'Bars to check' });
-  await expect(timeframe).toHaveValue('1D');
-  await expect(lookback).toHaveValue('1');
-  await lookback.fill('0');
-  await expect(editor.getByRole('button').filter({ hasText: 'Above 5%' })).toBeDisabled();
-  await timeframe.selectOption('60');
-  await lookback.fill('25');
-  await editor.getByRole('button', { name: 'Manual setup', exact: true }).click();
-  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
-  const changeValue = editor.getByRole('textbox', { name: 'Value' });
-  await changeValue.fill('not-a-number');
-  await expect(editor.getByRole('button', { name: 'Apply' })).toBeDisabled();
-  await changeValue.fill('15');
-
-  const appliedRequest = page.waitForRequest((request) => {
-    const requestUrl = new URL(request.url());
-    if (requestUrl.pathname !== '/api/scanner') return false;
-    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
-      changeLookback?: string;
-      field?: string;
-      operator?: string;
-      timeframe?: string;
-      value?: string;
-    }>;
-    return filters.some(
-      (filter) =>
-        filter.field === 'changePercent' &&
-        filter.operator === 'gte' &&
-        filter.value === '15' &&
-        filter.timeframe === '60' &&
-        filter.changeLookback === '25',
-    );
-  });
-  await editor.getByRole('button', { name: 'Apply' }).click();
-  expect(
-    JSON.parse(new URL((await appliedRequest).url()).searchParams.get('filters') ?? '[]'),
-  ).toEqual([
-    {
-      field: 'changePercent',
-      operator: 'gte',
-      value: '15',
-      timeframe: '60',
-      changeLookback: '25',
-    },
-  ]);
-
-  const filterChip = page.getByRole('button', {
-    name: 'Chg % 1h greater than or equal 15 in any of last 25 bars',
-  });
-  await expect(filterChip).toBeVisible();
-  await filterChip.click();
-  const restoredEditor = page.getByRole('dialog', { name: 'Change % filter' });
-  await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
-  await expect(restoredEditor.getByRole('textbox', { name: 'Bars to check' })).toHaveValue('25');
-  await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');
-  await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('15');
-});
-
 test('opens subject-specific preset menus from the filter catalog', async ({ page }) => {
   test.setTimeout(60_000);
   await installMocks(page);
@@ -885,9 +820,7 @@ test('opens subject-specific preset menus from the filter catalog', async ({ pag
   const changeEditor = page.getByRole('dialog', { name: 'Change % filter' });
   await expect(changeEditor).toHaveAttribute('id', 'scanner-filter-dialog');
   await expect(changeEditor.getByText('Price change %', { exact: true })).toBeVisible();
-  await expect(
-    changeEditor.getByText('Choose the candle timeframe and how many recent bars to check'),
-  ).toBeVisible();
+  await expect(changeEditor.getByText('1 day', { exact: true })).toBeVisible();
   const aboveFive = changeEditor.getByRole('button').filter({ hasText: 'Above 5%' });
   await expect(aboveFive.getByText('Above 5%', { exact: true })).toBeVisible();
   await expect(aboveFive.getByText('Moderate up', { exact: true })).toBeVisible();
