@@ -21,6 +21,9 @@ export const SCANNER_SORT_KEYS = [
   'peRatio',
 ] as const;
 export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
+/** Dynamic sort/export column of a Change % filter on a non-default timeframe (`change|1W`). */
+export type ScannerChangePercentColumn = `change|${string}`;
+export type ScannerSort = ScannerSortKey | ScannerChangePercentColumn;
 export type ScannerSortDirection = 'asc' | 'desc';
 
 export const SCANNER_TABLE_VIEWS = [
@@ -384,9 +387,23 @@ const indicatorTimeframeSuffix = (timeframe?: string) =>
  * (`change|1W` and friends). The default daily change already rides every row as
  * `row.changePercent`, so it needs no extra column.
  */
-export const scannerChangePercentColumn = (timeframe?: string): string | undefined => {
+export const scannerChangePercentColumn = (timeframe?: string): ScannerChangePercentColumn | undefined => {
   const suffix = indicatorTimeframeSuffix(timeframe);
-  return suffix ? `change${suffix}` : undefined;
+  return suffix ? (`change${suffix}` as ScannerChangePercentColumn) : undefined;
+};
+
+/** The dynamic Change % column a sort key names, when it is one (`change|1W`). */
+export const scannerSortChangePercentColumn = (
+  sort: string,
+): ScannerChangePercentColumn | undefined => {
+  const separator = sort.indexOf('|');
+  if (separator === -1 || sort.slice(0, separator) !== 'change') return undefined;
+  const timeframe = sort.slice(separator + 1);
+  if (!SCANNER_INDICATOR_TIMEFRAMES.includes(timeframe as ScannerIndicatorTimeframe)) {
+    return undefined;
+  }
+  const column = scannerChangePercentColumn(timeframe);
+  return column === sort ? column : undefined;
 };
 
 export const scannerIndicatorColumn = (
@@ -1217,7 +1234,7 @@ export interface ScannerFilterState {
   minVolume: string;
   maxVolume: string;
   fieldFilters?: ScannerFieldFilter[];
-  sort: ScannerSortKey;
+  sort: ScannerSort;
   direction: ScannerSortDirection;
 }
 
@@ -1892,7 +1909,7 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
     fieldFilters: parseFieldFilters(searchParams.get('filters')),
     sort: SCANNER_SORT_KEYS.includes(requestedSort as ScannerSortKey)
       ? (requestedSort as ScannerSortKey)
-      : 'quoteVolume',
+      : ((requestedSort && scannerSortChangePercentColumn(requestedSort)) || 'quoteVolume'),
     direction: requestedDirection === 'asc' ? 'asc' : 'desc',
     offset: Math.max(0, Math.floor(Number(searchParams.get('offset')) || 0)),
     limit: Math.min(100, Math.max(20, Math.floor(Number(searchParams.get('limit')) || 50))),
@@ -2060,12 +2077,16 @@ export const applyScannerQuery = (
   const filtered = filterScannerRows(rows, query);
 
   const direction = query.direction === 'asc' ? 1 : -1;
+  // A dynamic Change % column sorts by its technicals value; the fixed keys read row props.
+  const sortChangeColumn = scannerSortChangePercentColumn(query.sort);
+  const sortValue = (row: ScannerRow) =>
+    sortChangeColumn ? row.technicals?.[sortChangeColumn] : row[query.sort as ScannerSortKey];
   filtered.sort((left, right) => {
     if (query.sort === 'symbol') {
       return left.symbol.localeCompare(right.symbol) * direction;
     }
-    const leftValue = left[query.sort];
-    const rightValue = right[query.sort];
+    const leftValue = sortValue(left);
+    const rightValue = sortValue(right);
     const leftMissing = typeof leftValue !== 'number' || !Number.isFinite(leftValue);
     const rightMissing = typeof rightValue !== 'number' || !Number.isFinite(rightValue);
     if (leftMissing || rightMissing) {
@@ -2103,7 +2124,9 @@ export const isScannerFilterState = (value: unknown): value is ScannerFilterStat
     (candidate.fieldFilters === undefined ||
       (Array.isArray(candidate.fieldFilters) &&
         candidate.fieldFilters.every(isScannerFieldFilter))) &&
-    SCANNER_SORT_KEYS.includes(candidate.sort as ScannerSortKey) &&
+    (SCANNER_SORT_KEYS.includes(candidate.sort as ScannerSortKey) ||
+      (typeof candidate.sort === 'string' &&
+        scannerSortChangePercentColumn(candidate.sort) !== undefined)) &&
     (candidate.direction === 'asc' || candidate.direction === 'desc')
   );
 };

@@ -6,14 +6,16 @@ import {
   resolveScannerLevelValue,
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
+  scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   type ScannerAssetGroup,
+  type ScannerChangePercentColumn,
   type ScannerFieldFilter,
   type ScannerLevelField,
   type ScannerRow,
-  type ScannerSortKey,
+  type ScannerSort,
   type ScannerSupertrendColumn,
 } from '@/lib/scanner';
 
@@ -40,12 +42,12 @@ export const SCANNER_TABLE_VALUE_FORMATS = [
 export type ScannerTableValueFormat = (typeof SCANNER_TABLE_VALUE_FORMATS)[number];
 
 export interface ScannerTableColumn {
-  key: keyof ScannerRow | ScannerLevelField | ScannerSupertrendColumn;
+  key: keyof ScannerRow | ScannerLevelField | ScannerSupertrendColumn | ScannerChangePercentColumn;
   label: string;
   sublabel?: string;
   format: ScannerTableValueFormat;
   numeric?: boolean;
-  sort?: ScannerSortKey;
+  sort?: ScannerSort;
   tone?: 'analyst' | 'change';
   /** Reads a value that is not a direct ScannerRow property. */
   resolve?: (row: ScannerRow) => number | undefined;
@@ -225,6 +227,24 @@ for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
   });
 }
 
+/** A Change % filter on a non-default timeframe contributes its own exportable column. */
+const changePercentExportColumns = new Map<
+  ScannerChangePercentColumn,
+  Pick<ScannerTableColumn, 'format' | 'resolve'>
+>();
+for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
+  const changeKey = scannerChangePercentColumn(timeframe);
+  if (!changeKey) continue;
+  exportColumnKeys.add(changeKey);
+  changePercentExportColumns.set(changeKey, {
+    format: 'percent',
+    resolve: (row) => {
+      const value = row.technicals?.[changeKey];
+      return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+    },
+  });
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -344,6 +364,13 @@ export const parseScannerExportColumns = (
       scannerSupertrendAgeColumn(timeframe),
     ]),
   );
+  const allowedChangePercentColumnKeys = new Set(
+    fieldFilters.flatMap((filter) => {
+      const column =
+        filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
+      return column ? [column] : [];
+    }),
+  );
   const columns: ScannerTableColumn[] = [];
 
   for (const entry of value) {
@@ -353,19 +380,30 @@ export const parseScannerExportColumns = (
     if (!label || (entry.sublabel !== undefined && !sublabel)) return null;
     if (typeof entry.format !== 'string' || !tableValueFormats.has(entry.format)) return null;
 
-    const key = entry.key as ScannerExportColumnKey | ScannerSupertrendColumn;
+    const key = entry.key as
+      | ScannerExportColumnKey
+      | ScannerSupertrendColumn
+      | ScannerChangePercentColumn;
     const supertrendColumn = supertrendExportColumns.get(key as ScannerSupertrendColumn);
     if (supertrendColumn && !allowedSupertrendColumnKeys.has(key as ScannerSupertrendColumn)) {
       return null;
     }
     if (supertrendColumn && entry.format !== supertrendColumn.format) return null;
+    const changePercentColumn = changePercentExportColumns.get(key as ScannerChangePercentColumn);
+    if (
+      changePercentColumn &&
+      !allowedChangePercentColumnKeys.has(key as ScannerChangePercentColumn)
+    ) {
+      return null;
+    }
+    if (changePercentColumn && entry.format !== changePercentColumn.format) return null;
+    const dynamicColumn = supertrendColumn ?? changePercentColumn;
     const column: ScannerTableColumn = {
       key,
       label,
-      format:
-        supertrendColumn?.format ?? SCANNER_EXPORT_COLUMN_FORMATS[key as ScannerExportColumnKey],
+      format: dynamicColumn?.format ?? SCANNER_EXPORT_COLUMN_FORMATS[key as ScannerExportColumnKey],
       ...(sublabel ? { sublabel } : {}),
-      ...(supertrendColumn?.resolve ? { resolve: supertrendColumn.resolve } : {}),
+      ...(dynamicColumn?.resolve ? { resolve: dynamicColumn.resolve } : {}),
     };
 
     if (!supertrendColumn && isScannerLevelField(key as ScannerLevelField)) {

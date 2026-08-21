@@ -13,6 +13,7 @@ import {
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
+  isScannerFilterState,
   isScannerLevelFilterActive,
   isScannerSlopeFilterActive,
   isUsdEquivalentQuote,
@@ -25,6 +26,7 @@ import {
   scannerFilterIdentity,
   scannerIndicatorColumn,
   scannerLevelColumn,
+  scannerSortChangePercentColumn,
   scannerTrendlineColumn,
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
@@ -737,6 +739,56 @@ assert.deepEqual(
     fieldFilters: [{ field: 'changePercent', operator: 'lt', value: '0' }],
   }).rows.map((row) => row.symbol),
   ['BTCUSDT'],
+);
+
+// The per-timeframe Change % column is a first-class sort key: `change|<tf>` parses, unknown
+// timeframes fall back to the default sort, and sorting reads the technicals value.
+assert.equal(scannerSortChangePercentColumn('change|1W'), 'change|1W');
+assert.equal(scannerSortChangePercentColumn('change|4H'), undefined);
+assert.equal(scannerSortChangePercentColumn('changePercent'), undefined);
+assert.equal(scannerSortChangePercentColumn('change|1W|extra'), undefined);
+assert.equal(
+  parseScannerSearchParams(new URLSearchParams({ sort: 'change|1W' })).sort,
+  'change|1W',
+);
+assert.equal(
+  parseScannerSearchParams(new URLSearchParams({ sort: 'change|4H' })).sort,
+  'quoteVolume',
+);
+assert.deepEqual(
+  applyScannerQuery(changeTimeframeRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort: 'change|1W',
+  }).rows.map((row) => row.symbol),
+  ['AAPL', 'BTCUSDT'],
+);
+assert.deepEqual(
+  applyScannerQuery(changeTimeframeRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort: 'change|1W',
+    direction: 'asc',
+  }).rows.map((row) => row.symbol),
+  ['BTCUSDT', 'AAPL'],
+);
+// Rows missing the technicals value sort last regardless of direction.
+assert.deepEqual(
+  applyScannerQuery([...changeTimeframeRows, rows[2]!], {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort: 'change|1W',
+  }).rows.map((row) => row.symbol),
+  ['AAPL', 'BTCUSDT', 'NVDA'],
+);
+// A preset may persist a dynamic sort key.
+assert.equal(
+  isScannerFilterState({ ...defaults, sort: 'change|1W' }),
+  true,
+);
+assert.equal(
+  isScannerFilterState({ ...defaults, sort: 'change|4H' }),
+  false,
 );
 
 const filtered = applyScannerQuery(rows, combined);

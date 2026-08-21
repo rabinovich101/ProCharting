@@ -1239,6 +1239,25 @@ test('screens Change % on a non-default timeframe', async ({ page }) => {
   await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1W');
   await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('2');
+  await restoredEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  // The active chip adds its own sortable column to the custom view (the static weekly
+  // performance column is not a button, so this only matches the dynamic one).
+  const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
+  const weeklyHeader = resultsPanel
+    .locator('thead')
+    .getByRole('button', { name: /^Chg %\s*1W/ });
+  await expect(weeklyHeader).toBeVisible();
+
+  const sortedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('sort') === 'change|1W'
+    );
+  });
+  await weeklyHeader.click();
+  await sortedRequest;
 });
 
 test('builds and restores a Bollinger Bands comparison from the filter catalog', async ({

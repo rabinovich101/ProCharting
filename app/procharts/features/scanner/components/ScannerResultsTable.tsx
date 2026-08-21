@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 
 import { getAssetIconFallback } from '@/lib/assetIcons';
-import type { ScannerFilterState, ScannerRow, ScannerSortKey } from '@/lib/scanner';
+import type { ScannerFilterState, ScannerRow, ScannerSort } from '@/lib/scanner';
 import { formatScannerTableValue, type ScannerTableColumn } from '@/lib/scannerTable';
 
 import { getScannerTableValueTone } from '../lib/scanner-client';
@@ -20,7 +20,7 @@ interface ScannerResultsTableProps {
   onRefresh: () => void;
   onResetFilters: () => void;
   onRetryLoadMore: () => void;
-  onSort: (sort: ScannerSortKey) => void;
+  onSort: (sort: ScannerSort) => void;
   rows: ScannerRow[];
   total: number;
 }
@@ -200,8 +200,8 @@ interface SortHeaderProps {
   filters: ScannerFilterState;
   label: string;
   numeric?: boolean;
-  onSort: (sort: ScannerSortKey) => void;
-  sort: ScannerSortKey;
+  onSort: (sort: ScannerSort) => void;
+  sort: ScannerSort;
   sublabel?: string;
 }
 
