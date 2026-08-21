@@ -6,7 +6,6 @@ import {
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
   isScannerIndicatorField,
-  isScannerLevelField,
   isScannerPercentOperator,
   isScannerSlopeFilterActive,
   scannerTargetDefaultLength,
@@ -496,16 +495,109 @@ const COMPARABLE_FILTERS = new Set<ScannerFilterField>([
 const filterInputType = (field: ScannerFilterField) => (DATE_FILTERS.has(field) ? 'date' : 'text');
 
 const filterInputPlaceholder = (field: ScannerFilterField) =>
-  DATE_FILTERS.has(field)
-    ? undefined
-    : isScannerIndicatorField(field)
-      ? 'Enter value'
-      : // The S/R distances are already percentages, so the K/M/B hint would only mislead.
-        isScannerLevelField(field)
-        ? '0, 2, -1…'
-        : NUMERIC_FILTERS.has(field)
-          ? '0, 1M, 1B…'
-          : 'Enter value';
+  DATE_FILTERS.has(field) ? undefined : 'Enter value';
+
+/**
+ * Manual values keep TradingView's neutral prompt while the trailing unit explains what the
+ * selected field produces. Keep this record exhaustive so a newly added technical indicator must
+ * choose a meaningful unit instead of silently inheriting an unrelated placeholder.
+ */
+const INDICATOR_INPUT_UNITS: Record<ScannerIndicatorField, string | undefined> = {
+  sma: 'USD',
+  smaCross: undefined,
+  ema: 'USD',
+  emaCross: undefined,
+  hma: 'USD',
+  vwma: 'USD',
+  vwap: 'USD',
+  bollingerBands: 'USD',
+  donchianChannels: 'USD',
+  keltnerChannels: 'USD',
+  ichimokuCloud: 'USD',
+  psar: 'USD',
+  rsi: '0–100',
+  macd: 'USD',
+  macdSignal: 'USD',
+  adx: '0–100',
+  atr: 'USD',
+  atrPercent: '%',
+  relativeVolume: 'x',
+};
+
+const FILTER_INPUT_UNITS: Partial<Record<ScannerFilterField, string>> = {
+  price: 'USD',
+  changePercent: '%',
+  change: 'USD',
+  volume: 'units',
+  quoteVolume: 'USD',
+  high: 'USD',
+  low: 'USD',
+  open: 'USD',
+  averageVolume10d: 'units',
+  averageVolume30d: 'units',
+  relativeVolume10d: 'x',
+  volatility: '%',
+  gapPercent: '%',
+  changeFromOpenPercent: '%',
+  premarketChangePercent: '%',
+  postmarketChangePercent: '%',
+  premarketVolume: 'units',
+  postmarketVolume: 'units',
+  marketCap: 'USD',
+  enterpriseValue: 'USD',
+  floatShares: 'shares',
+  sharesOutstanding: 'shares',
+  employees: 'people',
+  peRatio: 'x',
+  priceToBook: 'x',
+  priceToSales: 'x',
+  priceToFreeCashFlow: 'x',
+  evToEbitda: 'x',
+  evToRevenue: 'x',
+  epsDiluted: 'USD',
+  epsGrowth: '%',
+  totalRevenue: 'USD',
+  revenueGrowth: '%',
+  grossProfit: 'USD',
+  grossProfitGrowth: '%',
+  netIncome: 'USD',
+  netIncomeGrowth: '%',
+  grossMargin: '%',
+  operatingMargin: '%',
+  netMargin: '%',
+  roe: '%',
+  roa: '%',
+  roic: '%',
+  debtToEquity: 'x',
+  currentRatio: 'x',
+  quickRatio: 'x',
+  dividendYield: '%',
+  dividendPerShare: 'USD',
+  payoutRatio: '%',
+  beta1y: 'x',
+  performance1w: '%',
+  performance1m: '%',
+  performance3m: '%',
+  performance6m: '%',
+  performance1y: '%',
+  performanceYtd: '%',
+  sma20: 'USD',
+  sma50: 'USD',
+  sma200: 'USD',
+  ema20: 'USD',
+  ema50: 'USD',
+  ema200: 'USD',
+  srResistanceDistance: '%',
+  srSupportDistance: '%',
+  srVolumeResistanceDistance: '%',
+  srVolumeSupportDistance: '%',
+  trendlineResistanceDistance: '%',
+  trendlineSupportDistance: '%',
+  analystRating: '1–5',
+};
+
+const filterInputUnit = (field: ScannerFilterField) =>
+  isScannerIndicatorField(field) ? INDICATOR_INPUT_UNITS[field] : FILTER_INPUT_UNITS[field];
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   gt: 'Greater than',
@@ -1301,6 +1393,7 @@ export {
   contextualFilterPresetSet,
   filterInputPlaceholder,
   filterInputType,
+  filterInputUnit,
   matchingPresetId,
   bollingerBandsPresets,
   movingAveragePresets,

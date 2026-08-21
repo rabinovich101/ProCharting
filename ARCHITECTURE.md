@@ -2131,6 +2131,14 @@ catalogs, table views, preset definitions, and pure display helpers live in
 `features/scanner/services/scanner-client-service.ts`. Dynamic earnings-date presets
 remain lazy and are calculated only when their filter editor requests them.
 
+Manual numeric inputs follow the same metadata boundary. `scanner-config.ts` keeps the neutral
+`Enter value` prompt and supplies a trailing field-specific unit or scale: percentages use `%`,
+USD-denominated market/price/technical values use `USD`, quantities identify units or shares,
+ratios use `x`, RSI/ADX show `0–100`, and analyst rating shows `1–5`. The technical-indicator map is
+exhaustive at the `ScannerIndicatorField` type boundary, so adding an indicator requires an explicit
+unit decision. These labels are presentational and aria-hidden; raw values, accessible input names,
+filter serialization, provider requests, and numeric parsing remain unchanged.
+
 Index selection is an isolated boundary: `ScannerIndexSelector.tsx` owns the
 TradingView-style picker, while `lib/scannerIndexes.ts` owns the ordered canonical
 `exchange:symbol` catalog, labels, type guard, and optional logo paths. Genuine

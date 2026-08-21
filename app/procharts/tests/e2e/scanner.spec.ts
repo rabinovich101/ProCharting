@@ -699,6 +699,48 @@ test('recovers the scanner export controls after a server error', async ({ page 
   expect(downloads).toBe(0);
 });
 
+test('shows the related unit for every manual technical value', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  const fields = [
+    ['Change %', '%'],
+    ['Price', 'USD'],
+    ['Volume', 'units'],
+    ['Relative volume', 'x'],
+    ['Average True Range (ATR)', 'USD'],
+    ['Average True Range Percent (ATR %)', '%'],
+    ['Average Directional Index (ADX)', '0–100'],
+    ['Bollinger Bands', 'USD'],
+    ['Donchian Channels', 'USD'],
+    ['Exponential Moving Average (EMA)', 'USD'],
+    ['Hull Moving Average (HMA)', 'USD'],
+    ['Ichimoku Cloud', 'USD'],
+    ['Keltner Channels', 'USD'],
+    ['MACD Level (MACD)', 'USD'],
+    ['MACD Signal', 'USD'],
+    ['Parabolic SAR', 'USD'],
+    ['Relative Strength Index (RSI)', '0–100'],
+    ['Simple Moving Average (SMA)', 'USD'],
+    ['Volume-Weighted Average Price (VWAP)', 'USD'],
+    ['Volume-Weighted Moving Average (VWMA)', 'USD'],
+  ] as const;
+
+  for (const [field, unit] of fields) {
+    await addScannerFilter(page, field);
+    const editor = page.getByRole('dialog', { name: `${field} filter` });
+    const manualSetup = editor.getByRole('button', { name: 'Manual setup', exact: true });
+    if ((await manualSetup.count()) > 0) await manualSetup.click();
+
+    await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveAttribute(
+      'placeholder',
+      'Enter value',
+    );
+    await expect(editor.locator(`[data-value-unit="${unit}"]`)).toHaveText(unit);
+    await editor.getByRole('button', { name: 'Close filters' }).click();
+  }
+});
+
 test('filters, saves a preset, and opens the selected chart', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
@@ -1061,7 +1103,8 @@ test('accepts compact suffixes in numeric filters', async ({ page }) => {
   const editor = page.getByRole('dialog', { name: 'Market capitalization filter' });
   await editor.getByRole('button', { name: 'Manual setup' }).click();
   const value = editor.getByRole('textbox', { name: 'Value' });
-  await expect(value).toHaveAttribute('placeholder', '0, 1M, 1B…');
+  await expect(value).toHaveAttribute('placeholder', 'Enter value');
+  await expect(editor.locator('[data-value-unit="USD"]')).toHaveText('USD');
   await expect(
     editor.getByText('Use K, M, B, or T for thousands, millions, billions, or trillions.'),
   ).toBeVisible();
@@ -1183,7 +1226,7 @@ test('screens Change % on a non-default timeframe', async ({ page }) => {
   ]);
 
   // The chip carries the timeframe, and reopening the editor restores it.
-  await page.getByRole('button', { name: /Chg % 1W/ }).click();
+  await page.getByRole('button', { name: /Chg % 1W greater than or equal 2/ }).click();
   const restoredEditor = page.getByRole('dialog', { name: 'Change % filter' });
   await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1W');
   await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');

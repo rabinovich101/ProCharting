@@ -523,7 +523,7 @@
   min-width: 0;
   padding: 6px 9px 5px;
 }
-.editorField span {
+.editorField > span {
   color: var(--muted);
   font-size: var(--type-micro-cap-size);
   text-transform: uppercase;
@@ -533,6 +533,21 @@
   font-size: var(--type-body-dense-size);
   height: 22px;
   width: 100%;
+}
+.valueInput {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.valueInput input {
+  flex: 1;
+}
+.valueUnit {
+  color: var(--muted);
+  flex: none;
+  font-size: var(--type-body-dense-size);
+  line-height: 22px;
 }
 .valueFields {
   display: flex;

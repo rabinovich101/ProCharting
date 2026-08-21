@@ -112,6 +112,7 @@ import {
   contextualFilterPresetSet,
   filterInputPlaceholder,
   filterInputType,
+  filterInputUnit,
   matchingPresetId,
   levelParametersSummary,
   movingAveragePresets,
@@ -1166,6 +1167,7 @@ function ScannerWorkspace() {
     editingOperator !== 'missing' &&
     !editingTrendlineCross &&
     (!editingComparesSeries || isScannerPercentOperator(editingOperator));
+  const editingInputUnit = editingField ? filterInputUnit(editingField) : undefined;
   const slopeField: ScannerSlopeField | null =
     editingField &&
     isScannerSlopeField(editingField) &&
@@ -1912,23 +1914,47 @@ function ScannerWorkspace() {
                                     <span>
                                       {isScannerRangeOperator(editingOperator) ? 'From' : 'Value'}
                                     </span>
-                                    <input
-                                      type={filterInputType(editingField)}
-                                      value={editingValue}
-                                      onChange={(event) => setEditingValue(event.target.value)}
-                                      placeholder={filterInputPlaceholder(editingField)}
-                                      autoFocus
-                                    />
+                                    <div className={styles.valueInput}>
+                                      <input
+                                        type={filterInputType(editingField)}
+                                        value={editingValue}
+                                        onChange={(event) => setEditingValue(event.target.value)}
+                                        placeholder={filterInputPlaceholder(editingField)}
+                                        autoFocus
+                                      />
+                                      {editingInputUnit && (
+                                        <span
+                                          className={styles.valueUnit}
+                                          data-value-unit={editingInputUnit}
+                                          aria-hidden="true"
+                                        >
+                                          {editingInputUnit}
+                                        </span>
+                                      )}
+                                    </div>
                                   </label>
                                   {isScannerRangeOperator(editingOperator) && (
                                     <label className={styles.editorField}>
                                       <span>To</span>
-                                      <input
-                                        type={filterInputType(editingField)}
-                                        value={editingValueTo}
-                                        onChange={(event) => setEditingValueTo(event.target.value)}
-                                        placeholder={filterInputPlaceholder(editingField)}
-                                      />
+                                      <div className={styles.valueInput}>
+                                        <input
+                                          type={filterInputType(editingField)}
+                                          value={editingValueTo}
+                                          onChange={(event) =>
+                                            setEditingValueTo(event.target.value)
+                                          }
+                                          placeholder={filterInputPlaceholder(editingField)}
+                                        />
+                                        {editingInputUnit && (
+                                          <span
+                                            className={styles.valueUnit}
+                                            data-value-unit={editingInputUnit}
+                                            aria-hidden="true"
+                                          >
+                                            {editingInputUnit}
+                                          </span>
+                                        )}
+                                      </div>
                                     </label>
                                   )}
                                 </div>
