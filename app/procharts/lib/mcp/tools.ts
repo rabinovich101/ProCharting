@@ -14,7 +14,6 @@ import {
   SCANNER_FILTER_TARGETS,
   SCANNER_INDICATOR_LINE_VALUES,
   SCANNER_INDICATOR_TIMEFRAMES,
-  SCANNER_MAX_CHANGE_LOOKBACK,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MAX_SUPERTREND_AGE,
@@ -186,9 +185,6 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
             ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
             ...(!allTimeframes && typeof candidate.timeframe === 'string'
               ? { timeframe: candidate.timeframe }
-              : {}),
-            ...(typeof candidate.changeLookback === 'string'
-              ? { changeLookback: candidate.changeLookback }
               : {}),
             ...(typeof candidate.line === 'string' ? { line: candidate.line } : {}),
             ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
@@ -948,9 +944,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'allTimeframes cannot be combined. Matching rows include a supertrend object keyed by ' +
       'timeframe with direction and candlesSinceFlip ("100+" when the exact flip is older or unknown). ' +
       'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
-      'also support line, and all are stock-only. Change % may carry timeframe plus ' +
-      `changeLookback (1-${SCANNER_MAX_CHANGE_LOOKBACK}) to match when any recent close-to-close bar ` +
-      'meets the condition; historical Change % is stock-only. ' +
+      'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
     inputSchema: {
       type: 'object',
@@ -990,10 +984,6 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 enum: [...SCANNER_INDICATOR_TIMEFRAMES],
                 description:
                   'Optional indicator timeframe, and the bars the S/R Breaks, S/R Vol or Auto Trend Line levels are rebuilt on. Defaults to 1D.',
-              },
-              changeLookback: {
-                type: 'string',
-                description: `For Change % only, check whether any of the last 1-${SCANNER_MAX_CHANGE_LOOKBACK} close-to-close bars meets the condition. Use with timeframe; omitted keeps the provider-backed latest daily/24-hour change.`,
               },
               line: {
                 type: 'string',
@@ -1058,7 +1048,6 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             '{field: "sma", operator: "crossesUp", value: "", length: "50", target: "sma", targetLength: "200", timeframe: "1D"} ' +
             'for a golden cross, {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}, ' +
             '{field: "supertrend", operator: "is", value: "up", timeframe: "1D", trendAge: "1"} for a fresh daily bullish flip, ' +
-            '{field: "changePercent", operator: "gte", value: "15", timeframe: "60", changeLookback: "25"} for any 1-hour bar up at least 15% in the last 25 bars, ' +
             'or {field: "sma", operator: "belowPercent", value: "5", valueTo: "10", length: "150", target: "price", ' +
             'slopeOperator: "gt", slopeLookback: "10"} for an SMA 150 that sits 5-10% under price and is higher than it was 10 bars ago.',
         },

@@ -2,7 +2,6 @@ import 'server-only';
 
 import { getAlpacaHeaders } from '@/app/api/stocks/_lib';
 import {
-  collectScannerChangeRequests,
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
   collectScannerSupertrendRequests,
@@ -16,8 +15,6 @@ import {
   type ScannerTrendlineRequest,
 } from '@/lib/scanner';
 import type { Candle } from '@/lib/indicators';
-import { scannerBarCacheExpiry } from '@/lib/scannerBarCache';
-import { requiredChangeBars, scannerChangeValues } from '@/lib/scannerChange';
 import {
   requiredLevelBars,
   requiredVolumeLevelBars,
@@ -39,12 +36,15 @@ import {
 } from '@/lib/scannerBarSizing';
 
 /**
- * Bars for the conditions TradingView cannot serve as a column: historical Change %, the slope of
- * an average against its own past, the S/R level families, and Supertrend. Every value a condition
- * compares comes out of this one store, never mixed with a TradingView column, so source skew cannot
- * decide the comparison.
+ * Daily bars for the conditions TradingView cannot serve as a column: the slope of an average
+ * against its own past, because its columns stop at `[2]`; the S/R level families, because
+ * TradingView exposes neither the pivot nor volume-scored levels as scanner columns; and
+ * Supertrend, whose upstream scanner columns are not populated. Every value a condition compares
+ * comes out of this one store, never mixed with a TradingView column, so source skew cannot decide
+ * the comparison.
  */
 const ALPACA_BARS_URL = 'https://data.alpaca.markets/v2/stocks/bars';
+const DAILY_BAR_CACHE_MS = 60 * 60 * 1000;
 const DAILY_BAR_CACHE_MAX_SYMBOLS = 8_000;
 
 /** What Alpaca calls each timeframe the scanner offers. */
@@ -189,11 +189,7 @@ const writeCachedBars = (
 ) => {
   const key = cacheKey(symbol, timeframe);
   barsCache.delete(key);
-  barsCache.set(key, {
-    expiresAt: scannerBarCacheExpiry(timeframe, bars.times.at(-1)),
-    fetchedFor,
-    ...bars,
-  });
+  barsCache.set(key, { expiresAt: Date.now() + DAILY_BAR_CACHE_MS, fetchedFor, ...bars });
   while (barsCache.size > DAILY_BAR_CACHE_MAX_SYMBOLS) {
     const oldest = barsCache.keys().next().value;
     if (!oldest) break;
@@ -488,14 +484,12 @@ export const resolveScannerLocalSeries = async (
   query: ScannerQuery,
   options: { complete?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
-  const changeRequests = collectScannerChangeRequests(query.fieldFilters);
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
   const supertrendRequests = collectScannerSupertrendRequests(query.fieldFilters);
   if (
-    changeRequests.length === 0 &&
     slopeRequests.length === 0 &&
     levelRequests.length === 0 &&
     volumeLevelRequests.length === 0 &&
@@ -514,12 +508,8 @@ export const resolveScannerLocalSeries = async (
   const symbols = candidates.map((row) => row.symbol);
 
   const timeframes = new Map<ScannerIndicatorTimeframe, number>();
-  const changeTimeframes = new Set(changeRequests.map((request) => request.timeframe));
   const need = (timeframe: ScannerIndicatorTimeframe, bars: number) =>
     timeframes.set(timeframe, Math.max(timeframes.get(timeframe) ?? 0, bars));
-  for (const request of changeRequests) {
-    need(request.timeframe, requiredChangeBars([request]));
-  }
   // Slopes are defined on daily closes alone; that is why they carry no timeframe of their own.
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
   for (const request of levelRequests) {
@@ -559,12 +549,11 @@ export const resolveScannerLocalSeries = async (
     estimatedProviderRequests > SCANNER_MAX_COMPLETE_LOCAL_PROVIDER_REQUESTS
   ) {
     throw new ScannerLocalSeriesLimitError(
-      'This technical scan needs too much historical-series work for one export. Narrow the filters, reduce the bar lookbacks, or export after the scanner cache has warmed.',
+      'This technical scan needs too much historical-series work for one export. Narrow the filters, reduce the S/R lookback, or export after the scanner cache has warmed.',
     );
   }
 
   const series = new Map<ScannerIndicatorTimeframe, Map<string, DailyBars>>();
-  let historicalChangeCoverageIncomplete = false;
   for (const [timeframe, bars] of timeframes) {
     options.signal?.throwIfAborted();
     const missing = missingByTimeframe.get(timeframe) ?? [];
@@ -576,9 +565,6 @@ export const resolveScannerLocalSeries = async (
     // Whatever this scan could not wait for is warmed for the next one, quietly.
     if (!options.complete && outstanding.length > 0) warmBars(outstanding, bars, timeframe);
     const resolvedBars = readCachedBars(symbols, bars, timeframe);
-    if (!options.complete && changeTimeframes.has(timeframe) && resolvedBars.missing.length > 0) {
-      historicalChangeCoverageIncomplete = true;
-    }
     if (options.complete && resolvedBars.missing.length > 0) {
       throw new Error(
         `Historical bars are temporarily unavailable for ${resolvedBars.missing.length.toLocaleString('en-US')} scanner symbols.`,
@@ -594,10 +580,6 @@ export const resolveScannerLocalSeries = async (
     for (const timeframe of timeframes.keys()) {
       const bars = series.get(timeframe)?.get(row.symbol);
       if (!bars || bars.closes.length === 0) return [];
-      for (const request of changeRequests) {
-        if (request.timeframe !== timeframe) continue;
-        Object.assign(values, scannerChangeValues(bars.closes, request));
-      }
       if (timeframe === '1D') {
         for (const request of slopeRequests) {
           Object.assign(values, scannerSlopeValues(bars.closes, request));
@@ -623,15 +605,8 @@ export const resolveScannerLocalSeries = async (
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
 
-  // Existing local indicators warm broad scans in the background without a banner. Historical
-  // Change is new and its window is easy to mistake for exhaustive, so make that partial coverage
-  // explicit until every candidate has bars ready.
-  return {
-    rows: resolved,
-    warnings: historicalChangeCoverageIncomplete
-      ? [
-          'Historical Change % is checking the stocks with bars ready now; more stock histories are still warming. Refresh shortly to expand coverage.',
-        ]
-      : [],
-  };
+  // Coverage is not reported: a scan that is still warming simply shows what it has, and the
+  // banner it used to raise was noise on every large scan. Provider outages still surface,
+  // through the asset-group warnings the route raises.
+  return { rows: resolved, warnings: [] };
 };

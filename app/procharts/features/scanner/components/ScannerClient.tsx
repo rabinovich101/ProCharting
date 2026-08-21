@@ -19,14 +19,12 @@ import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ASSET_GROUPS,
   SCANNER_CROSS_DEFAULT_SLOW_LENGTH,
-  SCANNER_DEFAULT_CHANGE_LOOKBACK,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_PIVOT_BARS,
-  SCANNER_MAX_CHANGE_LOOKBACK,
   SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MAX_SUPERTREND_AGE,
   SCANNER_MOVING_AVERAGE_OPERATORS,
@@ -41,7 +39,6 @@ import {
   isScannerCrossOperator,
   isScannerComparableIndicatorField,
   isScannerFieldFilterActive,
-  isScannerHistoricalChangeFilterActive,
   isScannerIndicatorField,
   isScannerLevelField,
   isScannerLevelFilterActive,
@@ -54,7 +51,6 @@ import {
   isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
   parseScannerNumber,
-  parseScannerChangeLookback,
   parseScannerPivotBars,
   parseScannerPresetDefinition,
   parseScannerSlopeLookback,
@@ -63,7 +59,6 @@ import {
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
   scannerFilterIdentity,
-  scannerChangeTimeframe,
   scannerIndicatorDefaultLine,
   scannerLevelTimeframe,
   scannerSupertrendAgeColumn,
@@ -188,9 +183,6 @@ function ScannerWorkspace() {
   const [editingLine, setEditingLine] = useState('');
   const [editingTimeframe, setEditingTimeframe] = useState<ScannerIndicatorTimeframe>(
     SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
-  );
-  const [editingChangeLookback, setEditingChangeLookback] = useState(
-    SCANNER_DEFAULT_CHANGE_LOOKBACK,
   );
   const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
   const [editingTargetLength, setEditingTargetLength] = useState('');
@@ -652,20 +644,11 @@ function ScannerWorkspace() {
         (isScannerCrossField(field) || isScannerSupertrendField(field) ? 'up' : ''),
     );
     setEditingValueTo(existing?.valueTo ?? '');
-    setEditingChangeLookback(existing?.changeLookback ?? SCANNER_DEFAULT_CHANGE_LOOKBACK);
     setPresetSearch('');
     const length = isScannerIndicatorField(field)
       ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
       : '';
     if (isScannerSupertrendField(field)) {
-      setEditingLength('');
-      setEditingLength2('');
-      setEditingLine('');
-      setEditingTimeframe(
-        (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
-          SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
-      );
-    } else if (field === 'changePercent') {
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
@@ -779,23 +762,12 @@ function ScannerWorkspace() {
 
   const applyFieldFilter = (overrides?: Partial<ScannerFieldFilter>) => {
     if (!editingField) return;
-    if (
-      editingField === 'changePercent' &&
-      parseScannerChangeLookback(editingChangeLookback) === null
-    )
-      return;
     const operator = overrides?.operator ?? editingOperator;
     const target = overrides?.target ?? editingTarget;
     const comparableIndicator = isScannerComparableIndicatorField(editingField);
     const comparesSeries = comparableIndicator && target !== 'value';
     const value = (overrides?.value ?? editingValue).trim();
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
-    if (
-      editingField === 'changePercent' &&
-      (parseScannerNumber(value) === null ||
-        (isScannerRangeOperator(operator) && parseScannerNumber(valueTo) === null))
-    )
-      return;
     // A trend-line cross screens an event, so it carries no typed number.
     const trendlineCross =
       isScannerTrendlineLevelField(editingField) && isScannerCrossOperator(operator);
@@ -859,12 +831,6 @@ function ScannerWorkspace() {
         : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
           ? { timeframe: editingTimeframe }
           : {}),
-      // Preserve the fast provider-backed daily/latest-bar filter unless the user asks for history.
-      ...(editingField === 'changePercent' &&
-      (editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME ||
-        editingChangeLookback.trim() !== SCANNER_DEFAULT_CHANGE_LOOKBACK)
-        ? { timeframe: editingTimeframe, changeLookback: editingChangeLookback.trim() }
-        : {}),
       ...(comparesSeries
         ? {
             target,
@@ -1006,10 +972,6 @@ function ScannerWorkspace() {
           : isScannerRangeOperator(filter.operator)
             ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
             : `${operatorLabel(filter.operator, isScannerComparableIndicatorField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
-    if (isScannerHistoricalChangeFilterActive(filter)) {
-      const lookback = parseScannerChangeLookback(filter.changeLookback)!;
-      return `${label} ${INDICATOR_TIMEFRAME_SUMMARIES[scannerChangeTimeframe(filter)]} ${suffix} in any of last ${lookback} ${lookback === 1 ? 'bar' : 'bars'}`;
-    }
     if (isScannerIndicatorField(filter.field)) {
       const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
       const line = filter.line
@@ -1201,14 +1163,6 @@ function ScannerWorkspace() {
       ((editingSupertrendAgeMode === 'exact' &&
         parseScannerSupertrendAge(editingSupertrendAge) === null) ||
         (editingSupertrendAllTimeframes && editingSupertrendAgeMode !== 'current')),
-  );
-  const editingChangeLookbackIncomplete = Boolean(
-    editingField === 'changePercent' && parseScannerChangeLookback(editingChangeLookback) === null,
-  );
-  const editingChangeValueIncomplete = Boolean(
-    editingField === 'changePercent' &&
-      (parseScannerNumber(editingValue) === null ||
-        (isScannerRangeOperator(editingOperator) && parseScannerNumber(editingValueTo) === null)),
   );
 
   return (
@@ -1427,51 +1381,6 @@ function ScannerWorkspace() {
                     </div>
                   ) : (
                     <div className={styles.filterEditor}>
-                      {editingField === 'changePercent' && (
-                        <>
-                          <div
-                            className={styles.indicatorParameters}
-                            aria-label="Change history parameters"
-                          >
-                            <label className={styles.parameterField}>
-                              <span>Timeframe</span>
-                              <select
-                                aria-label="Timeframe"
-                                value={editingTimeframe}
-                                onChange={(event) =>
-                                  setEditingTimeframe(
-                                    event.target.value as ScannerIndicatorTimeframe,
-                                  )
-                                }
-                              >
-                                {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
-                                  <option key={timeframe} value={timeframe}>
-                                    {INDICATOR_TIMEFRAME_LABELS[timeframe]}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <label className={styles.parameterField}>
-                              <span>Bars to check</span>
-                              <input
-                                aria-label="Bars to check"
-                                type="text"
-                                inputMode="numeric"
-                                value={editingChangeLookback}
-                                aria-invalid={editingChangeLookbackIncomplete}
-                                onChange={(event) => setEditingChangeLookback(event.target.value)}
-                                placeholder={SCANNER_DEFAULT_CHANGE_LOOKBACK}
-                              />
-                            </label>
-                          </div>
-                          <p className={styles.numericHint}>
-                            Matches when any of the last {editingChangeLookback || 'N'}{' '}
-                            close-to-close bars meets the condition. Enter 1 to{' '}
-                            {SCANNER_MAX_CHANGE_LOOKBACK} bars. Custom history uses stock bars; 1D
-                            with 1 bar keeps the live market change.
-                          </p>
-                        </>
-                      )}
                       {isScannerIndicatorField(editingField) && (
                         <div
                           className={styles.indicatorParameters}
@@ -1662,7 +1571,6 @@ function ScannerWorkspace() {
                                 className={styles.conditionRow}
                                 type="button"
                                 key={preset.id}
-                                disabled={editingChangeLookbackIncomplete}
                                 aria-pressed={selectedPresetId === preset.id}
                                 onClick={() => applyFilterPreset(preset)}
                               >
@@ -2116,8 +2024,7 @@ function ScannerWorkspace() {
                           )}
                           {NUMERIC_FILTERS.has(editingField) &&
                             !isScannerIndicatorField(editingField) &&
-                            !isScannerLevelField(editingField) &&
-                            editingField !== 'changePercent' && (
+                            !isScannerLevelField(editingField) && (
                               <p className={styles.numericHint}>
                                 Use K, M, B, or T for thousands, millions, billions, or trillions.
                               </p>
@@ -2143,8 +2050,6 @@ function ScannerWorkspace() {
                                   !editingValue.trim() &&
                                   editingSlopeFilter === null) ||
                                 editingSlopeIncomplete ||
-                                editingChangeLookbackIncomplete ||
-                                editingChangeValueIncomplete ||
                                 editingPivotBarsIncomplete ||
                                 editingSupertrendAgeIncomplete ||
                                 (isScannerCrossField(editingField) &&

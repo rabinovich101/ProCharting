@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
 
 import {
-  DEFAULT_SCANNER_FILTERS,
-  SCANNER_MAX_CHANGE_LOOKBACK,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_SLOPE_LOOKBACK,
   applyScannerQuery,
-  collectScannerChangeRequests,
   collectScannerIndicatorColumns,
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
@@ -16,19 +13,14 @@ import {
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
-  isScannerHistoricalChangeFilterActive,
   isScannerLevelFilterActive,
   isScannerSlopeFilterActive,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
-  parseScannerChangeLookback,
   parseScannerNumber,
   parseScannerPresetDefinition,
   parseScannerSearchParams,
   resolveScannerLevelValue,
-  matchesScannerFieldFilter,
-  scannerChangeColumn,
-  scannerChangeRequest,
   scannerFilterIdentity,
   scannerIndicatorColumn,
   scannerLevelColumn,
@@ -36,17 +28,10 @@ import {
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
   scannerSlopeColumn,
-  serializeScannerPresetDefinition,
   stripScannerLocalFilters,
   stripScannerSlopes,
   type ScannerRow,
 } from '../lib/scanner.ts';
-import {
-  matchesScannerBarChange,
-  requiredChangeBars,
-  scannerChangeValues,
-} from '../lib/scannerChange.ts';
-import { scannerBarCacheExpiry } from '../lib/scannerBarCache.ts';
 import {
   assertTradingViewIndexMembership,
   normalizeTradingViewTechnicals,
@@ -101,155 +86,6 @@ assert.deepEqual(SCANNER_INDICATOR_TIMEFRAMES, [
   '1W',
   '1M',
 ]);
-
-assert.equal(parseScannerChangeLookback('1'), 1);
-assert.equal(parseScannerChangeLookback('25'), 25);
-assert.equal(parseScannerChangeLookback(String(SCANNER_MAX_CHANGE_LOOKBACK)), 400);
-assert.equal(parseScannerChangeLookback('0'), null);
-assert.equal(parseScannerChangeLookback('25.5'), null);
-assert.equal(parseScannerChangeLookback(String(SCANNER_MAX_CHANGE_LOOKBACK + 1)), null);
-
-const justBeforeFiveMinuteClose = Date.parse('2026-08-21T09:34:59.500Z');
-assert.equal(
-  scannerBarCacheExpiry('5', Date.parse('2026-08-21T09:30:00.000Z'), justBeforeFiveMinuteClose),
-  Date.parse('2026-08-21T09:35:00.000Z'),
-);
-assert.equal(
-  scannerBarCacheExpiry(
-    '120',
-    Date.parse('2026-08-21T13:30:00.000Z'),
-    Date.parse('2026-08-21T15:29:00.000Z'),
-  ),
-  Date.parse('2026-08-21T15:30:00.000Z'),
-);
-assert.equal(
-  scannerBarCacheExpiry('1D', undefined, justBeforeFiveMinuteClose),
-  justBeforeFiveMinuteClose + 60 * 60 * 1000,
-);
-
-const historicalChangeFilter = {
-  field: 'changePercent',
-  operator: 'gte',
-  value: '15',
-  timeframe: '60',
-  changeLookback: '25',
-} as const;
-const historicalChangeRequest = {
-  timeframe: '60',
-  lookback: 25,
-  operator: 'gte',
-  value: 15,
-} as const;
-assert.equal(isScannerFieldFilter(historicalChangeFilter), true);
-assert.equal(isScannerHistoricalChangeFilterActive(historicalChangeFilter), true);
-assert.deepEqual(scannerChangeRequest(historicalChangeFilter), historicalChangeRequest);
-assert.deepEqual(
-  scannerChangeRequest({ ...historicalChangeFilter, valueTo: '999' }),
-  historicalChangeRequest,
-);
-assert.equal(scannerChangeRequest({ ...historicalChangeFilter, timeframe: '4H' }), null);
-assert.deepEqual(collectScannerChangeRequests([historicalChangeFilter, historicalChangeFilter]), [
-  historicalChangeRequest,
-]);
-assert.equal(scannerFilterIdentity(historicalChangeFilter), 'changePercent');
-assert.equal(isScannerFieldFilter({ ...historicalChangeFilter, changeLookback: '0' }), false);
-assert.equal(isScannerFieldFilter({ ...historicalChangeFilter, changeLookback: '401' }), false);
-assert.equal(isScannerFieldFilter({ ...historicalChangeFilter, timeframe: '4H' }), false);
-assert.equal(
-  isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '15', timeframe: '60' }),
-  false,
-);
-assert.equal(isScannerFieldFilter({ ...historicalChangeFilter, field: 'price' }), false);
-assert.equal(
-  isScannerFieldFilter({ ...historicalChangeFilter, operator: 'between', valueTo: undefined }),
-  false,
-);
-assert.deepEqual(
-  stripScannerLocalFilters([
-    historicalChangeFilter,
-    { field: 'changePercent', operator: 'gte', value: '2' },
-    { field: 'price', operator: 'gte', value: '10' },
-  ]),
-  [
-    { field: 'changePercent', operator: 'gte', value: '2' },
-    { field: 'price', operator: 'gte', value: '10' },
-  ],
-);
-
-const twentyFiveBarCloses = [100, 115, ...Array<number>(24).fill(115)];
-assert.equal(requiredChangeBars([historicalChangeRequest]), 26);
-assert.equal(matchesScannerBarChange(twentyFiveBarCloses, historicalChangeRequest), true);
-assert.equal(
-  matchesScannerBarChange(twentyFiveBarCloses, { ...historicalChangeRequest, lookback: 24 }),
-  false,
-);
-assert.equal(
-  matchesScannerBarChange(twentyFiveBarCloses, {
-    ...historicalChangeRequest,
-    operator: 'gt',
-  }),
-  false,
-);
-assert.equal(
-  matchesScannerBarChange([100, 85], {
-    ...historicalChangeRequest,
-    lookback: 1,
-    operator: 'lte',
-    value: -15,
-  }),
-  true,
-);
-assert.equal(
-  matchesScannerBarChange([100, 114], {
-    ...historicalChangeRequest,
-    lookback: 1,
-    operator: 'lt',
-  }),
-  true,
-);
-assert.equal(
-  matchesScannerBarChange([100, 115], {
-    ...historicalChangeRequest,
-    lookback: 1,
-    operator: 'eq',
-  }),
-  true,
-);
-assert.equal(
-  matchesScannerBarChange([100, 115], {
-    ...historicalChangeRequest,
-    lookback: 1,
-    operator: 'between',
-    value: 10,
-    valueTo: 20,
-  }),
-  true,
-);
-assert.equal(
-  matchesScannerBarChange([100, 105], {
-    ...historicalChangeRequest,
-    lookback: 1,
-    operator: 'outside',
-    value: 10,
-    valueTo: 20,
-  }),
-  true,
-);
-assert.equal(matchesScannerBarChange([100], historicalChangeRequest), false);
-assert.equal(
-  matchesScannerBarChange([0, 115, ...Array<number>(24).fill(115)], historicalChangeRequest),
-  false,
-);
-assert.equal(
-  matchesScannerBarChange(
-    [100, Number.NaN, ...Array<number>(24).fill(115)],
-    historicalChangeRequest,
-  ),
-  false,
-);
-assert.deepEqual(scannerChangeValues(twentyFiveBarCloses, historicalChangeRequest), {
-  [scannerChangeColumn(historicalChangeRequest)]: 1,
-});
 // Pinned to the lengths TradingView actually serves: it returns null for anything else
 // (33, 175, >300) and offers no parameterized column syntax, so this grid is the full set
 // the scanner can offer. It is the same for SMA and EMA and on every indicator timeframe.
@@ -692,63 +528,6 @@ const defaults = parseScannerSearchParams(new URLSearchParams());
 assert.deepEqual(defaults.assetGroups, ['stocks']);
 assert.equal(defaults.sort, 'quoteVolume');
 assert.equal(defaults.limit, 50);
-
-const parsedHistoricalChange = parseScannerSearchParams(
-  new URLSearchParams({ filters: JSON.stringify([historicalChangeFilter]) }),
-);
-assert.deepEqual(parsedHistoricalChange.fieldFilters, [historicalChangeFilter]);
-const serializedHistoricalChangePreset = serializeScannerPresetDefinition({
-  id: 'historical-change-preset',
-  name: 'Hourly movers',
-  filters: { ...DEFAULT_SCANNER_FILTERS, fieldFilters: [historicalChangeFilter] },
-  tableView: 'custom',
-  createdAt: 1,
-  updatedAt: 1,
-});
-assert.deepEqual(
-  parseScannerPresetDefinition(serializedHistoricalChangePreset),
-  serializedHistoricalChangePreset,
-);
-const malformedHistoricalChangeFilter = { ...historicalChangeFilter, value: 'not-a-number' };
-assert.equal(isScannerFieldFilter(malformedHistoricalChangeFilter), true);
-assert.equal(scannerChangeRequest(malformedHistoricalChangeFilter), null);
-assert.equal(matchesScannerFieldFilter(rows[0]!, malformedHistoricalChangeFilter), false);
-assert.deepEqual(
-  applyScannerQuery(rows, {
-    ...parsedHistoricalChange,
-    fieldFilters: [malformedHistoricalChangeFilter],
-  }).rows,
-  [],
-);
-const matchingHistoricalChangeRow = {
-  ...rows[0]!,
-  technicals: scannerChangeValues(twentyFiveBarCloses, historicalChangeRequest),
-};
-const nonMatchingHistoricalChangeRow = {
-  ...rows[2]!,
-  technicals: scannerChangeValues(Array<number>(26).fill(100), historicalChangeRequest),
-};
-assert.equal(matchesScannerFieldFilter(matchingHistoricalChangeRow, historicalChangeFilter), true);
-assert.equal(
-  matchesScannerFieldFilter(nonMatchingHistoricalChangeRow, historicalChangeFilter),
-  false,
-);
-assert.equal(matchesScannerFieldFilter(rows[0]!, historicalChangeFilter), false);
-assert.equal(
-  matchesScannerFieldFilter(rows[0]!, {
-    ...historicalChangeFilter,
-    operator: 'between',
-    valueTo: undefined,
-  }),
-  false,
-);
-assert.deepEqual(
-  applyScannerQuery([matchingHistoricalChangeRow, nonMatchingHistoricalChangeRow], {
-    ...defaults,
-    fieldFilters: [historicalChangeFilter],
-  }).rows.map((row) => row.symbol),
-  ['AAPL'],
-);
 
 const indexFilters = parseScannerSearchParams(
   new URLSearchParams({
