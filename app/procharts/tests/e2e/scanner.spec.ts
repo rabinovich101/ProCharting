@@ -703,30 +703,33 @@ test('shows the related unit for every manual technical value', async ({ page })
   await installMocks(page);
   await page.goto('/scanner');
 
+  const compactNumberHint = 'Use K, M, B, or T for thousands, millions, billions, or trillions.';
   const fields = [
-    ['Change %', '%'],
-    ['Price', 'USD'],
-    ['Volume', 'units'],
-    ['Relative volume', 'x'],
-    ['Average True Range (ATR)', 'USD'],
-    ['Average True Range Percent (ATR %)', '%'],
-    ['Average Directional Index (ADX)', '0–100'],
-    ['Bollinger Bands', 'USD'],
-    ['Donchian Channels', 'USD'],
-    ['Exponential Moving Average (EMA)', 'USD'],
-    ['Hull Moving Average (HMA)', 'USD'],
-    ['Ichimoku Cloud', 'USD'],
-    ['Keltner Channels', 'USD'],
-    ['MACD Level (MACD)', 'USD'],
-    ['MACD Signal', 'USD'],
-    ['Parabolic SAR', 'USD'],
-    ['Relative Strength Index (RSI)', '0–100'],
-    ['Simple Moving Average (SMA)', 'USD'],
-    ['Volume-Weighted Average Price (VWAP)', 'USD'],
-    ['Volume-Weighted Moving Average (VWMA)', 'USD'],
+    ['Change %', '%', false],
+    ['Price', 'USD', false],
+    ['Volume', 'units', true],
+    ['Relative volume', 'x', false],
+    ['Revenue', 'USD', true],
+    ['P/E ratio (TTM)', 'x', false],
+    ['Average True Range (ATR)', 'USD', false],
+    ['Average True Range Percent (ATR %)', '%', false],
+    ['Average Directional Index (ADX)', '0–100', false],
+    ['Bollinger Bands', 'USD', false],
+    ['Donchian Channels', 'USD', false],
+    ['Exponential Moving Average (EMA)', 'USD', false],
+    ['Hull Moving Average (HMA)', 'USD', false],
+    ['Ichimoku Cloud', 'USD', false],
+    ['Keltner Channels', 'USD', false],
+    ['MACD Level (MACD)', 'USD', false],
+    ['MACD Signal', 'USD', false],
+    ['Parabolic SAR', 'USD', false],
+    ['Relative Strength Index (RSI)', '0–100', false],
+    ['Simple Moving Average (SMA)', 'USD', false],
+    ['Volume-Weighted Average Price (VWAP)', 'USD', false],
+    ['Volume-Weighted Moving Average (VWMA)', 'USD', false],
   ] as const;
 
-  for (const [field, unit] of fields) {
+  for (const [field, unit, showsCompactNumberHint] of fields) {
     await addScannerFilter(page, field);
     const editor = page.getByRole('dialog', { name: `${field} filter` });
     const manualSetup = editor.getByRole('button', { name: 'Manual setup', exact: true });
@@ -737,6 +740,11 @@ test('shows the related unit for every manual technical value', async ({ page })
       'Enter value',
     );
     await expect(editor.locator(`[data-value-unit="${unit}"]`)).toHaveText(unit);
+    if (showsCompactNumberHint) {
+      await expect(editor.getByText(compactNumberHint, { exact: true })).toBeVisible();
+    } else {
+      await expect(editor.getByText(compactNumberHint, { exact: true })).toHaveCount(0);
+    }
     await editor.getByRole('button', { name: 'Close filters' }).click();
   }
 });

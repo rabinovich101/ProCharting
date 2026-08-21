@@ -599,6 +599,34 @@ const FILTER_INPUT_UNITS: Partial<Record<ScannerFilterField, string>> = {
 const filterInputUnit = (field: ScannerFilterField) =>
   isScannerIndicatorField(field) ? INDICATOR_INPUT_UNITS[field] : FILTER_INPUT_UNITS[field];
 
+const COMPACT_NUMBER_INPUT_HINT =
+  'Use K, M, B, or T for thousands, millions, billions, or trillions.';
+
+/**
+ * Compact notation is useful for large totals, not for every numeric value. Keep this allowlist
+ * narrow so percentages, prices, ratios, oscillators, ratings, and technical values never inherit
+ * quantity guidance just because their input is numeric.
+ */
+const COMPACT_NUMBER_HINT_FIELDS = new Set<ScannerFilterField>([
+  'volume',
+  'quoteVolume',
+  'averageVolume10d',
+  'averageVolume30d',
+  'premarketVolume',
+  'postmarketVolume',
+  'marketCap',
+  'enterpriseValue',
+  'floatShares',
+  'sharesOutstanding',
+  'employees',
+  'totalRevenue',
+  'grossProfit',
+  'netIncome',
+]);
+
+const filterInputHint = (field: ScannerFilterField) =>
+  COMPACT_NUMBER_HINT_FIELDS.has(field) ? COMPACT_NUMBER_INPUT_HINT : undefined;
+
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   gt: 'Greater than',
   gte: 'Greater than or equal',
@@ -1392,6 +1420,7 @@ export {
   TARGET_LINE_LABELS,
   contextualFilterPresetSet,
   filterInputPlaceholder,
+  filterInputHint,
   filterInputType,
   filterInputUnit,
   matchingPresetId,
