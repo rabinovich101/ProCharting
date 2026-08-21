@@ -2136,7 +2136,9 @@ Manual numeric inputs follow the same metadata boundary. `scanner-config.ts` kee
 USD-denominated market/price/technical values use `USD`, quantities identify units or shares,
 ratios use `x`, RSI/ADX show `0–100`, and analyst rating shows `1–5`. The technical-indicator map is
 exhaustive at the `ScannerIndicatorField` type boundary, so adding an indicator requires an explicit
-unit decision. These labels are presentational and aria-hidden; raw values, accessible input names,
+unit decision. Contextual input help follows a separate allowlist: the K/M/B/T compact-number hint is
+shown only for traded/financial totals, share counts, and employee counts, never merely because a
+field is numeric. These labels and hints are presentational; raw values, accessible input names,
 filter serialization, provider requests, and numeric parsing remain unchanged.
 
 Index selection is an isolated boundary: `ScannerIndexSelector.tsx` owns the

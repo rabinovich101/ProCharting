@@ -3937,3 +3937,58 @@ Implementation choices:
   contained the user's unformatted in-progress earnings documentation, while historical nested
   Markdown makes `todo.md` non-idempotent under the current formatter. Only the intentional doc
   hunks remain changed.
+
+---
+
+# Scanner Manual-Value Help Audit — 2026-08-21
+
+## Goal
+
+Ensure every scanner Manual setup field shows only guidance that applies to its value. In
+particular, Change % and technical indicators must not inherit the K/M/B/T compact-number sentence
+intended for large totals such as market capitalization and volume.
+
+## Source audit and architecture decisions
+
+- [x] Trace the remaining compact-number sentence to the broad `NUMERIC_FILTERS` render condition in
+      `ScannerClient.tsx`; Change % satisfies that condition even though compact suffix guidance is
+      unrelated to a percentage.
+- [x] Review the numeric catalog by purpose. Compact notation is meaningful only for traded-volume,
+      business-total, share-count, and employee-count fields; percentage, price, ratio, rating,
+      oscillator, level-distance, and technical-indicator values should not show this sentence.
+
+Implementation choices:
+
+- Keep purpose-specific help metadata beside the existing placeholder and unit metadata in
+  `scanner-config.ts`, and let the client render help only when that helper returns text.
+- Use an allowlist for compact-number fields so newly added numeric filters do not silently inherit
+  unrelated guidance.
+- Preserve compact-suffix parsing for every numeric field; this change controls contextual help only
+  and does not modify filter values, saved presets, provider requests, or result calculations.
+
+## Checklist
+
+- [x] Add purpose-specific Manual setup help metadata and remove the broad numeric-field condition.
+- [x] Extend Playwright coverage so Change %, all numeric technical indicators, and non-compact
+      representative fields reject the K/M/B/T sentence while relevant total fields retain it.
+- [x] Update `ARCHITECTURE.md` with the contextual-help contract.
+- [x] Run focused/full scanner Playwright, browser DevTools checks, TypeScript, touched-file lint and
+      format checks, and `git diff --check`.
+- [x] Review and clean generated artifacts, complete the review below, commit, push, and confirm the
+      task changes are clean without disturbing unrelated work.
+
+## Review
+
+- Replaced the broad numeric-field condition with a narrow compact-total allowlist. The K/M/B/T
+  sentence remains on volume, traded value, average/pre-/post-market volume, market/enterprise value,
+  share counts, employees, revenue, gross profit, and net income only.
+- Confirmed percentage, price, ratio, rating, oscillator, level-distance, and technical-indicator
+  fields receive no compact-number sentence. Parsing and saved filter values are unchanged.
+- Extended the browser regression to verify Change %, Price, Relative volume, P/E, and every numeric
+  technical indicator reject the sentence while Volume, Revenue, and Market capitalization retain it.
+- Verification passed: the focused pair and all 34 scanner Chromium tests, TypeScript, touched-file
+  ESLint and Prettier, and `git diff --check`. Live agent-browser/DevTools inspection showed Change %
+  with only its `%` unit, Volume with its related compact-number guidance, and no browser errors.
+- Removed generated Playwright results and stopped the temporary browser/server sessions. Final diff
+  review kept the user's unrelated earnings, Change-timeframe, table, provider, and `output/` work
+  outside this task's commit.

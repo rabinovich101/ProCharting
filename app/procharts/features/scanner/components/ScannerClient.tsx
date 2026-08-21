@@ -103,13 +103,13 @@ import {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
-  NUMERIC_FILTERS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,
   TABLE_COLUMNS,
   TARGET_LABELS,
   TARGET_LINE_LABELS,
   contextualFilterPresetSet,
+  filterInputHint,
   filterInputPlaceholder,
   filterInputType,
   filterInputUnit,
@@ -1168,6 +1168,7 @@ function ScannerWorkspace() {
     !editingTrendlineCross &&
     (!editingComparesSeries || isScannerPercentOperator(editingOperator));
   const editingInputUnit = editingField ? filterInputUnit(editingField) : undefined;
+  const editingInputHint = editingField ? filterInputHint(editingField) : undefined;
   const slopeField: ScannerSlopeField | null =
     editingField &&
     isScannerSlopeField(editingField) &&
@@ -2096,13 +2097,9 @@ function ScannerWorkspace() {
                               is always a fresh one.
                             </p>
                           )}
-                          {NUMERIC_FILTERS.has(editingField) &&
-                            !isScannerIndicatorField(editingField) &&
-                            !isScannerLevelField(editingField) && (
-                              <p className={styles.numericHint}>
-                                Use K, M, B, or T for thousands, millions, billions, or trillions.
-                              </p>
-                            )}
+                          {editingInputHint && (
+                            <p className={styles.numericHint}>{editingInputHint}</p>
+                          )}
                           <div className={styles.editorActions}>
                             {editingFilterIdentity && (
                               <button
