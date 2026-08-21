@@ -58,6 +58,7 @@ import {
   resolveScannerLevelValue,
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
+  scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerIndicatorDefaultLine,
   scannerLevelTimeframe,
@@ -80,7 +81,7 @@ import {
   type ScannerPreset,
   type ScannerRow,
   type ScannerSlopeField,
-  type ScannerSortKey,
+  type ScannerSort,
   type ScannerTableView,
 } from '@/lib/scanner';
 import { AuthGate } from '@/features/auth/components/AuthGate';
@@ -500,7 +501,7 @@ function ScannerWorkspace() {
   // component leaves every one of its props identical and `React.memo` can skip
   // the whole table. Without that the memo is decorative.
   const changeSort = useCallback(
-    (sort: ScannerSortKey) => {
+    (sort: ScannerSort) => {
       updateFilters({
         sort,
         direction: filters.sort === sort && filters.direction === 'desc' ? 'asc' : 'desc',
@@ -1077,8 +1078,33 @@ function ScannerWorkspace() {
         resolve: (row: ScannerRow) => resolveScannerSupertrendAge(row, timeframe),
       },
     ]);
-    return tableView === 'custom' && (levelColumns.length > 0 || supertrendColumns.length > 0)
-      ? [...TABLE_COLUMNS.custom, ...levelColumns, ...supertrendColumns]
+    // A Change % chip on another timeframe earns its own sortable column, like the S/R levels.
+    const changePercentColumns: ScannerTableColumn[] = activeFieldFilters
+      .filter(
+        (filter) =>
+          filter.field === 'changePercent' &&
+          isScannerFieldFilterActive(filter) &&
+          scannerChangePercentColumn(filter.timeframe) !== undefined,
+      )
+      .map((filter) => {
+        const columnKey = scannerChangePercentColumn(filter.timeframe)!;
+        return {
+          key: columnKey,
+          label: FILTER_RAIL_LABELS.changePercent ?? FILTER_LABELS.changePercent,
+          sublabel: INDICATOR_TIMEFRAME_SUMMARIES[filter.timeframe as ScannerIndicatorTimeframe],
+          format: 'percent' as const,
+          numeric: true,
+          tone: 'change' as const,
+          sort: columnKey,
+          resolve: (row: ScannerRow) => {
+            const value = row.technicals?.[columnKey];
+            return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+          },
+        };
+      });
+    return tableView === 'custom' &&
+      (levelColumns.length > 0 || supertrendColumns.length > 0 || changePercentColumns.length > 0)
+      ? [...TABLE_COLUMNS.custom, ...levelColumns, ...supertrendColumns, ...changePercentColumns]
       : TABLE_COLUMNS[tableView];
   }, [activeFieldFilters, tableView]);
 

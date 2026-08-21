@@ -56,6 +56,77 @@ servers initialize and expose tools after the update.
 
 ---
 
+# Scanner: sortable/exportable per-timeframe Change % column — 2026-08-21
+
+## Goal
+
+Follow-up to the timeframe-capable Change % filter: sorting and CSV/PDF export still covered only
+the daily Change % column. Give an active non-default Change % chip its own sortable,
+exportable table column (`change|<tf>`), the way Supertrend and S/R chips already do.
+
+## Plan and checklist
+
+Server — `app/procharts/lib/scanner.ts`:
+
+- [x] New `ScannerChangePercentColumn` (`change|${string}`) and `ScannerSort` (= fixed keys ∪
+      dynamic change columns); `ScannerFilterState.sort` widened accordingly.
+- [x] `scannerSortChangePercentColumn()` parses/whitelists a `change|<tf>` sort key (unknown
+      timeframes rejected); `parseScannerSearchParams` accepts it, else falls back to
+      `quoteVolume`; `isScannerFilterState` accepts it for preset persistence.
+- [x] `applyScannerQuery` sorts a dynamic key by the merged `row.technicals['change|<tf>']`
+      value; rows missing the value sort last on both directions.
+
+Export — `app/procharts/lib/scannerTable.ts`:
+
+- [x] `ScannerTableColumn.key`/`sort` accept the dynamic change keys; every `change|<tf>` column
+      registered with format `percent` and a technicals resolve.
+- [x] `parseScannerExportColumns` accepts a change column only while the matching Change %
+      filter is active and rejects a forged/mismatched format — same contract as Supertrend.
+
+UI — `features/scanner/components/ScannerClient.tsx` (+ `ScannerResultsTable.tsx`):
+
+- [x] Active non-default Change % chips append a `Chg %` column (timeframe sublabel, `percent`,
+      `tone: 'change'`, `sort: columnKey`) to the custom view; sort handler/prop types widened.
+
+Tests:
+
+- [x] `tests/scanner.test.mts`: sort-key parsing/whitelist, URL parse + fallback, asc/desc sort
+      on technicals, missing-value ordering, preset persistence acceptance.
+- [x] `tests/scanner-export.test.mts`: reconnect/CSV output for `change|1W`; forged (no filter,
+      default-timeframe, wrong format) rejection.
+- [x] `tests/e2e/scanner.spec.ts`: extended the non-default-timeframe test — dynamic header
+      renders, clicking it issues `/api/scanner?…&sort=change|1W`.
+- [x] Run unit + e2e suites; typecheck/lint the touched sources.
+
+Docs/review:
+
+- [x] Update `ARCHITECTURE.md` scanner section.
+- [x] Add review summary below.
+
+## Review
+
+- `lib/scanner.ts` — `ScannerSort` widens the sort contract with `change|<tf>` keys;
+  `scannerSortChangePercentColumn` validates the `change` prefix and whitelists the timeframe
+  against `SCANNER_INDICATOR_TIMEFRAMES`; URL/preset parsing accept the dynamic keys (invalid
+  ones fall back to `quoteVolume`); sorting reads the merged technicals value with
+  missing-values-last tie-breaking.
+- `lib/scannerTable.ts` — the dynamic columns register once per indicator timeframe with format
+  `percent` and a technicals resolve; export parsing ties a `change|<tf>` column to an active
+  matching filter and rejects anything else, exactly the Supertrend evidence-column contract.
+- `ScannerClient.tsx`/`ScannerResultsTable.tsx` — each active non-default Change % chip appends
+  its sortable `Chg % <tf>` column to the custom view; the static daily/weekly/monthly
+  performance columns are untouched.
+- Out of scope (unchanged): the MCP `scan_market` sort validation still lists only the fixed
+  keys; the daily Change % column keeps its existing behavior everywhere.
+
+Verification: `test:scanner` and `test:scanner-export` unit suites green (new cases pin sort-key
+parsing/whitelisting, technicals sorting, export reconnect + forged-column rejection);
+`tsc --noEmit` and ESLint clean on the touched sources; full `tests/e2e/scanner.spec.ts` green
+(34/34), with the extended test driving the dialog, asserting the new column header and that
+clicking it sends `sort=change|1W`.
+
+---
+
 # Scanner: Change % filter on all timeframes — 2026-08-21
 
 ## Goal

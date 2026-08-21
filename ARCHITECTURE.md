@@ -2307,7 +2307,11 @@ Change % is the one non-indicator field that also takes a timeframe: the default
 daily change reads the row's own `changePercent`, while any other interval is
 requested as TradingView's `change|<tf>` scan column (for example `change|1W`)
 through the same technicals merge, and the filter dialog exposes the standard
-timeframe selector for it.
+timeframe selector for it. An active non-default Change % chip also contributes
+its own column to the custom table view, keyed `change|<tf>`; that key is a
+first-class sort (`ScannerSort = ScannerSortKey | change|<tf>`) that orders by the
+merged technicals value, and the column is accepted by the CSV/PDF export parser
+only while the matching filter is active, mirroring the Supertrend columns.
 
 SMA Cross and EMA Cross are latest-bar signals rather than persistent
 above/below states. Each active calculation requests fast and slow values for

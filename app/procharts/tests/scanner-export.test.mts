@@ -218,6 +218,54 @@ test('rejects forged or mismatched Supertrend export columns', () => {
   );
 });
 
+test('reconnects a per-timeframe Change % column to its active filter', async () => {
+  const filter: ScannerFieldFilter = {
+    field: 'changePercent',
+    operator: 'gte',
+    value: '2',
+    timeframe: '1W',
+  };
+  const columns = parseScannerExportColumns(
+    [{ key: 'change|1W', label: 'Chg %', sublabel: '1W', format: 'percent' }],
+    [filter],
+  );
+  assert.ok(columns);
+
+  const weeklyRow: ScannerRow = { ...row, technicals: { 'change|1W': 4.25 } };
+  assert.equal(formatScannerTableValue(weeklyRow, columns[0]!), '+4.25%');
+  assert.equal(formatScannerTableValue(row, columns[0]!), '—');
+
+  const csv = await createScannerCsv({
+    rows: [weeklyRow],
+    columns,
+    title: 'Weekly movers',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+  });
+  assert.match(csv, /"Chg % \(1W\)"/);
+  assert.match(csv, /"\+4\.25%"/);
+});
+
+test('rejects forged or mismatched Change % export columns', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'changePercent',
+    operator: 'gte',
+    value: '2',
+    timeframe: '1W',
+  };
+  const changeColumn = { key: 'change|1W', label: 'Chg %', format: 'percent' };
+  assert.equal(parseScannerExportColumns([changeColumn], []), null);
+  // The daily default has no dynamic column: it rides the fixed `changePercent` key.
+  assert.equal(
+    parseScannerExportColumns([changeColumn], [{ ...filter, timeframe: '1D' }]),
+    null,
+  );
+  assert.equal(
+    parseScannerExportColumns([{ ...changeColumn, format: 'change' }], [filter]),
+    null,
+  );
+});
+
 test('accepts the current Custom and Income statement view columns', () => {
   const columns = parseScannerExportColumns(
     [
