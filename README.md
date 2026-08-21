@@ -163,8 +163,9 @@ https://procharts.thefiscalwire.com/api/mcp
 ```
 
 It requires no repository checkout, local build, Node.js installation, API key,
-or authentication. See [Public Hosted Installation](#public-hosted-installation)
-for the quickest setup. Public availability does not change the license terms.
+or authentication. See the [public MCP guide](https://procharts.thefiscalwire.com/docs/mcp-server)
+or [Public Hosted Installation](#public-hosted-installation) for the quickest setup. Public
+availability does not change the license terms.
 
 ### Available Tools
 
@@ -174,18 +175,29 @@ for the quickest setup. Public availability does not change the license terms.
 | `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                               |
 | `backtest_proscript` | Fetch candles from Binance, Bybit, or Yahoo Finance and return backtest metrics, trades, and an equity curve. |
 
-The tools below drive the durable multi-symbol backtester behind `/backtester`
-and need a configured host — see [Durable Backtester Tools](#durable-backtester-tools).
+The US-stock tools below cover universe selection, server-cached ProScript scans, and the durable
+multi-symbol backtester behind `/backtester`. See
+[Service-Backed US-Stock Tools](#service-backed-us-stock-tools) for their availability rules.
 
 | Tool                       | Purpose                                                                                                   |
 | -------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list.                            |
+| `scan_us_stocks_proscript` | Evaluate any selected ProScript entry or exit signal across server-cached US-stock history.               |
 | `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id. |
 | `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                     |
 | `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.    |
 | `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                     |
 | `cancel_us_backtest`       | Request cancellation of a run.                                                                            |
 | `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                       |
+
+`scan_us_stocks_proscript` is synchronous, stateless, and read-only. It defaults to the Russell
+3000, the `enterLong` signal, `1d` bars, and 300 bars of history. A request can instead provide
+explicit symbols or choose an index and market-cap universe, evaluate any declared entry or exit
+signal, and sort matches by a named strategy series. Every result uses one common completed `asOf`
+bar and reports cached-history coverage; callers receive matches and evidence, not a durable run,
+SSH access, database credentials, or server environment variables. The
+[public MCP guide](https://procharts.thefiscalwire.com/docs/mcp-server#scan-any-proscript-condition)
+includes the complete `SPREAD 50/150 v6` example.
 
 `backtest_proscript` is synchronous and tests one symbol, returning full detail
 including an equity curve. `start_us_backtest` is asynchronous and tests up to
@@ -197,17 +209,18 @@ The server does not place trades or connect to brokerage accounts. Market data
 comes from public, keyless provider endpoints, and ProScript runs inside the
 existing sandboxed, no-`eval` execution boundary.
 
-### Durable Backtester Tools
+### Service-Backed US-Stock Tools
 
-The seven `*_us_*` tools talk to a market-data service over HTTP, so they are
-advertised only where they can actually run:
+`scan_us_stocks_proscript` and the five durable-run tools talk to a configured market-data service
+over HTTP. The scanner is advertised whenever that service is available; durable-run tools are
+additionally restricted to the trusted local stdio transport. For a local stdio server:
 
-| Environment                                    | Tools listed                                                |
-| ---------------------------------------------- | ----------------------------------------------------------- |
-| Nothing set                                    | The three core tools, plus `screen_us_stocks` and the guide |
-| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL` | …plus the three read-only run tools                         |
-| …and `PROCHARTING_MCP_ENABLE_RUNS=1`           | …plus `start_us_backtest` and `cancel_us_backtest`          |
-| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`     | …and `start_us_backtest` accepts `scope: "full"`            |
+| Environment                                    | Tools listed                                                               |
+| ---------------------------------------------- | -------------------------------------------------------------------------- |
+| Nothing set                                    | The three core tools, plus `screen_us_stocks` and the guide                |
+| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL` | …plus `scan_us_stocks_proscript` and the three read-only durable-run tools |
+| …and `PROCHARTING_MCP_ENABLE_RUNS=1`           | …plus `start_us_backtest` and `cancel_us_backtest`                         |
+| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`     | …and `start_us_backtest` accepts `scope: "full"`                           |
 
 | Variable                            | Meaning                                                                                                                                     |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -218,10 +231,10 @@ advertised only where they can actually run:
 | `PROCHARTING_MCP_ENABLE_FULL_SCOPE` | `1` allows whole-universe runs. Only one may be active across a deployment, and 1d is the finest timeframe.                                 |
 | `PROCHARTING_MCP_TIMEOUT_MS`        | Per-request timeout. Defaults to 20000.                                                                                                     |
 
-**A durable run sends the strategy source to the configured host.** That is
-inherent — the run is executed and stored there. The other tools keep the local
-stdio guarantee below. Point `MARKET_DATA_URL` at your own service if the source
-must not leave your infrastructure.
+**An arbitrary-condition scan or durable run sends the strategy source to the configured host.**
+The scanner evaluates it synchronously without creating or storing a durable run; a durable
+backtest is executed and stored there. The other tools keep the local stdio guarantee below. Point
+`MARKET_DATA_URL` at your own service if the source must not leave your infrastructure.
 
 ```bash
 claude mcp add procharting-local \
@@ -241,10 +254,10 @@ receives this token.
 
 ### Choose a Transport
 
-| Transport   | Best for                                                  | Requirements                               | Data path                                                                                                                                                                                                        |
-| ----------- | --------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hosted HTTP | Recommended public setup with no clone, build, or API key | A client that supports Streamable HTTP MCP | Tool arguments are sent to the public ProCharting host.                                                                                                                                                          |
-| Local stdio | Development, strategy privacy, and self-hosted workflows  | Repository checkout, Node.js, and a build  | Strategy code and computation stay on your machine; market requests go directly to public providers. The durable backtester tools are the exception — see [Durable Backtester Tools](#durable-backtester-tools). |
+| Transport   | Best for                                                  | Requirements                               | Data path                                                                                                                                                                                                                                 |
+| ----------- | --------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosted HTTP | Recommended public setup with no clone, build, or API key | A client that supports Streamable HTTP MCP | Tool arguments are sent to the public ProCharting host.                                                                                                                                                                                   |
+| Local stdio | Development, strategy privacy, and self-hosted workflows  | Repository checkout, Node.js, and a build  | Core strategy code and computation stay on your machine; market requests go directly to public providers. Service-backed scans and durable runs are the exceptions — see [Service-Backed US-Stock Tools](#service-backed-us-stock-tools). |
 
 Do not configure both transports under the same server name. Use local stdio
 when strategies or parameters should not be sent to a hosted service.
@@ -329,11 +342,11 @@ connect directly; a browser page cannot call the endpoint cross-origin. For a
 self-hosted deployment, replace the hostname with the HTTPS origin serving
 ProCharting and keep `/api/mcp` as the path.
 
-The public deployment currently exposes the core scan, validation, and
-single-symbol backtest tools plus the read-only durable-backtester tools. It
-does not allow starting or cancelling durable multi-symbol runs. Those write
-tools remain opt-in for a self-hosted or local stdio configuration as described
-in [Durable Backtester Tools](#durable-backtester-tools).
+The public deployment exposes the core scan, validation, and single-symbol backtest tools,
+`screen_us_stocks`, `get_us_backtest_guide`, and the read-only, stateless
+`scan_us_stocks_proscript` tool. It exposes no durable-run tools; starting, inspecting, and
+cancelling durable multi-symbol runs remain local-stdio capabilities as described in
+[Service-Backed US-Stock Tools](#service-backed-us-stock-tools).
 
 If `procharting` is already registered as a local stdio server, either keep
 that registration and use `procharting-public` as the hosted name, or remove it
@@ -542,7 +555,8 @@ restart the client.
 | Market data requests fail                              | Confirm internet access and retry later; upstream public providers can rate-limit requests or experience outages.                                                  |
 | A client rejects the hosted URL                        | Confirm that the client supports streamable HTTP MCP. Otherwise use the local stdio transport.                                                                     |
 | JSON configuration does not load                       | Validate the JSON, escape Windows backslashes, and merge the entry without replacing the client's existing `mcpServers` object.                                    |
-| `The durable US-stock backtester is not configured`    | Set `PROCHARTING_API_URL` or `MARKET_DATA_URL` in the server's environment. See [Durable Backtester Tools](#durable-backtester-tools).                             |
+| `scan_us_stocks_proscript` is missing                  | Set `PROCHARTING_API_URL` or `MARKET_DATA_URL` in the local server's environment. The hosted server is already configured.                                         |
+| `The durable US-stock backtester is not configured`    | Set `PROCHARTING_API_URL` or `MARKET_DATA_URL` in the server's environment. See [Service-Backed US-Stock Tools](#service-backed-us-stock-tools).                   |
 | `start_us_backtest` is missing or refuses to run       | Set `PROCHARTING_MCP_ENABLE_RUNS=1`, and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1` for whole-universe runs. Both are off by default because starting a run is a write. |
 | A durable run reports many failed symbols              | The cache holds less than 90% of the requested bars for those symbols. Lower `bars`, or call `list_us_backtest_results` with `status: "error"` to see which ones.  |
 | Results come back with a `warning` about ranking       | The market-data service predates result sorting and answered in symbol order. Upgrade it, or page through the run.                                                 |

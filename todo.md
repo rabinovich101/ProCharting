@@ -4096,3 +4096,39 @@ Implementation choices:
   Pagefind, MCP bundle, service build, and Playwright artifacts were removed afterward.
 - Final staging must include only this scanner's files/hunks; the user's pre-existing earnings,
   scanner-table, stock-symbol test, and `output/` work remain untouched and uncommitted.
+
+# MCP scanner README and docs verification — 2026-08-21
+
+## Goal and approach
+
+Verify that both public documentation surfaces describe the arbitrary-condition MCP stock scanner,
+then correct any stale tool-advertisement, service-boundary, or privacy language without changing
+the scanner implementation.
+
+## Checklist
+
+- [x] Compare the docs page and README against the MCP tool registry and hosted HTTP scope.
+- [x] Add the missing scanner contract, defaults, result semantics, and service-backed behavior to
+      `README.md`.
+- [x] Correct the docs capability summary so it matches the hosted endpoint's non-durable scope.
+- [x] Run Markdown formatting/diff checks and render the public docs page in Chromium with DevTools
+      console/network inspection.
+- [x] Review the scoped diff, remove generated artifacts, complete the review below, commit, push,
+      and confirm unrelated user work remains untouched.
+
+## Review
+
+- Added `scan_us_stocks_proscript` to the README tool catalog with its Russell 3000, `enterLong`,
+  `1d`, and 300-bar defaults; explicit-symbol/index/market-cap universes; named-series sorting;
+  common-`asOf` coverage evidence; and stateless, read-only result contract.
+- Replaced the old ten-tool/environment description with the actual registry rules: the scanner is
+  service-backed, local stdio durable tools retain their configuration gates, and anonymous hosted
+  HTTP exposes no durable-run tools.
+- Corrected privacy language so both arbitrary-condition scans and durable runs disclose when
+  strategy source reaches a configured host, while preserving the distinction that scans are not
+  persisted as durable runs.
+- Confirmed the deployed docs page already contains the scanner and complete SPREAD example. The
+  updated local page also renders the corrected durable-tool wording with no horizontal overflow or
+  browser warnings/errors.
+- Verification passed: README/MDX Prettier, `git diff --check`, the Next.js production build, and
+  both Chromium docs tests at desktop and 390px mobile widths.
