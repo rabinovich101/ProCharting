@@ -4041,3 +4041,58 @@ Implementation choices:
   failed requests, or 4xx/5xx responses.
 - Removed `.next`, the generated Pagefind index, and Playwright test results after verification. The
   pre-existing earnings, scanner, stock-symbol test, and `output/` changes remain outside this task.
+
+# Public arbitrary-condition MCP stock scanner — 2026-08-21
+
+## Goal and architecture
+
+Let an MCP user submit a ProScript condition and scan server-cached US-stock history without giving
+that user SSH, database, environment-variable, or direct market-data-service access.
+
+Implementation choices:
+
+- Add one public, stateless `scan_us_stocks_proscript` MCP tool. A caller selects an entry/exit
+  signal from their strategy and may choose an index/market-cap universe or explicit symbols;
+  Russell 3000 is the bounded default.
+- Compile the strategy once in the private market-data service, evaluate the selected rule on a
+  single best-covered completed timestamp, and return only matches plus aggregate coverage and
+  freshness metadata. Do not create durable run ids or persist user input/results.
+- Keep database queries parameterized and batch symbols through indexed `(venue, symbol, interval,
+  time)` lookups. Restrict broad scans to `1d`, `1w`, and `1M`, at most 3,000 symbols and 1,500 bars,
+  with bounded source, response page, request body, and request timeout limits.
+- Preserve the existing deployment boundary: the public MCP handler calls the private service (or
+  the existing app proxy), while its response exposes no host, credential, database URL, or SSH
+  detail.
+
+## Checklist
+
+- [x] Export a lightweight ProScript latest-signal evaluator with named-series evidence.
+- [x] Add batched candle reads and a bounded, read-only market-data screening service.
+- [x] Expose the service through `POST /screens/proscript` and the existing app proxy boundary.
+- [x] Add the public MCP client, handler, schema, dispatch, and hosted-scope advertisement rules.
+- [x] Add focused engine, screening-service, HTTP-route, and MCP contract tests.
+- [x] Update `ARCHITECTURE.md` with the new trust boundary and evaluation semantics.
+- [x] Run TypeScript, lint/format, focused/full tests, Playwright and browser DevTools validation,
+      then remove generated artifacts.
+- [x] Review the scoped diff, complete the review below, commit, push, and confirm task files are
+      clean without staging unrelated user work.
+
+## Review
+
+- Added the public `scan_us_stocks_proscript` MCP tool with Russell 3000 defaults, optional
+  index/market-cap or explicit-symbol universes, selected-signal evaluation, named-series sorting,
+  pagination, common-bar freshness, and coverage evidence. No durable run or direct infrastructure
+  access is created.
+- Added a private read-only service endpoint that compiles once, selects the best-covered completed
+  timestamp, reads indexed candle tails in bounded batches, and caps source, universe, bars, body,
+  response, concurrency, and simultaneous scans. Still-forming daily/weekly/monthly bars are excluded.
+- Added engine, service, HTTP, MCP and documentation-browser regressions. The complete app and
+  market-data test suites, root TypeScript, supported touched-source ESLint, scoped Prettier,
+  `git diff --check`, the market-data/app/MCP production builds, and two Chromium documentation tests
+  passed. Root ESLint does not include market-data or `.mts` test files; those passed their own
+  compiler/tests and Prettier checks.
+- Live in-app browser/DevTools verification rendered the exact SPREAD example at
+  `/docs/mcp-server`, found no horizontal overflow, and recorded no console warnings/errors. Build,
+  Pagefind, MCP bundle, service build, and Playwright artifacts were removed afterward.
+- Final staging must include only this scanner's files/hunks; the user's pre-existing earnings,
+  scanner-table, stock-symbol test, and `output/` work remain untouched and uncommitted.

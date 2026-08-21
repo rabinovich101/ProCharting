@@ -30,6 +30,7 @@ interface BacktesterBase {
 
 const PATHS = {
   service: {
+    proscriptScreen: '/screens/proscript',
     universe: '/backtests/universe',
     create: '/backtests',
     run: (id: string) => `/backtests/${id}`,
@@ -38,6 +39,7 @@ const PATHS = {
     cancel: (id: string) => `/backtests/${id}/cancel`,
   },
   app: {
+    proscriptScreen: '/api/backtester/proscript-screen',
     universe: '/api/backtester/universe',
     create: '/api/backtester/runs',
     run: (id: string) => `/api/backtester/runs/${id}`,
@@ -105,7 +107,11 @@ const readError = async (response: Response): Promise<string> => {
  * not be collapsed: the selected-run limit is an advisory lock that answers 429,
  * while the single active full-universe run is a unique index that answers 409.
  */
-const raiseForStatus = async (response: Response, id?: string): Promise<never> => {
+const raiseForStatus = async (
+  response: Response,
+  id?: string,
+  operation: 'backtest' | 'screen' = 'backtest',
+): Promise<never> => {
   const serviceError = await readError(response);
   if (response.status === 400) {
     throw new Error(serviceError || 'The backtester rejected the request.');
@@ -131,6 +137,11 @@ const raiseForStatus = async (response: Response, id?: string): Promise<never> =
   }
   if (response.status === 429) {
     const retryAfter = response.headers.get('retry-after') ?? '30';
+    if (operation === 'screen') {
+      throw new Error(
+        `${serviceError || 'The ProScript scanner is busy.'} Retry in ${retryAfter} seconds.`,
+      );
+    }
     throw new Error(
       `${serviceError || 'The backtester queue is full.'} At most ` +
         `${BACKTESTER_MAX_ACTIVE_SELECTED_RUNS} selected-symbol runs may be active at once. ` +
@@ -149,9 +160,16 @@ interface BacktesterRequest {
   body?: unknown;
   /** Only for the message of a 404. */
   runId?: string;
+  operation?: 'backtest' | 'screen';
 }
 
-const backtesterFetch = async <T>({ path, query, body, runId }: BacktesterRequest): Promise<T> => {
+const backtesterFetch = async <T>({
+  path,
+  query,
+  body,
+  runId,
+  operation = 'backtest',
+}: BacktesterRequest): Promise<T> => {
   const base = resolveBacktesterBase();
   const url = new URL(`${base.origin}${path}`);
   const accessToken = base.style === 'app' ? appAccessToken() : null;
@@ -180,6 +198,11 @@ const backtesterFetch = async <T>({ path, query, body, runId }: BacktesterReques
     });
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') {
+      if (operation === 'screen') {
+        throw new Error(
+          `The ProScript stock scanner did not answer within ${Math.round(timeoutMs() / 1000)}s at ${base.origin}.`,
+        );
+      }
       // A timed-out request says nothing about the run, which is durable and
       // keeps going server-side.
       throw new Error(
@@ -187,10 +210,12 @@ const backtesterFetch = async <T>({ path, query, body, runId }: BacktesterReques
           'Any run that was already created is unaffected — poll it with get_us_backtest.',
       );
     }
-    throw new Error(`The backtester at ${base.origin} is unreachable.`);
+    throw new Error(
+      `${operation === 'screen' ? 'The ProScript stock scanner' : 'The backtester'} at ${base.origin} is unreachable.`,
+    );
   }
 
-  if (!response.ok) await raiseForStatus(response, runId);
+  if (!response.ok) await raiseForStatus(response, runId, operation);
   return (await response.json()) as T;
 };
 
@@ -282,6 +307,58 @@ export interface CreateBacktesterRunBody {
   startTime?: number;
   endTime?: number;
 }
+
+export interface ProScriptScreenRequest {
+  source: string;
+  signal: 'enterLong' | 'exitLong' | 'enterShort' | 'exitShort';
+  timeframe: '1d' | '1w' | '1M';
+  requestedBars: number;
+  symbols: string[];
+  sortBy?: string;
+  direction?: 'asc' | 'desc';
+  offset?: number;
+  limit?: number;
+}
+
+export interface ProScriptScreenResource {
+  title: string;
+  signal: ProScriptScreenRequest['signal'];
+  timeframe: ProScriptScreenRequest['timeframe'];
+  requestedBars: number;
+  asOf: number | null;
+  universeSize: number;
+  coverage: {
+    withHistory: number;
+    atAsOf: number;
+    evaluated: number;
+    insufficientBars: number;
+    failed: number;
+  };
+  matched: number;
+  offset: number;
+  limit: number;
+  nextOffset: number | null;
+  sortBy: string;
+  direction: 'asc' | 'desc';
+  series: string[];
+  rows: Array<{
+    symbol: string;
+    time: number;
+    matchingRuleLines: number[];
+    values: Record<string, number | null>;
+  }>;
+}
+
+export const fetchProScriptScreen = async (
+  body: ProScriptScreenRequest,
+): Promise<ProScriptScreenResource> => {
+  const base = resolveBacktesterBase();
+  return backtesterFetch<ProScriptScreenResource>({
+    path: PATHS[base.style].proscriptScreen,
+    body,
+    operation: 'screen',
+  });
+};
 
 /**
  * The current universe version, which `scope: "full"` must echo exactly. Fetched

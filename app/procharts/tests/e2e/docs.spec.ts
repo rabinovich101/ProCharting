@@ -133,6 +133,13 @@ test.describe('ProCharting documentation', () => {
     await expect(
       page.getByRole('heading', { level: 2, name: 'Any other MCP client' }),
     ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 2, name: 'Scan any ProScript condition' }),
+    ).toBeVisible();
+    await expect(page.locator('pre').filter({ hasText: 'SPREAD 50/150 v6' })).toContainText(
+      'enter long when FAST >= SLOW and slope_ok and pole_ok',
+    );
+    await expect(page.getByText(/MCP users receive results, not SSH access/)).toBeVisible();
 
     await sidebar.getByRole('link', { name: 'Python SDK overview', exact: true }).click();
     await expect(page).toHaveURL(/\/docs\/python-sdk$/);

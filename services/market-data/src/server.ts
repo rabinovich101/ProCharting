@@ -24,9 +24,18 @@ import { config } from './config.ts';
 import { dedupeAndSort, isVenue, toTuple, validateCandle, type Candle } from './types.ts';
 import { loadBacktestUniverse } from './universe.ts';
 import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
+import {
+  ProScriptScreenValidationError,
+  createProScriptScreenApi,
+  type ProScriptScreenApi,
+  type ProScriptScreenInput,
+} from './proscript-screen.ts';
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 export const BACKTEST_CREATE_MAX_BODY_BYTES = 128 * 1024;
+export const PROSCRIPT_SCREEN_MAX_BODY_BYTES = 256 * 1024;
+const PROSCRIPT_SCREEN_MAX_IN_FLIGHT = 2;
+let proscriptScreensInFlight = 0;
 const MAX_INGEST_ROWS = 50_000;
 const TIME_PARAM_PATTERN = /^\d{10,16}$/;
 const BACKTEST_QUERY_MAX_LENGTH = 64;
@@ -122,6 +131,52 @@ const sendBacktestError = (res: http.ServerResponse, error: unknown) => {
   }
   console.error('[market-data] backtest request failed:', error);
   return sendJson(res, 500, { error: 'Backtest request failed.' });
+};
+
+const handleProScriptScreen = async (
+  screens: ProScriptScreenApi,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+) => {
+  let payload: ProScriptScreenInput;
+  try {
+    const raw = await readBody(request, PROSCRIPT_SCREEN_MAX_BODY_BYTES);
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new SyntaxError('Expected an object.');
+    }
+    payload = parsed as ProScriptScreenInput;
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return sendJson(res, 413, {
+        error: `ProScript screen requests are limited to ${PROSCRIPT_SCREEN_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+      });
+    }
+    return sendJson(res, 400, { error: 'Invalid JSON body.' });
+  }
+
+  if (proscriptScreensInFlight >= PROSCRIPT_SCREEN_MAX_IN_FLIGHT) {
+    return sendJson(
+      res,
+      429,
+      { error: 'The ProScript scanner is busy. Retry shortly.' },
+      { 'retry-after': '5' },
+    );
+  }
+  proscriptScreensInFlight += 1;
+  try {
+    return sendJson(res, 200, await screens.scan(payload), {
+      'cache-control': 'private, no-store',
+    });
+  } catch (error) {
+    if (error instanceof ProScriptScreenValidationError) {
+      return sendJson(res, 400, { error: error.message });
+    }
+    console.error('[market-data] ProScript screen failed:', error);
+    return sendJson(res, 500, { error: 'ProScript screen failed.' });
+  } finally {
+    proscriptScreensInFlight -= 1;
+  }
 };
 
 const parseCandleRows = (value: unknown): Candle[] => {
@@ -457,10 +512,13 @@ const handleCancelBacktest = async (
 
 export interface ServerOptions {
   backtests?: BacktestApi;
+  proscriptScreens?: ProScriptScreenApi;
 }
 
 export const createServer = (db: Db, options: ServerOptions = {}): http.Server => {
-  const backtests = options.backtests ?? createBacktestApi(db, loadBacktestUniverse());
+  const universe = loadBacktestUniverse();
+  const backtests = options.backtests ?? createBacktestApi(db, universe);
+  const proscriptScreens = options.proscriptScreens ?? createProScriptScreenApi(db, universe);
   return http.createServer(async (request, res) => {
     const startedAt = Date.now();
     try {
@@ -483,6 +541,9 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);
+      }
+      if (url.pathname === '/screens/proscript' && request.method === 'POST') {
+        return await handleProScriptScreen(proscriptScreens, request, res);
       }
       if (url.pathname === '/backtests/universe' && request.method === 'GET') {
         return handleBacktestUniverse(backtests, url, res);

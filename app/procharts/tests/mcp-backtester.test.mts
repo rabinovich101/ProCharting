@@ -141,6 +141,7 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
     'backtest_proscript',
     'validate_proscript',
     'screen_us_stocks',
+    'scan_us_stocks_proscript',
     'start_us_backtest',
     'get_us_backtest',
     'list_us_backtest_results',
@@ -203,7 +204,7 @@ test('durable tools are advertised only where they can run', async () => {
   );
 
   await withEnv({ MARKET_DATA_URL: 'http://service.test', ...runsOn }, () => {
-    assert.equal(listMcpTools().length, 10);
+    assert.equal(listMcpTools().length, 11);
     return Promise.resolve();
   });
 });
@@ -220,6 +221,7 @@ test('the anonymous HTTP scope never serves the durable-backtester tools', async
       'backtest_proscript',
       'validate_proscript',
       'screen_us_stocks',
+      'scan_us_stocks_proscript',
       'get_us_backtest_guide',
     ]);
 
@@ -231,14 +233,18 @@ test('the anonymous HTTP scope never serves the durable-backtester tools', async
       'list_us_backtest_trades',
     ]) {
       await assert.rejects(
-        callMcpTool(name, { runId: RUN_ID, scope: 'selected', source: SOURCE, timeframe: '1d' }, scope),
+        callMcpTool(
+          name,
+          { runId: RUN_ID, scope: 'selected', source: SOURCE, timeframe: '1d' },
+          scope,
+        ),
         /not available over this server/,
         `${name} must be refused on the anonymous HTTP scope`,
       );
     }
 
     // The stdio scope is unchanged — it is the caller's own machine.
-    assert.equal(listMcpTools().length, 10);
+    assert.equal(listMcpTools().length, 11);
   });
 });
 
@@ -866,6 +872,84 @@ test('a run with failed symbols explains itself as coverage, not performance', a
         summary: Record<string, unknown>;
       };
       assert.deepEqual(verbose.summary.longPerformance, { netProfit: 1 });
+    });
+  } finally {
+    await stub.close();
+  }
+});
+
+test('the public ProScript stock scan stays synchronous, read-only and credential-free', async () => {
+  const stub = await startStub((call) => {
+    assert.equal(call.method, 'POST');
+    assert.equal(call.path, '/screens/proscript');
+    return {
+      body: {
+        title: 'SPREAD 50/150 v6',
+        signal: 'enterLong',
+        timeframe: '1d',
+        requestedBars: 300,
+        asOf: Date.UTC(2026, 7, 6),
+        universeSize: 2,
+        coverage: { withHistory: 2, atAsOf: 2, evaluated: 2, insufficientBars: 0, failed: 0 },
+        matched: 1,
+        offset: 0,
+        limit: 25,
+        nextOffset: null,
+        sortBy: 'POLE',
+        direction: 'desc',
+        series: ['FAST', 'SLOW', 'RET25', 'POLE'],
+        rows: [
+          {
+            symbol: 'AAPL',
+            time: Date.UTC(2026, 7, 6),
+            matchingRuleLines: [12],
+            values: { close: 221.123456, FAST: 210.123456, SLOW: 190, POLE: 0.345678 },
+          },
+        ],
+      },
+    };
+  });
+  try {
+    await withEnv({ MARKET_DATA_URL: stub.origin }, async () => {
+      const result = (await callMcpTool('scan_us_stocks_proscript', {
+        source: `strategy "SPREAD 50/150 v6"
+FAST = sma(close, 50)
+SLOW = sma(close, 150)
+RET25 = close / close[25] - 1
+POLE = highest(RET25, 15)
+enter long when FAST >= SLOW and POLE >= 0.30`,
+        symbols: ['aapl', 'msft'],
+        signal: 'enterLong',
+        sortBy: 'POLE',
+        direction: 'desc',
+      })) as Record<string, unknown>;
+
+      assert.deepEqual(stub.calls[0]!.body, {
+        source: `strategy "SPREAD 50/150 v6"
+FAST = sma(close, 50)
+SLOW = sma(close, 150)
+RET25 = close / close[25] - 1
+POLE = highest(RET25, 15)
+enter long when FAST >= SLOW and POLE >= 0.30`,
+        signal: 'enterLong',
+        timeframe: '1d',
+        requestedBars: 300,
+        symbols: ['AAPL', 'MSFT'],
+        sortBy: 'POLE',
+        direction: 'desc',
+        offset: 0,
+        limit: 25,
+      });
+      assert.equal(result.asOf, '2026-08-06T00:00:00.000Z');
+      assert.equal(result.matched, 1);
+      const rows = result.rows as Array<{ symbol: string; values: Record<string, number> }>;
+      assert.equal(rows[0]!.symbol, 'AAPL');
+      assert.equal(rows[0]!.values.close, 221.1235);
+      assert.equal(rows[0]!.values.POLE, 0.3457);
+      assert.doesNotMatch(
+        JSON.stringify(result),
+        /MARKET_DATA_URL|DATABASE_URL|SSH_HOST|databaseUrl|127\.0\.0\.1/,
+      );
     });
   } finally {
     await stub.close();
