@@ -743,7 +743,6 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
   },
   changePercent: {
     title: 'Price change %',
-    context: '1 day',
     manualLabel: 'Manual setup',
     presets: MOVEMENT_PRESETS,
   },

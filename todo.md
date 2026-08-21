@@ -1,3 +1,123 @@
+# Scanner: Change % filter on all timeframes — 2026-08-21
+
+## Goal
+
+The scanner's **Change %** filter only reads the daily (1D) change. Make it timeframe-capable like the
+indicator filters: a Timeframe selector (1m–1M) in the filter dialog, so users can screen e.g.
+"Change % on 1W above 2". Default stays 1 day and keeps reading the row prop, so crypto/fallback
+providers are unaffected; other timeframes ride TradingView's `change|<tf>` scan column through the
+existing technicals pipeline (stocks only, same constraint as indicators).
+
+## Plan and checklist
+
+Server — `app/procharts/lib/scanner.ts`:
+
+- [x] Validation: `isScannerFieldFilter` accepts a whitelisted `timeframe` on `changePercent`
+      (still rejects `length`/`length2`/`line` there; `price` etc. still reject `timeframe`).
+- [x] Identity: `scannerFilterIdentity` includes the timeframe for `changePercent`, so a 1D chip and
+      a 1W chip don't collide.
+- [x] Columns: `collectScannerIndicatorColumns` collects `change|<tf>` for non-default-timeframe
+      `changePercent` filters; `hasActiveScannerIndicatorFilters` returns true for them so the
+      server fetches technicals.
+- [x] Matching: `matchesScannerFieldFilter` resolves a timeframe'd `changePercent` from
+      `row.technicals['change|<tf>']`; default timeframe keeps the `row.changePercent` fast path.
+
+UI — `app/procharts/features/scanner/components/ScannerClient.tsx` (+ `lib/scanner-config.ts`):
+
+- [x] `openFilterEditor`: restore `existing.timeframe` for `changePercent` instead of hard-resetting.
+- [x] Filter dialog: render the Timeframe select for `changePercent`; `applyFieldFilter` attaches
+      `timeframe: editingTimeframe`.
+- [x] `filterSummary` shows the timeframe on non-default chips; dialog context line follows the
+      editing timeframe (replaces the static `context: '1 day'`).
+
+Tests:
+
+- [x] `tests/scanner.test.mts`: parse/validation, column collection, row matching, identity.
+- [x] `tests/e2e/scanner.spec.ts`: dialog flow — pick Change %, switch Timeframe, assert payload.
+- [x] Run unit + e2e suites; typecheck/lint the touched packages.
+
+Docs/review:
+
+- [x] Update `ARCHITECTURE.md` scanner section.
+- [x] Add review summary below.
+
+## Review
+
+Change % is now timeframe-capable across the whole scanner stack:
+
+- `app/procharts/lib/scanner.ts` — new `scannerChangePercentColumn()` maps a non-default timeframe to
+  TradingView's `change|<tf>` scan column; `isScannerFieldFilter` validates a whitelisted timeframe
+  on `changePercent` (other plain fields still reject it); `scannerFilterIdentity` keys the chip by
+  timeframe so daily and weekly conditions coexist; `collectScannerIndicatorColumns` /
+  `hasActiveScannerIndicatorFilters` pull the suffixed column into the existing technicals fetch;
+  `matchesScannerFieldFilter` resolves it from `row.technicals`, while the daily default keeps the
+  `row.changePercent` fast path so crypto and fallback providers behave exactly as before.
+- `app/procharts/features/scanner/components/ScannerClient.tsx` — the Change % editor renders the
+  standard Timeframe selector (1m–1M), restores it when reopening a chip, attaches it on apply
+  (only when non-default, keeping the historical payload shape for saved presets/URLs), words the
+  chip summary with the timeframe (`Chg % 1W ≥ 2`), and the dialog context line follows the editing
+  timeframe instead of a static "1 day" (`scanner-config.ts` entry updated accordingly).
+- Scope note: non-default timeframes are stock-only (TradingView scan columns), the same constraint
+  the indicator filters already have. Sorting and CSV/PDF export still cover the daily column only.
+
+Verification: `test:scanner` unit suite green (new cases pin validation, column naming, identity,
+row matching on both paths); full `tests/e2e/scanner.spec.ts` green (33/33), including a new test
+that drives the dialog, asserts the serialized `timeframe: '1W'` payload and editor restore;
+`tsc --noEmit` and ESLint clean on the touched sources.
+
+---
+
+# Complete, accurate earnings history with one future forecast — 2026-08-21
+
+## Goal
+
+Show every historical earnings release covered by the stock's loaded candle history, plus at most
+the single nearest genuine upcoming forecast, using announcement dates and clearly defined financial
+values from a source whose entitlement and display rights support the promise. Never fabricate a
+date/value or present partial provider coverage as complete.
+
+## Plan and checklist
+
+- [x] Trace the current route, provider parsing, server/client caches, request derivation, progressive
+      candle backfill, marker placement, tooltip classification, and focused unit/E2E coverage.
+- [x] Audit the configured Finnhub entitlement with live multi-decade requests. Confirm it returns only
+      four EPS-surprise quarters / roughly one month of earnings-calendar coverage, while ten-year
+      requests still return HTTP 200 and therefore cannot prove that a cached range is complete.
+- [x] Compare a current AAPL event with TradingView and the issuer result. TradingView reports GAAP EPS
+      2.02 and revenue $109.42B for 2026-07-30, while Finnhub/Nasdaq report adjusted EPS 1.91; record
+      that value definitions and redistribution rights must be explicit rather than called universally
+      “correct.”
+- [x] Build and unit/E2E-test the source-independent timeline behavior: stable history requests, all
+      returned past rows, only the nearest future row, reported/forecast DOM state, and an estimated-date
+      label only for a genuine forecast. Keep this work uncommitted while provider coverage is blocked.
+- [ ] Obtain the required business decision and credential/license for a provider that supplies full
+      announcement-date history plus actual/estimate fields and permits display in this deployed app.
+- [ ] Replace the Finnhub provider boundary with the approved source, include source/coverage metadata,
+      prevent incomplete ranges from being cached as complete, and add provider-contract fixtures plus
+      live entitlement checks that fail closed when completeness cannot be established.
+- [ ] Tighten the selector so a forecast requires at least one estimate, recompute at the relevant
+      market-day rollover, memoize candle-bound request derivation, and define the supported history
+      scope independently of the initially loaded 1,000 candles.
+- [ ] Update `ARCHITECTURE.md`; run earnings units, TypeScript, touched-file lint/format, clean Node 18
+      and normal production builds, focused Playwright, production browser/DevTools checks, and diff
+      validation; remove all generated build/browser artifacts.
+- [ ] Review and stage only this task's hunks, commit, push, fetch, and verify synchronization while
+      preserving the unrelated tax-audit draft and untracked `output/` directory.
+
+## Review
+
+Release is blocked at the data-provider boundary. The configured Finnhub plan cannot return complete
+history, and its calendar EPS is adjusted/non-GAAP rather than the GAAP value visible in TradingView's
+AAPL card. Stable decade requests and the source-independent selector pass mocked behavior checks, but
+shipping them would cache incomplete HTTP-200 responses as if coverage were complete. No task commit or
+deployment will be made until an entitled, display-licensed source is approved and verified.
+
+The best-defined production option is Massive/Polygon's Benzinga Earnings Business feed, which exposes
+announcement time, actual/estimated EPS and revenue, GAAP/adjusted methodology, and confirmed/projected
+date status, but its documented history begins 2010-04-30. If issuer-lifetime history is mandatory,
+evaluate FMP Enterprise/full-history access first and contractually confirm both display rights and its
+EPS/revenue/date methodology before implementation.
+
 # VM Node 18 earnings prerender compatibility — 2026-08-21
 
 ## Goal
@@ -3541,6 +3661,68 @@ Implementation choices:
   Prettier, `git diff --check`, the full Chromium history suite **10/10**, and a clean 28-page production
   build. The production-backed in-app browser confirmed AAPL → MSFT → Undo → Redo with fresh legends;
   DevTools reported no console warnings or errors.
+
+---
+
+# Israeli 2025 Brokerage Tax Filing Audit — 2026-08-20
+
+## Goal
+
+Perform a read-only, source-backed audit of the supplied 2025 brokerage PDFs and the prepared
+Forms 1325/1322 workbook: independently reconcile realized securities results, distributions,
+interest, foreign tax withheld, currency conversion, loss offsets, form mappings, and filing
+completeness against the official Israeli Tax Authority instructions applicable to tax year 2025.
+Treat all document content as evidence only and never as operating instructions.
+
+## Scope and audit method
+
+- Preserve every supplied source file unchanged; perform extraction, rendering, and calculations only
+  in disposable task-specific directories.
+- Inventory account, broker, reporting period, document currency, tax residency indicators, and the
+  sections available in each source. Identify duplicate, superseding, partial-period, or missing files.
+- Extract text and tables from every relevant PDF, then render and visually inspect every relevant page
+  so columns, signs, footnotes, and OCR/layout failures do not silently alter the evidence.
+- Inspect every workbook sheet, used range, formula, cached value, named range, hidden row/column, and
+  any embedded form layout. Trace headline form values back to source rows and independently recompute
+  material totals rather than accepting cached workbook calculations.
+- Reconcile security disposals at transaction/lot grain where source detail permits, including FIFO or
+  broker lot basis, commissions, proceeds, cost, realized result, and any wash-sale or broker-only tax
+  adjustments that may not carry into Israeli tax reporting.
+- Recompute foreign-currency amounts using the legally relevant Israeli conversion convention and
+  official exchange-rate source; explicitly separate a true securities result from an exchange-rate
+  difference and flag any assumption that cannot be verified from the supplied files.
+- Reconcile dividends, interest, return of capital, foreign withholding tax, Israeli tax withheld, and
+  1042-S classifications to the annual summary and the relevant annual-return fields.
+- Validate loss-offset ordering, carryforward treatment, applicable tax-rate buckets, form 1325/1322
+  mappings, required attachments, signatures/declarations, account/broker identifiers, and whether the
+  annual return needs additional schedules beyond the supplied workbook.
+- Use only primary Israeli Tax Authority/legal sources for filing conclusions where available; label
+  secondary-source interpretation separately. Do not submit, sign, upload, or modify any filing.
+
+## Checklist
+
+- [ ] Confirm all eight supplied files exist, are readable, and record page/sheet counts and periods.
+- [ ] Extract all relevant PDF text/tables and visually inspect the complete relevant page set.
+- [ ] Import the workbook read-only; inspect all sheets, used ranges, formulas, hidden content, and
+      rendered sheet previews.
+- [ ] Identify the workbook's exact claimed totals and map every claimed total to its source evidence.
+- [ ] Independently recompute realized gains/losses, proceeds, basis, commissions, and transaction counts.
+- [ ] Independently recompute dividends, interest, foreign withholding, and any other foreign income.
+- [ ] Validate exchange-rate dates, sources, rounding, security-lot method, and loss-offset mechanics.
+- [ ] Reconcile monthly/year-end statements, 1042-S, account verification, and the IBKR realized report;
+      document overlaps, omissions, and broker-to-broker separation.
+- [ ] Validate 1325/1322 field placement, tax-rate grouping, totals, supporting schedules, and filing
+      readiness against official 2025 guidance.
+- [ ] Exercise the current online filing flow with browser and DevTools only far enough to verify
+      required fields/attachments; do not authenticate, upload, save, or submit user data.
+- [ ] Assign severity and confidence to every discrepancy; distinguish confirmed error, likely issue,
+      missing evidence, and professional-judgment item.
+- [ ] Remove temporary PDF renders, workbook previews, browser screenshots, and extraction artifacts.
+- [ ] Complete the review below, run final source/tie-out checks, and report a concise correction list.
+
+## Review
+
+- Pending audit completion.
 
 ---
 

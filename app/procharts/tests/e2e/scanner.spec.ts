@@ -820,7 +820,7 @@ test('opens subject-specific preset menus from the filter catalog', async ({ pag
   const changeEditor = page.getByRole('dialog', { name: 'Change % filter' });
   await expect(changeEditor).toHaveAttribute('id', 'scanner-filter-dialog');
   await expect(changeEditor.getByText('Price change %', { exact: true })).toBeVisible();
-  await expect(changeEditor.getByText('1 day', { exact: true })).toBeVisible();
+  await expect(changeEditor.locator('span').getByText('1 day', { exact: true })).toBeVisible();
   const aboveFive = changeEditor.getByRole('button').filter({ hasText: 'Above 5%' });
   await expect(aboveFive.getByText('Above 5%', { exact: true })).toBeVisible();
   await expect(aboveFive.getByText('Moderate up', { exact: true })).toBeVisible();
@@ -1153,6 +1153,41 @@ test('discovers canonical indicator names and restores indicator parameters', as
   await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
   await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gt');
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('190');
+});
+
+test('screens Change % on a non-default timeframe', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Change %');
+  const editor = page.getByRole('dialog', { name: 'Change % filter' });
+  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
+  await expect(timeframe).toHaveValue('1D');
+  await timeframe.selectOption('1W');
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
+  await editor.getByRole('textbox', { name: 'Value' }).fill('2');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'changePercent');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
+  ]);
+
+  // The chip carries the timeframe, and reopening the editor restores it.
+  await page.getByRole('button', { name: /Chg % 1W/ }).click();
+  const restoredEditor = page.getByRole('dialog', { name: 'Change % filter' });
+  await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1W');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');
+  await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('2');
 });
 
 test('builds and restores a Bollinger Bands comparison from the filter catalog', async ({

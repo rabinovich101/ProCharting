@@ -2247,6 +2247,11 @@ TradingView's fixed 10-session calculation, exposes timeframe only, reads daily
 as `relative_volume_10d_calc|60` for other intervals. Legacy
 `relativeVolume10d` filters remain valid at the API/MCP boundary and migrate to
 canonical daily Relative Volume when a saved UI preset is loaded.
+Change % is the one non-indicator field that also takes a timeframe: the default
+daily change reads the row's own `changePercent`, while any other interval is
+requested as TradingView's `change|<tf>` scan column (for example `change|1W`)
+through the same technicals merge, and the filter dialog exposes the standard
+timeframe selector for it.
 
 SMA Cross and EMA Cross are latest-bar signals rather than persistent
 above/below states. Each active calculation requests fast and slow values for

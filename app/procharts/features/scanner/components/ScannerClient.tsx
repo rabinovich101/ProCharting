@@ -688,7 +688,13 @@ function ScannerWorkspace() {
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
-      setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
+      // Change % is the one plain field with a timeframe; every other field stays daily-only.
+      setEditingTimeframe(
+        field === 'changePercent'
+          ? ((existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
+              SCANNER_DEFAULT_INDICATOR_TIMEFRAME)
+          : SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
     }
     setEditingSlopeOperator(isScannerSlopeField(field) ? (existing?.slopeOperator ?? '') : '');
     setEditingSlopeLookback(existing?.slopeLookback ?? '');
@@ -830,7 +836,11 @@ function ScannerWorkspace() {
         ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
         : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
           ? { timeframe: editingTimeframe }
-          : {}),
+          : // Change % keeps its historical no-timeframe shape on the default daily interval.
+            editingField === 'changePercent' &&
+              editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+            ? { timeframe: editingTimeframe }
+            : {}),
       ...(comparesSeries
         ? {
             target,
@@ -1001,6 +1011,18 @@ function ScannerWorkspace() {
         .filter(Boolean)
         .join(' ');
     }
+    if (filter.field === 'changePercent') {
+      const changeTimeframe = filter.timeframe as ScannerIndicatorTimeframe | undefined;
+      return [
+        label,
+        changeTimeframe && changeTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+          ? INDICATOR_TIMEFRAME_SUMMARIES[changeTimeframe]
+          : '',
+        suffix,
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
     return `${label} ${suffix}`;
   };
 
@@ -1128,7 +1150,10 @@ function ScannerWorkspace() {
     : null;
   const editingDialogTitle =
     contextualPresetSet?.title ?? (editingField ? FILTER_LABELS[editingField] : 'Filters');
-  const editingDialogContext = contextualPresetSet?.context;
+  const editingDialogContext =
+    editingField === 'changePercent'
+      ? INDICATOR_TIMEFRAME_LABELS[editingTimeframe]
+      : contextualPresetSet?.context;
   const manualLabel = comparableIndicatorField ? 'Manual setup' : contextualPresetSet?.manualLabel;
   const editingComparesSeries = comparableIndicatorField !== null && editingTarget !== 'value';
   /** A trend-line cross screens the bar price goes through the line, so there is nothing to type. */
@@ -1458,6 +1483,29 @@ function ScannerWorkspace() {
                                 changeEditingTimeframe(
                                   event.target.value as ScannerIndicatorTimeframe,
                                 )
+                              }
+                            >
+                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                      {editingField === 'changePercent' && (
+                        <div
+                          className={styles.indicatorParameters}
+                          aria-label="Change % parameters"
+                        >
+                          <label className={styles.parameterField}>
+                            <span>Timeframe</span>
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
                               }
                             >
                               {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
