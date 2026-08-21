@@ -1933,6 +1933,11 @@ html, body {
   outline: 0;
   width: 100%;
 }
+.pc-scanner-filter-search:focus-within,
+.pc-scanner-filter-panel-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
 .pc-scanner-filter-control,
 .pc-scanner-filter-add,
 .pc-scanner-filter-reset {
@@ -2085,7 +2090,7 @@ html, body {
 .pc-scanner-filter-option:hover,
 .pc-scanner-filter-option.is-hover { background: var(--surface-2); }
 
-@media (max-width: 520px) {
+@media (max-width: 720px) {
   .pc-scanner-filter-command { overflow-x: auto; }
   .pc-scanner-filter-search { flex-basis: 160px; }
   .pc-scanner-filter-reset { margin-left: 0; }
