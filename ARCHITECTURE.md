@@ -2667,6 +2667,9 @@ cache ends at this optional route boundary and never breaks candle loading or ch
 `useStockEarningsEvents` derives date-window requests only for stock panes, coalesces identical
 symbol/range requests across panes and Strict Mode remounts, ignores results for superseded
 subscribers, and keeps a bounded six-hour completed-request cache with an expiry refresh timer.
+Its deterministic request, pane-symbol, and event ordering sorts fresh array copies with the
+Node 18-compatible `sort` API; the VM build prerenders this client boundary on the server, so
+ES2023-only array methods cannot execute here while Node 18 remains a supported deployment runtime.
 Normal expiry triggers an immediate refresh. Requested entries still missing or expired after a
 load pass use a one-minute retry timer, including when an entry expires while another refresh is
 still pending, so a transient failure cannot strand stale data.
