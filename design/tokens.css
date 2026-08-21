@@ -40,6 +40,9 @@
   --positive: #c2ef4e;   /* live feed, buy                             */
   --negative: #fa7faa;   /* offline, sell                              */
   --warn: #fae07a;       /* stale / connecting feed dot                */
+  --chart-event-positive: #089981; /* reported earnings beat marker     */
+  --chart-event-negative: #f23645; /* reported earnings miss marker     */
+  --chart-event-estimated: #a855f7; /* future/estimated earnings marker */
 
   /* Dense/ledger tones — the same two semantic roles at a second luminance, for
    * 11px numerals on --surface-1 and on the --surface-2 row-hover fill. On dark
@@ -276,6 +279,9 @@
   --positive: #16846d;
   --negative: #c84274;
   --warn: #b98a12;
+  --chart-event-positive: #089981;
+  --chart-event-negative: #f23645;
+  --chart-event-estimated: #7c3aed;
 
   /* Re-tuned on paper: the chart tones above are built for large saturated marks
    * on --surface-0 and fall under 4.5:1 at 11px on --surface-1/--surface-2. */

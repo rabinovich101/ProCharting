@@ -65,6 +65,7 @@ const expectValidOhlcvResponse = async (response: Response) => {
 const installMarketMocks = async (
   page: Page,
   getStockCandles = (_requestUrl: URL) => createMockCandles(),
+  getEarningsEvents: (_requestUrl: URL) => unknown[] = () => [],
 ) => {
   await page.addInitScript(() => {
     class MockWebSocket {
@@ -281,6 +282,18 @@ const installMarketMocks = async (
       const requestUrl = new URL(route.request().url());
       await route.fulfill({
         body: JSON.stringify(getStockCandles(requestUrl)),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/stocks/earnings',
+    async (route) => {
+      const requestUrl = new URL(route.request().url());
+      await route.fulfill({
+        body: JSON.stringify({ events: getEarningsEvents(requestUrl) }),
         contentType: 'application/json',
         status: 200,
       });
@@ -507,6 +520,148 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await page.getByRole('button', { name: 'Watchlist, details, and news' }).click();
   await expect(page.getByRole('dialog', { name: 'Sign up' })).toBeVisible();
   await expect(page.getByText('Sign up to use watchlists.')).toBeVisible();
+});
+
+test('stock earnings markers cross TradingView two-pixel zoom boundary', async ({ page }) => {
+  const start = Date.UTC(2023, 0, 2);
+  const candles = Array.from({ length: 480 }, (_unused, index) => {
+    const open = 80 + index * 0.04;
+    const close = open + (index % 2 === 0 ? 0.8 : -0.5);
+    return [
+      start + index * 86_400_000,
+      open,
+      Math.max(open, close) + 1,
+      Math.min(open, close) - 1,
+      close,
+      900_000 + index * 100,
+    ];
+  });
+  const eventDate = new Date(candles[400]![0]!).toISOString().slice(0, 10);
+  const eventYear = Number(eventDate.slice(0, 4));
+
+  await installMarketMocks(
+    page,
+    () => candles,
+    () => [
+      {
+        id: `AAPL:${eventDate}:${eventYear}:1`,
+        symbol: 'AAPL',
+        date: eventDate,
+        hour: 'amc',
+        epsActual: 1.25,
+        epsEstimate: 1.1,
+        revenueActual: 1_250_000_000,
+        revenueEstimate: 1_180_000_000,
+        year: eventYear,
+        quarter: 1,
+      },
+    ],
+  );
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Show widget bar' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Stocks' }).click();
+  await page.getByLabel('Search symbols').fill('AAPL');
+  await page.getByRole('option', { name: /AAPL.*Apple Inc/i }).click();
+
+  const markerLayer = page.locator('[data-earnings-markers="true"]');
+  const marker = page.locator('[data-earnings-marker="true"]');
+  await expect(markerLayer).toHaveAttribute('data-markers-visible', 'true');
+  expect(Number(await markerLayer.getAttribute('data-bar-spacing'))).toBeGreaterThan(2);
+  await expect(marker).toHaveCount(1);
+  await expect(marker).toHaveAttribute('data-event-state', 'positive');
+
+  const [markerBox, priceRowBox] = await Promise.all([
+    marker.boundingBox(),
+    page.locator('.chart-price-pane-row').first().boundingBox(),
+  ]);
+  expect(markerBox).not.toBeNull();
+  expect(priceRowBox).not.toBeNull();
+  expect(markerBox!.width).toBe(22);
+  expect(markerBox!.height).toBe(22);
+  const plotBottom = Number(await markerLayer.getAttribute('data-plot-bottom'));
+  expect(
+    Math.abs(markerBox!.y + markerBox!.height - (priceRowBox!.y + plotBottom - 2)),
+  ).toBeLessThanOrEqual(1);
+
+  await marker.focus();
+  await expect(marker).toBeFocused();
+  await expect(marker).toHaveAttribute('aria-expanded', 'true');
+  const tooltip = page.getByRole('tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText('Earnings & Revenue');
+  await expect(tooltip).toContainText('After market close');
+  await expect(tooltip).toContainText('EPS');
+  await expect(tooltip).toContainText('Revenue');
+  await expect(tooltip).toContainText('1.25');
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toHaveCount(0);
+
+  await marker.click();
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toHaveCount(0);
+
+  const navigationToolbar = page.getByRole('toolbar', { name: /Chart navigation for pane/ });
+  const initialSpacing = Number(await markerLayer.getAttribute('data-bar-spacing'));
+  await navigationToolbar.getByRole('button', { name: 'Zoom out' }).click({ force: true });
+  await expect(markerLayer).toHaveAttribute('data-markers-visible', 'false');
+  const hiddenSpacing = Number(await markerLayer.getAttribute('data-bar-spacing'));
+
+  expect(initialSpacing).toBeGreaterThanOrEqual(2);
+  expect(hiddenSpacing).toBeLessThan(2);
+  await expect(marker).toHaveCount(0);
+
+  await navigationToolbar.getByRole('button', { name: 'Zoom in' }).click({ force: true });
+  await expect(markerLayer).toHaveAttribute('data-markers-visible', 'true');
+  expect(Number(await markerLayer.getAttribute('data-bar-spacing'))).toBeGreaterThanOrEqual(2);
+  await expect(marker).toHaveCount(1);
+
+  const markerWheelBox = await marker.boundingBox();
+  expect(markerWheelBox).not.toBeNull();
+  await page.mouse.move(
+    markerWheelBox!.x + markerWheelBox!.width * 0.5,
+    markerWheelBox!.y + markerWheelBox!.height * 0.5,
+  );
+  const spacingBeforeWheel = Number(await markerLayer.getAttribute('data-bar-spacing'));
+  await page.mouse.wheel(0, 1_000);
+  await expect
+    .poll(async () => Number(await markerLayer.getAttribute('data-bar-spacing')))
+    .not.toBe(spacingBeforeWheel);
+  await expect(markerLayer).toHaveAttribute('data-markers-visible', 'false');
+  await expect(marker).toHaveCount(0);
+
+  await page.mouse.wheel(0, -1_000);
+  await expect(markerLayer).toHaveAttribute('data-markers-visible', 'true');
+  await expect(marker).toHaveCount(1);
+
+  const plotBottomBeforeResize = Number(await markerLayer.getAttribute('data-plot-bottom'));
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  await page.setViewportSize({
+    width: viewport!.width + 160,
+    height: viewport!.height + 100,
+  });
+  await expect
+    .poll(async () => Number(await markerLayer.getAttribute('data-plot-bottom')))
+    .not.toBe(plotBottomBeforeResize);
+  const [resizedMarkerBox, resizedPriceRowBox] = await Promise.all([
+    marker.boundingBox(),
+    page.locator('.chart-price-pane-row').first().boundingBox(),
+  ]);
+  expect(resizedMarkerBox).not.toBeNull();
+  expect(resizedPriceRowBox).not.toBeNull();
+  expect(resizedMarkerBox!.width).toBe(22);
+  expect(resizedMarkerBox!.height).toBe(22);
+  const resizedPlotBottom = Number(await markerLayer.getAttribute('data-plot-bottom'));
+  expect(
+    Math.abs(
+      resizedMarkerBox!.y +
+        resizedMarkerBox!.height -
+        (resizedPriceRowBox!.y + resizedPlotBottom - 2),
+    ),
+  ).toBeLessThanOrEqual(1);
 });
 
 test('authenticated stock details use stock-specific key stats', async ({ page }) => {

@@ -1,3 +1,68 @@
+# TradingView-matched earnings event markers — 2026-08-20
+
+## Goal
+
+Add stock earnings-event `E` markers at the bottom of each price plot, matching TradingView's
+measured 22×22 visual treatment, event states, tooltip behavior, and exact zoom-dependent
+visibility without changing the market-candle flow or non-stock panes.
+
+## Plan and checklist
+
+- [x] Preserve the supplied recording as read-only evidence and inspect the live TradingView
+      reference: 22×22 house badge, 2px bottom inset, positive/negative outline and selected-fill
+      states, click-open card, immediate whole-layer repaint, and the exact `barSpacing >= 2`
+      visibility cutoff with no fade, hysteresis, or fixed calendar-range threshold.
+- [x] Complete the repository's design-first flow for the marker and floating earnings card:
+      proposal, token-pure gallery states, same-viewport reference review, promotion into
+      `design/DESIGN.md`, and removal of the temporary proposal after approval.
+- [x] Add a small cached stock-earnings API adapter using the existing Finnhub credential and stock
+      symbol normalization seams; validate request bounds and return a stable internal event shape
+      while allowing provider failures to leave the chart usable.
+- [x] Add pure earnings-marker helpers for the exact `2 CSS px/bar` visibility threshold,
+      date-to-logical-bar placement, surprise tone, and compact numeric formatting; use the fixed
+      22px DOM button itself as the marker hit target.
+- [x] Add a cancellation-safe, coalesced client query keyed by stock symbol and a stable
+      visible-year window so pan/zoom rerenders do not create request waterfalls or stale-symbol
+      updates, including across React Strict Mode remounts.
+- [x] Render the data-driven marker in a price-pane DOM overlay above canvas-drawn volume, exactly
+      22×22, centered on the event bar and bottom-aligned 2px above the plot/time-scale boundary;
+      switch the complete marker layer immediately when spacing crosses 2px/bar and keep non-stock
+      panes untouched.
+- [x] Add tooltip content for the event date/session plus reported, estimated, and surprise values
+      for EPS and revenue, while clamping the floating card inside the plot edges.
+- [x] Add exact-boundary unit coverage plus guest Playwright coverage for markers below and above
+      2px/bar, correct 22px geometry/2px baseline, focus/click/Escape card behavior,
+      disappearance/reappearance at the same pointer coordinate, and resize alignment.
+- [x] Update `ARCHITECTURE.md` with the event-data flow, cache/error boundaries, logical placement,
+      and TradingView-matched zoom contract.
+- [x] Run focused tests, TypeScript, touched-file lint/format checks, production build, and
+      `git diff --check`; then compare same-viewport TradingView/reference and local screenshots,
+      inspect DevTools console/network state, and record `final result: passed` in `design-qa.md`.
+- [x] Remove all recording frames, browser screenshots, Playwright/build output, and other disposable
+      artifacts; review and stage only this task's hunks, commit, push, fetch, and verify the branch is
+      synchronized while preserving the unrelated pre-existing tax-audit draft in this file.
+
+## Review
+
+Implemented a stock-only earnings metadata path from the validated Finnhub route through bounded
+server/client caches to an accessible price-pane DOM overlay. The 22×22 shield, 2px baseline gap,
+semantic result states, 300px detail card, and immediate `barSpacing >= 2` visibility switch match
+the measured TradingView contract. A pane-stack non-passive listener preserves wheel zoom at the
+same pointer coordinate after the badge unmounts without double-processing indicator panes. The
+client cache refresh scheduler refreshes expired requests immediately and retries missing or failed
+requests after one minute, so a transient provider failure cannot strand stale metadata.
+
+Verification passed: 7/7 focused unit tests, the exact same-pointer Chromium regression,
+TypeScript, touched-code ESLint, standalone-feature Prettier, `git diff --check`, and a clean
+Next.js production build with all 28 static pages plus Pagefind output. Agent-browser inspected the
+live AAPL marker/card and the gallery in light and dark themes: computed marker/card geometry
+matched the reference, all earnings requests returned 200, and the page/console error logs were
+empty. Detailed evidence is recorded in `design-qa.md`.
+
+Delivery completed in feature commit `9e61b1a`, pushed to `origin/codex/backtester-python`; a
+post-push fetch verified the branch at `0 ahead / 0 behind`. The unrelated tax-audit draft and
+untracked `output/` directory remain preserved and excluded.
+
 # TradingView-identical Supertrend
 
 Goal: make the built-in Supertrend indicator match the supplied Pine Script v6

@@ -59,3 +59,48 @@ No actionable P0, P1, or P2 differences remain.
 - P3: none required; video compression, browser antialiasing, and the pointer/focus capture difference are expected and non-actionable.
 
 final result: passed
+
+# TradingView-matched earnings event markers — design QA
+
+## Comparison target
+
+- Source recording: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-20 at 20.36.40.mov`.
+- Live TradingView inspection established a 22×22 `E` shield, a 2px plot-baseline gap, and one
+  universal visibility switch at `barSpacing >= 2 CSS px`. The layer changes immediately with no
+  fade, scale transition, hysteresis, or interval-specific exception.
+- The opened TradingView card measured 300px wide with a 4px radius, 12px top/side padding, 16px
+  bottom padding, and a 10px source gap.
+
+## Final implementation comparison
+
+- Agent-browser inspected the live AAPL chart in both light and dark themes. Computed geometry was
+  exactly 22×22 for the marker, 2px from the plot baseline, and 300px / 4px /
+  `12px 12px 16px` for the opened card. Both themes had zero horizontal overflow.
+- Positive, negative, and estimated tokens remain visually distinct while sharing one shield path;
+  selected state fills the same path, and keyboard focus adds the existing focus-ring token.
+- Focus and click expose the same card; hover alone is inert. The card contains the event date,
+  reported session, and reported/estimated/surprise values for EPS and revenue.
+- The design-system earnings component and gallery hub were inspected in light and dark themes.
+  The hub contains one earnings card and iframe; its preview renders all six marker/card examples,
+  switches theme with the hub, and has no horizontal overflow.
+- DevTools recorded no page or console errors. Every inspected `/api/stocks/earnings` request
+  returned 200; the live 2025–2027 AAPL response contained four normalized events.
+
+## Interaction and automated validation
+
+- The focused Chromium regression proves the badge is 22×22, keeps the 2px baseline gap, exposes
+  accessible focus/click card behavior, hides below the density boundary, and reappears when the
+  wheel reverses at the exact same pointer coordinate after the badge has unmounted.
+- The exact `1.99 / 2.00 / 2.01` threshold and cache-expiry/retry scheduling are covered by the
+  pure helper suite. All 7 earnings unit tests passed, the focused Playwright test passed,
+  TypeScript passed, and touched-code ESLint passed with no warnings or errors.
+- Standalone feature files pass Prettier; mixed-format legacy files were left unformatted to avoid
+  unrelated churn. `git diff --check` passed.
+- A clean Next.js 15.4.5 production build compiled, linted, type-checked, generated all 28 static
+  pages, and built the Pagefind index successfully.
+
+## Findings
+
+No actionable P0, P1, P2, or P3 parity differences remain.
+
+final result: passed

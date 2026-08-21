@@ -2651,6 +2651,45 @@ client enriches existing seed rows that lack an image while preserving any stron
 Finnhub/provider logo, so an already-curated ticker such as `AAPL` gains its logo as
 soon as search returns rather than only after selection.
 
+## Stock Earnings Events
+
+Earnings are optional, stock-only chart metadata. The Node route at
+`app/api/stocks/earnings` validates and normalizes the stock symbol plus ISO `from`/
+`to` dates (including order and the ten-year range cap) before calling Finnhub's
+server-side earnings-calendar API. Unknown provider payloads are parsed into the
+app-owned `StockEarningsEvent` contract and filtered back to the requested symbol.
+Successful results use bounded six-hour memory and Redis caches plus shared HTTP
+cache headers; same-key misses share one provider request, malformed success payloads are
+rejected, and the provider call has a ten-second timeout. An expired in-process entry is retained
+as a stale fallback when the provider fails. Missing configuration or a failure with no usable
+cache ends at this optional route boundary and never breaks candle loading or chart interaction.
+
+`useStockEarningsEvents` derives date-window requests only for stock panes, coalesces identical
+symbol/range requests across panes and Strict Mode remounts, ignores results for superseded
+subscribers, and keeps a bounded six-hour completed-request cache with an expiry refresh timer.
+Normal expiry triggers an immediate refresh. Requested entries still missing or expired after a
+load pass use a one-minute retry timer, including when an entry expires while another refresh is
+still pending, so a transient failure cannot strand stale data.
+Provider failures are intentionally
+swallowed at this client boundary. `EarningsEventMarkers` first attaches an event to the candle
+with the same UTC calendar date, falling back to the shared timestamp-to-logical-index conversion
+for a reported session time, then centers it on that logical bar. The component renders an
+absolutely positioned DOM layer inside the stock price row, above the canvas-drawn plot and
+volume. Each 22×22 badge sits with its bottom exactly 2px above the plot baseline and renders at
+every interval only while the universal `barSpacing >= 2` threshold is met; zooming farther out
+hides the overlay, and zooming back in restores it. The pane stack owns the price surface's native
+non-passive wheel listener so the same pointer gesture continues through overlay mount/unmount;
+indicator rows and their portalled oscillator legends remain excluded and use their existing
+indicator-canvas listeners.
+
+Markers are accessible buttons. Hover alone does not open or restyle them, keyboard focus exposes
+the card, click pins or unpins it, and the active marker gains the selected treatment, vertical
+guide, and earnings/revenue detail card. `Escape`, an outside pointer press, or a pan/zoom range
+change closes transient state. Historical and estimated/future
+reports use the same outlined 22×22 `E` shield geometry; only semantic color, state,
+and card content differ. Beat, miss, and estimated state remain presentation-only and
+do not enter candle, saved-layout, renderer-package, or authentication boundaries.
+
 ## Main Chart Brand Overlay
 
 The primary price pane's instrument legend owns the chart brand mark. In
