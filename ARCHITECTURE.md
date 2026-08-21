@@ -2211,7 +2211,9 @@ the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
 `rsi`, `macd`, `macdSignal`, `adx`, `atr`, and `atrPercent`, plus timeframe-aware
 `relativeVolume`. `ScannerFieldFilter` carries optional validated `length` and
 `timeframe` parameters; SMA Cross and EMA Cross also use `length2` for the slow
-average, while a multi-line overlay uses `line` to select its source plot.
+average, while a multi-line overlay uses `line` to select its source plot. `Change %`
+uses `timeframe` together with its dedicated `changeLookback` only when the user asks
+for a non-default timeframe or a window deeper than the latest daily bar.
 
 Selectable lengths are bounded by what TradingView serves, not by preference.
 `MOVING_AVERAGE_LENGTHS` in `lib/scanner.ts` mirrors the provider's full moving-average
@@ -2311,7 +2313,7 @@ restores every source and target parameter from the same serialized filter contr
 
 The curated stock-screening subjects in the Add filter catalog use the same preset-list surface
 but own field-specific definitions rather than falling through to one generic editor.
-Price, daily change, market capitalization, P/E, diluted-EPS growth, dividend yield,
+Price, market capitalization, P/E, diluted-EPS growth, dividend yield,
 one-month performance, revenue growth, ROE, and one-year beta expose only meaningful
 numeric bands and display their fixed reporting period in the dialog header. Sector is a
 searchable categorical list; analyst rating maps its named bands to the provider's numeric
@@ -2336,6 +2338,38 @@ so long summaries and short viewports never create document-level overflow or ho
 Transient opener and dialog geometry lives in refs and is corrected on resize, ancestor scroll, and
 panel-size changes without re-rendering the scanner table. Escape closes the builder and restores
 focus to the opener, falling back to Add filter if that opener was removed.
+
+### Change %: timeframe and recent-bar window
+
+The provider-backed `changePercent` row value remains the fast compatibility path for the default
+`1D` / latest-bar filter, preserving existing saved screens and non-stock asset behavior without
+turning every ordinary Change scan into historical work. Choosing another timeframe or setting
+`Bars to check` above one persists `timeframe` plus `changeLookback` (a whole number from 1 through
+`SCANNER_MAX_CHANGE_LOOKBACK`, 400) and switches that filter to the local stock-bar pipeline.
+Reopening a chip restores both values; incomplete or invalid historical intent fails closed and
+never falls back to the live daily/24-hour provider value.
+
+`lib/scannerChange.ts` defines the historical meaning: each candle is measured close-to-close as
+`(close[t] − close[t−1]) / |close[t−1]| × 100`, and the row matches when **any** of the most recent
+N candle changes satisfies the selected `gt`, `gte`, `lt`, `lte`, `eq`, or inclusive `between`
+condition. “Above or equal 15 in the last 25 bars” is therefore `gte 15` with lookback 25 and needs
+26 complete closes. Short, non-finite, or zero-base history fails closed rather than silently
+checking a smaller window. A malformed persisted/API threshold also fails closed, and the editor
+blocks invalid thresholds and lookbacks before applying them. The request-specific boolean is attached under a synthetic
+`CHG@timeframe:lookback:operator:value:valueTo` key, so two different conditions cannot read one
+another's verdict.
+
+`collectScannerChangeRequests` de-duplicates identical work before `resolveScannerLocalSeries`
+groups it with the other local requests by timeframe. Candidate selection removes the whole
+historical Change condition, fetches only stock symbols that pass the provider-backed filters,
+then the final shared `matchesScannerFieldFilter` pass requires the synthetic verdict. Intraday
+cache entries expire at the latest returned candle's boundary (with a one-hour ceiling and a safe
+UTC-boundary fallback for empty/closed-market responses), so a request just before a bar close
+cannot keep the prior candle alive into the next one. The same 600-symbol interactive
+wait/background-warm behavior and strict complete-export budgets used by S/R and Supertrend apply
+here; while more Change histories are warming, the response carries an explicit partial-coverage
+warning. Historical Change therefore remains stock-only; the default provider-backed latest-bar
+Change filter continues to work across every scanner asset group.
 
 ### Slope: an average against its own past
 
@@ -2364,11 +2398,13 @@ TradingView column, and cost no column budget.
 
 `lib/scannerBars.ts` is the bar store: a process-local LRU of complete, index-aligned
 time/open/high/low/close/volume candles
-per symbol (one hour, 8k symbols, negative results cached so symbols without history are not
-re-asked), filled through Alpaca's multi-symbol bars endpoint in page-budgeted chunks. One-minute
+per symbol (8k symbols, negative results cached so symbols without history are not re-asked),
+filled through Alpaca's multi-symbol bars endpoint in page-budgeted chunks. Cache freshness follows
+intraday candle duration from one through thirty minutes and is capped at one hour for 60m and
+longer timeframes, so a 1m/5m Change rule cannot read an hour-old current candle. One-minute
 chunks are capped at five symbols because their fixed market-closure slack can return thousands
 of extended-hours bars per symbol; that keeps the request inside the four-page safety budget. A
-bar missing any leg is dropped whole so slope, pivot, and volume-level calculations
+bar missing any leg is dropped whole so Change, slope, pivot, and volume-level calculations
 cannot read different bar indices. An
 SMA needs `length + lookback` closes, an EMA three lengths more because it has no finite
 window, capped at 1300. `resolveScannerLocalSeries` runs after the rest of the query has

@@ -580,6 +580,13 @@
 .conditionRow[aria-pressed='true'] {
   background: var(--surface-soft);
 }
+.conditionRow:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.conditionRow:disabled:hover {
+  background: transparent;
+}
 .conditionRow strong {
   color: var(--text);
   font-size: var(--type-body-dense-size);
