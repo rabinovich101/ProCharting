@@ -310,6 +310,28 @@ components:
   menu-item-active:
     backgroundColor: "{colors.accent-soft}"
     check: "{colors.accent} box with {colors.accent-contrast} tick"
+  scanner-filter-deck:
+    backgroundColor: "{colors.surface-1}"
+    border: "1px solid {colors.border-subtle}"
+    rounded: "{rounded.md}"
+    commandHeight: 34px
+    laneGap: 6px
+  scanner-filter-chip:
+    backgroundColor: "#2a2e39"
+    hoverBackgroundColor: "#363a45"
+    textColor: "#ffffff"
+    border: "1px solid #2a2e39"
+    divider: "1px solid #454955"
+    rounded: "{rounded.sm}"
+    height: 34px
+  scanner-filter-panel:
+    backgroundColor: "{colors.surface-1}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-menu}"
+    width: 340px
+    maxHeight: 560px
+    viewportGutter: "20px desktop / 12px compact"
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -1323,7 +1345,7 @@ the whole point of replaying up to it.
 ## Workbench — full-page surfaces
 
 > Drawn in `gallery/components/workbench.html`, `data-table.html`, `metrics.html`,
-> `code-editor.html`.
+> `code-editor.html`, `scanner-filter-builder.html`.
 
 Everything above frames a *canvas*. A workbench frames a *page*: `/backtester`
 today, `/scanner` next. The chart's grammar carries over unchanged — same tokens,
@@ -1334,6 +1356,23 @@ a title that anchors, a rail that groups, and tables that can be read at speed.
 one filled accent button; a rail whose clusters are legible at a glance; a results
 pane with exactly one emphasised metric band. Promote a fourth and the page
 flattens back into the undifferentiated grey it started as.
+
+### Scanner filter builder (`scanner-filter-deck`, `scanner-filter-chip`, `scanner-filter-panel`)
+
+The scanner separates commands from committed state. Its first lane is stable:
+
+`[Search symbols] [Choose indices] [+ Add filter] ······ [Reset]`
+
+The second lane contains **only applied conditions**, never permanent starter shortcuts. Applied
+chips wrap on desktop and scroll inside their lane on compact screens; each carries one summary
+button and a separate remove button. A removed condition disappears from the lane and can be added
+again through the catalog. Summary text ellipsizes before a chip can widen the page.
+
+The 340px builder is a fixed floating layer anchored 6px from the control that opened it. Prefer
+below/left alignment, then shift into a 20px desktop or 12px compact viewport gutter; flip above when
+that side has more useful room. Its comfortable height caps at 560px, then shrinks to the available
+visual viewport inside the same gutter; the catalog/editor scrolls inside the shell. Opening or focusing it must never
+change document width or horizontal scroll. Escape closes it and returns focus to its opener.
 
 ### Command bar (`command-bar`)
 

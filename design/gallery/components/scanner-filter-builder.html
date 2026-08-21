@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scanner filter builder — ProCharting DS</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../tokens.css" />
+    <link rel="stylesheet" href="../preview.css" />
+  </head>
+  <body class="spec-page">
+    <header class="spec-header">
+      <div>
+        <span class="crumb">Workbench</span>
+        <h1>Scanner filter builder</h1>
+      </div>
+      <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+    </header>
+
+    <section class="spec-section">
+      <h2>Stable command lane + applied conditions only</h2>
+      <div class="pc-scanner-filter-deck">
+        <div class="pc-scanner-filter-command">
+          <label class="pc-scanner-filter-search"
+            ><span aria-hidden="true">⌕</span
+            ><input aria-label="Search symbols" value="" placeholder="Search symbols"
+          /></label>
+          <button class="pc-scanner-filter-control" type="button">Choose indices⌄</button>
+          <button class="pc-scanner-filter-add is-open" type="button">
+            <span aria-hidden="true">＋</span>Add filter
+          </button>
+          <button class="pc-scanner-filter-reset" type="button">Reset</button>
+        </div>
+        <div class="pc-scanner-filter-applied" aria-label="Applied filters">
+          <div class="pc-scanner-filter-chip">
+            <button type="button">SMA 150 1D below price by 5–10% · rising over 10 bars</button>
+            <button type="button" aria-label="Remove SMA filter">×</button>
+          </div>
+          <div class="pc-scanner-filter-chip is-hover">
+            <button type="button">Market cap greater than 1B</button>
+            <button type="button" aria-label="Remove market cap filter">×</button>
+          </div>
+          <div class="pc-scanner-filter-chip is-focus">
+            <button type="button">Relative volume 1D above 1.5</button>
+            <button type="button" aria-label="Remove relative volume filter">×</button>
+          </div>
+        </div>
+      </div>
+      <p class="spec-note">
+        The Add filter action never follows chip width. Inactive starter filters are absent:
+        removing a chip removes it from the lane, and the catalog is the single path for adding it
+        again. Long summaries ellipsize before they can widen the page.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>Right-edge collision — shift, overlay, never widen the document</h2>
+      <div class="pc-scanner-filter-boundary">
+        <span class="pc-scanner-filter-gutter" aria-hidden="true"></span>
+        <button class="pc-scanner-filter-add is-open pc-scanner-filter-edge-trigger" type="button">
+          <span aria-hidden="true">＋</span>Add filter
+        </button>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Filters">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Filters</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <label class="pc-scanner-filter-panel-search"
+            ><span aria-hidden="true">⌕</span
+            ><input aria-label="Search available filters" placeholder="Search filters"
+          /></label>
+          <span class="pc-scanner-filter-section-label">Technicals <b>4</b></span>
+          <button class="pc-scanner-filter-option is-hover" type="button">
+            Simple Moving Average (SMA)
+          </button>
+          <button class="pc-scanner-filter-option" type="button">
+            Exponential Moving Average (EMA)
+          </button>
+          <button class="pc-scanner-filter-option" type="button">
+            Relative Strength Index (RSI)
+          </button>
+          <span class="pc-scanner-filter-section-label">Valuation <b>2</b></span>
+          <button class="pc-scanner-filter-option" type="button">Market capitalization</button>
+        </div>
+      </div>
+      <p class="spec-note">
+        The dashed line is the 12px compact gutter. The preferred left alignment would cross it, so
+        the panel shifts until its right edge is inside the gutter. It is fixed/floating: opening it
+        cannot alter document width or horizontal scroll.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>Compact width</h2>
+      <div class="pc-scanner-filter-boundary is-compact">
+        <button class="pc-scanner-filter-add is-open pc-scanner-filter-edge-trigger" type="button">
+          <span aria-hidden="true">＋</span>Add filter
+        </button>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Compact filters">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Filters</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <label class="pc-scanner-filter-panel-search"
+            ><span aria-hidden="true">⌕</span
+            ><input aria-label="Search compact filters" placeholder="Search filters"
+          /></label>
+          <button class="pc-scanner-filter-option is-hover" type="button">Price</button>
+          <button class="pc-scanner-filter-option" type="button">Change %</button>
+          <button class="pc-scanner-filter-option" type="button">Volume</button>
+        </div>
+      </div>
+      <p class="spec-note">
+        Below the panel's intrinsic width, both sides keep a 12px gutter and the content scrolls
+        inside the floating shell. Escape closes and returns focus to the opener.
+      </p>
+    </section>
+
+    <script src="../preview.js"></script>
+  </body>
+</html>

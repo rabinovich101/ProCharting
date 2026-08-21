@@ -2309,7 +2309,7 @@ and Parabolic SAR are searchable in the Technicals catalog and open directly in 
 editor because the reference supplies no preset vocabulary for them. Reopening a chip
 restores every source and target parameter from the same serialized filter contract.
 
-The curated stock-screening subjects on the starter rail use the same preset-list surface
+The curated stock-screening subjects in the Add filter catalog use the same preset-list surface
 but own field-specific definitions rather than falling through to one generic editor.
 Price, daily change, market capitalization, P/E, diluted-EPS growth, dividend yield,
 one-month performance, revenue growth, ROE, and one-year beta expose only meaningful
@@ -2322,8 +2322,20 @@ expands a selected date through the end of that UTC calendar day instead of requ
 impossible midnight timestamp match. Each choice still becomes a normal
 `ScannerFieldFilter`, so URL persistence, saved
 screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract.
-The full Add filter catalog continues to open the manual editor for arbitrary fields, while
-moving-average catalog entries retain their established preset-first flow.
+The catalog is the only creation path: inactive starter shortcuts are not rendered. A separate
+applied-filter lane contains only committed filters, with one edit control and one remove control
+per serialized filter identity; removing a chip returns focus to Add filter so the condition can be
+created again without traversing the page.
+
+The filter builder is a fixed overlay owned by `ScannerClient`, not a child-sized absolute menu.
+It measures the control that actually opened it and clamps the 340px, 560px-high shell into a 20px desktop or
+12px compact viewport gutter, preferring below the opener and flipping above when that side has more
+room. Width and height use the same visual-viewport gutter contract and shrink further for short windows
+or on-screen keyboards; catalog/editor content scrolls inside the shell,
+so long summaries and short viewports never create document-level overflow or horizontal panning.
+Transient opener and dialog geometry lives in refs and is corrected on resize, ancestor scroll, and
+panel-size changes without re-rendering the scanner table. Escape closes the builder and restores
+focus to the opener, falling back to Add filter if that opener was removed.
 
 ### Slope: an average against its own past
 
