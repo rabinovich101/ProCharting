@@ -1551,9 +1551,12 @@ remains the default; browser storage keeps independent language drafts, and
 restored runs restore their frozen language. MCP durable tools explicitly submit
 ProScript and do not expose the beta Python surface.
 
-**Python SDK documentation.** The user-facing contract for that virtual SDK now
-lives with the app at `/docs`; it is not a second deployment and it does not turn
-`procharting` into an installable Python package. `app/procharts/next.config.ts`
+**ProCharting documentation.** The shared user-facing documentation lives with
+the app at `/docs`; it is not a second deployment. The landing page is a neutral
+hub for the public MCP integration and the virtual Python Strategy SDK, while
+`/docs/mcp-server` documents the hosted Streamable HTTP endpoint and
+`/docs/python-sdk` owns the SDK overview. The latter does not turn `procharting`
+into an installable Python package. `app/procharts/next.config.ts`
 wraps the existing Next.js configuration with Nextra 4.2.17 while preserving the
 Turbopack monorepo root, external server packages, and Supabase rewrites.
 `app/procharts/app/docs/[[...mdxPath]]/page.tsx` is the App Router MDX catch-all,
@@ -1581,17 +1584,20 @@ the older compatible release keeps the same accessible Combobox contract without
 that invalid ref. These pins require browser search and theme regression testing
 before they are changed.
 
-The documentation is split by user task: overview, getting started, complete SDK
-reference, execution model, language/safety boundary, and compiler-checked
-examples. The compiler and engine remain authoritative:
+The documentation is split first by product surface: the MCP guide covers the
+public, unauthenticated client connection contract already maintained in the
+repository README, while the Python area is split by user task into an SDK
+overview, getting started, complete reference, execution model, language/safety
+boundary, and compiler-checked examples. The compiler and engine remain
+authoritative:
 `services/python-runner/python_runner/compiler.py` defines accepted imports,
 grammar, arity, ranges, and limits; `packages/proscript/src/index.ts` defines
 bar timing, fill priority, costs, stops, and trade behavior. Documentation changes
 must be reviewed against those two sources whenever either contract changes.
-`BacktesterClient` exposes `/docs` through the existing workbench secondary-link
-control next to the run action, and the Nextra navigation links back to
-`/backtester`, making the route discoverable in both directions without adding a
-new auth or API boundary.
+`BacktesterClient` exposes the general `/docs` hub through the existing workbench
+secondary-link control next to the run action, and the Nextra navigation links
+back to `/backtester`, making the route discoverable in both directions without
+adding a new auth or API boundary.
 
 The browser stores the source and current durable run id, polls compact
 progress/results, and requests the separate closed-trade ledger only while the

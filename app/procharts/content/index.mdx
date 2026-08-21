@@ -1,85 +1,51 @@
 ---
-title: Python Strategy SDK
-description: Write and run safe Python strategies in the ProCharting Backtester.
+title: ProCharting Documentation
+description: Connect ProCharting to an AI client or build safe Python strategies in the Backtester.
 ---
 
-import { Callout, Steps } from 'nextra/components';
+import { Callout } from 'nextra/components';
 
-# Python Strategy SDK
+# ProCharting Documentation
 
-Write trading rules with familiar Python syntax, then run them across selected symbols in the
-ProCharting Backtester. The SDK gives you candle series, technical indicators, entry and exit
-signals, and protective risk controls without running arbitrary Python code.
+Use ProCharting from an AI client through the Model Context Protocol (MCP), or write deterministic
+Python strategies in the browser Backtester. This documentation covers both integration surfaces
+and links every available guide from one place.
 
-<Callout type="warning">
-  `procharting` is a **virtual strategy module inside the Backtester**. Do not run `pip install`.
-  Your source is parsed as Python 3.12 syntax, validated, and lowered into ProScript; it is never
-  imported or executed by Python.
-</Callout>
+## Connect an AI client
 
-## The shortest useful strategy
+The public ProCharting MCP server gives compatible AI clients market scanning, ProScript
+validation, and backtesting tools. It is hosted, keyless, and does not require a repository clone or
+local build.
 
-```python filename="ema-crossover.py" copy
-from procharting import strategy, ema, crossover, crossunder, enter_long, exit_long
-
-strategy("EMA crossover")
-
-fast = ema(close, 12)
-slow = ema(close, 26)
-
-enter_long(crossover(fast, slow))
-exit_long(crossunder(fast, slow))
+```text copy
+https://procharts.thefiscalwire.com/api/mcp
 ```
 
-This script defines two series, opens a long position after the fast EMA crosses above the slow
-EMA, and closes it after the reverse cross. Signals are evaluated on a completed candle and normal
-orders fill at the next candle's open.
+[Connect the MCP server →](/docs/mcp-server)
+
+<Callout>
+  The endpoint uses Streamable HTTP MCP. Register it in an MCP client rather than opening it as a
+  normal web page.
+</Callout>
+
+## Write a Python strategy
+
+The Python Strategy SDK is a safe, deliberately small language inside the Backtester. Write
+familiar Python syntax, validate it against the approved SDK, and run it through the deterministic
+ProScript engine without executing arbitrary Python code.
+
+[Explore the Python Strategy SDK →](/docs/python-sdk)
+
+## All documentation
+
+| Guide                                            | What it covers                                                          |
+| ------------------------------------------------ | ----------------------------------------------------------------------- |
+| [Connect the MCP server](/docs/mcp-server)       | Hosted setup for Codex, Claude Code, and any Streamable HTTP MCP client |
+| [Python Strategy SDK](/docs/python-sdk)          | SDK overview, first strategy, and the Backtester workflow               |
+| [Getting started](/docs/getting-started)         | Configure, write, run, and debug a Python strategy                      |
+| [SDK reference](/docs/sdk-reference)             | Imports, candle series, indicators, orders, and risk controls           |
+| [Execution model](/docs/execution-model)         | Signal timing, fills, costs, reversals, stops, and position handling    |
+| [Language and safety](/docs/language-and-safety) | Accepted Python syntax and the sandbox boundary                         |
+| [Examples](/docs/examples)                       | Complete compiler-checked strategies                                    |
 
 [Open the Backtester →](/backtester)
-
-## How source becomes a backtest
-
-`Python source` → `Python 3.12 AST` → `approved SDK validation` → `ProScript v2` →
-`deterministic candle engine`
-
-The frozen engine identifier is `python-ast-v1+proscript-v2`. Python strategies use the same
-cached candles, capital model, metrics, and trade ledger as native ProScript strategies.
-
-## Start in four steps
-
-<Steps>
-### Open the Backtester
-
-Sign in, open [Advanced backtesting](/backtester), and choose **Python Beta** from the language
-selector above the editor.
-
-### Pick explicit symbols
-
-Python beta currently runs only on **Selected stocks**. Choose one or more symbols, then set the
-timeframe, bar count, and optional UTC date range.
-
-### Write or paste a strategy
-
-Import only the names you use from `procharting`. Declare `strategy()` once, define series before
-they are referenced, and add at least one `enter_long()` or `enter_short()` rule.
-
-### Run and inspect
-
-Select **Run**, then inspect Overview, Symbols, and Trades. Validation errors identify the source
-line and column whenever the Python parser can locate the problem.
-
-</Steps>
-
-## The SDK at a glance
-
-| Layer         | Available names                                                      |
-| ------------- | -------------------------------------------------------------------- |
-| Candle data   | `open`, `high`, `low`, `close`, `volume`, `bar_index`                |
-| Indicators    | `sma`, `ema`, `rsi`, `rma`, `highest`, `lowest`, `atr`, `percentile` |
-| Cross signals | `crossover`, `crossunder`                                            |
-| Orders        | `enter_long`, `exit_long`, `enter_short`, `exit_short`               |
-| Risk          | `stop_loss`, `trailing_stop`                                         |
-
-Continue with [Getting started](/docs/getting-started), keep the
-[SDK reference](/docs/sdk-reference) beside the editor, or jump to complete
-[examples](/docs/examples).

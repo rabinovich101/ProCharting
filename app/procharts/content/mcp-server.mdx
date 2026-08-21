@@ -1,0 +1,124 @@
+---
+title: Connect the MCP server
+description: Connect Codex, Claude Code, or any Streamable HTTP MCP client to ProCharting.
+---
+
+import { Callout, Steps } from 'nextra/components';
+
+# Connect the ProCharting MCP server
+
+Connect any AI client that supports **Streamable HTTP MCP** to ProCharting's public server. The
+hosted endpoint needs no repository checkout, local build, Node.js installation, API key, or sign-in.
+
+```text copy
+https://procharts.thefiscalwire.com/api/mcp
+```
+
+<Callout>
+  This is a protocol endpoint, not a web page. Opening it directly in a browser may show a blank or
+  long-lived response. Add the URL to an MCP client instead.
+</Callout>
+
+## Quick connection
+
+<Steps>
+### Add a server
+
+Create an MCP server named `procharting` in your client and choose **Streamable HTTP** as the
+transport.
+
+### Enter the endpoint
+
+Use `https://procharts.thefiscalwire.com/api/mcp` as the server URL. No headers, API key, or
+authentication settings are required.
+
+### Restart or reconnect
+
+Restart the client or begin a new session so it loads the new server registration.
+
+### Verify the tools
+
+Open your client's MCP/server status view and confirm that `procharting` is connected and its tools
+are available.
+
+</Steps>
+
+## Codex
+
+Install the [Codex CLI](https://developers.openai.com/codex/cli/) if `codex --version` is not already
+available, then register and inspect the server:
+
+```bash copy
+codex mcp add procharting \
+  --url https://procharts.thefiscalwire.com/api/mcp
+codex mcp get procharting
+```
+
+The registration is shared by the Codex CLI, desktop app, and IDE extension on the same computer.
+Restart an active client after adding the server, then run `/mcp` inside Codex to confirm that
+`procharting` is enabled.
+
+In the desktop app, you can also open **Settings → MCP servers → Add server**, enter `procharting`
+as the name, choose **Streamable HTTP**, paste the endpoint, and save.
+
+## Claude Code
+
+Use `user` scope to make the server available from every directory:
+
+```bash copy
+claude mcp add --scope user --transport http procharting \
+  https://procharts.thefiscalwire.com/api/mcp
+claude mcp get procharting
+```
+
+Start a new Claude Code session and run `/mcp` to confirm the connection.
+
+## Any other MCP client
+
+Add the following entry to the client's existing `mcpServers` object:
+
+```json copy
+{
+  "mcpServers": {
+    "procharting": {
+      "url": "https://procharts.thefiscalwire.com/api/mcp"
+    }
+  }
+}
+```
+
+Configuration screens and file locations differ by client, but the requirements are the same: a
+remote server URL and Streamable HTTP support. Native and server-side clients can connect directly;
+a browser page cannot call the endpoint cross-origin.
+
+For a self-hosted deployment, replace the hostname with the HTTPS origin serving ProCharting and
+keep `/api/mcp` as the path.
+
+## Available capabilities
+
+The public server can:
+
+- scan stocks, indices, crypto spot, and crypto futures;
+- validate ProScript strategies with source-located errors;
+- backtest one symbol synchronously with metrics, trades, and an equity curve;
+- screen US-listed stocks and inspect existing durable multi-symbol runs.
+
+It does not place trades or connect to brokerage accounts. Starting or cancelling durable
+multi-symbol runs is intentionally disabled on the public endpoint.
+
+## Hosted or local
+
+| Transport   | Best for                                                 | Requirements                                      |
+| ----------- | -------------------------------------------------------- | ------------------------------------------------- |
+| Hosted HTTP | The fastest public setup                                 | A Streamable HTTP MCP client                      |
+| Local stdio | Development, strategy privacy, and self-hosted workflows | A repository checkout, Node.js, and a local build |
+
+Tool arguments sent to the hosted MCP server are processed by the public ProCharting deployment.
+Use the local stdio server when strategy source or parameters must stay on your machine. The full
+[local installation guide](https://github.com/rabinovich101/ProCharting#local-installation-privacy-and-self-hosting)
+covers the build, client registration, and optional durable-backtester settings.
+
+<Callout type="warning">
+  Do not configure the hosted and local transports under the same server name. Use names such as
+  `procharting` and `procharting-local` when you need both.
+</Callout>

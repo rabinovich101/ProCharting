@@ -62,7 +62,7 @@ const mockBacktesterUniverse = async (page: Page) => {
   });
 };
 
-test.describe('Python SDK documentation', () => {
+test.describe('ProCharting documentation', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('https://www.googletagmanager.com/**', async (route) => {
       await route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
@@ -82,35 +82,64 @@ test.describe('Python SDK documentation', () => {
     await page.goto('/backtester');
 
     const docsLink = page.getByRole('link', {
-      name: 'Open Python SDK documentation',
+      name: 'Open ProCharting documentation',
     });
     await expect(docsLink).toBeVisible();
     await expect(docsLink).toHaveAttribute('href', '/docs');
     await docsLink.click();
 
     await expect(page).toHaveURL(/\/docs$/, { timeout: 30_000 });
-    await expect(page).toHaveTitle('Python Strategy SDK | ProCharting Docs');
+    await expect(page).toHaveTitle('ProCharting Documentation | ProCharting Docs');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Python Strategy SDK' }),
+      page.getByRole('heading', { level: 1, name: 'ProCharting Documentation' }),
     ).toBeVisible();
 
     const sidebar = page.locator('aside.nextra-sidebar');
     await expect(sidebar).toBeVisible();
+    await expect(
+      sidebar.getByRole('link', { name: 'Connect MCP server', exact: true }),
+    ).toBeVisible();
+    await expect(
+      sidebar.getByRole('link', { name: 'Python SDK overview', exact: true }),
+    ).toBeVisible();
     await expect(sidebar.getByRole('link', { name: 'SDK reference', exact: true })).toBeVisible();
 
     const toc = page.getByRole('navigation', { name: 'table of contents' });
     await expect(
       toc.getByRole('link', {
-        name: 'The shortest useful strategy',
+        name: 'Connect an AI client',
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.locator('pre').first()).toContainText('from procharting import strategy');
+    await expect(page.locator('pre').first()).toContainText(
+      'https://procharts.thefiscalwire.com/api/mcp',
+    );
     await expect(page.getByRole('button', { name: 'Copy code' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Edit this page on GitHub' })).toHaveAttribute(
       'href',
       'https://github.com/rabinovich101/ProCharting/tree/main/app/procharts/content/index.mdx',
     );
+
+    await sidebar.getByRole('link', { name: 'Connect MCP server', exact: true }).click();
+    await expect(page).toHaveURL(/\/docs\/mcp-server$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Connect the ProCharting MCP server' }),
+    ).toBeVisible();
+    await expect(page.locator('pre').first()).toContainText(
+      'https://procharts.thefiscalwire.com/api/mcp',
+    );
+    await expect(page.getByRole('heading', { level: 2, name: 'Codex' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Claude Code' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 2, name: 'Any other MCP client' }),
+    ).toBeVisible();
+
+    await sidebar.getByRole('link', { name: 'Python SDK overview', exact: true }).click();
+    await expect(page).toHaveURL(/\/docs\/python-sdk$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Python Strategy SDK' }),
+    ).toBeVisible();
+    await expect(page.locator('pre').first()).toContainText('from procharting import strategy');
 
     const search = page.getByPlaceholder('Search documentation…').filter({ visible: true });
     await search.fill('trailing stop');
@@ -166,15 +195,17 @@ test.describe('Python SDK documentation', () => {
     await menu.click();
 
     const mobileNav = page.locator('aside.nextra-mobile-nav');
-    const examplesLink = mobileNav.getByRole('link', {
-      name: 'Examples',
+    const mcpLink = mobileNav.getByRole('link', {
+      name: 'Connect MCP server',
       exact: true,
     });
-    await expect(examplesLink).toBeInViewport();
-    await examplesLink.click();
+    await expect(mcpLink).toBeInViewport();
+    await mcpLink.click();
 
-    await expect(page).toHaveURL(/\/docs\/examples$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Examples' })).toBeVisible();
+    await expect(page).toHaveURL(/\/docs\/mcp-server$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Connect the ProCharting MCP server' }),
+    ).toBeVisible();
     await expect(page.locator('pre').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Toggle word wrap' }).first()).toBeVisible();
     await expect

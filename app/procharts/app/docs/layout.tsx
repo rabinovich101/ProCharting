@@ -8,11 +8,11 @@ import { DocsThemeBoundary } from './docs-theme-boundary';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Python SDK | ProCharting Docs',
+    default: 'ProCharting Docs',
     template: '%s | ProCharting Docs',
   },
   description:
-    'Write, validate, and run Python strategies in the ProCharting Backtester with the AST-only strategy SDK.',
+    'Connect an AI client to the ProCharting MCP server or build safe Python strategies in the Backtester.',
 };
 
 export default async function DocsLayout({ children }: { children: ReactNode }) {
@@ -20,7 +20,7 @@ export default async function DocsLayout({ children }: { children: ReactNode }) 
     <Navbar
       logo={
         <span>
-          <strong>ProCharting</strong> <span style={{ opacity: 0.6 }}>Python SDK</span>
+          <strong>ProCharting</strong> <span style={{ opacity: 0.6 }}>Docs</span>
         </span>
       }
       logoLink="/docs"
@@ -38,7 +38,9 @@ export default async function DocsLayout({ children }: { children: ReactNode }) 
             content: 'Questions? Open an issue',
           }}
           footer={
-            <Footer>ProCharting Python SDK · AST-only beta · {new Date().getFullYear()}</Footer>
+            <Footer>
+              ProCharting Docs · MCP server and Python SDK · {new Date().getFullYear()}
+            </Footer>
           }
           navbar={navbar}
           nextThemes={{ storageKey: 'procharting-docs-theme' }}

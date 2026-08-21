@@ -3992,3 +3992,52 @@ Implementation choices:
 - Removed generated Playwright results and stopped the temporary browser/server sessions. Final diff
   review kept the user's unrelated earnings, Change-timeframe, table, provider, and `output/` work
   outside this task's commit.
+
+# Documentation hub and public MCP connection guide — 2026-08-21
+
+## Goal and approach
+
+Turn `/docs` into the shared ProCharting documentation landing page instead of presenting the
+entire area as Python-only. Preserve the existing Python SDK guide at a dedicated route, add a
+public MCP connection guide that works for Codex, Claude Code, and any Streamable HTTP MCP client,
+and keep the implementation inside the existing static Nextra/MDX architecture.
+
+Implementation choices:
+
+- Reuse the public, unauthenticated `https://procharts.thefiscalwire.com/api/mcp` contract already
+  documented and implemented by the app; do not add a second endpoint or client-side integration.
+- Keep the docs pages static MDX so the broader information architecture adds no client JavaScript
+  or runtime data-fetching work.
+- Keep the Python SDK pages and URLs stable except for moving the former `/docs` SDK overview to
+  `/docs/python-sdk`; update the Backtester entry point to describe the broader docs destination.
+
+## Checklist
+
+- [x] Replace the Python-only `/docs` landing page with a complete documentation overview.
+- [x] Add a public MCP connection page with Codex, Claude Code, and generic-client instructions.
+- [x] Preserve the Python Strategy SDK overview at `/docs/python-sdk` and expose every page in the
+      ordered sidebar.
+- [x] Update docs metadata/branding, the Backtester docs link, Playwright coverage, and
+      `ARCHITECTURE.md` to match the broader documentation contract.
+- [x] Run formatting, lint/TypeScript/build checks, focused docs Playwright coverage, and browser
+      DevTools verification at desktop and mobile widths.
+- [x] Review and clean generated artifacts, complete the review below, commit, push, and confirm the
+      task changes are clean without disturbing unrelated work.
+
+## Review
+
+- Reframed `/docs` as the ProCharting documentation hub and added a dedicated MCP guide with the
+  public endpoint, transport requirements, Codex and Claude Code commands, generic JSON
+  configuration, capability boundaries, and hosted-versus-local privacy guidance.
+- Preserved the complete Python Strategy SDK overview at `/docs/python-sdk`, linked all eight docs
+  destinations from both the landing page and ordered sidebar, and changed the Backtester entry
+  point plus Nextra branding from Python-only wording to general documentation wording.
+- Kept the implementation static in Nextra/MDX, following the React best-practices guidance without
+  introducing client state, effects, requests, or additional browser JavaScript.
+- Verification passed: TypeScript, touched TypeScript ESLint, scoped Prettier checks,
+  `git diff --check`, the production build (30 generated routes and eight indexed docs pages), and
+  both focused Chromium docs tests. The live desktop/mobile DevTools audit returned HTTP 200,
+  rendered every sidebar destination, fit both viewports, and recorded no console/page errors,
+  failed requests, or 4xx/5xx responses.
+- Removed `.next`, the generated Pagefind index, and Playwright test results after verification. The
+  pre-existing earnings, scanner, stock-symbol test, and `output/` changes remain outside this task.
