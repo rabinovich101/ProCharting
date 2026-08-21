@@ -379,6 +379,16 @@ export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16;
 const indicatorTimeframeSuffix = (timeframe?: string) =>
   !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
 
+/**
+ * The TradingView scan column serving a Change % filter on a non-default timeframe
+ * (`change|1W` and friends). The default daily change already rides every row as
+ * `row.changePercent`, so it needs no extra column.
+ */
+export const scannerChangePercentColumn = (timeframe?: string): string | undefined => {
+  const suffix = indicatorTimeframeSuffix(timeframe);
+  return suffix ? `change${suffix}` : undefined;
+};
+
 export const scannerIndicatorColumn = (
   field: ScannerIndicatorField,
   length?: string,
@@ -667,16 +677,18 @@ export const collectScannerIndicatorColumns = (
   const columns = new Set<string>();
   const collectedFilters = new Set<string>();
   for (const filter of fieldFilters) {
+    const changeColumn =
+      filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
     if (
-      !isScannerIndicatorField(filter.field) ||
+      (!isScannerIndicatorField(filter.field) && !changeColumn) ||
       !isScannerFieldFilterActive(filter) ||
       collectedFilters.has(scannerFilterIdentity(filter))
     )
       continue;
     collectedFilters.add(scannerFilterIdentity(filter));
-    const nextColumns = scannerDynamicIndicatorColumns(filter).filter(
-      (column) => !columns.has(column),
-    );
+    const nextColumns = (
+      changeColumn ? [changeColumn] : scannerDynamicIndicatorColumns(filter)
+    ).filter((column) => !columns.has(column));
     if (columns.size + nextColumns.length > SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS) continue;
     nextColumns.forEach((column) => columns.add(column));
     if (columns.size === SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS) break;
@@ -692,7 +704,11 @@ export const hasActiveScannerIndicatorFilters = (
       ((isScannerIndicatorField(filter.field) ||
         SCANNER_LEGACY_INDICATOR_FIELDS.includes(filter.field as ScannerLegacyIndicatorField)) &&
         isScannerFieldFilterActive(filter)) ||
-      isScannerSlopeFilterActive(filter),
+      isScannerSlopeFilterActive(filter) ||
+      // A Change % chip on another timeframe is served as a technicals column too.
+      (filter.field === 'changePercent' &&
+        isScannerFieldFilterActive(filter) &&
+        scannerChangePercentColumn(filter.timeframe) !== undefined),
   );
 
 export const SCANNER_FILTER_OPERATORS = [
@@ -1592,6 +1608,10 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
   if (isScannerVolumeLevelField(filter.field) || isScannerTrendlineLevelField(filter.field)) {
     return [filter.field, scannerLevelTimeframe(filter)].join(':');
   }
+  if (filter.field === 'changePercent') {
+    // A daily chip and a weekly chip are different conditions; the timeframe keeps them apart.
+    return `${filter.field}:${filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
+  }
   if (!isScannerIndicatorField(filter.field)) return filter.field;
   if (isScannerCrossField(filter.field)) {
     const fastLength = filter.length || SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
@@ -1693,6 +1713,19 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     if (candidate.line !== undefined) return false;
   } else if (isScannerVolumeLevelField(field) || isScannerTrendlineLevelField(field)) {
     // Both take the indicator exactly as it ships, so a timeframe is the only parameter.
+    if (
+      candidate.length !== undefined ||
+      candidate.length2 !== undefined ||
+      candidate.line !== undefined
+    )
+      return false;
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
+  } else if (field === 'changePercent') {
+    // Change % takes no indicator parameters, only the timeframe of the scan column.
     if (
       candidate.length !== undefined ||
       candidate.length2 !== undefined ||
@@ -1920,11 +1953,15 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   }
   if ((filter.target ?? 'value') !== 'value') return matchesScannerTargetFilter(row, filter);
 
+  const changeColumn =
+    filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
   const rowValue = isScannerLevelField(filter.field)
     ? resolveScannerLevelValue(row, filter)
     : isScannerIndicatorField(filter.field)
       ? resolveScannerIndicatorValue(row, filter)
-      : row[filter.field];
+      : changeColumn
+        ? resolveScannerIndicatorColumnValue(row, changeColumn)
+        : row[filter.field];
   if (filter.operator === 'missing') return rowValue === undefined || rowValue === null;
   if (rowValue === undefined || rowValue === null) return false;
   if (typeof rowValue !== 'number') {

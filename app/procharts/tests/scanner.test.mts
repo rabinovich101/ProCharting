@@ -21,6 +21,7 @@ import {
   parseScannerPresetDefinition,
   parseScannerSearchParams,
   resolveScannerLevelValue,
+  scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerIndicatorColumn,
   scannerLevelColumn,
@@ -662,6 +663,81 @@ assert.deepEqual(smaCrossFilters.fieldFilters, [
     timeframe: '1W',
   },
 ]);
+
+// Change % is the one plain field that takes a timeframe: the daily default keeps reading the
+// row value, while any other timeframe is served as a `change|<tf>` technicals column.
+assert.equal(isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2' }), true);
+assert.equal(
+  isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2', timeframe: '4H' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2', length: '14' }),
+  false,
+);
+assert.equal(scannerChangePercentColumn('1W'), 'change|1W');
+assert.equal(scannerChangePercentColumn('1D'), undefined);
+assert.equal(scannerChangePercentColumn(undefined), undefined);
+assert.deepEqual(
+  collectScannerIndicatorColumns([
+    { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
+  ]),
+  ['change|1W'],
+);
+assert.deepEqual(
+  collectScannerIndicatorColumns([{ field: 'changePercent', operator: 'gte', value: '2' }]),
+  [],
+);
+assert.equal(
+  hasActiveScannerIndicatorFilters([
+    { field: 'changePercent', operator: 'gte', value: '2', timeframe: '60' },
+  ]),
+  true,
+);
+assert.equal(
+  hasActiveScannerIndicatorFilters([{ field: 'changePercent', operator: 'gte', value: '2' }]),
+  false,
+);
+assert.notEqual(
+  scannerFilterIdentity({ field: 'changePercent', operator: 'gte', value: '2' }),
+  scannerFilterIdentity({ field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' }),
+);
+const changeTimeframeFilters = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([
+      { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
+      { field: 'changePercent', operator: 'lte', value: '-3', timeframe: '4H' },
+    ]),
+  }),
+);
+assert.deepEqual(changeTimeframeFilters.fieldFilters, [
+  { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
+]);
+const changeTimeframeRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { 'change|1W': 4.2 } },
+  { ...rows[1]!, technicals: { 'change|1W': -6.5 } },
+];
+assert.deepEqual(
+  applyScannerQuery(changeTimeframeRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    fieldFilters: [{ field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+// Without a timeframe the filter still reads the daily row value, crypto rows included.
+assert.deepEqual(
+  applyScannerQuery(changeTimeframeRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    fieldFilters: [{ field: 'changePercent', operator: 'lt', value: '0' }],
+  }).rows.map((row) => row.symbol),
+  ['BTCUSDT'],
+);
 
 const filtered = applyScannerQuery(rows, combined);
 assert.equal(filtered.total, 1);
