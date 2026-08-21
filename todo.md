@@ -3876,3 +3876,64 @@ Implementation choices:
 - Verification passed: all 32 scanner Chromium E2E tests, TypeScript, touched-file ESLint, focused
   Prettier checks, `git diff --check`, and the production Next.js build. Live agent-browser/DevTools
   checks confirmed the same geometry and focus behavior with no browser console errors.
+
+---
+
+# Scanner Manual-Value Units — 2026-08-21
+
+## Goal
+
+Match the supplied TradingView reference in the scanner's Manual setup view: keep a neutral value
+prompt, but show the unit or expected scale that belongs to the selected filter instead of presenting
+the same generic numeric hint for unrelated fields.
+
+## Source audit and architecture decisions
+
+- [x] Inspect the supplied 1918×1024 recording frame by frame. The reference keeps `Enter value` in
+      the input and changes the trailing context from `%` for Price change % to `USD` for Price.
+- [x] Trace the scanner filter catalog, numeric-field registry, manual editor render path, parser,
+      existing CSS, and Playwright coverage. The parser already accepts the correct raw values; this
+      is presentation metadata only.
+- [x] Review all 86 numeric scanner fields and group them by the value they produce: percentage,
+      USD-denominated value, quantity/shares, ratio, 0–100 oscillator, or 1–5 analyst rating.
+
+Implementation choices:
+
+- Add one field-to-unit helper beside the existing input type/placeholder metadata. Keep
+  `Enter value` as the placeholder exactly like the reference and render the helper's unit inside
+  both Value and To controls.
+- Cover every numeric technical indicator deliberately: price-derived indicators use `USD`, ATR %
+  and level distances use `%`, Relative volume uses `x`, and RSI/ADX expose their `0–100` scale.
+- Mark the visual suffix as presentational so accessible input names remain exactly Value, From, and
+  To. Do not change parsing, saved filters, provider requests, or result values.
+- Add focused Playwright assertions that switch among representative fields and verify the visible
+  unit changes, including the reported Change % case and the Price case shown in the recording.
+
+## Checklist
+
+- [x] Add exhaustive purpose-specific unit metadata and render it in both manual range inputs.
+- [x] Add browser regression coverage for percentage, price, ratio, oscillator, and quantity units.
+- [x] Update `ARCHITECTURE.md` with the manual-value presentation contract.
+- [x] Run focused Playwright, DevTools/console checks, TypeScript, ESLint/Prettier, and diff guards.
+- [x] Review the final diff, remove generated video/browser artifacts, complete the review below,
+      commit, push, and confirm the task changes are clean without disturbing unrelated work.
+
+## Review
+
+- Replaced unrelated generic numeric examples with the reference's neutral `Enter value` prompt and
+  a visible trailing unit/scale in both Value and To inputs.
+- Added an exhaustive `ScannerIndicatorField` unit map plus purpose-specific metadata for the wider
+  numeric catalog: `%`, `USD`, units/shares/people, `x`, `0–100`, and `1–5`.
+- Preserved exact accessible names by hiding the visual unit from the accessibility tree; filter
+  parsing, compact K/M/B/T suffix support, serialization, queries, and persisted presets are unchanged.
+- Added Playwright coverage that opens Change %, Price, Volume, and every numeric technical indicator
+  in Manual setup. The full scanner run passed 32 unaffected tests; the two updated expectations then
+  passed on focused rerun, covering all 34 tests.
+- TypeScript, touched-file ESLint, TypeScript/TSX test Prettier, and `git diff --check` passed. Live
+  Playwright/DevTools confirmed `%` and `USD` are visible with the intended spacing and zero new
+  console warnings or errors after the test-environment endpoints were mocked.
+- Removed the extracted video contact sheets, Playwright traces/results, and temporary development
+  server. The documentation files were excluded from whole-file Prettier: `ARCHITECTURE.md` already
+  contained the user's unformatted in-progress earnings documentation, while historical nested
+  Markdown makes `todo.md` non-idempotent under the current formatter. Only the intentional doc
+  hunks remain changed.
