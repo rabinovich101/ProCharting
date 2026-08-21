@@ -1,5 +1,7 @@
 export default {
   index: 'Overview',
+  'mcp-server': 'Connect MCP server',
+  'python-sdk': 'Python SDK overview',
   'getting-started': 'Getting started',
   'sdk-reference': 'SDK reference',
   'execution-model': 'Execution model',
