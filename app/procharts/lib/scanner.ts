@@ -228,6 +228,17 @@ export const SCANNER_INDICATOR_TIMEFRAMES = [
 export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
 export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
 
+/** Change % history defaults to the latest bar and stays bounded with the other local scans. */
+export const SCANNER_DEFAULT_CHANGE_LOOKBACK = '1';
+export const SCANNER_MAX_CHANGE_LOOKBACK = 400;
+
+export const parseScannerChangeLookback = (value: string | undefined): number | null => {
+  const normalized = (value ?? '').trim();
+  if (!/^\d{1,3}$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return parsed >= 1 && parsed <= SCANNER_MAX_CHANGE_LOOKBACK ? parsed : null;
+};
+
 export type ScannerSupertrendField = 'supertrend';
 export type ScannerSupertrendDirection = ScannerCrossDirection;
 export const SCANNER_SUPERTREND_DIRECTIONS = SCANNER_CROSS_DIRECTIONS;
@@ -930,6 +941,12 @@ export const scannerSlopeColumn = (
 ): string =>
   `${field === 'sma' ? 'SMA' : 'EMA'}${length || SCANNER_INDICATOR_DEFAULT_LENGTH[field]}@${lookback}`;
 
+/** Request-specific verdict key for a historical Change % condition. */
+export const scannerChangeColumn = (request: ScannerChangeRequest): string =>
+  `CHG@${request.timeframe}:${request.lookback}:${request.operator}:${request.value}:${
+    request.valueTo ?? ''
+  }`;
+
 export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'price',
   'changePercent',
@@ -1054,6 +1071,8 @@ export interface ScannerFieldFilter {
   length2?: string;
   /** Indicator timeframe, including Relative Volume. Defaults to 1D. */
   timeframe?: string;
+  /** How many bars a Change % condition checks; any matching bar passes the condition. */
+  changeLookback?: string;
   /** Selected output plot for a multi-line source indicator. */
   line?: string;
   /** What a comparable indicator is measured against. Defaults to the typed `value`. */
@@ -1080,6 +1099,14 @@ export interface ScannerSlopeRequest {
   field: ScannerSlopeField;
   length: string;
   lookback: number;
+}
+
+export interface ScannerChangeRequest {
+  timeframe: ScannerIndicatorTimeframe;
+  lookback: number;
+  operator: ScannerFilterOperator;
+  value: number;
+  valueTo?: number;
 }
 
 /** One pivot geometry a scan has to rebuild. Both levels come out of the same pass. */
@@ -1277,6 +1304,57 @@ export const parseScannerNumber = (value: string): number | null => {
   if (scannerNumberCache.size >= SCANNER_NUMBER_CACHE_LIMIT) scannerNumberCache.clear();
   scannerNumberCache.set(value, parsed);
   return parsed;
+};
+
+export const scannerChangeTimeframe = (filter: ScannerFieldFilter): ScannerIndicatorTimeframe =>
+  SCANNER_INDICATOR_TIMEFRAMES.includes(filter.timeframe as ScannerIndicatorTimeframe)
+    ? (filter.timeframe as ScannerIndicatorTimeframe)
+    : SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+
+/** Presence of either history property means this filter must never fall back to the live row. */
+export const hasScannerHistoricalChangeIntent = (filter: ScannerFieldFilter): boolean =>
+  filter.field === 'changePercent' &&
+  (filter.changeLookback !== undefined || filter.timeframe !== undefined);
+
+/** A persisted Change % filter becomes local only when it carries a valid bar lookback. */
+export const scannerChangeRequest = (filter: ScannerFieldFilter): ScannerChangeRequest | null => {
+  if (!hasScannerHistoricalChangeIntent(filter) || !isScannerFieldFilterActive(filter)) return null;
+  if (
+    filter.timeframe !== undefined &&
+    !SCANNER_INDICATOR_TIMEFRAMES.includes(filter.timeframe as ScannerIndicatorTimeframe)
+  )
+    return null;
+  const lookback = parseScannerChangeLookback(filter.changeLookback);
+  const value = parseScannerNumber(filter.value);
+  if (lookback === null || value === null) return null;
+  const range = isScannerRangeOperator(filter.operator);
+  const valueTo = range ? parseScannerNumber(filter.valueTo ?? '') : null;
+  if (range && valueTo === null) return null;
+  if (!['gt', 'gte', 'lt', 'lte', 'eq', 'between', 'outside'].includes(filter.operator)) {
+    return null;
+  }
+  return {
+    timeframe: scannerChangeTimeframe(filter),
+    lookback,
+    operator: filter.operator,
+    value,
+    ...(range && valueTo !== null ? { valueTo } : {}),
+  };
+};
+
+export const isScannerHistoricalChangeFilterActive = (filter: ScannerFieldFilter): boolean =>
+  scannerChangeRequest(filter) !== null;
+
+export const collectScannerChangeRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerChangeRequest[] => {
+  const requests = new Map<string, ScannerChangeRequest>();
+  for (const filter of fieldFilters) {
+    const request = scannerChangeRequest(filter);
+    if (!request) continue;
+    requests.set(scannerChangeColumn(request), request);
+  }
+  return Array.from(requests.values());
 };
 
 const parseScannerNumberUncached = (value: string): number | null => {
@@ -1527,15 +1605,24 @@ const matchesScannerTrendlineCross = (row: ScannerRow, filter: ScannerFieldFilte
 
 /**
  * The same filters without the halves that need locally rebuilt values, for the pass that
- * picks which rows are worth fetching bars for. Slopes lose their extra condition; level and
- * Supertrend filters have nothing left once their locally rebuilt values are gone, so they drop.
+ * picks which rows are worth fetching bars for. Slopes lose their extra condition; historical
+ * Change %, level and Supertrend filters have nothing left without locally rebuilt values, so drop.
  */
 export const stripScannerLocalFilters = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ScannerFieldFilter[] =>
   stripScannerSlopes(fieldFilters).filter(
-    (filter) => !isScannerLevelField(filter.field) && !isScannerSupertrendField(filter.field),
+    (filter) =>
+      !hasScannerHistoricalChangeIntent(filter) &&
+      !isScannerLevelField(filter.field) &&
+      !isScannerSupertrendField(filter.field),
   );
+
+const matchesScannerHistoricalChange = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const request = scannerChangeRequest(filter);
+  if (!request) return false;
+  return row.technicals?.[scannerChangeColumn(request)] === 1;
+};
 
 const matchesScannerSupertrendFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   if (!isScannerSupertrendFilterActive(filter)) return false;
@@ -1619,6 +1706,7 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     (candidate.valueTo === undefined || typeof candidate.valueTo === 'string') &&
     (candidate.length2 === undefined || typeof candidate.length2 === 'string') &&
     (candidate.line === undefined || typeof candidate.line === 'string') &&
+    (candidate.changeLookback === undefined || typeof candidate.changeLookback === 'string') &&
     (candidate.slopeLookback === undefined || typeof candidate.slopeLookback === 'string') &&
     (candidate.slopeValue === undefined || typeof candidate.slopeValue === 'string') &&
     (candidate.slopeValueTo === undefined || typeof candidate.slopeValueTo === 'string') &&
@@ -1627,6 +1715,7 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
   if (!hasValidShape) return false;
   if (!isScannerSlopedFilter(candidate)) return false;
   const field = candidate.field as ScannerFilterField;
+  if (field !== 'changePercent' && candidate.changeLookback !== undefined) return false;
   if (candidate.operator === 'missing' && field !== 'analystRating') return false;
   if (isScannerSupertrendField(field)) {
     if (
@@ -1660,7 +1749,31 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     );
   }
   if (candidate.trendAge !== undefined || candidate.allTimeframes !== undefined) return false;
-  if (isScannerIndicatorField(field)) {
+  if (field === 'changePercent') {
+    if (candidate.timeframe !== undefined && candidate.changeLookback === undefined) return false;
+    if (
+      candidate.changeLookback !== undefined &&
+      parseScannerChangeLookback(candidate.changeLookback) === null
+    )
+      return false;
+    if (
+      candidate.changeLookback !== undefined &&
+      isScannerRangeOperator(candidate.operator as ScannerFilterOperator) &&
+      parseScannerNumber(candidate.valueTo ?? '') === null
+    )
+      return false;
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
+    if (
+      candidate.length !== undefined ||
+      candidate.length2 !== undefined ||
+      candidate.line !== undefined
+    )
+      return false;
+  } else if (isScannerIndicatorField(field)) {
     const lengths = SCANNER_INDICATOR_LENGTHS[field];
     if (candidate.length !== undefined && !lengths.includes(candidate.length)) return false;
     if (isScannerCrossField(field)) {
@@ -1908,6 +2021,12 @@ const matchesScannerTargetFilter = (row: ScannerRow, filter: ScannerFieldFilter)
 export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   // The slope stacks on top of the chip's own condition, and can also stand on its own.
   if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
+  // Explicit historical intent must fail closed when a persisted/API value is malformed. Checking
+  // this before the generic inactive-filter shortcut prevents a bad threshold from becoming a
+  // silently ignored condition.
+  if (hasScannerHistoricalChangeIntent(filter)) {
+    return matchesScannerHistoricalChange(row, filter);
+  }
   if (!isScannerFieldFilterActive(filter)) return true;
   if (isScannerSupertrendField(filter.field)) {
     return matchesScannerSupertrendFilter(row, filter);
