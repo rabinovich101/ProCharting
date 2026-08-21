@@ -1,3 +1,61 @@
+# MCP server currency audit and updates — 2026-08-21
+
+## Goal
+
+Inventory every Codex MCP server configured for this host and project, distinguish remotely managed,
+plugin-managed, dynamically resolved, locally installed, and repository-owned servers, update any
+stale explicit versions without changing credentials or server behavior, and verify that the enabled
+servers initialize and expose tools after the update.
+
+## Plan and checklist
+
+- [x] Read the current official OpenAI MCP configuration guidance and inventory global, project, and
+      plugin-provided server declarations without exposing configured secrets.
+- [x] Resolve the installed and current upstream version for each explicitly pinned/local MCP; confirm
+      which `npx`, `uvx`, Git, Docker gateway, desktop-bundled, and remote entries are already managed
+      dynamically and therefore do not need a config edit.
+- [x] Update stale explicit package/image/binary versions and the repository-owned ProCharting MCP SDK
+      with the smallest compatible changes; preserve all environment, authentication, and tool-policy
+      settings and do not edit `.env`.
+- [x] Rebuild the repository-owned MCP and run its focused tests, TypeScript/build checks, lockfile and
+      diff validation, plus direct initialization/tool-list smoke checks for every enabled local server.
+- [x] Exercise the changed browser MCP with Playwright and DevTools as required by the repository,
+      remove generated browser/build artifacts, and confirm disabled app-bundled servers remain intact.
+- [x] Update `ARCHITECTURE.md` only if the audit discovers or changes a project architecture boundary;
+      otherwise record that no architecture documentation change is warranted.
+- [x] Review the final scoped diff and global config, complete the review below, commit and push only
+      this task's repository changes, and report any externally managed server that cannot be upgraded
+      from this workspace.
+
+## Review
+
+- Audited all 17 host-configured MCP entries (15 enabled, 2 intentionally disabled), the 12-server
+  Docker gateway profile, the absent project-local `.codex/config.toml`, and the app/plugin-managed
+  launchers. Desktop/plugin-bundled launchers remain owned by their host app; dynamic `npx`, `uvx`,
+  remote, and Git launchers were refreshed and checked against their current upstream versions.
+- Updated CodeGraph 0.9.9 → 1.5.0 (including its generated ignore contract and removal of the stale
+  0.9.9 daemon), Headroom 0.26.0 → 0.36.2, TradingView MCP 0.7.1 → 0.8.0 through its supported
+  Python 3.13 runtime, and Open Design by a clean 908-commit fast-forward plus its pinned workspace
+  install/build. Updated the standalone Playwright image 1.52.0 → 1.62.1 and pinned the current MCP
+  server 0.0.79 to the matching container launcher.
+- Refreshed the Docker catalog-backed Context7, DuckDuckGo, Fetch, Playwright, and Redis entries.
+  Repaired ExecuteAutomation Playwright's missing data mount, then removed only the catalog-marked
+  archived Puppeteer entry whose duplicate `console://logs` resource prevented the now-working
+  gateway from initializing. The gateway now starts cleanly with 159 exposed tools.
+- Raised the repository-owned MCP's declared `@modelcontextprotocol/sdk` floor from `^1.17.0` to
+  its already-resolved current 1.30.0 and rebuilt it. No product architecture boundary changed, so
+  the unrelated in-progress `ARCHITECTURE.md` edits were deliberately left untouched; `.env`,
+  credentials, authentication, and tool policies were not modified.
+- Verification passed for every enabled host entry through MCP initialize + `tools/list`: Docker
+  gateway 159, Playwright 24, TradingView 37, shadcn 7, Context7 2, CodeGraph 1, Camoufox 17,
+  browser-use 16, Headroom 3, Serena 24, Open Design 22, FreeCAD 15, node REPL 3, ProCharting 5,
+  and Next DevTools 4. The ProCharting MCP build, no-test-success suite, and TypeScript check passed.
+  A real Playwright MCP call rendered `MCP Playwright OK` and captured `devtools-console-ok` from the
+  browser console. FreeCAD correctly listed tools while warning that its optional desktop RPC peer
+  was not open; the MCP itself initialized successfully.
+
+---
+
 # Scanner: Change % filter on all timeframes — 2026-08-21
 
 ## Goal
