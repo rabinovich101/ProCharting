@@ -357,6 +357,14 @@ const installMocks = async (page: Page) => {
   await page.route('**/api/**', fulfillApi);
 };
 
+const addScannerFilter = async (page: Page, filterName: string) => {
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: filterName, exact: true })
+    .click();
+};
+
 test('migrates legacy and current saved-screen definitions', () => {
   const legacyFilters = {
     ...DEFAULT_SCANNER_FILTERS,
@@ -548,9 +556,7 @@ test('filters stocks by one or more searchable indices', async ({ page }) => {
 
   const resetRequest = page.waitForRequest((request) => {
     const requestUrl = new URL(request.url());
-    return (
-      requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('indexes') === ''
-    );
+    return requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('indexes') === '';
   });
   await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
   await resetRequest;
@@ -630,10 +636,7 @@ test('downloads the current scanner result set as CSV and PDF', async ({ page })
   );
   const csvDownloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export scanner results as CSV' }).click();
-  const [csvRequest, csvDownload] = await Promise.all([
-    csvRequestPromise,
-    csvDownloadPromise,
-  ]);
+  const [csvRequest, csvDownload] = await Promise.all([csvRequestPromise, csvDownloadPromise]);
   const payload = csvRequest.postDataJSON() as {
     columns: Array<{ key: string }>;
     filters: typeof DEFAULT_SCANNER_FILTERS;
@@ -705,7 +708,9 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
   await expect(filterCatalog).toBeVisible();
   await filterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('textbox').fill('2');
+  const changeEditor = page.getByRole('dialog', { name: 'Change % filter' });
+  await changeEditor.getByRole('button', { name: 'Manual setup' }).click();
+  await changeEditor.getByRole('textbox').fill('2');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('Chg % greater than or equal 2')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
@@ -740,7 +745,9 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await page.getByRole('button', { name: 'Add filter' }).click();
   const updatedFilterCatalog = page.getByRole('dialog', { name: 'Filters' });
   await updatedFilterCatalog.getByRole('button', { name: 'Change %', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Change % filter' }).getByRole('textbox').fill('2');
+  const updatedChangeEditor = page.getByRole('dialog', { name: 'Change % filter' });
+  await updatedChangeEditor.getByRole('button', { name: 'Manual setup' }).click();
+  await updatedChangeEditor.getByRole('textbox').fill('2');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(savedScreens).toHaveValue(originalPresetId);
 
@@ -804,20 +811,12 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
   await expect(page).toHaveURL(/\?symbol=STOCK%3ANVDA$/);
 });
 
-test('opens subject-specific preset menus from the scanner rail', async ({ page }) => {
+test('opens subject-specific preset menus from the filter catalog', async ({ page }) => {
+  test.setTimeout(60_000);
   await installMocks(page);
   await page.goto('/scanner');
 
-  const railButton = (name: string) =>
-    page.getByRole('button', { name, exact: true }).first();
-
-  const addFilterButton = page.getByRole('button', { name: 'Add filter', exact: true });
-  const changeTrigger = railButton('Chg %');
-  await expect(changeTrigger).toHaveAttribute('aria-expanded', 'false');
-  await expect(changeTrigger).toHaveAttribute('aria-controls', 'scanner-filter-dialog');
-  await changeTrigger.click();
-  await expect(changeTrigger).toHaveAttribute('aria-expanded', 'true');
-  await expect(addFilterButton).toHaveAttribute('aria-expanded', 'false');
+  await addScannerFilter(page, 'Change %');
   const changeEditor = page.getByRole('dialog', { name: 'Change % filter' });
   await expect(changeEditor).toHaveAttribute('id', 'scanner-filter-dialog');
   await expect(changeEditor.getByText('Price change %', { exact: true })).toBeVisible();
@@ -841,7 +840,7 @@ test('opens subject-specific preset menus from the scanner rail', async ({ page 
   expect(appliedFilters).toEqual([{ field: 'changePercent', operator: 'gt', value: '5' }]);
   await expect(page.getByRole('button', { name: 'Chg % greater than 5' })).toBeVisible();
 
-  await railButton('Mkt cap').click();
+  await addScannerFilter(page, 'Market capitalization');
   const marketCapEditor = page.getByRole('dialog', { name: 'Market capitalization filter' });
   await expect(marketCapEditor.getByText('200 B and above', { exact: true })).toBeVisible();
   await expect(marketCapEditor.getByText('50 M and below', { exact: true })).toBeVisible();
@@ -850,7 +849,7 @@ test('opens subject-specific preset menus from the scanner rail', async ({ page 
   ).toBeVisible();
   await marketCapEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('P/E').click();
+  await addScannerFilter(page, 'P/E ratio (TTM)');
   const peEditor = page.getByRole('dialog', { name: 'P/E ratio (TTM) filter' });
   await expect(peEditor.getByText('Price to earnings ratio', { exact: true })).toBeVisible();
   await expect(peEditor.getByText('TTM', { exact: true })).toBeVisible();
@@ -862,7 +861,7 @@ test('opens subject-specific preset menus from the scanner rail', async ({ page 
   await expect(peEditor.getByRole('button').filter({ hasText: '50 and above' })).toBeFocused();
   await peEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('EPS dil growth').click();
+  await addScannerFilter(page, 'Diluted EPS growth %');
   const epsEditor = page.getByRole('dialog', { name: 'Diluted EPS growth % filter' });
   await expect(
     epsEditor.getByText('Earnings per share diluted growth %', { exact: true }),
@@ -872,53 +871,53 @@ test('opens subject-specific preset menus from the scanner rail', async ({ page 
   await expect(epsEditor.getByText('Below 0%', { exact: true })).toBeVisible();
   await epsEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Div yield %').click();
+  await addScannerFilter(page, 'Dividend yield %');
   const dividendEditor = page.getByRole('dialog', { name: 'Dividend yield % filter' });
   await expect(dividendEditor.getByText('Trailing 12 months', { exact: true })).toBeVisible();
   await expect(dividendEditor.getByText('Above 15%', { exact: true })).toBeVisible();
   await expect(dividendEditor.getByText('0%', { exact: true })).toBeVisible();
   await dividendEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Sector').click();
+  await addScannerFilter(page, 'Sector');
   const sectorEditor = page.getByRole('dialog', { name: 'Sector filter' });
   await expect(
     sectorEditor.getByRole('button', { name: 'Technology services', exact: true }),
   ).toBeVisible();
   await sectorEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Analyst rating').click();
+  await addScannerFilter(page, 'Analyst rating');
   const ratingEditor = page.getByRole('dialog', { name: 'Analyst rating filter' });
   await expect(ratingEditor.getByRole('button', { name: 'Strong buy', exact: true })).toBeVisible();
   await expect(ratingEditor.getByRole('button', { name: 'No rating', exact: true })).toBeVisible();
   await ratingEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Perf %').click();
+  await addScannerFilter(page, 'Performance (1M)');
   const performanceEditor = page.getByRole('dialog', { name: 'Performance (1M) filter' });
   await expect(performanceEditor.getByText('Performance %', { exact: true })).toBeVisible();
   await expect(performanceEditor.getByText('1 month', { exact: true })).toBeVisible();
   await expect(performanceEditor.getByText('Above 30%', { exact: true })).toBeVisible();
   await performanceEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Revenue growth').click();
+  await addScannerFilter(page, 'Revenue growth %');
   const revenueEditor = page.getByRole('dialog', { name: 'Revenue growth % filter' });
   await expect(revenueEditor.getByText('TTM YoY', { exact: true })).toBeVisible();
   await expect(revenueEditor.getByText('−50% to −25%', { exact: true })).toBeVisible();
   await revenueEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('ROE').click();
+  await addScannerFilter(page, 'Return on equity %');
   const roeEditor = page.getByRole('dialog', { name: 'Return on equity % filter' });
   await expect(roeEditor.getByText('Trailing 12 months', { exact: true })).toBeVisible();
   await expect(roeEditor.getByText('0% and below', { exact: true })).toBeVisible();
   await roeEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Beta').click();
+  await addScannerFilter(page, 'Beta (1Y)');
   const betaEditor = page.getByRole('dialog', { name: 'Beta (1Y) filter' });
   await expect(betaEditor.getByText('1 year', { exact: true })).toBeVisible();
   await expect(betaEditor.getByText('Above 1.5', { exact: true })).toBeVisible();
   await expect(betaEditor.getByText('Below 0', { exact: true })).toBeVisible();
   await betaEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Recent earnings date').click();
+  await addScannerFilter(page, 'Most recent earnings date');
   const earningsEditor = page.getByRole('dialog', { name: 'Most recent earnings date filter' });
   await expect(
     earningsEditor.getByRole('button', { name: 'Current trading day', exact: true }),
@@ -931,18 +930,16 @@ test('opens subject-specific preset menus from the scanner rail', async ({ page 
   ).toBeVisible();
   await earningsEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Upcoming earnings date').click();
+  await addScannerFilter(page, 'Next earnings date');
   const upcomingEditor = page.getByRole('dialog', { name: 'Next earnings date filter' });
   await expect(upcomingEditor.getByText('Upcoming earnings date', { exact: true })).toBeVisible();
-  await expect(
-    upcomingEditor.getByRole('button', { name: 'Next day', exact: true }),
-  ).toBeVisible();
+  await expect(upcomingEditor.getByRole('button', { name: 'Next day', exact: true })).toBeVisible();
   await expect(
     upcomingEditor.getByRole('button', { name: 'Next week', exact: true }),
   ).toBeVisible();
   await upcomingEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await railButton('Price').click();
+  await addScannerFilter(page, 'Price');
   const priceEditor = page.getByRole('dialog', { name: 'Price filter' });
   const priceConditions = priceEditor.locator('[aria-label="Preset conditions"]');
   await expect(priceConditions.getByRole('button')).toHaveCount(4);
@@ -968,7 +965,7 @@ test('applies categorical, missing-rating, and relative earnings presets', async
       return filters.some((filter) => filter.field === field);
     });
 
-  await page.getByRole('button', { name: 'Sector', exact: true }).first().click();
+  await addScannerFilter(page, 'Sector');
   const sectorRequest = waitForField('sector');
   await page
     .getByRole('dialog', { name: 'Sector filter' })
@@ -982,7 +979,7 @@ test('applies categorical, missing-rating, and relative earnings presets', async
   ]);
   await expect(page.getByRole('button', { name: 'Sector is Technology services' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Analyst rating', exact: true }).first().click();
+  await addScannerFilter(page, 'Analyst rating');
   const buyRatingRequest = waitForField('analystRating');
   await page
     .getByRole('dialog', { name: 'Analyst rating filter' })
@@ -1015,7 +1012,7 @@ test('applies categorical, missing-rating, and relative earnings presets', async
   });
   await expect(page.getByRole('button', { name: 'Analyst rating no rating' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Recent earnings date', exact: true }).first().click();
+  await addScannerFilter(page, 'Most recent earnings date');
   const earningsRequest = waitForField('earningsDate');
   await page
     .getByRole('dialog', { name: 'Most recent earnings date filter' })
@@ -1046,7 +1043,11 @@ test('returns catalog-created contextual filters directly to the filter list', a
   await catalog.getByRole('button', { name: 'P/E ratio (TTM)', exact: true }).click();
 
   const editor = page.getByRole('dialog', { name: 'P/E ratio (TTM) filter' });
+  await expect(editor.getByText('50 and above', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
   await expect(editor.getByRole('combobox', { name: 'Condition' })).toBeVisible();
+  await editor.getByRole('button', { name: 'Back to preset conditions' }).click();
+  await expect(editor.getByText('50 and above', { exact: true })).toBeVisible();
   await editor.getByRole('button', { name: 'Back to filter list' }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
   await expect(addFilterButton).toHaveAttribute('aria-expanded', 'true');
@@ -1056,10 +1057,7 @@ test('accepts compact suffixes in numeric filters', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page
-    .locator('button[aria-controls="scanner-filter-dialog"]')
-    .filter({ hasText: /^Mkt cap$/ })
-    .click();
+  await addScannerFilter(page, 'Market capitalization');
   const editor = page.getByRole('dialog', { name: 'Market capitalization filter' });
   await editor.getByRole('button', { name: 'Manual setup' }).click();
   const value = editor.getByRole('textbox', { name: 'Value' });
@@ -1279,8 +1277,12 @@ test('applies a TradingView preset condition from the moving-average filter', as
   await expect(
     presets.getByRole('button', { name: /^Above Price by 10% or more Large bearish deviation$/ }),
   ).toBeVisible();
-  await expect(presets.getByRole('button', { name: /^Crosses down SMA, 200 Death cross$/ })).toBeVisible();
-  await expect(presets.getByRole('button', { name: /^Below SMA, 100 Bearish alignment$/ })).toBeVisible();
+  await expect(
+    presets.getByRole('button', { name: /^Crosses down SMA, 200 Death cross$/ }),
+  ).toBeVisible();
+  await expect(
+    presets.getByRole('button', { name: /^Below SMA, 100 Bearish alignment$/ }),
+  ).toBeVisible();
 
   await editor.getByRole('searchbox', { name: 'Search conditions' }).fill('golden');
   const goldenCross = presets.getByRole('button', { name: /^Crosses up SMA, 200 Golden cross$/ });
@@ -1522,7 +1524,9 @@ test('screens an SMA that sits under price and is rising over a typed lookback',
   await reopened.getByRole('textbox', { name: 'Bars ago' }).fill('20');
   await reopened.getByRole('button', { name: 'Apply' }).click();
   await expect(
-    page.getByRole('button', { name: 'SMA 150 1D below price by 5%–10% and higher than 20 bars ago' }),
+    page.getByRole('button', {
+      name: 'SMA 150 1D below price by 5%–10% and higher than 20 bars ago',
+    }),
   ).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 
@@ -1550,7 +1554,7 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
 
   // The distance to the break above is a rail chip, since finding a setup before it fires is
   // the whole point of bringing the indicator here.
-  await page.getByRole('button', { name: '% to R', exact: true }).click();
+  await addScannerFilter(page, 'Distance to resistance (S/R Breaks) %');
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Breaks) % filter',
   });
@@ -1635,7 +1639,7 @@ test('screens the native ADX value on the selected timeframe', async ({ page }) 
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: 'ADX', exact: true }).click();
+  await addScannerFilter(page, 'Average Directional Index (ADX)');
   const editor = page.getByRole('dialog', { name: 'Average Directional Index (ADX) filter' });
   await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
   await expect(editor.getByRole('combobox', { name: 'Length' })).toHaveCount(0);
@@ -1769,7 +1773,7 @@ test('screens distance to the nearest default S/R Vol level', async ({ page }) =
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: 'Vol % to R', exact: true }).click();
+  await addScannerFilter(page, 'Distance to resistance (S/R Vol) %');
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Vol) % filter',
   });
@@ -1820,7 +1824,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: 'Trend % to R', exact: true }).click();
+  await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (Auto Trend Lines) % filter',
   });
@@ -1870,16 +1874,16 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
     return filters.some((filter) => filter.operator === 'crossesUp');
   });
   await reopened.getByRole('button', { name: /Breaking out now/ }).click();
-  expect(JSON.parse(new URL((await crossRequest).url()).searchParams.get('filters') ?? '[]')).toEqual(
-    [
-      {
-        field: 'trendlineResistanceDistance',
-        operator: 'crossesUp',
-        value: '',
-        timeframe: '1D',
-      },
-    ],
-  );
+  expect(
+    JSON.parse(new URL((await crossRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'trendlineResistanceDistance',
+      operator: 'crossesUp',
+      value: '',
+      timeframe: '1D',
+    },
+  ]);
 
   await expect(page.getByRole('button', { name: 'Trend % to R 1D crosses up' })).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
@@ -1911,11 +1915,11 @@ test('lays the S/R editor out like every other three-parameter filter', async ({
   };
 
   // The reference: EMA Cross carries the same three parameters and has always fitted.
-  await page.getByRole('button', { name: 'EMA Cross', exact: true }).click();
+  await addScannerFilter(page, 'EMA Cross');
   const reference = await parameterRow('EMA Cross filter', '[aria-label="Indicator parameters"]');
   await page.getByRole('button', { name: 'Close filters' }).click();
 
-  await page.getByRole('button', { name: '% to S', exact: true }).click();
+  await addScannerFilter(page, 'Distance to support (S/R Breaks) %');
   const editor = page.getByRole('dialog', {
     name: 'Distance to support (S/R Breaks) % filter',
   });
@@ -1925,7 +1929,10 @@ test('lays the S/R editor out like every other three-parameter filter', async ({
   // Left bars / Right bars / Timeframe occupy the same row the reference does, rather than
   // pushing it wider than the popover can show.
   expect(
-    await parameterRow('Distance to support (S/R Breaks) % filter', '[aria-label="Pivot parameters"]'),
+    await parameterRow(
+      'Distance to support (S/R Breaks) % filter',
+      '[aria-label="Pivot parameters"]',
+    ),
   ).toEqual(reference);
 
   // Nothing inside the popover may reach past its clipped edges — the symptom of an
@@ -1981,7 +1988,7 @@ test('rebuilds the S/R levels on the chosen timeframe', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: '% to R', exact: true }).click();
+  await addScannerFilter(page, 'Distance to resistance (S/R Breaks) %');
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Breaks) % filter',
   });
@@ -2001,7 +2008,9 @@ test('rebuilds the S/R levels on the chosen timeframe', async ({ page }) => {
       field?: string;
       timeframe?: string;
     }>;
-    return filters.some((filter) => filter.field === 'srResistanceDistance' && filter.timeframe === '1W');
+    return filters.some(
+      (filter) => filter.field === 'srResistanceDistance' && filter.timeframe === '1W',
+    );
   });
   await editor.getByRole('button', { name: 'Apply' }).click();
   await request;
@@ -2169,7 +2178,7 @@ test('uses the TradingView-style Relative Volume timeframe flow', async ({ page 
   await installMocks(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: 'Rel vol', exact: true }).click();
+  await addScannerFilter(page, 'Relative volume');
   const editor = page.getByRole('dialog', { name: 'Relative volume filter' });
   await expect(editor).toBeVisible();
   await expect(editor.getByText('Relative volume (10D)')).toHaveCount(0);
@@ -2214,6 +2223,97 @@ test('uses the TradingView-style Relative Volume timeframe flow', async ({ page 
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('1.5');
 });
 
+test('keeps the filter catalog stable, removable, and inside every viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1918, height: 939 });
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  const dialogOpeners = page.locator('button[aria-controls="scanner-filter-dialog"]');
+  const addFilter = page.getByRole('button', { name: 'Add filter' });
+  const addBefore = await addFilter.boundingBox();
+  await expect(dialogOpeners).toHaveCount(1);
+  await expect(page.getByLabel('Applied filters')).toHaveCount(0);
+
+  await addFilter.click();
+  const catalogSearch = page.getByRole('searchbox', { name: 'Search available filters' });
+  await expect(catalogSearch).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(addFilter).toBeFocused();
+
+  const longMarket = 'NASDAQ primary market with an intentionally long applied condition summary';
+  await addScannerFilter(page, 'Market');
+  await page.getByRole('dialog', { name: 'Market filter' }).getByRole('textbox').fill(longMarket);
+  await page.getByRole('button', { name: 'Apply' }).click();
+
+  const marketFilter = page.getByRole('button', { name: `Market is ${longMarket}` });
+  await expect(marketFilter).toBeVisible();
+  await expect(dialogOpeners).toHaveCount(2);
+  const addAfter = await addFilter.boundingBox();
+  expect(Math.round(addAfter!.x)).toBe(Math.round(addBefore!.x));
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+
+  await addFilter.click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  for (const viewport of [
+    { width: 1918, height: 939 },
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+    { width: 1024, height: 320 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(catalog).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await catalog.boundingBox();
+        const inset = viewport.width <= 720 ? 12 : 20;
+        return Boolean(
+          box &&
+            box.x >= inset - 1 &&
+            box.x + box.width <= viewport.width - inset + 1 &&
+            box.y >= inset - 1 &&
+            box.y + box.height <= viewport.height - inset + 1,
+        );
+      })
+      .toBe(true);
+    expect(
+      await page.evaluate(() => ({
+        fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        scrollX: window.scrollX,
+      })),
+    ).toEqual({ fits: true, scrollX: 0 });
+  }
+
+  await page.keyboard.press('Escape');
+  await expect(catalog).toHaveCount(0);
+  await expect(addFilter).toBeFocused();
+
+  await page.setViewportSize({ width: 1918, height: 939 });
+  await marketFilter.click();
+  const editor = page.getByRole('dialog', { name: 'Market filter' });
+  await expect(editor).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(marketFilter).toBeFocused();
+
+  const removeMarket = page.getByRole('button', { name: 'Remove Market filter' });
+  await removeMarket.focus();
+  await removeMarket.press('Enter');
+  await expect(page.getByLabel('Applied filters')).toHaveCount(0);
+  await expect(dialogOpeners).toHaveCount(1);
+  await expect(addFilter).toBeFocused();
+
+  await addScannerFilter(page, 'Market');
+  await page.getByRole('dialog', { name: 'Market filter' }).getByRole('textbox').fill('NASDAQ');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: 'Market is NASDAQ' })).toBeVisible();
+});
+
 test('keeps scanner controls and results usable on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installMocks(page);
@@ -2235,15 +2335,15 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
     return {
       pageFitsViewport: document.documentElement.scrollWidth <= window.innerWidth,
       tableScrolls: Boolean(tableViewport && tableViewport.scrollWidth > tableViewport.clientWidth),
-      filtersScroll: Boolean(filterRow && filterRow.scrollWidth > filterRow.clientWidth),
+      filtersFit: Boolean(filterRow && filterRow.scrollWidth <= filterRow.clientWidth),
     };
   });
 
-  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersScroll: true });
+  expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersFit: true });
   await page.getByRole('button', { name: 'Add filter' }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
   await page.getByRole('button', { name: 'Close filters' }).click();
-  await page.getByRole('button', { name: 'Rel vol', exact: true }).click();
+  await addScannerFilter(page, 'Relative volume');
   const relativeVolumeEditor = page.getByRole('dialog', { name: 'Relative volume filter' });
   await expect(relativeVolumeEditor.getByRole('combobox', { name: 'Timeframe' })).toBeVisible();
   await expect(relativeVolumeEditor.getByRole('combobox', { name: 'Length' })).toHaveCount(0);
@@ -2251,7 +2351,7 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
   expect(editorBox?.width).toBeLessThanOrEqual(390);
   await relativeVolumeEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  await page.getByRole('button', { name: 'Price', exact: true }).first().click();
+  await addScannerFilter(page, 'Price');
   const priceEditor = page.getByRole('dialog', { name: 'Price filter' });
   await expect(priceEditor.getByText('Above 100', { exact: true })).toBeVisible();
   await expect(
@@ -2272,10 +2372,10 @@ test('uses the light theme and supports filter discovery, editing, and removal',
 
   await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.getByText('Apple Inc.')).toBeVisible();
-  await expect(
-    page.locator('button[aria-controls="scanner-filter-dialog"]').filter({ hasText: /^P\/E$/ }),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Rel vol', exact: true })).toBeVisible();
+  const initialFilterOpeners = page.locator('button[aria-controls="scanner-filter-dialog"]');
+  await expect(initialFilterOpeners).toHaveCount(1);
+  await expect(initialFilterOpeners).toHaveAccessibleName('Add filter');
+  await expect(page.getByLabel('Applied filters')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Valuation', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Enterprise value' })).toBeVisible();
   await page.getByRole('tab', { name: 'Custom', exact: true }).click();
@@ -2287,6 +2387,8 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   expect(density.rowHeight).toBeLessThanOrEqual(42);
   await page.getByRole('button', { name: 'Add filter' }).click();
   const filterCatalog = page.getByRole('dialog', { name: 'Filters' });
+  await expect(filterCatalog.getByRole('button', { name: 'P/E ratio (TTM)' })).toBeVisible();
+  await expect(filterCatalog.getByRole('button', { name: 'Relative volume' })).toBeVisible();
   await expect(filterCatalog.getByRole('heading', { name: /Technicals · Stocks/ })).toBeVisible();
   await expect(filterCatalog.getByRole('heading', { name: /Valuation · Stocks/ })).toBeVisible();
   await expect(filterCatalog.getByRole('heading', { name: /Growth · Stocks/ })).toBeVisible();
@@ -2307,6 +2409,7 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   const valuationCatalog = page.getByRole('dialog', { name: 'Filters' });
   await valuationCatalog.getByRole('searchbox', { name: 'Search available filters' }).fill('P/E');
   await valuationCatalog.getByRole('button', { name: 'P/E ratio (TTM)' }).click();
+  await page.getByRole('button', { name: 'Manual setup' }).click();
   await page.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
   await page.getByRole('textbox', { name: 'Value' }).fill('40');
   await page.getByRole('button', { name: 'Apply' }).click();

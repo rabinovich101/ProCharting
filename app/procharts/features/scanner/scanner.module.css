@@ -203,14 +203,21 @@
 }
 
 .filterRow {
-  align-content: flex-start;
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  min-height: 88px;
+  min-height: 49px;
   overflow: visible;
   padding: 5px 0 10px;
+}
+.appliedFilterRow {
+  align-items: center;
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 .searchField {
   align-items: center;
@@ -259,6 +266,8 @@
   display: flex;
   flex: 0 0 auto;
   height: 34px;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
 }
 .activeFilter button {
@@ -268,7 +277,13 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--type-body-dense-size);
+  min-width: 0;
   padding: 0 9px;
+}
+.activeFilter button:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .activeFilter button:last-child {
   border-left: 1px solid #454955;
@@ -281,25 +296,11 @@
   background: #363a45;
   border-color: #363a45;
 }
-
-.starterFilter {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--muted);
-  cursor: pointer;
-  display: inline-flex;
-  flex: 0 0 auto;
-  font: inherit;
-  font-size: var(--type-body-dense-size);
-  gap: 5px;
-  height: 34px;
-  padding: 0 10px;
+.activeFilter:has(button:focus-visible) {
+  box-shadow: 0 0 0 2px var(--blue);
 }
-.starterFilter:hover {
-  background: var(--surface-soft);
-  color: var(--text);
+.activeFilter button:focus-visible {
+  outline: 0;
 }
 
 .filterMenuWrap {
@@ -330,7 +331,7 @@
   color: var(--muted);
   font-size: var(--type-control-size);
   height: 34px;
-  margin-left: 2px;
+  margin-left: auto;
   padding: 0 9px;
 }
 
@@ -339,12 +340,15 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: 0 8px 28px rgba(19, 23, 34, 0.16);
-  left: 0;
-  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  left: var(--filter-dialog-left, 12px);
+  max-height: min(560px, var(--filter-dialog-max-height, calc(100dvh - 40px)));
+  min-height: min(260px, var(--filter-dialog-max-height, calc(100dvh - 40px)));
   overflow: hidden;
-  position: absolute;
-  top: 39px;
-  width: 340px;
+  position: fixed;
+  top: var(--filter-dialog-top, 12px);
+  width: min(340px, var(--filter-dialog-max-width, calc(100dvw - 40px)));
   z-index: 40;
 }
 .filterDialogHeader {
@@ -352,6 +356,7 @@
   border-bottom: 1px solid var(--line-soft);
   display: grid;
   grid-template-columns: 30px 1fr 30px;
+  flex: 0 0 auto;
   min-height: 48px;
   padding: 0 8px;
 }
@@ -397,7 +402,8 @@
 }
 
 .filterCatalog {
-  max-height: 420px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding: 10px;
 }
@@ -465,6 +471,8 @@
 .filterEditor {
   display: grid;
   gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
   padding: 14px;
 }
 .indicatorParameters {
@@ -1162,14 +1170,24 @@
     padding-right: 0;
   }
   .filterRow {
-    flex-wrap: nowrap;
     min-height: 49px;
+    overflow: visible;
+  }
+  .filterDialog {
+    max-height: min(560px, var(--filter-dialog-max-height, calc(100dvh - 24px)));
+    min-height: min(260px, var(--filter-dialog-max-height, calc(100dvh - 24px)));
+    width: min(340px, var(--filter-dialog-max-width, calc(100dvw - 24px)));
+  }
+  .appliedFilterRow {
+    flex-wrap: nowrap;
     overflow-x: auto;
-    overflow-y: visible;
     scrollbar-width: none;
   }
-  .filterRow::-webkit-scrollbar {
+  .appliedFilterRow::-webkit-scrollbar {
     display: none;
+  }
+  .appliedFilterRow .activeFilter {
+    flex: 0 0 auto;
   }
   .searchField {
     flex-basis: 160px;
@@ -1177,16 +1195,6 @@
   .resetButton {
     flex: 0 0 auto;
     margin-left: 0;
-  }
-  .filterDialog {
-    left: auto;
-    position: fixed;
-    right: 10px;
-    top: 112px;
-    width: min(340px, calc(100vw - 20px));
-  }
-  .filterCatalog {
-    max-height: min(520px, calc(100vh - 190px));
   }
   .presetRow {
     align-items: center;

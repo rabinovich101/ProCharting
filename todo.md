@@ -3541,3 +3541,98 @@ Implementation choices:
   Prettier, `git diff --check`, the full Chromium history suite **10/10**, and a clean 28-page production
   build. The production-backed in-app browser confirmed AAPL → MSFT → Undo → Redo with fresh legends;
   DevTools reported no console warnings or errors.
+
+---
+
+# Scanner Filter Builder Containment — 2026-08-21
+
+## Goal
+
+Keep the scanner's filter controls and builder inside the page at every supported viewport, stop
+applied filters from moving the Add filter action, and simplify the row so only filters the user has
+chosen remain visible and removable.
+
+## Source audit and architecture decisions
+
+- [x] Inspect the supplied 1918×1024 Chrome recording and measure the failure: a long SMA chip moves
+      Add filter to x≈1758, then the 340px left-aligned builder extends ≈174px past the viewport and
+      makes the entire document pan horizontally.
+- [x] Trace the scanner control row, filter state/edit lifecycle, existing active-chip removal path,
+      responsive CSS, design-system rules, and scanner Playwright coverage.
+- [x] Confirm the filter data model does not need to change. This is a presentation/interaction fix:
+      the permanent starter shortcuts can be removed while the catalog remains the single creation
+      path and the existing per-filter removal mutation remains the deletion path.
+
+Implementation choices:
+
+- Split the control deck into a stable command lane (symbol search, index selection, Add filter,
+  Reset) and an applied-filter lane that renders only active filters. Do not render inactive starter
+  shortcuts; any removed condition can be added again through Add filter.
+- Keep every applied filter as a compact summary chip with a dedicated, accessible remove button.
+  Constrain exceptionally long summaries so they cannot widen the document.
+- Render the builder as a fixed floating layer and measure the actual opener plus panel. Prefer below
+  and left-aligned, shift horizontally into a 20px desktop / 12px compact gutter, and flip above when
+  the available space is better there. Constrain width and height to the viewport and scroll inside
+  the catalog/editor rather than the page.
+- Store opener and panel geometry in refs because it is transient DOM state; reposition on opener,
+  content-size, viewport-size, and ancestor-scroll changes without subscribing the full scanner to
+  pointer/scroll coordinates.
+- Escape closes the builder and restores focus to its opener. Search autofocus must not change the
+  page's horizontal scroll position.
+
+## Design plan
+
+- Subject / audience / job: a desktop-first market scanner for active traders; the control deck's one
+  job is to make the currently applied universe constraints obvious and quickly editable.
+- Palette: retain the scanner's existing light terminal roles (`--surface`, `--surface-soft`,
+  `--line`, `--text`, `--muted`, `--blue`) with no new color or shadow.
+- Type: retain the existing Rubik scanner roles (`body-dense`, `control`, `label-dense`); this task
+  changes hierarchy and containment, not typography.
+- Layout:
+
+  ```text
+  [ Search symbols ] [ Choose indices ] [ + Add filter ]                     [ Reset ]
+  [ Applied condition × ] [ Another applied condition × ]
+
+                         ┌─ Filter builder ───────────────┐
+  clicked opener ────────┤ shifted/flipped inside gutter │
+                         └─────────────────────────────────┘
+  ```
+
+- Signature: a quiet, stable command lane above an honest "applied conditions only" strip; the
+  builder follows the clicked control but never moves the canvas or creates page-level overflow.
+- Self-critique: a new drawer, permanent sidebar, or third-party positioning dependency would solve
+  more than this bug requires. The two-lane hierarchy plus a small collision calculation preserves
+  the scanner's existing density and interaction vocabulary with the least code.
+
+## Checklist
+
+- [x] Draw and review the stable command/applied-filter lanes plus right-edge collision case in the
+      design gallery, then promote the behavioral/layout spec into `design/DESIGN.md`.
+- [x] Implement the two-lane scanner filter deck, catalog-only creation, removable active chips, and
+      collision-aware fixed builder with bounded internal scrolling.
+- [x] Add focused Playwright regression coverage for stable Add filter placement, per-chip removal,
+      re-adding through the catalog, unchanged `scrollX`, document-width containment, and dialog
+      bounds across desktop and mobile viewports.
+- [x] Update `ARCHITECTURE.md` with the discovered filter-builder ownership and overlay contract.
+- [x] Run focused scanner E2E, TypeScript, touched-file ESLint/Prettier, diff/format guards, and a
+      production build; verify the final interaction with Playwright plus browser DevTools.
+- [x] Review the final diff, remove generated screenshots/traces/build artifacts, complete the review
+      below, commit, push, and confirm the task changes are clean without disturbing unrelated work.
+
+## Review
+
+- Replaced the permanent starter shortcuts with a stable Search / Index / Add filter / Reset command
+  lane and a second lane containing only committed filters. Every applied chip can be edited or
+  removed, and keyboard removal returns focus to Add filter so the same condition can be re-created.
+- Restored every subject-specific quick preset through the Add filter catalog; arbitrary fields still
+  open directly in manual setup, while preset-backed fields keep their searchable preset-first flow.
+- Made the 340×560px builder a fixed, collision-aware overlay. It measures the actual opener, flips
+  vertically when useful, clamps to 20px desktop / 12px compact visual-viewport gutters, shrinks for
+  short windows and on-screen keyboards, and scrolls catalog/editor content internally.
+- Added regression coverage for the recorded long-chip/catalog failure, autofocus and Escape focus
+  restoration, keyboard deletion, re-adding, stable Add filter position, zero horizontal page pan,
+  and dialog bounds at 1918×939, 1440×900, 1280×800, 1024×768, 1024×320, and 390×844.
+- Verification passed: all 32 scanner Chromium E2E tests, TypeScript, touched-file ESLint, focused
+  Prettier checks, `git diff --check`, and the production Next.js build. Live agent-browser/DevTools
+  checks confirmed the same geometry and focus behavior with no browser console errors.

@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   DEFAULT_SCANNER_FILTERS,
@@ -99,7 +99,6 @@ import {
   FILTER_CATALOG,
   FILTER_DIALOG_ID,
   FILTER_LABELS,
-  FILTER_RAIL_FIELDS,
   FILTER_RAIL_LABELS,
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
@@ -189,7 +188,6 @@ function ScannerWorkspace() {
   const [editingTargetLength, setEditingTargetLength] = useState('');
   const [editingTargetLine, setEditingTargetLine] = useState('');
   const [editingManual, setEditingManual] = useState(false);
-  const [editingFromCatalog, setEditingFromCatalog] = useState(false);
   const [presetSearch, setPresetSearch] = useState('');
   /** Empty means the chip carries no slope condition. */
   const [editingSlopeOperator, setEditingSlopeOperator] = useState('');
@@ -202,6 +200,106 @@ function ScannerWorkspace() {
   const [editingSupertrendAge, setEditingSupertrendAge] = useState('2');
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const exportControllerRef = useRef<AbortController | null>(null);
+  const addFilterButtonRef = useRef<HTMLButtonElement | null>(null);
+  const filterDialogRef = useRef<HTMLDivElement | null>(null);
+  const filterMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const closeFilterMenu = useCallback((restoreFocus = false) => {
+    const trigger = filterMenuTriggerRef.current;
+    setFilterMenuOpen(false);
+    setFilterMenuOpener(null);
+    setEditingField(null);
+    setEditingFilterIdentity(null);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        (trigger?.isConnected ? trigger : addFilterButtonRef.current)?.focus();
+      });
+    }
+  }, []);
+
+  /**
+   * Filter geometry is DOM-adjacent, transient state. Keep it out of React so viewport and
+   * scroll corrections do not re-render the scanner table. The fixed panel starts at a safe
+   * fallback inset, then shifts or flips around the control that actually opened it.
+   */
+  const positionFilterDialog = useCallback(() => {
+    const dialog = filterDialogRef.current;
+    const trigger = filterMenuTriggerRef.current;
+    if (!dialog || !trigger) return;
+
+    const visualViewport = window.visualViewport;
+    const viewportLeft = visualViewport?.offsetLeft ?? 0;
+    const viewportTop = visualViewport?.offsetTop ?? 0;
+    const viewportWidth = visualViewport?.width ?? document.documentElement.clientWidth;
+    const viewportHeight = visualViewport?.height ?? document.documentElement.clientHeight;
+    const viewportRight = viewportLeft + viewportWidth;
+    const viewportBottom = viewportTop + viewportHeight;
+    const viewportInset = viewportWidth <= 720 ? 12 : 20;
+    const triggerGap = 6;
+    const triggerRect = trigger.getBoundingClientRect();
+    dialog.style.setProperty(
+      '--filter-dialog-max-width',
+      `${Math.max(1, viewportWidth - viewportInset * 2)}px`,
+    );
+    dialog.style.setProperty(
+      '--filter-dialog-max-height',
+      `${Math.max(1, viewportHeight - viewportInset * 2)}px`,
+    );
+    const dialogRect = dialog.getBoundingClientRect();
+    const minLeft = viewportLeft + viewportInset;
+    const minTop = viewportTop + viewportInset;
+    const maxLeft = Math.max(minLeft, viewportRight - dialogRect.width - viewportInset);
+    const left = Math.min(Math.max(triggerRect.left, minLeft), maxLeft);
+    const spaceBelow = viewportBottom - triggerRect.bottom - triggerGap - viewportInset;
+    const spaceAbove = triggerRect.top - triggerGap - minTop;
+    const maxTop = Math.max(minTop, viewportBottom - dialogRect.height - viewportInset);
+    const preferredTop =
+      dialogRect.height <= spaceBelow || spaceBelow >= spaceAbove
+        ? triggerRect.bottom + triggerGap
+        : triggerRect.top - dialogRect.height - triggerGap;
+    const top = Math.min(Math.max(preferredTop, minTop), maxTop);
+
+    dialog.style.setProperty('--filter-dialog-left', `${Math.round(left)}px`);
+    dialog.style.setProperty('--filter-dialog-top', `${Math.round(top)}px`);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!filterMenuOpen) return;
+    const dialog = filterDialogRef.current;
+    const trigger = filterMenuTriggerRef.current;
+    if (!dialog || !trigger) return;
+
+    positionFilterDialog();
+    const resizeObserver = new ResizeObserver(positionFilterDialog);
+    const repositionOnAncestorScroll = (event: Event) => {
+      if (event.target instanceof Node && dialog.contains(event.target)) return;
+      positionFilterDialog();
+    };
+    resizeObserver.observe(dialog);
+    resizeObserver.observe(trigger);
+    window.addEventListener('resize', positionFilterDialog);
+    window.addEventListener('scroll', repositionOnAncestorScroll, true);
+    window.visualViewport?.addEventListener('resize', positionFilterDialog);
+    window.visualViewport?.addEventListener('scroll', positionFilterDialog, { passive: true });
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', positionFilterDialog);
+      window.removeEventListener('scroll', repositionOnAncestorScroll, true);
+      window.visualViewport?.removeEventListener('resize', positionFilterDialog);
+      window.visualViewport?.removeEventListener('scroll', positionFilterDialog);
+    };
+  }, [filterMenuOpen, filterMenuOpener, positionFilterDialog]);
+
+  useEffect(() => {
+    if (!filterMenuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeFilterMenu(true);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [closeFilterMenu, filterMenuOpen]);
 
   useEffect(
     () => () => {
@@ -515,11 +613,8 @@ function ScannerWorkspace() {
     setOffset(0);
     setLoadMoreError('');
     markPresetDirty();
-    setFilterMenuOpen(false);
-    setFilterMenuOpener(null);
-    setEditingField(null);
-    setEditingFilterIdentity(null);
-  }, [markPresetDirty]);
+    closeFilterMenu(false);
+  }, [closeFilterMenu, markPresetDirty]);
 
   const changeTableView = (view: ScannerTableView) => {
     if (view === tableView) return;
@@ -534,24 +629,7 @@ function ScannerWorkspace() {
   const retryLoadMore = useCallback(() => setRefreshNonce((value) => value + 1), []);
 
   const activeFieldFilters = filters.fieldFilters ?? [];
-  /**
-   * The rail renders 27 fields and the identity set walks them again, so a plain
-   * `.find()` per field is quadratic over the active filters. First match wins,
-   * exactly as `.find()` did.
-   */
-  const activeFilterByField = useMemo(() => {
-    const byField = new Map<ScannerFilterField, ScannerFieldFilter>();
-    for (const filter of activeFieldFilters) {
-      if (!byField.has(filter.field)) byField.set(filter.field, filter);
-    }
-    return byField;
-  }, [activeFieldFilters]);
-
-  const openFilterEditor = (
-    field: ScannerFilterField,
-    filterIdentity?: string,
-    manualOnCreate = false,
-  ) => {
+  const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
       : activeFieldFilters.find((filter) => filter.field === field);
@@ -567,7 +645,6 @@ function ScannerWorkspace() {
     );
     setEditingValueTo(existing?.valueTo ?? '');
     setPresetSearch('');
-    setEditingFromCatalog(manualOnCreate);
     const length = isScannerIndicatorField(field)
       ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
       : '';
@@ -633,11 +710,10 @@ function ScannerWorkspace() {
       : field === 'bollingerBands'
         ? bollingerBandsPresets(length)
         : (contextualFilterPresetSet(field)?.presets ?? []);
-    // Rail fields open on their subject presets. Catalog-created filters keep the raw editor,
-    // and any existing custom condition reopens in the same manual view that built it.
+    // Every available subject preset stays reachable from the catalog. Fields without presets and
+    // existing custom conditions open directly in the manual editor.
     setEditingManual(
       availablePresets.length === 0 ||
-        manualOnCreate ||
         (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
     );
   };
@@ -789,10 +865,7 @@ function ScannerWorkspace() {
         nextFilter,
       ],
     });
-    setFilterMenuOpen(false);
-    setFilterMenuOpener(null);
-    setEditingField(null);
-    setEditingFilterIdentity(null);
+    closeFilterMenu(true);
   };
 
   /** Switching condition keeps the filter valid: crosses and % need a series to compare to. */
@@ -930,13 +1003,6 @@ function ScannerWorkspace() {
     }
     return `${label} ${suffix}`;
   };
-
-  const railFilterIdentities = new Set(
-    FILTER_RAIL_FIELDS.flatMap((field) => {
-      const filter = activeFilterByField.get(field);
-      return filter ? [scannerFilterIdentity(filter)] : [];
-    }),
-  );
 
   const activePresetName = presets.find((preset) => preset.id === activePresetId)?.name;
   /**
@@ -1204,94 +1270,23 @@ function ScannerWorkspace() {
               />
             </label>
             <ScannerIndexSelector selected={filters.indexIds ?? []} onChange={changeIndexes} />
-            {FILTER_RAIL_FIELDS.map((field) => {
-              const filter = activeFilterByField.get(field);
-              const opener = `rail:${field}`;
-              if (filter) {
-                return (
-                  <div className={styles.activeFilter} key={field}>
-                    <button
-                      type="button"
-                      aria-expanded={filterMenuOpen && filterMenuOpener === opener}
-                      aria-controls={FILTER_DIALOG_ID}
-                      aria-haspopup="dialog"
-                      onClick={() => {
-                        setFilterMenuOpen(true);
-                        setFilterMenuOpener(opener);
-                        openFilterEditor(field, scannerFilterIdentity(filter));
-                      }}
-                    >
-                      {filterSummary(filter)}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${FILTER_LABELS[field]} filter`}
-                      onClick={() => removeFieldFilter(field, scannerFilterIdentity(filter))}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                );
-              }
-              return (
-                <button
-                  className={styles.starterFilter}
-                  type="button"
-                  key={field}
-                  aria-expanded={filterMenuOpen && filterMenuOpener === opener}
-                  aria-controls={FILTER_DIALOG_ID}
-                  aria-haspopup="dialog"
-                  onClick={() => {
-                    setFilterMenuOpen(true);
-                    setFilterMenuOpener(opener);
-                    openFilterEditor(field);
-                  }}
-                >
-                  {FILTER_RAIL_LABELS[field] ?? FILTER_LABELS[field]}
-                  <ChevronDown size={13} />
-                </button>
-              );
-            })}
-            {activeFieldFilters
-              .filter((filter) => !railFilterIdentities.has(scannerFilterIdentity(filter)))
-              .map((filter) => (
-                <div className={styles.activeFilter} key={scannerFilterIdentity(filter)}>
-                  <button
-                    type="button"
-                    aria-expanded={
-                      filterMenuOpen &&
-                      filterMenuOpener === `active:${scannerFilterIdentity(filter)}`
-                    }
-                    aria-controls={FILTER_DIALOG_ID}
-                    aria-haspopup="dialog"
-                    onClick={() => {
-                      setFilterMenuOpen(true);
-                      setFilterMenuOpener(`active:${scannerFilterIdentity(filter)}`);
-                      openFilterEditor(filter.field, scannerFilterIdentity(filter));
-                    }}
-                  >
-                    {filterSummary(filter)}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
-                    onClick={() => removeFieldFilter(filter.field, scannerFilterIdentity(filter))}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
             <div className={styles.filterMenuWrap}>
               <button
+                ref={addFilterButtonRef}
                 className={styles.addFilterButton}
                 type="button"
                 aria-expanded={filterMenuOpen && filterMenuOpener === 'catalog'}
                 aria-controls={FILTER_DIALOG_ID}
                 aria-haspopup="dialog"
-                onClick={() => {
-                  const opening = !filterMenuOpen;
-                  setFilterMenuOpen(opening);
-                  setFilterMenuOpener(opening ? 'catalog' : null);
+                onClick={(event) => {
+                  const opening = !filterMenuOpen || filterMenuOpener !== 'catalog';
+                  if (!opening) {
+                    closeFilterMenu(false);
+                    return;
+                  }
+                  filterMenuTriggerRef.current = event.currentTarget;
+                  setFilterMenuOpen(true);
+                  setFilterMenuOpener('catalog');
                   setEditingField(null);
                   setEditingFilterIdentity(null);
                   setFilterSearch('');
@@ -1302,6 +1297,7 @@ function ScannerWorkspace() {
               </button>
               {filterMenuOpen && (
                 <div
+                  ref={filterDialogRef}
                   id={FILTER_DIALOG_ID}
                   className={styles.filterDialog}
                   role="dialog"
@@ -1312,18 +1308,17 @@ function ScannerWorkspace() {
                       <button
                         type="button"
                         aria-label={
-                          hasPresetList && editingManual && !editingFromCatalog
+                          hasPresetList && editingManual
                             ? 'Back to preset conditions'
                             : 'Back to filter list'
                         }
                         onClick={() => {
-                          if (hasPresetList && editingManual && !editingFromCatalog) {
+                          if (hasPresetList && editingManual) {
                             setEditingManual(false);
                             return;
                           }
                           setEditingField(null);
                           setEditingFilterIdentity(null);
-                          setEditingFromCatalog(false);
                         }}
                       >
                         <ArrowLeft size={16} />
@@ -1336,11 +1331,7 @@ function ScannerWorkspace() {
                     <button
                       type="button"
                       aria-label="Close filters"
-                      onClick={() => {
-                        setFilterMenuOpen(false);
-                        setFilterMenuOpener(null);
-                        setEditingFilterIdentity(null);
-                      }}
+                      onClick={() => closeFilterMenu(true)}
                     >
                       <X size={16} />
                     </button>
@@ -1376,14 +1367,7 @@ function ScannerWorkspace() {
                               <button
                                 type="button"
                                 key={field}
-                                onClick={() =>
-                                  openFilterEditor(
-                                    field,
-                                    undefined,
-                                    !isScannerMovingAverageField(field) &&
-                                      field !== 'bollingerBands',
-                                  )
-                                }
+                                onClick={() => openFilterEditor(field)}
                               >
                                 <span>{FILTER_LABELS[field]}</span>
                                 {activeFieldFilters.some((filter) => filter.field === field) && (
@@ -1603,8 +1587,7 @@ function ScannerWorkspace() {
                                 type="button"
                                 onClick={() => {
                                   removeFieldFilter(editingField, editingFilterIdentity);
-                                  setFilterMenuOpen(false);
-                                  setFilterMenuOpener(null);
+                                  closeFilterMenu(true);
                                 }}
                               >
                                 Remove
@@ -2053,8 +2036,7 @@ function ScannerWorkspace() {
                                 type="button"
                                 onClick={() => {
                                   removeFieldFilter(editingField, editingFilterIdentity);
-                                  setFilterMenuOpen(false);
-                                  setFilterMenuOpener(null);
+                                  closeFilterMenu(true);
                                 }}
                               >
                                 Remove
@@ -2094,6 +2076,45 @@ function ScannerWorkspace() {
             >
               Reset
             </button>
+            {activeFieldFilters.length > 0 && (
+              <div className={styles.appliedFilterRow} role="group" aria-label="Applied filters">
+                {activeFieldFilters.map((filter) => {
+                  const filterIdentity = scannerFilterIdentity(filter);
+                  const opener = `active:${filterIdentity}`;
+                  const summary = filterSummary(filter);
+                  return (
+                    <div className={styles.activeFilter} key={filterIdentity}>
+                      <button
+                        type="button"
+                        title={summary}
+                        aria-expanded={filterMenuOpen && filterMenuOpener === opener}
+                        aria-controls={FILTER_DIALOG_ID}
+                        aria-haspopup="dialog"
+                        onClick={(event) => {
+                          filterMenuTriggerRef.current = event.currentTarget;
+                          setFilterMenuOpen(true);
+                          setFilterMenuOpener(opener);
+                          openFilterEditor(filter.field, filterIdentity);
+                        }}
+                      >
+                        {summary}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
+                        onClick={() => {
+                          if (filterMenuOpener === opener) closeFilterMenu(false);
+                          removeFieldFilter(filter.field, filterIdentity);
+                          window.requestAnimationFrame(() => addFilterButtonRef.current?.focus());
+                        }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
