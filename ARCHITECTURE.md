@@ -3907,7 +3907,10 @@ The chart app supports:
 - The chart stage also owns the authenticated TradingView-style drawing-tool
   rail. As of June 23, 2026, that rail is a dedicated chart-stage CSS grid
   column: signed-in chart grids render beside it instead of underneath it,
-  while signed-out chart grids keep a single full-width column. Logged-in users
+  while signed-out chart grids keep a single full-width column. Its chart-facing
+  edge mirrors the top command bar's subtle border and accent-tinted one-pixel
+  powered edge, preserving the same control-to-plot boundary in both axes.
+  Logged-in users
   get the recorded Cursor group with Cross/Dot modes and
   the Trend Line Tools group with implemented Trendline, Ray, Info line,
   Extended line, Trend angle, Horizontal line, Horizontal ray, Vertical line,

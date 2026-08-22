@@ -3973,6 +3973,8 @@ button.watchlist-advanced-row:hover {
   align-items: center;
   align-self: stretch;
   background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  border-right: 1px solid var(--border-subtle);
+  box-shadow: 1px 0 0 color-mix(in srgb, var(--accent) 12%, transparent);
   display: flex;
   flex-direction: column;
   gap: 0;
