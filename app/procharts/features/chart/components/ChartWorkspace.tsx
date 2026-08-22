@@ -4246,6 +4246,22 @@ const normalizeViewRange = (
   };
 };
 
+const getWheelZoomStartIndex = (
+  viewRange: ViewRange,
+  newCandlesPerView: number,
+  candleCount: number,
+) => {
+  const visibleBars = Math.max(1, viewRange.endIndex - viewRange.startIndex);
+  const latestCandleIndex = candleCount - 0.5;
+  const latestCandlePosition = (latestCandleIndex - viewRange.startIndex) / visibleBars;
+
+  if (latestCandlePosition >= 0 && latestCandlePosition <= 1) {
+    return latestCandleIndex - newCandlesPerView * latestCandlePosition;
+  }
+
+  return viewRange.endIndex - newCandlesPerView;
+};
+
 const positionLatestCandleInView = (viewRange: ViewRange, candleCount: number): ViewRange => {
   if (candleCount <= 0) return viewRange;
 
@@ -11771,7 +11787,11 @@ function ChartWorkspaceContent() {
         )
       )
     );
-    const newStartIndex = pane.viewRange.endIndex - newCandlesPerView;
+    const newStartIndex = getWheelZoomStartIndex(
+      pane.viewRange,
+      newCandlesPerView,
+      pane.candles.length,
+    );
 
     updatePaneState(paneIndex, (currentPane) => {
       const viewRange = normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length);

@@ -411,6 +411,69 @@ test.describe('signed-out chart access', () => {
     }
   });
 
+  test('keeps a visible latest candle fixed while wheel zooming', async ({ page }) => {
+    const candleCount = 180;
+    await installMarketMocks(page, () => createMockKlines(candleCount));
+    await page.goto('/');
+
+    const canvas = page.locator('canvas.chart-canvas').first();
+    const readTimeScale = () =>
+      canvas.evaluate((node, expectedCandleCount) => {
+        const renderedCandleCount = Number(node.dataset.candleCount);
+        const viewStart = Number(node.dataset.viewStart);
+        const viewEnd = Number(node.dataset.viewEnd);
+        const visibleBars = viewEnd - viewStart;
+
+        if (
+          renderedCandleCount !== expectedCandleCount ||
+          !Number.isFinite(visibleBars) ||
+          visibleBars <= 0
+        ) {
+          return null;
+        }
+
+        return {
+          latestPosition: (renderedCandleCount - 0.5 - viewStart) / visibleBars,
+          visibleBars,
+        };
+      }, candleCount);
+
+    await expect.poll(readTimeScale).not.toBeNull();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    const latestPositionDriftPx = async (expectedPosition: number) => {
+      const timeScale = await readTimeScale();
+      return timeScale
+        ? Math.abs(timeScale.latestPosition - expectedPosition) * box.width
+        : Number.POSITIVE_INFINITY;
+    };
+
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.wheel(box.width * 0.25, 0);
+    await expect.poll(async () => (await readTimeScale())?.latestPosition ?? 1).toBeLessThan(0.65);
+
+    const panned = await readTimeScale();
+    expect(panned).not.toBeNull();
+    if (!panned) return;
+
+    await page.mouse.wheel(0, -300);
+    await expect
+      .poll(async () => (await readTimeScale())?.visibleBars ?? panned.visibleBars)
+      .toBeLessThan(panned.visibleBars);
+    await expect.poll(() => latestPositionDriftPx(panned.latestPosition)).toBeLessThan(0.5);
+
+    const zoomedIn = await readTimeScale();
+    expect(zoomedIn).not.toBeNull();
+    if (!zoomedIn) return;
+
+    await page.mouse.wheel(0, 300);
+    await expect
+      .poll(async () => (await readTimeScale())?.visibleBars ?? zoomedIn.visibleBars)
+      .toBeGreaterThan(zoomedIn.visibleBars);
+    await expect.poll(() => latestPositionDriftPx(panned.latestPosition)).toBeLessThan(0.5);
+  });
+
   test('matches TradingView right-axis color and regular weight in both themes', async ({ page }) => {
     await openApp(page);
 
