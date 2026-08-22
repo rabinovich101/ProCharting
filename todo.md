@@ -1,3 +1,102 @@
+# Stock last-candle accuracy and ingestion audit — 2026-08-22
+
+## Goal and verified evidence
+
+Audit and correct the complete stock OHLCV path for `UI`, from upstream providers through the
+market-data lake, Postgres, HTTP/SSE/MCP serving, and the chart. The final contract is server-owned:
+every stock candle is persisted in Postgres before any caller receives it, covered history is read
+from the lake, and only missing or inclusive rolling-tail correction ranges reach an upstream.
+Every active symbol/timeframe refreshes on a ten-second cadence.
+
+Provider comparison for `UI` on 2026-08-21 established the source policy:
+
+- Yahoo and TradingView agreed on O 597 / H 597 / L 515 / C 559. Yahoo volume was 448,400,
+  TradingView volume was 449,604, and consolidated Alpaca SIP volume was 450,028.
+- Alpaca IEX reported only 12,631 shares (2.81% of SIP) and different fractional OHLC, so IEX is
+  never canonical. Consolidated SIP is authoritative only as one whole settled row; fields from
+  different providers are never spliced.
+- The configured SIP entitlement is delayed by 15 minutes. Yahoo therefore owns a forming candle;
+  after the actual interval/session close plus that delay, a complete SIP row may replace the same
+  Postgres key.
+- Alpaca intraday data includes extended hours and native hourly buckets do not match the existing
+  canonical series. The corrected path filters source rows with Alpaca's trading calendar (including
+  early closes), builds hourly rows from regular-session 30-minute bars anchored at 09:30 New York,
+  and preserves the established Yahoo-compatible keys for higher aggregates. Alpaca daily midnight
+  labels normalize to the same 09:30 New York session key as Yahoo.
+
+## Checklist
+
+- [x] Trace the source, cache/upsert, API, live relay, client merge, and renderer boundaries with
+      CodeGraph and inspect the focused implementation/tests without disturbing unrelated work.
+- [x] Reproduce `UI` against raw unadjusted Yahoo/yfinance data, Alpaca IEX and SIP where the
+      configured account is entitled, the hosted API, and the deployed lake/database fetch state;
+      distinguish stale cache data from adjusted-price, feed-coverage, and provider differences.
+- [x] Add focused regressions for every proven defect, including same-timestamp forming-bar
+      restatement, early-close filtering/settlement, and Yahoo-compatible timeframe keys; run the
+      focused and full relevant suites.
+- [x] Implement the minimal service/API/client correction needed to keep the last stock candle
+      accurate through regular-session close without mixing extended-hours prints or overfetching;
+      use Yahoo's chart array for the forming/live candle, then replace the same persisted row with
+      the complete Alpaca SIP bar after the account's 15-minute settlement delay. Never use IEX or
+      splice partial field sets. Persist completed history and refreshed tail rows in the lake; keep
+      HTTP, SSE, and MCP reads behind the user's server boundary and fail closed when the lake is
+      unavailable or unconfigured.
+- [x] Replace the symbol-only 15-second SSE poll with a ten-second symbol/timeframe subscription.
+      Emit only a canonical lake row after persistence, but emit same-timestamp OHLCV revisions;
+      the client must exactly replace/append that row and never add cumulative minute volume. Cover
+      the full delayed-SIP horizon in the `1m` tail, preserve old/new relay rollout compatibility,
+      and label partial provider success as degraded rather than live.
+- [x] Persist whole-row source provenance and enforce provider priority atomically in Postgres:
+      same-source revisions remain legal, Yahoo promotes legacy rows, settled SIP promotes Yahoo,
+      and Yahoo/external fallbacks can never downgrade an existing SIP row.
+- [x] Serialize live work with token-owned PostgreSQL leases per series/ten-second bucket and one
+      live-operation timeout capped at eight seconds. Share only an in-flight promise in a bounded
+      process-local map and delete it on settlement. Never cache canonical candle arrays in Redis,
+      where a stale replica snapshot could overwrite a fresher client revision; Redis remains for
+      ordinary non-OHLCV caches elsewhere. Keep Zustand limited to low-frequency controls while pane
+      state remains the sole candle-array owner.
+- [x] Update `ARCHITECTURE.md` and the market-data README with the verified freshness/restatement,
+      provider, persistence, concurrency, cache, and configuration contracts while
+      preserving the user's unrelated in-progress earnings documentation edits.
+- [x] Run focused and full relevant unit tests, TypeScript, touched-file lint/format checks, builds,
+      and `git diff --check`.
+- [ ] Verify `UI` end to end in the browser with agent-browser plus DevTools network/console evidence,
+      compare the rendered/API candle with Yahoo, and remove generated browser/build artifacts.
+- [ ] Deploy the migrations/service/app and verify the production lake, HTTP, SSE, and MCP paths.
+- [ ] Review the final scoped diff, commit and push only this task's changes,
+      and confirm unrelated user work remains uncommitted and untouched.
+
+## Review
+
+Implementation and automated verification are complete; browser verification, deployment, and the
+final commit/push remain pending as tracked above.
+
+- All stock OHLCV delivery now crosses the Postgres persistence boundary first. A missing or
+  unavailable lake fails closed; no HTTP, SSE, or MCP candle path serves an unpersisted direct
+  Yahoo/Alpaca response.
+- A rolling inclusive tail corrects same-timestamp rows. Yahoo owns forming whole candles, and
+  delayed consolidated SIP replaces only settled whole candles after calendar-aware close; IEX and
+  cross-provider field splicing are excluded.
+- Every row carries `source_provider`; the conflict update ranks consolidated SIP above Yahoo,
+  legacy, and external rows. The regression reproduces an Alpaca failure after `UI` volume 450,028
+  was stored and proves the later Yahoo 448,400 write is rejected before the final Postgres re-read.
+- The ten-second `symbol+timeframe` relay re-reads persisted rows, fingerprints all six candle fields,
+  and batches exact replacement, missing-row insertion, and append updates in pane state. The `1m`
+  relay reads 32 tail rows; other timeframes read ten. PostgreSQL token-owned leases, stable empty
+  bootstrap identities, and the bounded live timeout prevent overlapping or ever-growing work.
+- A failed Yahoo/Alpaca leg may leave usable persisted data, but it now propagates `degraded` through
+  the lake response header, SSE status, and chart feed indicator. Only an explicitly fresh refresh
+  can mark a canonical feed live; missing rollout-era headers fail safe to degraded.
+- Redis was deliberately excluded from the canonical OHLCV path. A bounded process-local map shares
+  only concurrent promises, Zustand remains a low-frequency control store, and Postgres plus the
+  pane-owned candle array remain the two authoritative server/client boundaries.
+- Verification is green for 198 market-data tests (one expected platform skip), the complete app
+  unit suite, both TypeScript projects, production service/app builds, scoped source lint, formatting,
+  and diff checks. The broad stock Playwright file passed 12/13; its sole failure is the preserved,
+  unrelated in-progress earnings-marker resize test, not a market-data scenario.
+
+---
+
 # MCP server currency audit and updates — 2026-08-21
 
 ## Goal

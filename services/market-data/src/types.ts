@@ -13,6 +13,14 @@ export interface Candle {
   volume: number;
 }
 
+export const CANDLE_SOURCE_PROVIDERS = ['legacy', 'external', 'yahoo', 'alpaca_sip'] as const;
+export type CandleSourceProvider = (typeof CANDLE_SOURCE_PROVIDERS)[number];
+
+/** A canonical candle plus the whole-row source that supplied its OHLCV tuple. */
+export interface SourcedCandle extends Candle {
+  sourceProvider: CandleSourceProvider;
+}
+
 export const validateCandle = (candle: Candle): string | null => {
   if (!Number.isSafeInteger(candle.time) || candle.time <= 0) {
     return 'time must be a safe integer greater than 0';
@@ -41,10 +49,10 @@ export interface ProviderCandleContext {
   provider: string;
 }
 
-export const filterValidProviderCandles = (
-  candles: readonly Candle[],
+export const filterValidProviderCandles = <T extends Candle>(
+  candles: readonly T[],
   context: ProviderCandleContext,
-): Candle[] =>
+): T[] =>
   candles.filter((candle) => {
     const reason = validateCandle(candle);
     if (reason === null) return true;
@@ -65,7 +73,7 @@ export const toTuple = (candle: Candle): CandleTuple => [
   candle.volume,
 ];
 
-export const dedupeAndSort = (candles: readonly Candle[]): Candle[] =>
+export const dedupeAndSort = <T extends Candle>(candles: readonly T[]): T[] =>
   Array.from(new Map(candles.map((candle) => [candle.time, candle])).values()).sort(
     (left, right) => left.time - right.time,
   );

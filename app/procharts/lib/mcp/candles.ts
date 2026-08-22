@@ -1,4 +1,3 @@
-import { fetchYahooChartData, limitCandles } from '@/app/api/stocks/_lib';
 import { fetchLakeCandles, lakeVenueForSymbol } from '@/lib/market-data';
 import type { StrategyCandle } from '@/lib/strategy';
 
@@ -218,7 +217,7 @@ const fetchYahooCandles = async (
       ? requestedStart
       : Math.max(requestedStart, endTime - maxLookbackMs);
 
-  // Market-data lake first (same fallback contract as the /api/stocks route).
+  // Configured deployments serve only lake-persisted stock candles.
   const lakeCandles = await fetchLakeCandles({
     venue: lakeVenueForSymbol(symbol),
     symbol,
@@ -226,20 +225,12 @@ const fetchYahooCandles = async (
     limit: bars,
     startTime,
     endTime,
+    refreshTail: range.endTime === undefined,
   });
   if (lakeCandles !== null) {
     return parseLakeRows(lakeCandles, bars);
   }
-
-  const { candles } = await fetchYahooChartData(symbol, timeframe, endTime, startTime);
-  return limitCandles(candles, bars).map((candle) => ({
-    time: toEpochMs(candle.time),
-    open: candle.open,
-    high: candle.high,
-    low: candle.low,
-    close: candle.close,
-    volume: candle.volume,
-  }));
+  throw new Error('Stock market data is temporarily unavailable.');
 };
 
 // The lake answers with the same tuple shape the /api/stocks route returns.

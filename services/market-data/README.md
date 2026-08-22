@@ -3,39 +3,71 @@
 A self-hosted candle archive for stocks and indices. It stores every OHLCV bar
 it has ever fetched in the self-hosted Supabase Postgres and serves them to the
 ProCharting app. The app asks the lake **first**; the lake fetches **only the
-missing ranges** from upstream providers (Alpaca → Yahoo fallback) and persists
-everything, so the archive grows with every request. Crypto venues are out of
+missing or inclusive rolling-correction ranges** from Yahoo and consolidated
+Alpaca SIP, persists every changed row, and then re-reads Postgres, so the
+archive grows and self-corrects with every request. Crypto venues are out of
 scope for now — they keep flowing through the existing proxy routes.
 
 ## Flow
 
 ```text
-browser ──► Next /api/stocks ──► market-data lake ──► Supabase Postgres (cached bars)
-                   │                    │
-                   │                    └─► Alpaca / Yahoo (missing head/tail only)
-                   └─► (fallback, lake down) Alpaca / Yahoo direct — pre-lake path
-MCP backtest_proscript (yahoo) ─ same lake-first contract
+browser ──► Next /api/stocks + SSE ──► market-data lake ──► Supabase Postgres
+                                             │
+                                             └─► Alpaca SIP / Yahoo (missing + live tail)
+MCP stock candles/backtests ───────── same persisted-lake contract
 NASDAQ Trader ─► normalized symbol file ─► backfill CLI ─► Supabase Postgres
 ```
 
 The lake answers with the exact contract the app's candle routes already use:
 `GET ?symbol&interval&limit&endTime` → oldest-first `[ms, open, high, low, close, volume]`
 tuples. App integration is a few lines in `app/api/stocks/route.ts` and
-`lib/mcp/candles.ts` (`app/procharts/lib/market-data.ts`); every caller
-falls back to the direct upstream path when the lake is down or unconfigured.
+`lib/mcp/candles.ts` (`app/procharts/lib/market-data.ts`).
+HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
+`MARKET_DATA_URL` is missing; they never serve an unpersisted provider row.
 
 ## API
 
 - `GET /health` → `{ "ok": true, "db": "up" }`
-- `GET /candles?venue=stocks|indices&symbol=AAPL&interval=1d&limit=1000&endTime=<ms>&startTime=<ms>`
-  → tuple array + `X-Market-Data-Source: db|mixed|upstream`, `X-Market-Data-Bars` headers.
-  `startTime` is optional; without it you get the latest `limit` bars at or before `endTime`.
+- `GET /candles?venue=stocks|indices&symbol=AAPL&interval=1d&limit=1000&endTime=<ms>&startTime=<ms>&refreshTail=true`
+  → tuple array + `X-Market-Data-Source: db|mixed|upstream`,
+  `X-Market-Data-Refresh: not-requested|fresh|degraded`, and `X-Market-Data-Bars` headers.
+  `startTime` and `refreshTail` are optional; without `startTime` you get the latest `limit` bars
+  at or before `endTime`. Live callers set `refreshTail=true` to refresh the inclusive correction
+  window before the final database read.
 - `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`
   bulk upsert (max 50k rows) for external/future producers. A successful
   nonempty ingest clears a stale unsupported-series retry marker, but external
   candle extrema are not provider-certified and therefore never initialize or
   widen the resumable ingestion anchor. The backfill CLI writes directly to
   Postgres in the same bulk shape.
+
+## Stock serving and cache contract
+
+- Every stock OHLCV row is stored in Postgres before it is returned through the
+  lake API, Next HTTP route, ten-second SSE relay, or MCP. A newly requested
+  ticker reads covered history locally and imports only missing/correction
+  ranges.
+- Yahoo owns forming whole candles. Consolidated Alpaca SIP (`feed=sip`,
+  `adjustment=split`) may replace a complete whole row only after the actual
+  interval/session close plus the account's 15-minute delay. IEX is never
+  canonical, and fields from different providers are never spliced.
+- Every tuple retains its whole-row provenance through validation, dedupe,
+  quarantine repair, and upsert. PostgreSQL atomically ranks `alpaca_sip` above
+  `yahoo`, `legacy`, and `external`, while allowing same-source revisions. A
+  Yahoo fallback therefore cannot downgrade an already settled SIP row.
+- Alpaca's trading calendar removes pre/post-market source rows and supplies
+  actual opens/closes, including early closes. Hourly and larger intraday
+  requests use 30-minute SIP source bars; regular-session 1h rows start at
+  09:30 New York, then 4h/8h/12h retain the existing Yahoo-compatible UTC-floor
+  keys. Daily Alpaca midnight labels normalize to the 09:30 session key. A
+  partial final bucket is not eligible until 15 minutes after its actual close.
+- One token-owned PostgreSQL lease serializes each series/ten-second bucket, and
+  one live operation timeout is clamped to at most eight seconds. A bounded
+  process-local map shares only concurrent promises and deletes them on
+  settlement. Canonical candle arrays never enter Redis because a stale replica
+  snapshot could overwrite a fresher same-timestamp client revision; Redis is
+  reserved for ordinary non-OHLCV caches elsewhere. Zustand remains a
+  low-frequency control store, while chart pane state owns candle arrays.
 
 ## Durable advanced backtests
 
@@ -210,11 +242,39 @@ the existing certified contiguous anchor (or initializes an empty anchor).
 Disjoint candle clusters remain cached without widening resumable progress;
 restated/forming tail bars self-repair via `ON CONFLICT DO UPDATE`.
 
+Active `refreshTail=true` reads use a rolling correction window covering at
+least the SIP delay, one complete candle duration, and polling jitter (eight
+calendar days for `1d`) and one atomic PostgreSQL lease per series/ten-second
+bucket. Empty bootstraps use a stable negative claim identity derived from the
+explicit start or implicit limit, so moving request ends reuse one evidence row
+without letting a narrow request suppress a wider one. Each claim has a unique
+ownership token; only that owner can complete or release it, while the bounded
+stale lease lets a later bucket recover from a dead worker. One live provider
+operation uses `LIVE_TAIL_FETCH_TIMEOUT_MS`, clamped to at most eight seconds.
+Yahoo owns forming whole candles. Consolidated Alpaca SIP
+(`feed=sip`, `adjustment=split`) replaces a complete whole row only after its
+calendar-aware interval/session close and the account's 15-minute delay; IEX is
+never canonical. The Alpaca calendar filters all intraday source rows to the
+regular session, including early closes. `1h` is built from 30-minute bars at the
+09:30 New York open; `4h`/`8h`/`12h` reuse those clean hourly rows and retain the
+existing Yahoo UTC-floor keys. Alpaca daily New-York-midnight keys normalize to
+the 09:30 New York session open before upsert. The final response is always
+re-read from Postgres. App/MCP candle reads fail closed if this service is
+unavailable or unconfigured; the route never bypasses persistence.
+One failed provider leg in an otherwise usable live hybrid marks the refresh
+`degraded`; the ten-second SSE relay serves the persisted rows but never labels
+that poll `live`. It requests 32 rows for `1m` (ten for other timeframes) so the
+15-minute SIP correction horizon is present, and supports both old `symbols`
+and new `series=symbol|timeframe` clients during a rolling deployment.
+
 ## Database
 
 Schema lives with the other app migrations:
 `infra/supabase/migrations/006_market_data_candles.sql` and
-`infra/supabase/migrations/007_market_data_backfill_progress.sql`
+`infra/supabase/migrations/007_market_data_backfill_progress.sql`, with candle
+integrity checks in `013_market_candles_integrity.sql`, token-owned live leases
+in `016_market_fetch_window_claims.sql`, and provider priority/provenance in
+`017_market_candle_provenance.sql`
 (`market_candles`, `market_fetch_windows`, `market_ingestion_state`; RLS on,
 anon/authenticated revoked). Apply it with the existing tooling:
 
@@ -371,24 +431,35 @@ Request-time gap-fill keeps actively viewed symbols current between bulk runs.
 The service test suite covers upstream parsing/retries and actual-provider
 coverage, tail resume/provenance, CLI failure classification, runner
 build/lock/exit safeguards, gap planning, database provenance, and
-symbol-universe parsing/downloading/atomic writes (55 tests: 54 pass plus one
+symbol-universe parsing/downloading/atomic writes (193 tests: 192 pass plus one
 expected real-`flock` skip on this macOS host).
 
 ## Configuration
 
-| Var                                    | Default               | Purpose                                                                                 |
-| -------------------------------------- | --------------------- | --------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                         | — (required)          | Postgres connection (Supabase `postgres` db)                                            |
-| `PORT`                                 | `8080`                | HTTP listen port                                                                        |
-| `DB_POOL_MAX`                          | `4`                   | pg pool size                                                                            |
-| `FETCH_TIMEOUT_MS`                     | `12000`               | upstream fetch timeout                                                                  |
-| `TAIL_STALE_CAP_MS`                    | `14400000` (4h)       | tail staleness cap: `min(interval, cap)`                                                |
-| `FETCH_WINDOW_COOLDOWN_MS`             | `3600000` (1h)        | provider-keyed covering-window refetch cooldown                                         |
-| `MAX_LIMIT`                            | `5000`                | `limit` ceiling (mirrors the app route)                                                 |
-| `ALPACA_API_KEY` / `ALPACA_SECRET_KEY` | —                     | optional; enables Alpaca for US intraday (same names the app uses)                      |
-| `PYTHON_RUNNER_SOCKET_PATH`            | empty outside Compose | absolute AST compiler Unix-socket path; Compose uses `/run/python-runner/compiler.sock` |
-| `PYTHON_RUNNER_URL`                    | empty                 | optional HTTP compiler origin for local development; mutually exclusive with the socket |
-| `PYTHON_RUNNER_TIMEOUT_MS`             | `2000`                | compiler request timeout, clamped to 100–10,000 ms                                      |
+| Var                                           | Default               | Purpose                                                                                 |
+| --------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                | — (required)          | Postgres connection (Supabase `postgres` db)                                            |
+| `PORT`                                        | `8080`                | HTTP listen port                                                                        |
+| `DB_POOL_MAX`                                 | `4`                   | pg pool size                                                                            |
+| `FETCH_TIMEOUT_MS`                            | `12000`               | upstream fetch timeout                                                                  |
+| `LIVE_TAIL_FETCH_TIMEOUT_MS`                  | `8000` (max `8000`)   | live-tail upstream timeout, bounded below the 10-second refresh cadence                 |
+| `TAIL_STALE_CAP_MS`                           | `14400000` (4h)       | tail staleness cap: `min(interval, cap)`                                                |
+| `TAIL_REFRESH_BUCKET_MS`                      | `10000` (max `10000`) | shared wall-clock bucket for one live-tail refresh                                      |
+| `TAIL_REFRESH_LEASE_MS`                       | `20000`               | database-clock expiry for a stalled live-tail owner                                     |
+| `FETCH_WINDOW_COOLDOWN_MS`                    | `3600000` (1h)        | provider-keyed covering-window refetch cooldown                                         |
+| `MAX_LIMIT`                                   | `5000`                | `limit` ceiling (mirrors the app route)                                                 |
+| `ALPACA_API_KEY` / `ALPACA_API_KEY_ID`        | —                     | optional SIP key id; either alias enables consolidated US stock history                 |
+| `ALPACA_SECRET_KEY` / `ALPACA_API_SECRET_KEY` | —                     | matching SIP secret-key aliases                                                         |
+| `PYTHON_RUNNER_SOCKET_PATH`                   | empty outside Compose | absolute AST compiler Unix-socket path; Compose uses `/run/python-runner/compiler.sock` |
+| `PYTHON_RUNNER_URL`                           | empty                 | optional HTTP compiler origin for local development; mutually exclusive with the socket |
+| `PYTHON_RUNNER_TIMEOUT_MS`                    | `2000`                | compiler request timeout, clamped to 100–10,000 ms                                      |
+
+App-side candle routing uses `MARKET_DATA_URL` to enable the mandatory lake
+boundary and `MARKET_DATA_TIMEOUT_MS` (default `14000`) for ordinary lake calls;
+the ten-second relay supplies its own shorter request bound, while the lake's
+live operation remains capped at eight seconds. `REDIS_URL` may enable other app
+caches but never stores canonical OHLCV arrays. The stream cadence itself is the
+fixed `STOCK_STREAM_POLL_MS = 10000` contract, not a deployment variable.
 
 ## VM deployment
 
@@ -399,9 +470,11 @@ runtime (`docker compose --env-file <runtime>/.env up -d --build`), exports
 `MARKET_DATA_URL=http://127.0.0.1:8080` into the app process environment on
 every deploy (persisted across reboots via `pm2 save`; also appended to
 `/etc/procharts/app.env` when that file is writable — an admin-set value
-always wins), and rebuilds/restarts the app. Candle reads can still fall back to
-direct upstreams, but the durable advanced backtester cannot. With lake deploys
-enabled, the release therefore requires a healthy database/schema, a nonempty
+always wins), and rebuilds/restarts the app. Once that lake URL is configured,
+stock candle HTTP/SSE/MCP reads and the durable advanced backtester all fail
+closed rather than bypassing persistence through a direct upstream. With lake
+deployments enabled, the release therefore requires a healthy database/schema
+and a nonempty
 `/backtests/universe` whose total, SHA-256 hash, and derived version match the
 repository snapshot, and the same exact snapshot through the rebuilt app proxy.
 Missing Supabase/Docker prerequisites and truncated or substituted catalogs fail

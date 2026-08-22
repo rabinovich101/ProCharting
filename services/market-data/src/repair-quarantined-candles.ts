@@ -1,14 +1,14 @@
 import { fileURLToPath } from 'node:url';
 
 import { config } from './config.ts';
-import { createDb, type Db } from './db.ts';
+import { createDb, upsertCandles, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import {
   fetchStockCandlesWithProvider,
   type StockCandleFetchResult,
   type StockProviderMode,
 } from './upstream/stocks.ts';
-import { isVenue, validateCandle, type Candle, type Venue } from './types.ts';
+import { isVenue, validateCandle, type SourcedCandle, type Venue } from './types.ts';
 
 const DEFAULT_LIMIT = 1_000;
 const DEFAULT_SLEEP_MS = 250;
@@ -28,7 +28,11 @@ export interface QuarantineRepairDependencies {
     windowStart: number,
     windowEnd: number,
   ): Promise<StockCandleFetchResult>;
-  restore(key: QuarantinedCandleKey, candle: Candle, provider: StockProviderMode): Promise<boolean>;
+  restore(
+    key: QuarantinedCandleKey,
+    candle: SourcedCandle,
+    provider: StockProviderMode,
+  ): Promise<boolean>;
   markUnresolved(
     key: QuarantinedCandleKey,
     provider: StockProviderMode | null,
@@ -111,8 +115,13 @@ export const repairQuarantinedCandles = async (
 
     try {
       const result = await dependencies.fetch(key, key.time, exactRepairWindowEnd(key));
-      provider = result.provider;
       const exactCandle = result.candles.find((candle) => candle.time === key.time);
+      provider =
+        exactCandle?.sourceProvider === 'alpaca_sip'
+          ? 'alpaca'
+          : exactCandle?.sourceProvider === 'yahoo'
+            ? 'yahoo'
+            : result.provider;
 
       if (exactCandle === undefined) {
         await dependencies.markUnresolved(
@@ -227,7 +236,7 @@ export const markQuarantineRepairUnresolved = async (
 export const restoreQuarantinedCandle = async (
   db: Db,
   key: QuarantinedCandleKey,
-  candle: Candle,
+  candle: SourcedCandle,
   provider: StockProviderMode,
 ): Promise<boolean> => {
   if (candle.time !== key.time) {
@@ -256,28 +265,7 @@ export const restoreQuarantinedCandle = async (
       return false;
     }
 
-    await client.query(
-      `insert into public.market_candles
-         (venue, symbol, interval, time, open, high, low, close, volume)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       on conflict (venue, symbol, interval, time) do update set
-         open = excluded.open,
-         high = excluded.high,
-         low = excluded.low,
-         close = excluded.close,
-         volume = excluded.volume`,
-      [
-        key.venue,
-        key.symbol,
-        key.interval,
-        candle.time,
-        candle.open,
-        candle.high,
-        candle.low,
-        candle.close,
-        candle.volume,
-      ],
-    );
+    await upsertCandles(client, key.venue, key.symbol, key.interval, [candle]);
     await client.query(
       `update public.market_candles_quarantine
           set repair_attempts = repair_attempts + 1,

@@ -809,11 +809,14 @@ historical archive over time.
 
 - **Schema** (`infra/supabase/migrations/006_market_data_candles.sql`,
   `007_market_data_backfill_progress.sql`, and
-  `013_market_candles_integrity.sql`, applied via `supabase.sh migrate`):
+  `013_market_candles_integrity.sql`, plus token-owned live leases in
+  `016_market_fetch_window_claims.sql` and whole-row provenance in
+  `017_market_candle_provenance.sql`, applied via `supabase.sh migrate`):
   `market_candles` (PK `venue+symbol+interval+time`,
   venue CHECK allows only `stocks`/`indices`, upsert-on-conflict so restated
-  tails self-repair; finite positive OHLC, non-negative volume, and high/low
-  envelope CHECKs), `market_candles_quarantine` (RLS-protected immutable
+  tails self-repair; finite positive OHLC, non-negative volume, high/low
+  envelope CHECKs, and `source_provider` constrained to
+  `legacy|external|yahoo|alpaca_sip`), `market_candles_quarantine` (RLS-protected immutable
   originals plus provider-repair status for rows removed during integrity
   enforcement), `market_fetch_windows` (provider-keyed, certified
   effective-coverage log with cooldown, so one upstream cannot suppress
@@ -823,9 +826,10 @@ historical archive over time.
 - **Service** (`services/market-data/`): Node 22 + TypeScript, `node:http` + `pg`
   are the only runtime dependencies (no framework), tsc build for Docker,
   `node --experimental-strip-types` for local dev/tests. Endpoints:
-  `GET /health`, `GET /candles?venue&symbol&interval&limit&endTime&startTime`
+  `GET /health`, `GET /candles?venue&symbol&interval&limit&endTime&startTime&refreshTail`
   (oldest-first `[ms,o,h,l,c,v]` tuples — the same shape as the app's
-  `/api/stocks` — plus `X-Market-Data-Source: db|mixed|upstream`), and
+  `/api/stocks` — plus `X-Market-Data-Source: db|mixed|upstream` and
+  `X-Market-Data-Refresh: not-requested|fresh|degraded`), and
   `POST /ingest` for external/future producers. A successful nonempty external
   ingest clears a stale unsupported marker, but its unproven extrema do not
   initialize or widen the certified resumable anchor. The backfill CLI uses the
@@ -848,10 +852,29 @@ historical archive over time.
   requested range. Successful on-demand writes initialize or widen the one
   certified contiguous `market_ingestion_state` anchor only when that coverage
   connects; disjoint candle clusters remain cached without changing resumable
-  progress.
+  progress. A `refreshTail=true` read re-fetches a rolling inclusive correction
+  window (at least the SIP delay plus one candle duration and polling jitter,
+  with eight calendar days for daily bars), so the forming row and recent late
+  corrections can replace the same primary keys.
+  Live refreshes atomically claim one `market_fetch_windows` lease per series and
+  ten-second wall-clock bucket. Populated-series tail corrections use a stable
+  sentinel window identity. Empty-series bootstraps use stable negative claim
+  identities derived from an explicit start or implicit limit, so moving wall
+  clocks coalesce identical work without allowing a narrow request to suppress
+  a wider one or growing the evidence table every ten seconds. A unique claim
+  token is required to complete or release
+  a lease, so a stale worker cannot mutate a newer owner's lease. Completion and
+  release are owner-conditional updates and never delete durable fetch evidence;
+  a release clears the bucket for immediate same-bucket retry, while the
+  twenty-second stale-lease bound lets a later owner recover from a dead worker.
+  One live provider operation uses a timeout capped at eight
+  seconds, below the relay cadence. The response is always a final Postgres
+  re-read after any upsert and before HTTP/SSE/MCP delivery, including when a
+  post-upsert metadata write fails. A failed range or one failed leg of an
+  otherwise usable Yahoo/SIP hybrid is returned as `degraded`, never `fresh`.
 - **Upstream adapters** (`src/upstream/stocks.ts`) are ported from the app's
   proven `app/api/stocks/_lib.ts` (Yahoo chart API incl. 60m→4h/8h/12h
-  aggregation, Alpaca intraday with Yahoo fallback). Yahoo retention and
+  aggregation, consolidated Alpaca SIP with Yahoo fallback). Yahoo retention and
   per-request spans are separate: 1m retains ~30d but pages in 7d requests;
   5m/15m/30m retain 60d; 1h-derived feeds retain ~730d. A six-hour margin keeps
   requests inside Yahoo's now-relative caps, expired windows return exhausted
@@ -863,17 +886,69 @@ historical archive over time.
   canonical empty responses mean exhaustion; malformed nonempty payloads throw.
   Transient connection, response-body, 429, and 5xx failures make up to three
   attempts. The duplication is deliberate: the lake must stay independently
-  deployable.
-- **App integration** is lake-first with silent fallback. New client
+  deployable. US `1m`–`12h` and `1d` persistence uses `feed=sip` with
+  `adjustment=split`; IEX is never canonical because it represents only one
+  exchange. A live range is combined only at whole-candle granularity: Yahoo
+  owns forming rows, while an Alpaca row replaces the complete OHLCV tuple only
+  after its full interval/session close is at least the account's 15-minute SIP
+  delay behind the wall clock. Every Alpaca intraday source row is checked
+  against the authenticated trading calendar, so pre/post-market rows and rows
+  beyond an early close cannot enter the canonical series. `1h`, `4h`, `8h`,
+  and `12h` requests use 30-minute SIP source bars: the first aggregation builds
+  regular-session hourly rows from the 09:30 New York open; higher intervals
+  then retain the existing Yahoo-compatible UTC-floor keys. A partial final
+  bucket settles only 15 minutes after that day's actual close. Daily Alpaca
+  New-York-midnight timestamps normalize to the same 09:30 New York session-open
+  primary key (09:30 remains stable across Eastern DST), preventing duplicate
+  daily rows. Daily history before Alpaca's July-2020 floor remains on Yahoo.
+  Each returned row retains its whole-row source through validation, dedupe,
+  repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
+  `yahoo`, `legacy`, and `external`, permits same-source restatements, and
+  prevents a transient Yahoo fallback from downgrading a settled SIP row.
+- **App integration** is server-owned and fail-closed. New client
   `app/procharts/lib/market-data.ts` (`fetchLakeCandles` returns `null`
   on any error/timeout — default 14s via `MARKET_DATA_TIMEOUT_MS`;
+  `fetchLakeCandlesResult` additionally exposes the lake refresh state and
+  treats a missing header during a mixed-version rollout as degraded;
   `lakeVenueForSymbol`: `^`-prefixed → `indices`, else `stocks`; enabled only
-  when `MARKET_DATA_URL` is set). `app/api/stocks/route.ts` tries the lake right
-  after parameter parsing and before the Alpaca/Yahoo path; `lib/mcp/candles.ts`
-  does the same inside `fetchYahooCandles`. If the lake is down, behavior is
-  byte-identical to before (verified: route still 200 via direct Yahoo). This
-  fallback applies only to candle reads: the durable `/backtester` universe and
-  run lifecycle require the lake service and deliberately surface an outage.
+  when `MARKET_DATA_URL` is set). `app/api/stocks/route.ts` and
+  `lib/mcp/candles.ts` use the returned persisted tuples; a missing URL, outage,
+  or invalid lake response returns an application error and never serves an
+  unpersisted direct provider row. Route-local provider helpers are not a candle
+  serving fallback. The durable `/backtester` universe and run lifecycle also
+  require the lake service.
+- **Ten-second live relay** (`app/api/stocks/stream`): the browser subscribes by
+  normalized `symbol+timeframe`, not symbol alone. Each poll reads 32 canonical
+  rows for `1m` and ten for other timeframes through `refreshTail=true`, after
+  the lake has upserted them. New clients also send the legacy `symbols`
+  parameter; a new server emits the old one-minute `bar` shape only for a
+  symbols-only request, so either deployment order remains compatible without
+  duplicating events. A
+  bounded in-process `Map` coalesces only the in-flight promise for simultaneous
+  viewers without inheriting a subscriber abort signal, then deletes that entry
+  when it settles. Canonical OHLCV arrays never enter Redis: a replica can retain
+  an older snapshot and later overwrite a fresher same-timestamp client revision.
+  Redis remains available to ordinary non-OHLCV caches elsewhere in the app.
+  SSE revisions include time plus every OHLCV field, so same-timestamp
+  high/low/close/volume changes emit in one batch per series and poll.
+  A partial provider failure still serves the final persisted rows but emits a
+  `degraded` status; only a proven fresh refresh emits `live`.
+  `ChartWorkspace` exactly replaces a matching row, inserts a missing tail row
+  without shifting the visible time window, appends a newer row, and never
+  re-aggregates cumulative minute volume. Candle arrays remain solely in the
+  existing pane state: the Zustand workspace store remains the low-frequency
+  UI-control owner and does not duplicate a high-frequency market-data source
+  of truth.
+- **Live configuration**: `LIVE_TAIL_FETCH_TIMEOUT_MS` defaults to 8,000 and is
+  clamped to at most 8,000; `TAIL_REFRESH_BUCKET_MS` defaults to 10,000 and is
+  capped at 10,000;
+  `TAIL_REFRESH_LEASE_MS` defaults to 20,000; and `TAIL_STALE_CAP_MS` retains its
+  four-hour default for ordinary stale-tail planning. `ALPACA_API_KEY` /
+  `ALPACA_API_KEY_ID` and `ALPACA_SECRET_KEY` /
+  `ALPACA_API_SECRET_KEY` are the supported SIP credential aliases. The app uses
+  `MARKET_DATA_URL` to enable the mandatory lake boundary and
+  `MARKET_DATA_TIMEOUT_MS` for ordinary lake calls. `REDIS_URL` does not enable
+  any candle cache.
 - **DevOps**: `services/market-data/docker-compose.yml` joins the external
   `supabase_default` network, publishes `127.0.0.1:${MARKET_DATA_PORT:-8080}`,
   probes the database-aware `/health` endpoint, retains at most three 10 MB
@@ -2711,7 +2786,32 @@ local copy or blocks market scanning.
 
 ## Recent Stock Symbol Note
 
-Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with `STOCK:` in `app/procharts/features/chart/components/ChartWorkspace.tsx`. The sibling endpoints under `app/procharts/app/api/stocks` keep Yahoo Finance as the symbol-search, daily-history, snapshot, and SSE-polling provider. Intraday history for Alpaca-compatible US equity symbols uses Alpaca's authenticated IEX bars so the existing `endTime` pagination can continue past Yahoo's roughly 60-day intraday boundary to the IEX history floor (July 2020); missing credentials or a failed Alpaca request falls back to Yahoo, while indices and international symbols always remain on Yahoo. The browser candle payload and routing contract do not change. Yahoo 4H/8H/12H aggregation remains available on the fallback path, and the stock SSE relay continues polling Yahoo's 1-minute chart data every 15 seconds because Yahoo does not expose a supported public stock WebSocket. Active stock identity enrichment follows every transition, including initial saved-layout restoration: a safe stock-only fallback is inserted synchronously, exact symbol search restores the current issuer (including international symbols), stale requests are aborted, and optional Finnhub logos are accepted only when the profile name and logo path both match that issuer. This prevents reused tickers such as current `NYSE:P` from inheriting stale Pure Storage/Pandora artwork while still updating every logo surface together when a trusted image exists. The asset-details boundary continues using Finnhub profile/basic metrics for the standardized fundamentals panel. Stock display formatting intentionally treats empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as equity. Presentation copy uses neutral `Stocks`, `Indices`, and `Indices · Market` labels, and browser-visible stock API errors do not expose upstream provider branding; provider names remain internal routing/documentation details. This does not change saved-layout, Supabase, renderer-package, or crypto-market routing boundaries.
+Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with
+`STOCK:` in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Symbol search,
+snapshots, and extended-session quotes remain Yahoo-backed server operations, while historical
+and regular-session candle reads are authoritative only after the market-data lake persists them in
+Postgres; HTTP, SSE, and MCP fail closed rather than serving a direct row when the lake is missing or
+unavailable. Alpaca-compatible US equity history uses consolidated SIP rather than IEX;
+live/forming candles remain Yahoo whole rows until SIP is both entitled and calendar-complete.
+Regular-session hourly construction is anchored at 09:30 New York and respects early closes, while
+higher aggregates retain their existing Yahoo-compatible keys. Indices and international symbols
+remain Yahoo. The browser candle tuple shape is unchanged, Yahoo 4H/8H/12H aggregation remains
+available, and the stock SSE relay now polls canonical per-timeframe lake rows every ten seconds
+because Yahoo exposes no supported public stock WebSocket. Its process-local map shares in-flight
+promises only; Redis never stores candle arrays, and Zustand remains limited to low-frequency
+workspace controls while pane state owns the candles. Active stock identity enrichment
+follows every transition, including initial saved-layout restoration: a safe stock-only fallback is
+inserted synchronously, exact symbol search restores the current issuer (including international
+symbols), stale requests are aborted, and optional Finnhub logos are accepted only when the profile
+name and logo path both match that issuer. This prevents reused tickers such as current `NYSE:P`
+from inheriting stale Pure Storage/Pandora artwork while still updating every logo surface together
+when a trusted image exists. The asset-details boundary continues using Finnhub profile/basic
+metrics for the standardized fundamentals panel. Stock display formatting intentionally treats
+empty quote assets as plain equity tickers (`AAPL`, not `AAPL/`) and labels stock instruments as
+equity. Presentation copy uses neutral `Stocks`, `Indices`, and `Indices · Market` labels, and
+browser-visible stock API errors do not expose upstream provider branding; provider names remain
+internal routing/documentation details. This does not change saved-layout, Supabase,
+renderer-package, or crypto-market routing boundaries.
 
 The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
 
@@ -2809,13 +2909,12 @@ falling back to the newest non-extended candle) — the same base TradingView qu
 pre/post moves against.
 
 `fetchYahooChartData` takes an `includePrePost` option; only the SSE relay
-(`app/api/stocks/stream`) sets it. That relay already polled Yahoo's 1-minute chart
-every 15 seconds, so the session readout costs no extra upstream request: each poll
-now emits a `session` event per symbol alongside the existing `bar` events, and bars
-are filtered through `isExtendedHoursCandle()` so extended prints never enter the
-candle series — the chart stays regular-hours only, as it was. `/api/stocks/snapshots`
-carries the session field only (no extended price), because that would need an
-intraday request per watchlist symbol.
+(`app/api/stocks/stream`) sets it for its separately cached session readout. Every
+ten-second poll emits one `session` event per symbol alongside one batched set of
+revised canonical lake rows per symbol/timeframe. Extended prints are used only by
+`deriveMarketSessionQuote()` and never enter the persisted regular-session candle
+series. `/api/stocks/snapshots` carries the session field only (no extended price),
+because that would need an intraday request per watchlist symbol.
 
 In the browser, `stockSessions` (keyed by bare ticker) holds the relay's readout.
 The instrument legend renders the session glyph in place of its old always-green

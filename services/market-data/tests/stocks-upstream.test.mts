@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  ALPACA_SIP_DELAY_MS,
   aggregateCandles,
   clampYahooStart,
   fetchStockCandles,
+  fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
+  getStockProviderMode,
+  isAlpacaCandleSettled,
+  mergeStockCandleSources,
+  normalizeAlpacaCandle,
   parseAlpacaPage,
   parseYahooCandles,
   supportsAlpacaIntradayHistory,
@@ -14,6 +20,24 @@ import {
 } from '../src/upstream/stocks.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+
+test('the two-argument provider mode remains Alpaca-access based for backfill callers', () => {
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+
+  try {
+    assert.equal(getStockProviderMode('UI', '1d'), 'alpaca');
+    assert.equal(getStockProviderMode('UI', '1m'), 'alpaca');
+    assert.equal(getStockProviderMode('^GSPC', '1d'), 'yahoo');
+  } finally {
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
 
 const yahooPayload = (timestamps: number[], closes: number[]) => ({
   chart: {
@@ -130,6 +154,982 @@ test('parseAlpacaPage distinguishes canonical empty, partial, and malformed page
   );
 });
 
+test('Alpaca daily timestamps normalize to Yahoo session open across DST', () => {
+  const candle = (time: string) => ({
+    time: Date.parse(time),
+    open: 597,
+    high: 597,
+    low: 515,
+    close: 559,
+    volume: 450_028,
+  });
+
+  assert.equal(
+    normalizeAlpacaCandle(candle('2026-08-21T04:00:00Z'), '1d').time,
+    Date.parse('2026-08-21T13:30:00Z'),
+  );
+  assert.equal(
+    normalizeAlpacaCandle(candle('2026-01-05T05:00:00Z'), '1d').time,
+    Date.parse('2026-01-05T14:30:00Z'),
+  );
+  assert.equal(
+    normalizeAlpacaCandle(candle('2026-08-21T13:30:00Z'), '1m').time,
+    Date.parse('2026-08-21T13:30:00Z'),
+  );
+});
+
+test('settled SIP replaces the complete Yahoo UI row but never a forming daily row', () => {
+  const yahoo = {
+    time: Date.parse('2026-08-21T13:30:00Z'),
+    open: 597,
+    high: 597,
+    low: 515,
+    close: 559,
+    volume: 448_400,
+  };
+  const alpaca = { ...yahoo, volume: 450_028 };
+
+  assert.equal(
+    isAlpacaCandleSettled(alpaca, '1d', Date.parse('2026-08-21T20:00:00Z') + ALPACA_SIP_DELAY_MS),
+    true,
+  );
+  assert.deepEqual(
+    mergeStockCandleSources(
+      [yahoo],
+      [alpaca],
+      '1d',
+      Date.parse('2026-08-21T20:00:00Z') + ALPACA_SIP_DELAY_MS,
+    ),
+    [{ ...alpaca, sourceProvider: 'alpaca_sip' }],
+  );
+  assert.deepEqual(
+    mergeStockCandleSources([yahoo], [alpaca], '1d', Date.parse('2026-08-21T20:10:00Z')),
+    [{ ...yahoo, sourceProvider: 'yahoo' }],
+  );
+});
+
+test('Yahoo owns the final key until that whole SIP candle clears the delay', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const target = Date.parse('2026-08-21T14:00:00Z');
+  const prior = target - 60 * 1000;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+
+  const requestedHosts: string[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requestedHosts.push(url.hostname);
+    if (url.hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            { t: new Date(prior).toISOString(), o: 10, h: 12, l: 9, c: 11, v: 500 },
+            { t: new Date(target).toISOString(), o: 11, h: 13, l: 10, c: 12, v: 600 },
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify(yahooPayload([prior / 1000, target / 1000], [11, 12])), {
+      status: 200,
+    });
+  }) as typeof fetch;
+
+  try {
+    Date.now = () => target + ALPACA_SIP_DELAY_MS + 30 * 1000;
+    const mixed = await fetchStockCandlesForPersistence('UI', '1m', prior, target, 10, 1_000);
+    assert.deepEqual(mixed.providers, ['yahoo', 'alpaca']);
+    assert.equal(mixed.degraded, false);
+    assert.deepEqual(
+      mixed.candles.map((candle) => [candle.time, candle.volume]),
+      [
+        [prior, 500],
+        [target, 1_000],
+      ],
+      'the target key is still inside its one-minute candle even though the key itself cleared 15 minutes',
+    );
+
+    requestedHosts.length = 0;
+    Date.now = () => target + 60 * 1000 + ALPACA_SIP_DELAY_MS;
+    const settled = await fetchStockCandlesForPersistence('UI', '1m', prior, target, 10, 1_000);
+    assert.deepEqual(settled.providers, ['alpaca']);
+    assert.equal(settled.degraded, false);
+    assert.equal(settled.candles.at(-1)!.volume, 600);
+    assert.ok(!requestedHosts.includes('query2.finance.yahoo.com'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('live hybrid results mark either attempted provider-leg rejection as degraded', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const now = Date.parse('2026-08-21T20:20:00Z');
+  const settledTime = Date.parse('2026-08-21T19:59:00Z');
+  let rejectedProvider: 'yahoo' | 'alpaca' | null = null;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+
+  globalThis.fetch = (async (input) => {
+    const hostname = new URL(String(input)).hostname;
+    if (hostname === 'query2.finance.yahoo.com') {
+      return rejectedProvider === 'yahoo'
+        ? new Response(
+            JSON.stringify({
+              chart: { result: null, error: { description: 'temporary Yahoo rejection' } },
+            }),
+            { status: 403 },
+          )
+        : new Response(JSON.stringify(yahooPayload([settledTime / 1000], [101])), { status: 200 });
+    }
+    if (hostname === 'api.alpaca.markets') {
+      return rejectedProvider === 'alpaca'
+        ? new Response(JSON.stringify({ message: 'temporary Alpaca rejection' }), { status: 403 })
+        : new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+            status: 200,
+          });
+    }
+    return new Response(
+      JSON.stringify({
+        bars: [
+          {
+            t: new Date(settledTime).toISOString(),
+            o: 100,
+            h: 103,
+            l: 99,
+            c: 102,
+            v: 500,
+          },
+        ],
+        next_page_token: null,
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const fetchLiveHybrid = () =>
+    fetchStockCandlesForPersistence('UI', '1m', settledTime, now, 10, 1_000);
+
+  try {
+    rejectedProvider = 'alpaca';
+    const yahooFallback = await fetchLiveHybrid();
+    assert.equal(yahooFallback.degraded, true);
+    assert.deepEqual(yahooFallback.providers, ['yahoo']);
+    assert.deepEqual(
+      yahooFallback.candles.map((candle) => candle.sourceProvider),
+      ['yahoo'],
+    );
+
+    rejectedProvider = 'yahoo';
+    const alpacaFallback = await fetchLiveHybrid();
+    assert.equal(alpacaFallback.degraded, true);
+    assert.deepEqual(alpacaFallback.providers, ['alpaca']);
+    assert.deepEqual(
+      alpacaFallback.candles.map((candle) => candle.sourceProvider),
+      ['alpaca_sip'],
+    );
+
+    rejectedProvider = null;
+    const completeHybrid = await fetchLiveHybrid();
+    assert.equal(completeHybrid.degraded, false);
+    assert.deepEqual(completeHybrid.providers, ['yahoo', 'alpaca']);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('live persistence combines Yahoo forming history with settled Alpaca SIP whole rows', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const now = Date.parse('2026-08-21T20:20:00Z');
+  const yahooTime = Date.parse('2026-08-21T13:30:00Z');
+  const requestedUrls: string[] = [];
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.includes('api.alpaca.markets')) {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (url.includes('data.alpaca.markets')) {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            {
+              t: '2026-08-21T04:00:00Z',
+              o: 597,
+              h: 597,
+              l: 515,
+              c: 559,
+              v: 450_028,
+            },
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify(yahooPayload([yahooTime / 1000], [559])), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesForPersistence(
+      'UI',
+      '1d',
+      yahooTime - DAY,
+      now,
+      100,
+      1_000,
+    );
+    assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+    assert.equal(result.degraded, false);
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles[0]!.time, yahooTime);
+    assert.equal(result.candles[0]!.volume, 450_028);
+    assert.ok(requestedUrls.some((url) => /feed=sip/.test(url)));
+    assert.ok(requestedUrls.some((url) => /adjustment=split/.test(url)));
+    assert.ok(requestedUrls.every((url) => !/feed=iex/.test(url)));
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('daily SIP uses the calendar close for early-close settlement', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const open = Date.parse('2026-11-27T14:30:00Z');
+  const close = Date.parse('2026-11-27T18:00:00Z');
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+
+  globalThis.fetch = (async (input) => {
+    const hostname = new URL(String(input)).hostname;
+    if (hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-11-27', open: '09:30', close: '13:00' }]), {
+        status: 200,
+      });
+    }
+    if (hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            {
+              t: '2026-11-27T05:00:00Z',
+              o: 597,
+              h: 597,
+              l: 515,
+              c: 559,
+              v: 450_028,
+            },
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify(yahooPayload([open / 1000], [559])), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    Date.now = () => close + ALPACA_SIP_DELAY_MS - 1;
+    const forming = await fetchStockCandlesForPersistence(
+      'UI',
+      '1d',
+      open - DAY,
+      Date.now(),
+      10,
+      1_000,
+    );
+    assert.equal(forming.candles[0]!.volume, 1_000);
+
+    Date.now = () => close + ALPACA_SIP_DELAY_MS;
+    const settled = await fetchStockCandlesForPersistence(
+      'UI',
+      '1d',
+      open - DAY,
+      Date.now(),
+      10,
+      1_000,
+    );
+    assert.equal(settled.candles[0]!.time, open);
+    assert.equal(settled.candles[0]!.volume, 450_028);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Alpaca inclusive key ranges keep the one-minute candle immediately before a head boundary', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const open = Date.parse('2026-08-21T13:30:00Z');
+  const cachedMinimum = open + 3 * 60 * 1000;
+  const end = cachedMinimum - 1;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => Date.parse('2026-08-22T12:00:00Z');
+
+  const bars = Array.from({ length: 5 }, (_, index) => ({
+    t: new Date(open + index * 60 * 1000).toISOString(),
+    o: 100 + index,
+    h: 102 + index,
+    l: 99 + index,
+    c: 101 + index,
+    v: 10,
+  }));
+  let requestedSourceEnd = 0;
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      requestedSourceEnd = Date.parse(url.searchParams.get('end')!);
+      return new Response(
+        JSON.stringify({
+          bars: bars.filter((bar) => Date.parse(bar.t) < requestedSourceEnd),
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    throw new Error('Yahoo should not be called for a settled SIP range.');
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('UI', '1m', open, end, 100, 1_000);
+    assert.equal(result.provider, 'alpaca');
+    assert.equal(result.coverageEnd, end);
+    assert.ok(requestedSourceEnd > end);
+    assert.deepEqual(
+      result.candles.map((candle) => candle.time),
+      [open, open + 60 * 1000, open + 2 * 60 * 1000],
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('a historical daily end at the session-open key includes that complete SIP candle', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const open = Date.parse('2026-08-21T13:30:00Z');
+  const close = Date.parse('2026-08-21T20:00:00Z');
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => close + ALPACA_SIP_DELAY_MS;
+
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            {
+              t: '2026-08-21T04:00:00Z',
+              o: 597,
+              h: 597,
+              l: 515,
+              c: 559,
+              v: 450_028,
+            },
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    throw new Error('Yahoo should not be called for a settled SIP range.');
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('UI', '1d', open, open, 10, 1_000);
+    assert.equal(result.provider, 'alpaca');
+    assert.equal(result.coverageStart, open);
+    assert.equal(result.coverageEnd, open);
+    assert.deepEqual(result.candles, [
+      {
+        time: open,
+        open: 597,
+        high: 597,
+        low: 515,
+        close: 559,
+        volume: 450_028,
+        sourceProvider: 'alpaca_sip',
+      },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('a first daily request across the Alpaca floor returns Yahoo prefix and whole SIP suffix rows', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const yahooTimes = [
+    Date.parse('2020-07-22T13:30:00Z'),
+    Date.parse('2020-07-23T13:30:00Z'),
+    Date.parse('2020-07-24T13:30:00Z'),
+    Date.parse('2020-07-27T13:30:00Z'),
+    Date.parse('2020-07-28T13:30:00Z'),
+  ];
+  const start = yahooTimes[0]!;
+  const end = yahooTimes.at(-1)!;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => Date.parse('2026-08-22T12:00:00Z');
+  const requestedHosts: string[] = [];
+
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requestedHosts.push(url.hostname);
+    if (url.hostname === 'api.alpaca.markets') {
+      return new Response(
+        JSON.stringify([
+          { date: '2020-07-27', open: '09:30', close: '16:00' },
+          { date: '2020-07-28', open: '09:30', close: '16:00' },
+        ]),
+        { status: 200 },
+      );
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            { t: '2020-07-27T04:00:00Z', o: 200, h: 220, l: 190, c: 210, v: 900 },
+            { t: '2020-07-28T04:00:00Z', o: 210, h: 230, l: 205, c: 225, v: 950 },
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify(
+        yahooPayload(
+          yahooTimes.map((time) => time / 1000),
+          [10, 11, 12, 13, 14],
+        ),
+      ),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('UI', '1d', start, end, 5, 1_000);
+    assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+    assert.equal(result.provider, 'alpaca');
+    assert.equal(result.coverageStart, start);
+    assert.equal(result.coverageEnd, end);
+    assert.deepEqual(
+      result.candles.map((candle) => candle.time),
+      yahooTimes,
+    );
+    assert.deepEqual(result.candles.slice(-2), [
+      {
+        time: yahooTimes[3]!,
+        open: 200,
+        high: 220,
+        low: 190,
+        close: 210,
+        volume: 900,
+        sourceProvider: 'alpaca_sip',
+      },
+      {
+        time: yahooTimes[4]!,
+        open: 210,
+        high: 230,
+        low: 205,
+        close: 225,
+        volume: 950,
+        sourceProvider: 'alpaca_sip',
+      },
+    ]);
+    assert.ok(requestedHosts.includes('query2.finance.yahoo.com'));
+
+    const limited = await fetchStockCandlesWithProvider('UI', '1d', start, end, 4, 1_000);
+    assert.deepEqual(
+      limited.candles.map((candle) => candle.time),
+      yahooTimes.slice(-4),
+    );
+    assert.equal(limited.coverageStart, yahooTimes[1]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Alpaca SIP excludes extended hours and builds 09:30-anchored hourly candles', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const open = Date.parse('2026-08-21T13:30:00Z');
+  const close = Date.parse('2026-08-21T20:00:00Z');
+  const now = close + 13 * 60 * 60 * 1000 + ALPACA_SIP_DELAY_MS;
+  const requestedUrls: string[] = [];
+  const calendarHeaders: HeadersInit[] = [];
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+
+  const alpacaBar = (time: number, value: number) => ({
+    t: new Date(time).toISOString(),
+    o: value,
+    h: value + 2,
+    l: value - 2,
+    c: value + 1,
+    v: 10,
+  });
+  const regularBars = Array.from({ length: 13 }, (_, index) =>
+    alpacaBar(open + index * 30 * 60 * 1000, 100 + index),
+  );
+  const extendedBars = [alpacaBar(open - 30 * 60 * 1000, 10_000), alpacaBar(close, 20_000)];
+  const yahooHourlyTimes = Array.from({ length: 7 }, (_, index) => open + index * 60 * 60 * 1000);
+
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    const hostname = new URL(url).hostname;
+    if (hostname === 'api.alpaca.markets') {
+      calendarHeaders.push(init?.headers ?? {});
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({ bars: [...extendedBars, ...regularBars], next_page_token: null }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify(
+        yahooPayload(
+          yahooHourlyTimes.map((time) => time / 1000),
+          [1, 2, 3, 4, 5, 6, 7],
+        ),
+      ),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    for (const directInterval of ['1m', '5m', '15m', '30m'] as const) {
+      const direct = await fetchStockCandlesWithProvider(
+        'UI',
+        directInterval,
+        open - 60 * 60 * 1000,
+        close,
+        100,
+        1_000,
+      );
+      assert.equal(direct.candles.length, 13);
+      assert.equal(direct.candles[0]!.time, open);
+      assert.equal(direct.candles.at(-1)!.time, close - 30 * 60 * 1000);
+      assert.ok(direct.candles.every((candle) => candle.open < 10_000));
+    }
+
+    const hourly = await fetchStockCandlesWithProvider(
+      'UI',
+      '1h',
+      open - 60 * 60 * 1000,
+      close,
+      100,
+      1_000,
+    );
+    assert.equal(hourly.provider, 'alpaca');
+    assert.deepEqual(
+      hourly.candles.map((candle) => candle.time),
+      yahooHourlyTimes,
+    );
+    assert.deepEqual(hourly.candles[0], {
+      time: open,
+      open: 100,
+      high: 103,
+      low: 98,
+      close: 102,
+      volume: 20,
+      sourceProvider: 'alpaca_sip',
+    });
+    assert.deepEqual(hourly.candles.at(-1), {
+      time: Date.parse('2026-08-21T19:30:00Z'),
+      open: 112,
+      high: 114,
+      low: 110,
+      close: 113,
+      volume: 10,
+      sourceProvider: 'alpaca_sip',
+    });
+
+    const fourHour = await fetchStockCandlesForPersistence(
+      'UI',
+      '4h',
+      Date.parse('2026-08-21T12:00:00Z'),
+      now,
+      100,
+      1_000,
+    );
+    assert.deepEqual(fourHour.providers, ['yahoo', 'alpaca']);
+    assert.deepEqual(
+      fourHour.candles.map((candle) => candle.time),
+      [Date.parse('2026-08-21T12:00:00Z'), Date.parse('2026-08-21T16:00:00Z')],
+      'summer Alpaca keys must replace, not sit beside, existing Yahoo UTC-floor keys',
+    );
+    assert.deepEqual(
+      fourHour.candles.map((candle) => candle.volume),
+      [60, 70],
+    );
+
+    const alpacaDataUrls = requestedUrls
+      .map((url) => new URL(url))
+      .filter((url) => url.hostname === 'data.alpaca.markets');
+    assert.deepEqual(
+      new Set(alpacaDataUrls.map((url) => url.searchParams.get('timeframe'))),
+      new Set(['1Min', '5Min', '15Min', '30Min']),
+    );
+    assert.ok(
+      alpacaDataUrls.filter((url) => url.searchParams.get('timeframe') === '30Min').length >= 3,
+      '30Min must be the source for requested 30m, 1h, and 4h candles',
+    );
+    assert.ok(alpacaDataUrls.every((url) => url.searchParams.get('feed') === 'sip'));
+    assert.ok(alpacaDataUrls.every((url) => url.searchParams.get('adjustment') === 'split'));
+    assert.ok(alpacaDataUrls.every((url) => url.searchParams.get('feed') !== 'iex'));
+    assert.ok(requestedUrls.some((url) => new URL(url).hostname === 'api.alpaca.markets'));
+    assert.ok(
+      calendarHeaders.every(
+        (headers) =>
+          (headers as Record<string, string>)['APCA-API-KEY-ID'] === 'test-key' &&
+          (headers as Record<string, string>)['APCA-API-SECRET-KEY'] === 'test-secret',
+      ),
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('historical 4h key cutoffs fetch the complete canonical SIP bucket', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const open = Date.parse('2026-08-21T13:30:00Z');
+  const close = Date.parse('2026-08-21T20:00:00Z');
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => Date.parse('2026-08-22T12:00:00Z');
+
+  const bars = Array.from({ length: 13 }, (_, index) => ({
+    t: new Date(open + index * 30 * 60 * 1000).toISOString(),
+    o: 100 + index,
+    h: 102 + index,
+    l: 99 + index,
+    c: 101 + index,
+    v: 10,
+  }));
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      const sourceEnd = Date.parse(url.searchParams.get('end')!);
+      return new Response(
+        JSON.stringify({
+          bars: bars.filter((bar) => Date.parse(bar.t) < sourceEnd),
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    throw new Error('Yahoo should not be called for a settled SIP range.');
+  }) as typeof fetch;
+
+  try {
+    const headEnd = Date.parse('2026-08-21T16:00:00Z') - 1;
+    const head = await fetchStockCandlesWithProvider(
+      'UI',
+      '4h',
+      Date.parse('2026-08-21T12:00:00Z'),
+      headEnd,
+      100,
+      1_000,
+    );
+    assert.equal(head.provider, 'alpaca');
+    assert.equal(head.coverageEnd, headEnd);
+    assert.deepEqual(head.candles, [
+      {
+        time: Date.parse('2026-08-21T12:00:00Z'),
+        open: 100,
+        high: 107,
+        low: 99,
+        close: 106,
+        volume: 60,
+        sourceProvider: 'alpaca_sip',
+      },
+    ]);
+
+    const midBucket = await fetchStockCandlesWithProvider(
+      'UI',
+      '4h',
+      Date.parse('2026-08-21T12:00:00Z'),
+      Date.parse('2026-08-21T17:30:00Z'),
+      100,
+      1_000,
+    );
+    assert.deepEqual(
+      midBucket.candles.map((candle) => [candle.time, candle.volume]),
+      [
+        [Date.parse('2026-08-21T12:00:00Z'), 60],
+        [Date.parse('2026-08-21T16:00:00Z'), 70],
+      ],
+      'a mid-bucket key cutoff must not persist only the early constituents',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('Yahoo-only ranges include exact keys and complete historical higher-timeframe buckets', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const open = Date.parse('2026-08-21T13:30:00Z');
+  const requestedSourceEnds: number[] = [];
+  Date.now = () => Date.parse('2026-08-22T12:00:00Z');
+
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, 'query2.finance.yahoo.com');
+    const sourceEnd = Number(url.searchParams.get('period2')) * 1000;
+    requestedSourceEnds.push(sourceEnd);
+    if (url.searchParams.get('interval') === '60m') {
+      const times = Array.from({ length: 7 }, (_, index) => open + index * 60 * 60 * 1000).filter(
+        (time) => time < sourceEnd,
+      );
+      return new Response(
+        JSON.stringify(
+          yahooPayload(
+            times.map((time) => time / 1000),
+            times.map((_, index) => index + 1),
+          ),
+        ),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify(yahooPayload([open / 1000], [100])), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const exact = await fetchStockCandlesWithProvider('^GSPC', '1m', open, open, 10, 1_000);
+    assert.deepEqual(
+      exact.candles.map((candle) => candle.time),
+      [open],
+    );
+    assert.ok(requestedSourceEnds[0]! > open, 'Yahoo period2 must extend past an exact key');
+
+    const end = Date.parse('2026-08-21T17:30:00Z');
+    const higher = await fetchStockCandlesWithProvider(
+      '^GSPC',
+      '4h',
+      Date.parse('2026-08-21T12:00:00Z'),
+      end,
+      10,
+      1_000,
+    );
+    assert.deepEqual(
+      higher.candles.map((candle) => [candle.time, candle.volume]),
+      [
+        [Date.parse('2026-08-21T12:00:00Z'), 3_000],
+        [Date.parse('2026-08-21T16:00:00Z'), 4_000],
+      ],
+    );
+    assert.ok(
+      requestedSourceEnds[1]! >= Date.parse('2026-08-21T20:30:00Z'),
+      'Yahoo source data must extend through the final constituent of the requested 4h key',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('early-close SIP partial buckets settle at the calendar close and replace whole Yahoo rows', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const open = Date.parse('2026-11-27T14:30:00Z');
+  const close = Date.parse('2026-11-27T18:00:00Z');
+  const now = close + ALPACA_SIP_DELAY_MS;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+
+  const alpacaBar = (time: number, value: number) => ({
+    t: new Date(time).toISOString(),
+    o: value,
+    h: value + 2,
+    l: value - 2,
+    c: value + 1,
+    v: 10,
+  });
+  const regularBars = Array.from({ length: 7 }, (_, index) =>
+    alpacaBar(open + index * 30 * 60 * 1000, 200 + index),
+  );
+  const yahooHourlyTimes = Array.from({ length: 4 }, (_, index) => open + index * 60 * 60 * 1000);
+
+  globalThis.fetch = (async (input) => {
+    const hostname = new URL(String(input)).hostname;
+    if (hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-11-27', open: '09:30', close: '13:00' }]), {
+        status: 200,
+      });
+    }
+    if (hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            alpacaBar(open - 30 * 60 * 1000, 10_000),
+            ...regularBars,
+            alpacaBar(close, 20_000),
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify(
+        yahooPayload(
+          yahooHourlyTimes.map((time) => time / 1000),
+          [1, 2, 3, 4],
+        ),
+      ),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesForPersistence(
+      'UI',
+      '4h',
+      Date.parse('2026-11-27T12:00:00Z'),
+      now,
+      100,
+      1_000,
+    );
+    assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+    assert.deepEqual(
+      result.candles.map((candle) => candle.time),
+      [Date.parse('2026-11-27T12:00:00Z'), Date.parse('2026-11-27T16:00:00Z')],
+      'winter/early-close Alpaca keys must exactly replace Yahoo keys',
+    );
+    assert.deepEqual(result.candles[0], {
+      time: Date.parse('2026-11-27T12:00:00Z'),
+      open: 200,
+      high: 205,
+      low: 198,
+      close: 204,
+      volume: 40,
+      sourceProvider: 'alpaca_sip',
+    });
+    assert.deepEqual(result.candles[1], {
+      time: Date.parse('2026-11-27T16:00:00Z'),
+      open: 204,
+      high: 208,
+      low: 202,
+      close: 207,
+      volume: 30,
+      sourceProvider: 'alpaca_sip',
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
 test('aggregateCandles folds 60m bars into 4h buckets', () => {
   const hour = 60 * 60 * 1000;
   const base = Math.floor(1_700_000_000_000 / (4 * hour)) * (4 * hour);
@@ -233,6 +1233,7 @@ test('fetchStockCandlesWithProvider reports retention-clamped Yahoo fallback cov
   try {
     const result = await fetchStockCandlesWithProvider('AAPL', '1m', start, end, 10_000, 100);
     assert.equal(result.provider, 'yahoo');
+    assert.equal(result.degraded, true);
     assert.equal(result.coverageEnd, end);
     assert.equal(result.coverageStart, now - YAHOO_MAX_LOOKBACK_MS['1m']! + 6 * 60 * 60 * 1000);
     assert.equal(result.candles.length, 1);
@@ -254,27 +1255,40 @@ test('Alpaca coverage distinguishes capped pages from exhausted pages', async ()
   process.env.ALPACA_SECRET_KEY = 'test-secret';
   const start = Date.UTC(2026, 7, 7, 14, 30);
   const end = start + 10 * 60 * 1000;
-  const bars = [0, 1].map((index) => ({
-    t: new Date(start + (index + 1) * 60 * 1000).toISOString(),
-    o: 100 + index,
-    h: 102 + index,
-    l: 99 + index,
-    c: 101 + index,
+  const bar = (minute: number) => ({
+    t: new Date(start + minute * 60 * 1000).toISOString(),
+    o: 100 + minute,
+    h: 102 + minute,
+    l: 99 + minute,
+    c: 101 + minute,
     v: 500,
-  }));
-  let nextPageToken: string | null = 'more';
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify({ bars, next_page_token: nextPageToken }), {
-      status: 200,
-    })) as typeof fetch;
+  });
+  let cappedMode = true;
+  let dataCalls = 0;
+  globalThis.fetch = (async (input) => {
+    const hostname = new URL(String(input)).hostname;
+    if (hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-08-07', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    dataCalls += 1;
+    const payload = cappedMode
+      ? dataCalls === 1
+        ? { bars: [bar(3), bar(2)], next_page_token: 'older' }
+        : { bars: [bar(1)], next_page_token: null }
+      : { bars: [bar(2), bar(1)], next_page_token: null };
+    return new Response(JSON.stringify(payload), { status: 200 });
+  }) as typeof fetch;
 
   try {
     const capped = await fetchStockCandlesWithProvider('AAPL', '1m', start, end, 2, 100);
     assert.equal(capped.provider, 'alpaca');
-    assert.equal(capped.coverageStart, start + 60 * 1000);
+    assert.equal(capped.coverageStart, start + 2 * 60 * 1000);
     assert.equal(capped.coverageEnd, end);
 
-    nextPageToken = null;
+    cappedMode = false;
+    dataCalls = 0;
     const exhausted = await fetchStockCandlesWithProvider('AAPL', '1m', start, end, 2, 100);
     assert.equal(exhausted.provider, 'alpaca');
     assert.equal(exhausted.coverageStart, start);
@@ -309,8 +1323,14 @@ test('Alpaca coverage excludes bars discarded after multi-page overshoot', async
     { bars: [bar(2), bar(1)], next_page_token: null },
   ];
   let calls = 0;
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify(pages[calls++]!), { status: 200 })) as typeof fetch;
+  globalThis.fetch = (async (input) => {
+    if (new URL(String(input)).hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-08-07', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    return new Response(JSON.stringify(pages[calls++]!), { status: 200 });
+  }) as typeof fetch;
 
   try {
     const result = await fetchStockCandlesWithProvider('AAPL', '1m', start, end, 3, 100);
@@ -387,21 +1407,18 @@ test('caller abort stops the active provider without retrying or falling back', 
     const pending = fetchStockCandlesWithProvider(
       'AAPL',
       '1m',
+      now - 2 * DAY,
       now - DAY,
-      now,
       1_000,
       10_000,
       controller.signal,
     );
     controller.abort();
 
-    await assert.rejects(
-      pending,
-      (error) => error instanceof Error && error.name === 'AbortError',
-    );
+    await assert.rejects(pending, (error) => error instanceof Error && error.name === 'AbortError');
     assert.deepEqual(
       requestedHosts,
-      ['data.alpaca.markets'],
+      ['api.alpaca.markets'],
       'caller abort must not retry Alpaca or fall back to Yahoo',
     );
   } finally {
@@ -413,10 +1430,10 @@ test('caller abort stops the active provider without retrying or falling back', 
   }
 });
 
-test('supportsAlpacaIntradayHistory only matches US intraday symbols', () => {
+test('supportsAlpacaIntradayHistory matches supported US SIP history intervals', () => {
   assert.equal(supportsAlpacaIntradayHistory('AAPL', '1m'), true);
   assert.equal(supportsAlpacaIntradayHistory('BRK.B', '15m'), true);
-  assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), false);
+  assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), true);
   assert.equal(supportsAlpacaIntradayHistory('^GSPC', '1m'), false);
   assert.equal(supportsAlpacaIntradayHistory('000001.SS', '1m'), false);
 });

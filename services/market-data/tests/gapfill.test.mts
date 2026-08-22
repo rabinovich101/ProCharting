@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { config } from '../src/config.ts';
 import {
   calendarPadForInterval,
   getLakeCandles,
   paddedWindowStart,
   planGapFill,
+  tailCorrectionStart,
   type GapRequest,
 } from '../src/gapfill.ts';
 import type { Db } from '../src/db.ts';
 import { INTERVAL_MS } from '../src/intervals.ts';
+import { ALPACA_SIP_DELAY_MS } from '../src/upstream/stocks.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -50,7 +53,28 @@ test('stale tail refetches from the cached maximum', () => {
   const maxTime = req.end - 2 * DAY; // stale: older than min(1d, 4h cap)
   const bounds = { count: 100, minTime: req.end - 120 * DAY, maxTime };
   const fetches = planGapFill(bounds, req, STALE_CAP);
-  assert.deepEqual(fetches, [{ start: maxTime + 1, end: req.end }]);
+  assert.deepEqual(fetches, [{ start: maxTime, end: req.end }]);
+});
+
+test('live tail refresh includes the cached maximum before it becomes interval-stale', () => {
+  const req = request({ interval: '1d', refreshTail: true });
+  const maxTime = req.end - 30 * 60 * 1000;
+  const bounds = { count: 100, minTime: req.end - 120 * DAY, maxTime };
+
+  assert.deepEqual(planGapFill(bounds, req, STALE_CAP), [
+    { start: tailCorrectionStart('1d', maxTime), end: req.end, refreshTail: true },
+  ]);
+});
+
+test('one-minute live correction reaches far enough back for delayed SIP bars', () => {
+  const maxTime = Date.parse('2026-08-21T20:00:00Z');
+  const requiredLookback = ALPACA_SIP_DELAY_MS + INTERVAL_MS['1m'] + config.tailRefreshBucketMs;
+
+  assert.ok(maxTime - tailCorrectionStart('1m', maxTime) >= requiredLookback);
+});
+
+test('live-tail upstream work is bounded below the ten-second refresh cadence', () => {
+  assert.ok(config.liveTailFetchTimeoutMs <= 8_000);
 });
 
 test('short head in latest mode fetches the missing older bars', () => {
@@ -104,9 +128,10 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
   const originalKey = process.env.ALPACA_API_KEY;
   const originalSecret = process.env.ALPACA_SECRET_KEY;
   const now = Date.UTC(2026, 7, 7, 15);
+  const end = now - 30 * 60 * 1000;
   const start = now - HOUR;
   const candleTime = now - 30 * 60 * 1000;
-  const invalidCandleTime = now - 20 * 60 * 1000;
+  const invalidCandleTime = now - 40 * 60 * 1000;
   const cached: Array<{
     time: number;
     open: number;
@@ -221,7 +246,7 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
       interval: '1m',
       limit: 100,
       start,
-      end: now,
+      end,
     });
 
     assert.equal(result.source, 'upstream');
@@ -256,5 +281,977 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
     else process.env.ALPACA_API_KEY = originalKey;
     if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
     else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('live daily refresh persists and serves a provider revision at the cached timestamp', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 7, 21, 20, 1);
+  const candleTime = Date.UTC(2026, 7, 21, 13, 30);
+  const cached = [
+    { time: candleTime, open: 597, high: 595, low: 515, close: 540, volume: 300_000 },
+  ];
+  const fetchEvidence: Array<{ provider: string; start: number; end: number }> = [];
+
+  Date.now = () => now;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [candleTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [597],
+                    high: [597],
+                    low: [515],
+                    close: [559],
+                    volume: [448_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (text.includes('from public.market_fetch_windows')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes] = values.slice(3) as number[][];
+        times!.forEach((time, index) => {
+          const replacement = {
+            time,
+            open: opens![index]!,
+            high: highs![index]!,
+            low: lows![index]!,
+            close: closes![index]!,
+            volume: volumes![index]!,
+          };
+          const existing = cached.findIndex((candle) => candle.time === time);
+          if (existing === -1) cached.push(replacement);
+          else cached[existing] = replacement;
+        });
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        fetchEvidence.push({
+          provider: String(values[3]),
+          start: Number(values[4]),
+          end: Number(values[5]),
+        });
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        if (text.includes('claim_token')) {
+          return { rowCount: 1, rows: [{ '?column?': 1 }] };
+        }
+        fetchEvidence.push({
+          provider: String(values[3]),
+          start: Number(values[4]),
+          end: Number(values[5]),
+        });
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error(`Unexpected query in live-tail test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.equal(result.source, 'mixed');
+    assert.deepEqual(result.candles, [
+      { time: candleTime, open: 597, high: 597, low: 515, close: 559, volume: 448_400 },
+    ]);
+    assert.equal(
+      cached.length,
+      1,
+      'the provider revision replaces rather than duplicates the tail',
+    );
+    assert.deepEqual(fetchEvidence, [
+      {
+        provider: 'yahoo',
+        start: 0,
+        end: 0,
+      },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('a populated live series keeps one stable claim after its cached maximum advances', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaEnvironment = {
+    key: process.env.ALPACA_API_KEY,
+    keyId: process.env.ALPACA_API_KEY_ID,
+    secret: process.env.ALPACA_SECRET_KEY,
+    secretKey: process.env.ALPACA_API_SECRET_KEY,
+  };
+  const now = Date.parse('2026-08-21T20:01:00Z');
+  const priorTime = Date.parse('2026-08-20T13:30:00Z');
+  const latestTime = Date.parse('2026-08-21T13:30:00Z');
+  const cached = [{ time: priorTime, open: 580, high: 590, low: 575, close: 588, volume: 200_000 }];
+  const claimedBucketByWindow = new Map<string, number>();
+  const claimAttempts: Array<{ start: number; end: number }> = [];
+  let upstreamRequests = 0;
+
+  delete process.env.ALPACA_API_KEY;
+  delete process.env.ALPACA_API_KEY_ID;
+  delete process.env.ALPACA_SECRET_KEY;
+  delete process.env.ALPACA_API_SECRET_KEY;
+  Date.now = () => now;
+  globalThis.fetch = (async () => {
+    upstreamRequests += 1;
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [priorTime / 1000, latestTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [580, 597],
+                    high: [590, 597],
+                    low: [575, 515],
+                    close: [588, 559],
+                    volume: [200_000, 448_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        const end = Number(values[3]);
+        const limit = Number(values[4]);
+        const rows = cached
+          .filter((candle) => candle.time <= end)
+          .sort((left, right) => right.time - left.time)
+          .slice(0, limit);
+        return { rowCount: rows.length, rows };
+      }
+      if (
+        text.includes('insert into public.market_fetch_windows') &&
+        text.includes('claim_token')
+      ) {
+        const start = Number(values[4]);
+        const end = Number(values[5]);
+        const bucket = Number(values[7]);
+        claimAttempts.push({ start, end });
+        const key = `${start}:${end}`;
+        const claimedBucket = claimedBucketByWindow.get(key);
+        if (claimedBucket !== undefined && claimedBucket >= bucket) {
+          return { rowCount: 0, rows: [] };
+        }
+        claimedBucketByWindow.set(key, bucket);
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes] = values.slice(3) as number[][];
+        times!.forEach((time, index) => {
+          const replacement = {
+            time,
+            open: opens![index]!,
+            high: highs![index]!,
+            low: lows![index]!,
+            close: closes![index]!,
+            volume: volumes![index]!,
+          };
+          const existing = cached.findIndex((candle) => candle.time === time);
+          if (existing === -1) cached.push(replacement);
+          else cached[existing] = replacement;
+        });
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      throw new Error(`Unexpected query in stable-tail-claim test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const liveRequest = {
+      venue: 'stocks' as const,
+      symbol: 'UI',
+      interval: '1d' as const,
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    };
+    await getLakeCandles(db, liveRequest);
+    assert.equal(cached.at(-1)?.time, latestTime, 'the first refresh advances the cached maximum');
+    await getLakeCandles(db, liveRequest);
+
+    assert.equal(upstreamRequests, 1, 'the same live bucket admits only one upstream operation');
+    assert.deepEqual(claimAttempts, [
+      { start: 0, end: 0 },
+      { start: 0, end: 0 },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (alpacaEnvironment.key === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = alpacaEnvironment.key;
+    if (alpacaEnvironment.keyId === undefined) delete process.env.ALPACA_API_KEY_ID;
+    else process.env.ALPACA_API_KEY_ID = alpacaEnvironment.keyId;
+    if (alpacaEnvironment.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = alpacaEnvironment.secret;
+    if (alpacaEnvironment.secretKey === undefined) delete process.env.ALPACA_API_SECRET_KEY;
+    else process.env.ALPACA_API_SECRET_KEY = alpacaEnvironment.secretKey;
+  }
+});
+
+test('empty live bootstraps coalesce identical ranges without suppressing wider ranges', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaEnvironment = {
+    key: process.env.ALPACA_API_KEY,
+    keyId: process.env.ALPACA_API_KEY_ID,
+    secret: process.env.ALPACA_SECRET_KEY,
+    secretKey: process.env.ALPACA_API_SECRET_KEY,
+  };
+  const now = Date.parse('2026-08-21T20:01:00Z');
+  let clockNow = now;
+  const candleTime = Date.parse('2026-08-21T13:30:00Z');
+  const cached: Array<{
+    time: number;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number;
+  }> = [];
+  const fetchWindows = new Map<
+    string,
+    {
+      provider: string;
+      start: number;
+      end: number;
+      claimToken: string | null;
+      claimBucketStart: number | null;
+      fetchedAt: number;
+    }
+  >();
+  const claimAttempts: Array<{ start: number; end: number }> = [];
+  let upstreamRequests = 0;
+  let initialReads = 0;
+  let releaseInitialReads!: () => void;
+  const initialReadsReady = new Promise<void>((resolve) => {
+    releaseInitialReads = resolve;
+  });
+
+  delete process.env.ALPACA_API_KEY;
+  delete process.env.ALPACA_API_KEY_ID;
+  delete process.env.ALPACA_SECRET_KEY;
+  delete process.env.ALPACA_API_SECRET_KEY;
+  Date.now = () => clockNow;
+  globalThis.fetch = (async () => {
+    upstreamRequests += 1;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [candleTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [597],
+                    high: [597],
+                    low: [515],
+                    close: [559],
+                    volume: [448_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        if (initialReads < 3) {
+          initialReads += 1;
+          if (initialReads === 3) releaseInitialReads();
+          await initialReadsReady;
+          return { rowCount: 0, rows: [] };
+        }
+        const end = Number(values[3]);
+        const limit = Number(values[4]);
+        const rows = cached
+          .filter((candle) => candle.time <= end)
+          .sort((left, right) => right.time - left.time)
+          .slice(0, limit);
+        return { rowCount: rows.length, rows };
+      }
+      if (text.includes('from public.market_fetch_windows') && text.includes('fetched_at > $7')) {
+        const provider = String(values[3]);
+        const start = Number(values[4]);
+        const end = Number(values[5]);
+        const cutoff = (values[6] as Date).getTime();
+        const found = [...fetchWindows.values()].some(
+          (window) =>
+            window.provider === provider &&
+            window.start <= start &&
+            window.end >= end &&
+            window.fetchedAt > cutoff,
+        );
+        return { rowCount: found ? 1 : 0, rows: found ? [{ '?column?': 1 }] : [] };
+      }
+      if (
+        text.includes('insert into public.market_fetch_windows') &&
+        text.includes('claim_token')
+      ) {
+        const provider = String(values[3]);
+        const start = Number(values[4]);
+        const end = Number(values[5]);
+        const claimToken = String(values[6]);
+        const claimBucketStart = Number(values[7]);
+        const key = `${provider}:${start}:${end}`;
+        claimAttempts.push({ start, end });
+        const existing = fetchWindows.get(key);
+        if (
+          existing &&
+          (existing.claimToken !== null ||
+            (existing.claimBucketStart !== null && existing.claimBucketStart >= claimBucketStart))
+        ) {
+          return { rowCount: 0, rows: [] };
+        }
+        fetchWindows.set(key, {
+          provider,
+          start,
+          end,
+          claimToken,
+          claimBucketStart,
+          fetchedAt: existing?.fetchedAt ?? 0,
+        });
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes] = values.slice(3) as number[][];
+        times!.forEach((time, index) => {
+          const replacement = {
+            time,
+            open: opens![index]!,
+            high: highs![index]!,
+            low: lows![index]!,
+            close: closes![index]!,
+            volume: volumes![index]!,
+          };
+          const existing = cached.findIndex((candle) => candle.time === time);
+          if (existing === -1) cached.push(replacement);
+          else cached[existing] = replacement;
+        });
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        const provider = String(values[3]);
+        const start = Number(values[4]);
+        const end = Number(values[5]);
+        const claimToken = String(values[6]);
+        const claimBucketStart = Number(values[7]);
+        const key = `${provider}:${start}:${end}`;
+        const existing = fetchWindows.get(key);
+        if (existing?.claimToken !== claimToken || existing.claimBucketStart !== claimBucketStart) {
+          return { rowCount: 0, rows: [] };
+        }
+        fetchWindows.set(key, {
+          ...existing,
+          claimToken: null,
+          fetchedAt: Date.now(),
+        });
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      throw new Error(`Unexpected query in empty-bootstrap-claim test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const [small, duplicateSmall, wide] = await Promise.all([
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 10,
+        end: now + 137,
+        refreshTail: true,
+      }),
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 10,
+        end: now,
+        refreshTail: true,
+      }),
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 1_000,
+        end: now,
+        refreshTail: true,
+      }),
+    ]);
+
+    assert.equal(small.candles.length, 1);
+    assert.equal(duplicateSmall.candles.length, 1);
+    assert.equal(wide.candles.length, 1);
+    assert.equal(upstreamRequests, 2, 'one identical range and the wider range reach upstream');
+    assert.equal(claimAttempts.length, 3);
+    assert.equal(new Set(claimAttempts.map(({ start, end }) => `${start}:${end}`)).size, 2);
+    assert.equal(claimAttempts.filter(({ start, end }) => start === -10 && end === -10).length, 2);
+    assert.equal(
+      claimAttempts.filter(({ start, end }) => start === -1_000 && end === -1_000).length,
+      1,
+    );
+    assert.equal(fetchWindows.size, 2, 'the two bootstrap shapes occupy two evidence rows');
+
+    cached.length = 0;
+    clockNow += config.fetchWindowCooldownMs + config.tailRefreshBucketMs;
+    const laterBucket = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 10,
+      end: clockNow + 911,
+      refreshTail: true,
+    });
+
+    assert.equal(laterBucket.candles.length, 1);
+    assert.equal(upstreamRequests, 3, 'the expired bootstrap evidence permits a later fetch');
+    assert.deepEqual(claimAttempts.at(-1), { start: -10, end: -10 });
+    assert.equal(
+      fetchWindows.size,
+      2,
+      'the later bucket updates the stable row instead of adding one',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (alpacaEnvironment.key === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = alpacaEnvironment.key;
+    if (alpacaEnvironment.keyId === undefined) delete process.env.ALPACA_API_KEY_ID;
+    else process.env.ALPACA_API_KEY_ID = alpacaEnvironment.keyId;
+    if (alpacaEnvironment.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = alpacaEnvironment.secret;
+    if (alpacaEnvironment.secretKey === undefined) delete process.env.ALPACA_API_SECRET_KEY;
+    else process.env.ALPACA_API_SECRET_KEY = alpacaEnvironment.secretKey;
+  }
+});
+
+test('one live deadline spans Alpaca calendar and bars before falling back to Yahoo', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalTimeout = config.liveTailFetchTimeoutMs;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const now = Date.parse('2026-08-21T20:20:00Z');
+  const candleTime = Date.parse('2026-08-21T13:30:00Z');
+  const cached = [
+    { time: candleTime, open: 597, high: 597, low: 515, close: 540, volume: 300_000 },
+  ];
+  let alpacaBarsStarted = 0;
+  let alpacaBarsAborted = 0;
+
+  const delayedResponse = (delayMs: number, response: Response, signal?: AbortSignal) =>
+    new Promise<Response>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(timer);
+        alpacaBarsAborted += 1;
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(response);
+      }, delayMs);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  config.liveTailFetchTimeoutMs = 80;
+  Date.now = () => now;
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    const signal = init?.signal ?? undefined;
+    if (url.includes('api.alpaca.markets')) {
+      return delayedResponse(
+        55,
+        new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+          status: 200,
+        }),
+        signal,
+      );
+    }
+    if (url.includes('data.alpaca.markets')) {
+      alpacaBarsStarted += 1;
+      return delayedResponse(
+        55,
+        new Response(
+          JSON.stringify({
+            bars: [
+              {
+                t: '2026-08-21T04:00:00Z',
+                o: 597,
+                h: 597,
+                l: 515,
+                c: 559,
+                v: 450_028,
+              },
+            ],
+            next_page_token: null,
+          }),
+          { status: 200 },
+        ),
+        signal,
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [candleTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [597],
+                    high: [597],
+                    low: [515],
+                    close: [559],
+                    volume: [448_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (
+        text.includes('insert into public.market_fetch_windows') &&
+        text.includes('claim_token')
+      ) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes] = values.slice(3) as number[][];
+        times!.forEach((time, index) => {
+          cached[0] = {
+            time,
+            open: opens![index]!,
+            high: highs![index]!,
+            low: lows![index]!,
+            close: closes![index]!,
+            volume: volumes![index]!,
+          };
+        });
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      throw new Error(`Unexpected query in live-operation-timeout test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.equal(alpacaBarsStarted, 1, 'the bars request begins after the calendar response');
+    assert.equal(alpacaBarsAborted, 1, 'the shared live deadline aborts the second Alpaca step');
+    assert.equal(result.candles[0]?.volume, 448_400, 'the complete Yahoo candle remains canonical');
+    assert.equal(result.refresh, 'degraded');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    config.liveTailFetchTimeoutMs = originalTimeout;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('settled Alpaca daily SIP replaces the Yahoo session row without creating a second key', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const now = Date.parse('2026-08-21T20:20:00Z');
+  const candleTime = Date.parse('2026-08-21T13:30:00Z');
+  const cached = [
+    { time: candleTime, open: 597, high: 597, low: 515, close: 559, volume: 448_400 },
+  ];
+  const providerLogs: string[] = [];
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    if (String(input).includes('api.alpaca.markets')) {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (String(input).includes('data.alpaca.markets')) {
+      return new Response(
+        JSON.stringify({
+          bars: [
+            {
+              t: '2026-08-21T04:00:00Z',
+              o: 597,
+              h: 597,
+              l: 515,
+              c: 559,
+              v: 450_028,
+            },
+          ],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [candleTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [597],
+                    high: [597],
+                    low: [515],
+                    close: [559],
+                    volume: [448_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        if (text.includes('claim_token')) {
+          return { rowCount: 1, rows: [{ '?column?': 1 }] };
+        }
+        providerLogs.push(String(values[3]));
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        providerLogs.push(String(values[3]));
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes] = values.slice(3) as number[][];
+        times!.forEach((time, index) => {
+          const replacement = {
+            time,
+            open: opens![index]!,
+            high: highs![index]!,
+            low: lows![index]!,
+            close: closes![index]!,
+            volume: volumes![index]!,
+          };
+          const existing = cached.findIndex((candle) => candle.time === time);
+          if (existing === -1) cached.push(replacement);
+          else cached[existing] = replacement;
+        });
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      throw new Error(`Unexpected query in SIP daily test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+    assert.deepEqual(result.candles, [
+      { time: candleTime, open: 597, high: 597, low: 515, close: 559, volume: 450_028 },
+    ]);
+    assert.equal(result.refresh, 'fresh');
+    assert.equal(cached.length, 1);
+    assert.deepEqual(providerLogs.sort(), ['alpaca', 'yahoo']);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
+test('a settled SIP row survives a lower Yahoo fallback after an Alpaca refresh failure', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaEnvironment = {
+    key: process.env.ALPACA_API_KEY,
+    keyId: process.env.ALPACA_API_KEY_ID,
+    secret: process.env.ALPACA_SECRET_KEY,
+    secretKey: process.env.ALPACA_API_SECRET_KEY,
+  };
+  const now = Date.parse('2026-08-21T20:20:00Z');
+  const candleTime = Date.parse('2026-08-21T13:30:00Z');
+  let stored = {
+    time: candleTime,
+    open: 597,
+    high: 597,
+    low: 515,
+    close: 559,
+    volume: 450_028,
+    sourceProvider: 'alpaca_sip',
+  };
+  const attemptedProviders: string[] = [];
+  const attemptedVolumes: number[] = [];
+  let rejectedDowngrades = 0;
+  let cacheReads = 0;
+  let alpacaBarsRequests = 0;
+  let yahooRequests = 0;
+
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const url = String(input);
+    if (url.includes('api.alpaca.markets')) {
+      return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
+        status: 200,
+      });
+    }
+    if (url.includes('data.alpaca.markets')) {
+      alpacaBarsRequests += 1;
+      return new Response(JSON.stringify({ message: 'SIP request rejected' }), { status: 403 });
+    }
+    yahooRequests += 1;
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [candleTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [597],
+                    high: [597],
+                    low: [515],
+                    close: [559],
+                    volume: [448_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const providerRanks: Record<string, number> = {
+    external: 0,
+    legacy: 1,
+    yahoo: 2,
+    alpaca_sip: 3,
+  };
+  const providerRank = (provider: string): number => providerRanks[provider] ?? -1;
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        cacheReads += 1;
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              time: stored.time,
+              open: stored.open,
+              high: stored.high,
+              low: stored.low,
+              close: stored.close,
+              volume: stored.volume,
+            },
+          ],
+        };
+      }
+      if (
+        text.includes('insert into public.market_fetch_windows') &&
+        text.includes('claim_token')
+      ) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes, sourceProviders] = values.slice(3) as [
+          number[],
+          number[],
+          number[],
+          number[],
+          number[],
+          number[],
+          string[],
+        ];
+        const incomingProvider = sourceProviders![0]!;
+        const incomingVolume = volumes![0]!;
+        attemptedProviders.push(incomingProvider);
+        attemptedVolumes.push(incomingVolume);
+
+        const hasPriorityGuard =
+          text.includes('where case excluded.source_provider') &&
+          text.includes('case existing.source_provider');
+        if (
+          hasPriorityGuard &&
+          providerRank(incomingProvider) < providerRank(stored.sourceProvider)
+        ) {
+          rejectedDowngrades += 1;
+          return { rowCount: 0, rows: [] };
+        }
+
+        stored = {
+          time: times![0]!,
+          open: opens![0]!,
+          high: highs![0]!,
+          low: lows![0]!,
+          close: closes![0]!,
+          volume: incomingVolume,
+          sourceProvider: incomingProvider,
+        };
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      throw new Error(`Unexpected query in SIP downgrade test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.equal(alpacaBarsRequests, 1);
+    assert.equal(yahooRequests, 1);
+    assert.deepEqual(attemptedProviders, ['yahoo']);
+    assert.deepEqual(attemptedVolumes, [448_400]);
+    assert.equal(rejectedDowngrades, 1, 'the guarded upsert refuses the lower-ranked row');
+    assert.ok(cacheReads >= 2, 'the response is reread from canonical storage after persistence');
+    assert.equal(stored.sourceProvider, 'alpaca_sip');
+    assert.equal(stored.volume, 450_028);
+    assert.equal(result.refresh, 'degraded');
+    assert.equal(result.source, 'db');
+    assert.equal(result.candles[0]?.volume, 450_028);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (alpacaEnvironment.key === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = alpacaEnvironment.key;
+    if (alpacaEnvironment.keyId === undefined) delete process.env.ALPACA_API_KEY_ID;
+    else process.env.ALPACA_API_KEY_ID = alpacaEnvironment.keyId;
+    if (alpacaEnvironment.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = alpacaEnvironment.secret;
+    if (alpacaEnvironment.secretKey === undefined) delete process.env.ALPACA_API_SECRET_KEY;
+    else process.env.ALPACA_API_SECRET_KEY = alpacaEnvironment.secretKey;
   }
 });

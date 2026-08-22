@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  ALPACA_CALENDAR_URL,
   ALPACA_HISTORY_START_MS,
   deriveMarketSessionQuote,
   fetchAlpacaIntradayCandles,
@@ -20,26 +21,107 @@ import {
 } from '../lib/stockIdentity.ts';
 
 const originalFetch = globalThis.fetch;
+const originalDateNow = Date.now;
 const originalAlpacaApiKey = process.env.ALPACA_API_KEY;
 const originalAlpacaSecretKey = process.env.ALPACA_SECRET_KEY;
 const requestedUrls: string[] = [];
+const requestedHeaders: Headers[] = [];
 const firstTime = Math.floor(Date.UTC(2026, 0, 2, 0, 0) / 1000);
+let providerFixture: 'paginated' | 'early-close' | 'daily' | 'boundary' = 'paginated';
 
-globalThis.fetch = async (input) => {
+globalThis.fetch = async (input, init) => {
   const requestUrl = String(input);
   requestedUrls.push(requestUrl);
+  requestedHeaders.push(new Headers(init?.headers));
+  if (requestUrl.startsWith(ALPACA_CALENDAR_URL)) {
+    return new Response(
+      JSON.stringify(
+        providerFixture === 'paginated'
+          ? [
+              { date: '2024-01-01', open: '09:30', close: '16:00' },
+              { date: '2024-01-02', open: '09:30', close: '16:00' },
+              { date: '2024-01-03', open: '09:30', close: '16:00' },
+            ]
+          : providerFixture === 'boundary'
+            ? [{ date: '2024-01-02', open: '09:30', close: '16:00' }]
+            : [{ date: '2024-07-03', open: '09:30', close: '13:00' }],
+      ),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
   if (requestUrl.startsWith('https://data.alpaca.markets/')) {
     const pageToken = new URL(requestUrl).searchParams.get('page_token');
+    const boundaryBars = Array.from({ length: 14 }, (_, index) => ({
+      t: new Date(Date.parse('2024-01-02T14:30:00Z') + index * 30 * 60 * 1000).toISOString(),
+      o: 100 + index,
+      h: 101 + index,
+      l: 99 + index,
+      c: 100.5 + index,
+      v: 10 + index,
+    })).filter(
+      (bar) => Date.parse(bar.t) < Date.parse(new URL(requestUrl).searchParams.get('end')!),
+    );
+    const bars =
+      providerFixture === 'daily'
+        ? [{ t: '2024-07-03T04:00:00Z', o: 100, h: 110, l: 95, c: 108, v: 700 }]
+        : providerFixture === 'boundary'
+          ? boundaryBars
+          : providerFixture === 'early-close'
+            ? [
+                { t: '2024-07-03T13:00:00Z', o: 90, h: 91, l: 89, c: 90, v: 1 },
+                { t: '2024-07-03T13:30:00Z', o: 100, h: 102, l: 99, c: 101, v: 10 },
+                { t: '2024-07-03T14:00:00Z', o: 101, h: 103, l: 100, c: 102, v: 20 },
+                { t: '2024-07-03T14:30:00Z', o: 102, h: 104, l: 101, c: 103, v: 30 },
+                { t: '2024-07-03T15:00:00Z', o: 103, h: 105, l: 102, c: 104, v: 40 },
+                { t: '2024-07-03T15:30:00Z', o: 104, h: 106, l: 103, c: 105, v: 50 },
+                { t: '2024-07-03T16:00:00Z', o: 105, h: 107, l: 104, c: 106, v: 60 },
+                { t: '2024-07-03T16:30:00Z', o: 106, h: 108, l: 105, c: 107, v: 70 },
+                { t: '2024-07-03T17:00:00Z', o: 110, h: 111, l: 109, c: 110, v: 2 },
+              ]
+            : pageToken
+              ? [{ t: '2024-01-01T15:00:00Z', o: 98, h: 101, l: 97, c: 100, v: 5 }]
+              : [
+                  { t: '2024-01-03T15:00:00Z', o: 102, h: 106, l: 101, c: 105, v: 20 },
+                  { t: '2024-01-02T15:00:00Z', o: 100, h: 104, l: 99, c: 102, v: 10 },
+                ];
     return new Response(
       JSON.stringify({
-        bars: pageToken
-          ? [{ t: '2024-01-01T15:00:00Z', o: 98, h: 101, l: 97, c: 100, v: 5 }]
-          : [
-              { t: '2024-01-03T15:00:00Z', o: 102, h: 106, l: 101, c: 105, v: 20 },
-              { t: '2024-01-02T15:00:00Z', o: 100, h: 104, l: 99, c: 102, v: 10 },
-            ],
-        next_page_token: pageToken ? null : 'older-page',
+        bars,
+        next_page_token: providerFixture === 'paginated' ? (pageToken ? null : 'older-page') : null,
         symbol: 'AAPL',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+
+  if (providerFixture === 'early-close') {
+    const timestamps = [
+      Date.parse('2024-07-03T13:30:00Z') / 1000,
+      Date.parse('2024-07-03T14:30:00Z') / 1000,
+      Date.parse('2024-07-03T15:30:00Z') / 1000,
+      Date.parse('2024-07-03T16:30:00Z') / 1000,
+    ];
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { regularMarketPrice: 107 },
+              timestamp: timestamps,
+              indicators: {
+                quote: [
+                  {
+                    open: [100, 102, 104, 106],
+                    high: [103, 105, 107, 108],
+                    low: [99, 101, 103, 105],
+                    close: [102, 104, 106, 107],
+                    volume: [30, 70, 110, 70],
+                  },
+                ],
+              },
+            },
+          ],
+        },
       }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     );
@@ -79,7 +161,7 @@ try {
   assert.equal(isValidStockSymbol('^GSPC/../../etc'), false);
   assert.equal(supportsAlpacaIntradayHistory('AAPL', '30m'), true);
   assert.equal(supportsAlpacaIntradayHistory('^GSPC', '30m'), false);
-  assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), false);
+  assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), true);
   assert.equal(TRADINGVIEW_STOCK_SCAN_URL, 'https://scanner.tradingview.com/global/scan');
   assert.equal(
     isStockLogoIdentityMatch(
@@ -228,16 +310,23 @@ try {
   ]);
   assert.match(requestedUrls[0]!, /\/v2\/stocks\/AAPL\/bars\?/);
   assert.match(requestedUrls[0]!, /timeframe=30Min/);
-  assert.match(requestedUrls[0]!, /feed=iex/);
+  assert.match(requestedUrls[0]!, /feed=sip/);
+  assert.match(requestedUrls[0]!, /adjustment=split/);
   assert.match(requestedUrls[0]!, /sort=desc/);
   assert.match(requestedUrls[1]!, /page_token=older-page/);
+  const firstCalendarUrl = new URL(requestedUrls[2]!);
+  assert.equal(`${firstCalendarUrl.origin}${firstCalendarUrl.pathname}`, ALPACA_CALENDAR_URL);
+  assert.equal(firstCalendarUrl.searchParams.get('start'), '2024-01-01');
+  assert.equal(firstCalendarUrl.searchParams.get('end'), '2024-01-03');
+  assert.equal(requestedHeaders[2]!.get('APCA-API-KEY-ID'), 'test-key');
+  assert.equal(requestedHeaders[2]!.get('APCA-API-SECRET-KEY'), 'test-secret');
   assert.deepEqual(await fetchAlpacaIntradayCandles('AAPL', '30m', ALPACA_HISTORY_START_MS), []);
 
   const data = await fetchYahooChartData('aapl', '4h', Date.UTC(2026, 0, 3), Date.UTC(2026, 0, 1));
 
-  assert.equal(requestedUrls.length, 3);
-  assert.match(requestedUrls[2]!, /\/AAPL\?/);
-  assert.match(requestedUrls[2]!, /interval=60m/);
+  assert.equal(requestedUrls.length, 4);
+  assert.match(requestedUrls[3]!, /\/AAPL\?/);
+  assert.match(requestedUrls[3]!, /interval=60m/);
   assert.deepEqual(data.candles, [
     {
       time: Date.UTC(2026, 0, 2),
@@ -249,6 +338,196 @@ try {
     },
   ]);
   assert.equal(data.meta.regularMarketPrice, 103);
+
+  // Alpaca's SIP feed includes pre/post-market rows. For hourly requests, only
+  // regular-session 30m bars are retained and buckets begin at the 09:30 ET open.
+  providerFixture = 'early-close';
+  requestedUrls.length = 0;
+  requestedHeaders.length = 0;
+  const earlyClose = Date.parse('2024-07-03T17:00:00Z');
+  Date.now = () => earlyClose + 15 * 60 * 1000 - 1;
+  const beforeEarlyCloseSettlement = await fetchAlpacaIntradayCandles(
+    'AAPL',
+    '1h',
+    Date.parse('2024-07-03T18:00:00Z'),
+    10,
+  );
+  assert.deepEqual(
+    beforeEarlyCloseSettlement?.map((candle) => candle.time),
+    [
+      Date.parse('2024-07-03T13:30:00Z'),
+      Date.parse('2024-07-03T14:30:00Z'),
+      Date.parse('2024-07-03T15:30:00Z'),
+    ],
+    'the partial 12:30–13:00 ET candle stays hidden until the early close is SIP-settled',
+  );
+
+  Date.now = () => earlyClose + 15 * 60 * 1000;
+  const settledHourly = await fetchAlpacaIntradayCandles(
+    'AAPL',
+    '1h',
+    Date.parse('2024-07-03T18:00:00Z'),
+    10,
+  );
+  assert.deepEqual(settledHourly, [
+    {
+      time: Date.parse('2024-07-03T13:30:00Z'),
+      open: 100,
+      high: 103,
+      low: 99,
+      close: 102,
+      volume: 30,
+    },
+    {
+      time: Date.parse('2024-07-03T14:30:00Z'),
+      open: 102,
+      high: 105,
+      low: 101,
+      close: 104,
+      volume: 70,
+    },
+    {
+      time: Date.parse('2024-07-03T15:30:00Z'),
+      open: 104,
+      high: 107,
+      low: 103,
+      close: 106,
+      volume: 110,
+    },
+    {
+      time: Date.parse('2024-07-03T16:30:00Z'),
+      open: 106,
+      high: 108,
+      low: 105,
+      close: 107,
+      volume: 70,
+    },
+  ]);
+  assert.match(requestedUrls[0]!, /timeframe=30Min/);
+  assert.match(requestedUrls[0]!, /feed=sip/);
+  assert.match(requestedUrls[0]!, /adjustment=split/);
+  assert.match(requestedUrls[1]!, /^https:\/\/api\.alpaca\.markets\/v2\/calendar\?/);
+
+  // Higher intervals retain Yahoo's existing UTC-floor keys after the clean
+  // 1h stage, so a settled SIP candle replaces rather than duplicates history.
+  const settledFourHour = await fetchAlpacaIntradayCandles(
+    'AAPL',
+    '4h',
+    Date.parse('2024-07-03T18:00:00Z'),
+    10,
+  );
+  const yahooFourHour = await fetchYahooChartData(
+    'AAPL',
+    '4h',
+    Date.parse('2024-07-03T18:00:00Z'),
+    Date.parse('2024-07-03T13:00:00Z'),
+  );
+  assert.deepEqual(settledFourHour, yahooFourHour.candles);
+  assert.deepEqual(
+    settledFourHour?.map((candle) => candle.time),
+    [Date.parse('2024-07-03T12:00:00Z'), Date.parse('2024-07-03T16:00:00Z')],
+  );
+
+  // Daily Alpaca bars arrive at New York midnight; canonical storage uses the
+  // actual calendar session open, including the correct DST offset.
+  providerFixture = 'daily';
+  requestedUrls.length = 0;
+  requestedHeaders.length = 0;
+  const settledDaily = await fetchAlpacaIntradayCandles(
+    'AAPL',
+    '1d',
+    Date.parse('2024-07-03T18:00:00Z'),
+    10,
+  );
+  assert.deepEqual(settledDaily, [
+    {
+      time: Date.parse('2024-07-03T13:30:00Z'),
+      open: 100,
+      high: 110,
+      low: 95,
+      close: 108,
+      volume: 700,
+    },
+  ]);
+  assert.match(requestedUrls[0]!, /timeframe=1Day/);
+  assert.match(requestedUrls[0]!, /feed=sip/);
+  assert.match(requestedUrls[0]!, /adjustment=split/);
+  assert.match(requestedUrls[1]!, /^https:\/\/api\.alpaca\.markets\/v2\/calendar\?/);
+
+  // Alpaca's `end` is exclusive. Read beyond an inclusive canonical key so its
+  // final 30m constituent is present, while never returning a later key.
+  providerFixture = 'boundary';
+  requestedUrls.length = 0;
+  requestedHeaders.length = 0;
+  const oneHourKey = Date.parse('2024-01-02T14:30:00Z');
+  Date.now = () => Date.parse('2024-01-02T15:45:00Z');
+  const boundaryHourly = await fetchAlpacaIntradayCandles('AAPL', '1h', oneHourKey, 10);
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('end'), '2024-01-02T15:30:00.000Z');
+  assert.deepEqual(boundaryHourly, [
+    {
+      time: oneHourKey,
+      open: 100,
+      high: 102,
+      low: 99,
+      close: 101.5,
+      volume: 21,
+    },
+  ]);
+
+  const fourHourKey = Date.parse('2024-01-02T16:00:00Z');
+  requestedUrls.length = 0;
+  Date.now = () => Date.parse('2024-01-02T18:15:00Z');
+  const structurallyIncompleteFourHour = await fetchAlpacaIntradayCandles(
+    'AAPL',
+    '4h',
+    fourHourKey,
+    10,
+  );
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('end'), '2024-01-02T18:00:00.000Z');
+  assert.deepEqual(
+    structurallyIncompleteFourHour,
+    [
+      {
+        time: Date.parse('2024-01-02T12:00:00Z'),
+        open: 100,
+        high: 104,
+        low: 99,
+        close: 103.5,
+        volume: 46,
+      },
+    ],
+    'the partly fetched 16:00Z bucket stays hidden until every expected hourly constituent settles',
+  );
+
+  requestedUrls.length = 0;
+  Date.now = () => Date.parse('2024-01-02T21:15:00Z');
+  const completeFourHour = await fetchAlpacaIntradayCandles('AAPL', '4h', fourHourKey, 10);
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('end'), '2024-01-02T21:00:00.000Z');
+  assert.deepEqual(completeFourHour, [
+    {
+      time: Date.parse('2024-01-02T12:00:00Z'),
+      open: 100,
+      high: 104,
+      low: 99,
+      close: 103.5,
+      volume: 46,
+    },
+    {
+      time: fourHourKey,
+      open: 104,
+      high: 112,
+      low: 103,
+      close: 111.5,
+      volume: 140,
+    },
+  ]);
+  assert.equal(
+    completeFourHour?.some((candle) => candle.time > fourHourKey),
+    false,
+    'source lookahead must not leak a canonical key after the inclusive as-of boundary',
+  );
+  Date.now = originalDateNow;
+  providerFixture = 'paginated';
 
   // ----- market session + extended-hours quote (pre/post-market readout) -----
   // Windows mirror a US session: pre 09:00–13:30, regular 13:30–20:00, post 20:00–24:00 UTC.
@@ -384,6 +663,7 @@ try {
   console.log('Yahoo stock provider parsing passed');
 } finally {
   globalThis.fetch = originalFetch;
+  Date.now = originalDateNow;
   if (originalAlpacaApiKey === undefined) delete process.env.ALPACA_API_KEY;
   else process.env.ALPACA_API_KEY = originalAlpacaApiKey;
   if (originalAlpacaSecretKey === undefined) delete process.env.ALPACA_SECRET_KEY;

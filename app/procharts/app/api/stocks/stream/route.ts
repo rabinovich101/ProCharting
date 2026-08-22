@@ -1,72 +1,119 @@
+import { deriveMarketSessionQuote, fetchYahooChartData } from '../_lib';
+import { getStockStreamTailBarLimit, parseStockStreamSubscriptions } from './_lib';
 import {
-  deriveMarketSessionQuote,
-  fetchYahooChartData,
-  isExtendedHoursCandle,
-  isValidStockSymbol,
-  normalizeStockSymbol,
-} from '../_lib';
+  fetchLakeCandlesResult,
+  lakeVenueForSymbol,
+  type LakeRefreshState,
+} from '@/lib/market-data';
+import { setBoundedCacheEntry } from '@/lib/redis-cache';
+import {
+  parseCanonicalStockCandles,
+  STOCK_STREAM_POLL_MS,
+  stockCandleRevision,
+  stockSeriesKey,
+  type CanonicalStockCandle,
+  type StockStreamSubscription,
+} from '@/lib/stock-stream';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_SYMBOLS = 30;
-const POLL_MS = 15_000;
 const HEARTBEAT_MS = 20_000;
+const SESSION_CACHE_TTL_MS = 9_000;
+const SHARED_CACHE_MAX_ENTRIES = 200;
 
-/**
- * Yahoo chart responses shared across SSE connections.
- *
- * Each connection polls every symbol it watches every POLL_MS. Without this, ten people
- * with AAPL open meant ten identical upstream requests every 15 seconds — the work scaled
- * with viewers rather than with symbols. The entry holds the in-flight promise, not just
- * the settled value, so simultaneous pollers coalesce onto one request instead of all
- * missing at once and stampeding.
- *
- * TTL sits just under the poll interval so a cached response is never older than one poll.
- * `now` is deliberately NOT part of the cached value: the session quote is still derived
- * per caller from its own clock.
- */
-const CHART_CACHE_TTL_MS = 12_000;
-const CHART_CACHE_MAX_ENTRIES = 200;
-type CachedChartData = ReturnType<typeof fetchYahooChartData>;
-const chartCache = new Map<string, { expiresAt: number; request: CachedChartData }>();
+interface CanonicalTailResult {
+  candles: CanonicalStockCandle[];
+  refresh: LakeRefreshState;
+}
 
-const fetchYahooChartDataShared = (symbol: string, now: number): CachedChartData => {
-  const cached = chartCache.get(symbol);
-  if (cached && cached.expiresAt > now) return cached.request;
+const tailCache = new Map<string, Promise<CanonicalTailResult>>();
 
-  const request = fetchYahooChartData(symbol, '1m', now, now - DAY_MS, { includePrePost: true });
-  // A rejected request must not be served to the next poller for the rest of the TTL.
-  request.catch(() => {
-    const current = chartCache.get(symbol);
-    if (current?.request === request) chartCache.delete(symbol);
+const sessionCache = new Map<
+  string,
+  { expiresAt: number; inFlight: boolean; request: ReturnType<typeof fetchYahooChartData> }
+>();
+
+const loadCanonicalTail = async (
+  subscription: StockStreamSubscription,
+  now: number,
+): Promise<CanonicalTailResult> => {
+  const lakeResult = await fetchLakeCandlesResult({
+    venue: lakeVenueForSymbol(subscription.symbol),
+    symbol: subscription.symbol,
+    interval: subscription.timeframe,
+    limit: getStockStreamTailBarLimit(subscription.timeframe),
+    endTime: now,
+    refreshTail: true,
+    timeoutMs: STOCK_STREAM_POLL_MS - 500,
   });
+  if (lakeResult !== null) {
+    return {
+      candles: parseCanonicalStockCandles(lakeResult.candles),
+      refresh: lakeResult.refresh,
+    };
+  }
+  throw new Error('The market-data lake did not return a canonical tail.');
+};
 
-  if (chartCache.size >= CHART_CACHE_MAX_ENTRIES) chartCache.clear();
-  chartCache.set(symbol, { expiresAt: now + CHART_CACHE_TTL_MS, request });
+const loadCanonicalTailShared = (
+  subscription: StockStreamSubscription,
+  now: number,
+): Promise<CanonicalTailResult> => {
+  const key = stockSeriesKey(subscription);
+  const cached = tailCache.get(key);
+  if (cached) return cached;
+
+  const request = loadCanonicalTail(subscription, now);
+  setBoundedCacheEntry(tailCache, key, request, SHARED_CACHE_MAX_ENTRIES);
+  void request.then(
+    () => {
+      if (tailCache.get(key) === request) tailCache.delete(key);
+    },
+    () => {
+      if (tailCache.get(key) === request) tailCache.delete(key);
+    },
+  );
+  return request;
+};
+
+const loadSessionChartShared = (symbol: string, now: number) => {
+  const cached = sessionCache.get(symbol);
+  if (cached && (cached.inFlight || cached.expiresAt > now)) return cached.request;
+
+  const request = fetchYahooChartData(symbol, '1m', now, now - 24 * 60 * 60 * 1000, {
+    includePrePost: true,
+  });
+  const entry = { expiresAt: now + SESSION_CACHE_TTL_MS, inFlight: true, request };
+  setBoundedCacheEntry(sessionCache, symbol, entry, SHARED_CACHE_MAX_ENTRIES);
+  void request.then(
+    () => {
+      if (sessionCache.get(symbol) === entry) entry.inFlight = false;
+    },
+    () => {
+      if (sessionCache.get(symbol) === entry) sessionCache.delete(symbol);
+    },
+  );
   return request;
 };
 
 export async function GET(request: Request) {
-  const symbols = Array.from(
-    new Set(
-      (new URL(request.url).searchParams.get('symbols') ?? '')
-        .split(',')
-        .map(normalizeStockSymbol)
-        .filter(isValidStockSymbol),
-    ),
-  ).slice(0, MAX_SYMBOLS);
-
-  if (symbols.length === 0) {
-    return Response.json({ error: 'Provide symbols as a comma separated list.' }, { status: 400 });
+  const url = new URL(request.url);
+  const subscriptions = parseStockStreamSubscriptions(url);
+  if (subscriptions.length === 0) {
+    return Response.json({ error: 'Provide at least one valid stock series.' }, { status: 400 });
   }
+  // Old tabs send only `symbols` and understand only one-minute `bar` events.
+  // A modern client sends `series` as well, so it receives only canonical batches.
+  const legacySymbolsSubscription = !url.searchParams.has('series');
 
   const encoder = new TextEncoder();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
-  const lastSentBySymbol = new Map<string, number>();
+  const lastSentBySeries = new Map<string, Map<number, string>>();
+  const lastLegacyBarTimeBySymbol = new Map<string, number>();
 
   const stop = () => {
     stopped = true;
@@ -78,7 +125,6 @@ export async function GET(request: Request) {
 
   const send = (payload: unknown) => {
     if (!controller || stopped) return;
-
     try {
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
     } catch {
@@ -88,61 +134,95 @@ export async function GET(request: Request) {
 
   const poll = async () => {
     if (stopped) return;
+    const startedAt = Date.now();
+    const uniqueSymbols = Array.from(new Set(subscriptions.map(({ symbol }) => symbol)));
+    const sessionTasks = uniqueSymbols.map(async (symbol) => {
+      try {
+        const chart = await loadSessionChartShared(symbol, startedAt);
+        send({ type: 'session', symbol, ...deriveMarketSessionQuote(chart, startedAt) });
+      } catch {
+        // Session labels are optional and must never delay or fail canonical OHLCV.
+      }
+    });
+    const tailTasks = subscriptions.map(async (subscription) => {
+      try {
+        const { candles, refresh } = await loadCanonicalTailShared(subscription, startedAt);
+        const key = stockSeriesKey(subscription);
+        const previous = lastSentBySeries.get(key) ?? new Map<number, string>();
+        const currentTimes = new Set(candles.map(({ time }) => time));
+        for (const time of previous.keys()) {
+          if (!currentTimes.has(time)) previous.delete(time);
+        }
+        const revisedCandles = [];
+        for (const candle of candles) {
+          const revision = stockCandleRevision(candle);
+          if (previous.get(candle.time) === revision) continue;
+          previous.set(candle.time, revision);
+          revisedCandles.push({ ...candle, revision });
+        }
+        lastSentBySeries.set(key, previous);
+        if (revisedCandles.length > 0) {
+          send({ type: 'bars', ...subscription, candles: revisedCandles });
+        }
+        if (legacySymbolsSubscription && subscription.timeframe === '1m') {
+          const latest = candles[candles.length - 1];
+          if (latest && lastLegacyBarTimeBySymbol.get(subscription.symbol) !== latest.time) {
+            lastLegacyBarTimeBySymbol.set(subscription.symbol, latest.time);
+            send({
+              type: 'bar',
+              symbol: subscription.symbol,
+              time: latest.time,
+              open: latest.open,
+              high: latest.high,
+              low: latest.low,
+              close: latest.close,
+              volume: latest.volume,
+            });
+          }
+        }
+        send({
+          type: 'status',
+          ...subscription,
+          state: refresh === 'fresh' ? 'live' : 'degraded',
+        });
+      } catch {
+        send({
+          type: 'error',
+          ...subscription,
+          message: 'Canonical stock data is temporarily unavailable.',
+        });
+      }
+    });
 
-    const now = Date.now();
-    const results = await Promise.allSettled(
-      symbols.map(async (symbol) => {
-        // Pre/post prints come down with the same request the bars do; they are split
-        // apart below so the candle series stays regular-hours only while the legend
-        // still gets a live extended-hours quote.
-        const chartData = await fetchYahooChartDataShared(symbol, now);
-        const windows = chartData.meta.tradingWindows;
-        const regularCandles = chartData.candles.filter(
-          (candle) => !isExtendedHoursCandle(candle, windows),
-        );
-        return {
-          symbol,
-          candle: regularCandles[regularCandles.length - 1],
-          sessionQuote: deriveMarketSessionQuote(chartData, now),
-        };
-      }),
-    );
+    await Promise.all(tailTasks);
 
-    for (const result of results) {
-      if (result.status !== 'fulfilled') continue;
-      const { symbol, candle, sessionQuote } = result.value;
-
-      send({ type: 'session', symbol, ...sessionQuote });
-
-      if (!candle || lastSentBySymbol.get(symbol) === candle.time) continue;
-
-      lastSentBySymbol.set(symbol, candle.time);
-      send({
-        type: 'bar',
-        symbol,
-        time: candle.time,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close,
-        volume: candle.volume,
-      });
+    if (!stopped) {
+      timer = setTimeout(
+        () => void poll(),
+        Math.max(0, STOCK_STREAM_POLL_MS - (Date.now() - startedAt)),
+      );
     }
-
-    if (!stopped) timer = setTimeout(() => void poll(), POLL_MS);
+    // Session labels are optional. Do not let a slow Yahoo extended-hours
+    // request delay the next canonical lake refresh.
+    void Promise.all(sessionTasks);
   };
 
   const body = new ReadableStream<Uint8Array>({
     start(streamController) {
       controller = streamController;
-      send({ type: 'subscribed', symbols });
+      send({
+        type: 'subscribed',
+        series: subscriptions,
+        ...(legacySymbolsSubscription
+          ? { symbols: subscriptions.map(({ symbol }) => symbol) }
+          : {}),
+      });
       heartbeatTimer = setInterval(() => {
-        if (controller && !stopped) {
-          try {
-            controller.enqueue(encoder.encode(': heartbeat\n\n'));
-          } catch {
-            stop();
-          }
+        if (!controller || stopped) return;
+        try {
+          controller.enqueue(encoder.encode(': heartbeat\n\n'));
+        } catch {
+          stop();
         }
       }, HEARTBEAT_MS);
       void poll();
@@ -153,7 +233,6 @@ export async function GET(request: Request) {
   });
 
   request.signal.addEventListener('abort', stop, { once: true });
-
   return new Response(body, {
     headers: {
       'Cache-Control': 'no-cache, no-transform',
@@ -163,5 +242,3 @@ export async function GET(request: Request) {
     },
   });
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
