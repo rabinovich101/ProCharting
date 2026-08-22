@@ -29,7 +29,7 @@ Implementation decisions:
 - [x] Update `ARCHITECTURE.md` with the build/start failure-isolation contract.
 - [x] Run the deployment tests, Bash syntax/static checks, formatting/diff guards, and review the
       scoped change without staging unrelated earnings or `output/` work.
-- [ ] Commit and push only this fix, run the VM workflow from the fixed branch, verify production
+- [x] Commit and push only this fix, run the VM workflow from the fixed branch, verify production
       health, and complete the review below.
 
 ## Review
@@ -39,8 +39,17 @@ three attempts, and invokes service rollout exactly once with `--no-build --pull
 successful build. An exhausted build fails before Compose can recreate either healthy running
 container. The focused deployment harness covers immediate success, recovery on the third attempt,
 exhaustion, invalid settings, start failure, and the existing health gates. The harness, `bash -n`,
-and `git diff --check` pass locally; ShellCheck is not installed in this workspace. Production
-workflow and browser verification remain pending.
+and `git diff --check` pass locally; ShellCheck is not installed in this workspace.
+
+Production workflow run `32577679016` deployed commit `6edec29` successfully. It reproduced the
+Docker Hub authorization/network failure on attempt 1, retried after five seconds, built both images
+on attempt 2, passed the compiler/lake/universe gate, compiled the Next.js app, restarted PM2, and
+passed the final app-proxy universe gate. A clean public browser session then loaded the BTC/USDT
+chart with every first-party request at HTTP 200 and no application console errors; the public
+backtester endpoint returned all 12,690 symbols at version `us-348ba01d570e8e70`. Playwright
+independently confirmed the chart and first-party requests; only its isolated browser environment's
+DNS lookups for third-party Google Tag Manager and Cloudflare analytics failed. Both browser sessions
+were closed, and no new screenshot, video, HAR, or browser-state artifact remained in the repository.
 
 ---
 
