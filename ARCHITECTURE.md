@@ -3118,10 +3118,14 @@ TradingView-style divider instead canvas-drawn whitespace.
 
 Initial chart loads, symbol/timeframe changes, and the Reset action share the
 same app-local view-range initializer in `app/procharts/features/chart/components/ChartWorkspace.tsx`.
-That initializer fits the full loaded candle set plus the existing right-side
-future-bar offset. While this fit-all range remains active, the history
-backfill effect keeps requesting older pages and expands the same range until
-the feed is exhausted or the chart reaches its 50,000-visible-bar hard limit.
+That initializer derives its right-side future slots from the loaded candle
+count so the newest candle's center opens at approximately 80% of the logical
+plot width, leaving about 20% working space on the right in every pane and at
+every canvas size. While the full history and proportional offset fit, the
+history backfill effect keeps requesting older pages and expands the same range.
+At the 50,000-visible-slot hard limit, 10,000 slots remain reserved on the right
+and the newest 40,000 loaded bars stay visible; older loaded bars remain
+reachable by panning and continue to backfill on demand.
 The half-pixel minimum bar spacing still caps manual wheel/touch zoom, and a
 narrower range that backfills during leftward panning still shifts forward so
 the user's visible dates do not jump. Saved custom ranges and subsequent
@@ -3151,6 +3155,12 @@ Live socket bars keep arriving and keep appending to the untruncated array, whic
 invisible behind the cursor. The one thing they must not do is scroll the chart, so all
 seven feeds route their "is the newest candle in frame" check through
 `shouldFollowLatestCandle`, which returns false while replay is active.
+
+Picking a replay start point reuses the default latest-candle positioning invariant: the
+cursor candle opens at approximately 80% of the logical plot even when the truncated
+series contains fewer than the 18-slot minimum. Forward steps preserve that right margin
+while the cursor remains pinned. If the trader scrolls away, replay leaves the range alone
+until the cursor reaches the right edge, then resumes following.
 
 **Intrabar update interval.** Selecting an interval shorter than the chart's own replays
 each bar as it forms. For chart interval `I`, update interval `u` and a bar opening at

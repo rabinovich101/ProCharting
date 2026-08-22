@@ -1163,6 +1163,7 @@ export function ChartStage<TPane extends ChartStagePane>({
                     ? pane.manualPriceRange.minPrice.toFixed(2)
                     : '',
                   'data-selected-drawing': getSelectedDrawingStateLabel(paneIndex),
+                  'data-candle-count': pane.candles.length,
                   'data-view-end': pane.viewRange.endIndex.toFixed(2),
                   'data-view-start': pane.viewRange.startIndex.toFixed(2),
                   tabIndex: 0,

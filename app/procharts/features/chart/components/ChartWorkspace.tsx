@@ -1265,7 +1265,11 @@ const PALETTES: Record<ThemeName, Palette> = {
 
 const MIN_VISIBLE_BARS = 18;
 const MAX_VISIBLE_BARS = 50000;
-const MAX_FUTURE_BARS = 120;
+const DEFAULT_LATEST_CANDLE_POSITION_RATIO = 0.8;
+const MIN_NAVIGATION_FUTURE_BARS = 120;
+const MAX_DEFAULT_FUTURE_BARS = Math.round(
+  MAX_VISIBLE_BARS * (1 - DEFAULT_LATEST_CANDLE_POSITION_RATIO)
+);
 const CHART_NAVIGATION_SCROLL_FRACTION = 0.1;
 // TradingView zoom-out parity: bars can shrink to half a CSS pixel before zoom-out stops.
 const MIN_PLOT_BAR_SPACING_PX = 0.5;
@@ -4210,6 +4214,18 @@ const getSymbolSearchScore = (
 const getRightOffsetBars = (chartWidth: number) =>
   Math.round(clamp(chartWidth / 140, 5, 12));
 
+const getDefaultRightOffsetBars = (candleCount: number) =>
+  Math.round(
+    clamp(
+      candleCount * ((1 - DEFAULT_LATEST_CANDLE_POSITION_RATIO) / DEFAULT_LATEST_CANDLE_POSITION_RATIO),
+      0,
+      MAX_DEFAULT_FUTURE_BARS
+    )
+  );
+
+const getFutureBarCapacity = (candleCount: number) =>
+  Math.max(MIN_NAVIGATION_FUTURE_BARS, getDefaultRightOffsetBars(candleCount));
+
 const getDefaultCandlesPerView = (candleCount: number, futureBars: number) =>
   Math.min(MAX_VISIBLE_BARS, candleCount + futureBars);
 
@@ -4217,7 +4233,7 @@ const normalizeViewRange = (
   startIndex: number,
   candlesPerView: number,
   candleCount: number,
-  futureBars = MAX_FUTURE_BARS
+  futureBars = getFutureBarCapacity(candleCount)
 ): ViewRange => {
   const maxVisibleBars = Math.max(MIN_VISIBLE_BARS, Math.min(MAX_VISIBLE_BARS, candleCount + futureBars));
   const visibleBars = Math.round(clamp(candlesPerView, MIN_VISIBLE_BARS, maxVisibleBars));
@@ -4227,6 +4243,18 @@ const normalizeViewRange = (
     startIndex: nextStartIndex,
     endIndex: nextStartIndex + visibleBars,
     candlesPerView: visibleBars,
+  };
+};
+
+const positionLatestCandleInView = (viewRange: ViewRange, candleCount: number): ViewRange => {
+  if (candleCount <= 0) return viewRange;
+
+  const startIndex = candleCount - 0.5 - viewRange.candlesPerView * DEFAULT_LATEST_CANDLE_POSITION_RATIO;
+
+  return {
+    startIndex,
+    endIndex: startIndex + viewRange.candlesPerView,
+    candlesPerView: viewRange.candlesPerView,
   };
 };
 
@@ -7414,13 +7442,12 @@ function ChartWorkspaceContent() {
     return 980;
   };
 
-  const createResetViewRange = (paneIndex: number, sourceCandles: Candle[]) => {
-    const chartWidth = getEstimatedChartWidth(paneIndex);
-    const futureBars = getRightOffsetBars(chartWidth);
-    const candlesPerView = getDefaultCandlesPerView(sourceCandles.length, futureBars);
-    const endIndex = sourceCandles.length + futureBars;
+  const createResetViewRange = (candleCount: number) => {
+    const futureBars = getDefaultRightOffsetBars(candleCount);
+    const candlesPerView = getDefaultCandlesPerView(candleCount, futureBars);
+    const viewRange = normalizeViewRange(0, candlesPerView, candleCount, futureBars);
 
-    return normalizeViewRange(endIndex - candlesPerView, candlesPerView, sourceCandles.length, futureBars);
+    return positionLatestCandleInView(viewRange, candleCount);
   };
 
   const updatePaneState = (paneIndex: number, updater: (pane: ChartPaneState) => ChartPaneState) => {
@@ -7536,7 +7563,7 @@ function ChartWorkspaceContent() {
       ...pane,
       lockedPriceToBarRatio: null,
       manualPriceRange: null,
-      viewRange: createResetViewRange(paneIndex, pane.candles),
+      viewRange: createResetViewRange(pane.candles.length),
     }));
   };
 
@@ -7567,29 +7594,30 @@ function ChartWorkspaceContent() {
    */
   const focusReplayCursor = (cursorTime: number) => {
     setChartPanes((current) =>
-      current.map((pane, paneIndex) => {
+      current.map((pane) => {
         if (pane.candles.length === 0) return pane;
 
         const cursor = findReplayCursorIndex(pane.candles, cursorTime);
         if (cursor < 0) return pane;
 
-        const chartWidth = getEstimatedChartWidth(paneIndex);
-        const futureBars = getRightOffsetBars(chartWidth);
-        const endIndex = cursor + 1 + futureBars;
-        // Keep the trader's zoom, but never wider than the history behind the cursor —
-        // a fit-to-all range would otherwise leave a screen of dead space to its left.
-        const candlesPerView = Math.min(pane.viewRange.candlesPerView, endIndex);
+        const replayCandleCount = cursor + 1;
+        const defaultReplayRange = createResetViewRange(replayCandleCount);
+        // Keep the trader's zoom, but never wider than the cursor's own default fit —
+        // the full live-series range would otherwise leave a screen of dead space to its left.
+        const candlesPerView = Math.min(
+          pane.viewRange.candlesPerView,
+          defaultReplayRange.candlesPerView
+        );
+        const viewRange = positionLatestCandleInView(
+          normalizeViewRange(0, candlesPerView, pane.candles.length),
+          replayCandleCount
+        );
 
         return {
           ...pane,
           lockedPriceToBarRatio: null,
           manualPriceRange: null,
-          viewRange: normalizeViewRange(
-            endIndex - candlesPerView,
-            candlesPerView,
-            pane.candles.length,
-            futureBars
-          ),
+          viewRange,
         };
       })
     );
@@ -7684,6 +7712,7 @@ function ChartWorkspaceContent() {
     const current = replayRef.current;
     const pane = getReplayCandleSource();
     if (!current || current.cursorTime === null || !pane?.candles.length) return;
+    const currentCursorTime = current.cursorTime;
 
     const subStepCount = getReplaySubStepCount(
       timeframeToMilliseconds(pane.timeframe),
@@ -7707,17 +7736,22 @@ function ChartWorkspaceContent() {
       setChartPanes((panes) =>
         panes.map((candidate) => {
           const cursor = findReplayCursorIndex(candidate.candles, next.cursorTime);
+          const previousCursor = findReplayCursorIndex(candidate.candles, currentCursorTime);
           const range = candidate.viewRange;
-          // Only follow when the cursor is about to leave the right edge, so a trader who
-          // has scrolled back to study something keeps their place.
-          if (cursor < range.endIndex - 1) return candidate;
+          const wasFollowingReplayCursor =
+            previousCursor >= 0 && isLatestCandleVisible(range, previousCursor + 1);
+          // Preserve the cursor's default right margin while pinned. After a trader scrolls
+          // away to study something, resume following only as the cursor reaches the edge.
+          if (!wasFollowingReplayCursor && cursor < range.endIndex - 1) return candidate;
+
+          const indexDelta = wasFollowingReplayCursor ? cursor - previousCursor : 1;
 
           return {
             ...candidate,
             viewRange: {
               ...range,
-              startIndex: range.startIndex + 1,
-              endIndex: range.endIndex + 1,
+              startIndex: range.startIndex + indexDelta,
+              endIndex: range.endIndex + indexDelta,
             },
           };
         })
@@ -7828,11 +7862,11 @@ function ChartWorkspaceContent() {
     replayPendingSubBarsRef.current = new Set();
     // Back to the live edge, the way "Jump to real-time chart" reads.
     setChartPanes((current) =>
-      current.map((pane, paneIndex) => ({
+      current.map((pane) => ({
         ...pane,
         lockedPriceToBarRatio: null,
         manualPriceRange: null,
-        viewRange: createResetViewRange(paneIndex, pane.candles),
+        viewRange: createResetViewRange(pane.candles.length),
       }))
     );
   };
@@ -7952,7 +7986,7 @@ function ChartWorkspaceContent() {
       const visibleBars = Math.max(1, pane.viewRange.endIndex - pane.viewRange.startIndex);
       const maxVisibleBars = Math.min(
         getMaxVisibleBarsForWidth(getEstimatedChartWidth(paneIndex)),
-        pane.candles.length + MAX_FUTURE_BARS
+        pane.candles.length + getFutureBarCapacity(pane.candles.length)
       );
       const nextCandlesPerView = Math.round(
         clamp(visibleBars * factor, MIN_VISIBLE_BARS, maxVisibleBars)
@@ -8672,7 +8706,7 @@ function ChartWorkspaceContent() {
               feedStatus: getSymbolVenue(request.symbol) === 'expression' ? 'live' : pane.feedStatus,
               lockedPriceToBarRatio: null,
               manualPriceRange: null,
-              viewRange: createResetViewRange(request.index, formattedCandles),
+              viewRange: createResetViewRange(formattedCandles.length),
             }
                 : pane
             )
@@ -8763,7 +8797,7 @@ function ChartWorkspaceContent() {
                 ...candidate,
                 candles: nextCandles,
                 viewRange: keepCompleteHistoryVisible
-                  ? createResetViewRange(paneIndex, nextCandles)
+                  ? createResetViewRange(nextCandles.length)
                   : {
                       startIndex: candidate.viewRange.startIndex + acceptedOlderCandles.length,
                       endIndex: candidate.viewRange.endIndex + acceptedOlderCandles.length,
@@ -11597,7 +11631,10 @@ function ChartWorkspaceContent() {
       const candleCount = currentPane.candles.length;
       const loIndex = Math.min(a.logicalIndex, b.logicalIndex);
       const hiIndex = Math.max(a.logicalIndex, b.logicalIndex);
-      const maxVisible = Math.min(MAX_VISIBLE_BARS, candleCount + MAX_FUTURE_BARS);
+      const maxVisible = Math.min(
+        MAX_VISIBLE_BARS,
+        candleCount + getFutureBarCapacity(candleCount)
+      );
       const rawSpan = hiIndex - loIndex;
       const nextCandlesPerView = Math.round(clamp(rawSpan, MIN_VISIBLE_BARS, maxVisible));
       // If the box is narrower than the minimum window, keep it centered on the box.
@@ -11728,7 +11765,10 @@ function ChartWorkspaceContent() {
       clamp(
         visibleBars * wheelScale,
         MIN_VISIBLE_BARS,
-        Math.min(getMaxVisibleBarsForWidth(chartWidth), pane.candles.length + MAX_FUTURE_BARS)
+        Math.min(
+          getMaxVisibleBarsForWidth(chartWidth),
+          pane.candles.length + getFutureBarCapacity(pane.candles.length)
+        )
       )
     );
     const newStartIndex = pane.viewRange.endIndex - newCandlesPerView;
@@ -12665,7 +12705,10 @@ function ChartWorkspaceContent() {
         clamp(
           gesture.startViewRange.candlesPerView * distanceScale,
           MIN_VISIBLE_BARS,
-          Math.min(getMaxVisibleBarsForWidth(chartWidth), pane.candles.length + MAX_FUTURE_BARS)
+          Math.min(
+            getMaxVisibleBarsForWidth(chartWidth),
+            pane.candles.length + getFutureBarCapacity(pane.candles.length)
+          )
         )
       );
       const startRatio = clamp((gesture.startMidX - chartArea.left) / Math.max(1, chartWidth), 0, 1);
