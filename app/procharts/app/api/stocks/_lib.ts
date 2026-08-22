@@ -4,6 +4,7 @@ export const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/cha
 export const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
 export const TRADINGVIEW_STOCK_SCAN_URL = 'https://scanner.tradingview.com/global/scan';
 export const ALPACA_DATA_BASE = 'https://data.alpaca.markets';
+export const ALPACA_CALENDAR_URL = 'https://api.alpaca.markets/v2/calendar';
 const TRADINGVIEW_LOGO_CDN_URL = 'https://s3-symbol-logo.tradingview.com';
 
 export const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
@@ -18,6 +19,7 @@ const ONE_MINUTE_LOOKBACK_MS = 7 * DAY_MS;
 const DAILY_LOOKBACK_MS = 5 * 365 * DAY_MS;
 const FETCH_TIMEOUT_MS = 12_000;
 export const ALPACA_HISTORY_START_MS = Date.UTC(2020, 6, 27);
+export const ALPACA_SIP_DELAY_MS = 15 * 60 * 1000;
 
 const createFetchSignal = (signal?: AbortSignal) => {
   signal?.throwIfAborted();
@@ -30,10 +32,13 @@ const ALPACA_INTRADAY_TIMEFRAMES: Record<string, string> = {
   '5m': '5Min',
   '15m': '15Min',
   '30m': '30Min',
-  '1h': '1Hour',
-  '4h': '4Hour',
-  '8h': '8Hour',
-  '12h': '12Hour',
+  // Alpaca's native hourly bars are UTC-aligned and include extended hours.
+  // Build every hourly-or-larger intraday candle from regular-session 30m bars.
+  '1h': '30Min',
+  '4h': '30Min',
+  '8h': '30Min',
+  '12h': '30Min',
+  '1d': '1Day',
 };
 
 const DIRECT_YAHOO_INTERVALS: Record<string, string> = {
@@ -51,6 +56,22 @@ const AGGREGATED_INTERVAL_MS: Record<string, number> = {
   '4h': 4 * 60 * 60 * 1000,
   '8h': 8 * 60 * 60 * 1000,
   '12h': 12 * 60 * 60 * 1000,
+};
+
+const ALPACA_AGGREGATED_INTERVAL_MS: Record<string, number> = {
+  '1h': 60 * 60 * 1000,
+  ...AGGREGATED_INTERVAL_MS,
+};
+
+const ALPACA_SOURCE_INTERVAL_MS: Record<string, number> = {
+  '1m': 60 * 1000,
+  '5m': 5 * 60 * 1000,
+  '15m': 15 * 60 * 1000,
+  '30m': 30 * 60 * 1000,
+  '1h': 30 * 60 * 1000,
+  '4h': 30 * 60 * 1000,
+  '8h': 30 * 60 * 1000,
+  '12h': 30 * 60 * 1000,
 };
 
 export interface StockCandle {
@@ -246,6 +267,12 @@ export const supportsAlpacaIntradayHistory = (symbol: string, interval: string) 
   STOCK_SYMBOL_PATTERN.test(normalizeStockSymbol(symbol)) &&
   ALPACA_INTRADAY_TIMEFRAMES[interval] !== undefined;
 
+export const isSupportedStockInterval = (interval: string): boolean =>
+  DIRECT_YAHOO_INTERVALS[interval] !== undefined || AGGREGATED_INTERVAL_MS[interval] !== undefined;
+
+export const isAlpacaSipWindowComplete = (endTime: number, now = Date.now()): boolean =>
+  endTime <= now - ALPACA_SIP_DELAY_MS;
+
 export const parseYahooSearchResults = (payload: unknown): YahooSearchResult[] => {
   if (!payload || typeof payload !== 'object') return [];
 
@@ -299,6 +326,135 @@ export const getAlpacaHeaders = (): Record<string, string> | null => {
   };
 };
 
+interface AlpacaCalendarSession {
+  open: number;
+  close: number;
+}
+
+const NEW_YORK_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+const getNewYorkParts = (time: number) => {
+  const parts = Object.fromEntries(
+    NEW_YORK_DATE_TIME_FORMATTER.formatToParts(new Date(time)).flatMap((part) =>
+      part.type === 'literal' ? [] : [[part.type, Number(part.value)]],
+    ),
+  );
+  return {
+    year: parts.year!,
+    month: parts.month!,
+    day: parts.day!,
+    hour: parts.hour!,
+    minute: parts.minute!,
+    second: parts.second!,
+  };
+};
+
+const getNewYorkDateKey = (time: number) => {
+  const { year, month, day } = getNewYorkParts(time);
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+
+const parseNewYorkTime = (date: string, localTime: string): number | null => {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const timeMatch = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(localTime);
+  if (!dateMatch || !timeMatch) return null;
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  const second = Number(timeMatch[3] ?? 0);
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const wallClockTime = Date.UTC(year, month - 1, day, hour, minute, second);
+  let utcTime = wallClockTime;
+  // Two passes resolve the New York UTC offset on both sides of DST.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const parts = getNewYorkParts(utcTime);
+    const representedAsUtc = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    );
+    utcTime = wallClockTime - (representedAsUtc - utcTime);
+  }
+  return utcTime;
+};
+
+const parseAlpacaCalendar = (payload: unknown): Map<string, AlpacaCalendarSession> => {
+  if (!Array.isArray(payload)) throw new Error('Alpaca returned an incomplete market calendar.');
+
+  const sessions = new Map<string, AlpacaCalendarSession>();
+  for (const rawSession of payload) {
+    if (!rawSession || typeof rawSession !== 'object') continue;
+    const date = (rawSession as { date?: unknown }).date;
+    const open = (rawSession as { open?: unknown }).open;
+    const close = (rawSession as { close?: unknown }).close;
+    if (typeof date !== 'string' || typeof open !== 'string' || typeof close !== 'string') continue;
+
+    const openTime = parseNewYorkTime(date, open);
+    const closeTime = parseNewYorkTime(date, close);
+    if (openTime === null || closeTime === null || closeTime <= openTime) continue;
+    sessions.set(date, { open: openTime, close: closeTime });
+  }
+  return sessions;
+};
+
+const fetchAlpacaCalendar = async (
+  candles: readonly StockCandle[],
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+) => {
+  const dates = candles.map((candle) => getNewYorkDateKey(candle.time)).sort();
+  if (dates.length === 0) return new Map<string, AlpacaCalendarSession>();
+
+  const url = new URL(ALPACA_CALENDAR_URL);
+  url.searchParams.set('start', dates[0]!);
+  url.searchParams.set('end', dates[dates.length - 1]!);
+  const response = await fetch(url, {
+    headers,
+    cache: 'no-store',
+    signal: createFetchSignal(signal),
+  });
+  const payload = (await response.json()) as unknown;
+  if (!response.ok) {
+    const message =
+      payload &&
+      typeof payload === 'object' &&
+      typeof (payload as { message?: unknown }).message === 'string'
+        ? (payload as { message: string }).message
+        : 'Alpaca returned an error response.';
+    throw new Error(message);
+  }
+  return parseAlpacaCalendar(payload);
+};
+
 const parseAlpacaPage = (
   payload: unknown,
   symbol: string,
@@ -344,6 +500,113 @@ const parseAlpacaPage = (
   return { candles, nextPageToken };
 };
 
+interface AlpacaCandleCandidate {
+  candle: StockCandle;
+  completeAt: number;
+  sessionOpen?: number;
+  sessionClose?: number;
+}
+
+const buildAlpacaSessionCandles = (
+  candles: readonly StockCandle[],
+  sessions: ReadonlyMap<string, AlpacaCalendarSession>,
+  interval: string,
+): AlpacaCandleCandidate[] => {
+  if (interval === '1d') {
+    return candles.flatMap((candle) => {
+      const session = sessions.get(getNewYorkDateKey(candle.time));
+      return session
+        ? [{ candle: { ...candle, time: session.open }, completeAt: session.close }]
+        : [];
+    });
+  }
+
+  const sourceIntervalMs = ALPACA_SOURCE_INTERVAL_MS[interval];
+  if (sourceIntervalMs === undefined) return [];
+  const aggregationIntervalMs = ALPACA_AGGREGATED_INTERVAL_MS[interval];
+  const aggregated = new Map<number, AlpacaCandleCandidate>();
+
+  for (const candle of candles) {
+    const session = sessions.get(getNewYorkDateKey(candle.time));
+    if (!session || candle.time < session.open || candle.time >= session.close) continue;
+
+    const bucketTime = aggregationIntervalMs
+      ? session.open +
+        Math.floor((candle.time - session.open) / (60 * 60 * 1000)) * (60 * 60 * 1000)
+      : candle.time;
+    const completeAt = Math.min(
+      bucketTime + (aggregationIntervalMs ? 60 * 60 * 1000 : sourceIntervalMs),
+      session.close,
+    );
+    const existing = aggregated.get(bucketTime);
+    if (existing) {
+      existing.candle.high = Math.max(existing.candle.high, candle.high);
+      existing.candle.low = Math.min(existing.candle.low, candle.low);
+      existing.candle.close = candle.close;
+      existing.candle.volume += candle.volume;
+      continue;
+    }
+
+    aggregated.set(bucketTime, {
+      candle: { ...candle, time: bucketTime },
+      completeAt,
+      ...(aggregationIntervalMs ? { sessionOpen: session.open, sessionClose: session.close } : {}),
+    });
+  }
+
+  const regularSessionCandles = Array.from(aggregated.values()).sort(
+    (left, right) => left.candle.time - right.candle.time,
+  );
+  if (aggregationIntervalMs === undefined || interval === '1h') return regularSessionCandles;
+
+  // Yahoo's established 4h+ canonical keys are UTC-floor buckets. Aggregate the
+  // clean, session-anchored 1h rows a second time so Alpaca replaces those keys
+  // instead of creating a parallel 09:30-anchored series.
+  const canonical = new Map<number, AlpacaCandleCandidate>();
+  const expectedBucketEnd = (candidate: AlpacaCandleCandidate, bucketTime: number) => {
+    if (candidate.sessionOpen === undefined || candidate.sessionClose === undefined) {
+      return candidate.completeAt;
+    }
+
+    let completeAt = candidate.completeAt;
+    for (
+      let hourlyStart = candidate.sessionOpen;
+      hourlyStart < candidate.sessionClose;
+      hourlyStart += 60 * 60 * 1000
+    ) {
+      if (Math.floor(hourlyStart / aggregationIntervalMs) * aggregationIntervalMs !== bucketTime) {
+        continue;
+      }
+      completeAt = Math.max(
+        completeAt,
+        Math.min(hourlyStart + 60 * 60 * 1000, candidate.sessionClose),
+      );
+    }
+    return completeAt;
+  };
+  for (const candidate of regularSessionCandles) {
+    const bucketTime =
+      Math.floor(candidate.candle.time / aggregationIntervalMs) * aggregationIntervalMs;
+    const completeAt = expectedBucketEnd(candidate, bucketTime);
+    const existing = canonical.get(bucketTime);
+    if (existing) {
+      existing.candle.high = Math.max(existing.candle.high, candidate.candle.high);
+      existing.candle.low = Math.min(existing.candle.low, candidate.candle.low);
+      existing.candle.close = candidate.candle.close;
+      existing.candle.volume += candidate.candle.volume;
+      existing.completeAt = Math.max(existing.completeAt, completeAt);
+      continue;
+    }
+    canonical.set(bucketTime, {
+      candle: { ...candidate.candle, time: bucketTime },
+      completeAt,
+      sessionOpen: candidate.sessionOpen,
+      sessionClose: candidate.sessionClose,
+    });
+  }
+  return Array.from(canonical.values()).sort((left, right) => left.candle.time - right.candle.time);
+};
+
 export async function fetchAlpacaIntradayCandles(
   symbol: string,
   interval: string,
@@ -352,21 +615,42 @@ export async function fetchAlpacaIntradayCandles(
   signal?: AbortSignal,
 ): Promise<StockCandle[] | null> {
   signal?.throwIfAborted();
+  const now = Date.now();
   const normalizedSymbol = normalizeStockSymbol(symbol);
   const timeframe = ALPACA_INTRADAY_TIMEFRAMES[interval];
   const headers = getAlpacaHeaders();
   if (!timeframe || !STOCK_SYMBOL_PATTERN.test(normalizedSymbol) || !headers) return null;
-  if (endTime <= ALPACA_HISTORY_START_MS) return [];
+  const settlementCutoff = now - ALPACA_SIP_DELAY_MS;
+  const aggregationIntervalMs = ALPACA_AGGREGATED_INTERVAL_MS[interval];
+  const completionLookaheadMs =
+    interval === '1d'
+      ? DAY_MS
+      : AGGREGATED_INTERVAL_MS[interval] !== undefined
+        ? AGGREGATED_INTERVAL_MS[interval]! + 60 * 60 * 1000
+        : (aggregationIntervalMs ?? ALPACA_SOURCE_INTERVAL_MS[interval] ?? DAY_MS);
+  const sourceEnd = Math.min(endTime + completionLookaheadMs, settlementCutoff);
+  if (endTime <= ALPACA_HISTORY_START_MS || sourceEnd <= ALPACA_HISTORY_START_MS) return [];
   const safeLimit = Math.max(1, Math.min(10_000, Math.floor(limit)));
+  const sourceBarFactor =
+    interval === '1d'
+      ? 1
+      : Math.max(
+          1,
+          Math.ceil(
+            (aggregationIntervalMs ?? ALPACA_SOURCE_INTERVAL_MS[interval]!) / (30 * 60 * 1000),
+          ),
+        ) * 3;
+  const sourceTarget = (safeLimit + 1) * sourceBarFactor;
+  const sourcePageLimit = Math.min(10_000, Math.max(100, sourceTarget));
 
   const url = new URL(`${ALPACA_DATA_BASE}/v2/stocks/${encodeURIComponent(normalizedSymbol)}/bars`);
   url.searchParams.set('timeframe', timeframe);
   url.searchParams.set('start', new Date(ALPACA_HISTORY_START_MS).toISOString());
-  url.searchParams.set('end', new Date(endTime).toISOString());
-  url.searchParams.set('limit', String(safeLimit));
-  url.searchParams.set('feed', 'iex');
+  url.searchParams.set('end', new Date(sourceEnd).toISOString());
+  url.searchParams.set('limit', String(sourcePageLimit));
+  url.searchParams.set('feed', 'sip');
   url.searchParams.set('sort', 'desc');
-  url.searchParams.set('adjustment', 'all');
+  url.searchParams.set('adjustment', 'split');
 
   const fetchSignal = createFetchSignal(signal);
   const candles: StockCandle[] = [];
@@ -396,11 +680,18 @@ export async function fetchAlpacaIntradayCandles(
     const alpacaPage = parseAlpacaPage(payload, normalizedSymbol);
     candles.push(...alpacaPage.candles);
     nextPageToken = alpacaPage.nextPageToken;
-    if (candles.length >= safeLimit || !nextPageToken) break;
+    if (candles.length >= sourceTarget || !nextPageToken) break;
   }
 
-  return Array.from(new Map(candles.map((candle) => [candle.time, candle])).values())
-    .sort((left, right) => left.time - right.time)
+  const uniqueCandles = Array.from(
+    new Map(candles.map((candle) => [candle.time, candle])).values(),
+  ).sort((left, right) => left.time - right.time);
+  const sessions = await fetchAlpacaCalendar(uniqueCandles, headers, signal);
+  return buildAlpacaSessionCandles(uniqueCandles, sessions, interval)
+    .filter(
+      (candidate) => candidate.candle.time <= endTime && candidate.completeAt <= settlementCutoff,
+    )
+    .map((candidate) => candidate.candle)
     .slice(-safeLimit);
 }
 

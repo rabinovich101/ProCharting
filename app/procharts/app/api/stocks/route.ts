@@ -1,12 +1,5 @@
 import { NextResponse } from 'next/server';
-import {
-  fetchAlpacaIntradayCandles,
-  fetchYahooChartData,
-  isValidStockSymbol,
-  limitCandles,
-  normalizeStockSymbol,
-  supportsAlpacaIntradayHistory,
-} from './_lib';
+import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from './_lib';
 import { fetchLakeCandles, lakeVenueForSymbol } from '@/lib/market-data';
 
 export const runtime = 'nodejs';
@@ -36,6 +29,9 @@ export async function GET(request: Request) {
   if (!isValidStockSymbol(symbol)) {
     return NextResponse.json({ error: 'Invalid stock symbol.' }, { status: 400 });
   }
+  if (!isSupportedStockInterval(interval)) {
+    return NextResponse.json({ error: 'Invalid stock interval.' }, { status: 400 });
+  }
 
   let endTime: number;
   try {
@@ -48,73 +44,28 @@ export async function GET(request: Request) {
   }
 
   const requestedLimit = Number(searchParams.get('limit') ?? '1000');
-  const limit = Number.isFinite(requestedLimit) ? requestedLimit : 1000;
+  const limit = Math.max(
+    1,
+    Math.min(5000, Math.floor(Number.isFinite(requestedLimit) ? requestedLimit : 1000)),
+  );
 
-  // Market-data lake first: it serves cached candles and backfills the missing
-  // ranges upstream itself. A null answer (lake down/unconfigured/error) falls
-  // through to the direct providers below — the pre-lake behavior.
+  // The lake serves cached candles, imports missing ranges, and persists a live
+  // tail revision before responding. Stock candle serving never bypasses it.
   const lakeCandles = await fetchLakeCandles({
     venue: lakeVenueForSymbol(symbol),
     symbol,
     interval,
     limit,
     endTime,
+    refreshTail: searchParams.get('endTime') === null,
     signal: request.signal,
   });
   if (lakeCandles !== null) {
     return NextResponse.json(lakeCandles);
   }
   request.signal.throwIfAborted();
-
-  try {
-    if (supportsAlpacaIntradayHistory(symbol, interval)) {
-      try {
-        const alpacaCandles = await fetchAlpacaIntradayCandles(
-          symbol,
-          interval,
-          endTime,
-          limit,
-          request.signal,
-        );
-        if (alpacaCandles !== null) {
-          return NextResponse.json(
-            limitCandles(alpacaCandles, limit).map((candle) => [
-              candle.time,
-              candle.open,
-              candle.high,
-              candle.low,
-              candle.close,
-              candle.volume,
-            ]),
-          );
-        }
-      } catch {
-        request.signal.throwIfAborted();
-        // Yahoo remains the credential-free fallback for temporary Alpaca failures.
-      }
-    }
-
-    const chartData = await fetchYahooChartData(symbol, interval, endTime, undefined, {
-      signal: request.signal,
-    });
-    const candles = limitCandles(chartData.candles, limit);
-    return NextResponse.json(
-      candles.map((candle) => [
-        candle.time,
-        candle.open,
-        candle.high,
-        candle.low,
-        candle.close,
-        candle.volume,
-      ]),
-    );
-  } catch (error) {
-    request.signal.throwIfAborted();
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : 'Failed to fetch stock market data.',
-      },
-      { status: 502 },
-    );
-  }
+  return NextResponse.json(
+    { error: 'Stock market data is temporarily unavailable.' },
+    { status: 502 },
+  );
 }

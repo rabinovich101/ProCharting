@@ -211,6 +211,7 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
 
   let end = Date.now();
   let start: number | undefined;
+  const refreshTail = url.searchParams.get('refreshTail') === 'true';
   try {
     end = parseTimeParam(url.searchParams.get('endTime'), 'endTime') ?? Date.now();
     start = parseTimeParam(url.searchParams.get('startTime'), 'startTime');
@@ -234,10 +235,12 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
       limit,
       end,
       start,
+      refreshTail,
       signal,
     });
     return sendJson(res, 200, result.candles.map(toTuple), {
       'x-market-data-source': result.source,
+      'x-market-data-refresh': result.refresh,
       'x-market-data-bars': String(result.candles.length),
     });
   } catch (error) {
@@ -277,7 +280,13 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
     });
   }
 
-  const upserted = await upsertCandles(db, venue, symbol, interval, candles);
+  const upserted = await upsertCandles(
+    db,
+    venue,
+    symbol,
+    interval,
+    candles.map((candle) => ({ ...candle, sourceProvider: 'external' })),
+  );
   if (candles.length > 0) {
     // External producers prove that the series is available, but not that their
     // payload connects to the lake's provider-certified contiguous anchor.

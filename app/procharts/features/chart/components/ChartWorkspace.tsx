@@ -70,6 +70,15 @@ import {
 } from '@/lib/stockIdentity';
 import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
 import {
+  applyCanonicalStockCandle,
+  applyLegacyStockMinuteCandle,
+  createStockStreamSearchParams,
+  parseCanonicalStockCandles,
+  preserveCandleWindowAfterInsertion,
+  stockCandleRevision,
+  stockSeriesKey,
+} from '@/lib/stock-stream';
+import {
   ASSET_DETAIL_STANDARDS,
   getAssetTypeForVenue,
   type AssetDetails,
@@ -124,8 +133,6 @@ import {
   type Venue,
 } from '@/features/chart/lib/symbol-venue';
 import {
-  MINUTE_MS,
-  TIMEFRAME_INTERVAL_MS,
   TIMELINE_STEPS,
   timeframeToMilliseconds,
   type TimeStep,
@@ -398,7 +405,7 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'point-figure',
   'range',
 ]);
-type FeedStatus = 'connecting' | 'live' | 'offline';
+type FeedStatus = 'connecting' | 'live' | 'degraded' | 'offline';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
 interface ChartDragState {
@@ -4725,7 +4732,7 @@ function ChartWorkspaceContent() {
   // Yahoo Finance has no supported public stock WebSocket for this app, so the
   // browser consumes the server-side polling relay instead (see app/api/stocks/stream).
   const stockEventSourceRef = useRef<EventSource | null>(null);
-  const stockActiveSymbolsRef = useRef<Set<string>>(new Set());
+  const legacyStockBarBySymbolRef = useRef<Map<string, Candle>>(new Map());
   const controlRackRef = useRef<HTMLDivElement>(null);
   const drawingToolsRef = useRef<HTMLDivElement>(null);
   const selectedDrawingToolbarRef = useRef<HTMLDivElement>(null);
@@ -4827,7 +4834,6 @@ function ChartWorkspaceContent() {
       displayPanes.map((pane) => ({
         symbol: pane.symbol,
         candles: pane.candles,
-        viewRange: pane.viewRange,
       })),
     [displayPanes],
   );
@@ -6392,6 +6398,20 @@ function ChartWorkspaceContent() {
   const paneMarketRequestKey = chartPanes
     .map((pane, index) => `${index}:${pane.symbol}:${pane.timeframe}:${pane.refreshNonce}`)
     .join('|');
+  const stockSeriesRequestKey = Array.from(
+    new Set(
+      chartPanes
+        .filter((pane) => isYahooFinanceVenue(getSymbolVenue(pane.symbol)))
+        .map((pane) =>
+          stockSeriesKey({
+            symbol: stripExchangePrefix(pane.symbol),
+            timeframe: pane.timeframe,
+          }),
+        ),
+    ),
+  )
+    .sort()
+    .join(',');
   const persistDrawingsToStorage = (nextDrawings: ChartDrawing[]) => {
     try {
       window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, JSON.stringify(nextDrawings.map(cloneDrawing)));
@@ -9725,27 +9745,27 @@ function ChartWorkspaceContent() {
     );
   }, [paneMarketRequestKey]);
 
-  // Yahoo instruments use a server-side polling relay because Yahoo does not expose
-  // a supported public WebSocket. The relay emits 1-minute bars, which this
-  // effect rolls up into whatever timeframe each pane is on.
+  // Stock panes subscribe to canonical symbol/timeframe rows. The server refreshes
+  // and persists each tail before emitting it, so this client applies only
+  // authoritative whole-candle replacements, missing rows, or appends.
   useEffect(() => {
-    const nextSymbols = Array.from(
-      new Set(
-        paneStatesRef.current
-          .filter((pane) => isYahooFinanceVenue(getSymbolVenue(pane.symbol)))
-          .map((pane) => stripExchangePrefix(pane.symbol))
-      )
-    ).sort();
-
-    const currentSymbols = Array.from(stockActiveSymbolsRef.current).sort();
-    if (nextSymbols.join(',') === currentSymbols.join(',')) {
-      return;
-    }
-
+    const nextSeriesByKey = new Map(
+      paneStatesRef.current
+        .filter((pane) => isYahooFinanceVenue(getSymbolVenue(pane.symbol)))
+        .map((pane) => {
+          const subscription = {
+            symbol: stripExchangePrefix(pane.symbol),
+            timeframe: pane.timeframe,
+          };
+          return [stockSeriesKey(subscription), subscription] as const;
+        })
+    );
+    const nextSeriesKeys = Array.from(nextSeriesByKey.keys()).sort();
     stockEventSourceRef.current?.close();
-    stockActiveSymbolsRef.current = new Set(nextSymbols);
+    stockEventSourceRef.current = null;
+    legacyStockBarBySymbolRef.current.clear();
 
-    if (nextSymbols.length === 0) {
+    if (nextSeriesKeys.length === 0) {
       return;
     }
 
@@ -9753,21 +9773,36 @@ function ChartWorkspaceContent() {
       current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'connecting' } : pane))
     );
 
-    const es = new EventSource(`${STOCK_STREAM_ENDPOINT}?symbols=${nextSymbols.join(',')}`);
+    // `series` selects canonical per-timeframe rows on the new relay. `symbols`
+    // lets this same client survive a rolling deployment against the old relay.
+    const streamParams = createStockStreamSearchParams(Array.from(nextSeriesByKey.values()));
+    const es = new EventSource(`${STOCK_STREAM_ENDPOINT}?${streamParams}`);
     stockEventSourceRef.current = es;
 
     es.onerror = () => {
-      setChartPanes((current) =>
-        current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'offline' } : pane))
-      );
+      setChartPanes((current) => {
+        let changed = false;
+        const next = current.map((pane) => {
+          if (!isYahooFinanceVenue(getSymbolVenue(pane.symbol)) || pane.feedStatus === 'offline') {
+            return pane;
+          }
+          changed = true;
+          return { ...pane, feedStatus: 'offline' as const };
+        });
+        return changed ? next : current;
+      });
     };
 
     es.onmessage = (event) => {
       let payload: {
         type?: string;
-        symbols?: string[];
+        state?: 'live' | 'degraded';
+        series?: Array<{ symbol: string; timeframe: string }>;
         message?: string;
         symbol?: string;
+        timeframe?: string;
+        revision?: string;
+        candles?: unknown;
         time?: number;
         open?: number;
         high?: number;
@@ -9788,16 +9823,54 @@ function ChartWorkspaceContent() {
       }
 
       if (payload.type === 'subscribed') {
-        setChartPanes((current) =>
-          current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'live' } : pane))
-        );
+        // The connection is open, but each series stays "connecting" until its
+        // first successful canonical lake refresh.
+        return;
+      }
+
+      if (
+        payload.type === 'status' &&
+        (payload.state === 'live' || payload.state === 'degraded') &&
+        payload.symbol !== undefined &&
+        payload.timeframe !== undefined
+      ) {
+        const feedStatus = payload.state;
+        setChartPanes((current) => {
+          let changed = false;
+          const next = current.map((pane) => {
+            if (
+              !isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ||
+              stripExchangePrefix(pane.symbol) !== payload.symbol ||
+              pane.timeframe !== payload.timeframe ||
+              pane.feedStatus === feedStatus
+            ) {
+              return pane;
+            }
+            changed = true;
+            return { ...pane, feedStatus };
+          });
+          return changed ? next : current;
+        });
         return;
       }
 
       if (payload.type === 'error') {
-        setChartPanes((current) =>
-          current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'offline' } : pane))
-        );
+        setChartPanes((current) => {
+          let changed = false;
+          const next = current.map((pane) => {
+            if (
+              !isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ||
+              (payload.symbol !== undefined && stripExchangePrefix(pane.symbol) !== payload.symbol) ||
+              (payload.timeframe !== undefined && pane.timeframe !== payload.timeframe) ||
+              pane.feedStatus === 'offline'
+            ) {
+              return pane;
+            }
+            changed = true;
+            return { ...pane, feedStatus: 'offline' as const };
+          });
+          return changed ? next : current;
+        });
         return;
       }
 
@@ -9824,77 +9897,116 @@ function ChartWorkspaceContent() {
         return;
       }
 
+      const isLegacyBar = payload.type === 'bar' && payload.timeframe === undefined;
       if (
-        payload.type !== 'bar' ||
+        (payload.type !== 'bars' && payload.type !== 'bar') ||
         payload.symbol === undefined ||
-        !Number.isFinite(payload.time) ||
-        !Number.isFinite(payload.open) ||
-        !Number.isFinite(payload.high) ||
-        !Number.isFinite(payload.low) ||
-        !Number.isFinite(payload.close) ||
-        !Number.isFinite(payload.volume)
+        (!isLegacyBar && payload.timeframe === undefined)
       ) {
         return;
       }
 
-      const bar = payload as Required<typeof payload>;
+      // A legacy `bar` is known to be one minute even though the old relay did
+      // not include a timeframe. It is rolled into every matching stock pane.
+      // New relays batch every revised canonical tail row by exact timeframe.
+      const bars = parseCanonicalStockCandles(
+        payload.type === 'bars' ? payload.candles : [payload],
+      ) as Candle[];
+      if (bars.length === 0) return;
+      const legacyBar = isLegacyBar ? bars[0]! : null;
+      const previousLegacyBar =
+        legacyBar === null ? undefined : legacyStockBarBySymbolRef.current.get(payload.symbol);
+      const shouldApplyLegacyBar =
+        legacyBar === null ||
+        previousLegacyBar === undefined ||
+        (legacyBar.time >= previousLegacyBar.time &&
+          stockCandleRevision(legacyBar) !== stockCandleRevision(previousLegacyBar));
+      if (legacyBar !== null && shouldApplyLegacyBar) {
+        legacyStockBarBySymbolRef.current.set(payload.symbol, legacyBar);
+      }
 
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (!isYahooFinanceVenue(getSymbolVenue(pane.symbol)) || stripExchangePrefix(pane.symbol) !== payload.symbol) return pane;
+      setChartPanes((previous) => {
+        let panesChanged = false;
+        const next = previous.map((pane) => {
+          if (
+            !isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ||
+            stripExchangePrefix(pane.symbol) !== payload.symbol ||
+            (!isLegacyBar && pane.timeframe !== payload.timeframe)
+          ) {
+            return pane;
+          }
+          // OHLCV proves only that rows were returned. An explicit status event
+          // alone decides whether the canonical refresh was fresh. Old relays
+          // have no such status, so their compatible legacy bars stay degraded.
+          const nextFeedStatus = isLegacyBar ? ('degraded' as const) : pane.feedStatus;
 
-          const intervalMs = TIMEFRAME_INTERVAL_MS[pane.timeframe] ?? MINUTE_MS;
-          const bucketStart = Math.floor(bar.time / intervalMs) * intervalMs;
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
+          if (!shouldApplyLegacyBar) {
+            if (pane.feedStatus === nextFeedStatus) return pane;
+            panesChanged = true;
+            return { ...pane, feedStatus: nextFeedStatus };
+          }
+
+          let nextCandles = pane.candles;
+          let nextViewRange = pane.viewRange;
+          let appended = false;
+          for (const bar of bars) {
+            const update = isLegacyBar
+              ? applyLegacyStockMinuteCandle(
+                  nextCandles,
+                  bar,
+                  timeframeToMilliseconds(pane.timeframe),
+                  previousLegacyBar,
+                )
+              : applyCanonicalStockCandle(nextCandles, bar);
+            if (update.candles === nextCandles) continue;
+            nextCandles = update.candles;
+            appended ||= update.appended;
+            if (!update.appended && update.insertedAt !== null) {
+              nextViewRange = preserveCandleWindowAfterInsertion(
+                nextViewRange,
+                update.insertedAt,
+              );
+            }
+          }
+
+          if (nextCandles === pane.candles) {
+            if (pane.feedStatus === nextFeedStatus) return pane;
+            panesChanged = true;
+            return { ...pane, feedStatus: nextFeedStatus };
+          }
+
           const currentRange = pane.viewRange;
           const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
           const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
 
-          if (lastCandle && lastCandle.time === bucketStart) {
-            updated[updated.length - 1] = {
-              time: bucketStart,
-              open: lastCandle.open,
-              high: Math.max(lastCandle.high, bar.high),
-              low: Math.min(lastCandle.low, bar.low),
-              close: bar.close,
-              volume: lastCandle.volume + bar.volume,
+          if (appended && wasPinnedToLatest) {
+            const nextStartIndex =
+              nextCandles.length + futureBars - currentRange.candlesPerView;
+            nextViewRange = {
+              ...currentRange,
+              startIndex: nextStartIndex,
+              endIndex: nextStartIndex + currentRange.candlesPerView,
             };
-          } else if (!lastCandle || bucketStart > lastCandle.time) {
-            updated.push({
-              time: bucketStart,
-              open: bar.open,
-              high: bar.high,
-              low: bar.low,
-              close: bar.close,
-              volume: bar.volume,
-            });
-
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          } else {
-            return pane; // Stale/out-of-order 1-minute bar for an already-closed bucket.
           }
 
-          return { ...pane, candles: updated, viewRange: nextViewRange };
-        })
-      );
+          panesChanged = true;
+          return {
+            ...pane,
+            candles: nextCandles,
+            feedStatus: nextFeedStatus,
+            viewRange: nextViewRange,
+          };
+        });
+        return panesChanged ? next : previous;
+      });
     };
-  }, [paneMarketRequestKey]);
-
-  useEffect(() => {
     return () => {
-      stockEventSourceRef.current?.close();
+      es.close();
+      if (stockEventSourceRef.current === es) {
+        stockEventSourceRef.current = null;
+      }
     };
-  }, []);
+  }, [stockSeriesRequestKey]);
 
   const formatTime = (timestamp: number, detailed = false) => {
     const date = new Date(timestamp);

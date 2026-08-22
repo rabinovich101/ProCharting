@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { validateCandle, type Candle, type Venue } from './types.ts';
+import { validateCandle, type Candle, type SourcedCandle, type Venue } from './types.ts';
 import type { Interval } from './intervals.ts';
 
 const { Pool } = pg;
@@ -9,6 +10,7 @@ const { Pool } = pg;
 pg.types.setTypeParser(20, (value: string) => Number(value));
 
 export type Db = pg.Pool;
+export type DbQueryExecutor = Pick<Db, 'query'>;
 export type FetchProvider = 'yahoo' | 'alpaca';
 
 export const createDb = (databaseUrl: string, max: number): Db =>
@@ -27,7 +29,9 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
     await db.query(
       `select run.engine_version, run.strategy_language, run.strategy_source,
               run.lowered_strategy_source, run.start_time, run.end_before,
-              target.ordinal, result.status, trade.trade_ordinal, trade.trade
+              target.ordinal, result.status, trade.trade_ordinal, trade.trade,
+              fetch_window.claim_token, fetch_window.claim_bucket_start,
+              fetch_window.claim_expires_at, candle.source_provider
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
@@ -168,11 +172,11 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
 };
 
 export const upsertCandles = async (
-  db: Db,
+  db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,
-  candles: readonly Candle[],
+  candles: readonly SourcedCandle[],
 ): Promise<number> => {
   if (candles.length === 0) return 0;
 
@@ -182,6 +186,7 @@ export const upsertCandles = async (
   const lows: number[] = [];
   const closes: number[] = [];
   const volumes: number[] = [];
+  const sourceProviders: string[] = [];
   for (const candle of candles) {
     const reason = validateCandle(candle);
     if (reason !== null) {
@@ -193,22 +198,42 @@ export const upsertCandles = async (
     lows.push(candle.low);
     closes.push(candle.close);
     volumes.push(candle.volume);
+    sourceProviders.push(candle.sourceProvider);
   }
 
-  // Restated tails (a still-forming bar, corrected prints) self-repair on the
-  // conflict path instead of keeping the first cached copy forever.
+  // Same-source restatements self-repair, while the explicit rank makes the
+  // final row order-independent across concurrent Yahoo, SIP, and external
+  // writers. A lower-quality whole row can never downgrade a stored SIP row.
   const result = await db.query(
-    `insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
-     select $1, $2, $3, t, o, h, l, c, v
-       from unnest($4::bigint[], $5::float8[], $6::float8[], $7::float8[], $8::float8[], $9::float8[])
-         as rows(t, o, h, l, c, v)
+    `insert into public.market_candles as existing
+       (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+     select $1, $2, $3, t, o, h, l, c, v, source_provider
+       from unnest(
+         $4::bigint[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
+         $9::float8[], $10::text[]
+       ) as rows(t, o, h, l, c, v, source_provider)
      on conflict (venue, symbol, interval, time) do update set
        open = excluded.open,
        high = excluded.high,
        low = excluded.low,
        close = excluded.close,
-       volume = excluded.volume`,
-    [venue, symbol, interval, times, opens, highs, lows, closes, volumes],
+       volume = excluded.volume,
+       source_provider = excluded.source_provider
+     where case excluded.source_provider
+             when 'external' then 0
+             when 'legacy' then 1
+             when 'yahoo' then 2
+             when 'alpaca_sip' then 3
+             else -1
+           end >=
+           case existing.source_provider
+             when 'external' then 0
+             when 'legacy' then 1
+             when 'yahoo' then 2
+             when 'alpaca_sip' then 3
+             else 4
+           end`,
+    [venue, symbol, interval, times, opens, highs, lows, closes, volumes, sourceProviders],
   );
   return result.rowCount ?? 0;
 };
@@ -386,6 +411,101 @@ export const wasWindowFetchedRecently = async (
         and fetched_at > $7
       limit 1`,
     [venue, symbol, interval, provider, start, end, new Date(Date.now() - cooldownMs)],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
+/** Atomically claims a provider window for one live-refresh wall-clock bucket. */
+export const claimFetchWindow = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  start: number,
+  end: number,
+  bucketStart: number,
+  leaseMs: number,
+): Promise<string | null> => {
+  const token = randomUUID();
+  const result = await db.query(
+    `insert into public.market_fetch_windows
+       (venue, symbol, interval, provider, window_start, window_end, bars, fetched_at,
+        claim_token, claim_bucket_start, claim_expires_at)
+     values ($1, $2, $3, $4, $5, $6, 0, to_timestamp(0), $7, $8,
+             clock_timestamp() + $9::double precision * interval '1 millisecond')
+     on conflict (venue, symbol, interval, provider, window_start, window_end) do update set
+       claim_token = excluded.claim_token,
+       claim_bucket_start = excluded.claim_bucket_start,
+       claim_expires_at = excluded.claim_expires_at
+     where (
+             public.market_fetch_windows.claim_token is null
+             and (
+               public.market_fetch_windows.claim_bucket_start is null
+               or public.market_fetch_windows.claim_bucket_start < excluded.claim_bucket_start
+             )
+           )
+        or (
+             public.market_fetch_windows.claim_token is not null
+             and public.market_fetch_windows.claim_expires_at <= clock_timestamp()
+             and public.market_fetch_windows.claim_bucket_start <= excluded.claim_bucket_start
+           )
+     returning 1`,
+    [venue, symbol, interval, provider, start, end, token, bucketStart, leaseMs],
+  );
+  return result.rowCount !== null && result.rowCount > 0 ? token : null;
+};
+
+/** Completes only the claim still owned by this token and retains its bucket identity. */
+export const completeFetchWindowClaim = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  start: number,
+  end: number,
+  claimToken: string,
+  bucketStart: number,
+  bars: number,
+): Promise<boolean> => {
+  const result = await db.query(
+    `update public.market_fetch_windows
+        set bars = $9,
+            fetched_at = now(),
+            claim_token = null,
+            claim_expires_at = null
+      where venue = $1 and symbol = $2 and interval = $3 and provider = $4
+        and window_start = $5 and window_end = $6
+        and claim_token = $7 and claim_bucket_start = $8
+      returning 1`,
+    [venue, symbol, interval, provider, start, end, claimToken, bucketStart, bars],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
+/** Releases only the matching unfinished owner so the same bucket can retry. */
+export const releaseFetchWindowClaim = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  start: number,
+  end: number,
+  claimToken: string,
+  bucketStart: number,
+): Promise<boolean> => {
+  const result = await db.query(
+    `update public.market_fetch_windows
+        set claim_token = null,
+            claim_bucket_start = null,
+            claim_expires_at = null
+      where venue = $1 and symbol = $2 and interval = $3 and provider = $4
+        and window_start = $5 and window_end = $6
+        and claim_token = $7 and claim_bucket_start = $8
+      returning 1`,
+    [venue, symbol, interval, provider, start, end, claimToken, bucketStart],
   );
   return result.rowCount !== null && result.rowCount > 0;
 };

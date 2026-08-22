@@ -143,9 +143,8 @@ dump_market_data_diagnostics() {
 
 # Starts (or rebuilds) the market-data lake container next to the Supabase
 # runtime. Runs after migrations so the complete durable-backtester schema is
-# present before readiness is checked. The chart can fall back to direct market
-# providers, but /backtester cannot; a configured lake is therefore a required
-# production dependency and must fail the deploy when unhealthy.
+# present before readiness is checked. Stock OHLCV and /backtester both require
+# the lake, so an unhealthy service must fail the deploy before the app restarts.
 deploy_market_data_service() {
   if market_data_deploy_disabled; then
     echo "Skipping market-data lake deploy because PROCHARTS_MARKET_DATA_DEPLOY=${PROCHARTS_MARKET_DATA_DEPLOY}."
@@ -284,7 +283,7 @@ pm2 save
 
 for attempt in {1..20}; do
   if probe_deployed_app; then
-    echo "Deployment and advanced-backtester universe healthy at http://${HOST}:${PORT}/"
+    echo "Deployment, market-data lake, and advanced-backtester universe healthy at http://${HOST}:${PORT}/"
     exit 0
   fi
 

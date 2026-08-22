@@ -9,9 +9,19 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL ?? '',
   dbPoolMax: intFromEnv(process.env.DB_POOL_MAX, 4),
   fetchTimeoutMs: intFromEnv(process.env.FETCH_TIMEOUT_MS, 12_000),
+  // Live refresh must settle before the ten-second stream cadence. Historical
+  // imports retain the broader FETCH_TIMEOUT_MS budget above.
+  liveTailFetchTimeoutMs: Math.min(
+    intFromEnv(process.env.LIVE_TAIL_FETCH_TIMEOUT_MS, 8_000),
+    8_000,
+  ),
   // A cached tail bar older than min(interval, this cap) counts as stale and is
   // refetched upstream, so the forming candle self-repairs.
   tailStaleCapMs: intFromEnv(process.env.TAIL_STALE_CAP_MS, 4 * 60 * 60 * 1000),
+  // Explicit live-tail reads share one atomic database lease per wall-clock
+  // bucket. A longer lease prevents a slow prior bucket from overlapping.
+  tailRefreshBucketMs: Math.min(intFromEnv(process.env.TAIL_REFRESH_BUCKET_MS, 10_000), 10_000),
+  tailRefreshLeaseMs: intFromEnv(process.env.TAIL_REFRESH_LEASE_MS, 20_000),
   // The exact same upstream window is never refetched inside this cooldown.
   // Protects closed sessions and known-empty ranges from request loops.
   fetchWindowCooldownMs: intFromEnv(process.env.FETCH_WINDOW_COOLDOWN_MS, 60 * 60 * 1000),

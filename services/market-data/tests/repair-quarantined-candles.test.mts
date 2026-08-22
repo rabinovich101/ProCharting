@@ -9,7 +9,8 @@ import {
   type QuarantineRepairDependencies,
   type QuarantinedCandleKey,
 } from '../src/repair-quarantined-candles.ts';
-import type { Candle } from '../src/types.ts';
+import type { StockProviderMode } from '../src/upstream/stocks.ts';
+import type { SourcedCandle } from '../src/types.ts';
 
 const HOUR = 60 * 60 * 1000;
 const key: QuarantinedCandleKey = {
@@ -19,23 +20,27 @@ const key: QuarantinedCandleKey = {
   time: Date.UTC(2026, 7, 7, 14),
 };
 
-const candle = (time: number, overrides: Partial<Candle> = {}): Candle => ({
+const candle = (time: number, overrides: Partial<SourcedCandle> = {}): SourcedCandle => ({
   time,
   open: 100,
   high: 102,
   low: 99,
   close: 101,
   volume: 0,
+  sourceProvider: 'yahoo',
   ...overrides,
 });
 
 interface DependencyCalls {
   fetchWindows: Array<{ start: number; end: number }>;
-  restored: Candle[];
+  restored: Array<{ candle: SourcedCandle; provider: StockProviderMode }>;
   unresolved: string[];
 }
 
-const dependencies = (calls: DependencyCalls, candles: Candle[]): QuarantineRepairDependencies => ({
+const dependencies = (
+  calls: DependencyCalls,
+  candles: SourcedCandle[],
+): QuarantineRepairDependencies => ({
   fetch: async (_key, start, end) => {
     calls.fetchWindows.push({ start, end });
     return {
@@ -45,8 +50,8 @@ const dependencies = (calls: DependencyCalls, candles: Candle[]): QuarantineRepa
       coverageEnd: end,
     };
   },
-  restore: async (_key, exactCandle) => {
-    calls.restored.push(exactCandle);
+  restore: async (_key, exactCandle, provider) => {
+    calls.restored.push({ candle: exactCandle, provider });
     return true;
   },
   markUnresolved: async (_key, _provider, error) => {
@@ -67,8 +72,18 @@ test('repair uses one exact interval window and restores only the exact valid pr
   );
 
   assert.deepEqual(calls.fetchWindows, [{ start: key.time, end: key.time + HOUR }]);
-  assert.deepEqual(calls.restored, [exact]);
+  assert.deepEqual(calls.restored, [{ candle: exact, provider: 'yahoo' }]);
   assert.deepEqual(calls.unresolved, []);
+  assert.deepEqual(summary, { processed: 1, repaired: 1, unresolved: 0, skipped: 0 });
+});
+
+test('repair preserves whole-row SIP provenance through the restore boundary', async () => {
+  const calls = emptyCalls();
+  const exact = candle(key.time, { sourceProvider: 'alpaca_sip', volume: 450_028 });
+
+  const summary = await repairQuarantinedCandles([key], dependencies(calls, [exact]), 0);
+
+  assert.deepEqual(calls.restored, [{ candle: exact, provider: 'alpaca' }]);
   assert.deepEqual(summary, { processed: 1, repaired: 1, unresolved: 0, skipped: 0 });
 });
 

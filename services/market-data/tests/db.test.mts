@@ -2,18 +2,58 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  claimFetchWindow,
   clearSeriesUnavailable,
+  completeFetchWindowClaim,
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
   healthCheck,
   logFetchWindow,
+  releaseFetchWindowClaim,
   upsertCandles,
   updateIngestionState,
   wasWindowFetchedRecently,
   type Db,
 } from '../src/db.ts';
+import type { CandleSourceProvider, SourcedCandle } from '../src/types.ts';
 
-test('candle upserts reject invalid rows before SQL and preserve zero volume', async () => {
+const sourceRankFromUpsertSql = (
+  sql: string,
+  side: 'excluded' | 'existing',
+  provider: CandleSourceProvider,
+): number => {
+  const block =
+    side === 'excluded'
+      ? /case excluded\.source_provider([\s\S]*?)end\s*>=/.exec(sql)?.[1]
+      : />=\s*case existing\.source_provider([\s\S]*?)end/.exec(sql)?.[1];
+  assert.ok(block, `missing ${side} source-provider priority case`);
+  const ranks = new Map(
+    Array.from(block.matchAll(/when '([^']+)' then (-?\d+)/g), (match) => [
+      match[1]!,
+      Number(match[2]),
+    ]),
+  );
+  const rank = ranks.get(provider);
+  assert.notEqual(rank, undefined, `missing ${provider} rank in ${side} priority case`);
+  return rank!;
+};
+
+const upsertSqlAllowsSourceReplacement = (
+  sql: string,
+  incoming: CandleSourceProvider,
+  stored: CandleSourceProvider,
+): boolean => {
+  assert.match(
+    sql,
+    /where\s+case excluded\.source_provider[\s\S]*?end\s*>=\s*case existing\.source_provider/,
+  );
+  return (
+    sourceRankFromUpsertSql(sql, 'excluded', incoming) >=
+    sourceRankFromUpsertSql(sql, 'existing', stored)
+  );
+};
+
+test('candle upserts reject invalid rows and keep whole-row source arrays aligned', async () => {
   const calls: Array<{ text: string; values: unknown[] }> = [];
   const db = {
     query: async (text: string, values: unknown[]) => {
@@ -21,23 +61,308 @@ test('candle upserts reject invalid rows before SQL and preserve zero volume', a
       return { rowCount: 1, rows: [] };
     },
   } as unknown as Db;
-  const valid = {
+  const candles: SourcedCandle[] = [
+    {
+      time: 1_700_000_000_000,
+      open: 100,
+      high: 102,
+      low: 99,
+      close: 101,
+      volume: 0,
+      sourceProvider: 'external',
+    },
+    {
+      time: 1_700_086_400_000,
+      open: 200,
+      high: 205,
+      low: 190,
+      close: 204,
+      volume: 22,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: 1_700_172_800_000,
+      open: 300,
+      high: 310,
+      low: 295,
+      close: 306,
+      volume: 33,
+      sourceProvider: 'alpaca_sip',
+    },
+  ];
+
+  await assert.rejects(
+    upsertCandles(db, 'stocks', 'AAPL', '1d', [candles[0]!, { ...candles[0]!, high: 100 }]),
+    /Invalid candle.*high must be greater than or equal/,
+  );
+  assert.equal(calls.length, 0, 'the whole invalid batch is rejected before issuing SQL');
+
+  assert.equal(await upsertCandles(db, 'stocks', 'AAPL', '1d', candles), 1);
+  const [times, opens, highs, lows, closes, volumes, sourceProviders] = calls[0]!.values.slice(
+    3,
+  ) as Array<Array<number | CandleSourceProvider>>;
+  assert.deepEqual(
+    times!.map((time, index) => ({
+      time,
+      open: opens![index],
+      high: highs![index],
+      low: lows![index],
+      close: closes![index],
+      volume: volumes![index],
+      sourceProvider: sourceProviders![index],
+    })),
+    candles,
+  );
+  assert.deepEqual(volumes, [0, 22, 33], 'zero volume remains a valid aligned value');
+  assert.deepEqual(sourceProviders, ['external', 'yahoo', 'alpaca_sip']);
+});
+
+test('candle conflict SQL permits revisions and promotions but rejects SIP downgrades', async () => {
+  let sql = '';
+  const db = {
+    query: async (text: string) => {
+      sql = text;
+      return { rowCount: 1, rows: [] };
+    },
+  } as unknown as Db;
+  const candle: SourcedCandle = {
     time: 1_700_000_000_000,
     open: 100,
     high: 102,
     low: 99,
     close: 101,
-    volume: 0,
+    volume: 10,
+    sourceProvider: 'yahoo',
   };
 
-  await assert.rejects(
-    upsertCandles(db, 'stocks', 'AAPL', '1d', [valid, { ...valid, high: 100 }]),
-    /Invalid candle.*high must be greater than or equal/,
-  );
-  assert.equal(calls.length, 0, 'the whole invalid batch is rejected before issuing SQL');
+  await upsertCandles(db, 'stocks', 'AAPL', '1d', [candle]);
 
-  assert.equal(await upsertCandles(db, 'stocks', 'AAPL', '1d', [valid]), 1);
-  assert.deepEqual(calls[0]!.values[8], [0]);
+  assert.match(sql, /insert into public\.market_candles[\s\S]*source_provider/);
+  assert.match(sql, /source_provider = excluded\.source_provider/);
+  assert.equal(upsertSqlAllowsSourceReplacement(sql, 'yahoo', 'alpaca_sip'), false);
+  assert.equal(upsertSqlAllowsSourceReplacement(sql, 'external', 'alpaca_sip'), false);
+  assert.equal(upsertSqlAllowsSourceReplacement(sql, 'alpaca_sip', 'yahoo'), true);
+  assert.equal(upsertSqlAllowsSourceReplacement(sql, 'yahoo', 'yahoo'), true);
+  assert.equal(upsertSqlAllowsSourceReplacement(sql, 'alpaca_sip', 'alpaca_sip'), true);
+});
+
+test('live fetch-window completion preserves its bucket so the next bucket can claim', async () => {
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const claimRowCounts = [1, 0, 1];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      return {
+        rowCount: text.includes('insert into public.market_fetch_windows')
+          ? (claimRowCounts.shift() ?? 0)
+          : 1,
+        rows: [],
+      };
+    },
+  } as unknown as Db;
+  const bucketStart = 1_800_000_000_000;
+  const windowPoint = bucketStart - 8 * 24 * 60 * 60 * 1000;
+
+  const first = await claimFetchWindow(
+    db,
+    'stocks',
+    'UI',
+    '1d',
+    'yahoo',
+    windowPoint,
+    windowPoint,
+    bucketStart,
+    20_000,
+  );
+  assert.ok(first);
+  assert.equal(
+    await completeFetchWindowClaim(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      first,
+      bucketStart,
+      1,
+    ),
+    true,
+  );
+  assert.equal(
+    await claimFetchWindow(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      bucketStart,
+      20_000,
+    ),
+    null,
+  );
+  const next = await claimFetchWindow(
+    db,
+    'stocks',
+    'UI',
+    '1d',
+    'yahoo',
+    windowPoint,
+    windowPoint,
+    bucketStart + 10_000,
+    20_000,
+  );
+  assert.ok(next, 'a completion after the boundary must not suppress the next bucket');
+
+  assert.match(calls[0]!.text, /claim_bucket_start < excluded\.claim_bucket_start/);
+  assert.match(calls[0]!.text, /clock_timestamp\(\) \+ \$9/);
+  assert.deepEqual(calls[0]!.values.slice(0, 4), ['stocks', 'UI', '1d', 'yahoo']);
+  assert.equal(calls[0]!.values[7], bucketStart);
+  assert.match(calls[1]!.text, /set bars = \$9/);
+  assert.match(calls[1]!.text, /claim_token = \$7 and claim_bucket_start = \$8/);
+  assert.doesNotMatch(
+    calls[1]!.text.split(/\bwhere\b/)[0]!,
+    /claim_bucket_start\s*=/,
+    'completion retains the bucket identity',
+  );
+});
+
+test('stale owners cannot complete or release a replacement live-tail lease', async () => {
+  let currentToken: string | null = null;
+  const calls: string[] = [];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push(text);
+      if (text.includes('insert into public.market_fetch_windows')) {
+        currentToken = String(values[6]);
+        return { rowCount: 1, rows: [] };
+      }
+      const ownsClaim = currentToken === values[6];
+      if (ownsClaim) currentToken = null;
+      return { rowCount: ownsClaim ? 1 : 0, rows: [] };
+    },
+  } as unknown as Db;
+  const bucketStart = 1_800_000_000_000;
+  const windowPoint = bucketStart - 60_000;
+
+  const staleOwner = await claimFetchWindow(
+    db,
+    'stocks',
+    'UI',
+    '1d',
+    'yahoo',
+    windowPoint,
+    windowPoint,
+    bucketStart,
+    20_000,
+  );
+  const replacementOwner = await claimFetchWindow(
+    db,
+    'stocks',
+    'UI',
+    '1d',
+    'yahoo',
+    windowPoint,
+    windowPoint,
+    bucketStart + 10_000,
+    20_000,
+  );
+  assert.ok(staleOwner);
+  assert.ok(replacementOwner);
+
+  assert.equal(
+    await completeFetchWindowClaim(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      staleOwner,
+      bucketStart,
+      1,
+    ),
+    false,
+  );
+  assert.equal(
+    await releaseFetchWindowClaim(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      staleOwner,
+      bucketStart,
+    ),
+    false,
+  );
+  assert.equal(
+    await completeFetchWindowClaim(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      replacementOwner,
+      bucketStart + 10_000,
+      1,
+    ),
+    true,
+  );
+  assert.equal(currentToken, null);
+  const failedOwner = await claimFetchWindow(
+    db,
+    'stocks',
+    'UI',
+    '1d',
+    'yahoo',
+    windowPoint,
+    windowPoint,
+    bucketStart + 20_000,
+    20_000,
+  );
+  assert.ok(failedOwner);
+  assert.equal(
+    await releaseFetchWindowClaim(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      failedOwner,
+      bucketStart + 20_000,
+    ),
+    true,
+  );
+  assert.ok(
+    await claimFetchWindow(
+      db,
+      'stocks',
+      'UI',
+      '1d',
+      'yahoo',
+      windowPoint,
+      windowPoint,
+      bucketStart + 20_000,
+      20_000,
+    ),
+    'the released bucket is immediately retryable',
+  );
+  assert.match(calls[3]!, /claim_token = \$7 and claim_bucket_start = \$8/);
+  assert.match(calls[4]!, /update public\.market_fetch_windows/);
+  assert.doesNotMatch(calls[4]!, /delete from/);
+  assert.match(calls[6]!, /set claim_token = null,[\s\S]*claim_bucket_start = null/);
+  assert.doesNotMatch(calls[6]!, /delete from/);
 });
 
 test('readiness verifies market-data and durable backtest schema', async () => {
@@ -86,6 +411,10 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   assert.match(queries[0]!, /run\.end_before/);
   assert.match(queries[0]!, /trade\.trade_ordinal/);
   assert.match(queries[0]!, /trade\.trade/);
+  assert.match(queries[0]!, /fetch_window\.claim_token/);
+  assert.match(queries[0]!, /fetch_window\.claim_bucket_start/);
+  assert.match(queries[0]!, /fetch_window\.claim_expires_at/);
+  assert.match(queries[0]!, /candle\.source_provider/);
   assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
   assert.match(queries[1]!, /strategy_backtest_runs_date_window/);
   assert.match(queries[1]!, /strategy_backtest_runs_bars_v2/);

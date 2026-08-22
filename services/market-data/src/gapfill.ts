@@ -1,6 +1,11 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 import { config } from './config.ts';
 import {
+  claimFetchWindow,
+  completeFetchWindowClaim,
   logFetchWindow,
+  releaseFetchWindowClaim,
   selectBounds,
   selectLatestCandles,
   selectRangeCandles,
@@ -11,7 +16,11 @@ import {
   type Db,
 } from './db.ts';
 import { INTERVAL_MS, type Interval } from './intervals.ts';
-import { fetchStockCandlesWithProvider, getStockProviderMode } from './upstream/stocks.ts';
+import {
+  ALPACA_SIP_DELAY_MS,
+  fetchStockCandlesForPersistence,
+  getStockProviderMode,
+} from './upstream/stocks.ts';
 import { dedupeAndSort, filterValidProviderCandles, type Candle, type Venue } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -24,11 +33,15 @@ export interface GapRequest {
   end: number;
   // Explicit window start. Omitted means "the latest `limit` bars at or before end".
   start?: number;
+  // Current-chart reads must restate the cached tail even when its interval has
+  // not elapsed. Historical pagination leaves this false.
+  refreshTail?: boolean;
 }
 
 export interface FetchRange {
   start: number;
   end: number;
+  refreshTail?: true;
 }
 
 // Calendar padding when converting a bar count into a time window. Equity
@@ -42,7 +55,20 @@ export const calendarPadForInterval = (interval: Interval): number => {
 };
 
 export const paddedWindowStart = (request: GapRequest): number =>
-  request.end - Math.ceil(request.limit * INTERVAL_MS[request.interval] * calendarPadForInterval(request.interval));
+  request.end -
+  Math.ceil(
+    request.limit * INTERVAL_MS[request.interval] * calendarPadForInterval(request.interval),
+  );
+
+export const tailCorrectionStart = (interval: Interval, maxTime: number): number => {
+  const delayedSipLookbackMs =
+    ALPACA_SIP_DELAY_MS + INTERVAL_MS[interval] + config.tailRefreshBucketMs;
+  const lookbackMs =
+    interval === '1d'
+      ? 8 * 24 * 60 * 60 * 1000
+      : Math.max(4 * INTERVAL_MS[interval], delayedSipLookbackMs);
+  return Math.max(0, maxTime - lookbackMs);
+};
 
 /**
  * Decides which ranges must be fetched upstream before re-reading the cache.
@@ -58,14 +84,26 @@ export const planGapFill = (
   const fetches: FetchRange[] = [];
 
   if (bounds.count === 0 || bounds.minTime === null || bounds.maxTime === null) {
-    fetches.push({ start: Math.max(0, request.start ?? paddedWindowStart(request)), end: request.end });
+    fetches.push({
+      start: Math.max(0, request.start ?? paddedWindowStart(request)),
+      end: request.end,
+      ...(request.refreshTail ? { refreshTail: true } : {}),
+    });
     return fetches;
   }
 
-  // Tail: the newest cached bar is older than the staleness budget.
+  // Tail: live reads include the cached maximum so a forming/finalized provider
+  // bar can replace that exact row. Starting at maxTime + 1 permanently skipped
+  // same-timestamp revisions.
   const staleMs = Math.min(intervalMs, tailStaleCapMs);
-  if (bounds.maxTime < request.end - staleMs) {
-    fetches.push({ start: bounds.maxTime + 1, end: request.end });
+  if (request.refreshTail) {
+    fetches.push({
+      start: tailCorrectionStart(request.interval, bounds.maxTime),
+      end: request.end,
+      refreshTail: true,
+    });
+  } else if (bounds.maxTime < request.end - staleMs) {
+    fetches.push({ start: bounds.maxTime, end: request.end });
   }
 
   // Head: older bars than the cached minimum are wanted.
@@ -96,18 +134,94 @@ export interface LakeCandlesRequest {
   limit: number;
   end: number;
   start?: number;
+  refreshTail?: boolean;
   signal?: AbortSignal;
 }
 
 export interface LakeCandlesResult {
   candles: Candle[];
   source: 'db' | 'mixed' | 'upstream';
+  refresh: 'not-requested' | 'fresh' | 'degraded';
 }
+
+export interface FetchClaimIdentity {
+  start: number;
+  end: number;
+}
+
+/**
+ * Empty live bootstraps use a stable negative point instead of moving epoch
+ * timestamps. Equal coverage requests now contend across replicas and reuse
+ * one evidence row, while distinct implicit limits/explicit starts stay apart.
+ */
+export const bootstrapClaimIdentity = (
+  request: Pick<LakeCandlesRequest, 'interval' | 'limit' | 'start'>,
+): FetchClaimIdentity => {
+  const sentinel =
+    request.start === undefined
+      ? -Math.max(1, request.limit)
+      : -(Math.floor(request.start / INTERVAL_MS[request.interval]) + 1_000_000);
+  return { start: sentinel, end: sentinel };
+};
 
 const readCached = (db: Db, request: LakeCandlesRequest): Promise<Candle[]> =>
   request.start !== undefined
-    ? selectRangeCandles(db, request.venue, request.symbol, request.interval, request.start, request.end)
-    : selectLatestCandles(db, request.venue, request.symbol, request.interval, request.end, request.limit);
+    ? selectRangeCandles(
+        db,
+        request.venue,
+        request.symbol,
+        request.interval,
+        request.start,
+        request.end,
+      )
+    : selectLatestCandles(
+        db,
+        request.venue,
+        request.symbol,
+        request.interval,
+        request.end,
+        request.limit,
+      );
+
+const waitForClaimedBootstrap = async (
+  db: Db,
+  request: LakeCandlesRequest,
+  claim: FetchClaimIdentity,
+): Promise<void> => {
+  const timeoutSignal = AbortSignal.timeout(config.liveTailFetchTimeoutMs);
+  const waitSignal = request.signal
+    ? AbortSignal.any([request.signal, timeoutSignal])
+    : timeoutSignal;
+
+  while (!waitSignal.aborted) {
+    if ((await readCached(db, request)).length > 0) return;
+    const completed = await Promise.all(
+      (['yahoo', 'alpaca'] as const).map((provider) =>
+        wasWindowFetchedRecently(
+          db,
+          request.venue,
+          request.symbol,
+          request.interval,
+          provider,
+          claim.start,
+          claim.end,
+          config.fetchWindowCooldownMs,
+        ),
+      ),
+    );
+    if (completed.some(Boolean)) return;
+    try {
+      await delay(50, undefined, { signal: waitSignal });
+    } catch {
+      request.signal?.throwIfAborted();
+      break;
+    }
+  }
+
+  throw new Error(
+    `Timed out waiting for the claimed bootstrap of ${request.symbol} ${request.interval}.`,
+  );
+};
 
 const boundsOf = (candles: readonly Candle[]): CandleBounds => ({
   count: candles.length,
@@ -120,8 +234,8 @@ const boundsOf = (candles: readonly Candle[]): CandleBounds => ({
  * head/tail from upstream (unless the same window was fetched inside the
  * cooldown), persists everything fetched, then re-reads and returns.
  *
- * Throws only when the cache is empty and every upstream fetch failed — the
- * caller (app route) then falls back to its own direct upstream path.
+ * Throws only when the cache is empty and every upstream fetch failed. Callers
+ * fail closed rather than bypassing the persistence boundary.
  */
 export const getLakeCandles = async (
   db: Db,
@@ -131,16 +245,68 @@ export const getLakeCandles = async (
   const initial = await readCached(db, request);
   request.signal?.throwIfAborted();
   const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
-  const providerMode = getStockProviderMode(request.symbol, request.interval);
+  const providerMode = getStockProviderMode(request.symbol, request.interval, request.end);
 
   let upserted = 0;
   let failed = 0;
+  let degraded = false;
   if (fetches.length > 0) {
     const settled = await Promise.allSettled(
       fetches.map(async (range) => {
         request.signal?.throwIfAborted();
+        // Once a series exists, every live correction for this symbol/timeframe
+        // shares one stable claim regardless of a moving tail start or request
+        // limit. An empty-series bootstrap stays range-specific: a small SSE
+        // bootstrap must not suppress a simultaneous wider history request.
+        const populatedTailCorrection = range.refreshTail === true && initial.length > 0;
+        const bootstrapClaim = bootstrapClaimIdentity(request);
+        const claimStart = populatedTailCorrection ? 0 : bootstrapClaim.start;
+        const claimEnd = populatedTailCorrection ? 0 : bootstrapClaim.end;
+        const claimProvider = 'yahoo' as const;
+        const tailBucketStart =
+          Math.floor(Date.now() / config.tailRefreshBucketMs) * config.tailRefreshBucketMs;
+        if (range.refreshTail && initial.length === 0) {
+          const recentlyCompleted = await Promise.all(
+            (['yahoo', 'alpaca'] as const).map((provider) =>
+              wasWindowFetchedRecently(
+                db,
+                request.venue,
+                request.symbol,
+                request.interval,
+                provider,
+                claimStart,
+                claimEnd,
+                config.fetchWindowCooldownMs,
+              ),
+            ),
+          );
+          if (recentlyCompleted.some(Boolean)) return 0;
+        }
+        const tailClaimToken = range.refreshTail
+          ? await claimFetchWindow(
+              db,
+              request.venue,
+              request.symbol,
+              request.interval,
+              claimProvider,
+              claimStart,
+              claimEnd,
+              tailBucketStart,
+              config.tailRefreshLeaseMs,
+            )
+          : null;
+        if (range.refreshTail && tailClaimToken === null) {
+          if (initial.length === 0) {
+            await waitForClaimedBootstrap(db, request, {
+              start: claimStart,
+              end: claimEnd,
+            });
+          }
+          return 0;
+        }
         if (
-          await wasWindowFetchedRecently(
+          !range.refreshTail &&
+          (await wasWindowFetchedRecently(
             db,
             request.venue,
             request.symbol,
@@ -149,60 +315,121 @@ export const getLakeCandles = async (
             range.start,
             range.end,
             config.fetchWindowCooldownMs,
-          )
+          ))
         ) {
           return 0;
         }
-        request.signal?.throwIfAborted();
-        const result = await fetchStockCandlesWithProvider(
-          request.symbol,
-          request.interval,
-          range.start,
-          range.end,
-          request.limit,
-          config.fetchTimeoutMs,
-          request.signal,
-        );
-        request.signal?.throwIfAborted();
-        const candles = dedupeAndSort(
-          filterValidProviderCandles(result.candles, {
-            venue: request.venue,
-            symbol: request.symbol,
-            interval: request.interval,
-            provider: result.provider,
-          }),
-        );
-        const rows = await upsertCandles(
-          db,
-          request.venue,
-          request.symbol,
-          request.interval,
-          candles,
-        );
-        if (candles.length > 0) {
-          await updateIngestionState(
+
+        try {
+          request.signal?.throwIfAborted();
+          const fetchTimeoutMs = range.refreshTail
+            ? config.liveTailFetchTimeoutMs
+            : config.fetchTimeoutMs;
+          const fetchSignal = range.refreshTail
+            ? AbortSignal.any(
+                request.signal
+                  ? [request.signal, AbortSignal.timeout(fetchTimeoutMs)]
+                  : [AbortSignal.timeout(fetchTimeoutMs)],
+              )
+            : request.signal;
+          const result = await fetchStockCandlesForPersistence(
+            request.symbol,
+            request.interval,
+            range.start,
+            range.end,
+            request.limit,
+            fetchTimeoutMs,
+            fetchSignal,
+          );
+          if (result.degraded) degraded = true;
+          request.signal?.throwIfAborted();
+          const candles = dedupeAndSort(
+            filterValidProviderCandles(result.candles, {
+              venue: request.venue,
+              symbol: request.symbol,
+              interval: request.interval,
+              provider: result.providers.join('+'),
+            }),
+          );
+          const rows = await upsertCandles(
             db,
             request.venue,
             request.symbol,
             request.interval,
-            candles[0]!.time,
-            candles[candles.length - 1]!.time,
-            result.coverageStart,
-            result.coverageEnd,
-            INTERVAL_MS[request.interval],
+            candles,
           );
+          if (candles.length > 0) {
+            await updateIngestionState(
+              db,
+              request.venue,
+              request.symbol,
+              request.interval,
+              candles[0]!.time,
+              candles[candles.length - 1]!.time,
+              result.coverageStart,
+              result.coverageEnd,
+              INTERVAL_MS[request.interval],
+            );
+          }
+          await Promise.all(
+            result.providers.map((provider) => {
+              const evidenceRangeStart = range.refreshTail ? claimStart : result.coverageStart;
+              const evidenceRangeEnd = range.refreshTail ? claimEnd : result.coverageEnd;
+              return tailClaimToken !== null && provider === claimProvider
+                ? completeFetchWindowClaim(
+                    db,
+                    request.venue,
+                    request.symbol,
+                    request.interval,
+                    provider,
+                    claimStart,
+                    claimEnd,
+                    tailClaimToken,
+                    tailBucketStart,
+                    candles.length,
+                  )
+                : logFetchWindow(
+                    db,
+                    request.venue,
+                    request.symbol,
+                    request.interval,
+                    provider,
+                    evidenceRangeStart,
+                    evidenceRangeEnd,
+                    candles.length,
+                  );
+            }),
+          );
+          if (tailClaimToken !== null && !result.providers.includes(claimProvider)) {
+            await releaseFetchWindowClaim(
+              db,
+              request.venue,
+              request.symbol,
+              request.interval,
+              claimProvider,
+              claimStart,
+              claimEnd,
+              tailClaimToken,
+              tailBucketStart,
+            );
+          }
+          return rows;
+        } catch (error) {
+          if (tailClaimToken !== null) {
+            await releaseFetchWindowClaim(
+              db,
+              request.venue,
+              request.symbol,
+              request.interval,
+              claimProvider,
+              claimStart,
+              claimEnd,
+              tailClaimToken,
+              tailBucketStart,
+            );
+          }
+          throw error;
         }
-        await logFetchWindow(
-          db,
-          request.venue,
-          request.symbol,
-          request.interval,
-          result.provider,
-          result.coverageStart,
-          result.coverageEnd,
-          candles.length,
-        );
-        return rows;
       }),
     );
 
@@ -219,15 +446,17 @@ export const getLakeCandles = async (
     }
   }
 
-  if (initial.length === 0 && failed === fetches.length && fetches.length > 0) {
-    throw new Error(`No cached candles and upstream failed for ${request.symbol} ${request.interval}.`);
-  }
-
   request.signal?.throwIfAborted();
   const finalCandles = fetches.length === 0 ? initial : await readCached(db, request);
   request.signal?.throwIfAborted();
+  if (finalCandles.length === 0 && failed === fetches.length && fetches.length > 0) {
+    throw new Error(
+      `No cached candles and upstream failed for ${request.symbol} ${request.interval}.`,
+    );
+  }
   return {
     candles: finalCandles,
     source: upserted > 0 ? (initial.length === 0 ? 'upstream' : 'mixed') : 'db',
+    refresh: !request.refreshTail ? 'not-requested' : failed > 0 || degraded ? 'degraded' : 'fresh',
   };
 };
