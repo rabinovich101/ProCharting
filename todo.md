@@ -4643,3 +4643,57 @@ zoom, touch pinch, replay, and reset behavior do not change.
 - Independent review found no math, fallback, regression, or React performance issue. Generated
   Next.js, Pagefind, and Playwright artifacts were removed; the user's earnings-event work and
   `output/` directory remain untouched and outside this task's commit.
+
+# Add the missing drawing-rail/chart divider — 2026-08-22
+
+## Goal and design decision
+
+The chart is a dense financial workstation for active traders, and this surface's job is to keep
+controls legible without competing with price data. The top command bar already establishes that
+hierarchy with a one-pixel `--border-subtle` boundary and a restrained accent-tinted powered edge,
+but the left drawing-tool rail currently meets the plot with no corresponding vertical boundary.
+
+Keep the existing token system (`--surface-0`, `--surface-1`, `--border-subtle`, `--accent`) and all
+existing typography. Rotate the established top boundary rather than introducing a new color or
+component:
+
+```text
+[                  top controls                  ]
+--------------------------------------------------
+[ drawing tools ] | [           chart           ]
+```
+
+The characteristic lime/purple identity remains concentrated in the existing accent system; the
+new line is structural, not decorative. The smallest implementation is a right border and matching
+one-pixel horizontal shadow on `.drawing-tool-rail`, which already owns the full-height boundary in
+desktop and compact layouts.
+
+## Checklist
+
+- [x] Inspect the chart-stage composition, existing top-bar boundary, theme tokens, compact layout,
+      and working-tree state; confirm the change is presentation-only and isolate unrelated edits.
+- [x] Add the matching vertical boundary to the drawing-tool rail without changing its width or the
+      chart grid layout.
+- [x] Document the rail's visual-boundary contract beside its existing architecture description.
+- [x] Run scoped CSS formatting/diff checks and a production build.
+- [x] Verify desktop and compact layouts in Playwright, inspect computed styles plus browser
+      console/network DevTools, and remove generated screenshots/artifacts.
+- [x] Review the scoped diff, complete the review below, commit, push, and confirm unrelated user
+      changes remain untouched.
+
+## Review
+
+- The drawing rail now mirrors the command bar with the same one-pixel `--border-subtle` rule and
+  12% accent-tinted powered edge, rotated vertically. It introduces no new token or one-off color.
+- The border remains inside the existing border-box: Playwright measured the desktop rail at 52px
+  and the compact rail at 50px, with the chart grid touching the rail at a zero-pixel gap and no
+  horizontal overflow at either 1440×900 or 390×844.
+- Computed styles matched the top boundary exactly: both use a one-pixel solid theme border and the
+  same accent shadow; only the shadow axis differs (`1px 0` for the rail, `0 1px` for the top bar).
+- The production build, scoped Prettier check, and `git diff --check` passed. The browser console had
+  no warnings or errors; all chart/data requests in the local server log succeeded apart from the
+  existing optional `/api/indicators` 503 when its Supabase service is intentionally unconfigured.
+- This remains static CSS, so it adds no React state, component, event handler, bundle work, or
+  re-render cost. The existing light/dark theme variables continue to own the actual boundary color.
+- The temporary browser tab, development server, `.next`, Pagefind output, and in-memory screenshots
+  were removed. The user's earnings-event work and `output/` directory remain untouched.
