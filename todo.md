@@ -4588,3 +4588,58 @@ view-range model, live-edge following, history backfill, replay focus, and manua
   503 when its backing service is unconfigured.
 - Build, Pagefind, Playwright, and screenshot artifacts were removed. The user's in-progress
   earnings-event files and `output/` directory remain untouched and outside this task's commit.
+
+# Preserve the latest candle position during wheel zoom — 2026-08-22
+
+## Goal and root cause
+
+When the newest candle is visible anywhere in the plot, vertical mouse-wheel zoom must keep that
+candle's center at the same on-screen x-coordinate. Today the handler anchors every zoom to the
+logical right edge. Its fixed number of future slots therefore consumes a larger share of the plot
+while zooming in and pushes a newest candle near the middle leftward; the bug is merely hard to see
+when the newest candle already sits close to the price axis.
+
+The smallest safe fix is to calculate the newest candle's normalized position before zooming and
+derive the new logical start from that same position. If the newest candle is outside the viewport,
+keep the existing right-edge anchor so historical exploration, horizontal wheel pan, price-scale
+zoom, touch pinch, replay, and reset behavior do not change.
+
+## Checklist
+
+- [x] Confirm the recording's before/after behavior and compare the intended wheel-zoom invariant
+      with TradingView.
+- [x] Preserve a visible newest candle's normalized x-position through vertical wheel zoom while
+      retaining the existing off-screen and non-time-zoom paths.
+- [x] Add a focused Playwright regression that moves the newest candle away from the right edge,
+      zooms in and out, and proves its screen position remains stable.
+- [x] Update `ARCHITECTURE.md` with the corrected wheel-anchor contract without disturbing the
+      user's in-progress earnings documentation.
+- [x] Run focused TypeScript, lint, formatting, diff, Playwright, production-build, and live browser
+      DevTools checks.
+- [x] Review the scoped diff, complete the review below, remove generated artifacts, commit, push,
+      and confirm unrelated work remains uncommitted.
+
+## Review
+
+- The recording confirms the newest candle is pushed from mid-chart almost entirely off the left
+  edge as fixed future slots widen in pixels. TradingView's ordinary wheel mode preserves the same
+  bar-based right offset and also drifts; its Command-modified mode anchors the cursor instead. This
+  implementation follows the requested stronger rule and anchors the visible newest candle
+  regardless of cursor location.
+- Vertical wheel zoom now solves the next logical start from the newest candle center's pre-zoom
+  ratio. If that center is off-screen, it retains the prior right-edge expression exactly;
+  horizontal/Shift-wheel pan, price-scale zoom, touch pinch, replay, and reset are unchanged.
+- A focused Chromium regression pans the newest candle from 80% to near mid-chart and proves both
+  zoom directions change density while moving the anchor by less than 0.5 CSS pixel. The existing
+  initial-position and navigation-control tests pass alongside it.
+- Verification passed: app TypeScript, changed-runtime ESLint, scoped formatting,
+  `git diff --check`, the complete app unit suite, three focused Chromium tests, and the production
+  build. Whole-file test lint still reports only the pre-existing unused
+  `priceScaleLabelCountBeforeIndicators` variable outside this task's hunk.
+- Production browser/DevTools verification used 3,293 live BTC daily candles: after dragging the
+  newest candle to 56.166% of the plot, zooming 4,116 → 2,547 → 1,576 visible bars and back held its
+  x-coordinate at 844.50px with less than 0.003px measured drift. Page scroll stayed at zero, and
+  console/page errors were empty; `/api/indicators` retained its known optional unconfigured 503.
+- Independent review found no math, fallback, regression, or React performance issue. Generated
+  Next.js, Pagefind, and Playwright artifacts were removed; the user's earnings-event work and
+  `output/` directory remain untouched and outside this task's commit.
