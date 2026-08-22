@@ -9,7 +9,8 @@ interface IndicatorTemplateSummary {
 
 interface AuthenticatedChartCommandsProps<Template extends IndicatorTemplateSummary> {
   headerPanel: HeaderPanelKey | null;
-  toggleHeaderPanel: (panel: 'templates' | 'alert') => void;
+  toggleHeaderPanel: (panel: 'templates') => void;
+  onCreateAlert: () => void;
   setHeaderPanel: (panel: 'templateSave' | 'templateOpen') => void;
   indicatorTemplates: Template[];
   applyIndicatorTemplate: (template: Template) => void;
@@ -30,6 +31,7 @@ interface AuthenticatedChartCommandsProps<Template extends IndicatorTemplateSumm
 export function AuthenticatedChartCommands<Template extends IndicatorTemplateSummary>({
   headerPanel,
   toggleHeaderPanel,
+  onCreateAlert,
   setHeaderPanel,
   indicatorTemplates,
   applyIndicatorTemplate,
@@ -99,11 +101,11 @@ export function AuthenticatedChartCommands<Template extends IndicatorTemplateSum
       </div>
       <button
         type="button"
-        className="tool-toggle tv-command-with-text desktop-header-command"
+        className="tool-toggle tv-command-with-text desktop-header-command mobile-alert-command"
         aria-label="Create alert"
         title="Create alert"
-        data-active={headerPanel === 'alert'}
-        onClick={() => toggleHeaderPanel('alert')}
+        aria-haspopup="dialog"
+        onClick={onCreateAlert}
       >
         <HeaderIcon name="alert" />
         <span>Alert</span>

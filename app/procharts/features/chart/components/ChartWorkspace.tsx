@@ -90,6 +90,10 @@ const AuthDialog = dynamic(
   () => import('@/features/auth/components/AuthDialog').then((module) => module.AuthDialog),
   { ssr: false }
 );
+const ChartAlertDialog = dynamic(
+  () => import('@/features/chart/components/chart-alert-dialog').then((module) => module.ChartAlertDialog),
+  { ssr: false }
+);
 // The generated picker catalogs stay behind the rail's existing `icon-tools`
 // render guard, so neither the component nor its catalog chunk loads initially.
 const IconToolMenu = dynamic(
@@ -145,6 +149,13 @@ import {
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
+import {
+  createChartAlertIndicatorSourceId,
+  type ChartAlert,
+  type ChartAlertDraft,
+  type ChartAlertSource,
+} from '@/features/chart/lib/chart-alerts';
+import { useChartAlerts, type ChartAlertRuntimeSnapshot } from '@/features/chart/lib/use-chart-alerts';
 import { usePriceScaleSettingsMenuController } from '@/features/chart/lib/use-price-scale-settings-menu-controller';
 import { useWidgetbarResizeController } from '@/features/chart/lib/use-widgetbar-resize-controller';
 import {
@@ -361,7 +372,7 @@ import { ChartPrimaryControls } from './chart-primary-controls';
 import { ChartStage } from './chart-stage';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
 import { ChartSettingsDialog } from './chart-settings-dialog';
-import { BrokerDialog, FeatureDialog, type FeatureDialogCopy } from './header-misc-dialogs';
+import { BrokerDialog } from './header-misc-dialogs';
 import {
   WatchlistAdvancedView,
   WatchlistNameDialog,
@@ -385,6 +396,7 @@ import { useStockEarningsEvents } from '../lib/use-stock-earnings-events';
 import { ReplayToolbar } from './replay-toolbar';
 import { Widgetbar } from './widgetbar';
 import { ContentToolDialog } from './content-tool-dialog';
+import { ChartAlertToast } from './chart-alert-toast';
 import { WidgetbarAlertsPage, type WidgetbarAlertsTab } from './widgetbar-alerts';
 import { WidgetbarDataWindow } from './widgetbar-data-window';
 import {
@@ -961,13 +973,13 @@ const AUTH_ACTION_LABELS: Partial<Record<HeaderPanelKey | QuickActionId, string>
   trade: 'broker trading',
   publish: 'publishing',
 };
-const FEATURE_DIALOGS: Record<'alert', FeatureDialogCopy> = {
-  alert: {
-    title: 'Never miss a trade again',
-    eyebrow: 'Create alert',
-    body: 'Get notified when price, indicators, or drawing levels meet the condition you care about.',
-  },
+const PRICE_CLOSE_ALERT_SOURCE: ChartAlertSource = {
+  id: 'price.close',
+  label: 'Price',
+  kind: 'price',
 };
+const VOLUME_ALERT_SOURCE: ChartAlertSource = { id: 'volume', label: 'Volume', kind: 'volume' };
+const EMPTY_CHART_ALERT_SNAPSHOTS: readonly ChartAlertRuntimeSnapshot[] = [];
 
 const TIMEFRAME_OPTIONS: Array<MenuOption<string>> = [
   { value: '1m', label: '1m', description: '1 minute' },
@@ -4926,6 +4938,8 @@ function ChartWorkspaceContent() {
   const widgetbarPage = useChartWorkspaceStore((state) => state.widgetbarPage);
   const setWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
+  const [alertDialogOpen, setAlertDialogOpen] = useState(false);
+  const [editingAlert, setEditingAlert] = useState<ChartAlert | null>(null);
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [strategyLabOpen, setStrategyLabOpen] = useState(false);
   const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
@@ -5222,12 +5236,6 @@ function ChartWorkspaceContent() {
       );
       window.setTimeout(() => setWatchlistShareStatus(''), 2000);
     }
-  };
-
-  const handleAddAlertOnList = () => {
-    if (!requireWatchlistAuth()) return;
-    setWatchlistMenuOpen(false);
-    setWidgetbarPage('alerts');
   };
 
   const openWatchlistPicker = () => {
@@ -6164,6 +6172,100 @@ function ChartWorkspaceContent() {
     indicatorSeriesCacheRef.current = nextCache;
     return nextCache.map((cache) => cache.seriesById);
   }, [displayPanes, paneIndicatorsByPane]);
+  const chartAlertSnapshots = useMemo<ChartAlertRuntimeSnapshot[]>(() => {
+    return displayPanes.map((pane, paneIndex) => {
+      const currentIndex = pane.candles.length - 1;
+      const previousIndex = currentIndex - 1;
+      const currentCandle = pane.candles[currentIndex];
+      const previousCandle = pane.candles[previousIndex];
+      const currentValues: Record<string, number | null | undefined> = {
+        [PRICE_CLOSE_ALERT_SOURCE.id]: currentCandle?.close,
+        [VOLUME_ALERT_SOURCE.id]: currentCandle?.volume,
+      };
+      const previousValues: Record<string, number | null | undefined> = {
+        [PRICE_CLOSE_ALERT_SOURCE.id]: previousCandle?.close,
+        [VOLUME_ALERT_SOURCE.id]: previousCandle?.volume,
+      };
+      const sources: ChartAlertSource[] = [PRICE_CLOSE_ALERT_SOURCE, VOLUME_ALERT_SOURCE];
+      const computedByIndicatorId = paneIndicatorSeries[paneIndex] ?? {};
+
+      for (const indicator of paneIndicatorsByPane[paneIndex] ?? []) {
+        if (!indicator.visible) continue;
+        const computed = computedByIndicatorId[indicator.id];
+        if (!computed) continue;
+        const indicatorLabel = getIndicatorLegendName(indicator, pane.symbol);
+
+        computed.lines.forEach((line, lineIndex) => {
+          if (line.hidden) return;
+          const sourceId = createChartAlertIndicatorSourceId(
+            indicator.definitionId,
+            `${indicatorLabel} · ${line.label}`,
+            lineIndex
+          );
+          sources.push({
+            id: sourceId,
+            label: `${indicatorLabel} · ${line.label}`,
+            kind: 'indicator',
+            indicatorId: indicator.id,
+            lineIndex,
+          });
+          currentValues[sourceId] = line.values[currentIndex];
+          previousValues[sourceId] = line.values[previousIndex];
+        });
+
+        if (computed.histogram) {
+          const lineIndex = computed.lines.length;
+          const sourceId = createChartAlertIndicatorSourceId(
+            indicator.definitionId,
+            `${indicatorLabel} · Histogram`,
+            lineIndex
+          );
+          sources.push({
+            id: sourceId,
+            label: `${indicatorLabel} · Histogram`,
+            kind: 'indicator',
+            indicatorId: indicator.id,
+            lineIndex,
+          });
+          currentValues[sourceId] = computed.histogram[currentIndex];
+          previousValues[sourceId] = computed.histogram[previousIndex];
+        }
+      }
+
+      const symbolOption = getSymbolSearchOption(pane.symbol, symbolSearchOptions);
+      return {
+        symbol: pane.symbol,
+        interval: pane.timeframe,
+        ticker: stripExchangePrefix(pane.symbol),
+        exchange: symbolOption.exchange || VENUE_EXCHANGE_LABEL[getSymbolVenue(pane.symbol)],
+        currency: symbolOption.quote,
+        time: currentCandle?.time,
+        candle: currentCandle,
+        current: currentValues,
+        previous: previousValues,
+        sources,
+      };
+    });
+  }, [displayPanes, paneIndicatorSeries, paneIndicatorsByPane, symbolSearchOptions]);
+  const {
+    alerts: chartAlerts,
+    logs: chartAlertLogs,
+    monitoredAlertIds,
+    persistenceError: chartAlertPersistenceError,
+    toast: chartAlertToast,
+    createAlert,
+    updateAlert,
+    deleteAlert,
+    pauseAlert,
+    resumeAlert,
+    clearLogs: clearChartAlertLogs,
+    dismissToast: dismissChartAlertToast,
+    requestBrowserNotificationPermission,
+    enableSound: enableChartAlertSound,
+  } = useChartAlerts(
+    authUser?.id ?? null,
+    isAuthenticated && !replay ? chartAlertSnapshots : EMPTY_CHART_ALERT_SNAPSHOTS
+  );
   // A render is the coarse "something the canvas draws may have changed" signal. It is
   // deliberately unconditional: the canvas reads a dozen refs that mirror state, and
   // pinning the repaint to a dep list is exactly what would strand replay steps and live
@@ -15288,10 +15390,69 @@ function ChartWorkspaceContent() {
     openAuthPanel('signup', AUTH_ACTION_LABELS[actionId] ?? 'account tools');
     return false;
   };
+  const closeAlertDialog = () => {
+    setAlertDialogOpen(false);
+    setEditingAlert(null);
+  };
+  const openCreateAlert = () => {
+    if (!requireAuthenticatedAction('alert')) return;
+    closeHeaderOverlays();
+    setEditingAlert(null);
+    setAlertDialogOpen(true);
+  };
+  const openEditAlert = (alert: ChartAlert) => {
+    if (!requireAuthenticatedAction('alert')) return;
+    closeHeaderOverlays();
+    setEditingAlert(alert);
+    setAlertDialogOpen(true);
+  };
+  const saveChartAlert = async (draft: ChartAlertDraft) => {
+    // Start both capability requests inside the same submit gesture. Awaiting sound before
+    // requesting notification permission can consume transient browser activation.
+    const soundRequest = draft.notifications.sound.enabled
+      ? enableChartAlertSound()
+      : Promise.resolve(true);
+    const notificationRequest = draft.notifications.browser
+      ? requestBrowserNotificationPermission()
+      : Promise.resolve(null);
+    const [soundEnabled, permission] = await Promise.all([soundRequest, notificationRequest]);
+    if (!soundEnabled) {
+      throw new Error('Sound could not be enabled in this browser. Turn off Play sound and try again.');
+    }
+    if (draft.notifications.browser && permission !== null) {
+      if (permission !== 'granted') {
+        throw new Error(
+          permission === 'denied'
+            ? 'Browser notifications are blocked. Allow them for this site or turn the option off.'
+            : 'Browser notifications are not supported here. Turn the option off and try again.'
+        );
+      }
+    }
+    if (editingAlert) {
+      await updateAlert(editingAlert.id, draft);
+    } else {
+      await createAlert(draft);
+    }
+  };
+  const toggleChartAlertPaused = (alertId: string) => {
+    const alert = chartAlerts.find((candidate) => candidate.id === alertId);
+    if (!alert || !requireAuthenticatedAction('alert')) return;
+    if (alert.paused) {
+      void resumeAlert(alertId);
+    } else {
+      void pauseAlert(alertId);
+    }
+  };
+  const handleAddAlertOnList = () => {
+    setWatchlistMenuOpen(false);
+    openCreateAlert();
+  };
   const handleSignOut = async () => {
     // Drawings stay on the chart after signing out — drawing is part of the free
     // tier, so there is nothing here to tear down.
     closeHeaderOverlays();
+    closeAlertDialog();
+    dismissChartAlertToast();
     clearChartHistory();
 
     if (!supabase) {
@@ -16002,6 +16163,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       return;
     }
 
+    if (actionId === 'alert') {
+      openCreateAlert();
+      return;
+    }
+
     if (actionId === 'replay') {
       setOpenMenu(null);
       openReplay();
@@ -16018,7 +16184,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       actionId === 'layout' ||
       actionId === 'settings' ||
       actionId === 'snapshot' ||
-      actionId === 'alert' ||
       actionId === 'trade' ||
       actionId === 'publish'
     ) {
@@ -16515,6 +16680,15 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
 
   const renderAlertsPage = () => (
     <WidgetbarAlertsPage
+      alerts={chartAlerts}
+      logs={chartAlertLogs}
+      monitoredAlertIds={monitoredAlertIds}
+      persistenceError={chartAlertPersistenceError}
+      onCreateAlert={openCreateAlert}
+      onEditAlert={openEditAlert}
+      onTogglePaused={toggleChartAlertPaused}
+      onDeleteAlert={deleteAlert}
+      onClearLogs={clearChartAlertLogs}
       widgetbarAlertsTab={widgetbarAlertsTab}
       setWidgetbarAlertsTab={setWidgetbarAlertsTab}
     />
@@ -16686,7 +16860,30 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       </>
     );
   };
-  const featureDialog = headerPanel === 'alert' ? FEATURE_DIALOGS[headerPanel] : null;
+  const alertDialogSnapshot = editingAlert
+    ? chartAlertSnapshots.find(
+        (snapshot) => snapshot.symbol === editingAlert.symbol && snapshot.interval === editingAlert.interval
+      )
+    : chartAlertSnapshots[activePaneIndex] ?? chartAlertSnapshots[0];
+  const alertDialogFallbackSources = editingAlert
+    ? Array.from(
+        new Map(
+          [PRICE_CLOSE_ALERT_SOURCE, VOLUME_ALERT_SOURCE, ...editingAlert.conditions.map((condition) => condition.source)].map(
+            (source) => [source.id, source]
+          )
+        ).values()
+      )
+    : [PRICE_CLOSE_ALERT_SOURCE, VOLUME_ALERT_SOURCE];
+  const alertDialogSources = alertDialogSnapshot?.sources ?? alertDialogFallbackSources;
+  const alertDialogPrice = alertDialogSnapshot?.current[PRICE_CLOSE_ALERT_SOURCE.id];
+  const alertDialogCurrentPrice =
+    typeof alertDialogPrice === 'number' && Number.isFinite(alertDialogPrice) ? alertDialogPrice : 0;
+  const alertDialogSymbol = {
+    symbol: editingAlert?.symbol ?? alertDialogSnapshot?.symbol ?? activeSymbol,
+    exchange: editingAlert?.exchange ?? alertDialogSnapshot?.exchange,
+    interval: editingAlert?.interval ?? alertDialogSnapshot?.interval ?? activeTimeframe,
+    currency: editingAlert?.currency ?? alertDialogSnapshot?.currency,
+  };
 
   return (
     <main className="chart-terminal" data-theme={theme}>
@@ -16723,6 +16920,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             <AuthenticatedChartCommands
               headerPanel={headerPanel}
               toggleHeaderPanel={toggleHeaderPanel}
+              onCreateAlert={openCreateAlert}
               setHeaderPanel={setHeaderPanel}
               indicatorTemplates={indicatorTemplates}
               applyIndicatorTemplate={applyIndicatorTemplate}
@@ -16848,9 +17046,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               closeWatchlistAdvancedView={closeWatchlistAdvancedView}
             />
           )}
-          {featureDialog && (
-            <FeatureDialog featureDialog={featureDialog} closeHeaderOverlays={closeHeaderOverlays} />
-          )}
           {headerPanel === 'trade' && (
             <BrokerDialog
               selectedBroker={selectedBroker}
@@ -16907,6 +17102,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           )}
         </div>
       </header>
+
+      {alertDialogOpen && isAuthenticated ? (
+        <ChartAlertDialog
+          currentSymbol={alertDialogSymbol}
+          currentPrice={alertDialogCurrentPrice}
+          sources={alertDialogSources}
+          existingAlert={editingAlert}
+          onSave={saveChartAlert}
+          onClose={closeAlertDialog}
+        />
+      ) : null}
 
       <ChartStage
         activeDrawingTool={activeDrawingTool}
@@ -16999,6 +17205,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         toggleScalePriceChartOnly={toggleScalePriceChartOnly}
         zoomPaneView={zoomPaneView}
       />
+      <ChartAlertToast toast={chartAlertToast} onDismiss={dismissChartAlertToast} />
     </main>
   );
 }
