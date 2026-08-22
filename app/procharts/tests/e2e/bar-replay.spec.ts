@@ -128,6 +128,15 @@ const clearChartHover = async (page: Page) => {
   await page.mouse.move(5, 5);
 };
 
+const readLatestCandleRatio = (page: Page) =>
+  page.locator('canvas.chart-canvas').first().evaluate((node) => {
+    const candleCount = Number(node.dataset.candleCount);
+    const viewStart = Number(node.dataset.viewStart);
+    const viewEnd = Number(node.dataset.viewEnd);
+
+    return (candleCount - 0.5 - viewStart) / (viewEnd - viewStart);
+  });
+
 const readLegendOhlc = async (page: Page) => {
   const text = (await legendText(page).innerText()).replace(/\n/g, ' ');
   const match = text.match(/O\s*([\d,.]+)\s*H\s*([\d,.]+)\s*L\s*([\d,.]+)\s*C\s*([\d,.]+)/);
@@ -164,6 +173,7 @@ test.describe('bar replay', () => {
     await page.getByRole('menuitemradio', { name: 'First available date' }).click();
 
     await expect(replayBar(page).getByRole('button', { name: 'Forward', exact: true })).toBeEnabled();
+    await expect.poll(() => readLatestCandleRatio(page)).toBeCloseTo(0.8, 2);
 
     // The oldest bar is the cursor, so the chart shows exactly one bar.
     await clearChartHover(page);
@@ -175,6 +185,7 @@ test.describe('bar replay', () => {
     for (let step = 0; step < 3; step += 1) {
       await replayBar(page).getByRole('button', { name: 'Forward', exact: true }).click();
     }
+    await expect.poll(() => readLatestCandleRatio(page)).toBeCloseTo(0.8, 2);
     await clearChartHover(page);
     await expect
       .poll(async () => readLegendOhlc(page), { message: 'stepping should advance one bar at a time' })

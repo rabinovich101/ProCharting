@@ -4534,3 +4534,57 @@ Implementation choices:
 - Build, Pagefind, MCP bundle, market-data build, Playwright result/trace, and temporary browser/server
   artifacts were removed. The user's earnings work, stock-symbol browser test, and `output/` remain
   unmodified and outside this task's commit.
+
+# Latest candle at four-fifths of every chart — 2026-08-22
+
+## Goal and root cause
+
+On every fresh chart render, symbol/timeframe load, completed-history expansion, replay exit, and
+Reset action, place the newest candle at approximately 80% of the drawable plot width so the chart
+keeps about 20% clean working space on the right.
+
+The shared reset initializer currently derives its future-bar allowance from chart pixels and
+reserves only 5–12 logical slots. Because the initializer also fits the complete loaded history,
+that fixed allowance becomes a progressively smaller percentage as candle count grows. The fix will
+derive the initial future slots from the desired position ratio while retaining the existing logical
+view-range model, live-edge following, history backfill, replay focus, and manual pan/zoom behavior.
+
+## Checklist
+
+- [x] Define the default latest-candle position as one shared 80% view-range invariant.
+- [x] Update the shared initial/reset range calculation so every pane reserves the matching 20%
+      future space regardless of loaded candle count, including at the 50,000-slot ceiling.
+- [x] Add a focused Playwright regression that calculates the rendered logical position from the
+      canvas diagnostics and proves the newest mocked candle opens at approximately four-fifths.
+- [x] Update `ARCHITECTURE.md` with the initial/reset viewport-position contract.
+- [x] Run focused TypeScript/lint/format checks, the relevant Playwright test, and a production build.
+- [x] Inspect the live chart in Playwright plus browser console/network DevTools, verify the latest
+      candle position at desktop and compact widths, and remove generated test artifacts.
+- [x] Review the scoped diff, complete the review below, commit, push, and confirm unrelated user
+      changes remain untouched.
+
+## Review
+
+- The shared initializer now normalizes the final logical span first, then centers the newest
+  candle at the 80% invariant. The proportional future-slot allowance therefore works for one-bar
+  feeds, ordinary 1,000-bar loads, progressive backfill, and the 50,000-slot ceiling without
+  coupling the result to canvas pixels.
+- Wheel, touch, marquee, and navigation normalization retain enough future-slot capacity that the
+  first interaction does not collapse the new margin. Live bars preserve the offset through the
+  existing pinned-to-latest path.
+- Replay start points use the same invariant, including the 18-slot minimum for tiny truncated
+  series. Forward steps keep the cursor at 80% while pinned; scrolling away still suspends follow
+  until the cursor reaches the right edge.
+- Browser diagnostics now expose the rendered candle count beside the existing logical range.
+  Playwright proves 1-, 10-, and 1,000-candle initial loads plus replay start/forward behavior;
+  navigation, complete paginated history, and jump-to-live regressions also pass.
+- Verification passed: app TypeScript, scoped runtime/replay ESLint, `git diff --check`, the complete
+  app unit suite, five focused Chromium tests, and the production build. Direct whole-file lint of
+  `signed-out-auth.spec.ts` still reports its pre-existing unused
+  `priceScaleLabelCountBeforeIndicators`; this task did not alter that unrelated block.
+- Final production-browser measurement with 3,293 live BTC daily candles was exactly `0.8` at both
+  1512×982 (1,411px canvas) and 390×844 (291px canvas). Browser console and page-error logs were
+  empty; local chart/data requests succeeded, aside from the existing optional `/api/indicators`
+  503 when its backing service is unconfigured.
+- Build, Pagefind, Playwright, and screenshot artifacts were removed. The user's in-progress
+  earnings-event files and `output/` directory remain untouched and outside this task's commit.

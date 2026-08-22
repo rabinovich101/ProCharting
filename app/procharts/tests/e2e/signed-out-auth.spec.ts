@@ -1,10 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
-const createMockKlines = () => {
+const createMockKlines = (count = 180) => {
   const start = Date.UTC(2026, 0, 1, 0, 0, 0);
 
-  return Array.from({ length: 180 }, (_unused, index) => {
+  return Array.from({ length: count }, (_unused, index) => {
     const open = 100 + Math.sin(index / 8) * 6 + index * 0.08;
     const close = open + Math.cos(index / 5) * 2;
     const high = Math.max(open, close) + 1.25;
@@ -377,6 +377,38 @@ test.describe('signed-out chart access', () => {
           theme: 'light',
         },
       });
+  });
+
+  test('opens small and full candle sets at four-fifths of the chart', async ({ page }) => {
+    let mockedCandleCount = 1;
+    await installMarketMocks(page, () => createMockKlines(mockedCandleCount));
+
+    for (const candleCount of [1, 10, 1000]) {
+      mockedCandleCount = candleCount;
+      await page.goto('/');
+
+      const canvas = page.locator('canvas.chart-canvas').first();
+      await expect
+        .poll(() =>
+          canvas.evaluate((node, expectedCandleCount) => {
+            const renderedCandleCount = Number(node.dataset.candleCount);
+            const viewStart = Number(node.dataset.viewStart);
+            const viewEnd = Number(node.dataset.viewEnd);
+            const visibleBars = viewEnd - viewStart;
+
+            if (
+              renderedCandleCount !== expectedCandleCount ||
+              !Number.isFinite(visibleBars) ||
+              visibleBars <= 0
+            ) {
+              return null;
+            }
+
+            return (renderedCandleCount - 0.5 - viewStart) / visibleBars;
+          }, candleCount)
+        )
+        .toBeCloseTo(0.8, 2);
+    }
   });
 
   test('matches TradingView right-axis color and regular weight in both themes', async ({ page }) => {
