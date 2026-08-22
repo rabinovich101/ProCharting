@@ -4834,6 +4834,7 @@ function ChartWorkspaceContent() {
       displayPanes.map((pane) => ({
         symbol: pane.symbol,
         candles: pane.candles,
+        viewRange: pane.viewRange,
       })),
     [displayPanes],
   );
