@@ -1,3 +1,58 @@
+# VM Docker-registry retry resilience — 2026-08-22
+
+## Goal and failure analysis
+
+Keep VM deployments deterministic when Docker Hub authentication or DNS has a brief outage. The
+failed main deployment reached every migration successfully, then BuildKit timed out resolving
+`auth.docker.io` through `127.0.0.53` while loading the `node:22-bookworm-slim` and
+`python:3.12-slim` base-image metadata. Both previously deployed containers stayed healthy, proving
+this was a registry-resolution failure before Compose replaced any running service.
+
+Implementation decisions:
+
+- Build both market-data images in a separate bounded retry phase. A failed build must not recreate
+  either running container; Compose starts services only after the complete image build succeeds.
+- Retry the build three times by default with a configurable short delay. This covers transient DNS,
+  Docker Hub token-service, and registry availability failures without retrying application compile
+  errors forever.
+- Never report success by starting an old local image after every build attempt fails. The migration,
+  service, and app versions may be coupled, so persistent registry failure must leave the old healthy
+  deployment running and fail the release visibly.
+- Start Compose with `--no-build` after the successful build, then retain the existing compiler,
+  lake, universe, app, and PM2 readiness gates.
+
+## Checklist
+
+- [x] Add configurable bounded market-data image-build retries and keep service start separate.
+- [x] Extend the deployment regression harness for transient recovery, exhausted retries,
+      no-start-before-build, and ordinary Compose-start failure.
+- [x] Update `ARCHITECTURE.md` with the build/start failure-isolation contract.
+- [x] Run the deployment tests, Bash syntax/static checks, formatting/diff guards, and review the
+      scoped change without staging unrelated earnings or `output/` work.
+- [x] Commit and push only this fix, run the VM workflow from the fixed branch, verify production
+      health, and complete the review below.
+
+## Review
+
+The deployment now validates its retry settings, gives the complete two-image Compose build up to
+three attempts, and invokes service rollout exactly once with `--no-build --pull never` after a
+successful build. An exhausted build fails before Compose can recreate either healthy running
+container. The focused deployment harness covers immediate success, recovery on the third attempt,
+exhaustion, invalid settings, start failure, and the existing health gates. The harness, `bash -n`,
+and `git diff --check` pass locally; ShellCheck is not installed in this workspace.
+
+Production workflow run `32577679016` deployed commit `6edec29` successfully. It reproduced the
+Docker Hub authorization/network failure on attempt 1, retried after five seconds, built both images
+on attempt 2, passed the compiler/lake/universe gate, compiled the Next.js app, restarted PM2, and
+passed the final app-proxy universe gate. A clean public browser session then loaded the BTC/USDT
+chart with every first-party request at HTTP 200 and no application console errors; the public
+backtester endpoint returned all 12,690 symbols at version `us-348ba01d570e8e70`. Playwright
+independently confirmed the chart and first-party requests; only its isolated browser environment's
+DNS lookups for third-party Google Tag Manager and Cloudflare analytics failed. Both browser sessions
+were closed, and no new screenshot, video, HAR, or browser-state artifact remained in the repository.
+
+---
+
 # Stock last-candle accuracy and ingestion audit — 2026-08-22
 
 ## Goal and verified evidence

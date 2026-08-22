@@ -960,7 +960,14 @@ historical archive over time.
   (`--env-file <runtime>/.env`), and exports
   `MARKET_DATA_URL=http://127.0.0.1:8080` for the app process (persisted via
   `pm2 save`; appended to `/etc/procharts/app.env` only when writable — an
-  admin-set value always wins). When lake deployment is enabled, release
+  admin-set value always wins). The deploy builds both lake images in a separate
+  bounded phase before Compose may touch the running services: it makes three
+  attempts by default (`PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS`, delayed by
+  `PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS`) and starts with
+  `--no-build --pull never` only after one complete build succeeds. Exhausted
+  registry, DNS, or compilation failures therefore leave the prior healthy
+  containers running while failing the release visibly; rollout never falls
+  back to stale local images. When lake deployment is enabled, release
   readiness requires both its database-aware `/health` response and the exact
   repository `/backtests/universe` snapshot (declared total plus SHA-256-derived
   hash/version), then repeats the same validation through the deployed app proxy.
