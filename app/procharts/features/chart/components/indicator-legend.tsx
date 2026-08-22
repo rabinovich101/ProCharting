@@ -1,4 +1,11 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import {
+  useEffect,
+  useRef,
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { ChevronDown, ChevronUp, Eye, EyeOff, MoreHorizontal, Settings, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
@@ -70,6 +77,73 @@ interface IndicatorLegendProps {
   moveIndicator: (indicatorId: string, direction: -1 | 1, visualGroupIds?: string[]) => void;
 }
 
+interface PriceLegendStackProps {
+  paneIndex: number;
+  collapsed: boolean;
+  instrumentLegendLineVisible: boolean;
+  primaryChartLogoVisible: boolean;
+  /** Drives re-measurement: adding a row past the cap does not resize the stack itself. */
+  rowCount: number;
+  setAutoCollapsed: (collapsed: boolean) => void;
+  children: ReactNode;
+}
+
+/**
+ * The price-pane legend stack, which owns its own fit. CSS caps it at the height its pane
+ * can spare; this measures whether the rows still overflow that cap and, when they do,
+ * reports it so the stack starts minimized behind the chevron rather than clipping a row
+ * in half. The measurement stays live while collapsed because the collapsed stack is
+ * hidden by `visibility`, so removing indicators un-minimizes it again.
+ */
+function PriceLegendStack({
+  paneIndex,
+  collapsed,
+  instrumentLegendLineVisible,
+  primaryChartLogoVisible,
+  rowCount,
+  setAutoCollapsed,
+  children,
+}: PriceLegendStackProps) {
+  const stackRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const stack = stackRef.current;
+    if (!stack) return;
+
+    const measure = () => {
+      // 1px of slack: sub-pixel row heights round the two values apart on their own.
+      setAutoCollapsed(stack.scrollHeight > stack.clientHeight + 1);
+    };
+    measure();
+
+    // The pane, not the stack: past the cap the stack's own box stops changing size.
+    const pane = stack.parentElement;
+    if (!pane || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [rowCount, setAutoCollapsed]);
+
+  // A pane that stops rendering price rows must not leave the chevron minimized.
+  useEffect(() => () => setAutoCollapsed(false), [setAutoCollapsed]);
+
+  return (
+    <div
+      ref={stackRef}
+      id={`price-indicator-legend-${paneIndex}`}
+      className="indicator-legend-overlay indicator-legend-overlay-price"
+      data-visual-pane="price"
+      data-collapsed={collapsed}
+      data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
+      data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
+      aria-hidden={collapsed}
+      aria-label={`Price indicators pane ${paneIndex + 1}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * One pane's indicator legend: the price-pane stack under the OHLC line, plus a portalled
  * legend inside each visible oscillator row so it sits at that row's top-left like
@@ -112,6 +186,7 @@ export function IndicatorLegend({
 }: IndicatorLegendProps) {
   const {
     collapsed: indicatorLegendCollapsed,
+    setAutoCollapsed: setIndicatorLegendAutoCollapsed,
     toggle: toggleIndicatorLegendCollapsed,
     toggleHost: indicatorLegendToggleHost,
   } = useIndicatorLegendCollapse();
@@ -399,18 +474,16 @@ export function IndicatorLegend({
     >
       {indicatorLegendTogglePortal}
       {hasRenderablePriceLegend && (
-        <div
-          id={`price-indicator-legend-${paneIndex}`}
-          className="indicator-legend-overlay indicator-legend-overlay-price"
-          data-visual-pane="price"
-          data-collapsed={indicatorLegendCollapsed}
-          data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
-          data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
-          aria-hidden={indicatorLegendCollapsed}
-          aria-label={`Price indicators pane ${paneIndex + 1}`}
+        <PriceLegendStack
+          paneIndex={paneIndex}
+          collapsed={indicatorLegendCollapsed}
+          instrumentLegendLineVisible={instrumentLegendLineVisible}
+          primaryChartLogoVisible={primaryChartLogoVisible}
+          rowCount={priceLegendRows.filter((row) => row !== null).length}
+          setAutoCollapsed={setIndicatorLegendAutoCollapsed}
         >
           {priceLegendRows}
-        </div>
+        </PriceLegendStack>
       )}
       {oscillatorLegendPortals}
     </div>

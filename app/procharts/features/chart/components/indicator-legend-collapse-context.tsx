@@ -1,7 +1,20 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 interface IndicatorLegendCollapseContextValue {
   collapsed: boolean;
+  /**
+   * Reported by the price stack once it has measured itself against its pane. It only
+   * decides the default: any explicit click on the chevron wins for the rest of the session.
+   */
+  setAutoCollapsed: (collapsed: boolean) => void;
   setToggleHost: (node: HTMLSpanElement | null) => void;
   toggle: () => void;
   toggleHost: HTMLSpanElement | null;
@@ -12,17 +25,27 @@ const IndicatorLegendCollapseContext = createContext<IndicatorLegendCollapseCont
 );
 
 export function IndicatorLegendCollapseProvider({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  // `null` means "follow the fit measurement"; a boolean means the user has chosen.
+  const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(null);
+  const [autoCollapsed, setAutoCollapsedState] = useState(false);
   const [toggleHost, setToggleHostNode] = useState<HTMLSpanElement | null>(null);
+  const collapsed = manualCollapsed ?? autoCollapsed;
+  // The toggle flips whatever is on screen, so it has to read the resolved value and not
+  // just `manualCollapsed`, which is still `null` on the first click of an auto-collapsed stack.
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
   const setToggleHost = useCallback((node: HTMLSpanElement | null) => {
     setToggleHostNode(node);
   }, []);
+  const setAutoCollapsed = useCallback((next: boolean) => {
+    setAutoCollapsedState(next);
+  }, []);
   const toggle = useCallback(() => {
-    setCollapsed((current) => !current);
+    setManualCollapsed(!collapsedRef.current);
   }, []);
   const value = useMemo(
-    () => ({ collapsed, setToggleHost, toggle, toggleHost }),
-    [collapsed, setToggleHost, toggle, toggleHost],
+    () => ({ collapsed, setAutoCollapsed, setToggleHost, toggle, toggleHost }),
+    [collapsed, setAutoCollapsed, setToggleHost, toggle, toggleHost],
   );
 
   return (

@@ -499,9 +499,24 @@ have no no-op control, and right-clicking the portalled chevron is forwarded to 
 same legend settings menu as the rest of the instrument legend. The chevron collapses
 only the price-pane legend stack; oscillator panes and all plotted series are unchanged.
 The state is deliberately session-local display state rather than part of a saved
-chart layout. Long price stacks keep `overflow-y: auto` so wheel/touch access remains
-available, but both standard and WebKit scrollbar chrome are hidden to prevent the
-thumb from moving horizontally with dynamic values and hover actions.
+chart layout, and it has two sources: the chevron, and the stack's own fit measurement.
+
+The price stack is capped by the pane it sits in — `max-height: calc(100% - var(--indicator-legend-top) - 16px)`
+against `.indicator-legend-layer`, which tracks the price pane row exactly — where the
+custom property carries the four offsets the OHLC line and brand badge impose. A constant
+cap cannot work here: the previous `min(38vh, 188px)` clipped the seventh of ~29px rows in
+half on panes tall enough for eighteen. `PriceLegendStack` then measures `scrollHeight`
+against `clientHeight` through a `ResizeObserver` on the pane and reports overflow as an
+*automatic* collapse, so a stack the pane genuinely cannot hold starts minimized behind the
+chevron instead of ending mid-row. The user's own click outranks that measurement for the
+rest of the session (`manualCollapsed ?? autoCollapsed`), and the observer watches the pane
+rather than the stack because past the cap the stack's own box stops changing size — row
+count is what re-triggers it. Collapsing hides the stack with `visibility`, not `display`:
+a `display: none` stack measures 0×0, which would latch the automatic decision on forever
+instead of releasing it when indicators are removed or the pane grows. Long price stacks
+keep `overflow-y: auto` so wheel/touch access remains available once expanded, but both
+standard and WebKit scrollbar chrome are hidden to prevent the thumb from moving
+horizontally with dynamic values and hover actions.
 
 Both take `getPaneLegendSnapshot` typed structurally (`pane: { symbol; timeframe;
 candles }`), so neither names `ChartPaneState`, which is still in

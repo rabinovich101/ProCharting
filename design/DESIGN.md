@@ -1202,6 +1202,15 @@ Floating readouts pinned top-left of panes (58px from left in-app).
 - Hover reveals icon micro-buttons (eye, settings, ⋯) as 20px `{rounded.xs}`
   ghosts.
 
+**The indicator stack fits its pane, or it minimizes.** Rows stack at a 29px pitch under
+the status line and are bounded by the pane they sit in, never by a fixed height — a
+constant cap ends up slicing a row in half on a screen with room for twice as many. When
+even the pane cannot hold every row, the stack starts *minimized* behind the chevron beside
+the brand badge rather than showing a clipped list; the chevron reopens it and it scrolls
+from there, and any explicit click outranks the automatic choice from then on. Rows have no
+fill of their own until hover, so a tall stack reads as text over the chart, which is what
+lets it claim the height in the first place.
+
 ### Market session (`session-glyph`, `session-quote`)
 
 The first thing in every legend row, and the first thing in a watchlist row, is a

@@ -3282,31 +3282,38 @@ button.watchlist-advanced-row:hover {
 }
 
 .indicator-legend-overlay-price {
-  max-height: min(38vh, 188px);
+  /* The stack is capped by the pane it sits in, never by a constant: a fixed cap
+     clipped the 7th row in half on a pane tall enough for eighteen. When even the
+     pane is too short, `IndicatorLegend` collapses the stack by default instead. */
+  --indicator-legend-top: 8px;
+  max-height: calc(100% - var(--indicator-legend-top) - 16px);
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: none;
-  top: 8px;
+  top: var(--indicator-legend-top);
 }
 
 .indicator-legend-overlay-price::-webkit-scrollbar {
   display: none;
 }
 
+/* Hidden by visibility rather than display: a `display: none` stack measures 0x0,
+   so the automatic fit decision could never be re-evaluated while collapsed. */
 .indicator-legend-overlay-price[data-collapsed='true'] {
-  display: none;
+  pointer-events: none;
+  visibility: hidden;
 }
 
 .indicator-legend-overlay-price[data-instrument-legend-line='visible'] {
-  top: 28px;
+  --indicator-legend-top: 28px;
 }
 
 .indicator-legend-overlay-price[data-chart-logo='visible'] {
-  top: 44px;
+  --indicator-legend-top: 44px;
 }
 
 .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
-  top: 66px;
+  --indicator-legend-top: 66px;
 }
 
 .indicator-legend-row {
@@ -6332,11 +6339,11 @@ button.watchlist-advanced-row:hover {
   }
 
   .indicator-legend-overlay-price[data-instrument-legend-line='visible'] {
-    top: 52px;
+    --indicator-legend-top: 52px;
   }
 
   .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
-    top: 88px;
+    --indicator-legend-top: 88px;
   }
 
   .chart-scale-settings {
@@ -6866,7 +6873,7 @@ button.watchlist-advanced-row:hover {
 
 @media (max-width: 380px) {
   .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
-    top: 112px;
+    --indicator-legend-top: 112px;
   }
 
   .toolbar-menu,

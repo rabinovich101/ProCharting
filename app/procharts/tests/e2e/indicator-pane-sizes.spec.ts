@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { signInAsTestUser } from './support/session';
 
@@ -309,12 +309,12 @@ const addInputlessPriceIndicatorWithInputsOnlyLegend = async (page: Page) => {
   await expect(page.getByRole('button', { name: 'Indicators, 1 active' })).toBeVisible();
 };
 
-/** Seeds enough price overlays to overflow the compact legend without adding lower panes. */
-const addOverflowingPriceIndicators = async (page: Page) => {
-  await page.evaluate(() => {
+/** Seeds `count` price overlays without adding lower panes, so every row lands in the price stack. */
+const addPriceIndicators = async (page: Page, count: number) => {
+  await page.evaluate((total) => {
     const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
     const layout = layouts[0];
-    layout.indicators = Array.from({ length: 9 }, (_unused, index) => ({
+    layout.indicators = Array.from({ length: total }, (_unused, index) => ({
       id: `legend-sma-${index}`,
       definitionId: 'sma',
       visible: true,
@@ -326,10 +326,26 @@ const addOverflowingPriceIndicators = async (page: Page) => {
     }));
     layout.updatedAt = Date.now();
     window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-  });
+  }, count);
   await page.reload();
-  await expect(page.locator('#price-indicator-legend-0 .indicator-legend-row')).toHaveCount(9);
+  await expect(page.locator('#price-indicator-legend-0 .indicator-legend-row')).toHaveCount(count);
 };
+
+/** Rows whose box escapes the stack's visible box — the half-drawn legend row this fixes. */
+const countClippedLegendRows = (priceLegend: Locator) =>
+  priceLegend.evaluate((element) => {
+    const stackBottom = element.getBoundingClientRect().bottom;
+    return Array.from(element.querySelectorAll('.indicator-legend-row')).filter(
+      (row) => row.getBoundingClientRect().bottom > stackBottom + 0.5,
+    ).length;
+  });
+
+const measureLegendFit = (priceLegend: Locator) =>
+  priceLegend.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollbarWidth: window.getComputedStyle(element).scrollbarWidth,
+  }));
 
 /** Drags the first divider down, which grows the price pane and shrinks the RSI pane. */
 const shrinkRsiPane = async (page: Page, distance = 60) => {
@@ -358,10 +374,10 @@ const openApp = async (page: Page, server: FakeLayoutServer) => {
 };
 
 test.describe('indicator pane sizes', () => {
-  test('overflowing price legend scrolls without chrome and collapses beside the logo', async ({ page }) => {
+  test('nine price indicators stay fully visible and collapse beside the logo', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);
-    await addOverflowingPriceIndicators(page);
+    await addPriceIndicators(page, 9);
 
     const priceLegend = page.getByLabel('Price indicators pane 1');
     const legendRows = priceLegend.locator('.indicator-legend-row');
@@ -374,24 +390,13 @@ test.describe('indicator pane sizes', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle.locator('.lucide-chevron-up')).toHaveCount(1);
 
-    const overflow = await priceLegend.evaluate((element) => {
-      const style = window.getComputedStyle(element);
-      return {
-        clientHeight: element.clientHeight,
-        scrollHeight: element.scrollHeight,
-        scrollbarWidth: style.scrollbarWidth,
-      };
-    });
-    expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
-    expect(overflow.scrollbarWidth).toBe('none');
-
-    await priceLegend.evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
-    });
-    expect(await priceLegend.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-    await priceLegend.evaluate((element) => {
-      element.scrollTop = 0;
-    });
+    // The stack is capped by its pane, which is far taller than nine rows: nothing scrolls
+    // and — the bug this pins — no row is drawn half-height at the bottom edge.
+    const fit = await measureLegendFit(priceLegend);
+    expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight + 1);
+    expect(fit.scrollbarWidth).toBe('none');
+    expect(await countClippedLegendRows(priceLegend)).toBe(0);
+    await expect(legendRows.last()).toBeVisible();
 
     const toggleBoxBeforeHover = await toggle.boundingBox();
     expect(toggleBoxBeforeHover).not.toBeNull();
@@ -425,6 +430,60 @@ test.describe('indicator pane sizes', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(priceLegend).toBeVisible();
     await expect(legendRows).toHaveCount(9);
+  });
+
+  test('twelve price indicators stay fully visible on a large screen', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openApp(page, server);
+    await addPriceIndicators(page, 12);
+
+    const priceLegend = page.getByLabel('Price indicators pane 1');
+    const legendRows = priceLegend.locator('.indicator-legend-row');
+
+    await expect(priceLegend).toBeVisible();
+    await expect(page.locator('.indicator-legend-toggle')).toHaveAttribute('aria-expanded', 'true');
+    const fit = await measureLegendFit(priceLegend);
+    expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight + 1);
+    expect(await countClippedLegendRows(priceLegend)).toBe(0);
+    await expect(legendRows.last()).toBeVisible();
+    // The stack still ends inside its own pane rather than running past the price scale.
+    const spill = await priceLegend.evaluate((element) => {
+      const pane = element.parentElement!.getBoundingClientRect();
+      return element.getBoundingClientRect().bottom - pane.bottom;
+    });
+    expect(spill).toBeLessThan(0);
+  });
+
+  test('a price legend too long for its pane starts minimized', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    // Far more rows than any pane can hold, so the automatic fit decision has to minimize.
+    await addPriceIndicators(page, 40);
+
+    const priceLegend = page.getByLabel('Price indicators pane 1');
+    const toggle = page.locator('.indicator-legend-toggle');
+
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAccessibleName('Expand indicator legend');
+    await expect(priceLegend).toBeHidden();
+
+    // Minimizing is only the default: the chevron still opens it, and it scrolls from there.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(priceLegend).toBeVisible();
+    const overflow = await measureLegendFit(priceLegend);
+    expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
+    expect(overflow.scrollbarWidth).toBe('none');
+    await priceLegend.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await priceLegend.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    // The user's choice outranks the measurement: resizing must not re-minimize it.
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await expect(priceLegend).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('oscillator-only layout does not show a price legend toggle', async ({ page }) => {
