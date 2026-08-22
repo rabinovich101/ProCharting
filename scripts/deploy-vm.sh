@@ -12,6 +12,8 @@ MARKET_DATA_COMPOSE="$ROOT_DIR/services/market-data/docker-compose.yml"
 # One knob for both sides: compose publishes 127.0.0.1:$MARKET_DATA_PORT and the
 # app's MARKET_DATA_URL points at it.
 MARKET_DATA_PORT="${PROCHARTS_MARKET_DATA_PORT:-8080}"
+MARKET_DATA_BUILD_ATTEMPTS="${PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS:-3}"
+MARKET_DATA_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS:-5}"
 MARKET_DATA_HEALTH_ATTEMPTS="${PROCHARTS_MARKET_DATA_HEALTH_ATTEMPTS:-15}"
 HEALTH_RETRY_DELAY_SECONDS="${PROCHARTS_HEALTH_RETRY_DELAY_SECONDS:-1}"
 
@@ -141,6 +143,34 @@ dump_market_data_diagnostics() {
   market_data_compose logs --tail=120 python-runner >&2 || true
 }
 
+validate_market_data_build_retry_config() {
+  if [[ ! "$MARKET_DATA_BUILD_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS must be a positive integer." >&2
+    return 1
+  fi
+  if [[ ! "$MARKET_DATA_BUILD_RETRY_DELAY_SECONDS" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS must be a nonnegative integer." >&2
+    return 1
+  fi
+}
+
+build_market_data_images() {
+  local attempt
+
+  for ((attempt = 1; attempt <= MARKET_DATA_BUILD_ATTEMPTS; attempt += 1)); do
+    echo "Building market-data images (attempt ${attempt}/${MARKET_DATA_BUILD_ATTEMPTS})..."
+    if market_data_compose build; then
+      return 0
+    fi
+    if ((attempt < MARKET_DATA_BUILD_ATTEMPTS)); then
+      echo "Market-data image build failed; retrying in ${MARKET_DATA_BUILD_RETRY_DELAY_SECONDS}s..." >&2
+      sleep "$MARKET_DATA_BUILD_RETRY_DELAY_SECONDS"
+    fi
+  done
+
+  return 1
+}
+
 # Starts (or rebuilds) the market-data lake container next to the Supabase
 # runtime. Runs after migrations so the complete durable-backtester schema is
 # present before readiness is checked. Stock OHLCV and /backtester both require
@@ -150,13 +180,21 @@ deploy_market_data_service() {
     echo "Skipping market-data lake deploy because PROCHARTS_MARKET_DATA_DEPLOY=${PROCHARTS_MARKET_DATA_DEPLOY}."
     return 0
   fi
+  if ! validate_market_data_build_retry_config; then
+    return 1
+  fi
   if ! market_data_deploy_possible; then
     echo "ERROR: market-data deployment prerequisites are unavailable." >&2
     return 1
   fi
 
   echo "Deploying market-data lake (port ${MARKET_DATA_PORT})..."
-  if ! market_data_compose up -d --build; then
+  if ! build_market_data_images; then
+    echo "ERROR: market-data image build failed after ${MARKET_DATA_BUILD_ATTEMPTS} attempts." >&2
+    dump_market_data_diagnostics
+    return 1
+  fi
+  if ! market_data_compose up -d --no-build --pull never; then
     echo "ERROR: market-data Compose start failed." >&2
     dump_market_data_diagnostics
     return 1

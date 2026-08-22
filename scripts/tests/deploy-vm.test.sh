@@ -11,7 +11,14 @@ touch "$TEST_ROOT/runtime/docker-compose.yml" "$TEST_ROOT/runtime/.env"
 cat > "$TEST_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$DEPLOY_TEST_LOG"
-if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "up_fail" && "$*" == *" up -d --build"* ]]; then
+build_attempts="$(awk '/ build$/ { count += 1 } END { print count + 0 }' "$DEPLOY_TEST_LOG")"
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "build_flaky" && "$*" == *" build" && "$build_attempts" -lt 3 ]]; then
+  exit 1
+fi
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "build_fail" && "$*" == *" build" ]]; then
+  exit 1
+fi
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "up_fail" && "$*" == *" up -d --no-build"* ]]; then
   exit 1
 fi
 if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "version_fail" && "$*" == "compose version" ]]; then
@@ -52,6 +59,8 @@ export PATH="$TEST_ROOT/bin:$PATH"
 export DEPLOY_TEST_LOG="$TEST_ROOT/deploy.log"
 export PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime"
 export PROCHARTS_ENV_FILE="$TEST_ROOT/app.env"
+export PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS=3
+export PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS=0
 export PROCHARTS_MARKET_DATA_HEALTH_ATTEMPTS=1
 export PROCHARTS_HEALTH_RETRY_DELAY_SECONDS=0
 export DEPLOY_TEST_EXPECTED_TOTAL
@@ -76,6 +85,17 @@ assert_log_contains() {
   fi
 }
 
+assert_log_count() {
+  local expected="$1"
+  local pattern="$2"
+  local actual
+  actual="$(grep -Fc "$pattern" "$DEPLOY_TEST_LOG" || true)"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Expected deploy log to contain '$pattern' $expected times, found $actual." >&2
+    exit 1
+  fi
+}
+
 unset BACKTESTER_TRUSTED_CLIENT_IP_HEADER
 configure_backtester_client_ip_header
 if [[ "$BACKTESTER_TRUSTED_CLIENT_IP_HEADER" != "cf-connecting-ip" ]]; then
@@ -91,13 +111,19 @@ fi
 
 : > "$DEPLOY_TEST_LOG"
 DEPLOY_TEST_CURL_MODE=healthy deploy_market_data_service
-assert_log_contains "up -d --build"
+assert_log_contains " build"
+assert_log_contains "up -d --no-build --pull never"
 assert_log_contains "exec -T market-data node --input-type=module -e"
 assert_log_contains "dist/services/market-data/src/python-runner.js"
 
 : > "$DEPLOY_TEST_LOG"
+DEPLOY_TEST_DOCKER_MODE=build_flaky deploy_market_data_service
+assert_log_count 3 " build"
+assert_log_count 1 "up -d --no-build --pull never"
+
+: > "$DEPLOY_TEST_LOG"
 PROCHARTS_MARKET_DATA_DEPLOY=off DEPLOY_TEST_DOCKER_MODE=version_fail deploy_market_data_service
-if grep -Fq "up -d --build" "$DEPLOY_TEST_LOG"; then
+if grep -Fq "up -d --no-build" "$DEPLOY_TEST_LOG"; then
   echo "Explicit market-data opt-out unexpectedly started Compose." >&2
   exit 1
 fi
@@ -115,10 +141,40 @@ if DEPLOY_TEST_DOCKER_MODE=version_fail deploy_market_data_service; then
 fi
 
 : > "$DEPLOY_TEST_LOG"
+if MARKET_DATA_BUILD_ATTEMPTS=0 deploy_market_data_service; then
+  echo "Expected a zero image-build attempt count to fail deployment." >&2
+  exit 1
+fi
+assert_log_count 0 "docker "
+
+: > "$DEPLOY_TEST_LOG"
+if MARKET_DATA_BUILD_RETRY_DELAY_SECONDS=invalid deploy_market_data_service; then
+  echo "Expected an invalid image-build retry delay to fail deployment." >&2
+  exit 1
+fi
+assert_log_count 0 "docker "
+
+: > "$DEPLOY_TEST_LOG"
+if DEPLOY_TEST_DOCKER_MODE=build_fail deploy_market_data_service; then
+  echo "Expected an exhausted image build to fail deployment." >&2
+  exit 1
+fi
+assert_log_count 3 " build"
+if grep -Fq "up -d --no-build" "$DEPLOY_TEST_LOG"; then
+  echo "Compose started even though no image build succeeded." >&2
+  exit 1
+fi
+assert_log_contains "ps"
+assert_log_contains "logs --tail=120 market-data"
+assert_log_contains "logs --tail=120 python-runner"
+
+: > "$DEPLOY_TEST_LOG"
 if DEPLOY_TEST_DOCKER_MODE=up_fail deploy_market_data_service; then
   echo "Expected a failed Compose start to fail deployment." >&2
   exit 1
 fi
+assert_log_count 1 " build"
+assert_log_count 1 "up -d --no-build"
 assert_log_contains "ps"
 assert_log_contains "logs --tail=120 market-data"
 assert_log_contains "logs --tail=120 python-runner"
