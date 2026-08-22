@@ -20,6 +20,47 @@
     justify-items: start;
     padding: 12px;
   }
+
+  /* Indicator stack: rows carry no fill of their own until hover, which is what lets a
+     long stack claim pane height without hiding the chart behind a slab. */
+  .stack-demo { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .stack-demo .pane { align-content: start; gap: 3px; height: 232px; overflow: hidden; }
+  .stack-head { align-items: center; display: inline-flex; gap: 6px; margin-bottom: 3px; }
+  .stack-head .badge {
+    background: var(--surface-2);
+    border-radius: var(--radius-sm);
+    color: var(--text-strong);
+    font-weight: var(--type-body-strong-weight);
+    padding: 2px 8px;
+  }
+  .stack-chevron {
+    align-items: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    display: inline-flex;
+    height: 24px;
+    justify-content: center;
+    width: 24px;
+  }
+  .stack-chevron.is-hover { background: var(--surface-2); color: var(--text-strong); }
+  .pc-legend.ghost { background: transparent; }
+  .pc-legend.ghost.is-hover {
+    background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+    border-color: color-mix(in srgb, var(--border-subtle) 58%, transparent);
+  }
+  .stack-clipped { position: relative; }
+  .stack-clipped::after {
+    background: color-mix(in srgb, var(--negative) 14%, transparent);
+    border-top: 1px dashed var(--negative);
+    bottom: 0;
+    content: '';
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 190px;
+  }
 </style>
 </head>
 <body class="spec-page">
@@ -65,6 +106,45 @@
         <span class="val">L <span class="down">3,377.4</span></span>
         <span class="val">C <span class="down">3,390.6</span></span>
         <span class="val down">−22.2 (−0.65%)</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>indicator stack — fits its pane, or minimizes</h2>
+    <div class="stack-demo">
+      <div>
+        <div class="pane">
+          <div class="stack-head"><span class="badge">ProCharts</span><span class="stack-chevron">⌃</span></div>
+        <div class="pc-legend ghost"><span class="sym">Vol</span><span class="src">BTC</span><span class="val" style="color: var(--accent-pink);">646.21K</span></div>
+        <div class="pc-legend ghost"><span class="sym">BB</span><span class="src">20 2</span><span class="val" style="color: var(--accent-pink);">170.62</span></div>
+        <div class="pc-legend ghost"><span class="sym">SMA</span><span class="src">150 close</span><span class="val" style="color: var(--accent-pink);">143.32</span></div>
+        <div class="pc-legend ghost"><span class="sym">S/R Breaks</span><span class="src">15 15 20</span><span class="val" style="color: var(--accent-pink);">—</span></div>
+        <div class="pc-legend ghost"><span class="sym">S/R Vol</span><span class="src">200 10 0.5%</span><span class="val" style="color: var(--accent-pink);">229.85</span></div>
+        <div class="pc-legend ghost"><span class="sym">Auto TL</span><span class="src">5 750 3 3 0.35 ATR</span><span class="val" style="color: var(--accent-pink);">—</span></div>
+        <div class="pc-legend ghost"><span class="sym">SMA</span><span class="src">50 close</span><span class="val" style="color: var(--accent-pink);">145.97</span></div>
+        </div>
+        <p class="spec-note">Bounded by the pane, not by a constant: every row is whole, the last one included.</p>
+      </div>
+      <div>
+        <div class="pane stack-clipped">
+          <div class="stack-head"><span class="badge">ProCharts</span><span class="stack-chevron">⌃</span></div>
+        <div class="pc-legend ghost"><span class="sym">Vol</span><span class="src">BTC</span><span class="val" style="color: var(--accent-pink);">646.21K</span></div>
+        <div class="pc-legend ghost"><span class="sym">BB</span><span class="src">20 2</span><span class="val" style="color: var(--accent-pink);">170.62</span></div>
+        <div class="pc-legend ghost"><span class="sym">SMA</span><span class="src">150 close</span><span class="val" style="color: var(--accent-pink);">143.32</span></div>
+        <div class="pc-legend ghost"><span class="sym">S/R Breaks</span><span class="src">15 15 20</span><span class="val" style="color: var(--accent-pink);">—</span></div>
+        <div class="pc-legend ghost"><span class="sym">S/R Vol</span><span class="src">200 10 0.5%</span><span class="val" style="color: var(--accent-pink);">229.85</span></div>
+        <div class="pc-legend ghost"><span class="sym">Auto TL</span><span class="src">5 750 3 3 0.35 ATR</span><span class="val" style="color: var(--accent-pink);">—</span></div>
+        <div class="pc-legend ghost"><span class="sym">SMA</span><span class="src">50 close</span><span class="val" style="color: var(--accent-pink);">145.97</span></div>
+        </div>
+        <p class="spec-note"><strong>Wrong.</strong> A fixed cap cuts whatever row lands on the line — the defect this replaces.</p>
+      </div>
+      <div>
+        <div class="pane">
+          <div class="stack-head"><span class="badge">ProCharts</span><span class="stack-chevron is-hover">⌄</span></div>
+        </div>
+        <p class="spec-note">Minimized by default once even the pane is too short. The chevron reopens it, and it scrolls from there;
+          an explicit click outranks the automatic choice from then on.</p>
       </div>
     </div>
   </section>

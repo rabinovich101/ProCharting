@@ -1,3 +1,95 @@
+# Price indicator legend must fit the pane — 2026-08-22
+
+Reported: with 9 indicators the last price-legend row ("SMA 50 close") renders half-cut.
+"make it visible even if i add another 3 indicators … for 7 indicators on big screen need
+be completely visible; if it starts to not be visible start to minimize by default."
+
+## Root cause (verified)
+
+`.indicator-legend-overlay-price` (`app/procharts/app/globals.css:3284`) is capped at
+`max-height: min(38vh, 188px)` — a constant that ignores how tall the price pane actually is.
+Row pitch is ~29px (22px `min-height` + 2×1px border + 3px stack gap), so the cap clips the
+**7th** row mid-glyph on a 660px-tall pane that could hold ~18 rows. Both scrollbar chromes are
+hidden (`scrollbar-width: none`), so nothing tells the user the stack scrolls — it just looks broken.
+
+The collapse chevron (`indicator-legend-collapse-context.tsx`) already exists but starts
+expanded unconditionally, so an over-long stack is never minimized on its own.
+
+## Decisions
+
+- **Size to the pane, not to a constant.** Turn the four `top` variants into one
+  `--indicator-legend-top` custom property and cap the stack at
+  `calc(100% - var(--indicator-legend-top) - 16px)` of the legend layer, which is the price
+  pane row. On the reported screen that is ~18 rows instead of 6.5. Rows have transparent
+  backgrounds, so a tall stack reads over the chart exactly like TradingView's.
+- **Minimize by default only when it genuinely cannot fit.** A `ResizeObserver` on the pane
+  measures `scrollHeight > clientHeight`; on overflow the stack defaults to collapsed and the
+  existing chevron is the way back. The user's own click always wins from then on (manual
+  state overrides the automatic one for the rest of the session).
+- **Collapse via `visibility`, not `display`.** A `display: none` stack measures 0×0, so the
+  automatic decision could never be re-evaluated while collapsed (it would latch). `visibility:
+  hidden` keeps it measurable, stays hidden for Playwright/AT, and paints nothing.
+- No new tokens, colors or type: this is a fit/measurement change to an approved component.
+
+## Checklist
+
+- [x] `globals.css`: `--indicator-legend-top` + pane-relative `max-height`; collapse by
+      `visibility`; update the 520px/380px overrides to set the property.
+- [x] `indicator-legend-collapse-context.tsx`: automatic collapse state + manual override.
+- [x] `indicator-legend.tsx`: extract the price stack so it can own the fit measurement.
+- [x] `ARCHITECTURE.md`: record the fit contract.
+- [x] `design/DESIGN.md` + `design/gallery/components/legends.html`: document the stack's
+      fit/minimize behaviour.
+- [x] e2e: 9 rows fully visible (was: asserted clipped); 12 rows visible on a large viewport;
+      an over-long stack starts minimized and expands on click.
+- [x] Verify live with Playwright at 1920×1080: no clipped row at 7/9/12, auto-minimize beyond.
+
+## Review
+
+**What changed (5 files, plus docs).**
+
+- `app/procharts/app/globals.css` — the price stack's four `top` variants became one
+  `--indicator-legend-top` property, and the cap became
+  `calc(100% - var(--indicator-legend-top) - 16px)` of the pane instead of `min(38vh, 188px)`.
+  Collapsed now means `visibility: hidden` + `pointer-events: none`, not `display: none`.
+- `indicator-legend-collapse-context.tsx` — `collapsed` resolves as `manualCollapsed ?? autoCollapsed`,
+  so the fit measurement decides only the default and any click on the chevron wins afterwards.
+- `indicator-legend.tsx` — new `PriceLegendStack` child owns the stack element and measures
+  `scrollHeight` vs `clientHeight` through a `ResizeObserver` on the pane, keyed by row count
+  (past the cap the stack's own box stops resizing, so the observer alone would miss new rows).
+  Extracting it also keeps the hooks out of the parent, which early-returns before them.
+- `tests/e2e/indicator-pane-sizes.spec.ts` — the 9-indicator spec now asserts the opposite of what
+  it did (no scroll, no clipped row, last row visible); two specs added for 12 rows at 1920×1080
+  and for a 40-row stack that must start minimized, expand on click, and stay expanded across a resize.
+- `ARCHITECTURE.md`, `design/DESIGN.md`, `design/gallery/components/legends.html` — the fit
+  contract, and the fits/clipped/minimized states drawn in the gallery in both themes.
+
+**Measured on a 1920×1080 window (1031px price pane), rows at a 29px pitch:**
+
+| indicators | stack height | clipped rows | default |
+|---|---|---|---|
+| 7 | 200px | 0 | expanded |
+| 9 | 258px | 0 | expanded |
+| 12 | 345px | 0 | expanded |
+| 20 | 577px | 0 | expanded |
+| 40 | 1157px > 949px cap | — | **minimized** |
+
+The reported setup (MacBook 1512×982, RSI + MACD panes below, so a 511px price pane) fits 7 rows
+in 200px and 10 rows in 287px with nothing clipped. Capacity is ~32 rows on the big screen and
+~16 on the laptop; beyond that the stack starts minimized behind the chevron.
+
+**Verification.** `tsc --noEmit` clean; `indicator-pane-sizes.spec.ts` 14/14; `undo-redo.spec.ts`
+10/10; `dismiss-layer.spec.ts` 2/2; the 360×800 legend-position assertion in `stock-symbols.spec.ts`
+still passes. `custom-indicators.spec.ts:188` and `:313` fail exactly as they do on a clean tree
+(they need a local Supabase on 127.0.0.1:8000).
+
+**Not done on purpose.** No compact/denser row variant: rows are transparent until hover, so a tall
+stack reads as text over the chart and shrinking the type would cost legibility for no space that
+the pane cap does not already provide.
+
+
+---
+
 # VM Docker-registry retry resilience — 2026-08-22
 
 ## Goal and failure analysis
