@@ -14,9 +14,14 @@ export type McpMarket = (typeof MCP_MARKETS)[number];
 export const MCP_TIMEFRAMES = ['5m', '15m', '30m', '1h', '4h', '1d', '1w'] as const;
 export type McpTimeframe = (typeof MCP_TIMEFRAMES)[number];
 
-export const MCP_MAX_BARS = 1500;
+/** Largest persisted stock tail the market-data service serves in one bounded request. */
+export const MCP_MAX_BARS = 5000;
+/** Largest crypto request, supported by Binance futures. */
+export const MCP_MAX_CRYPTO_BARS = 1500;
+/** Binance spot and every advertised Bybit category cap one response at 1,000 rows. */
+export const MCP_MAX_STANDARD_CRYPTO_BARS = 1000;
 
-/** Optional absolute window. Omitted bounds fall back to "`bars` back from now". */
+/** Optional absolute window. An omitted stock start selects the latest persisted `bars`. */
 export interface McpCandleRange {
   startTime?: number;
   endTime?: number;
@@ -39,17 +44,6 @@ const CALENDAR_MS_PER_BAR: Record<McpTimeframe, number> = {
   '4h': 4 * 60 * MINUTE_MS * 6,
   '1d': 1.6 * DAY_MS,
   '1w': 7 * 1.1 * DAY_MS,
-};
-
-// How far back Yahoo actually serves each interval. 1h and 4h both read the
-// `60m` feed, which reaches ~2 years; the sub-hour feeds stop at 60 days.
-// Daily and weekly go back decades, so they stay uncapped.
-const YAHOO_MAX_LOOKBACK_MS: Partial<Record<McpTimeframe, number>> = {
-  '5m': 60 * DAY_MS,
-  '15m': 60 * DAY_MS,
-  '30m': 60 * DAY_MS,
-  '1h': 730 * DAY_MS,
-  '4h': 730 * DAY_MS,
 };
 
 const BINANCE_BASE: Record<'binance_spot' | 'binance_futures', string> = {
@@ -149,8 +143,11 @@ const fetchBinanceCandles = async (
     if (!Array.isArray(kline)) return [];
     const [time, open, high, low, close, volume] = kline.map(toFiniteNumber);
     if (
-      time === undefined || open === undefined || high === undefined ||
-      low === undefined || close === undefined
+      time === undefined ||
+      open === undefined ||
+      high === undefined ||
+      low === undefined ||
+      close === undefined
     ) {
       return [];
     }
@@ -190,8 +187,11 @@ const fetchBybitCandles = async (
     if (!Array.isArray(kline)) return [];
     const [time, open, high, low, close, volume] = kline.map(toFiniteNumber);
     if (
-      time === undefined || open === undefined || high === undefined ||
-      low === undefined || close === undefined
+      time === undefined ||
+      open === undefined ||
+      high === undefined ||
+      low === undefined ||
+      close === undefined
     ) {
       return [];
     }
@@ -206,16 +206,14 @@ const fetchYahooCandles = async (
   range: McpCandleRange,
 ): Promise<StrategyCandle[]> => {
   const endTime = range.endTime ?? Date.now();
-  // Budget enough calendar time to actually contain `bars` candles.
-  const requestedStart =
-    range.startTime ?? endTime - Math.ceil(bars * CALENDAR_MS_PER_BAR[timeframe]);
-  // Clamp to what Yahoo serves for this interval, whether the start came from
-  // the caller or from the bar budget — an over-long intraday range 404s.
-  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[timeframe];
+  // The lake, not this client, owns live-provider retention. Omitting startTime
+  // selects the latest `bars` directly from its indexed persisted series. A
+  // caller-pinned start stays meaningful but cannot make the lake transfer a
+  // window wider than the calendar budget needed to contain `bars` candles.
   const startTime =
-    maxLookbackMs === undefined
-      ? requestedStart
-      : Math.max(requestedStart, endTime - maxLookbackMs);
+    range.startTime === undefined
+      ? undefined
+      : Math.max(range.startTime, endTime - Math.ceil(bars * CALENDAR_MS_PER_BAR[timeframe]));
 
   // Configured deployments serve only lake-persisted stock candles.
   const lakeCandles = await fetchLakeCandles({
@@ -240,8 +238,11 @@ const parseLakeRows = (rows: unknown[], bars: number): StrategyCandle[] =>
       if (!Array.isArray(row)) return [];
       const [time, open, high, low, close, volume] = row.map(toFiniteNumber);
       if (
-        time === undefined || open === undefined || high === undefined ||
-        low === undefined || close === undefined
+        time === undefined ||
+        open === undefined ||
+        high === undefined ||
+        low === undefined ||
+        close === undefined
       ) {
         return [];
       }
@@ -257,7 +258,13 @@ export const fetchMcpCandles = async (
   range: McpCandleRange = {},
 ): Promise<StrategyCandle[]> => {
   const symbol = rawSymbol.trim().toUpperCase();
-  const bars = Math.max(50, Math.min(MCP_MAX_BARS, Math.floor(rawBars) || 500));
+  const maxBars =
+    market === 'yahoo'
+      ? MCP_MAX_BARS
+      : market === 'binance_futures'
+        ? MCP_MAX_CRYPTO_BARS
+        : MCP_MAX_STANDARD_CRYPTO_BARS;
+  const bars = Math.max(50, Math.min(maxBars, Math.floor(rawBars) || 500));
   const candles =
     market === 'yahoo'
       ? await fetchYahooCandles(symbol, timeframe, bars, range)

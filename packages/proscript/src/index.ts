@@ -1309,19 +1309,34 @@ const calculateExtreme = (
   wantHighest: boolean,
 ): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
+  const candidates = new Int32Array(source.length);
+  let head = 0;
+  let tail = 0;
+  let invalidCount = 0;
 
-  for (let index = length - 1; index < source.length; index += 1) {
-    let best = wantHighest ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
-    let complete = true;
-    for (let scan = index - length + 1; scan <= index; scan += 1) {
-      const value = source[scan];
-      if (!Number.isFinite(value)) {
-        complete = false;
-        break;
-      }
-      if (wantHighest ? value > best : value < best) best = value;
+  for (let index = 0; index < source.length; index += 1) {
+    const expiredIndex = index - length;
+    if (expiredIndex >= 0) {
+      if (!Number.isFinite(source[expiredIndex])) invalidCount -= 1;
+      if (head < tail && candidates[head] === expiredIndex) head += 1;
     }
-    if (complete) output[index] = best;
+
+    const value = source[index];
+    if (!Number.isFinite(value)) {
+      invalidCount += 1;
+    } else {
+      while (head < tail) {
+        const candidate = source[candidates[tail - 1]];
+        if (wantHighest ? candidate > value : candidate < value) break;
+        tail -= 1;
+      }
+      candidates[tail] = index;
+      tail += 1;
+    }
+
+    if (index >= length - 1 && invalidCount === 0 && head < tail) {
+      output[index] = source[candidates[head]];
+    }
   }
 
   return output;
@@ -1334,25 +1349,56 @@ const calculateExtreme = (
  * Non-finite entries are skipped rather than poisoning the window, which is what
  * makes conditional masking work: `up_trend ? pullback : na` contributes only on
  * the bars that pass the mask, exactly like Pine pushing into an array under an
- * `if`. The window must still be fully elapsed before any value is produced.
+ * `if`. The window must still be fully elapsed before any value is produced. A
+ * coordinate-compressed Fenwick tree keeps inserts, removals and rank lookup
+ * logarithmic instead of sorting the entire lookback again for every bar.
  */
 const calculatePercentile = (source: readonly number[], length: number, rank: number): number[] => {
   const output = new Array<number>(source.length).fill(Number.NaN);
-  const scratch = new Float64Array(length);
+  const values = Array.from(new Set(source.filter(Number.isFinite))).sort(
+    (left, right) => left - right,
+  );
+  if (values.length === 0) return output;
 
-  for (let index = length - 1; index < source.length; index += 1) {
-    let size = 0;
-    for (let scan = index - length + 1; scan <= index; scan += 1) {
-      const value = source[scan];
-      if (Number.isFinite(value)) {
-        scratch[size] = value;
-        size += 1;
+  const coordinate = new Map(values.map((value, index) => [value, index + 1]));
+  const frequencies = new Int32Array(values.length + 1);
+  let finiteCount = 0;
+
+  const update = (value: number, delta: 1 | -1): void => {
+    const valueIndex = coordinate.get(value);
+    if (valueIndex === undefined) return;
+    finiteCount += delta;
+    for (let index = valueIndex; index < frequencies.length; index += index & -index) {
+      frequencies[index] += delta;
+    }
+  };
+
+  const valueAtRank = (oneBasedRank: number): number => {
+    let coordinateIndex = 0;
+    let remaining = oneBasedRank;
+    let step = 1;
+    while (step * 2 < frequencies.length) step *= 2;
+    for (; step > 0; step = Math.floor(step / 2)) {
+      const next = coordinateIndex + step;
+      if (next < frequencies.length && frequencies[next] < remaining) {
+        coordinateIndex = next;
+        remaining -= frequencies[next];
       }
     }
-    if (size === 0) continue;
-    const window = scratch.subarray(0, size);
-    window.sort();
-    output[index] = window[Math.min(Math.floor(size * rank), size - 1)];
+    return values[coordinateIndex];
+  };
+
+  for (let index = 0; index < source.length; index += 1) {
+    const value = source[index];
+    if (Number.isFinite(value)) update(value, 1);
+
+    const expired = source[index - length];
+    if (index >= length && Number.isFinite(expired)) update(expired, -1);
+
+    if (index >= length - 1 && finiteCount > 0) {
+      const zeroBasedRank = Math.min(Math.floor(finiteCount * rank), finiteCount - 1);
+      output[index] = valueAtRank(zeroBasedRank + 1);
+    }
   }
 
   return output;

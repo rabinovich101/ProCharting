@@ -60,16 +60,16 @@ Provider comparison for `UI` on 2026-08-21 established the source policy:
       preserving the user's unrelated in-progress earnings documentation edits.
 - [x] Run focused and full relevant unit tests, TypeScript, touched-file lint/format checks, builds,
       and `git diff --check`.
-- [ ] Verify `UI` end to end in the browser with agent-browser plus DevTools network/console evidence,
+- [x] Verify `UI` end to end in the browser with agent-browser plus DevTools network/console evidence,
       compare the rendered/API candle with Yahoo, and remove generated browser/build artifacts.
-- [ ] Deploy the migrations/service/app and verify the production lake, HTTP, SSE, and MCP paths.
-- [ ] Review the final scoped diff, commit and push only this task's changes,
+- [x] Deploy the migrations/service/app and verify the production lake, HTTP, SSE, and MCP paths.
+- [x] Review the final scoped diff, commit and push only this task's changes,
       and confirm unrelated user work remains uncommitted and untouched.
 
 ## Review
 
-Implementation and automated verification are complete; browser verification, deployment, and the
-final commit/push remain pending as tracked above.
+Implementation, automated verification, production deployment, and live browser verification are
+complete.
 
 - All stock OHLCV delivery now crosses the Postgres persistence boundary first. A missing or
   unavailable lake fails closed; no HTTP, SSE, or MCP candle path serves an unpersisted direct
@@ -94,6 +94,18 @@ final commit/push remain pending as tracked above.
   unit suite, both TypeScript projects, production service/app builds, scoped source lint, formatting,
   and diff checks. The broad stock Playwright file passed 12/13; its sole failure is the preserved,
   unrelated in-progress earnings-marker resize test, not a market-data scenario.
+- GitHub Actions deployment `32571135671` completed successfully at pushed SHA `187247e`: all
+  migrations applied, the market-data and Python-runner containers rebuilt healthy, the Next app
+  built cleanly, PM2 restarted it, and the app/backtester readiness probes passed. The public
+  backtester universe subsequently returned the bundled 12,690-symbol count, hash, and version.
+- Production verification promoted `UI`'s 2026-08-21 daily candle from the existing Yahoo row to the
+  complete settled SIP tuple `597 / 597 / 515 / 559 / 450028`. Subsequent HTTP and SSE reads returned
+  that exact tuple, SSE reported `live` across repeated ten-second poll starts, and the hosted MCP
+  successfully ran a lake-backed Yahoo-market backtest for `UI`.
+- A 1440×900 production agent-browser/DevTools check selected `UI` and rendered O 597.00, H 597.00,
+  L 515.00, C 559.00 and Vol 450.03K. The captured candle request and EventSource both returned HTTP
+  200, the response ended in the same SIP tuple, and browser console/page-error logs were empty. The
+  browser session and temporary response-header artifact were removed afterward.
 
 ---
 
@@ -4302,3 +4314,76 @@ the scanner implementation.
   browser warnings/errors.
 - Verification passed: README/MDX Prettier, `git diff --check`, the Next.js production build, and
   both Chromium docs tests at desktop and 390px mobile widths.
+
+# Maximum persisted-history MCP backtests — 2026-08-22
+
+## Goal and architecture
+
+Let `backtest_proscript` use the deepest bounded stock history already persisted in the private
+market-data lake instead of truncating every intraday stock request to Yahoo's live upstream
+retention window.
+
+Implementation choices:
+
+- Keep the synchronous public tool bounded by the market-data service's existing 5,000-row request
+  ceiling and the ProScript engine's existing safety checks. This expands persisted US-stock runs
+  from 1,500 to 5,000 bars without opening an unbounded database or response path.
+- Preserve the venue-specific crypto behavior: 1,500 bars on Binance futures and 1,000 on Binance
+  spot and Bybit. This change is for server-persisted Yahoo/US-stock series only.
+- For an unpinned stock window, omit `startTime` so the lake performs its indexed latest-N read and
+  can return the full persisted tail. For a caller-pinned start, retain the caller's boundary but
+  bound the transferred date window to the calendar budget needed for at most the requested bars.
+- Remove the MCP-side Yahoo 60/730-day clamp. The lake already owns provider retention, persisted
+  history, gap-fill, and live-tail refresh; applying a live-provider clamp before the lake discards
+  valid stored rows.
+- Keep result semantics unchanged: the last still-open candle is excluded, `testedBars` and `range`
+  report actual coverage, trades stay capped, and the equity curve stays downsampled.
+- Keep the anonymous synchronous path practical at 5,000 bars by replacing the engine's
+  full-window extrema rescans and percentile re-sorts with equivalent rolling indexes.
+
+## Checklist
+
+- [x] Split the MCP stock and crypto bar ceilings and raise persisted stock requests to 5,000 bars.
+- [x] Remove the obsolete stock provider-retention clamp while keeping explicit windows bounded.
+- [x] Update the MCP tool schema/copy so models understand the source-specific limits and stored-data
+      semantics.
+- [x] Add focused regressions for latest-N stock requests, full handler execution, explicit
+      historical windows, and each venue-specific crypto ceiling.
+- [x] Enforce the request limit inside the lake's explicit-range SQL path while preserving the
+      durable backtester's unrestricted range reader.
+- [x] Remove the superlinear extrema/percentile hot paths and verify their results against duplicate,
+      expiring, and masked windows plus the prior worst-valid 5,000-bar benchmark.
+- [x] Update `ARCHITECTURE.md` with the new persisted-history ownership and limits.
+- [x] Run TypeScript, lint/format, focused/full tests, production builds, Playwright, and browser
+      DevTools verification; then remove generated artifacts.
+- [x] Review the scoped diff, complete the review below, commit, push, and leave unrelated user work
+      untouched.
+
+## Review
+
+- `backtest_proscript` now requests up to 5,000 persisted stock/index rows. Unpinned windows use the
+  lake's indexed latest-N path, explicit starts retain their meaning inside a bounded calendar
+  budget, and the obsolete Yahoo live-provider retention clamp is gone. Actual `testedBars`, range,
+  completed-candle, trade, and equity-response semantics are unchanged.
+- The lake now enforces `limit` inside explicit-range SQL with a descending inner query and
+  chronological outer result. The durable worker retains its unrestricted reader, and head gap-fill
+  stops once the bounded tail is full. A regression proves a 5,001-row range returns only the newest
+  5,000 rows oldest-first.
+- Crypto behavior is explicit rather than overpromised: Binance futures stays at 1,500 rows, while
+  Binance spot and Bybit use their real 1,000-row ceilings. Tool schema, README, public docs, and
+  venue-specific tests agree.
+- Replaced rolling extrema's repeated lookback scans with monotonic windows and percentile's repeated
+  sorts with a coordinate-compressed rank index. Independent review matched 250 randomized windows
+  against the previous semantics; the prior 32-percentile/5,000-bar worst case fell from about
+  2.86 seconds to 29.67–81.38 ms depending on input uniqueness, with no release blocker found.
+- Verification is green for the complete app and market-data unit suites (200 market-data tests plus
+  one expected skip), root TypeScript, scoped ESLint/Prettier, diff guards, and app, market-data, and
+  MCP production builds. The focused MCP regression executes a real full 5,000-bar handler run.
+- Both scoped Chromium docs tests passed. Live Playwright/DevTools checks at 1280×720 and 390×844
+  rendered the exact limits with zero overflow or broken images and HTTP 200 for every local asset;
+  only Google Tag Manager failed because the isolated browser could not resolve its external host.
+  A voluntary Strategy Lab run reached the pre-existing guest signup wall before opening the lab,
+  so it did not exercise this task and no unrelated auth/test file was changed.
+- Build, Pagefind, MCP bundle, market-data build, Playwright result/trace, and temporary browser/server
+  artifacts were removed. The user's earnings work, stock-symbol browser test, and `output/` remain
+  unmodified and outside this task's commit.

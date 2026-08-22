@@ -96,6 +96,16 @@ test('explicit range with a head gap fetches from the requested start', () => {
   assert.deepEqual(fetches, [{ start: req.start, end: minTime - 1 }]);
 });
 
+test('explicit range stops filling the head once the requested limit is cached', () => {
+  const req = request({ interval: '1h', limit: 50, start: 1_799_000_000_000 });
+  const bounds = {
+    count: req.limit,
+    minTime: req.start! + 50 * HOUR,
+    maxTime: req.end - 10 * 60 * 1000,
+  };
+  assert.deepEqual(planGapFill(bounds, req, STALE_CAP), []);
+});
+
 test('explicit range fully covered at the head fetches nothing', () => {
   const req = request({ interval: '1h', start: 1_799_000_000_000 });
   const bounds = {

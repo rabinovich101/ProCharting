@@ -78,6 +78,8 @@ import {
   fetchMcpCandles,
   MCP_MARKETS,
   MCP_MAX_BARS,
+  MCP_MAX_CRYPTO_BARS,
+  MCP_MAX_STANDARD_CRYPTO_BARS,
   MCP_TIMEFRAMES,
   type McpCandleRange,
   type McpMarket,
@@ -355,8 +357,8 @@ const handleBacktestProscript = async (args: Record<string, unknown>) => {
       start: new Date(result.candles[0]?.time ?? 0).toISOString(),
       end: new Date(result.candles.at(-1)?.time ?? 0).toISOString(),
     },
-    // Present only when the caller pinned a window, so a provider clamp or a
-    // short history is visible against what was asked for.
+    // Present only when the caller pinned a window, so a bar-budget bound or
+    // short stored history is visible against what was asked for.
     ...(requestedRange.startTime !== undefined || requestedRange.endTime !== undefined
       ? {
           requestedRange: {
@@ -1192,7 +1194,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Single symbol, synchronous, in-process: one call returns full detail (metrics, every trade, ' +
       'an equity curve). For many US stocks at once, or a whole-universe sweep, use ' +
       'start_us_backtest instead — it is asynchronous and returns compact per-symbol rows. ' +
-      'Backtest a ProScript v1 strategy on historical candles from Binance, Bybit, or Yahoo Finance. ' +
+      'Backtest a ProScript v1 strategy on historical candles from Binance, Bybit, or the ' +
+      'server-persisted US-stock lake. ' +
       'A strategy declares named series and enter/exit rules. Series accept full expressions: ' +
       'arithmetic (+ - * /), bar offsets (close[1]), comparisons, and/or/not, a conditional ' +
       '(test ? a : b), the na literal, and the functions sma/ema/rsi/rma/highest/lowest (source, ' +
@@ -1219,7 +1222,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         timeframe: { type: 'string', enum: [...MCP_TIMEFRAMES], description: 'Candle interval.' },
         bars: {
           type: 'number',
-          description: `Maximum candles to test, 50-${MCP_MAX_BARS}. Defaults to 500. Takes the most recent candles in the window. The last still-open candle is dropped before testing.`,
+          description:
+            `Maximum candles to test: 50-${MCP_MAX_BARS} for persisted stocks/indices and ` +
+            `up to ${MCP_MAX_CRYPTO_BARS} for crypto (${MCP_MAX_STANDARD_CRYPTO_BARS} on ` +
+            'Binance spot and Bybit). Defaults to 500. Takes the most recent candles in the ' +
+            'window. The last still-open candle is dropped before testing.',
         },
         startDate: {
           type: 'string',
@@ -1229,7 +1236,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         endDate: {
           type: 'string',
           description:
-            'Optional window end, YYYY-MM-DD or ISO timestamp (a bare date includes that whole day). Omit for the latest candle. Yahoo intraday is limited by the provider to 60 days back for 5m/15m/30m and 730 days for 1h/4h; the returned `range` shows what was actually covered.',
+            'Optional window end, YYYY-MM-DD or ISO timestamp (a bare date includes that whole day). Omit for the latest candle. Stocks use history already persisted by the server, whose depth varies by symbol and interval; the returned `range` shows what was actually covered.',
         },
         source: {
           type: 'string',
