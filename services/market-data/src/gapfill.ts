@@ -8,7 +8,7 @@ import {
   releaseFetchWindowClaim,
   selectBounds,
   selectLatestCandles,
-  selectRangeCandles,
+  selectLatestCandlesInRange,
   updateIngestionState,
   upsertCandles,
   wasWindowFetchedRecently,
@@ -108,7 +108,7 @@ export const planGapFill = (
 
   // Head: older bars than the cached minimum are wanted.
   if (request.start !== undefined) {
-    if (bounds.minTime > request.start + intervalMs) {
+    if (bounds.count < request.limit && bounds.minTime > request.start + intervalMs) {
       fetches.push({ start: request.start, end: bounds.minTime - 1 });
     }
   } else if (bounds.count < request.limit) {
@@ -166,13 +166,14 @@ export const bootstrapClaimIdentity = (
 
 const readCached = (db: Db, request: LakeCandlesRequest): Promise<Candle[]> =>
   request.start !== undefined
-    ? selectRangeCandles(
+    ? selectLatestCandlesInRange(
         db,
         request.venue,
         request.symbol,
         request.interval,
         request.start,
         request.end,
+        request.limit,
       )
     : selectLatestCandles(
         db,

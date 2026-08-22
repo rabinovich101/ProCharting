@@ -92,6 +92,11 @@ assert.deepEqual(probe('lowest(close, 3)', ramp), [null, null, 1, 2, 3]);
 // Offset inside the window: `highest(close[1], 2)` spans bars T-2..T-1.
 assert.deepEqual(probe('highest(close[1], 2)', ramp), [null, null, 2, 3, 4]);
 
+// Expiring duplicate extrema keep the same rolling-window semantics.
+const duplicateCandles = [4, 1, 4, 2, 2, 5].map((close, index) => closeBar(index, close));
+assert.deepEqual(probe('highest(close, 3)', duplicateCandles), [null, null, 4, 4, 4, 5]);
+assert.deepEqual(probe('lowest(close, 3)', duplicateCandles), [null, null, 1, 1, 2, 2]);
+
 /* ------------------------------------------------------------------ *
  * Wilder RMA and ATR                                                 *
  * ------------------------------------------------------------------ */
@@ -131,6 +136,7 @@ approximately(rmaValues[3], (2.25 + 4) / 2);
 assert.deepEqual(probe('percentile(close, 4, 0.5)', ramp), [null, null, null, 3, 4]);
 assert.deepEqual(probe('percentile(close, 4, 0)', ramp), [null, null, null, 1, 2]);
 assert.deepEqual(probe('percentile(close, 4, 1)', ramp), [null, null, null, 4, 5]);
+assert.deepEqual(probe('percentile(close, 4, 0.5)', duplicateCandles), [null, null, null, 4, 2, 4]);
 
 // Masked entries drop out of the window instead of poisoning it, so the rank is
 // taken over the surviving values only. This is how Pine's conditional

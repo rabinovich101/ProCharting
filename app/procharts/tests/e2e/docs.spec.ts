@@ -136,6 +136,11 @@ test.describe('ProCharting documentation', () => {
     await expect(
       page.getByRole('heading', { level: 2, name: 'Scan any ProScript condition' }),
     ).toBeVisible();
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'backtest one symbol synchronously' }),
+    ).toContainText(
+      'up to 5,000 server-persisted stock/index bars or 1,500 crypto bars (1,000 on Binance spot and Bybit)',
+    );
     await expect(page.locator('pre').filter({ hasText: 'SPREAD 50/150 v6' })).toContainText(
       'enter long when FAST >= SLOW and slope_ok and pole_ok',
     );

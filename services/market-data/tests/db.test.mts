@@ -10,6 +10,8 @@ import {
   healthCheck,
   logFetchWindow,
   releaseFetchWindowClaim,
+  selectLatestCandlesInRange,
+  selectRangeCandles,
   upsertCandles,
   updateIngestionState,
   wasWindowFetchedRecently,
@@ -52,6 +54,49 @@ const upsertSqlAllowsSourceReplacement = (
     sourceRankFromUpsertSql(sql, 'existing', stored)
   );
 };
+
+test('bounded range reads select the newest limit oldest-first without restricting durable reads', async () => {
+  const stored = Array.from({ length: 5_001 }, (_, index) => ({
+    time: index + 1,
+    open: index + 1,
+    high: index + 3,
+    low: index,
+    close: index + 2,
+    volume: (index + 1) * 10,
+  }));
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      const start = Number(values[3]);
+      const end = Number(values[4]);
+      const inRange = stored.filter((candle) => candle.time >= start && candle.time <= end);
+      const rows = text.includes('limit $6')
+        ? inRange
+            .sort((left, right) => right.time - left.time)
+            .slice(0, Number(values[5]))
+            .sort((left, right) => left.time - right.time)
+        : inRange.sort((left, right) => left.time - right.time);
+      return { rowCount: rows.length, rows };
+    },
+  } as unknown as Db;
+
+  const bounded = await selectLatestCandlesInRange(db, 'stocks', 'AAPL', '1h', 1, 5_001, 5_000);
+  assert.equal(bounded.length, 5_000);
+  assert.equal(bounded[0]!.time, 2);
+  assert.equal(bounded.at(-1)!.time, 5_001);
+  assert.deepEqual(calls[0]!.values, ['stocks', 'AAPL', '1h', 1, 5_001, 5_000]);
+  assert.match(
+    calls[0]!.text,
+    /from \([\s\S]*order by time desc[\s\S]*limit \$6[\s\S]*\) as latest[\s\S]*order by time asc/,
+  );
+
+  const durable = await selectRangeCandles(db, 'stocks', 'AAPL', '1h', 1, 5_001);
+  assert.equal(durable.length, 5_001);
+  assert.equal(durable[0]!.time, 1);
+  assert.equal(durable.at(-1)!.time, 5_001);
+  assert.doesNotMatch(calls[1]!.text, /\blimit\b/);
+});
 
 test('candle upserts reject invalid rows and keep whole-row source arrays aligned', async () => {
   const calls: Array<{ text: string; values: unknown[] }> = [];

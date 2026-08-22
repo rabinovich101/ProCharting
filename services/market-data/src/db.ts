@@ -368,6 +368,31 @@ export const selectRangeCandles = async (
   return result.rows as Candle[];
 };
 
+/** Latest bounded tail inside an explicit range, returned oldest-first. */
+export const selectLatestCandlesInRange = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  start: number,
+  end: number,
+  limit: number,
+): Promise<Candle[]> => {
+  const result = await db.query(
+    `select time, open, high, low, close, volume
+       from (
+         select time, open, high, low, close, volume
+           from public.market_candles
+          where venue = $1 and symbol = $2 and interval = $3 and time >= $4 and time <= $5
+          order by time desc
+          limit $6
+       ) as latest
+      order by time asc`,
+    [venue, symbol, interval, start, end, limit],
+  );
+  return result.rows as Candle[];
+};
+
 export interface CandleBounds {
   count: number;
   minTime: number | null;

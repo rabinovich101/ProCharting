@@ -169,11 +169,11 @@ availability does not change the license terms.
 
 ### Available Tools
 
-| Tool                 | Purpose                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `scan_market`        | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and pagination.            |
-| `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                               |
-| `backtest_proscript` | Fetch candles from Binance, Bybit, or Yahoo Finance and return backtest metrics, trades, and an equity curve. |
+| Tool                 | Purpose                                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `scan_market`        | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and pagination.                     |
+| `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                                        |
+| `backtest_proscript` | Fetch crypto candles or server-persisted stock/index candles and return backtest metrics, trades, and an equity curve. |
 
 The US-stock tools below cover universe selection, server-cached ProScript scans, and the durable
 multi-symbol backtester behind `/backtester`. See
@@ -200,10 +200,12 @@ SSH access, database credentials, or server environment variables. The
 includes the complete `SPREAD 50/150 v6` example.
 
 `backtest_proscript` is synchronous and tests one symbol, returning full detail
-including an equity curve. `start_us_backtest` is asynchronous and tests up to
-500 symbols — or every US listing — returning compact per-symbol rows you page
-through afterwards. Reach for the first to iterate on a strategy, the second to
-find where it works.
+including an equity curve. It can use up to 5,000 server-persisted stock/index
+bars or 1,500 crypto bars (1,000 on Binance spot and Bybit); its returned range
+shows the history actually stored for that symbol and interval.
+`start_us_backtest` is asynchronous and tests up to 500 symbols — or every US
+listing — returning compact per-symbol rows you page through afterwards. Reach
+for the first to iterate on a strategy, the second to find where it works.
 
 The server does not place trades or connect to brokerage accounts. Market data
 comes from public, keyless provider endpoints, and ProScript runs inside the

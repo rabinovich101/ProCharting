@@ -1034,7 +1034,7 @@ historical archive over time.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 
-The MCP server defines eleven tools for LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks); `scan_us_stocks_proscript` is a stateless read against the private market-data lake; and seven front the durable `/backtester` family (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and Yahoo candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+The MCP server defines eleven tools for LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks); `scan_us_stocks_proscript` is a stateless read against the private market-data lake; and seven front the durable `/backtester` family (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and persisted stock-lake candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
 
 ### Candle windowing
 
@@ -1044,25 +1044,25 @@ day, future end dates clamp to now, and `startDate >= endDate` is rejected).
 `bars` is a maximum and always takes the most recent candles inside the window,
 so the parameter means the same thing on every market.
 
-For Yahoo, `candles.ts` computes the window itself and passes explicit
-`endTime`/`startTime` into `fetchYahooChartData`. This matters because that
-function's *defaults* are a fixed 5-year (`1d`/`1w`) or 60-day (intraday)
-lookback ending at `Date.now()` — shared with the app's stock API routes and
-deliberately left alone — so the MCP previously could not reach further back
-than 5 years and `bars` above ~1255 silently under-delivered. Bar counts are
-converted to calendar time via `CALENDAR_MS_PER_BAR`, which pads for equity
-sessions (24/7 calendar time runs ~5.2x ahead of a 6.5h/5-day session, so
-intraday budgets 6x; daily 1.6x, weekly 1.1x) and lets `limitCandles` trim the
-surplus. `YAHOO_MAX_LOOKBACK_MS` then clamps to what Yahoo actually serves per
-interval — 60 days for `5m`/`15m`/`30m`, 730 days for `1h`/`4h` (both read the
-`60m` feed), uncapped for `1d`/`1w` — because an over-long intraday range 404s.
-The clamp applies to caller-supplied starts too, and the response echoes
-`requestedRange` beside the actual `range` so a clamp is visible.
+For the MCP's `yahoo` market label, `candles.ts` reads only the private,
+persisted market-data lake; it never calls Yahoo directly. An unpinned request
+omits `startTime`, which keeps the service on its indexed latest-N database path
+and makes all stored tail rows eligible. A caller-pinned start is preserved
+unless it exceeds the window needed for the requested bar cap; in that case
+`CALENDAR_MS_PER_BAR` bounds the transfer while padding for equity sessions
+(intraday 6x, daily 1.6x, weekly 1.1x). Provider retention, historical gap-fill,
+and tail refresh belong to the lake, so the MCP does not reapply Yahoo's 60-day
+or 730-day live-fetch limits to data already persisted there. Stock/index
+requests are capped at the lake endpoint's 5,000 rows. Binance futures remains
+capped at 1,500 rows; Binance spot and Bybit use their actual 1,000-row upstream
+ceilings. The response's actual `range` and `testedBars` continue to expose short
+or symbol-specific stored coverage, and `requestedRange` is echoed when the
+caller pins either date.
 
 Binance and Bybit take the same window as `startTime`/`endTime` and
 `start`/`end`. Both return the *oldest* `limit` candles once a start bound is
-set, the opposite of Yahoo, so `resolveCryptoRange` narrows the window from the
-left to hold at most `bars` candles first; crypto trades 24/7, so that
+set, unlike the lake's latest-N stock path, so `resolveCryptoRange` narrows the
+window from the left to hold at most `bars` candles first; crypto trades 24/7, so that
 conversion is exact and needs no session padding.
 
 Two thin transports share that core. `packages/mcp` is the standalone stdio package: its esbuild `build.mjs` bundles `lib/mcp` and the scanner/strategy providers out of the Next app, resolving the app's `@/` alias into `app/procharts` and shimming `server-only` (empty) and `@/lib/redis-cache` (in-memory TTL map), so the bundle runs as plain `node packages/mcp/dist/index.js` with no app runtime. `app/procharts/app/api/mcp/route.ts` is the hosted form: a stateless streamable-HTTP endpoint (`WebStandardStreamableHTTPServerTransport`, `sessionIdGenerator: undefined`, fresh server per request) that deploys with the app and is public, matching the `/api/scanner` data posture. Public here means directly reachable by native and server-side MCP clients without authentication; the production route does not emit cross-origin browser headers, so browser JavaScript needs a server-side connector rather than calling it directly. The ProScript sandbox boundary is unchanged — source is parsed into the closed ProScript grammar and can neither execute arbitrary code nor access the filesystem, network, environment, or database API.
@@ -1516,7 +1516,7 @@ normalized metrics and the closed-trade ledger without rerunning a strategy.
 
 ProScript exposes raw `open`, `high`, `low`, `close`, `volume`, and `bar_index` series; long/short market entries and exits; and optional protective exits. Strategy properties cover initial capital, percent-of-equity position size, percentage commission, and adverse percentage slippage. Limit, stop-limit, pyramiding, multi-symbol/timeframe requests, optimization, and live trading are intentionally outside this version because they require materially wider execution and data contracts.
 
-Values and conditions share one expression grammar, parsed loosest-binding-first as `?:` → `or` → `and` → comparison → `+ -` → `* /` → unary `-`/`not` → `[offset]` → primary. A condition is an expression read for truthiness — finite and non-zero — and comparisons evaluate to 1 or 0, so a named gate such as `trend = close > sma50` is an ordinary series that later rules can reuse. Any operand may carry a constant bar offset (`close[1]`, `high[10]`). A non-finite operand makes a comparison false rather than raising, so warm-up bars simply do not fire rules, and division by zero yields `na` rather than infinity. The `na` literal masks a bar out of a rolling window. Available functions are `sma`, `ema`, Wilder-style `rsi`, Wilder `rma`, `highest`, and `lowest` over `(source, length)`; `atr(length)`, which smooths true range with `rma`; and `percentile(source, length, rank)`, which uses the nearest-rank convention over the ascending window, requires the window to have fully elapsed, and skips `na` entries so masked bars drop out instead of poisoning the result. Lengths and ranks must be literal numbers, matching the constraint that lookbacks be compile-time constants. Expressions are materialised once per run and cached by AST node identity, so a series referenced from several rules is computed a single time.
+Values and conditions share one expression grammar, parsed loosest-binding-first as `?:` → `or` → `and` → comparison → `+ -` → `* /` → unary `-`/`not` → `[offset]` → primary. A condition is an expression read for truthiness — finite and non-zero — and comparisons evaluate to 1 or 0, so a named gate such as `trend = close > sma50` is an ordinary series that later rules can reuse. Any operand may carry a constant bar offset (`close[1]`, `high[10]`). A non-finite operand makes a comparison false rather than raising, so warm-up bars simply do not fire rules, and division by zero yields `na` rather than infinity. The `na` literal masks a bar out of a rolling window. Available functions are `sma`, `ema`, Wilder-style `rsi`, Wilder `rma`, `highest`, and `lowest` over `(source, length)`; `atr(length)`, which smooths true range with `rma`; and `percentile(source, length, rank)`, which uses the nearest-rank convention over the ascending window, requires the window to have fully elapsed, and skips `na` entries so masked bars drop out instead of poisoning the result. Lengths and ranks must be literal numbers, matching the constraint that lookbacks be compile-time constants. Expressions are materialised once per run and cached by AST node identity, so a series referenced from several rules is computed a single time. Rolling extrema use monotonic windows and percentile uses a coordinate-compressed rank index; neither rescans or re-sorts the full lookback for every bar, keeping the public 5,000-bar MCP envelope bounded even at the compiler's series and lookback ceilings.
 
 The broker model accepts validated, strictly ascending, unique OHLCV candles. Indicators use only the current and earlier bars and remain unavailable through their warm-up period. Rules evaluate after a historical bar closes; a generated market action fills at the next bar's open, so the result cannot trade on the same close that created its signal. One position can be open at a time, an opposite entry reverses it, every executed side pays the configured costs, and any position still open at the dataset boundary is closed at the final available close and identified as an end-of-data action.
 

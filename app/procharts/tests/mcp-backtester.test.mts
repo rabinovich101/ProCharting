@@ -174,6 +174,16 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
   const durableStartProperties = durableStart?.inputSchema.properties ?? {};
   assert.ok(!('strategyLanguage' in durableStartProperties));
   assert.ok(!('language' in durableStartProperties));
+
+  const singleBacktest = MCP_TOOL_DEFINITIONS.find((tool) => tool.name === 'backtest_proscript');
+  const singleBacktestProperties = singleBacktest?.inputSchema.properties as
+    | Record<string, { description?: string }>
+    | undefined;
+  assert.match(
+    singleBacktestProperties?.bars?.description ?? '',
+    /50-5000[^]*up to 1500[^]*1000 on Binance spot and Bybit/,
+  );
+  assert.match(singleBacktestProperties?.endDate?.description ?? '', /history already persisted/);
 });
 
 test('durable tools are advertised only where they can run', async () => {
