@@ -19,6 +19,7 @@ import {
   averageTrueRangeValues,
   calculateMacdSeries,
   calculateMacdFourBarDivergenceMarkers,
+  calculateMacdFourBarDivergenceSignals,
   calculateStochasticRaw,
   calculateDmiSeries,
   calculateSupertrendSeries,
@@ -378,6 +379,16 @@ const assertDivergenceMarkers = (
   assert(actualJson === expectedJson, `${label}: expected ${expectedJson}, got ${actualJson}`);
 };
 
+const assertDivergenceSignals = (
+  actual: ReturnType<typeof calculateMacdFourBarDivergenceSignals>,
+  expected: unknown,
+  label: string
+) => {
+  const actualJson = JSON.stringify(actual);
+  const expectedJson = JSON.stringify(expected);
+  assert(actualJson === expectedJson, `${label}: expected ${expectedJson}, got ${actualJson}`);
+};
+
 {
   // The fifth current bar makes a still-lower low after confirmation. The first marker
   // remains fixed, so the indicator neither duplicates nor repaints the signal.
@@ -393,6 +404,28 @@ const assertDivergenceMarkers = (
     markers,
     [{ index: 11, price: 97, shape: 'triangleUp', color: '#00aa00', position: 'below' }],
     'bullish strict four-bar divergence'
+  );
+  assertDivergenceSignals(
+    calculateMacdFourBarDivergenceSignals(
+      makeDivergenceCandles(lows),
+      histogram,
+      '#00aa00',
+      '#aa0000'
+    ),
+    [
+      {
+        confirmedIndex: 12,
+        direction: 'bullish',
+        marker: {
+          index: 11,
+          price: 97,
+          shape: 'triangleUp',
+          color: '#00aa00',
+          position: 'below',
+        },
+      },
+    ],
+    'bullish event separates confirmation from its price marker'
   );
 }
 
@@ -411,6 +444,28 @@ const assertDivergenceMarkers = (
     markers,
     [{ index: 11, price: 104, shape: 'triangleDown', color: '#aa0000', position: 'above' }],
     'bearish strict four-bar divergence'
+  );
+  assertDivergenceSignals(
+    calculateMacdFourBarDivergenceSignals(
+      makeDivergenceCandles(highs.map((high) => high - 20), highs),
+      histogram,
+      '#00aa00',
+      '#aa0000'
+    ),
+    [
+      {
+        confirmedIndex: 11,
+        direction: 'bearish',
+        marker: {
+          index: 11,
+          price: 104,
+          shape: 'triangleDown',
+          color: '#aa0000',
+          position: 'above',
+        },
+      },
+    ],
+    'bearish event records its confirmation bar'
   );
 }
 

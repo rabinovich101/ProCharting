@@ -1319,6 +1319,38 @@ coverage in `tests/indicators.test.mts` locks the symmetric rules, strict pairwi
 comparison, whole-wave price extrema, short-wave and gap behavior, tie anchoring,
 non-repainting, settings labels, and catalog metadata.
 
+The stock scanner exposes the same event as the local-only
+`macdFourBarDivergence` field. Its normal serialized filter shape is `operator: "is"`,
+`value: "buy" | "sell"`, plus one supported higher timeframe (`1D`, `1W`, or `1M`);
+identity is field plus timeframe, so changing direction edits the same chip while another
+timeframe remains independent. Catalog selection starts a new condition, while clicking an
+existing chip edits that exact identity; each MACD remove control names the field, timeframe,
+and signal so parallel chips remain distinguishable without colliding with the edit button's
+accessible name.
+The shared detector returns `MacdFourBarDivergenceSignal` events containing both the
+confirmation index and the non-repainting marker. The chart still projects those events
+to markers, while the scanner tests the confirmation index against the latest candle — it
+never mistakes an earlier price-extreme anchor for an old signal.
+
+`scannerMacdDivergence.ts` rebuilds the histogram with the catalog entry's shipped
+12/26/9 EMA defaults and maps a latest-bar bullish event to `1`, bearish to `-1`, and no
+event to `0` under the synthetic `M4D[|timeframe]` key. `resolveScannerLocalSeries`
+collects one request per selected timeframe, asks the existing cached Alpaca bar store for
+a bounded 250-bar window, and attaches that value only to stock candidates that already
+pass every non-local condition. Candidate selection strips this event filter until the
+local value exists, just like S/R and Supertrend. The scanner catalog/editor supplies
+`Buy signal now` and `Sell signal now` choices plus daily, weekly, and monthly timeframes;
+URL, preset, export-query, and MCP paths reuse the same validated `ScannerFieldFilter`
+contract without a TradingView pseudo-column or client-side indicator calculation.
+
+Intraday MACD-divergence filters are deliberately rejected at validation and omitted from
+the editor. Alpaca's batched stock-bars endpoint paginates native hourly aggregates against
+their underlying minute records, so a broad 250-bar intraday scan exhausts the scanner's
+bounded four-page provider budget and cannot return complete symbol coverage. Daily, weekly,
+and monthly requests were verified through the live provider path. Supporting intraday here
+requires a batch read from the canonical candle lake (or another precomputed store), not a
+larger pagination allowance that would turn one interactive scan into thousands of requests.
+
 ## Volume-Scored Support and Resistance
 
 `calculateVolumeSupportResistance` in `app/procharts/lib/indicators.ts` backs the
