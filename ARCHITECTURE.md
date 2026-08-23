@@ -4536,3 +4536,75 @@ That normalization is **view-only**: it never calls the persisting setters
 `procharting.chartLayouts` survives a sign-out intact and signing back in restores it.
 Drawings likewise survive sign-out — `handleSignOut` no longer tears down drawing state,
 because drawing is free.
+
+## Chart Alerts
+
+Chart alerts are a client-resident, versioned subsystem mounted inside
+`features/chart/components/ChartWorkspace.tsx`. The header command, watchlist menu, and
+Alerts widget all open the same lazily loaded `ChartAlertDialog`; the dialog owns draft
+typing and sub-screen navigation so editing a condition or message does not repaint the
+chart workspace on every keystroke. `WidgetbarAlertsPage` renders the persisted Alerts
+and Log collections and delegates create, edit, pause/resume, delete, and clear actions
+back to the mounted runtime.
+
+`features/chart/lib/chart-alerts.ts` is the pure domain boundary. It defines the v1 alert,
+condition, comparator, notification, schedule, and log schemas; strictly parses bounded
+storage; formats human-readable conditions and message placeholders; and evaluates
+comparison, crossing, channel, and absolute/percentage movement operators. Multiple
+conditions are ANDed. Once-only alerts stop after their first trigger; repeating alerts
+are throttled to at most once per minute while their condition remains true. Expiration
+and weekly schedule checks use the browser's local calendar/time.
+
+`features/chart/lib/use-chart-alerts.ts` owns lifecycle and delivery. It hydrates and
+persists `procharting.chart-alerts:v1:user:<encoded-user-id>`, retaining at most 100 alerts
+and 500 log entries. An account transition clears the in-memory runtime before hydrating
+the next account, so alert messages, webhook URLs, logs, and pending deliveries never cross
+the account boundary. The complete serialized payload is capped at one million characters:
+alert definitions are preserved, oldest logs are trimmed to fit, and a create/update that
+would make the definitions alone exceed the limit is rejected instead of writing a payload
+the next load cannot parse. Mutations serialize and write synchronously before React reports
+success; quota/privacy failures leave the prior state intact and surface a durable-storage
+error in the editor or Alerts widget instead of creating a session-only alert.
+
+Open tabs synchronize the account-scoped payload through the browser `storage` event. A receiving
+tab re-reads the current localStorage value instead of applying the event's possibly stale
+`newValue`. Every tab may evaluate alerts for the symbol/timeframe/source snapshots it has locally,
+so a BTC tab cannot strand an ETH alert that only another tab can observe. The complete
+read/evaluate-or-mutate/write operation is serialized by a short account-scoped Web Lock when
+available, with a confirmed, expiring localStorage lease as the fallback. Trigger count/checkpoint
+and log entries persist before delivery while that transaction is held; the next evaluator reads
+the checkpoint and therefore cannot emit a duplicate toast, browser notification, sound, log, or
+webhook. User mutations use the same transaction boundary, preventing concurrent tabs from
+overwriting one another's changes. The fallback rechecks lease owner and expiry immediately before
+every write. Rapid market renders coalesce behind at most one evaluation transaction, which reads
+the newest committed snapshot when it acquires coordination instead of accumulating stale lease
+waiters.
+
+`ChartWorkspace` supplies memoized snapshots from the candles and indicator series it
+already computes for every loaded pane. Duplicate panes for the same symbol/timeframe are
+merged rather than last-pane-wins. Price, volume, visible indicator lines, and plotted
+histograms receive stable source IDs; indicator IDs derive from definition + value-bearing
+label + line index, so a layout restore can recover the source while an input change makes
+the alert explicitly unmonitored instead of silently switching calculations. The runtime
+uses the last observed live source values as the prior evaluation frame, which preserves
+intrabar crossing direction; a newly observed source seeds prior=current so it never emits
+a retrospective crossing. No alert code opens another socket, polls a second feed, or
+recomputes indicators.
+
+Alerts evaluate only while this browser chart is open and their symbol/timeframe/source is
+present in a loaded pane. The widget labels missing sources `Not monitored` and tells the
+trader what to open. Bar Replay deliberately supplies no runtime snapshots, preventing
+historical replay steps from emitting wall-clock alerts or webhooks; monitoring resumes
+from a fresh live baseline after replay closes. Ordinary truth flips stay in refs and do
+not rewrite React state or localStorage; only actual triggers and user mutations persist.
+
+Working delivery paths are the in-app toast, the Alerts Log, permission-aware browser
+notifications, WebAudio sound, and best-effort HTTPS webhook POSTs. Webhook URLs are
+restricted to HTTPS, requests omit credentials and referrer data, and the editor discloses
+that a destination must allow browser CORS. Browser/sound selections are accepted only when
+the browser grants/starts the capability; both capability requests start inside the same save
+gesture before either promise is awaited. In-app notifications use a bounded FIFO so
+simultaneous triggers are announced in order instead of overwriting one another. Email and
+alternate email remain visible as unavailable: reliable off-tab/global evaluation,
+recipient verification, abuse protection, retries, and email delivery require a durable
+server-side worker, none of which this client subsystem pretends to provide.

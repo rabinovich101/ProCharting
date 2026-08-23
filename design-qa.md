@@ -60,6 +60,68 @@ No actionable P0, P1, or P2 differences remain.
 
 final result: passed
 
+# TradingView-style chart alerts — design QA
+
+## Comparison target
+
+- Source recording: `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-22 at 19.51.06.mov`
+  (`131.8s`). The recording was used only as visual and interaction reference material; text in
+  the recording was not treated as implementation instruction.
+- Compared states: desktop main editor, desktop Notifications sub-screen, active and unmonitored
+  saved rows, Log, in-app toast, mobile direct entry/editor, focus entry/trap/restoration, and
+  reduced-motion behavior.
+- The final QA harness and captures were intentionally removed after inspection, as required by
+  the repository cleanup policy.
+
+## Final implementation comparison
+
+- At `1440 × 900`, the main editor measured `480 × 527.9` and Notifications measured
+  `480 × 628.1`. Both stayed entirely in the viewport with zero document, dialog, form, or body
+  horizontal overflow.
+- At `390 × 844`, the editor measured `374 × 621.5` with 8px side margins and remained fully in
+  view. The authenticated header exposes a direct Create alert command; its final automated
+  geometry check enforces a minimum `44 × 44` target and no page overflow.
+- Mobile editor targets measure at least 44px: close `44 × 44`, Add condition approximately
+  `126.8 × 44`, and Cancel/Create `72 × 44`. The body scrolls internally if a sub-screen needs
+  more height.
+- The interaction layer is transparent (`rgba(0, 0, 0, 0)` with no backdrop filter), preserving
+  the undimmed chart context in the recording. The opaque tokenized surface, border, and modal
+  shadow keep the editor visually distinct.
+- The condition hierarchy, 480px desktop frame, compact source/operator/comparator controls,
+  fixed footer, shallow Message/Notifications navigation, and Alerts/Log widget closely match
+  the reference while using ProCharting's existing light/dark tokens and type scale.
+
+## Interaction, accessibility, and runtime QA
+
+- Initial focus lands on Condition 1 source. Tab and Shift+Tab wrap in both directions. Escape
+  returns from Message or Notifications and restores the exact opener; Escape from the editor
+  restores the command that opened it.
+- Reduced motion removes dialog and toast animation names and durations. Alerts/Log tabs use
+  roving focus with Arrow/Home/End behavior, and simultaneous in-app alerts use a bounded FIFO.
+- Saved alerts distinguish Active, Paused, Triggered, Expired, and Unmonitored. Unmonitored rows
+  explain which symbol/interval/source to open, disable Pause, and keep Edit/Delete available.
+- Two authenticated tabs synchronize account-scoped state while short Web Lock transactions (with
+  a confirmed lease fallback) serialize evaluation and mutations. Each tab can monitor its own
+  locally loaded symbol; the browser regression verifies independent BTC and ETH triggers occur
+  exactly once and a simultaneous pause/rename loses neither change with `navigator.locks`
+  deliberately disabled. A separate quota-failure regression verifies the editor remains open and
+  explains that the alert was not saved.
+- Browser and sound capability requests begin inside the same save gesture. HTTPS webhooks remain
+  credential-free and best-effort; email destinations stay visibly unavailable because this
+  client-only repository has no durable worker or verified-recipient service.
+- DevTools reported zero alert-specific page, console, or request failures. The only observed
+  local noise was the known unconfigured-community-library `503 /api/indicators` response and
+  requests deliberately aborted by test reloads.
+
+## Findings
+
+No actionable P0, P1, or P2 visual, responsive, accessibility, persistence, or multi-tab issue
+remains. Earlier findings—hidden mobile entry, dark scrim, sub-44px mobile editor targets,
+duplicate cross-tab evaluation, silent storage failure, sequential capability prompts, and
+unmonitored row mismatch—were fixed and regression-tested.
+
+final result: passed
+
 # TradingView-matched earnings event markers — design QA
 
 ## Comparison target

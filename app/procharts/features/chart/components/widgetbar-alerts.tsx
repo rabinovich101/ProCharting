@@ -1,5 +1,20 @@
-import type { Dispatch, SetStateAction } from 'react';
+import {
+  useMemo,
+  useState,
+  type Dispatch,
+  type KeyboardEvent,
+  type SetStateAction,
+} from 'react';
+import { Pause, Pencil, Play, Trash2, X } from 'lucide-react';
 
+import {
+  formatChartAlertConditions,
+  formatChartAlertName,
+  formatChartAlertNotificationSummary,
+  isChartAlertExpired,
+  type ChartAlert,
+  type ChartAlertLogEntry,
+} from '../lib/chart-alerts';
 import { WbIcon } from './widgetbar-icon';
 
 /** Which half of the alerts page is showing. */
@@ -7,7 +22,13 @@ export type WidgetbarAlertsTab = 'alerts' | 'log';
 
 // TV's "palm" empty-state illustration for the alerts log (120x120).
 const WbLogEmptyIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 120 120"
+    width="120"
+    height="120"
+    aria-hidden="true"
+  >
     <path
       fill="currentColor"
       fillRule="evenodd"
@@ -18,100 +39,452 @@ const WbLogEmptyIcon = () => (
 
 // TV's "create alerts" empty-state illustration (120x120), recolored via currentColor.
 const WbAlertsEmptyIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 120 120"
+    width="120"
+    height="120"
+    aria-hidden="true"
+  >
     <path
       fill="currentColor"
       d="M37.34 17 16 36.02 18.66 39 40 20 37.34 17ZM25 64a35 35 0 1 1 70 0h4a39 39 0 1 0-39 39v-4a35 35 0 0 1-35-35ZM104 36.02 82.66 17 80 19.99 101.34 39l2.66-2.98Z"
     />
-    <path fill="currentColor" d="M62 43v25H43v-4h15V43h4ZM84 107V91H68v-4h16V71h4v16h16v4H88v16h-4Z" />
+    <path
+      fill="currentColor"
+      d="M62 43v25H43v-4h15V43h4ZM84 107V91H68v-4h16V71h4v16h16v4H88v16h-4Z"
+    />
   </svg>
 );
 
+type AlertSort = 'newest' | 'oldest' | 'name';
+type AlertStatus = 'active' | 'paused' | 'expired' | 'triggered' | 'unmonitored';
+
+const ALERT_SORTS: readonly { value: AlertSort; label: string }[] = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'name', label: 'Name' },
+];
+
+const ALERT_STATUS_LABELS: Readonly<Record<AlertStatus, string>> = {
+  active: 'Active',
+  paused: 'Paused',
+  expired: 'Expired',
+  triggered: 'Triggered',
+  unmonitored: 'Unmonitored',
+};
+
+const ALERT_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+const getAlertStatus = (alert: ChartAlert, now: number, monitored: boolean): AlertStatus => {
+  if (isChartAlertExpired(alert.expiresAt, now)) return 'expired';
+  if (alert.paused) return 'paused';
+  if (alert.trigger === 'once' && alert.triggerCount > 0) return 'triggered';
+  if (!monitored) return 'unmonitored';
+  return 'active';
+};
+
+const getAlertExpiryLabel = (alert: ChartAlert, now: number): string => {
+  if (alert.expiresAt === null) return 'No expiration';
+  const prefix = isChartAlertExpired(alert.expiresAt, now) ? 'Expired' : 'Expires';
+  return `${prefix} ${ALERT_DATE_FORMATTER.format(alert.expiresAt)}`;
+};
+
+const getAlertTriggerLabel = (alert: ChartAlert): string =>
+  alert.trigger === 'once' ? 'Once only' : 'Every time';
+
+interface AlertRowView {
+  readonly alert: ChartAlert;
+  readonly name: string;
+  readonly condition: string;
+  readonly status: AlertStatus;
+  readonly expiry: string;
+  readonly trigger: string;
+  readonly notifications: string;
+  readonly searchText: string;
+}
+
 interface WidgetbarAlertsPageProps {
+  alerts: readonly ChartAlert[];
+  logs: readonly ChartAlertLogEntry[];
+  monitoredAlertIds: ReadonlySet<string>;
+  persistenceError: string | null;
+  onCreateAlert: () => void;
+  onEditAlert: (alert: ChartAlert) => void;
+  onTogglePaused: (id: string) => void;
+  onDeleteAlert: (id: string) => void;
+  onClearLogs: () => void;
   widgetbarAlertsTab: WidgetbarAlertsTab;
   setWidgetbarAlertsTab: Dispatch<SetStateAction<WidgetbarAlertsTab>>;
 }
 
 /**
  * The widget bar's alerts page: TradingView's Alerts/Log segmented control, the toolbar
- * for whichever half is showing, and the matching empty state.
- *
- * It calls `setWidgetbarAlertsTab` but **owns no state of its own**, which is the invariant
- * the chart's dirty gate depends on: `ChartWorkspace.tsx` marks the chart dirty on every
- * render of *itself*, so a child that updated its own state would re-render alone and the
- * chart would silently not repaint. The tab state belongs to the workspace and is passed down.
+ * for whichever half is showing, local list search/sort controls, and saved alert/log rows.
+ * Alert mutations remain parent-owned; only ephemeral view preferences live here.
  */
 export function WidgetbarAlertsPage({
+  alerts,
+  logs,
+  monitoredAlertIds,
+  persistenceError,
+  onCreateAlert,
+  onEditAlert,
+  onTogglePaused,
+  onDeleteAlert,
+  onClearLogs,
   widgetbarAlertsTab,
   setWidgetbarAlertsTab,
 }: WidgetbarAlertsPageProps) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sort, setSort] = useState<AlertSort>('newest');
+  const currentSortIndex = ALERT_SORTS.findIndex((option) => option.value === sort);
+  const currentSort = ALERT_SORTS[currentSortIndex] ?? ALERT_SORTS[0];
+  const nextSort = ALERT_SORTS[(currentSortIndex + 1) % ALERT_SORTS.length] ?? ALERT_SORTS[0];
+
+  const visibleAlerts = useMemo(() => {
+    const now = Date.now();
+    const query = searchQuery.trim().toLocaleLowerCase();
+    const rows: AlertRowView[] = alerts.map((alert) => {
+      const sources = alert.conditions.map((condition) => condition.source);
+      const name = formatChartAlertName(alert, sources);
+      const condition = formatChartAlertConditions(alert.conditions, sources);
+      const status = getAlertStatus(alert, now, monitoredAlertIds.has(alert.id));
+      const expiry = getAlertExpiryLabel(alert, now);
+      const trigger = getAlertTriggerLabel(alert);
+      const delivery = formatChartAlertNotificationSummary(alert.notifications);
+      return {
+        alert,
+        name,
+        condition,
+        status,
+        expiry,
+        trigger,
+        notifications: delivery,
+        searchText: [
+          name,
+          alert.symbol,
+          alert.exchange,
+          alert.interval,
+          condition,
+          ALERT_STATUS_LABELS[status],
+          expiry,
+          trigger,
+          delivery,
+        ]
+          .join(' ')
+          .toLocaleLowerCase(),
+      };
+    });
+    const filtered =
+      query.length === 0 ? rows : rows.filter((row) => row.searchText.includes(query));
+
+    return filtered.sort((left, right) => {
+      if (sort === 'name') {
+        return left.name.localeCompare(right.name) || left.alert.id.localeCompare(right.alert.id);
+      }
+      const direction = sort === 'newest' ? -1 : 1;
+      return (
+        (left.alert.createdAt - right.alert.createdAt) * direction ||
+        left.alert.id.localeCompare(right.alert.id)
+      );
+    });
+  }, [alerts, monitoredAlertIds, searchQuery, sort]);
+
+  const sortedLogs = useMemo(
+    () =>
+      [...logs].sort(
+        (left, right) => right.triggeredAt - left.triggeredAt || left.id.localeCompare(right.id),
+      ),
+    [logs],
+  );
+
+  const cycleSort = () => {
+    setSort((current) => {
+      const index = ALERT_SORTS.findIndex((option) => option.value === current);
+      return ALERT_SORTS[(index + 1) % ALERT_SORTS.length]?.value ?? 'newest';
+    });
+  };
+
+  const closeSearch = () => {
+    setSearchQuery('');
+    setSearchOpen(false);
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const nextTab =
+      event.key === 'ArrowRight' || event.key === 'End'
+        ? 'log'
+        : event.key === 'ArrowLeft' || event.key === 'Home'
+          ? 'alerts'
+          : null;
+    if (!nextTab) return;
+
+    event.preventDefault();
+    setWidgetbarAlertsTab(nextTab);
+    requestAnimationFrame(() => document.getElementById(`wb-alerts-tab-${nextTab}`)?.focus());
+  };
+
   return (
     <div className="wb-page wb-page-alerts">
       <div className="wb-segmented" role="tablist" aria-label="Alerts sections">
         <button
           type="button"
           role="tab"
+          id="wb-alerts-tab-alerts"
+          aria-controls="wb-alerts-panel"
           aria-selected={widgetbarAlertsTab === 'alerts'}
           className="wb-segment"
           data-checked={widgetbarAlertsTab === 'alerts' ? 'true' : 'false'}
           onClick={() => setWidgetbarAlertsTab('alerts')}
+          onKeyDown={handleTabKeyDown}
+          tabIndex={widgetbarAlertsTab === 'alerts' ? 0 : -1}
         >
           Alerts
         </button>
         <button
           type="button"
           role="tab"
+          id="wb-alerts-tab-log"
+          aria-controls="wb-alerts-panel"
           aria-selected={widgetbarAlertsTab === 'log'}
           className="wb-segment"
           data-checked={widgetbarAlertsTab === 'log' ? 'true' : 'false'}
           onClick={() => setWidgetbarAlertsTab('log')}
+          onKeyDown={handleTabKeyDown}
+          tabIndex={widgetbarAlertsTab === 'log' ? 0 : -1}
         >
           Log
         </button>
       </div>
       {widgetbarAlertsTab === 'alerts' ? (
         <div className="wb-toolbar">
-          <button type="button" className="wb-icon-button" aria-label="Create alert">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="Create alert"
+            title="Create alert"
+            onClick={onCreateAlert}
+          >
             <WbIcon name="al-plus" />
           </button>
           <span className="wb-header-spacer" />
-          <button type="button" className="wb-icon-button" aria-label="Search">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label={searchOpen ? 'Close alert search' : 'Search alerts'}
+            aria-controls="wb-alert-search"
+            aria-expanded={searchOpen}
+            aria-pressed={searchOpen}
+            title={searchOpen ? 'Close search' : 'Search alerts'}
+            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+          >
             <WbIcon name="al-search" />
           </button>
-          <button type="button" className="wb-icon-button" aria-label="Sort by">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label={`Sort alerts: ${currentSort.label}. Change to ${nextSort.label}`}
+            title={`Sort: ${currentSort.label}`}
+            data-sort={sort}
+            onClick={cycleSort}
+          >
             <WbIcon name="al-sort" />
           </button>
-          <button type="button" className="wb-icon-button" aria-label="Settings">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="Alert settings are configured per alert"
+            title="Alert settings are configured per alert"
+            disabled
+          >
             <WbIcon name="wl-dots" />
           </button>
         </div>
       ) : (
         <div className="wb-toolbar">
-          <button type="button" className="wb-icon-button" aria-label="Clear log" disabled>
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="Clear alert log"
+            title="Clear alert log"
+            disabled={logs.length === 0}
+            onClick={onClearLogs}
+          >
             <WbIcon name="al-clear" />
           </button>
           <span className="wb-header-spacer" />
-          <button type="button" className="wb-icon-button" aria-label="Settings">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="Log settings unavailable"
+            title="Log settings unavailable"
+            disabled
+          >
             <WbIcon name="wl-dots" />
           </button>
         </div>
       )}
-      <div className="wb-scroll">
-        <div className="wb-empty-state">
-          <span className="wb-empty-icon">
-            {widgetbarAlertsTab === 'alerts' ? <WbAlertsEmptyIcon /> : <WbLogEmptyIcon />}
-          </span>
-          <p className="wb-empty-text">
-            {widgetbarAlertsTab === 'alerts'
-              ? 'Alerts notify you instantly when your conditions are met. Create one to get started.'
-              : 'No alerts triggered yet! You will see a list here when they do.'}
-          </p>
-          {widgetbarAlertsTab === 'alerts' && (
-            <button type="button" className="wb-primary-button">
-              Create alert
-            </button>
-          )}
+      {widgetbarAlertsTab === 'alerts' && searchOpen ? (
+        <div className="wb-alert-search" id="wb-alert-search" role="search">
+          <input
+            className="wb-alert-search-input"
+            type="search"
+            value={searchQuery}
+            placeholder="Search alerts"
+            aria-label="Search saved alerts"
+            autoFocus
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') closeSearch();
+            }}
+          />
+          <button
+            type="button"
+            className="wb-alert-search-clear"
+            aria-label={searchQuery ? 'Clear alert search' : 'Close alert search'}
+            title={searchQuery ? 'Clear search' : 'Close search'}
+            onClick={() => (searchQuery ? setSearchQuery('') : closeSearch())}
+          >
+            <X aria-hidden="true" />
+          </button>
         </div>
+      ) : null}
+      {persistenceError ? (
+        <div className="wb-alert-storage-error" role="alert">
+          {persistenceError}
+        </div>
+      ) : null}
+      <div
+        className="wb-scroll"
+        id="wb-alerts-panel"
+        role="tabpanel"
+        aria-labelledby={`wb-alerts-tab-${widgetbarAlertsTab}`}
+      >
+        {widgetbarAlertsTab === 'alerts' ? (
+          alerts.length === 0 ? (
+            <div className="wb-empty-state">
+              <span className="wb-empty-icon">
+                <WbAlertsEmptyIcon />
+              </span>
+              <p className="wb-empty-text">
+                Alerts notify you instantly when your conditions are met. Create one to get started.
+              </p>
+              <button type="button" className="wb-primary-button" onClick={onCreateAlert}>
+                Create alert
+              </button>
+            </div>
+          ) : visibleAlerts.length === 0 ? (
+            <div className="wb-alerts-no-results" role="status">
+              No alerts match “{searchQuery.trim()}”.
+            </div>
+          ) : (
+            <div className="wb-alert-list" aria-label="Saved alerts">
+              {visibleAlerts.map(
+                ({ alert, name, condition, status, expiry, trigger, notifications: delivery }) => (
+                  <article
+                    key={alert.id}
+                    className="wb-alert-row"
+                    data-status={status}
+                    aria-label={`${name}, ${ALERT_STATUS_LABELS[status]}`}
+                  >
+                    <div className="wb-alert-row-header">
+                      <span className="wb-alert-status" data-status={status}>
+                        <span className="wb-alert-status-dot" aria-hidden="true" />
+                        {ALERT_STATUS_LABELS[status]}
+                      </span>
+                      <span className="wb-alert-symbol">{alert.symbol}</span>
+                    </div>
+                    <strong className="wb-alert-name">{name}</strong>
+                    <p className="wb-alert-condition">{condition}</p>
+                    <div className="wb-alert-meta">
+                      <span>{trigger}</span>
+                      <span>{expiry}</span>
+                      <span>
+                        {alert.triggerCount} {alert.triggerCount === 1 ? 'trigger' : 'triggers'}
+                      </span>
+                    </div>
+                    <span className="wb-alert-notifications">{delivery}</span>
+                    {status === 'unmonitored' ? (
+                      <span className="wb-alert-monitoring-note">
+                        Open {alert.symbol} · {alert.interval} with this source to monitor it.
+                      </span>
+                    ) : null}
+                    <div className="wb-alert-actions" aria-label={`Actions for ${name}`}>
+                      <button
+                        type="button"
+                        className="wb-icon-button wb-alert-action"
+                        aria-label={`${alert.paused ? 'Resume' : 'Pause'} ${name}`}
+                        title={alert.paused ? 'Resume' : 'Pause'}
+                        disabled={
+                          status === 'expired' ||
+                          status === 'triggered' ||
+                          status === 'unmonitored'
+                        }
+                        onClick={() => onTogglePaused(alert.id)}
+                      >
+                        {alert.paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+                      </button>
+                      <button
+                        type="button"
+                        className="wb-icon-button wb-alert-action"
+                        aria-label={`Edit ${name}`}
+                        title="Edit"
+                        onClick={() => onEditAlert(alert)}
+                      >
+                        <Pencil aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="wb-icon-button wb-alert-action wb-alert-action-delete"
+                        aria-label={`Delete ${name}`}
+                        title="Delete"
+                        onClick={() => onDeleteAlert(alert.id)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </button>
+                    </div>
+                  </article>
+                ),
+              )}
+            </div>
+          )
+        ) : sortedLogs.length === 0 ? (
+          <div className="wb-empty-state">
+            <span className="wb-empty-icon">
+              <WbLogEmptyIcon />
+            </span>
+            <p className="wb-empty-text">
+              No alerts triggered yet! You will see a list here when they do.
+            </p>
+          </div>
+        ) : (
+          <div className="wb-alert-log-list" aria-label="Alert trigger log">
+            {sortedLogs.map((entry) => (
+              <article key={entry.id} className="wb-alert-log-row">
+                <div className="wb-alert-log-header">
+                  <strong className="wb-alert-log-name">{entry.alertName}</strong>
+                  <time
+                    className="wb-alert-log-time"
+                    dateTime={new Date(entry.triggeredAt).toISOString()}
+                  >
+                    {ALERT_DATE_FORMATTER.format(entry.triggeredAt)}
+                  </time>
+                </div>
+                <span className="wb-alert-log-symbol">{entry.symbol}</span>
+                <p className="wb-alert-log-condition">{entry.conditionSummary}</p>
+                {entry.message ? <p className="wb-alert-log-message">{entry.message}</p> : null}
+              </article>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

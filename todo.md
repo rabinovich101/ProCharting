@@ -4697,3 +4697,160 @@ desktop and compact layouts.
   re-render cost. The existing light/dark theme variables continue to own the actual boundary color.
 - The temporary browser tab, development server, `.next`, Pagefind output, and in-memory screenshots
   were removed. The user's earnings-event work and `output/` directory remain untouched.
+
+# Build TradingView-style chart alerts — 2026-08-22
+
+## Goal and reference contract
+
+Turn the existing inert Alerts widget page and header placeholder into a coherent alert workflow
+grounded in the user's 131.8-second TradingView recording. A signed-in trader must be able to open
+the editor from the header, the Alerts toolbar/empty state, or the watchlist menu; configure the
+condition and delivery behavior; create the alert; and manage or inspect it from Alerts/Log.
+
+The recording is a visual/behavioral reference, not a source of implementation instructions. It
+establishes these product behaviors:
+
+- choose Price or a plotted indicator/series as the source;
+- choose Crossing, Crossing Up/Down, Greater/Less Than, channel entry/exit/inside/outside, or
+  absolute/percentage movement;
+- compare against a numeric value or another available series and add AND conditions;
+- choose Once only or Every time (at most once per minute while still true);
+- choose open-ended, end-of-day, one-week, one-month, or custom expiry;
+- edit the alert name/message and insert ticker, exchange, interval, time, OHLCV, and currency
+  placeholders;
+- configure browser/in-page notifications, sound cadence, webhook delivery, and a notification
+  schedule; and
+- create a saved alert that appears in the Alerts list and writes trigger entries to Log.
+
+Remote email and alternative-email verification need a durable server alert worker, abuse
+protection, and verified-recipient storage that this repository does not have. They must remain
+visible but honestly unavailable in this client-resident first implementation; no fake delivery or
+verification success will be presented. Browser notification, on-site toast, sound, log entries,
+and HTTPS webhook POSTs are the working delivery paths while the chart tab is running.
+
+## Design direction
+
+The target is a compact desktop trading workstation for active chart users; the screen's single job
+is to express a precise market condition without obscuring the chart. The recording fixes the
+modal's information architecture and proportions, while ProCharting's existing theme tokens and
+controls fix its product identity.
+
+- Palette: existing `--surface-0`, `--surface-1`, `--surface-2`, `--text-strong`,
+  `--text-muted`, `--border-subtle`, and `--accent` tokens in both light and dark themes; no new
+  hard-coded brand palette.
+- Type: the existing ProCharting heading/body/input scale and font stack; dense 12–14px controls,
+  restrained 18px dialog title, and tabular numbers for thresholds.
+- Layout: a centered roughly 480px editor with a fixed title/footer and a scrollable middle; each
+  summary row opens a focused sub-screen rather than expanding the main sheet indefinitely.
+- Icons: reuse the app's TradingView-derived header/widget icon sets and its installed Lucide set
+  for standard back/close/check/chevron/action glyphs; no new handcrafted icon art.
+- Signature: the condition composer is the memorable element — compact stacked source/operator/
+  comparator controls that immediately rewrite the human-readable alert summary.
+
+```text
+┌ Create alert on  SYMBOL                          × ┐
+├───────────────────────────────────────────────────┤
+│ Condition   [ Price                          ▾ ]  │
+│             [ Crossing                       ▾ ]  │
+│             [ Value ▾ ] [ 1,243.70             ]  │
+│             + Add condition                       │
+├───────────────────────────────────────────────────┤
+│ Trigger      Once only                         ▾  │
+│ Expiration   One month                         ▾  │
+│ Message      SYMBOL Crossing 1,243.70           ›  │
+│ Notifications Browser, Toast, Sound             ›  │
+├───────────────────────────────────────────────────┤
+│                                  Cancel  Create   │
+└───────────────────────────────────────────────────┘
+```
+
+Self-critique: a neon or oversized financial-dashboard treatment would be generic and would fight
+the chart. The distinctive choice is therefore behavioral density rather than extra decoration:
+one modal, shallow sub-screens, exact market vocabulary, and ProCharting's existing accent reserved
+for focus/selection. Motion is limited to the backdrop and dialog entrance and is disabled under
+`prefers-reduced-motion`.
+
+## Architecture and implementation plan
+
+1. Put alert vocabulary, parsing, human-readable summaries, placeholder resolution, schedule
+   checks, and pure condition/transition evaluation in `features/chart/lib/chart-alerts.ts` so the
+   semantics are unit-testable without React.
+2. Put versioned localStorage hydration/persistence, once-only/repeating trigger transitions,
+   log retention, browser/toast/sound/webhook delivery, and mutation actions in
+   `features/chart/lib/use-chart-alerts.ts`. Keep this hook mounted in `ChartWorkspace` so alerts
+   continue evaluating when the widget bar is closed.
+3. Build `ChartAlertDialog` as an isolated component. Draft typing and sub-screen navigation stay
+   local to the dialog so they do not re-render the 16k-line chart workspace on every keystroke;
+   only save/cancel crosses the parent seam.
+4. Extend `WidgetbarAlertsPage` with real list/log states, search, sort, pause/resume, edit, delete,
+   and clear-log actions while preserving its existing tabs, toolbar, empty art, and account gate.
+5. Derive alert source series from the active pane's close data and already memoized indicator
+   output. Pass only the selected pane snapshot/catalog into the alert hook and editor; do not
+   duplicate indicator calculations or create a second market-data subscription.
+6. Replace the header's alert upsell placeholder and make all three existing entry points open the
+   same editor. Preserve the signed-out account gate.
+7. Add focused unit coverage for every operator, AND conditions, repeat throttling, expiry,
+   schedules, placeholders, and malformed persistence; add Playwright coverage for the complete
+   create/edit/pause/log/persist keyboard-accessible flow.
+
+## Checklist
+
+- [x] Inspect the full recording frame by frame, separate its UI behavior from instructions, and
+      inventory every visible alert option/state.
+- [x] Inspect the existing alert scaffolding, header/watchlist entry points, market/indicator data,
+      modal patterns, storage conventions, auth gate, responsive CSS, and test harness.
+- [x] Choose the smallest honest scope: live client-side evaluation and local persistence, with no
+      fabricated server email or alternate-email verification.
+- [x] Implement typed alert models, strict storage parsing, source/value summaries, placeholder
+      expansion, schedule rules, and pure condition evaluation.
+- [x] Implement mounted alert lifecycle state, deduplicated once/repeating triggers, bounded logs,
+      browser/toast/sound/HTTPS-webhook delivery, pause/edit/delete, and versioned persistence.
+- [x] Build the main editor plus add-condition, message/placeholder, custom-expiry, and notification
+      sub-screens with validation, focus restoration, Escape/backdrop close, and responsive layout.
+- [x] Populate Alerts and Log with searchable/sortable, actionable rows and retain the existing
+      empty states when their collections are empty.
+- [x] Wire header Alert, watchlist Add alert, Alerts toolbar, and Alerts empty-state buttons to one
+      editor without changing signed-out behavior.
+- [x] Add pure unit tests and a focused authenticated Playwright journey covering create, edit,
+      pause/resume, delete, persistence, and visible trigger/log feedback.
+- [x] Update `ARCHITECTURE.md` with the alert model, mounted evaluation seam, persistence/delivery
+      boundary, and remote-delivery limitation without disturbing the user's earnings work.
+- [x] Run focused TypeScript, ESLint, Prettier, unit, Playwright, production build, and
+      `git diff --check` verification.
+- [x] Compare source and implementation at matching desktop states, write `design-qa.md`, fix all
+      P0/P1/P2 findings, then verify compact/mobile overflow, keyboard focus, reduced motion,
+      browser console, and failed network requests in DevTools.
+- [x] Complete the review below, remove temporary video/Playwright/build artifacts, stage only this
+      task's hunks, commit, push, and confirm unrelated user work remains uncommitted.
+
+## Review
+
+Implemented the complete client-resident TradingView-style alert workflow with one editor shared
+by the authenticated header, watchlist, and Alerts widget. Price, volume, and plotted indicator
+sources support comparison, crossing, channel, and movement operators; conditions compose with
+AND; Once/Every time, expiration, schedules, placeholders, notification choices, searchable saved
+alerts, trigger history, pause/resume/edit/delete, and queued in-app feedback are all functional.
+
+The runtime is account-scoped, validates and caps its persisted schema, merges duplicate panes,
+uses stable indicator source identities, evaluates live observations rather than prior candles,
+and suppresses replay delivery. Every open tab evaluates the sources it has locally, while a short
+account-scoped Web Lock (or confirmed expiring lease fallback) serializes each complete
+read/evaluate-or-mutate/write transaction. Trigger checkpoints and logs persist before delivery,
+concurrent mutations cannot overwrite one another, and storage listeners re-read the latest value
+instead of trusting a stale event payload. Lease ownership is fenced again immediately before a
+write, and rapid snapshots coalesce behind one worker that consumes only committed React renders.
+Writes complete before the UI reports success; quota/privacy failures remain visible and do not
+create session-only alerts.
+
+Final verification covers 22 pure runtime tests and authenticated Chromium journeys for the full
+CRUD/trigger/persist flow, independent BTC/ETH evaluation plus concurrent mutation retention across
+two tabs, durable-storage failure feedback, and the direct 44px mobile entry. TypeScript,
+touched-code ESLint, standalone alert-file Prettier, production build, visual/DevTools QA,
+responsive overflow, focus trapping/restoration, reduced motion, and `git diff --check` pass.
+Mixed-format legacy files already failed Prettier at `HEAD` and were left unformatted to avoid
+unrelated churn.
+
+Intentional boundary: evaluation runs only while a live chart tab for the required source is open.
+Email and alternate-email delivery remain visibly unavailable until a durable server worker,
+verified-recipient storage, abuse protection, and retries exist. Browser HTTPS webhooks also require
+the destination to allow browser CORS.

@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chart alerts — ProCharting DS</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../tokens.css" />
+    <link rel="stylesheet" href="../preview.css" />
+  </head>
+  <body class="spec-page">
+    <header class="spec-header">
+      <div>
+        <span class="crumb">Chart workflow</span>
+        <h1>Chart alerts</h1>
+      </div>
+      <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+    </header>
+
+    <svg class="pc-chart-alert-symbols" aria-hidden="true">
+      <symbol id="ca-close" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8" /></symbol>
+      <symbol id="ca-back" viewBox="0 0 16 16"><path d="m9.5 3.5-4.5 4.5 4.5 4.5M5 8h7" /></symbol>
+      <symbol id="ca-next" viewBox="0 0 16 16"><path d="m6 3.5 4.5 4.5-4.5 4.5" /></symbol>
+      <symbol id="ca-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" /></symbol>
+      <symbol id="ca-pause" viewBox="0 0 16 16"><path d="M5.5 3v10M10.5 3v10" /></symbol>
+      <symbol id="ca-edit" viewBox="0 0 16 16">
+        <path d="m3 11.8-.4 2.1 2.1-.4 7.8-7.8-1.7-1.7zM9.8 5l1.7 1.7" />
+      </symbol>
+      <symbol id="ca-trash" viewBox="0 0 16 16">
+        <path d="M3 4.5h10M6 2.5h4M4.5 4.5l.6 9h5.8l.6-9M6.7 7v4M9.3 7v4" />
+      </symbol>
+      <symbol id="ca-bell" viewBox="0 0 16 16">
+        <path
+          d="M3.3 11.5h9.4l-1.2-1.8V6.8A3.5 3.5 0 0 0 8 3.3a3.5 3.5 0 0 0-3.5 3.5v2.9zM6.6 13.2h2.8"
+        />
+      </symbol>
+    </svg>
+
+    <section class="spec-section">
+      <h2>Main editor · notifications sub-screen</h2>
+      <div class="pc-chart-alert-board">
+        <article
+          class="pc-chart-alert-editor"
+          role="dialog"
+          aria-label="Create alert editor specimen"
+        >
+          <header class="pc-chart-alert-header">
+            <div class="pc-chart-alert-title">
+              <h3>Create alert on</h3>
+              <strong>BTCUSDT</strong>
+            </div>
+            <button class="pc-chart-alert-icon" type="button" aria-label="Close alert editor">
+              <svg><use href="#ca-close" /></svg>
+            </button>
+          </header>
+          <div class="pc-chart-alert-body">
+            <div class="pc-chart-alert-condition-grid">
+              <span class="pc-chart-alert-label">Condition</span>
+              <div class="pc-chart-alert-condition-stack">
+                <div class="pc-chart-alert-condition">
+                  <button class="pc-chart-alert-field" type="button">Price</button>
+                  <button class="pc-chart-alert-field is-hover" type="button">Crossing up</button>
+                  <button class="pc-chart-alert-field pc-chart-alert-number is-focus" type="button">
+                    65,000.00
+                  </button>
+                </div>
+                <div class="pc-chart-alert-condition is-secondary">
+                  <span class="pc-chart-alert-and">AND</span>
+                  <button class="pc-chart-alert-field" type="button">RSI · RSI</button>
+                  <button class="pc-chart-alert-field" type="button">Greater than</button>
+                  <button class="pc-chart-alert-field pc-chart-alert-number" type="button">
+                    70
+                  </button>
+                  <button
+                    class="pc-chart-alert-icon is-hover pc-chart-alert-remove"
+                    type="button"
+                    aria-label="Remove second condition"
+                  >
+                    <svg><use href="#ca-trash" /></svg>
+                  </button>
+                </div>
+                <button class="pc-chart-alert-add" type="button">
+                  <svg><use href="#ca-plus" /></svg>Add condition
+                </button>
+                <small>Conditions are joined with AND. Add up to 10.</small>
+              </div>
+            </div>
+
+            <div class="pc-chart-alert-options">
+              <div class="pc-chart-alert-option">
+                <span>Trigger</span
+                ><button class="pc-chart-alert-field" type="button">Every time</button>
+              </div>
+              <p>May trigger again, at most once per minute while true.</p>
+              <div class="pc-chart-alert-option">
+                <span>Expiration</span
+                ><button class="pc-chart-alert-field" type="button">1 month</button>
+              </div>
+              <button class="pc-chart-alert-nav is-hover" type="button">
+                <span>Message</span><strong>BTCUSDT crossing 65,000.00</strong
+                ><svg><use href="#ca-next" /></svg>
+              </button>
+              <button class="pc-chart-alert-nav" type="button">
+                <span>Notifications</span><strong>Toast, Sound · 24/7</strong
+                ><svg><use href="#ca-next" /></svg>
+              </button>
+            </div>
+          </div>
+          <footer class="pc-chart-alert-footer">
+            <button class="pc-chart-alert-action" type="button">Cancel</button>
+            <button class="pc-chart-alert-action is-primary is-focus" type="button">Create</button>
+          </footer>
+        </article>
+
+        <article
+          class="pc-chart-alert-editor pc-chart-alert-editor--sub"
+          role="dialog"
+          aria-label="Alert notifications specimen"
+        >
+          <header class="pc-chart-alert-header">
+            <div class="pc-chart-alert-title">
+              <button class="pc-chart-alert-icon" type="button" aria-label="Back">
+                <svg><use href="#ca-back" /></svg>
+              </button>
+              <h3>Notifications</h3>
+            </div>
+            <button class="pc-chart-alert-icon" type="button" aria-label="Close">
+              <svg><use href="#ca-close" /></svg>
+            </button>
+          </header>
+          <div class="pc-chart-alert-body pc-chart-alert-delivery-list">
+            <label
+              class="pc-chart-alert-delivery is-focus"
+              role="checkbox"
+              aria-checked="true"
+              tabindex="0"
+            >
+              <span class="pc-chart-alert-check is-checked">✓</span>
+              <span
+                ><strong>Browser notification</strong
+                ><small>Shows a desktop notification while monitored.</small></span
+              >
+            </label>
+            <label class="pc-chart-alert-delivery is-checked" role="checkbox" aria-checked="true">
+              <span class="pc-chart-alert-check is-checked">✓</span>
+              <span
+                ><strong>Show in-app toast</strong
+                ><small>Displays an alert over the chart.</small></span
+              >
+            </label>
+            <label
+              class="pc-chart-alert-delivery is-disabled"
+              role="checkbox"
+              aria-checked="false"
+              aria-disabled="true"
+            >
+              <span class="pc-chart-alert-check"></span>
+              <span
+                ><strong>Send email — unavailable</strong
+                ><small>Requires a verified recipient.</small></span
+              >
+            </label>
+            <div class="pc-chart-alert-schedule">
+              <span>Notification schedule</span>
+              <button class="pc-chart-alert-field" type="button">24/7</button>
+            </div>
+          </div>
+          <footer class="pc-chart-alert-footer">
+            <button class="pc-chart-alert-action" type="button">Cancel</button>
+            <button class="pc-chart-alert-action is-primary" type="button">Apply</button>
+          </footer>
+        </article>
+      </div>
+      <p class="spec-note">
+        The editor floats, so it uses the modal shadow and radius. The 92px label track keeps
+        behavior rows aligned; the small AND capsule is the only accent inside the condition lane.
+        One filled action per screen. Main specimen includes field hover/focus and a hovered remove
+        action; the sub-screen includes focus, checked, and disabled delivery states.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>Saved alerts · monitoring truth · log</h2>
+      <div class="pc-chart-alert-widget" aria-label="Alerts widget specimen">
+        <div class="pc-chart-alert-tabs" role="tablist" aria-label="Alert widget states">
+          <button class="is-active" type="button" role="tab" aria-selected="true">Alerts</button
+          ><button type="button" role="tab" aria-selected="false">Log</button>
+        </div>
+        <div class="pc-chart-alert-widget-tools">
+          <button class="pc-chart-alert-icon" type="button" aria-label="Create alert">
+            <svg><use href="#ca-plus" /></svg>
+          </button>
+          <span></span>
+          <button class="pc-chart-alert-icon is-hover" type="button">Search</button>
+          <button class="pc-chart-alert-icon is-disabled" type="button" disabled>•••</button>
+        </div>
+        <article class="pc-chart-alert-saved is-hover">
+          <div class="pc-chart-alert-saved-head">
+            <span class="pc-chart-alert-status is-active"><i></i>Active</span
+            ><span class="pc-chart-alert-symbol">BTCUSDT</span>
+          </div>
+          <strong>BTC breakout</strong>
+          <p>Price Crossing Up 65,000</p>
+          <div class="pc-chart-alert-meta">
+            <span>Every time</span><span>No expiration</span><span>3 triggers</span>
+          </div>
+          <small>Toast, Sound</small>
+          <div class="pc-chart-alert-row-actions">
+            <button class="pc-chart-alert-icon" type="button" aria-label="Pause">
+              <svg><use href="#ca-pause" /></svg>
+            </button>
+            <button class="pc-chart-alert-icon is-focus" type="button" aria-label="Edit">
+              <svg><use href="#ca-edit" /></svg>
+            </button>
+            <button class="pc-chart-alert-icon is-hover" type="button" aria-label="Delete">
+              <svg><use href="#ca-trash" /></svg>
+            </button>
+          </div>
+        </article>
+        <article class="pc-chart-alert-saved is-unmonitored">
+          <div class="pc-chart-alert-saved-head">
+            <span class="pc-chart-alert-status is-unmonitored"><i></i>Unmonitored</span
+            ><span class="pc-chart-alert-symbol">NVDA · 1h</span>
+          </div>
+          <strong>RSI reset</strong>
+          <p>RSI · RSI Crossing Down 70</p>
+          <div class="pc-chart-alert-unmonitored-copy">
+            Open NVDA · 1h with this RSI source to resume monitoring.
+          </div>
+          <div class="pc-chart-alert-row-actions">
+            <button
+              class="pc-chart-alert-icon is-disabled"
+              type="button"
+              aria-label="Pause unavailable"
+              disabled
+            >
+              <svg><use href="#ca-pause" /></svg>
+            </button>
+            <button class="pc-chart-alert-icon" type="button" aria-label="Edit">
+              <svg><use href="#ca-edit" /></svg>
+            </button>
+          </div>
+        </article>
+        <div class="pc-chart-alert-log-label">Log state</div>
+        <article class="pc-chart-alert-log">
+          <div><strong>BTC breakout</strong><time>19:51</time></div>
+          <span class="pc-chart-alert-symbol">BTCUSDT</span>
+          <p>Price Crossing Up 65,000</p>
+          <blockquote>BTCUSDT crossed at 65,018.40</blockquote>
+        </article>
+      </div>
+      <p class="spec-note">
+        The widget is docked: square, flat, hairline-separated. “Active” is reserved for a source
+        currently being evaluated. A saved alert without its symbol, interval, or indicator source
+        uses the warning-toned “Unmonitored” state and gives the recovery action in plain language.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>In-app delivery · control state strip</h2>
+      <div class="pc-chart-alert-delivery-stage">
+        <div class="pc-chart-alert-toast" role="status">
+          <svg><use href="#ca-bell" /></svg>
+          <span><strong>BTC breakout</strong><small>BTCUSDT crossed at 65,018.40</small></span>
+          <button class="pc-chart-alert-icon is-hover" type="button" aria-label="Dismiss">
+            <svg><use href="#ca-close" /></svg>
+          </button>
+        </div>
+        <div class="pc-chart-alert-state-strip" aria-label="Alert control states">
+          <button class="pc-chart-alert-icon" type="button" aria-label="Rest">
+            <svg><use href="#ca-edit" /></svg>
+          </button>
+          <button class="pc-chart-alert-icon is-hover" type="button" aria-label="Hover">
+            <svg><use href="#ca-edit" /></svg>
+          </button>
+          <button class="pc-chart-alert-icon is-focus" type="button" aria-label="Focus">
+            <svg><use href="#ca-edit" /></svg>
+          </button>
+          <button
+            class="pc-chart-alert-icon is-disabled"
+            type="button"
+            aria-label="Disabled"
+            disabled
+          >
+            <svg><use href="#ca-edit" /></svg>
+          </button>
+          <span>rest · hover · focus · disabled</span>
+        </div>
+      </div>
+      <p class="spec-note">
+        Toast is a 340px floating menu-skin card with a 3px accent edge. It never impersonates a
+        modal and never moves the chart. Simultaneous deliveries queue; each remains individually
+        dismissible.
+      </p>
+    </section>
+
+    <script src="../preview.js"></script>
+  </body>
+</html>

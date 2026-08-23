@@ -654,6 +654,65 @@ components:
     note: "replaces the check column on rows that name a mode rather than toggle one"
   menu-glyph-hover:
     textColor: "{colors.text-strong}"
+  chart-alert-editor:
+    backgroundColor: "{colors.surface-1}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-modal}"
+    width: 480px
+    labelTrack: 92px
+  chart-alert-field:
+    backgroundColor: "{colors.surface-0}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.sm}"
+    typography: "{typography.input}"
+    height: 34px
+    padding: "0 {spacing.s5}"
+  chart-alert-field-hover:
+    border: "1px solid color-mix(in srgb, {colors.text-muted} 60%, {colors.border-strong})"
+  chart-alert-field-focus:
+    border: "1px solid {colors.accent}"
+    shadow: "{glow-accent}"
+  chart-alert-and:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.accent}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+    rounded: "{rounded.pill}"
+    typography: "{typography.micro-cap}"
+  chart-alert-delivery:
+    backgroundColor: transparent
+    textColor: "{colors.text-strong}"
+    borderBottom: "1px solid {colors.border-subtle}"
+    padding: "{spacing.s5} {spacing.s2}"
+  chart-alert-delivery-disabled:
+    opacity: 0.45
+    pointerEvents: none
+  chart-alert-widget-row:
+    backgroundColor: transparent
+    textColor: "{colors.text-strong}"
+    borderBottom: "1px solid {colors.border-subtle}"
+    padding: "{spacing.s6} {spacing.s7}"
+  chart-alert-widget-row-hover:
+    backgroundColor: "{colors.surface-2}"
+  chart-alert-status-active:
+    textColor: "{colors.positive-dense}"
+    dot: "{colors.positive-dense}"
+    typography: "{typography.micro-cap}"
+  chart-alert-status-unmonitored:
+    textColor: "{colors.warn-dense}"
+    dot: "{colors.warn}"
+    typography: "{typography.micro-cap}"
+  chart-alert-toast:
+    backgroundColor: "{colors.surface-1}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid {colors.border-strong}"
+    accentEdge: "3px solid {colors.accent}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-menu}"
+    width: 340px
+    padding: "{spacing.s6}"
   replay-bar:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -1304,6 +1363,50 @@ Two rules keep it a pulse rather than a strobe:
   hairline.
 - Rows: 32–36px, `{typography.body-dense}`, hover `{colors.surface-2}`, selected
   `{colors.accent-soft}` left-edge 2px accent bar.
+
+### Chart alerts (`chart-alert-*`)
+
+Chart alerts translate TradingView's fast, chart-local workflow into ProCharting's token
+grammar. Configuration lives in a floating editor; saved state and history live in the
+docked right widget; delivery appears above the chart as a compact toast. The three surfaces
+share data and state, but they do not share elevation: the editor uses `{shadow-modal}`, the
+toast uses `{shadow-menu}`, and the docked widget stays square and flat.
+
+**Editor anatomy.** The main editor is 480px wide and follows the `modal` shell: symbol-aware
+header, condition builder, behavior rows, Message and Notifications navigation rows, then a
+right-aligned ghost/primary footer. Labels occupy a fixed 92px track so values line up while
+the condition controls consume the remaining width. A second condition sits below the first
+and joins it with the small `chart-alert-and` capsule; conditions always compose with **AND**,
+up to ten. The capsule is the only accent fill in the lane. Price values, thresholds, and
+timestamps use `{typography.price-mono}` or `{typography.mono-dense}` with tabular numerals.
+The full-screen interaction layer captures outside clicks but stays transparent so the chart
+context remains undimmed, matching the source workflow; the opaque editor and modal shadow carry
+the hierarchy. At mobile width, the direct header entry and the editor's icon, add, field, and
+footer controls keep a minimum 44px touch target while the body scrolls inside the viewport.
+
+Message and Notifications open as sub-screens inside the same dialog position rather than as
+nested floating layers. Back returns to the editor and restores focus to the row that opened
+the sub-screen; Close dismisses the entire editor. `Escape` follows the same hierarchy. Each
+screen has exactly one filled action—Create on the editor, Apply on a sub-screen—with the
+secondary action rendered as a ghost.
+
+**Saved and monitored are different truths.** The widget may retain an alert while its symbol,
+interval, or indicator source is not loaded. `chart-alert-status-active` is reserved for a
+source that is currently being evaluated. A missing source must read **Unmonitored** in
+`{colors.warn-dense}`, never Active, followed by a direct recovery instruction such as
+"Open NVDA · 1h with this RSI source to resume monitoring." Pause is disabled in this state;
+Edit remains available so the trader can repair the condition. Resting row actions stay quiet,
+surface on hover or keyboard focus, and never shift the row's contents.
+
+**Delivery.** In-app alerts queue as individually dismissible 340px `chart-alert-toast` cards
+with a 3px accent edge. They float over the chart without moving it and never take modal focus.
+The log records the alert name, symbol, condition, triggered value, and mono timestamp whether
+or not a toast is still visible.
+
+Every actionable control exposes rest, hover, visible keyboard focus, and disabled states.
+Disabled delivery channels explain why they are unavailable in adjacent copy. The editor is a
+modal focus trap with an accessible name; the docked widget and toast retain normal document
+focus order, and toast announcements use a non-interrupting status live region.
 
 ### Bar replay (`replay-*`)
 
