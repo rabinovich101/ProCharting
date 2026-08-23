@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getAlpacaHeaders } from '@/app/api/stocks/_lib';
 import {
+  collectScannerMacdDivergenceRequests,
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
   collectScannerSupertrendRequests,
@@ -15,6 +16,10 @@ import {
   type ScannerTrendlineRequest,
 } from '@/lib/scanner';
 import type { Candle } from '@/lib/indicators';
+import {
+  requiredMacdDivergenceBars,
+  scannerMacdDivergenceValues,
+} from '@/lib/scannerMacdDivergence';
 import {
   requiredLevelBars,
   requiredVolumeLevelBars,
@@ -485,12 +490,14 @@ export const resolveScannerLocalSeries = async (
   options: { complete?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
+  const macdDivergenceRequests = collectScannerMacdDivergenceRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
   const supertrendRequests = collectScannerSupertrendRequests(query.fieldFilters);
   if (
     slopeRequests.length === 0 &&
+    macdDivergenceRequests.length === 0 &&
     levelRequests.length === 0 &&
     volumeLevelRequests.length === 0 &&
     trendlineRequests.length === 0 &&
@@ -508,10 +515,14 @@ export const resolveScannerLocalSeries = async (
   const symbols = candidates.map((row) => row.symbol);
 
   const timeframes = new Map<ScannerIndicatorTimeframe, number>();
-  const need = (timeframe: ScannerIndicatorTimeframe, bars: number) =>
+  const need = (timeframe: ScannerIndicatorTimeframe, bars: number) => {
     timeframes.set(timeframe, Math.max(timeframes.get(timeframe) ?? 0, bars));
+  };
   // Slopes are defined on daily closes alone; that is why they carry no timeframe of their own.
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
+  for (const request of macdDivergenceRequests) {
+    need(request.timeframe, requiredMacdDivergenceBars([request]));
+  }
   for (const request of levelRequests) {
     need(request.timeframe, requiredLevelBars([request]));
   }
@@ -584,6 +595,10 @@ export const resolveScannerLocalSeries = async (
         for (const request of slopeRequests) {
           Object.assign(values, scannerSlopeValues(bars.closes, request));
         }
+      }
+      for (const request of macdDivergenceRequests) {
+        if (request.timeframe !== timeframe) continue;
+        Object.assign(values, scannerMacdDivergenceValues(toCandles(bars), request));
       }
       for (const request of levelRequests) {
         if (request.timeframe !== timeframe) continue;

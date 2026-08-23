@@ -48,6 +48,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 179,
       'EMA26[1]|60': 180,
+      // Latest-bar MACD four-bar divergence event: daily buy, no weekly event.
+      M4D: 1,
+      'M4D|1W': 0,
       // BB(50) on 1h is 10% wide from lower to upper, inside the manual 5%-15% band.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 200,
@@ -135,6 +138,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 181,
       'EMA26[1]|60': 180,
+      // NVIDIA has no daily event and a weekly sell event.
+      M4D: 0,
+      'M4D|1W': -1,
       // NVIDIA's wider BB(50) spread falls outside the same 5%-15% comparison.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 170,
@@ -1765,6 +1771,162 @@ test('screens the native ADX value on the selected timeframe', async ({ page }) 
   await expect(page.getByRole('button', { name: 'ADX 1W greater than or equal 25' })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+});
+
+test('filters MACD four-bar buy and sell signals confirming now', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'MACD 4-Bar Divergence');
+  const editor = page.getByRole('dialog', { name: 'MACD 4-Bar Divergence filter' });
+  const signal = editor.getByRole('combobox', { name: 'MACD 4-Bar Divergence signal' });
+  const timeframe = editor.getByRole('combobox', {
+    name: 'MACD 4-Bar Divergence timeframe',
+  });
+  await expect(signal).toHaveValue('buy');
+  await expect(signal.locator('option')).toHaveText(['Buy signal now', 'Sell signal now']);
+  await expect(timeframe).toHaveValue('1D');
+  await expect(timeframe.locator('option')).toHaveText(['1 day', '1 week', '1 month']);
+  await expect(editor.getByText(/strict four-bar divergence first confirms/)).toBeVisible();
+
+  const buyRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('filters')?.includes('macdFourBarDivergence') === true
+    );
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  expect(JSON.parse(new URL((await buyRequest).url()).searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'macdFourBarDivergence',
+      operator: 'is',
+      value: 'buy',
+      timeframe: '1D',
+    },
+  ]);
+
+  const buyChip = page.getByRole('button', {
+    name: 'MACD 4-Bar Divergence 1D · Buy signal now',
+    exact: true,
+  });
+  await expect(buyChip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await addScannerFilter(page, 'MACD 4-Bar Divergence');
+  const secondEditor = page.getByRole('dialog', { name: 'MACD 4-Bar Divergence filter' });
+  await secondEditor
+    .getByRole('combobox', { name: 'MACD 4-Bar Divergence signal' })
+    .selectOption('sell');
+  await secondEditor
+    .getByRole('combobox', { name: 'MACD 4-Bar Divergence timeframe' })
+    .selectOption('1W');
+  const sellRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+      timeframe?: string;
+      value?: string;
+    }>;
+    return (
+      filters.length === 2 &&
+      filters.some(
+        (filter) =>
+          filter.field === 'macdFourBarDivergence' &&
+          filter.timeframe === '1W' &&
+          filter.value === 'sell',
+      )
+    );
+  });
+  await secondEditor.getByRole('button', { name: 'Apply' }).click();
+  expect(JSON.parse(new URL((await sellRequest).url()).searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'macdFourBarDivergence',
+      operator: 'is',
+      value: 'buy',
+      timeframe: '1D',
+    },
+    {
+      field: 'macdFourBarDivergence',
+      operator: 'is',
+      value: 'sell',
+      timeframe: '1W',
+    },
+  ]);
+
+  const sellChip = page.getByRole('button', {
+    name: 'MACD 4-Bar Divergence 1W · Sell signal now',
+    exact: true,
+  });
+  await expect(buyChip).toBeVisible();
+  await expect(sellChip).toBeVisible();
+  await expect(
+    page.getByRole('button', {
+      name: 'Remove MACD 4-Bar Divergence filter · 1D · Buy signal now',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', {
+      name: 'Remove MACD 4-Bar Divergence filter · 1W · Sell signal now',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await buyChip.click();
+  const editRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+      timeframe?: string;
+      value?: string;
+    }>;
+    return (
+      filters.length === 2 &&
+      filters.every((filter) => filter.field === 'macdFourBarDivergence') &&
+      filters.some((filter) => filter.timeframe === '1D' && filter.value === 'sell') &&
+      filters.some((filter) => filter.timeframe === '1W' && filter.value === 'sell')
+    );
+  });
+  const editEditor = page.getByRole('dialog', { name: 'MACD 4-Bar Divergence filter' });
+  await editEditor
+    .getByRole('combobox', { name: 'MACD 4-Bar Divergence signal' })
+    .selectOption('sell');
+  await editEditor.getByRole('button', { name: 'Apply' }).click();
+  await editRequest;
+
+  const editedBuyChip = page.getByRole('button', {
+    name: 'MACD 4-Bar Divergence 1D · Sell signal now',
+    exact: true,
+  });
+  await expect(buyChip).toHaveCount(0);
+  await expect(editedBuyChip).toBeVisible();
+  await expect(sellChip).toBeVisible();
+
+  const removeBuyRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      timeframe?: string;
+      value?: string;
+    }>;
+    return filters.length === 1 && filters[0]?.timeframe === '1W' && filters[0]?.value === 'sell';
+  });
+  await page
+    .getByRole('button', {
+      name: 'Remove MACD 4-Bar Divergence filter · 1D · Sell signal now',
+      exact: true,
+    })
+    .click();
+  await removeBuyRequest;
+  await expect(editedBuyChip).toHaveCount(0);
+  await expect(sellChip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
 });
 
 test('screens the first Supertrend candle and an all-timeframe alignment', async ({ page }) => {

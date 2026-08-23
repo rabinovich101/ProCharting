@@ -16,6 +16,7 @@ import {
   type ScannerFilterTarget,
   type ScannerIndicatorField,
   type ScannerIndicatorTimeframe,
+  type ScannerMacdDivergenceSignal,
   type ScannerMovingAverageField,
   type ScannerTableView,
 } from '@/lib/scanner';
@@ -105,6 +106,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   rsi: 'Relative Strength Index (RSI)',
   macd: 'MACD Level (MACD)',
   macdSignal: 'MACD Signal',
+  macdFourBarDivergence: 'MACD 4-Bar Divergence',
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
@@ -178,6 +180,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'hma',
       'ichimokuCloud',
       'keltnerChannels',
+      'macdFourBarDivergence',
       'macd',
       'macdSignal',
       'psar',
@@ -264,6 +267,7 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'atrPercent',
   'adx',
   'supertrend',
+  'macdFourBarDivergence',
   'bollingerBands',
   'srResistanceDistance',
   'srSupportDistance',
@@ -297,6 +301,7 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   atrPercent: 'ATR %',
   adx: 'ADX',
   supertrend: 'Supertrend',
+  macdFourBarDivergence: 'MACD 4-Bar',
   bollingerBands: 'BB',
   donchianChannels: 'Donchian',
   keltnerChannels: 'Keltner',
@@ -1374,6 +1379,11 @@ const CROSS_DIRECTION_LABELS = {
   down: 'Crossed down',
 } as const;
 
+const MACD_DIVERGENCE_SIGNAL_LABELS: Record<ScannerMacdDivergenceSignal, string> = {
+  buy: 'Buy signal now',
+  sell: 'Sell signal now',
+};
+
 const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
   '1': '1 minute',
   '5': '5 minutes',
@@ -1411,6 +1421,7 @@ export {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
+  MACD_DIVERGENCE_SIGNAL_LABELS,
   NUMERIC_FILTERS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,

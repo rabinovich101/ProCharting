@@ -24,6 +24,8 @@ import {
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
   SCANNER_INDICATOR_TIMEFRAMES,
+  SCANNER_MACD_DIVERGENCE_SIGNALS,
+  SCANNER_MACD_DIVERGENCE_TIMEFRAMES,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MAX_SUPERTREND_AGE,
@@ -42,6 +44,7 @@ import {
   isScannerIndicatorField,
   isScannerLevelField,
   isScannerLevelFilterActive,
+  isScannerMacdDivergenceField,
   isScannerMovingAverageField,
   isScannerPercentOperator,
   isScannerRangeOperator,
@@ -104,6 +107,7 @@ import {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
+  MACD_DIVERGENCE_SIGNAL_LABELS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,
   TABLE_COLUMNS,
@@ -634,7 +638,9 @@ function ScannerWorkspace() {
   const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
-      : activeFieldFilters.find((filter) => filter.field === field);
+      : isScannerMacdDivergenceField(field)
+        ? undefined
+        : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
     setEditingFilterIdentity(existing ? scannerFilterIdentity(existing) : null);
     setEditingOperator(
@@ -643,14 +649,18 @@ function ScannerWorkspace() {
     );
     setEditingValue(
       existing?.value ??
-        (isScannerCrossField(field) || isScannerSupertrendField(field) ? 'up' : ''),
+        (isScannerMacdDivergenceField(field)
+          ? 'buy'
+          : isScannerCrossField(field) || isScannerSupertrendField(field)
+            ? 'up'
+            : ''),
     );
     setEditingValueTo(existing?.valueTo ?? '');
     setPresetSearch('');
     const length = isScannerIndicatorField(field)
       ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
       : '';
-    if (isScannerSupertrendField(field)) {
+    if (isScannerMacdDivergenceField(field) || isScannerSupertrendField(field)) {
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
@@ -806,18 +816,25 @@ function ScannerWorkspace() {
         (editingSupertrendAllTimeframes && supertrendAge !== undefined))
     )
       return;
+    if (
+      isScannerMacdDivergenceField(editingField) &&
+      !SCANNER_MACD_DIVERGENCE_SIGNALS.includes(value as 'buy' | 'sell')
+    )
+      return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
       field: editingField,
       operator,
       value: needsValue ? value : '',
-      ...(isScannerSupertrendField(editingField)
-        ? editingSupertrendAllTimeframes
-          ? { allTimeframes: true as const }
-          : {
-              timeframe: editingTimeframe,
-              ...(supertrendAge !== undefined ? { trendAge: supertrendAge } : {}),
-            }
+      ...(isScannerMacdDivergenceField(editingField)
+        ? { timeframe: editingTimeframe }
+        : isScannerSupertrendField(editingField)
+          ? editingSupertrendAllTimeframes
+            ? { allTimeframes: true as const }
+            : {
+                timeframe: editingTimeframe,
+                ...(supertrendAge !== undefined ? { trendAge: supertrendAge } : {}),
+              }
         : isScannerIndicatorField(editingField)
           ? {
               ...(editingLength ? { length: editingLength } : {}),
@@ -869,6 +886,7 @@ function ScannerWorkspace() {
     const remainingFilters = activeFieldFilters.filter((filter) => {
       const identity = scannerFilterIdentity(filter);
       if (editingFilterIdentity) return identity !== editingFilterIdentity;
+      if (isScannerMacdDivergenceField(editingField)) return true;
       return filter.field !== editingField;
     });
     updateFilters({
@@ -935,6 +953,16 @@ function ScannerWorkspace() {
   };
 
   const filterSummary = (filter: ScannerFieldFilter) => {
+    if (isScannerMacdDivergenceField(filter.field)) {
+      const timeframe =
+        (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
+        SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+      const signal =
+        MACD_DIVERGENCE_SIGNAL_LABELS[
+          filter.value as keyof typeof MACD_DIVERGENCE_SIGNAL_LABELS
+        ] ?? filter.value;
+      return `MACD 4-Bar Divergence ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} · ${signal}`;
+    }
     if (isScannerSupertrendField(filter.field)) {
       const scope = filter.allTimeframes
         ? 'all timeframes'
@@ -1684,7 +1712,51 @@ function ScannerWorkspace() {
                         </>
                       ) : (
                         <>
-                          {isScannerSupertrendField(editingField) ? (
+                          {isScannerMacdDivergenceField(editingField) ? (
+                            <>
+                              <div className={styles.valueFields}>
+                                <label className={styles.editorField}>
+                                  <span>Signal</span>
+                                  <select
+                                    aria-label="MACD 4-Bar Divergence signal"
+                                    value={editingValue}
+                                    onChange={(event) => setEditingValue(event.target.value)}
+                                    autoFocus
+                                  >
+                                    {SCANNER_MACD_DIVERGENCE_SIGNALS.map((signal) => (
+                                      <option key={signal} value={signal}>
+                                        {MACD_DIVERGENCE_SIGNAL_LABELS[signal]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>Timeframe</span>
+                                  <select
+                                    aria-label="MACD 4-Bar Divergence timeframe"
+                                    value={editingTimeframe}
+                                    onChange={(event) =>
+                                      changeEditingTimeframe(
+                                        event.target.value as ScannerIndicatorTimeframe,
+                                      )
+                                    }
+                                  >
+                                    {SCANNER_MACD_DIVERGENCE_TIMEFRAMES.map((timeframe) => (
+                                      <option key={timeframe} value={timeframe}>
+                                        {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                              <p className={styles.numericHint}>
+                                Matches only when the chart&apos;s strict four-bar divergence
+                                first confirms on the latest candle. Uses the built-in MACD
+                                defaults: close, 12/26/9, EMA/EMA. Available on daily, weekly,
+                                and monthly candles.
+                              </p>
+                            </>
+                          ) : isScannerSupertrendField(editingField) ? (
                             <>
                               <div className={styles.valueFields}>
                                 <label className={styles.editorField}>
@@ -2198,7 +2270,11 @@ function ScannerWorkspace() {
                       </button>
                       <button
                         type="button"
-                        aria-label={`Remove ${FILTER_LABELS[filter.field]} filter`}
+                        aria-label={
+                          isScannerMacdDivergenceField(filter.field)
+                            ? `Remove ${FILTER_LABELS[filter.field]} filter · ${summary.replace(`${FILTER_LABELS[filter.field]} `, '')}`
+                            : `Remove ${FILTER_LABELS[filter.field]} filter`
+                        }
                         onClick={() => {
                           if (filterMenuOpener === opener) closeFilterMenu(false);
                           removeFieldFilter(filter.field, filterIdentity);

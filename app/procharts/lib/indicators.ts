@@ -875,6 +875,16 @@ interface MacdHistogramReference {
   priceExtremeIndex: number;
 }
 
+export type MacdFourBarDivergenceDirection = 'bullish' | 'bearish';
+
+export interface MacdFourBarDivergenceSignal {
+  /** The bar where all histogram and price conditions first became true. */
+  confirmedIndex: number;
+  direction: MacdFourBarDivergenceDirection;
+  /** The non-repainting price marker, which may anchor to an earlier wave extreme. */
+  marker: IndicatorMarker;
+}
+
 const getMacdHistogramReference = (
   run: MacdHistogramRun,
   histogram: Array<number | null>
@@ -892,13 +902,13 @@ const getMacdHistogramReference = (
  * of the immediately previous same-sign wave; price compares whole-wave extremes.
  * Markers stay at the first qualifying extreme instead of repainting later in the wave.
  */
-export const calculateMacdFourBarDivergenceMarkers = (
+export const calculateMacdFourBarDivergenceSignals = (
   candles: Candle[],
   histogram: Array<number | null>,
   bullishColor = '#26a69a',
   bearishColor = '#ef5350'
-): IndicatorMarker[] => {
-  const markers: IndicatorMarker[] = [];
+): MacdFourBarDivergenceSignal[] => {
+  const signals: MacdFourBarDivergenceSignal[] = [];
   const previousReferenceBySide: Record<MacdHistogramSide, MacdHistogramReference | null> = {
     positive: null,
     negative: null,
@@ -966,18 +976,32 @@ export const calculateMacdFourBarDivergenceMarkers = (
         : currentExtremeCandle.high > previousExtremeCandle.high;
     if (!priceDiverges) continue;
 
-    markers.push({
-      index: currentReference.priceExtremeIndex,
-      price: side === 'negative' ? currentExtremeCandle.low : currentExtremeCandle.high,
-      shape: side === 'negative' ? 'triangleUp' : 'triangleDown',
-      color: side === 'negative' ? bullishColor : bearishColor,
-      position: side === 'negative' ? 'below' : 'above',
+    signals.push({
+      confirmedIndex: index,
+      direction: side === 'negative' ? 'bullish' : 'bearish',
+      marker: {
+        index: currentReference.priceExtremeIndex,
+        price: side === 'negative' ? currentExtremeCandle.low : currentExtremeCandle.high,
+        shape: side === 'negative' ? 'triangleUp' : 'triangleDown',
+        color: side === 'negative' ? bullishColor : bearishColor,
+        position: side === 'negative' ? 'below' : 'above',
+      },
     });
     currentRun.signalEmitted = true;
   }
 
-  return markers;
+  return signals;
 };
+
+export const calculateMacdFourBarDivergenceMarkers = (
+  candles: Candle[],
+  histogram: Array<number | null>,
+  bullishColor = '#26a69a',
+  bearishColor = '#ef5350'
+): IndicatorMarker[] =>
+  calculateMacdFourBarDivergenceSignals(candles, histogram, bullishColor, bearishColor).map(
+    (signal) => signal.marker
+  );
 
 export const calculateDonchianSeries = (candles: Candle[], period: number) => {
   const upper = highestValues(candles.map((candle) => candle.high), period);
