@@ -31,6 +31,156 @@ export interface LakeCandlesResult {
   refresh: LakeRefreshState;
 }
 
+export type LakeCandleTuple = [number, number, number, number, number, number];
+
+export interface LakeCandleBatchRequest {
+  venue: LakeVenue;
+  symbols: string[];
+  interval: string;
+  limit: number;
+  endTime?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface LakeCandleBatchSeries {
+  symbol: string;
+  latestTime: number | null;
+  candles: LakeCandleTuple[];
+}
+
+export interface LakeCandleBatchResult {
+  venue: LakeVenue;
+  interval: string;
+  asOf: number | null;
+  coverage: number;
+  requested: number;
+  series: LakeCandleBatchSeries[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPositiveSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const isNonNegativeSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+const parseLakeCandleTuple = (value: unknown): LakeCandleTuple | null => {
+  if (!Array.isArray(value) || value.length !== 6) return null;
+  const [time, open, high, low, close, volume] = value;
+  if (
+    !Number.isSafeInteger(time) ||
+    time <= 0 ||
+    typeof open !== 'number' ||
+    !Number.isFinite(open) ||
+    open <= 0 ||
+    typeof high !== 'number' ||
+    !Number.isFinite(high) ||
+    high <= 0 ||
+    typeof low !== 'number' ||
+    !Number.isFinite(low) ||
+    low <= 0 ||
+    typeof close !== 'number' ||
+    !Number.isFinite(close) ||
+    close <= 0 ||
+    typeof volume !== 'number' ||
+    !Number.isFinite(volume) ||
+    volume < 0 ||
+    high < Math.max(open, close) ||
+    low > Math.min(open, close)
+  ) {
+    return null;
+  }
+  return [time, open, high, low, close, volume];
+};
+
+/** Strict mixed-version boundary for the internal canonical candle batch endpoint. */
+export const parseLakeCandleBatchPayload = (payload: unknown): LakeCandleBatchResult | null => {
+  if (!isRecord(payload) || !Array.isArray(payload.series)) return null;
+  const venue = payload.venue;
+  const interval = payload.interval;
+  const asOf = payload.asOf;
+  const coverage = payload.coverage;
+  const requested = payload.requested;
+  if ((venue !== 'stocks' && venue !== 'indices') || typeof interval !== 'string' || !interval) {
+    return null;
+  }
+  if (asOf !== null && !isPositiveSafeInteger(asOf)) return null;
+  if (
+    !isNonNegativeSafeInteger(coverage) ||
+    !isNonNegativeSafeInteger(requested) ||
+    coverage > requested
+  ) {
+    return null;
+  }
+
+  const seen = new Set<string>();
+  const series: LakeCandleBatchSeries[] = [];
+  for (const value of payload.series) {
+    if (!isRecord(value) || typeof value.symbol !== 'string' || !Array.isArray(value.candles)) {
+      return null;
+    }
+    const symbol = value.symbol;
+    const latestTime = value.latestTime;
+    if (
+      !symbol ||
+      seen.has(symbol) ||
+      (latestTime !== null && !isPositiveSafeInteger(latestTime))
+    ) {
+      return null;
+    }
+    const candles: LakeCandleTuple[] = [];
+    let previousTime = 0;
+    for (const rawCandle of value.candles) {
+      const candle = parseLakeCandleTuple(rawCandle);
+      if (!candle || candle[0] <= previousTime) return null;
+      previousTime = candle[0];
+      candles.push(candle);
+    }
+    const actualLatestTime = candles.at(-1)?.[0] ?? null;
+    if (
+      actualLatestTime !== latestTime ||
+      (asOf !== null && actualLatestTime !== null && actualLatestTime > asOf)
+    ) {
+      return null;
+    }
+    seen.add(symbol);
+    series.push({ symbol, latestTime, candles });
+  }
+
+  const actualCoverage =
+    asOf === null
+      ? 0
+      : series.reduce((count, value) => count + (value.latestTime === asOf ? 1 : 0), 0);
+  if (
+    series.length !== requested ||
+    coverage !== actualCoverage ||
+    (asOf === null && coverage !== 0)
+  ) {
+    return null;
+  }
+  return {
+    venue,
+    interval,
+    asOf,
+    coverage,
+    requested,
+    series,
+  };
+};
+
+export const isLakeCandleBatchResultForRequest = (
+  result: LakeCandleBatchResult,
+  request: Pick<LakeCandleBatchRequest, 'venue' | 'symbols' | 'interval' | 'limit'>,
+): boolean =>
+  result.venue === request.venue &&
+  result.interval === request.interval &&
+  result.requested === request.symbols.length &&
+  result.series.every(
+    (series, index) =>
+      series.symbol === request.symbols[index] && series.candles.length <= request.limit,
+  );
+
 const parseLakeRefreshState = (
   value: string | null,
   refreshRequested: boolean,
@@ -83,3 +233,38 @@ export const fetchLakeCandlesResult = async (
 // lake is unconfigured, unreachable, too slow, or answered with an error.
 export const fetchLakeCandles = async (request: LakeCandlesRequest): Promise<unknown[] | null> =>
   (await fetchLakeCandlesResult(request))?.candles ?? null;
+
+/** One bounded canonical tail read for a scanner cohort; never falls back to a provider. */
+export const fetchLakeCandleBatchResult = async (
+  request: LakeCandleBatchRequest,
+): Promise<LakeCandleBatchResult | null> => {
+  request.signal?.throwIfAborted();
+  if (!MARKET_DATA_URL) return null;
+
+  try {
+    const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? LAKE_TIMEOUT_MS);
+    const response = await fetch(`${MARKET_DATA_URL}/candles/batch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        venue: request.venue,
+        symbols: request.symbols,
+        interval: request.interval,
+        limit: request.limit,
+        endTime: request.endTime ?? Date.now(),
+      }),
+      cache: 'no-store',
+      signal: request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal,
+    });
+    if (!response.ok) return null;
+    const parsed = parseLakeCandleBatchPayload((await response.json()) as unknown);
+    request.signal?.throwIfAborted();
+    if (!parsed || !isLakeCandleBatchResultForRequest(parsed, request)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    request.signal?.throwIfAborted();
+    return null;
+  }
+};

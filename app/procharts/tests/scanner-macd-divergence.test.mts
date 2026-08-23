@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 
 import type { Candle } from '../lib/indicators';
+import { isLakeCandleBatchResultForRequest, parseLakeCandleBatchPayload } from '../lib/market-data';
 import {
   DEFAULT_SCANNER_FILTERS,
+  SCANNER_INDICATOR_TIMEFRAMES,
   collectScannerMacdDivergenceRequests,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
@@ -20,12 +22,16 @@ import {
   serializeScannerPresetDefinition,
   stripScannerLocalFilters,
   type ScannerFieldFilter,
+  type ScannerIndicatorTimeframe,
   type ScannerRow,
 } from '../lib/scanner';
 import {
   SCANNER_MACD_DIVERGENCE_HISTORY_BARS,
+  aggregateCanonicalTwoHourCandles,
+  isScannerMacdCandleFresh,
   latestMacdFourBarDivergenceValue,
   requiredMacdDivergenceBars,
+  scannerMacdCanonicalStockSymbol,
   scannerMacdDivergenceValues,
 } from '../lib/scannerMacdDivergence';
 
@@ -108,14 +114,243 @@ assert.deepEqual(
   { M4D: 0 },
   'a resolved series without a latest-bar event carries an explicit neutral value',
 );
-assert.equal(scannerMacdDivergenceColumn('1D'), 'M4D');
-assert.equal(scannerMacdDivergenceColumn('1W'), 'M4D|1W');
+const expectedColumns: Record<ScannerIndicatorTimeframe, string> = {
+  '1': 'M4D|1',
+  '5': 'M4D|5',
+  '15': 'M4D|15',
+  '30': 'M4D|30',
+  '60': 'M4D|60',
+  '120': 'M4D|120',
+  '240': 'M4D|240',
+  '1D': 'M4D',
+  '1W': 'M4D|1W',
+  '1M': 'M4D|1M',
+};
+for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
+  assert.equal(scannerMacdDivergenceColumn(timeframe), expectedColumns[timeframe]);
+}
+assert.deepEqual(
+  scannerMacdDivergenceValues(makeCandles(Array(60).fill(100)), { timeframe: '60' }),
+  { 'M4D|60': 0 },
+  'intraday requests use their own synthetic column',
+);
+
+// --- Canonical batch histories and 2-hour derivation --------------------------------------
+
+assert.equal(
+  scannerMacdCanonicalStockSymbol({ id: 'STOCK:BRK-B', symbol: 'BRK.B' }),
+  'BRK-B',
+  'the persisted symbol comes from the canonical stock id rather than the display symbol',
+);
+assert.equal(scannerMacdCanonicalStockSymbol({ id: 'NASDAQ:AAPL', symbol: 'aapl' }), 'AAPL');
+assert.equal(scannerMacdCanonicalStockSymbol({ id: 'STOCK:?', symbol: '?' }), null);
+
+const batchAsOf = Date.UTC(2026, 7, 21, 19, 30);
+const validBatchPayload = {
+  venue: 'stocks',
+  interval: '1h',
+  asOf: batchAsOf,
+  coverage: 1,
+  requested: 2,
+  series: [
+    {
+      symbol: 'BRK-B',
+      latestTime: batchAsOf,
+      candles: [[batchAsOf, 100, 103, 99, 102, 1_000]],
+    },
+    { symbol: 'OLD', latestTime: null, candles: [] },
+  ],
+};
+assert.deepEqual(parseLakeCandleBatchPayload(validBatchPayload), validBatchPayload);
+assert.equal(
+  isLakeCandleBatchResultForRequest(validBatchPayload, {
+    venue: 'stocks',
+    symbols: ['BRK-B', 'OLD'],
+    interval: '1h',
+    limit: 1,
+  }),
+  true,
+);
+assert.equal(
+  isLakeCandleBatchResultForRequest(validBatchPayload, {
+    venue: 'stocks',
+    symbols: ['OLD', 'BRK-B'],
+    interval: '1h',
+    limit: 1,
+  }),
+  false,
+  'a response with the right count but the wrong requested order fails closed',
+);
+assert.equal(
+  isLakeCandleBatchResultForRequest(validBatchPayload, {
+    venue: 'stocks',
+    symbols: ['BRK-B', 'OLD'],
+    interval: '1h',
+    limit: 0,
+  }),
+  false,
+  'a response cannot exceed the request candle limit',
+);
+for (const malformed of [
+  { ...validBatchPayload, coverage: 3 },
+  { ...validBatchPayload, coverage: 0 },
+  { ...validBatchPayload, asOf: null, coverage: 1 },
+  {
+    ...validBatchPayload,
+    series: [
+      { ...validBatchPayload.series[0], latestTime: batchAsOf - 1 },
+      validBatchPayload.series[1],
+    ],
+  },
+  {
+    ...validBatchPayload,
+    series: [
+      {
+        ...validBatchPayload.series[0],
+        candles: [[batchAsOf, 100, 101, 99, 102, 1_000]],
+      },
+      validBatchPayload.series[1],
+    ],
+  },
+  { ...validBatchPayload, series: [validBatchPayload.series[0], validBatchPayload.series[0]] },
+]) {
+  assert.equal(parseLakeCandleBatchPayload(malformed), null, 'malformed batch data fails closed');
+}
+
+const makeHourlyCandles = (times: number[]): Candle[] =>
+  times.map((time, index) => ({
+    time,
+    open: 100 + index,
+    high: 102 + index,
+    low: 99 + index,
+    close: 101 + index,
+    volume: 100 + index,
+  }));
+const hourlyTimes = (year: number, month: number, day: number, firstUtcHour: number) =>
+  Array.from({ length: 7 }, (_, index) => Date.UTC(year, month, day, firstUtcHour + index, 30));
+
+const summerHourly = makeHourlyCandles(hourlyTimes(2026, 6, 1, 13));
+const summerTwoHour = aggregateCanonicalTwoHourCandles([...summerHourly].reverse());
+assert.deepEqual(
+  summerTwoHour.map((candle) => candle.time),
+  [12, 14, 16, 18].map((hour) => Date.UTC(2026, 6, 1, hour)),
+  'summer session candles use the lake higher-hour UTC buckets',
+);
+assert.deepEqual(summerTwoHour[1], {
+  time: Date.UTC(2026, 6, 1, 14),
+  open: 101,
+  high: 104,
+  low: 100,
+  close: 103,
+  volume: 203,
+});
+assert.deepEqual(
+  aggregateCanonicalTwoHourCandles(summerHourly.slice(0, -1)).map((candle) => candle.time),
+  [12, 14, 16].map((hour) => Date.UTC(2026, 6, 1, hour)),
+  'a non-edge singleton current bucket is omitted until its partner is settled',
+);
+assert.deepEqual(
+  aggregateCanonicalTwoHourCandles([summerHourly[0]!]).map((candle) => candle.time),
+  [Date.UTC(2026, 6, 1, 12)],
+  'the summer 09:30 singleton is a complete UTC-bucket session edge',
+);
+assert.deepEqual(
+  aggregateCanonicalTwoHourCandles([summerHourly.at(-1)!]),
+  [],
+  'the summer 15:30 singleton is omitted because its 14:30 bucket partner is missing',
+);
+
+const winterTwoHour = aggregateCanonicalTwoHourCandles(
+  makeHourlyCandles(hourlyTimes(2026, 0, 5, 14)),
+);
+assert.deepEqual(
+  winterTwoHour.map((candle) => candle.time),
+  [14, 16, 18, 20].map((hour) => Date.UTC(2026, 0, 5, hour)),
+  'the normal 15:30 New York session edge remains a completed singleton in winter',
+);
+const winterHourly = makeHourlyCandles(hourlyTimes(2026, 0, 5, 14));
+assert.deepEqual(
+  aggregateCanonicalTwoHourCandles([winterHourly[0]!]),
+  [],
+  'the winter 09:30 singleton is omitted because its 10:30 bucket partner is missing',
+);
+assert.deepEqual(
+  aggregateCanonicalTwoHourCandles([winterHourly.at(-1)!]).map((candle) => candle.time),
+  [Date.UTC(2026, 0, 5, 20)],
+  'the winter 15:30 singleton remains a complete UTC-bucket session edge',
+);
+
+const fridayLastHour = Date.UTC(2026, 0, 2, 20, 30);
+assert.equal(
+  isScannerMacdCandleFresh('60', fridayLastHour, Date.UTC(2026, 0, 5, 15)),
+  true,
+  'before Monday first-hour settlement, Friday remains the latest completed hourly session',
+);
+assert.equal(
+  isScannerMacdCandleFresh('60', fridayLastHour, Date.UTC(2026, 0, 5, 16)),
+  false,
+  'after Monday first-hour settlement, a uniformly stale Friday batch fails closed',
+);
+assert.equal(
+  isScannerMacdCandleFresh('60', Date.UTC(2026, 0, 5, 14, 30), Date.UTC(2026, 0, 5, 16)),
+  true,
+  'the settled current-session hourly candle is fresh',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1', Date.UTC(2026, 0, 5, 14, 30), Date.UTC(2026, 0, 5, 20)),
+  false,
+  'an old candle from the right date still fails the open-session age bound',
+);
+assert.equal(
+  isScannerMacdCandleFresh('60', fridayLastHour, Date.UTC(2026, 0, 4, 17)),
+  true,
+  'weekend scans use the previous weekday session',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1D', Date.UTC(2026, 0, 2, 14, 30), Date.UTC(2026, 0, 5, 21, 10)),
+  true,
+  'the previous daily candle remains current until the new daily SIP row settles',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1D', Date.UTC(2026, 0, 2, 14, 30), Date.UTC(2026, 0, 5, 21, 20)),
+  false,
+);
+assert.equal(
+  isScannerMacdCandleFresh('1W', Date.UTC(2025, 11, 29, 14, 30), Date.UTC(2026, 0, 5)),
+  true,
+  'the immediately completed weekly period remains current',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1W', Date.UTC(2025, 11, 22, 14, 30), Date.UTC(2026, 0, 5)),
+  false,
+  'a missing latest completed weekly period fails closed',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1W', Date.UTC(2026, 0, 5, 14, 30), Date.UTC(2026, 0, 9, 21, 20)),
+  true,
+  'the current weekly period becomes complete after the Friday SIP settlement delay',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1M', Date.UTC(2025, 11, 1, 14, 30), Date.UTC(2026, 0, 5)),
+  true,
+  'the previous completed monthly period remains current',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1M', Date.UTC(2025, 10, 3, 14, 30), Date.UTC(2026, 0, 5)),
+  false,
+  'a missing latest completed monthly period fails closed',
+);
+assert.equal(
+  isScannerMacdCandleFresh('1M', Date.UTC(2026, 0, 2, 14, 30), Date.UTC(2026, 0, 30, 21, 20)),
+  true,
+  'the current monthly period becomes complete after its final weekday session settles',
+);
 
 // --- Validation, identity, normalization, and persistence ---------------------------------
 
 for (const filter of [
-  divergenceFilter(),
-  divergenceFilter({ value: 'sell', timeframe: '1W' }),
+  ...SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => divergenceFilter({ timeframe })),
+  divergenceFilter({ value: 'sell', timeframe: '60' }),
   divergenceFilter({ timeframe: undefined }),
 ]) {
   assert.equal(isScannerFieldFilter(filter), true, `${JSON.stringify(filter)} is valid`);
@@ -125,7 +360,6 @@ for (const filter of [
 for (const filter of [
   divergenceFilter({ operator: 'eq' }),
   divergenceFilter({ value: 'bullish' }),
-  divergenceFilter({ timeframe: '60' }),
   divergenceFilter({ timeframe: '2H' }),
   divergenceFilter({ length: '12' }),
   divergenceFilter({ target: 'price' }),
@@ -142,10 +376,12 @@ assert.equal(
   'macdFourBarDivergence:1D',
   'buy and sell edit the same timeframe chip',
 );
-assert.equal(
-  scannerFilterIdentity(divergenceFilter({ timeframe: '1W' })),
-  'macdFourBarDivergence:1W',
-);
+for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
+  assert.equal(
+    scannerFilterIdentity(divergenceFilter({ timeframe })),
+    `macdFourBarDivergence:${timeframe}`,
+  );
+}
 
 const normalized = normalizeScannerFieldFilters([
   divergenceFilter(),
@@ -157,14 +393,22 @@ assert.deepEqual(normalized, [
   divergenceFilter({ value: 'sell', timeframe: '1W' }),
 ]);
 assert.deepEqual(
-  normalizeScannerFieldFilters([divergenceFilter({ timeframe: '60' })]),
+  normalizeScannerFieldFilters([divergenceFilter({ timeframe: '2H' })]),
   [],
-  'unsupported intraday requests are removed during normalization',
+  'unknown timeframe requests are removed during normalization',
 );
-assert.deepEqual(collectScannerMacdDivergenceRequests(normalized), [
-  { timeframe: '1D' },
-  { timeframe: '1W' },
-]);
+const allTimeframeFilters = SCANNER_INDICATOR_TIMEFRAMES.map((timeframe, index) =>
+  divergenceFilter({ timeframe, value: index % 2 === 0 ? 'buy' : 'sell' }),
+);
+assert.deepEqual(normalizeScannerFieldFilters(allTimeframeFilters), allTimeframeFilters);
+assert.deepEqual(
+  collectScannerMacdDivergenceRequests([
+    ...allTimeframeFilters,
+    divergenceFilter({ value: 'sell', timeframe: '60' }),
+  ]),
+  SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => ({ timeframe })),
+  'request collection covers every timeframe and deduplicates by timeframe',
+);
 assert.equal(
   hasActiveScannerIndicatorFilters([divergenceFilter()]),
   true,
@@ -176,10 +420,7 @@ assert.deepEqual(
   'candidate filtering drops the local event until historical bars are attached',
 );
 
-const persistedFilters = [
-  divergenceFilter({ value: 'sell', timeframe: '1W' }),
-  divergenceFilter({ timeframe: '1M' }),
-];
+const persistedFilters = allTimeframeFilters;
 assert.deepEqual(
   parseScannerSearchParams(new URLSearchParams({ filters: JSON.stringify(persistedFilters) }))
     .fieldFilters,
@@ -197,13 +438,31 @@ assert.deepEqual(parseScannerPresetDefinition(serializedPreset), serializedPrese
 
 // --- Row matching --------------------------------------------------------------------------
 
-const row = scannerRow({ M4D: 1, 'M4D|1W': -1 });
-assert.equal(matchesScannerFieldFilter(row, divergenceFilter()), true);
-assert.equal(matchesScannerFieldFilter(row, divergenceFilter({ value: 'sell' })), false);
-assert.equal(
-  matchesScannerFieldFilter(row, divergenceFilter({ value: 'sell', timeframe: '1W' })),
-  true,
+const rowValues = Object.fromEntries(
+  SCANNER_INDICATOR_TIMEFRAMES.map((timeframe, index) => [
+    expectedColumns[timeframe],
+    index % 2 === 0 ? 1 : -1,
+  ]),
 );
+const row = scannerRow(rowValues);
+for (const [index, timeframe] of SCANNER_INDICATOR_TIMEFRAMES.entries()) {
+  assert.equal(
+    matchesScannerFieldFilter(
+      row,
+      divergenceFilter({ timeframe, value: index % 2 === 0 ? 'buy' : 'sell' }),
+    ),
+    true,
+    `${timeframe} matches its current signal`,
+  );
+  assert.equal(
+    matchesScannerFieldFilter(
+      row,
+      divergenceFilter({ timeframe, value: index % 2 === 0 ? 'sell' : 'buy' }),
+    ),
+    false,
+    `${timeframe} rejects the opposite signal`,
+  );
+}
 assert.equal(
   matchesScannerFieldFilter(scannerRow({ M4D: 0 }), divergenceFilter()),
   false,

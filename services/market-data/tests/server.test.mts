@@ -4,7 +4,13 @@ import http from 'node:http';
 import { test } from 'node:test';
 import { Readable } from 'node:stream';
 
-import { BACKTEST_CREATE_MAX_BODY_BYTES, createServer } from '../src/server.ts';
+import {
+  BACKTEST_CREATE_MAX_BODY_BYTES,
+  CANDLE_BATCH_MAX_BODY_BYTES,
+  CANDLE_BATCH_MAX_SYMBOLS,
+  createServer,
+} from '../src/server.ts';
+import { settledCandleBatchEndTime } from '../src/candle-batch-settlement.ts';
 import {
   BacktestCapacityError,
   BacktestConflictError,
@@ -279,6 +285,386 @@ test('external ingest rejects an invalid row instead of silently storing a parti
     );
     assert.equal(queryCount, 0);
   } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('candle batches select one cohort as-of and return bounded series in request order', async () => {
+  const endTime = 1_700_003_600_000;
+  const asOf = 1_700_000_000_000;
+  const olderTime = asOf - 3_600_000;
+  const queries: Array<{ text: string; values: unknown[] | undefined }> = [];
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      queries.push({ text, values });
+      if (text.includes('group by time')) {
+        return { rowCount: 1, rows: [{ time: asOf, coverage: 1 }] };
+      }
+      if (text.includes('select requested.symbol, candle.time')) {
+        return {
+          rowCount: 3,
+          rows: [
+            {
+              symbol: 'MSFT',
+              time: olderTime,
+              open: 400,
+              high: 404,
+              low: 399,
+              close: 403,
+              volume: 10,
+            },
+            {
+              symbol: 'MSFT',
+              time: asOf,
+              open: 403,
+              high: 406,
+              low: 402,
+              close: 405,
+              volume: 12,
+            },
+            {
+              symbol: 'AAPL',
+              time: olderTime,
+              open: 200,
+              high: 202,
+              low: 199,
+              close: 201,
+              volume: 20,
+            },
+          ],
+        };
+      }
+      return assert.fail(`Unexpected query: ${text}`);
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/candles/batch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        venue: 'stocks',
+        symbols: [' msft ', 'aapl'],
+        interval: '1h',
+        limit: 2,
+        endTime,
+      }),
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await response.json(), {
+      venue: 'stocks',
+      interval: '1h',
+      asOf,
+      coverage: 1,
+      requested: 2,
+      series: [
+        {
+          symbol: 'MSFT',
+          latestTime: asOf,
+          candles: [
+            [olderTime, 400, 404, 399, 403, 10],
+            [asOf, 403, 406, 402, 405, 12],
+          ],
+        },
+        {
+          symbol: 'AAPL',
+          latestTime: olderTime,
+          candles: [[olderTime, 200, 202, 199, 201, 20]],
+        },
+      ],
+    });
+    assert.equal(queries.length, 2);
+    assert.deepEqual(queries[0]!.values, ['stocks', ['MSFT', 'AAPL'], '1h', endTime]);
+    assert.deepEqual(queries[1]!.values, ['stocks', ['MSFT', 'AAPL'], '1h', asOf, 2]);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('live candle batch cutoffs exclude forming US-session and calendar-period rows', () => {
+  const summerNow = Date.UTC(2026, 7, 21, 18);
+  assert.equal(
+    settledCandleBatchEndTime('1h', summerNow, summerNow),
+    Date.UTC(2026, 7, 21, 16, 30),
+    'the forming 13:30 New York hourly row is excluded until its settlement delay passes',
+  );
+  assert.equal(
+    settledCandleBatchEndTime('4h', Date.UTC(2026, 7, 21, 20, 30), Date.UTC(2026, 7, 21, 20, 30)),
+    Date.UTC(2026, 7, 21, 16),
+    'UTC-floored 4h rows settle against the last regular-session source candle',
+  );
+
+  const winterNow = Date.UTC(2026, 0, 5, 17);
+  assert.equal(
+    settledCandleBatchEndTime('1h', winterNow, winterNow),
+    Date.UTC(2026, 0, 5, 15, 30),
+    'winter settlement uses the New York EST offset',
+  );
+
+  const wednesday = Date.UTC(2026, 7, 19, 18);
+  assert.equal(
+    settledCandleBatchEndTime('1w', wednesday, wednesday),
+    Date.UTC(2026, 7, 17) - 1,
+    'the current weekly row is excluded until the Friday session settles',
+  );
+  assert.equal(
+    settledCandleBatchEndTime('1M', wednesday, wednesday),
+    Date.UTC(2026, 7, 1) - 1,
+    'the current monthly row is excluded until its final regular session settles',
+  );
+
+  const historicalEnd = Date.UTC(2025, 0, 15, 12, 34);
+  assert.equal(
+    settledCandleBatchEndTime('1h', historicalEnd, summerNow),
+    historicalEnd,
+    'an explicitly historical inclusive end remains unchanged',
+  );
+});
+
+test('candle batches make an empty cohort explicit without a second database read', async () => {
+  let queryCount = 0;
+  const db = {
+    query: async () => {
+      queryCount += 1;
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/candles/batch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        venue: 'indices',
+        symbols: ['^gspc', '^ixic'],
+        interval: '1d',
+        limit: 500,
+        endTime: 1_700_000_000_000,
+      }),
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      venue: 'indices',
+      interval: '1d',
+      asOf: null,
+      coverage: 0,
+      requested: 2,
+      series: [
+        { symbol: '^GSPC', latestTime: null, candles: [] },
+        { symbol: '^IXIC', latestTime: null, candles: [] },
+      ],
+    });
+    assert.equal(queryCount, 1);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('candle batch validation and body limits reject requests before database access', async () => {
+  let queryCount = 0;
+  const db = {
+    query: async () => {
+      queryCount += 1;
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const endpoint = `http://127.0.0.1:${address.port}/candles/batch`;
+    const valid = {
+      venue: 'stocks',
+      symbols: ['AAPL'],
+      interval: '1d',
+      limit: 250,
+      endTime: 1_700_000_000_000,
+    };
+    const invalidBodies: unknown[] = [
+      [],
+      { ...valid, venue: 'crypto' },
+      { ...valid, interval: '2h' },
+      { ...valid, symbols: 'AAPL' },
+      { ...valid, symbols: [] },
+      { ...valid, symbols: ['AAPL', ' aapl '] },
+      { ...valid, symbols: ['BAD SYMBOL'] },
+      {
+        ...valid,
+        symbols: Array.from({ length: CANDLE_BATCH_MAX_SYMBOLS + 1 }, (_, index) => `T${index}`),
+      },
+      {
+        ...valid,
+        symbols: Array.from({ length: CANDLE_BATCH_MAX_SYMBOLS }, (_, index) => `W${index}`),
+        limit: 251,
+      },
+      { ...valid, limit: 0 },
+      { ...valid, limit: 501 },
+      { ...valid, limit: 1.5 },
+      { ...valid, endTime: 123 },
+      { ...valid, endTime: String(valid.endTime) },
+      { ...valid, extra: true },
+    ];
+
+    for (const body of invalidBodies) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 400, `expected 400 for ${JSON.stringify(body).slice(0, 120)}`);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
+      assert.equal(typeof ((await response.json()) as { error?: unknown }).error, 'string');
+    }
+
+    const malformed = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{',
+    });
+    assert.equal(malformed.status, 400);
+    assert.deepEqual(await malformed.json(), { error: 'Invalid JSON body.' });
+
+    const oversized = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(CANDLE_BATCH_MAX_BODY_BYTES + 1),
+    });
+    assert.equal(oversized.status, 413);
+    assert.match(String(((await oversized.json()) as { error?: unknown }).error), /65,536 bytes/);
+    assert.equal(queryCount, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('candle batch database failures return a cache-disabled 502', async () => {
+  let queryCount = 0;
+  const db = {
+    query: async () => {
+      queryCount += 1;
+      if (queryCount === 1) {
+        return { rowCount: 1, rows: [{ time: 1_700_000_000_000, coverage: 1 }] };
+      }
+      throw new Error('database unavailable');
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/candles/batch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        venue: 'stocks',
+        symbols: ['AAPL'],
+        interval: '1d',
+        limit: 250,
+        endTime: 1_700_000_100_000,
+      }),
+    });
+
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await response.json(), { error: 'Failed to read candle batch.' });
+    assert.equal(queryCount, 2);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+test('candle batch reads deduplicate identical work and cap distinct in-flight queries', async () => {
+  let queryCount = 0;
+  let markFourStarted!: () => void;
+  let releaseReads!: () => void;
+  const fourStarted = new Promise<void>((resolve) => {
+    markFourStarted = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    releaseReads = resolve;
+  });
+  const db = {
+    query: async () => {
+      queryCount += 1;
+      if (queryCount === 4) markFourStarted();
+      await released;
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const endpoint = `http://127.0.0.1:${address.port}/candles/batch`;
+    const request = (symbol: string) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          venue: 'stocks',
+          symbols: [symbol],
+          interval: '1d',
+          limit: 250,
+          endTime: 1_700_000_000_000,
+        }),
+      });
+
+    const active = [
+      request('AAPL'),
+      request('AAPL'),
+      request('MSFT'),
+      request('NVDA'),
+      request('TSLA'),
+    ];
+    await fourStarted;
+    const busy = await request('META');
+    assert.equal(busy.status, 429);
+    assert.equal(busy.headers.get('retry-after'), '2');
+    assert.deepEqual(await busy.json(), {
+      error: 'The candle batch reader is busy. Retry shortly.',
+    });
+
+    releaseReads();
+    const responses = await Promise.all(active);
+    assert.deepEqual(
+      responses.map((response) => response.status),
+      [200, 200, 200, 200, 200],
+    );
+    assert.equal(queryCount, 4, 'the identical AAPL request shares one database read');
+  } finally {
+    releaseReads();
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
     });

@@ -1321,12 +1321,12 @@ non-repainting, settings labels, and catalog metadata.
 
 The stock scanner exposes the same event as the local-only
 `macdFourBarDivergence` field. Its normal serialized filter shape is `operator: "is"`,
-`value: "buy" | "sell"`, plus one supported higher timeframe (`1D`, `1W`, or `1M`);
-identity is field plus timeframe, so changing direction edits the same chip while another
-timeframe remains independent. Catalog selection starts a new condition, while clicking an
-existing chip edits that exact identity; each MACD remove control names the field, timeframe,
-and signal so parallel chips remain distinguishable without colliding with the edit button's
-accessible name.
+`value: "buy" | "sell"`, plus any canonical scanner timeframe (`1`, `5`, `15`, `30`, `60`,
+`120`, `240`, `1D`, `1W`, or `1M`). Identity is field plus timeframe, so changing direction
+edits the same chip while another timeframe remains independent. Catalog selection starts a new
+condition, while clicking an existing chip edits that exact identity; each MACD remove control
+names the field, timeframe, and signal so parallel chips remain distinguishable without colliding
+with the edit button's accessible name.
 The shared detector returns `MacdFourBarDivergenceSignal` events containing both the
 confirmation index and the non-repainting marker. The chart still projects those events
 to markers, while the scanner tests the confirmation index against the latest candle — it
@@ -1335,21 +1335,41 @@ never mistakes an earlier price-extreme anchor for an old signal.
 `scannerMacdDivergence.ts` rebuilds the histogram with the catalog entry's shipped
 12/26/9 EMA defaults and maps a latest-bar bullish event to `1`, bearish to `-1`, and no
 event to `0` under the synthetic `M4D[|timeframe]` key. `resolveScannerLocalSeries`
-collects one request per selected timeframe, asks the existing cached Alpaca bar store for
-a bounded 250-bar window, and attaches that value only to stock candidates that already
-pass every non-local condition. Candidate selection strips this event filter until the
-local value exists, just like S/R and Supertrend. The scanner catalog/editor supplies
-`Buy signal now` and `Sell signal now` choices plus daily, weekly, and monthly timeframes;
-URL, preset, export-query, and MCP paths reuse the same validated `ScannerFieldFilter`
-contract without a TradingView pseudo-column or client-side indicator calculation.
+collects one request per selected timeframe and reads a bounded 250-bar window from the canonical
+market-data lake. This path is intentionally separate from the scanner's direct-Alpaca cache:
+Alpaca's broad hourly pagination includes incompatible session/bucket semantics and cannot safely
+supply a complete interactive intraday scan. Stock keys come from `ScannerRow.id`, preserving the
+lake's Yahoo-normalized `BRK-B` key even though the UI displays `BRK.B`.
 
-Intraday MACD-divergence filters are deliberately rejected at validation and omitted from
-the editor. Alpaca's batched stock-bars endpoint paginates native hourly aggregates against
-their underlying minute records, so a broad 250-bar intraday scan exhausts the scanner's
-bounded four-page provider budget and cannot return complete symbol coverage. Daily, weekly,
-and monthly requests were verified through the live provider path. Supporting intraday here
-requires a batch read from the canonical candle lake (or another precomputed store), not a
-larger pagination allowance that would turn one interactive scan into thousands of requests.
+The internal `POST /candles/batch` boundary accepts at most 200 unique symbols, 500 bars, and
+50,000 symbol×bar rows. It validates every field, applies a regular-US-session settlement cutoff
+before cohort selection so Yahoo forming rows cannot become “signal now,” recomputes coverage from
+the returned series, and responds in request order with one best-covered `asOf` plus every
+per-symbol `latestTime`. Four distinct reads may run concurrently; identical reads share one
+promise and excess work receives a retryable 429. Responses are private/no-store. The endpoint is
+read-only: a missing or stale lake cohort is excluded and reported rather than silently replaced
+with a provider result. `services/market-data/scripts/backfill-us-market.sh` is the existing locked,
+resumable full-US bootstrap path, but it is a manual one-shot runner and the HTTP service does not
+start it. A deployment that enables these filters must separately schedule bounded tail maintenance
+or provide an external producer; without that coverage, the scanner warning is the intended
+fail-closed result rather than a claim that no symbols have a signal.
+
+The app pins one `endTime` for the scan, chunks requests within the same 50,000-row budget, and
+caches MACD histories separately from all Alpaca-backed scanner series. Different response chunks
+can choose adjacent source times, so resolution aligns them to the oldest chunk cohort and slices
+newer histories back to that exact candle. A symbol counts as covered only when it contains the
+aligned candle and at least the 44 bars required to evaluate the default MACD. Interactive scans
+show an explicit coverage warning; complete export/MCP scans fail closed if any requested symbol is
+not evaluation-ready. The lake has no native 2-hour stock series, so `120` reads twice as many
+canonical `1h` sources and UTC-floors them using the lake's higher-hour convention. DST-dependent
+session-edge singletons are accepted only when the adjacent hour belongs to a different UTC bucket;
+missing partners inside a bucket are omitted.
+
+Candidate selection strips the event filter until the local value exists, just like S/R and
+Supertrend, and attaches a value only to stock candidates that already pass every non-local
+condition. The catalog/editor supplies `Buy signal now` and `Sell signal now` across the complete
+timeframe list. URL, preset, export-query, and MCP paths reuse the same validated
+`ScannerFieldFilter` contract without a TradingView pseudo-column or client-side indicator calculation.
 
 ## Volume-Scored Support and Resistance
 

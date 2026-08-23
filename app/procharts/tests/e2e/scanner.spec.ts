@@ -48,8 +48,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 179,
       'EMA26[1]|60': 180,
-      // Latest-bar MACD four-bar divergence event: daily buy, no weekly event.
+      // Latest-bar MACD four-bar divergence event: daily buy, no 2h or weekly event.
       M4D: 1,
+      'M4D|120': 0,
       'M4D|1W': 0,
       // BB(50) on 1h is 10% wide from lower to upper, inside the manual 5%-15% band.
       'BB.upper_50|60': 220,
@@ -138,8 +139,9 @@ const rows = [
       'EMA26|60': 180,
       'EMA12[1]|60': 181,
       'EMA26[1]|60': 180,
-      // NVIDIA has no daily event and a weekly sell event.
+      // NVIDIA has no daily event and a 2h plus weekly sell event.
       M4D: 0,
+      'M4D|120': -1,
       'M4D|1W': -1,
       // NVIDIA's wider BB(50) spread falls outside the same 5%-15% comparison.
       'BB.upper_50|60': 220,
@@ -1784,10 +1786,27 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
     name: 'MACD 4-Bar Divergence timeframe',
   });
   await expect(signal).toHaveValue('buy');
+  await expect(signal).toBeFocused();
   await expect(signal.locator('option')).toHaveText(['Buy signal now', 'Sell signal now']);
   await expect(timeframe).toHaveValue('1D');
-  await expect(timeframe.locator('option')).toHaveText(['1 day', '1 week', '1 month']);
-  await expect(editor.getByText(/strict four-bar divergence first confirms/)).toBeVisible();
+  await expect(timeframe.locator('option')).toHaveText([
+    '1 minute',
+    '5 minutes',
+    '15 minutes',
+    '30 minutes',
+    '1 hour',
+    '2 hours',
+    '4 hours',
+    '1 day',
+    '1 week',
+    '1 month',
+  ]);
+  expect(
+    await timeframe
+      .locator('option')
+      .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)),
+  ).toEqual(['1', '5', '15', '30', '60', '120', '240', '1D', '1W', '1M']);
+  await expect(editor.getByText(/from 1 minute through 1 month/)).toBeVisible();
 
   const buyRequest = page.waitForRequest((candidate) => {
     const requestUrl = new URL(candidate.url());
@@ -1821,7 +1840,7 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
     .selectOption('sell');
   await secondEditor
     .getByRole('combobox', { name: 'MACD 4-Bar Divergence timeframe' })
-    .selectOption('1W');
+    .selectOption('120');
   const sellRequest = page.waitForRequest((candidate) => {
     const requestUrl = new URL(candidate.url());
     const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
@@ -1834,7 +1853,7 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
       filters.some(
         (filter) =>
           filter.field === 'macdFourBarDivergence' &&
-          filter.timeframe === '1W' &&
+          filter.timeframe === '120' &&
           filter.value === 'sell',
       )
     );
@@ -1851,12 +1870,12 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
       field: 'macdFourBarDivergence',
       operator: 'is',
       value: 'sell',
-      timeframe: '1W',
+      timeframe: '120',
     },
   ]);
 
   const sellChip = page.getByRole('button', {
-    name: 'MACD 4-Bar Divergence 1W · Sell signal now',
+    name: 'MACD 4-Bar Divergence 2h · Sell signal now',
     exact: true,
   });
   await expect(buyChip).toBeVisible();
@@ -1869,7 +1888,7 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
   ).toBeVisible();
   await expect(
     page.getByRole('button', {
-      name: 'Remove MACD 4-Bar Divergence filter · 1W · Sell signal now',
+      name: 'Remove MACD 4-Bar Divergence filter · 2h · Sell signal now',
       exact: true,
     }),
   ).toBeVisible();
@@ -1889,7 +1908,7 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
       filters.length === 2 &&
       filters.every((filter) => filter.field === 'macdFourBarDivergence') &&
       filters.some((filter) => filter.timeframe === '1D' && filter.value === 'sell') &&
-      filters.some((filter) => filter.timeframe === '1W' && filter.value === 'sell')
+      filters.some((filter) => filter.timeframe === '120' && filter.value === 'sell')
     );
   });
   const editEditor = page.getByRole('dialog', { name: 'MACD 4-Bar Divergence filter' });
@@ -1914,7 +1933,7 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
       timeframe?: string;
       value?: string;
     }>;
-    return filters.length === 1 && filters[0]?.timeframe === '1W' && filters[0]?.value === 'sell';
+    return filters.length === 1 && filters[0]?.timeframe === '120' && filters[0]?.value === 'sell';
   });
   await page
     .getByRole('button', {
