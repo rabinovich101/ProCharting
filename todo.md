@@ -1,3 +1,26 @@
+# Resolve PR #253 merge conflict — 2026-08-23
+
+Bring `codex/backtester-python` up to the latest `main` without rewriting published history. Preserve
+both the MACD stale-cohort fix and the independently merged Admin Database Studio work; only reconcile
+the documentation files changed by both branches.
+
+## Checklist
+
+- [x] 1 · Fetch the current PR/base refs and identify the divergence and overlapping files.
+- [ ] 2 · Merge `origin/main` into the PR branch and resolve every conflict without dropping either
+      task's architecture or review history.
+- [ ] 3 · Confirm there are no conflict markers or unintended code changes, then run proportional
+      type, test, lint, build, and diff validation for the merged tree.
+- [ ] 4 · Smoke-test the merged app with Playwright/browser DevTools and clean temporary artifacts.
+- [ ] 5 · Complete the review below, commit and push the resolution, verify PR #253 is mergeable, and
+      leave the branch clean.
+
+## Review
+
+- Pending conflict resolution and verification.
+
+---
+
 # Fix MACD 1D cross-batch stale-cohort collapse — 2026-08-23
 
 Reported warning:
