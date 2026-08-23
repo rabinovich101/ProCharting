@@ -59,6 +59,7 @@ export type IndicatorFormula =
   | 'twap'
   | 'rsi'
   | 'macd'
+  | 'macd-four-bar-divergence'
   | 'stochastic'
   | 'stoch-rsi'
   | 'smi'
@@ -856,6 +857,126 @@ export const calculateMacdSeries = (
   );
 
   return { macd, signal, histogram };
+};
+
+const MACD_DIVERGENCE_WINDOW_SIZE = 4;
+
+type MacdHistogramSide = 'positive' | 'negative';
+
+interface MacdHistogramRun {
+  side: MacdHistogramSide;
+  recentIndices: number[];
+  priceExtremeIndex: number;
+  signalEmitted: boolean;
+}
+
+interface MacdHistogramReference {
+  values: number[];
+  priceExtremeIndex: number;
+}
+
+const getMacdHistogramReference = (
+  run: MacdHistogramRun,
+  histogram: Array<number | null>
+): MacdHistogramReference | null => {
+  if (run.recentIndices.length < MACD_DIVERGENCE_WINDOW_SIZE) return null;
+  return {
+    values: run.recentIndices.map((index) => histogram[index]!),
+    priceExtremeIndex: run.priceExtremeIndex,
+  };
+};
+
+/**
+ * Finds the strict, symmetric four-bar MACD/price divergence shown in the reference
+ * recording. Each current value is compared chronologically with the final four values
+ * of the immediately previous same-sign wave; price compares whole-wave extremes.
+ * Markers stay at the first qualifying extreme instead of repainting later in the wave.
+ */
+export const calculateMacdFourBarDivergenceMarkers = (
+  candles: Candle[],
+  histogram: Array<number | null>,
+  bullishColor = '#26a69a',
+  bearishColor = '#ef5350'
+): IndicatorMarker[] => {
+  const markers: IndicatorMarker[] = [];
+  const previousReferenceBySide: Record<MacdHistogramSide, MacdHistogramReference | null> = {
+    positive: null,
+    negative: null,
+  };
+  let currentRun: MacdHistogramRun | null = null;
+
+  const finishCurrentRun = () => {
+    if (!currentRun) return;
+    previousReferenceBySide[currentRun.side] = getMacdHistogramReference(currentRun, histogram);
+  };
+
+  const length = Math.min(candles.length, histogram.length);
+  for (let index = 0; index < length; index += 1) {
+    const value = histogram[index];
+    if (value === null || !Number.isFinite(value)) {
+      currentRun = null;
+      previousReferenceBySide.positive = null;
+      previousReferenceBySide.negative = null;
+      continue;
+    }
+
+    // Match the existing MACD renderer: an exact zero is a positive/green bar.
+    const side: MacdHistogramSide = value >= 0 ? 'positive' : 'negative';
+    if (currentRun === null || currentRun.side !== side) {
+      finishCurrentRun();
+      currentRun = {
+        side,
+        recentIndices: [],
+        priceExtremeIndex: index,
+        signalEmitted: false,
+      };
+    }
+
+    currentRun.recentIndices.push(index);
+    if (currentRun.recentIndices.length > MACD_DIVERGENCE_WINDOW_SIZE) {
+      currentRun.recentIndices.shift();
+    }
+
+    const extremeCandle = candles[currentRun.priceExtremeIndex];
+    const barCandle = candles[index];
+    if (
+      (side === 'negative' && barCandle.low <= extremeCandle.low) ||
+      (side === 'positive' && barCandle.high >= extremeCandle.high)
+    ) {
+      currentRun.priceExtremeIndex = index;
+    }
+
+    if (currentRun.signalEmitted) continue;
+    const currentReference = getMacdHistogramReference(currentRun, histogram);
+    const previousReference = previousReferenceBySide[side];
+    if (!currentReference || !previousReference) continue;
+
+    const histogramDiverges = currentReference.values.every((currentValue, offset) =>
+      side === 'negative'
+        ? currentValue > previousReference.values[offset]
+        : currentValue < previousReference.values[offset]
+    );
+    if (!histogramDiverges) continue;
+
+    const currentExtremeCandle = candles[currentReference.priceExtremeIndex];
+    const previousExtremeCandle = candles[previousReference.priceExtremeIndex];
+    const priceDiverges =
+      side === 'negative'
+        ? currentExtremeCandle.low < previousExtremeCandle.low
+        : currentExtremeCandle.high > previousExtremeCandle.high;
+    if (!priceDiverges) continue;
+
+    markers.push({
+      index: currentReference.priceExtremeIndex,
+      price: side === 'negative' ? currentExtremeCandle.low : currentExtremeCandle.high,
+      shape: side === 'negative' ? 'triangleUp' : 'triangleDown',
+      color: side === 'negative' ? bullishColor : bearishColor,
+      position: side === 'negative' ? 'below' : 'above',
+    });
+    currentRun.signalEmitted = true;
+  }
+
+  return markers;
 };
 
 export const calculateDonchianSeries = (candles: Candle[], period: number) => {
@@ -2338,7 +2459,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     settings.signalPeriod,
     defaults.signalPeriod ?? 9,
     1,
-    definition.formula === 'macd' ? 50 : 500
+    definition.formula === 'macd' || definition.formula === 'macd-four-bar-divergence' ? 50 : 500
   );
   const stdDev = sanitizeFloat(settings.stdDev, defaults.stdDev ?? 2, 0.1, 10);
   const multiplier = sanitizeFloat(
@@ -3064,6 +3185,14 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
           ? signColorHistogram(macd.histogram, histogramPositiveColor, histogramNegativeColor)
           : fourColorHistogram(macd.histogram),
         guideLines: [{ value: 0 }],
+      };
+    }
+
+    case 'macd-four-bar-divergence': {
+      const macd = calculateMacdSeries(values, fastPeriod, slowPeriod, signalPeriod, oscillatorMaType, signalMaType);
+      return {
+        lines: [],
+        markers: calculateMacdFourBarDivergenceMarkers(candles, macd.histogram, color, secondaryColor),
       };
     }
 
@@ -4604,6 +4733,25 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     },
   },
   {
+    id: 'macd-four-bar-divergence',
+    name: 'MACD 4-Bar Divergence',
+    shortName: 'MACD 4D',
+    description: 'Four-bar MACD histogram divergence against price highs and lows',
+    category: 'Momentum',
+    pane: 'price',
+    formula: 'macd-four-bar-divergence',
+    defaults: {
+      fastPeriod: 12,
+      slowPeriod: 26,
+      signalPeriod: 9,
+      source: 'close',
+      oscillatorMaType: 'EMA',
+      signalMaType: 'EMA',
+      color: '#26a69a',
+      secondaryColor: '#ef5350',
+    },
+  },
+  {
     id: 'mass',
     name: 'Mass Index',
     shortName: 'Mass',
@@ -5344,6 +5492,7 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'rsi':
       return `${period} ${source} ${oscillatorMaType} ${period2}`;
     case 'macd':
+    case 'macd-four-bar-divergence':
       return `${fastPeriod} ${slowPeriod} ${signalPeriod}`;
     case 'stochastic':
       return `${period} ${period2} ${signalPeriod}`;
@@ -5493,6 +5642,7 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   donchian: { color: 'Upper color', secondaryColor: 'Lower color', tertiaryColor: 'Basis color' },
   'linreg-channel': { color: 'Basis color', secondaryColor: 'Upper color', tertiaryColor: 'Lower color' },
   macd: { color: 'MACD color', secondaryColor: 'Signal color' },
+  'macd-four-bar-divergence': { color: 'Bullish marker color', secondaryColor: 'Bearish marker color' },
   rsi: { color: 'RSI color', secondaryColor: 'RSI-based MA color' },
   stochastic: { color: '%K color', secondaryColor: '%D color' },
   'stoch-rsi': { color: '%K color', secondaryColor: '%D color' },

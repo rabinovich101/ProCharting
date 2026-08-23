@@ -1292,6 +1292,33 @@ would have a model read the first row as the best symbol.
 The CSV and PDF export endpoints are deliberately not exposed: streamed binary
 does not fit a JSON tool result, and the paged tools cover the analytical need.
 
+## MACD Four-Bar Divergence
+
+The `macd-four-bar-divergence` built-in in `app/procharts/lib/indicators.ts` is a
+price-pane marker overlay, not a second MACD pane. It reuses the normal MACD source,
+fast/slow/signal lengths, oscillator MA type, and signal MA type, then passes that
+histogram to the pure `calculateMacdFourBarDivergenceMarkers` detector. The catalog
+entry therefore flows through the existing indicator picker, settings dialog, legend,
+saved-layout, and price-marker painter without adding React state, another request, or a
+new canvas rendering path.
+
+A histogram wave is one uninterrupted same-sign run, with zero on the positive side to
+match the MACD painter. Once the current run has four bars, its rolling four values are
+compared chronologically and strictly with the final four bars of the immediately
+previous run on that side. Bullish divergence on a negative/red wave requires every
+current value to be shallower while the current wave-to-date makes a lower price low;
+bearish divergence on a positive/green wave is the inverse, requiring weaker positive
+values while the current wave-to-date makes a higher price high. A short intervening
+same-sign wave invalidates an older reference, and missing or
+non-finite histogram data clears both sides so comparisons never cross a gap.
+
+Only the first qualifying marker in a wave is emitted. It stays anchored to the latest
+equal-or-more-extreme candle known at confirmation instead of repainting if the wave
+extends. The detector is one forward pass with a bounded four-index queue; focused
+coverage in `tests/indicators.test.mts` locks the symmetric rules, strict pairwise
+comparison, whole-wave price extrema, short-wave and gap behavior, tie anchoring,
+non-repainting, settings labels, and catalog metadata.
+
 ## Volume-Scored Support and Resistance
 
 `calculateVolumeSupportResistance` in `app/procharts/lib/indicators.ts` backs the

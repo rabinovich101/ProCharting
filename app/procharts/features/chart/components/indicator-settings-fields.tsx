@@ -181,7 +181,8 @@ export function IndicatorSettingsFields({
   const canEditPsar = defaults.startValue !== undefined;
   const canEditSmoothingType = defaults.smoothingType !== undefined;
   const canEditShowBreaks = defaults.showBreaks !== undefined;
-  const canEditMacd = definition.formula === 'macd';
+  const canEditMacd =
+    definition.formula === 'macd' || definition.formula === 'macd-four-bar-divergence';
   const canEditMaType = defaults.oscillatorMaType !== undefined;
   const canEditSignal = defaults.signalPeriod !== undefined;
   const signalPeriodMax = canEditMacd ? 50 : 200;
