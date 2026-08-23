@@ -1,3 +1,196 @@
+# Admin Database Studio — a Supabase Studio inside `/admin` — 2026-08-23
+
+Goal: an operations-grade database console inside the existing ProCharting admin panel that
+shows every table with its data, the relations between tables, and the full inventory of
+Postgres/Supabase features backing them.
+
+## Decision: native section, driven by the running `postgres-meta` service
+
+Two options were on the table:
+
+- **(A) Embed the self-hosted Supabase Studio** (`supabase-studio` container). Rejected: it is a
+  second credential system (Kong `basic-auth` DASHBOARD user), it is deliberately not exposed on
+  the production VM, and framing it would put a full read/write DDL console one iframe away from
+  the admin cookie. It also cannot adopt the `--admin-*` design language.
+- **(B) Build the console natively inside `/admin`, backed by `postgres-meta`.** Chosen.
+  `postgres-meta` is the _same_ introspection engine Supabase Studio itself runs on, it is already
+  up in `infra/supabase/runtime/docker-compose.yml`, and Kong already publishes it at
+  `${SUPABASE_URL}/pg/*` behind `key-auth` + the `admin` ACL group, which the service-role key the
+  admin panel already holds satisfies. Verified live against the local stack:
+  `/pg/tables?included_schemas=public` → 12 tables with `columns`, `primary_keys`, `relationships`,
+  `size`, `live_rows_estimate`, `rls_enabled`; plus `/pg/schemas`, `/pg/policies`, `/pg/indexes`,
+  `/pg/triggers`, `/pg/functions`, `/pg/extensions`, `/pg/publications`, `/pg/types`, `/pg/roles`,
+  `/pg/views`, `/pg/config`, `POST /pg/query`, and `/pg/generators/typescript` all return 200.
+
+Consequences: **zero new runtime dependencies**, no direct Postgres port exposure, one admin
+session, and the local Supabase Studio stays available untouched for power use.
+
+## Behavior contract
+
+- Every studio route sits behind the existing admin cookie gate (`requireAdminPageSession`) and the
+  existing `/admin/:path*` no-store middleware. The service-role key never leaves the server; the
+  browser never sees a Supabase credential or a raw `/pg/*` URL.
+- The studio is **read-only by default**. Data browsing issues generated `select` statements only,
+  built from identifiers validated against live introspection (never string-interpolated user
+  input). The SQL console rejects anything that is not a single read statement unless
+  `PROCHARTS_ADMIN_SQL_ALLOW_WRITES=1` is set on the deployment.
+- Row counts use `live_rows_estimate` for large tables and an exact `count(*)` only under a bounded
+  threshold, so `market_candles` (27 MB and growing) can never stall a page render.
+- Missing configuration degrades the same way `/admin/users` already does: a config panel listing
+  the exact missing environment keys, never a stack trace.
+- The section covers all schemas the operator selects — `public`, plus Supabase's own `auth`,
+  `storage`, and `realtime` — because "all the tables" includes the platform's.
+
+## Surface
+
+| Route                              | Shows                                                                                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/admin/database`                  | Overview: server version, database size, schema picker, every table with size, row estimate, column count, RLS state, and relation count                                         |
+| `/admin/database/[schema]/[table]` | One table: columns (type, nullable, default, identity, PK/FK/unique badges), incoming + outgoing relations, indexes, RLS policies, triggers, and a paginated, sortable data grid |
+| `/admin/database/relations`        | Server-rendered ERD of the FK graph, plus a constraint table                                                                                                                     |
+| `/admin/database/sql`              | Read-only SQL console with result grid and guard explanation                                                                                                                     |
+| `/admin/database/features`         | The "everything that comes with it" inventory: extensions, functions, triggers, policies, publications/realtime, roles, enum types, views, and generated TypeScript types        |
+
+## Checklist
+
+- [x] 1 · Design stage: proposal in `design/proposals/`, artboard
+      `design/gallery/components/admin-database-studio.html` covering the studio table grid, column
+      badges, ERD node/edge, and console states, promoted into `design/DESIGN.md`.
+- [x] 2 · `lib/admin-pg-meta.ts` (server-only): one authenticated transport to `${SUPABASE_URL}/pg`,
+      typed introspection readers, config resolution shared with the users page, and error shaping.
+- [x] 3 · `lib/admin-studio-sql.ts` (pure): identifier quoting, `select` builder, sort/pagination
+      clamps, and the single-read-statement guard. No `server-only` import so it stays testable.
+- [x] 4 · `lib/admin-studio-erd.ts` (pure): FK graph → layered node placement + edge geometry.
+- [x] 5 · Routes for overview, table detail, relations, SQL console, and feature inventory.
+- [x] 6 · Wire `Database` into `AdminShell` navigation with a studio sub-nav; add `admin-studio-*`
+      CSS to `app/globals.css` using the existing `--admin-*` and `--type-*` tokens only.
+- [x] 7 · Regression tests for the SQL guard, identifier quoting, pagination clamps, and ERD layout;
+      add the script to the `procharts` test chain.
+- [x] 8 · Verify: typecheck, lint, the new tests, then drive the live console with devtools
+      (console + network clean, no credential in any client payload) and remove artifacts.
+- [x] 9 · Update `ARCHITECTURE.md`, complete the review below, then commit, push, and clean.
+
+## Review
+
+**What shipped.** `/admin/database` is a four-surface database console inside the existing admin
+boundary: **Tables** (schema picker, per-table size/rows/columns/RLS/relation cards over a
+database summary), **table detail** (columns with PK/FK/unique/identity badges, a sortable and
+paginated data grid, in/out relations with their delete rules, RLS policies, indexes, triggers),
+**Relations** (server-rendered SVG ERD plus the constraint table), **SQL** (read-only console),
+and **Features** (extensions, realtime publications, roles, policies, functions, triggers, views,
+custom types).
+
+**How it reads the database.** Through `postgres-meta`, which the Supabase Docker runtime already
+runs and Kong already publishes at `${SUPABASE_URL}/pg/*` behind `key-auth` + the `admin` ACL
+group. The service-role key the admin panel already holds satisfies that group, so the studio adds
+**no runtime dependency**, opens no Postgres port, and leaves the `supabase-studio` container
+untouched and unexposed. Embedding that container was rejected: it is a second credential system,
+it is deliberately not published on the production VM, and it cannot speak the `--admin-*` design
+language.
+
+**Two data-correctness findings, both fixed.**
+
+1. `postgres-meta`'s `table.relationships` is not a list of a table's foreign keys. It reports
+   relations in *both* directions on every table and expands a composite key into the
+   cross-product of its columns — `strategy_backtest_results` returned 8 entries for what is one
+   outgoing and one incoming constraint, and the column badges pointed at the wrong target
+   columns. `listForeignKeys` now reads `pg_constraint` directly, returning one row per constraint
+   with the column pairs in their real order plus update/delete rules.
+2. Planner row estimates read 0 for every table on a database that has never been analyzed, so
+   every card said `~0`. The overview now counts all tables at or under 64 MB in one batched
+   `union all` (bounded to 60 tables) and keeps the estimate only for larger ones —
+   `market_candles` shows its real 162,448 rows.
+
+**Read-only by contract.** The console guard masks comments and string literals before checking
+that the input is a single read statement, then wraps it in a 500-row cap; writes, DDL, session
+changes, `into`, multi-statement scripts and host-reading functions (`pg_read_file`, `pg_sleep`,
+`dblink`, …) are rejected before Postgres sees them. Verified live against the running database:
+reads, aggregates and `explain` ran, `select * from public.market_candles` came back capped at 500
+rows, and all ten hostile inputs were refused. Data browsing never interpolates request input into
+SQL — identifiers are validated against live introspection and quoted. Password hashes and
+one-time token columns render as `••••••••` (26 masked cells on `auth.users`). The SQL server
+action re-verifies the admin session itself, because server actions are their own endpoints.
+
+**Design flow.** Proposal → artboard (`design/gallery/components/admin-database-studio.html`) →
+promotion into `design/DESIGN.md` (new "Admin console" chapter, `colors-admin` + `components-admin`
+frontmatter, two new tokens `--admin-select` and `--admin-mono-ink`) → app code. The console is
+recorded as a deliberately single-theme system, separate from the terminal palette. Both grep
+gates pass on the new CSS: no hardcoded colors and no raw `font-size`/`font-weight` — everything
+resolves through `--admin-*` and `--type-*`. App ↔ gallery parity was measured, not eyeballed:
+computed background, border, radius, height, size and weight match on every shared selector, and
+the *rendered* mono face is identical in both (canvas `measureText` 122.4px), which is the check
+the font blind spot in this repo requires.
+
+**Verification.** `tsc --noEmit` and `eslint` clean. New `tests/admin-studio.test.mts` (wired into
+the `procharts` test chain as `test:admin-studio`) covers identifier quoting, the row/count/batch
+builders and their clamps, literal masking, 17 rejected statements plus the allowed forms,
+sensitive-column masking, cell/byte/row formatting, and ERD layout including composite-key merging,
+self-references, cross-schema targets, label containment and empty input. All five routes render
+200 against the live stack with real data.
+
+**Not done / notes.** Visual verification used server-rendered snapshots of the authenticated
+pages (assets rewritten to the dev origin) rather than a logged-in browser session: injecting the
+admin session cookie into the automated browser was blocked by the sandbox, and typing the admin
+password into the login form is not something this session will do. Everything asserted above was
+measured on the real rendered output. The studio is read-only; no write path was built, and
+`PROCHARTS_ADMIN_SQL_ALLOW_WRITES` was intentionally *not* implemented — the guard has no bypass.
+
+---
+
+# Fix MACD 1D cross-batch stale-cohort collapse — 2026-08-23
+
+Reported warning:
+
+> MACD 4-Bar Divergence 1D used completed candle 2026-08-06T13:30:00.000Z for
+> 0 of 11,542 stocks; missing or stale histories were excluded.
+
+## Root cause and behavior contract
+
+- The scanner splits the universe into bounded candle batches. The market-data endpoint currently
+  truncates every series to that batch's local best-covered candle, and the app then aligns all
+  batches to the oldest local `asOf`. A single stale cohort can therefore pull every otherwise
+  current batch back to an old date; the separate freshness guard then rejects that date and turns
+  broad coverage into `0 of 11,542`.
+- The batch endpoint must return each symbol's real bounded tail through the shared settled cutoff.
+  Its `asOf` and `coverage` remain useful batch diagnostics, but must not destroy newer candles.
+- The app must choose one global best-covered completed candle from the actual returned histories,
+  after removing stale and too-short histories, preferring the newest candle on a coverage tie. It
+  may slice a newer history back to that candle, but an excluded history is still counted in the
+  warning and a stale plurality cannot suppress a smaller current cohort.
+- `2h` keeps deriving from canonical `1h` rows; cohort selection uses the final derived candle time,
+  not the source batch's one-hour diagnostic time.
+- Complete export/MCP scans retain their strict all-symbol requirement. The interactive scanner
+  remains bounded and performs no provider fallback or extra client-side request.
+- Production ingestion freshness is a separate operational prerequisite. Verify it read-only and
+  repair only recent tails rather than weakening the scanner freshness rule or reopening historical
+  bootstrap work.
+
+## Checklist
+
+- [x] 1 · Trace the UI warning through scanner candidate resolution, MACD lake caching, batch API,
+      settlement cutoff, database cohort query, validation boundary, tests, and architecture notes.
+- [x] 2 · Add regressions proving one stale batch cannot pull current batches backward, while truly
+      stale/missing histories and strict complete scans still fail closed.
+- [x] 3 · Return untruncated settled per-symbol tails from `/candles/batch/v2` while keeping v1
+      rollout-compatible with a full second tail read ending at its selected cohort, and update the
+      strict mixed-version response validation and service contract tests.
+- [x] 4 · Select the global best-covered final candle in the scanner resolver, including canonical
+      `2h` aggregation, and preserve exact usable coverage warnings.
+- [x] 5 · Add a locked weekday daily-maintenance workflow that reuses the deployed image and runs in
+      explicit tail-only mode, including a bounded 500-bar seed for newly listed symbols.
+- [ ] 6 · Run focused scanner/market-data suites, scanner regressions, TypeScript, lint, and build.
+- [ ] 7 · Update `ARCHITECTURE.md` and complete the review below with production coverage findings.
+- [ ] 8 · Verify the real 1D scanner in Playwright plus browser console/network inspection and remove
+      temporary browser artifacts.
+- [ ] 9 · Review and stage only this task's files, commit, push, and leave unrelated worktree edits
+      intact.
+
+## Review
+
+Pending implementation and verification.
+
+---
+
 # MACD 4-Bar Divergence scanner — all timeframes — 2026-08-23
 
 Extend the scanner condition added in the previous task from higher timeframes only to every

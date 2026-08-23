@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Admin database studio — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+/* ===========================================================================
+ * SOURCE OF TRUTH for the /admin/database section.
+ * These rules are promoted verbatim into app/procharts/app/globals.css.
+ * Tokens only — every value below resolves through .admin-scope in tokens.css.
+ * ======================================================================== */
+
+.admin-scope {
+  background: var(--admin-bg);
+  color: var(--admin-ink);
+  font-family: var(--font-ui);
+  padding: 18px;
+  border-radius: 10px;
+}
+
+/* --- sub-nav ------------------------------------------------------------ */
+.admin-studio-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: var(--admin-panel-muted);
+}
+
+.admin-studio-subnav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--admin-muted);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.admin-studio-subnav a:hover,
+.admin-studio-subnav a.is-hover {
+  background: var(--admin-panel-raised);
+  border-color: var(--admin-border-strong);
+  color: var(--admin-ink);
+}
+
+.admin-studio-subnav a[aria-current="page"],
+.admin-studio-subnav a.is-current {
+  background: var(--admin-select);
+  border-color: color-mix(in srgb, var(--admin-blue) 40%, transparent);
+  color: var(--admin-ink);
+}
+
+.admin-studio-subnav a:focus-visible,
+.admin-studio-subnav a.is-focus {
+  outline: 2px solid var(--admin-blue);
+  outline-offset: 2px;
+}
+
+/* --- schema pills ------------------------------------------------------- */
+.admin-studio-schemas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-studio-schema {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--admin-border);
+  border-radius: 999px;
+  background: var(--admin-panel);
+  color: var(--admin-soft);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-eyebrow-cap-weight);
+  text-decoration: none;
+}
+
+.admin-studio-schema b {
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+  color: var(--admin-muted);
+}
+
+.admin-studio-schema:hover,
+.admin-studio-schema.is-hover {
+  background: var(--admin-panel-raised);
+  border-color: var(--admin-border-strong);
+  color: var(--admin-ink);
+}
+
+.admin-studio-schema[aria-current="true"],
+.admin-studio-schema.is-current {
+  background: var(--admin-select);
+  border-color: color-mix(in srgb, var(--admin-blue) 40%, transparent);
+  color: var(--admin-ink);
+}
+
+.admin-studio-schema[aria-current="true"] b,
+.admin-studio-schema.is-current b {
+  color: var(--admin-blue);
+}
+
+.admin-studio-schema:focus-visible,
+.admin-studio-schema.is-focus {
+  outline: 2px solid var(--admin-blue);
+  outline-offset: 2px;
+}
+
+/* --- table cards -------------------------------------------------------- */
+.admin-studio-cards {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-studio-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: var(--admin-panel);
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-studio-card:hover,
+.admin-studio-card.is-hover {
+  background: var(--admin-panel-raised);
+  border-color: var(--admin-border-strong);
+}
+
+.admin-studio-card:focus-visible,
+.admin-studio-card.is-focus {
+  outline: 2px solid var(--admin-blue);
+  outline-offset: 2px;
+}
+
+.admin-studio-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-studio-card-head strong {
+  font-family: var(--font-mono);
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  color: var(--admin-ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-studio-card dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.admin-studio-card dt {
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--admin-muted);
+}
+
+.admin-studio-card dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-price-mono-size);
+  color: var(--admin-mono-ink);
+}
+
+.admin-studio-card > .admin-studio-pill {
+  justify-self: start;
+}
+
+/* --- tone pills + badges ------------------------------------------------ */
+.admin-studio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--admin-border);
+  border-radius: 999px;
+  background: var(--admin-panel-muted);
+  color: var(--admin-soft);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-eyebrow-cap-weight);
+  white-space: nowrap;
+}
+
+.admin-studio-pill[data-tone="good"] { color: var(--admin-green); border-color: color-mix(in srgb, var(--admin-green) 34%, transparent); }
+.admin-studio-pill[data-tone="warn"] { color: var(--admin-yellow); border-color: color-mix(in srgb, var(--admin-yellow) 34%, transparent); }
+.admin-studio-pill[data-tone="danger"] { color: var(--admin-red); border-color: color-mix(in srgb, var(--admin-red) 34%, transparent); }
+.admin-studio-pill[data-tone="info"] { color: var(--admin-blue); border-color: color-mix(in srgb, var(--admin-blue) 34%, transparent); }
+
+.admin-studio-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--admin-border);
+  border-radius: 4px;
+  background: var(--admin-panel-muted);
+  color: var(--admin-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-studio-badge[data-kind="pk"] { color: var(--admin-yellow); border-color: color-mix(in srgb, var(--admin-yellow) 34%, transparent); }
+.admin-studio-badge[data-kind="fk"] { color: var(--admin-blue); border-color: color-mix(in srgb, var(--admin-blue) 34%, transparent); }
+.admin-studio-badge[data-kind="unique"] { color: var(--admin-green); border-color: color-mix(in srgb, var(--admin-green) 34%, transparent); }
+
+/* --- ledger + data grid ------------------------------------------------- */
+.admin-studio-well {
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: var(--admin-panel);
+}
+
+.admin-studio-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-control-light-size);
+}
+
+.admin-studio-table th,
+.admin-studio-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--admin-border);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.admin-studio-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--admin-panel-muted);
+  color: var(--admin-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.admin-studio-table thead th small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-weight);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--admin-muted);
+}
+
+.admin-studio-table tbody tr:hover,
+.admin-studio-table tbody tr.is-hover {
+  background: var(--admin-panel-raised);
+}
+
+.admin-studio-table tbody tr:last-child th,
+.admin-studio-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.admin-studio-table td.mono,
+.admin-studio-table th.mono {
+  font-family: var(--font-mono);
+  color: var(--admin-mono-ink);
+}
+
+.admin-studio-table td.wrap {
+  max-width: 420px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-studio-null {
+  color: var(--admin-muted);
+  font-style: italic;
+}
+
+.admin-studio-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-studio-sort:hover,
+.admin-studio-sort.is-hover { color: var(--admin-ink); }
+.admin-studio-sort[aria-sort]:not([aria-sort="none"]) { color: var(--admin-blue); }
+.admin-studio-sort:focus-visible { outline: 2px solid var(--admin-blue); outline-offset: 2px; }
+
+/* --- pager -------------------------------------------------------------- */
+.admin-studio-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  font-size: var(--type-control-light-size);
+  color: var(--admin-muted);
+}
+
+.admin-studio-pager a,
+.admin-studio-pager span[aria-disabled="true"] {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--admin-border);
+  border-radius: 6px;
+  color: var(--admin-soft);
+  font-weight: var(--type-eyebrow-cap-weight);
+  text-decoration: none;
+}
+
+.admin-studio-pager a:hover,
+.admin-studio-pager a.is-hover {
+  background: var(--admin-panel-raised);
+  border-color: var(--admin-border-strong);
+  color: var(--admin-ink);
+}
+
+.admin-studio-pager a:focus-visible { outline: 2px solid var(--admin-blue); outline-offset: 2px; }
+.admin-studio-pager span[aria-disabled="true"] { opacity: 0.45; }
+
+/* --- ERD ---------------------------------------------------------------- */
+.admin-studio-erd {
+  overflow: auto;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: var(--admin-panel-muted);
+  padding: 12px;
+}
+
+.admin-erd-box { fill: var(--admin-panel); stroke: var(--admin-border-strong); stroke-width: 1; }
+.admin-erd-box-head { fill: var(--admin-panel-raised); }
+.admin-erd-title { fill: var(--admin-ink); font: var(--type-control-weight) var(--type-label-dense-size) var(--font-ui); }
+.admin-erd-col { fill: var(--admin-mono-ink); font: var(--type-body-dense-weight) var(--type-micro-cap-size) var(--font-mono); }
+.admin-erd-col-key { fill: var(--admin-yellow); }
+.admin-erd-edge { stroke: var(--admin-blue); stroke-width: 1.25; fill: none; opacity: 0.75; }
+.admin-erd-dot { fill: var(--admin-blue); }
+.admin-erd-label { fill: var(--admin-muted); font: var(--type-body-dense-weight) var(--type-micro-cap-size) var(--font-mono); }
+
+/* --- SQL console -------------------------------------------------------- */
+.admin-studio-console {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-studio-editor {
+  width: 100%;
+  min-height: 132px;
+  padding: 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: var(--admin-panel-muted);
+  color: var(--admin-mono-ink);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-cell-size);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.admin-studio-editor:focus-visible,
+.admin-studio-editor.is-focus {
+  outline: 2px solid var(--admin-blue);
+  outline-offset: 2px;
+}
+
+.admin-studio-notice {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-border);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--admin-panel);
+  font-size: var(--type-control-light-size);
+  color: var(--admin-soft);
+}
+
+.admin-studio-notice[data-tone="info"] { border-left-color: var(--admin-blue); }
+.admin-studio-notice[data-tone="warn"] { border-left-color: var(--admin-yellow); }
+.admin-studio-notice[data-tone="danger"] { border-left-color: var(--admin-red); color: var(--admin-red); }
+
+.admin-studio-console form {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-studio-console-label {
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--admin-muted);
+}
+
+.admin-studio-console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-studio-console-actions button[disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.admin-studio-empty {
+  padding: 24px;
+  border: 1px dashed var(--admin-border-strong);
+  border-radius: 10px;
+  background: var(--admin-panel-muted);
+  color: var(--admin-muted);
+  font-size: var(--type-control-light-size);
+  text-align: center;
+}
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Admin database studio</h1></div>
+    <span class="crumb">single-theme console — no light variant by design</span>
+  </header>
+
+  <section class="spec-section">
+    <h2>Sub-nav — rest · hover · current · focus</h2>
+    <div class="admin-scope">
+      <nav class="admin-studio-subnav">
+        <a href="#" class="is-current" aria-current="page">Overview</a>
+        <a href="#">Relations</a>
+        <a href="#" class="is-hover">Hover</a>
+        <a href="#" class="is-focus">Focus</a>
+      </nav>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Schema pills — the count rides in mono</h2>
+    <div class="admin-scope">
+      <div class="admin-studio-schemas">
+        <a href="#" class="admin-studio-schema is-current" aria-current="true">public <b>12</b></a>
+        <a href="#" class="admin-studio-schema">auth <b>17</b></a>
+        <a href="#" class="admin-studio-schema is-hover">storage <b>6</b></a>
+        <a href="#" class="admin-studio-schema is-focus">realtime <b>3</b></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Table cards — RLS tone is the whole point of the pill</h2>
+    <div class="admin-scope">
+      <ul class="admin-studio-cards">
+        <li>
+          <a class="admin-studio-card" href="#">
+            <span class="admin-studio-card-head">
+              <strong>chart_layouts</strong>
+              <span class="admin-studio-pill" data-tone="good">RLS on</span>
+            </span>
+            <dl>
+              <div><dt>Rows</dt><dd>1,284</dd></div>
+              <div><dt>Size</dt><dd>96 kB</dd></div>
+              <div><dt>Cols</dt><dd>11</dd></div>
+            </dl>
+            <span class="admin-studio-pill" data-tone="info">1 relation</span>
+          </a>
+        </li>
+        <li>
+          <a class="admin-studio-card is-hover" href="#">
+            <span class="admin-studio-card-head">
+              <strong>market_candles</strong>
+              <span class="admin-studio-pill" data-tone="good">RLS on</span>
+            </span>
+            <dl>
+              <div><dt>Rows</dt><dd>~4.1M</dd></div>
+              <div><dt>Size</dt><dd>27 MB</dd></div>
+              <div><dt>Cols</dt><dd>9</dd></div>
+            </dl>
+            <span class="admin-studio-pill">No relations</span>
+          </a>
+        </li>
+        <li>
+          <a class="admin-studio-card is-focus" href="#">
+            <span class="admin-studio-card-head">
+              <strong>market_fetch_windows</strong>
+              <span class="admin-studio-pill" data-tone="warn">RLS off</span>
+            </span>
+            <dl>
+              <div><dt>Rows</dt><dd>612</dd></div>
+              <div><dt>Size</dt><dd>64 kB</dd></div>
+              <div><dt>Cols</dt><dd>8</dd></div>
+            </dl>
+            <span class="admin-studio-pill">No relations</span>
+          </a>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Column ledger — badges carry key roles</h2>
+    <div class="admin-scope">
+      <div class="admin-studio-well" style="max-height: 260px;">
+        <table class="admin-studio-table">
+          <thead>
+            <tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Nullable</th><th scope="col">Default</th><th scope="col">Keys</th></tr>
+          </thead>
+          <tbody>
+            <tr><th class="mono" scope="row">id</th><td class="mono">uuid</td><td>No</td><td class="mono">gen_random_uuid()</td><td><span class="admin-studio-badge" data-kind="pk">PK</span></td></tr>
+            <tr class="is-hover"><th class="mono" scope="row">user_id</th><td class="mono">uuid</td><td>No</td><td class="admin-studio-null">null</td><td><span class="admin-studio-badge" data-kind="fk">FK → auth.users.id</span></td></tr>
+            <tr><th class="mono" scope="row">name</th><td class="mono">text</td><td>No</td><td class="admin-studio-null">null</td><td><span class="admin-studio-badge" data-kind="unique">Unique</span></td></tr>
+            <tr><th class="mono" scope="row">is_autosave</th><td class="mono">boolean</td><td>No</td><td class="mono">false</td><td></td></tr>
+            <tr><th class="mono" scope="row">updated_at</th><td class="mono">timestamptz</td><td>No</td><td class="mono">now()</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Data grid — mono cells, sortable head, explicit NULL, pager</h2>
+    <div class="admin-scope">
+      <div class="admin-studio-well" style="max-height: 240px;">
+        <table class="admin-studio-table">
+          <thead>
+            <tr>
+              <th scope="col"><a class="admin-studio-sort" href="#" aria-sort="ascending">id ↑</a><small>uuid</small></th>
+              <th scope="col"><a class="admin-studio-sort" href="#">name</a><small>text</small></th>
+              <th scope="col"><a class="admin-studio-sort is-hover" href="#">is_autosave</a><small>boolean</small></th>
+              <th scope="col"><a class="admin-studio-sort" href="#">updated_at</a><small>timestamptz</small></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">0f3c…a91d</td><td class="mono">Autosave</td><td class="mono">true</td><td class="mono">2026-08-23 08:14:02+00</td></tr>
+            <tr class="is-hover"><td class="mono">8b21…4c07</td><td class="mono">BTC scalp</td><td class="mono">false</td><td class="mono">2026-08-22 19:40:55+00</td></tr>
+            <tr><td class="mono">c7d5…2e60</td><td class="mono admin-studio-null">null</td><td class="mono">false</td><td class="mono">2026-08-21 11:02:31+00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="admin-studio-pager">
+        <span aria-disabled="true">Previous</span>
+        <a href="#">Next</a>
+        <span>Rows 1–3 of 1,284 · page 1 of 26</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>ERD — table node, FK edge, constraint label</h2>
+    <div class="admin-scope">
+      <div class="admin-studio-erd">
+        <svg viewBox="0 0 640 210" width="640" height="210" role="img" aria-label="Relations between strategy_backtest_runs and strategy_backtest_targets">
+          <g>
+            <rect class="admin-erd-box" x="16" y="26" width="196" height="90" rx="8" />
+            <path class="admin-erd-box admin-erd-box-head" d="M16 34a8 8 0 0 1 8-8h180a8 8 0 0 1 8 8v18H16z" />
+            <text class="admin-erd-title" x="28" y="46">strategy_backtest_runs</text>
+            <text class="admin-erd-col admin-erd-col-key" x="28" y="72">id · uuid (PK)</text>
+            <text class="admin-erd-col" x="28" y="90">created_at · timestamptz</text>
+            <text class="admin-erd-col" x="28" y="108">status · text</text>
+          </g>
+          <g>
+            <rect class="admin-erd-box" x="420" y="26" width="204" height="90" rx="8" />
+            <path class="admin-erd-box admin-erd-box-head" d="M420 34a8 8 0 0 1 8-8h188a8 8 0 0 1 8 8v18H420z" />
+            <text class="admin-erd-title" x="432" y="46">strategy_backtest_targets</text>
+            <text class="admin-erd-col admin-erd-col-key" x="432" y="72">run_id · uuid (FK)</text>
+            <text class="admin-erd-col admin-erd-col-key" x="432" y="90">symbol · text (PK)</text>
+            <text class="admin-erd-col" x="432" y="108">state · text</text>
+          </g>
+          <path class="admin-erd-edge" d="M212 71 C 300 71, 332 71, 420 71" />
+          <circle class="admin-erd-dot" cx="212" cy="71" r="3" />
+          <circle class="admin-erd-dot" cx="420" cy="71" r="3" />
+          <text class="admin-erd-label" x="266" y="63">run_id</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>SQL console — editor, guard notice, error tone</h2>
+    <div class="admin-scope">
+      <div class="admin-studio-console">
+        <label class="admin-studio-console-label" for="artboard-sql">Statement</label>
+        <textarea class="admin-studio-editor is-focus" id="artboard-sql" spellcheck="false">select symbol, count(*) as bars
+from public.market_candles
+group by symbol
+order by bars desc
+limit 20;</textarea>
+        <div class="admin-studio-console-actions">
+          <button class="admin-ghost-button" type="button">Run statement</button>
+          <span class="crumb">Ctrl/Cmd + Enter submits</span>
+        </div>
+        <p class="admin-studio-notice" data-tone="info">
+          Read-only console. One statement per run; <code>select</code>, <code>with</code>,
+          <code>explain</code> and <code>show</code> only.
+        </p>
+        <p class="admin-studio-notice" data-tone="danger">
+          Statement rejected: <code>delete</code> is not a read statement.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Empty state</h2>
+    <div class="admin-scope">
+      <p class="admin-studio-empty">This table has no rows yet.</p>
+    </div>
+  </section>
+<script src="../preview.js"></script>
+</body>
+</html>

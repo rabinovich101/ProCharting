@@ -190,7 +190,7 @@ no memo or callback/ref path landed. The fresh handler is therefore a measured
 tradeoff, not an unexamined memoization opportunity; the other two leaf items
 remain explicitly out of scope.
 
-`features/chart/types/drawings.ts` owns what a drawing *is* — `ChartDrawing`,
+`features/chart/types/drawings.ts` owns what a drawing _is_ — `ChartDrawing`,
 `ChartDrawingAnchor`, `DrawingFibLevel`, `DrawingPatternBar`,
 `DrawingStatsState`, `DrawingTextEditorState`, `ContentToolDialogState`, and the
 small style, alert, stats and visibility unions those fields are keyed on.
@@ -209,8 +209,8 @@ image resolver had no callers outside the block and stay private.
 text-family drawing while it is being edited. It owns no state — the draft lives
 in `ChartWorkspace`'s `drawingTextEditor`, so each keystroke re-renders the
 workspace and the dirty gate still fires — and returns `null` unless the editor
-is open on *this* pane and surface, which is what lets the price pane and every
-indicator pane render one unconditionally. Note that committing an *empty* Text
+is open on _this_ pane and surface, which is what lets the price pane and every
+indicator pane render one unconditionally. Note that committing an _empty_ Text
 drawing deletes it, matching TradingView; that is intended, not a lost edit.
 
 No spec covers any of this: the only drawing kinds the e2e suite ever picks are
@@ -319,7 +319,7 @@ three that cannot place anything from the click alone, so `handlePointerDown`
 stashes a `ContentToolDialogState` — kind, pane, optional indicator surface, the
 resolved anchor and the click point — and the dialog collects the payload before
 `placeContentDrawing` runs. It renders three shapes off `kind`: a file input for
-image (no Add button, since choosing the file *is* the submit), and a text field
+image (no Add button, since choosing the file _is_ the submit), and a text field
 for post and idea, where post validates against an x.com/twitter.com status URL
 and idea only requires a non-empty title. The component owns nothing: the draft,
 the validation message and all three handlers live in `ChartWorkspace`, which is
@@ -344,7 +344,7 @@ the only writer.
 
 `features/chart/lib/widgetbar-format.ts` owns the widget bar's cell conventions,
 which are TradingView's and not the chart's: `formatWbPrice` carries the
-*symbol's* precision rather than a magnitude guess (so XRP reads 1.0802 and not
+_symbol's_ precision rather than a magnitude guess (so XRP reads 1.0802 and not
 1.08), `formatWbChange` borrows the precision of the price it sits next to,
 `formatWbPercent` is always two decimals, and `formatWbCompact` renders volumes
 as `88.33 M` joined by U+202F NARROW NO-BREAK SPACE. `formatAssetDetailValue`
@@ -515,7 +515,7 @@ of the legend snapshot the component fetches itself.
 legend. It renders two stacks from one component: the price-pane stack sits under
 the OHLC line and carries every price overlay, every hidden indicator, and volume
 (overlaid on price, so its legend belongs in the top-left stack rather than down
-where the bars are drawn); each *visible* oscillator gets its own legend portalled
+where the bars are drawn); each _visible_ oscillator gets its own legend portalled
 into its own pane row, so it sits at that row's top-left like TradingView. The
 oscillator legends go through **one** portal for the whole stack rather than one
 per row — separate portals keep their original DOM order inside the shared
@@ -523,7 +523,7 @@ container even after Move up/down reorders the panes, which desynchronises
 legends from panes. Each row carries the title/inputs/values and the four hover
 actions (hide, settings, remove, more), and "More actions" adds favorite,
 duplicate and the two move arrows, whose enabled state comes from the row's
-index inside its *visual* group.
+index inside its _visual_ group.
 
 `components/indicator-legend-collapse-context.tsx` is provided once by each
 `PaneOverlays` instance and consumed only by the instrument and indicator legends.
@@ -543,7 +543,7 @@ custom property carries the four offsets the OHLC line and brand badge impose. A
 cap cannot work here: the previous `min(38vh, 188px)` clipped the seventh of ~29px rows in
 half on panes tall enough for eighteen. `PriceLegendStack` then measures `scrollHeight`
 against `clientHeight` through a `ResizeObserver` on the pane and reports overflow as an
-*automatic* collapse, so a stack the pane genuinely cannot hold starts minimized behind the
+_automatic_ collapse, so a stack the pane genuinely cannot hold starts minimized behind the
 chevron instead of ending mid-row. The user's own click outranks that measurement for the
 rest of the session (`manualCollapsed ?? autoCollapsed`), and the observer watches the pane
 rather than the stack because past the cap the stack's own box stops changing size — row
@@ -693,7 +693,7 @@ way to know which. `SymbolSearchPanel` is the best-covered surface here —
 ArrowDown/ArrowUp navigation and layering, all green. The chart settings dialog is
 half covered: `signed-out-auth.spec.ts:918` reaches it through the pane gear's
 "More settings…" and drives only the Scales and lines tab. The indicator settings
-dialog is touched *only* by two specs that are both in the pinned failing list, so
+dialog is touched _only_ by two specs that are both in the pinned failing list, so
 it has never guarded a green run. Everything else — both save dialogs, all three
 watchlist dialogs, the quick-search palette and both misc dialogs — had no spec of
 any kind.
@@ -759,11 +759,11 @@ destructures, so passing the wider object shares nothing extra — the same
 one-object contract `DrawingSurfacePaintEnv` already uses in the component, and
 the style `switch` in `drawChart` is now a pure dispatch table.
 
-`painters/chrome.ts` holds everything `drawChart` paints *around* the series —
+`painters/chrome.ts` holds everything `drawChart` paints _around_ the series —
 `drawChartGrid`, `drawPriceReferenceLines`, `drawPriceAxisLabels` (the badge
 stack, including the bar-close countdown subtext), `drawAxisFrameAndTicks`,
 `drawCrosshair` and `drawReplayMarks`. It follows the same extends idiom for the
-same reason the candle family does, but the split is a *draw-order* constraint
+same reason the candle family does, but the split is a _draw-order_ constraint
 rather than a scope one: the grid is painted before the series, so it runs before
 the last-price and high/low markers exist, and takes the narrower
 `ChartGridPaintEnv` that `ChartChromePaintEnv` extends. Three of the chrome env's
@@ -1004,7 +1004,7 @@ historical archive over time.
   `supabase_default` network, publishes `127.0.0.1:${MARKET_DATA_PORT:-8080}`,
   probes the database-aware `/health` endpoint, retains at most three 10 MB
   JSON log files, and builds `DATABASE_URL` from the Supabase runtime env (`postgres@
-  supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
+supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   `MARKET_DATA_URL=http://market-data:8080` on the app. Production deploys are
   automatic on merge to `main`: `deploy-vm.yml` → `scripts/deploy-vm.sh` runs
   the migrations, brings the lake container up next to the Supabase runtime
@@ -1118,7 +1118,7 @@ or symbol-specific stored coverage, and `requestedRange` is echoed when the
 caller pins either date.
 
 Binance and Bybit take the same window as `startTime`/`endTime` and
-`start`/`end`. Both return the *oldest* `limit` candles once a start bound is
+`start`/`end`. Both return the _oldest_ `limit` candles once a start bound is
 set, unlike the lake's latest-N stock path, so `resolveCryptoRange` narrows the
 window from the left to hold at most `bars` candles first; crypto trades 24/7, so that
 conversion is exact and needs no session padding.
@@ -1143,13 +1143,13 @@ scripts stay useful for crypto and Yahoo symbols, which the durable service does
 not cover, and for producing CSVs offline.
 
 Two properties of the engine shape any such sweep. Indicator warm-up is
-consumed *inside* the tested window (`ema(n)` first resolves at bar `n-1`,
+consumed _inside_ the tested window (`ema(n)` first resolves at bar `n-1`,
 `rsi(n)` at bar `n`), so a short window must load extra leading history or the
 strategy stays blind through the opening bars. To then report only the window
 of interest, scope the run with the returned per-bar `equityCurve` rather than
 the top-level metrics — `downsampleEquity` only thins above
 `MAX_EQUITY_POINTS` (500), so shorter runs return one exact point per bar, and
-baselining on the close *before* the window attributes a position carried in
+baselining on the close _before_ the window attributes a position carried in
 from warm-up to the correct period.
 
 ### Stateless arbitrary-condition US-stock scans
@@ -1206,7 +1206,7 @@ call because a stdio process outlives any one configuration. It resolves
 `MARKET_DATA_URL` first, then `PROCHARTING_API_URL`, and **defaults to
 neither** — a durable run necessarily ships `strategySource` to whichever host
 answers, so the stdio transport's "code stays on your machine" promise is opted
-out of explicitly rather than silently. The two bases need a path *map*, not a
+out of explicitly rather than silently. The two bases need a path _map_, not a
 prefix: the service serves `/backtests/:id/results` while the app proxies it at
 `/api/backtester/runs/:id/results`.
 
@@ -1240,12 +1240,12 @@ Four details carry the design:
 - **Nothing the model cannot know is a parameter.** `start_us_backtest` fetches
   `universeVersion` itself before a `scope: "full"` create (a stale one is a
   409), and generates the `requestId`. The service uses `requestId` as the run's
-  primary key, so the returned `runId` *is* the idempotency key — which is why
+  primary key, so the returned `runId` _is_ the idempotency key — which is why
   it is also an optional input, making `resolveExistingBacktestRetry` reachable
   after a timeout instead of starting a duplicate.
 - **Dates.** The service demands exact UTC-midnight epoch milliseconds, so
   `parseUtcMidnight` calls the existing `parseDateInput` with the `start` edge
-  for *both* bounds — the `end` edge returns midnight + a day − 1 ms and fails
+  for _both_ bounds — the `end` edge returns midnight + a day − 1 ms and fails
   the modulo check — then adds one day to turn the inclusive Through date into
   the exclusive bound, exactly as `BacktesterClient` does.
 - **Trimming.** A 500-symbol run cannot return `PublicSerializableStrategyMetrics`
@@ -1279,13 +1279,13 @@ load-bearing. `profitFactor` is a `case` on `profitFactorState`, because
 `normalizeStrategyMetrics` stores `null` for an infinite factor and a plain cast
 would bury the best symbols; `'Infinity'::double precision` sorts them where
 they belong and `'undefined'` (no trades) stays null. And `nulls last` applies
-in *both* directions, because queued targets have no result row and error rows
+in _both_ directions, because queued targets have no result row and error rows
 are constrained to `metrics is null` — without it, `maxDrawdownPercent asc`
 returns a page of unfinished symbols instead of the safest ones. The sort is a
 full sort of the run's target set with no usable index; that is fine at 500 to
 13 000 rows, and the fix if it ever gets hot is a materialized numeric column.
 Because an older deployment ignores the parameter and silently answers in target
-order, the tool echoes the *service's* `sort`/`direction` and attaches a warning
+order, the tool echoes the _service's_ `sort`/`direction` and attaches a warning
 when they do not match what was asked — claiming an order that was never applied
 would have a model read the first row as the best symbol.
 
@@ -1341,29 +1341,42 @@ Alpaca's broad hourly pagination includes incompatible session/bucket semantics 
 supply a complete interactive intraday scan. Stock keys come from `ScannerRow.id`, preserving the
 lake's Yahoo-normalized `BRK-B` key even though the UI displays `BRK.B`.
 
-The internal `POST /candles/batch` boundary accepts at most 200 unique symbols, 500 bars, and
+The internal `POST /candles/batch/v2` boundary accepts at most 200 unique symbols, 500 bars, and
 50,000 symbol×bar rows. It validates every field, applies a regular-US-session settlement cutoff
-before cohort selection so Yahoo forming rows cannot become “signal now,” recomputes coverage from
-the returned series, and responds in request order with one best-covered `asOf` plus every
-per-symbol `latestTime`. Four distinct reads may run concurrently; identical reads share one
-promise and excess work receives a retryable 429. Responses are private/no-store. The endpoint is
-read-only: a missing or stale lake cohort is excluded and reported rather than silently replaced
-with a provider result. `services/market-data/scripts/backfill-us-market.sh` is the existing locked,
-resumable full-US bootstrap path, but it is a manual one-shot runner and the HTTP service does not
-start it. A deployment that enables these filters must separately schedule bounded tail maintenance
-or provide an external producer; without that coverage, the scanner warning is the intended
-fail-closed result rather than a claim that no symbols have a signal.
+so Yahoo forming rows cannot become “signal now,” and returns each bounded per-symbol tail through
+that cutoff in request order. The service derives a diagnostic best-covered `asOf` from the real
+per-symbol `latestTime` values after the read, preferring the newest time on a coverage tie; it no
+longer truncates newer minority tails to a batch-local cohort. The original `/candles/batch` route
+keeps the original cohort query plus a second indexed `limit`-row read ending at its selected
+`asOf`, so aligned histories remain full-length while an older app is still running during a
+service-first deploy. Four distinct reads may run concurrently; identical versioned reads share
+one promise and excess work receives a retryable 429. Responses are private/no-store. Both
+endpoints are read-only: a missing or stale lake history is never silently replaced with a provider
+result.
+
+`services/market-data/scripts/backfill-us-market.sh` remains the locked, resumable full-US bootstrap
+path for every interval. `BUILD_IMAGE=0` lets maintenance reuse the image already produced by a
+successful deployment, which avoids daily build-cache growth. The `Maintain Daily Market Data`
+workflow runs only `1d` at 21:30 UTC on weekdays — after 16:15 New York settlement in both EST and
+EDT — with `TAIL_ONLY=1`, a 2 GiB free-space floor, serialization against deployment, and the
+runner's partial-failure exit code left visible to GitHub Actions. Tail-only mode never enters the
+older-history loop: existing series receive at most the configured recent-tail windows, while a new
+series receives one bounded window of at most 500 bars. Intraday, weekly, and monthly universe-wide
+maintenance still requires an explicitly capacity-approved producer.
 
 The app pins one `endTime` for the scan, chunks requests within the same 50,000-row budget, and
-caches MACD histories separately from all Alpaca-backed scanner series. Different response chunks
-can choose adjacent source times, so resolution aligns them to the oldest chunk cohort and slices
-newer histories back to that exact candle. A symbol counts as covered only when it contains the
-aligned candle and at least the 44 bars required to evaluate the default MACD. Interactive scans
-show an explicit coverage warning; complete export/MCP scans fail closed if any requested symbol is
-not evaluation-ready. The lake has no native 2-hour stock series, so `120` reads twice as many
-canonical `1h` sources and UTC-floors them using the lake's higher-hour convention. DST-dependent
-session-edge singletons are accepted only when the adjacent hour belongs to a different UTC bucket;
-missing partners inside a bucket are omitted.
+caches MACD histories separately from all Alpaca-backed scanner series. It removes stale or
+short histories before cohort voting, then chooses the globally best-covered final candle across
+the evaluation-ready tails, again preferring the newest time on a tie. Histories that contain that
+exact candle are sliced to it; one stale chunk or even a stale plurality can no longer suppress a
+smaller current cohort. If no current cohort exists, the warning retains the raw diagnostic date
+while coverage remains zero. A symbol counts as covered only when it contains the selected candle
+and at least the 44 bars required to evaluate the default MACD. Interactive scans show exact partial
+coverage; complete export/MCP scans fail closed if any requested symbol is not evaluation-ready.
+The lake has no native 2-hour stock series, so `120` reads twice as many canonical `1h` sources and
+UTC-floors them using the lake's higher-hour convention before voting. DST-dependent session-edge
+singletons are accepted only when the adjacent hour belongs to a different UTC bucket; missing
+partners inside a bucket are omitted.
 
 Candidate selection strips the event filter until the local value exists, just like S/R and
 Supertrend, and attaches a value only to stock candidates that already pass every non-local
@@ -1379,7 +1392,7 @@ other's blind spots, and using only the first is a design error worth not repeat
 
 - **Confirmed swing pivots**, via the existing `calculatePivotPointsHighLow`. These catch
   spike highs and lows that little volume ever traded at.
-- **High-volume nodes of the window's volume profile.** Pivots are structurally *not* where
+- **High-volume nodes of the window's volume profile.** Pivots are structurally _not_ where
   volume sits: a pivot is the extreme of a swing, while volume piles up in the middle of the
   consolidations between swings. Measured on MU daily, not one of the six heaviest volume
   nodes had a pivot within 1% of it, and the whole 471 -> 1255 run printed no 10-bar pivot at
@@ -1398,7 +1411,7 @@ levels carry a trailing `·` on the legend label and the badge.
 
 Letting ratios open levels of their own was implemented, measured, and reverted. It filled
 real gaps — MU's 0.236 retracement at 1057 sits in a zone neither pivots nor volume nodes
-reach — but in any range-bound market the mid-range ratios collect *more* turnover than
+reach — but in any range-bound market the mid-range ratios collect _more_ turnover than
 either genuine turn, because price crosses the middle of a range twice per cycle and touches
 its edges once. On an even oscillation between 100 and 119.5 the mid-range ratios measured
 2774 against 2364 at the actual high, so no turnover threshold can separate a ratio price
@@ -1417,7 +1430,7 @@ The profile uses geometric bins so one bin means the same percentage move at $10
 Bins are `SR_PROFILE_BIN_MULTIPLE` merge-distances wide on purpose: at one merge-distance a
 bin is the same order as the tick step, so whether it catches one price or two is decided by
 where its edge falls — a 100% ripple of alignment noise that reads as a node. The profile is
-then smoothed, and a node must be a peak over a neighbourhood *and* above the average bin.
+then smoothed, and a node must be a peak over a neighbourhood _and_ above the average bin.
 Testing only against immediate neighbours with `>=` is not enough: on a flat profile every
 bin passes, and because neighbouring bins sit one merge-distance apart they chain-merge into
 a single bogus level at the midpoint of the range.
@@ -1452,7 +1465,7 @@ opening bars have a warmed-up unit, and returned indices are mapped back to full
 positions because that is what the renderer draws against.
 
 Selection is not a plain top-N. Levels within `SR_DISPLAY_SEPARATION` merge-distances of one
-already taken are skipped, so `Max levels` means that many *distinct* zones rather than a
+already taken are skipped, so `Max levels` means that many _distinct_ zones rather than a
 ladder of near-identical lines inside one consolidation. Selection then alternates between
 resistance and support, because ranking purely by score buries the nearest support under a
 stack of resistance whenever price has just run up into a heavily traded zone; whichever side
@@ -1471,8 +1484,8 @@ label key collided and produced duplicate-key warnings.
 The `sr-breaks` catalog entry (formula `srbreaks`, same file) is a faithful port of LuxAlgo's
 Pine v4 script of that name, and sits **beside** `sr-volume` rather than replacing it: one
 ranks levels by traded value, the other tracks the latest swing and flags the bars that break
-it. The scanner screens these same levels by distance — see *S/R Breaks levels: how far price
-is from the break point*. Both reuse `calculatePivotPointsHighLow`, whose `>=`-left /
+it. The scanner screens these same levels by distance — see _S/R Breaks levels: how far price
+is from the break point_. Both reuse `calculatePivotPointsHighLow`, whose `>=`-left /
 `>`-right asymmetry is already
 Pine's.
 
@@ -1481,7 +1494,7 @@ plausible on a chart while being wrong:
 
 - **`fixnan(pivothigh(L, R)[1])` is deliberately lagged.** A pivot at bar `p` is not knowable
   until `p + R`, and the `[1]` delays it one bar further, so the value at bar `i` is the most
-  recent pivot with `p + R + 1 <= i`. Break detection runs against *this* series, which is why
+  recent pivot with `p + R + 1 <= i`. Break detection runs against _this_ series, which is why
   it is causal — a break can never be judged against a level the chart could not have drawn yet.
 - **`offset = -(rightBars + 1)` drags the level back onto the bar that formed it.** The drawn
   value at bar `j` is therefore the most recent pivot at or before `j`. The same shift is why
@@ -1542,7 +1555,7 @@ silently held to a spacing requirement for history it does not have.
 
 The default confidence floor is three independent touches. Anchors and confirmation are counted at
 different strengths, deliberately: a line's geometry may only be defined by two `pivotBars` pivots,
-but a *contact* is any local extreme at `max(2, ceil(pivotBars / 2))` — the shallow pullbacks that
+but a _contact_ is any local extreme at `max(2, ceil(pivotBars / 2))` — the shallow pullbacks that
 turn on a line without being deep enough to become full pivots. Counting confirmation from the
 anchor-strength pivot set alone was the detector's main source of misses: a line a trader reads as
 three touches routinely scored two, because the swings between its ends were shallow, or because
@@ -1599,7 +1612,7 @@ output describes validity at the latest candle, a broken or displaced line may d
 next computation; consumers must not interpret the back-projected visual segment as a historical
 signal that was knowable before its confirming touches occurred. The scanner consumes this
 calculator headlessly for its `trendlineResistanceDistance` / `trendlineSupportDistance` filters —
-see *Auto Trend Lines: how far price is from a sloped line* under the scanner — which is why that
+see _Auto Trend Lines: how far price is from a sloped line_ under the scanner — which is why that
 "currently valid only" contract is also what bounds how stale a break the scanner can find.
 
 ## Built-in Supertrend
@@ -1657,7 +1670,7 @@ Values and conditions share one expression grammar, parsed loosest-binding-first
 
 The broker model accepts validated, strictly ascending, unique OHLCV candles. Indicators use only the current and earlier bars and remain unavailable through their warm-up period. Rules evaluate after a historical bar closes; a generated market action fills at the next bar's open, so the result cannot trade on the same close that created its signal. One position can be open at a time, an opposite entry reverses it, every executed side pays the configured costs, and any position still open at the dataset boundary is closed at the final available close and identified as an end-of-data action.
 
-`stop_loss` and `trailing_stop` add resting protective exits, written as `<multiple> * <series>` or `<percent>%`. Unlike rules, they trigger inside the bar rather than at the next open, and a bar that gaps through the level fills at the open instead of the unreachable stop price, which is reported as a `stop` exit. `stop_loss` measures from the fill price and `trailing_stop` from the best close since entry; when both are declared the tighter level governs, so the trail takes over once it passes the initial stop. The unit series is sampled once, at the bar *before* the fill — the signal bar — because the order is placed at the fill bar's open and that bar's own value is not yet knowable; reading it would be lookahead. Results contain the equity/drawdown series, completed trade ledger, direction-neutral performance metrics, buy-and-hold comparison, exposure, tested bar count, and the exact strategy properties needed to interpret the run.
+`stop_loss` and `trailing_stop` add resting protective exits, written as `<multiple> * <series>` or `<percent>%`. Unlike rules, they trigger inside the bar rather than at the next open, and a bar that gaps through the level fills at the open instead of the unreachable stop price, which is reported as a `stop` exit. `stop_loss` measures from the fill price and `trailing_stop` from the best close since entry; when both are declared the tighter level governs, so the trail takes over once it passes the initial stop. The unit series is sampled once, at the bar _before_ the fill — the signal bar — because the order is placed at the fill bar's open and that bar's own value is not yet knowable; reading it would be lookahead. Results contain the equity/drawdown series, completed trade ledger, direction-neutral performance metrics, buy-and-hold comparison, exposure, tested bar count, and the exact strategy properties needed to interpret the run.
 
 If a sampled series distance is unavailable, non-finite, or not greater than
 zero, that individual risk control is disabled for the entry; the engine does
@@ -1727,7 +1740,7 @@ Syntax errors are found in the browser, not on the server: `lib/proscriptDiagnos
 runs the same `compileProScript` the service does, catches the `ProScriptError` the
 compiler already carries a 1-based `line` on, and the editor marks that line and
 names it in a strip that jumps the caret there. The pass is debounced 220ms and
-suppressed while a run is in flight. It is a *diagnostic*, not a gate — the Run
+suppressed while a run is in flight. It is a _diagnostic_, not a gate — the Run
 button stays live and the service remains the authority on what compiles, so a
 false clean or a false error can never block a run. The inline Strategy Lab on `/`
 still uses the plain textarea in `StrategyLab.tsx`; the editor reads its geometry
@@ -1863,7 +1876,7 @@ failed-after-progress reports remain downloadable. A lightweight preflight on th
 same route surfaces readiness or service errors before the browser starts the
 download.
 
-**Visual layer.** The route is the design system's first *page-level* surface, so
+**Visual layer.** The route is the design system's first _page-level_ surface, so
 `design/DESIGN.md § Workbench` (drawn in `design/gallery/components/workbench.html`,
 `data-table.html`, `metrics.html`, `code-editor.html`) specifies the vocabulary it
 consumes: one 48px
@@ -1882,8 +1895,8 @@ even though `design/tokens.css` defined them.
 
 The route also carries the design system's **workbench type density**
 (`DESIGN.md § Typography, "Two densities"`). The dense tier has two settings: the
-*canvas* setting (10/11/12) that chart chrome is pixel-matched to TradingView with,
-and the *workbench* setting (12/13/14) for a page that is read rather than glanced
+_canvas_ setting (10/11/12) that chart chrome is pixel-matched to TradingView with,
+and the _workbench_ setting (12/13/14) for a page that is read rather than glanced
 at — measured off TradingView's own screener and financials pages, where table cells
 are 14/400, headers 14/700 sentence case and 11px appears only on chart axes. The
 setting is applied by restating the three canvas `-size` tokens on the page root
@@ -2355,7 +2368,7 @@ list — so without a cap the key space, and the process's memory, grew without
 limit.
 
 `app/api/stocks/stream` is an exception to the "live data is not cached" rule
-above. It polls Yahoo every 15s *per SSE connection per symbol*, so upstream load
+above. It polls Yahoo every 15s _per SSE connection per symbol_, so upstream load
 scaled with the number of viewers rather than the number of symbols. It now
 shares a short-TTL in-process cache that also holds the in-flight promise, so
 concurrent pollers coalesce onto one request instead of stampeding. The cached
@@ -2566,8 +2579,8 @@ remain stock-only: scans that select only crypto groups cannot resolve them, and
 path never substitutes a local approximation.
 
 The scanner UI opens a moving-average filter on TradingView's preset list — a searchable
-set of sixteen named conditions (`Below Price` / *Bullish bias* through `Below SMA, 100` /
-*Bearish alignment*), where the two comparison averages are the nearest standard lengths
+set of sixteen named conditions (`Below Price` / _Bullish bias_ through `Below SMA, 100` /
+_Bearish alignment_), where the two comparison averages are the nearest standard lengths
 that are not the one being configured. `Manual setup` switches to the raw
 condition/percentage/target/value controls, and editing an existing filter reopens on
 whichever of the two views produced it. Inside Manual setup `Above %` / `Below %` render a
@@ -2712,7 +2725,7 @@ pivot inputs as Left/Right bars in the existing `length` / `length2` slots, type
 picked off a served grid (1–`SCANNER_MAX_PIVOT_BARS`, default 15/15), because the numbers are
 ours to compute, and `timeframe` picks the bars the levels are rebuilt on — the full
 `SCANNER_INDICATOR_TIMEFRAMES` list, 1m through 1M, defaulting to 1D. They take the plain
-numeric operators only: no target and no percentage bands — the value already *is* a
+numeric operators only: no target and no percentage bands — the value already _is_ a
 percentage.
 
 TradingView has no pivot column at all, so the levels are rebuilt in `lib/scannerLevels.ts`
@@ -2742,7 +2755,7 @@ history, not a partial one, and without that the store would re-ask forever and 
 1M at all (Alpaca's tape starts in 2016, so a 196-bar monthly request cannot be filled). And
 a rate-limited request is retried with backoff, honouring `Retry-After`; a chunk that still
 will not answer is simply left unfilled for a later scan to retry, rather than failing the
-whole query — only a group where *nothing* came back throws. A response that still has a page
+whole query — only a group where _nothing_ came back throws. A response that still has a page
 token after the four-page cap is likewise rejected as incomplete, so symbols beyond a truncated
 page can never be mistaken for no-history symbols and negative-cached for an hour.
 
@@ -2794,7 +2807,7 @@ chip on a timeframe. The indicator can draw several lines per side; the scanner 
 valid trend line may sit on either side of price after a fresh break.
 
 These are the first level fields to take `crosses`, `crossesUp` and `crossesDown`, because a
-distance alone cannot say *when* a sloped line was broken. The rule is the one
+distance alone cannot say _when_ a sloped line was broken. The rule is the one
 `matchesScannerTargetFilter` already applies to `price crosses SMA50`: the difference `price − line`
 changing sign between the previous bar and now. Both sides subtract in that order, so `crossesUp` on
 the resistance line is the breakout and `crossesDown` on the support line is the breakdown, and a
@@ -2807,7 +2820,7 @@ differenced because that side owns both numbers and only its sign is read. Both 
 The reach of "already broke through" is set by the indicator, not the filter. A line is deleted once
 any wick passes more than `1.5 × ATR` through it or more than `min(5, pivotBars)` consecutive closes
 sit beyond the fixed `0.35 × ATR` recovery band, and a line more than `1.5 × ATR` on the wrong side of
-the current close is dropped outright. A negative distance is therefore always a *fresh* break —
+the current close is dropped outright. A negative distance is therefore always a _fresh_ break —
 roughly 1.5 ATR and about five bars past the line — and never a stale one. Finding a breakout that
 has already run would need the detector re-run as of an earlier bar; that is deliberately not built.
 
@@ -3066,7 +3079,6 @@ layout, credentials, auth, Redis schema, or renderer-package boundary changes.
 
 The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
-
 ## Recent Chart Interaction Note
 
 Oscillator indicator panes are separate stacked canvases below the main
@@ -3097,7 +3109,7 @@ routes, and new code has to use one of them:
 2. **A pointer move.** `updatePaneHoverAtPoint` and its indicator-pane twin write
    `paneHoverStatesRef` with no render at all, so they call `markChartDirty()`
    directly. Note the split: the crosshair follows the pointer continuously,
-   while `requestLegendRender()` re-renders React only when the hovered *bar*
+   while `requestLegendRender()` re-renders React only when the hovered _bar_
    changes. Those are two different cadences and must not be collapsed.
 3. **Wall-clock drift.** "Countdown to bar close" is painted from `Date.now()`
    inside `drawChart`, so it is the one thing that goes stale with neither a
@@ -3286,21 +3298,6 @@ The application directory was `TEST/binance-chart-test` until 2026-08-10; it is 
 (`../../../packages/proscript`, `packages/mcp`'s `@/*` alias, and `next.config.ts`'s
 pinned `turbopack.root`) resolve exactly as before.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 The runnable product app is `app/procharts`, a standalone Next.js
 live-market chart application outside the pnpm workspace. It owns the browser
 UI used for local QA and for the public VM deployment. The old
@@ -3351,7 +3348,7 @@ and flushes the latest state during normal edits and browser refresh/pagehide.
 
 Every drawing carries the `symbol` it was drawn on, copied from that pane's
 `ChartPaneState.symbol` at creation. `shouldRenderDrawingForSymbol()` gates rendering,
-hit-testing, the object tree, and the pane drawing counts, each against *its own* pane's
+hit-testing, the object tree, and the pane drawing counts, each against _its own_ pane's
 symbol, so a multi-pane layout showing different instruments keeps every drawing on the
 chart it belongs to. Switching a pane's symbol therefore hides its drawings instead of
 re-anchoring them onto unrelated candles, and also clears `selectedDrawingId` and any
@@ -3367,7 +3364,7 @@ Drawings saved before symbol scoping have no `symbol`. They are treated as a wil
 (visible on every symbol) so nothing disappears, and are stamped lazily by the same
 `[chartPanes]` effect that back-fills anchor timestamps. That effect waits for
 `pane.candles.length`, which is the earliest point the pane's symbol is known to be
-settled — the drawings hydrate effect runs *before* the layout and `?symbol=` restore,
+settled — the drawings hydrate effect runs _before_ the layout and `?symbol=` restore,
 where `pane.symbol` is still the initial default. The `symbol === ''` test is
 self-limiting, so no migration flag is needed.
 Drawing anchors store price plus a market timestamp when candle data is
@@ -3605,6 +3602,42 @@ warning instead of raw Supabase internals. The users route is disabled until the
 admin credentials, `SUPABASE_SERVICE_ROLE_KEY`, and either `SUPABASE_URL` or
 `NEXT_PUBLIC_SUPABASE_URL`. The privileged key remains server runtime state; it
 must not be copied into `NEXT_PUBLIC_*` variables or exposed to browser code.
+`/admin/database` is the database studio: a Supabase-Studio-class console rendered
+inside the same admin boundary. It reads the running database through
+`postgres-meta`, the introspection service already shipped by the Supabase Docker
+runtime, which Kong publishes at `${SUPABASE_URL}/pg/*` behind `key-auth` plus the
+`admin` ACL group; the server-only service-role key the admin panel already holds is
+what satisfies that group. The studio therefore adds no runtime dependency, opens no
+Postgres port, and never exposes the self-hosted Supabase Studio container.
+`app/procharts/lib/admin-pg-meta.ts` is the only transport: a server-only fetch
+wrapper carrying the service-role key, a 20s timeout, `no-store`, and React `cache`
+dedupe, wrapping the `tables`, `schemas`, `policies`, `indexes`, `triggers`,
+`functions`, `views`, `types`, `extensions`, `publications`, `roles` and `query`
+endpoints. `app/procharts/lib/admin-supabase-config.ts` resolves the shared
+`SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` pair for both the users page and the studio,
+so a missing key degrades to the same configuration panel rather than a stack trace.
+Foreign keys are deliberately **not** read from `postgres-meta`'s
+`table.relationships` field: that field reports both directions on every table and
+expands a composite key into the cross-product of its columns. `listForeignKeys` reads
+`pg_constraint` directly instead, returning one row per constraint with the column
+pairs in their real order plus the update/delete rules, which is what the column FK
+badges, the relations tables, and the diagram all consume.
+Row counts follow the planner where it is cheap and the table where it is not: the
+overview counts every table at or under 64 MB in one batched `union all` statement
+(bounded to 60 tables) and keeps `live_rows_estimate` for anything larger, because a
+never-analyzed database reports zero for every table.
+All SQL is built by the pure, unit-tested `app/procharts/lib/admin-studio-sql.ts`:
+identifiers are quoted and validated against live introspection rather than
+interpolated from request parameters, page/limit values are clamped, and the console
+guard masks comments and string literals before checking that the statement is a single
+read (`select`, `with`, `table`, `values`, `explain`, `show`), rejecting writes, DDL,
+session changes, `into`, and host-reading functions, then wrapping the statement in a
+500-row cap. `app/procharts/lib/admin-studio-erd.ts` turns the constraint graph into
+deterministic SVG geometry so the relations diagram is server-rendered with no client
+layout library. Password hashes and one-time token columns render as a placeholder in
+every grid. The SQL console is a server action that re-verifies the admin session
+itself, because server actions are their own endpoints and cannot inherit the page's
+gate.
 The admin panel presentation now uses a shared server-component shell in
 `app/procharts/app/admin/admin-shell.tsx`. Authenticated admin pages
 compose that shell with a reusable top navigation and page hero, while the
@@ -3740,12 +3773,14 @@ their full data upload and draw paths continue to mature.
 The library uses a pluggable renderer architecture with three implementations:
 
 #### WebGPU Renderer (Primary)
+
 - Compute shaders for data decimation
 - GPU-based viewport culling
 - Multi-sample anti-aliasing (MSAA)
 - Parallel data processing
 
 #### WebGL 2.0 Renderer (Fallback)
+
 - Instanced rendering
 - Transform feedback
 - Vertex array objects
@@ -3754,6 +3789,7 @@ The library uses a pluggable renderer architecture with three implementations:
   choice so MSAA resolves can blit without WebGL format-mismatch warnings.
 
 #### Canvas2D Renderer (Compatibility)
+
 - Software rendering fallback
 - Draws candlestick, line/area, and bar/volume series from the render scene's
   source data.
@@ -4358,7 +4394,7 @@ fn decimate(@builtin(global_invocation_id) id: vec3<u32>) {
   // Process data points in parallel
   let index = id.x;
   if (index >= params.inputSize) { return; }
-  
+
   // Apply decimation algorithm
   // ...
 }
@@ -4385,10 +4421,12 @@ fn decimate(@builtin(global_invocation_id) id: vec3<u32>) {
 ```typescript
 // Perfect type inference
 const chart = createChart<MyDataType>(container, {
-  series: [{
-    type: 'candlestick',
-    data: [] as CandlestickData[], // Full type safety
-  }]
+  series: [
+    {
+      type: 'candlestick',
+      data: [] as CandlestickData[], // Full type safety
+    },
+  ],
 });
 
 // Event handling with discriminated unions
@@ -4407,6 +4445,7 @@ chart.on('click', (event) => {
 ## Future Enhancements
 
 ### Phase 1: Core Features (Current)
+
 - ✅ Functional Canvas2D renderer for the chart app
 - [ ] Complete WebGPU/WebGL2 data upload and draw paths
 - ✅ Basic chart types
@@ -4414,18 +4453,21 @@ chart.on('click', (event) => {
 - ✅ Performance benchmarks
 
 ### Phase 2: Advanced Features
+
 - [ ] Real-time WebSocket integration
 - [ ] AI pattern recognition
 - [ ] Advanced gesture support
 - [ ] Custom series API
 
 ### Phase 3: Optimization
+
 - [ ] WebAssembly modules
 - [ ] SIMD optimizations
 - [ ] Advanced caching
 - [ ] Predictive rendering
 
 ### Phase 4: Ecosystem
+
 - [ ] Plugin system
 - [ ] Theme marketplace
 - [ ] Cloud integration
@@ -4434,24 +4476,28 @@ chart.on('click', (event) => {
 ## Technical Decisions
 
 ### Why WebGPU?
+
 - Compute shaders enable GPU-based data processing
 - Direct memory access reduces overhead
 - Parallel processing for millions of points
 - Future-proof technology
 
 ### Why TypeScript?
+
 - Type safety prevents runtime errors
 - Better developer experience
 - Self-documenting code
 - Tree-shaking optimization
 
 ### Why Monorepo?
+
 - Shared dependencies
 - Atomic commits
 - Easier refactoring
 - Consistent tooling
 
 ### Why Zero Dependencies?
+
 - Smaller bundle size
 - No version conflicts
 - Better performance
@@ -4461,12 +4507,12 @@ chart.on('click', (event) => {
 
 Current performance vs TradingView lightweight-charts:
 
-| Operation | ProCharting | lightweight-charts | Improvement |
-|-----------|-------------|--------------------|-------------|
-| Initial Render | < 16ms | ~80ms | 5x |
-| Pan/Zoom | < 0.5ms | ~5ms | 10x |
-| Updates/sec | 10,000 | 1,000 | 10x |
-| Memory/point | < 100B | ~200B | 50% |
+| Operation      | ProCharting | lightweight-charts | Improvement |
+| -------------- | ----------- | ------------------ | ----------- |
+| Initial Render | < 16ms      | ~80ms              | 5x          |
+| Pan/Zoom       | < 0.5ms     | ~5ms               | 10x         |
+| Updates/sec    | 10,000      | 1,000              | 10x         |
+| Memory/point   | < 100B      | ~200B              | 50%         |
 
 ## Security Considerations
 
@@ -4478,7 +4524,9 @@ Current performance vs TradingView lightweight-charts:
 ## Canvas Rasterization Note
 
 `app/procharts/features/chart/components/ChartWorkspace.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
+
 ## Recent Time Price Opportunity Note
+
 standalone chart app now includes `time-price-opportunity` chart style in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Rendering remains app-local on main price canvas: `app/procharts/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 ## Design System Layer (design/)
@@ -4551,21 +4599,21 @@ the normal symbol search), any chart type, and the **full drawing toolset**, per
 **Accounts are OAuth-only** — Google or GitHub through Supabase. There is no email/password
 form anywhere in the product.
 
-| Surface | Signed out |
-|---|---|
-| `/`, symbol search, chart type, drawing tools + their persistence | free |
-| Timeframe | `1d` only; every other interval is a *locked* row |
-| Indicators dropdown | locked trigger |
-| Right widget bar (watchlist / alerts / object tree) and every rail extra | prompts |
-| Toolbar: templates, layouts, alerts, replay, settings, snapshot, trade, publish, quick search | prompts (pre-existing gate) |
-| `/scanner`, `/backtester` | blurred page behind an account wall |
+| Surface                                                                                       | Signed out                                        |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `/`, symbol search, chart type, drawing tools + their persistence                             | free                                              |
+| Timeframe                                                                                     | `1d` only; every other interval is a _locked_ row |
+| Indicators dropdown                                                                           | locked trigger                                    |
+| Right widget bar (watchlist / alerts / object tree) and every rail extra                      | prompts                                           |
+| Toolbar: templates, layouts, alerts, replay, settings, snapshot, trade, publish, quick search | prompts (pre-existing gate)                       |
+| `/scanner`, `/backtester`                                                                     | blurred page behind an account wall               |
 
 ### How a gate is expressed
 
 Three mechanisms, all funnelling into one dialog:
 
 - `openAuthPanel(mode, actionLabel)` in `features/chart/components/ChartWorkspace.tsx` sets `authMode` and renders
-  `features/auth/components/AuthDialog.tsx`, whose copy reads *"Sign up to use {actionLabel}."*
+  `features/auth/components/AuthDialog.tsx`, whose copy reads _"Sign up to use {actionLabel}."_
   `requireAuthenticatedAction` (toolbar panels/quick actions, keyed by
   `ACCOUNT_ONLY_HEADER_PANELS` / `AUTH_ACTION_LABELS`) and `requireWatchlistAuth`
   (watchlist mutations) are the two named wrappers; everything else calls `openAuthPanel`
