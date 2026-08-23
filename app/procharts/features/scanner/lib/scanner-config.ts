@@ -104,7 +104,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   ichimokuCloud: 'Ichimoku Cloud',
   psar: 'Parabolic SAR',
   rsi: 'Relative Strength Index (RSI)',
-  macd: 'MACD Level (MACD)',
+  macd: 'Moving Average Convergence Divergence (MACD)',
   macdSignal: 'MACD Signal',
   macdFourBarDivergence: 'MACD 4-Bar Divergence',
   adx: 'Average Directional Index (ADX)',
