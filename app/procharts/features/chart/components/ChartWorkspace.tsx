@@ -376,7 +376,6 @@ import {
 } from '../data/icon-data';
 import { AuthenticatedChartCommands } from './authenticated-chart-commands';
 import { ChartAccountControls } from './chart-account-controls';
-import { EarningsEventMarkers } from './earnings-event-markers';
 import { ChartPrimaryControls } from './chart-primary-controls';
 import { ChartStage } from './chart-stage';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
@@ -401,7 +400,6 @@ import {
   type MarketSession,
 } from './market-session';
 import { ReplayDialogs } from './replay-dialogs';
-import { useStockEarningsEvents } from '../lib/use-stock-earnings-events';
 import { ReplayToolbar } from './replay-toolbar';
 import { Widgetbar } from './widgetbar';
 import { ContentToolDialog } from './content-tool-dialog';
@@ -4907,16 +4905,6 @@ function ChartWorkspaceContent() {
       return candles === pane.candles ? pane : { ...pane, candles };
     });
   }, [chartPanes, replay, replaySubBars]);
-  const earningsPaneInputs = useMemo(
-    () =>
-      displayPanes.map((pane) => ({
-        symbol: pane.symbol,
-        candles: pane.candles,
-        viewRange: pane.viewRange,
-      })),
-    [displayPanes],
-  );
-  const earningsEventsByPaneSymbol = useStockEarningsEvents(earningsPaneInputs);
 
   const [legendRenderVersion, setLegendRenderVersion] = useState(0);
   const activePaneIndex = useChartWorkspaceStore((state) => state.activePaneIndex);
@@ -11961,7 +11949,7 @@ function ChartWorkspaceContent() {
    * page kept its native scroll and Chrome logged a violation. The listeners go on the
    * pane stacks and indicator canvases directly instead, with `{ passive: false }` so the call
    * actually binds. Binding the stack keeps price zoom active while a sibling overlay is under
-   * the pointer, including on the exact wheel event after an earnings marker disappears.
+   * the pointer.
    *
    * The handler is reached through a ref so the listener never goes stale between renders
    * without having to rebind on every one.
@@ -16879,37 +16867,20 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       handleContentImageFile={handleContentImageFile}
     />
   );
-  const renderPaneOverlays = (paneIndex: number, attachLegendRef: boolean) => {
-    const pane = displayPanes[paneIndex];
-
-    return (
-      <>
-        {pane && getSymbolVenue(pane.symbol) === 'stocks' && (
-          <EarningsEventMarkers
-            symbol={pane.symbol}
-            timeframe={pane.timeframe}
-            candles={pane.candles}
-            viewRange={pane.viewRange}
-            chartArea={(chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds()).chartArea}
-            events={earningsEventsByPaneSymbol[pane.symbol] ?? []}
-            timestampToLogicalIndex={getLogicalIndexAtTime}
-          />
-        )}
-        <PaneOverlays
-          paneIndex={paneIndex}
-          attachLegendRef={attachLegendRef}
-          displayPanes={displayPanes}
-          railZoomMarquee={railZoomMarquee}
-          renderDrawingTextEditor={renderDrawingTextEditor}
-          renderIndicatorLegend={renderIndicatorLegend}
-          renderInstrumentLegend={renderInstrumentLegend}
-          renderLegendContextMenu={renderLegendContextMenu}
-          renderSelectedDrawingToolbar={renderSelectedDrawingToolbar}
-          retryPane={retryPane}
-        />
-      </>
-    );
-  };
+  const renderPaneOverlays = (paneIndex: number, attachLegendRef: boolean) => (
+    <PaneOverlays
+      paneIndex={paneIndex}
+      attachLegendRef={attachLegendRef}
+      displayPanes={displayPanes}
+      railZoomMarquee={railZoomMarquee}
+      renderDrawingTextEditor={renderDrawingTextEditor}
+      renderIndicatorLegend={renderIndicatorLegend}
+      renderInstrumentLegend={renderInstrumentLegend}
+      renderLegendContextMenu={renderLegendContextMenu}
+      renderSelectedDrawingToolbar={renderSelectedDrawingToolbar}
+      retryPane={retryPane}
+    />
+  );
   const alertDialogSnapshot = editingAlert
     ? chartAlertSnapshots.find(
         (snapshot) => snapshot.symbol === editingAlert.symbol && snapshot.interval === editingAlert.interval
