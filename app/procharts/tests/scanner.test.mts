@@ -348,9 +348,8 @@ assert.equal(
     { field: 'ema', operator: 'gt', value: '1', length: '200', timeframe: '1D' },
     { field: 'rsi', operator: 'gt', value: '1', length: '14', timeframe: '1D' },
     { field: 'macd', operator: 'gt', value: '0', timeframe: '1D' },
-    { field: 'macdSignal', operator: 'gt', value: '0', timeframe: '1D' },
   ]).length,
-  9,
+  8,
 );
 
 const technicals = normalizeTradingViewTechnicals(

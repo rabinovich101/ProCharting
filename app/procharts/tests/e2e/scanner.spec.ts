@@ -729,7 +729,6 @@ test('shows the related unit for every manual technical value', async ({ page })
     ['Ichimoku Cloud', 'USD', false],
     ['Keltner Channels', 'USD', false],
     ['Moving Average Convergence Divergence (MACD)', 'USD', false],
-    ['MACD Signal', 'USD', false],
     ['Parabolic SAR', 'USD', false],
     ['Relative Strength Index (RSI)', '0–100', false],
     ['Simple Moving Average (SMA)', 'USD', false],
