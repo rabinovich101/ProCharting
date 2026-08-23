@@ -533,6 +533,16 @@ components:
     caretDirection: "down = descending, up = ascending"
   data-table-header-sortable-focus:
     shadow: "inset 0 0 0 2px {colors.focus-ring}"
+  data-table-resizer:
+    hitTarget: 7px zone straddling the boundary, full header height
+    cursor: col-resize
+    line: "1px {colors.border-subtle}, header height"
+    lineRest: hidden — no boundary is drawn until the header is hovered
+    lineReveal: "hover anywhere on the header row reveals every boundary at once"
+    lineActive: "2px {colors.accent}"
+    guide: "2px color-mix(in srgb, {colors.accent} 12%, transparent), header top → body bottom"
+    model: "resizes the column to its left; the last column is elastic and absorbs the delta"
+    lastColumn: no resizer
   data-table-sticky-col:
     backgroundColor: "{colors.surface-1}"
     shadow: "1px 0 0 {colors.border-subtle}"
@@ -1575,6 +1585,36 @@ competing in one row of headers flatten each other.
 Sorting a paginated table is a **server** concern. If the endpoint pages, the sort
 parameter goes to the endpoint — a header that reorders only the rows currently
 downloaded is a lie the design cannot signal its way out of.
+
+#### Column resizer (`data-table-resizer`)
+
+Rest is **invisible**. A vertical rule between every column turns a quote list into a
+spreadsheet, so the boundaries exist only while the reader is looking at the header:
+one hover anywhere on the header row reveals the whole set at 1px
+`{colors.border-subtle}`. That is the advertisement — the table says "adjustable" at
+the moment the reader is in a position to adjust it, and says nothing the rest of the
+time.
+
+Enter a grab zone and that one boundary commits: **2px `{colors.accent}`** across the
+header, plus a **12% accent guide** continuing down the body to the bottom of the list,
+so the reader can see which rows the drag is about to reflow. It is the same
+accent-on-drag grammar as the chart's pane handle; below the header it is a tint, not a
+line, because at full strength it reads as a table border that just appeared. The state
+is on **hover**, not only on drag — an affordance the reader has to press to discover is
+not an affordance.
+
+The zone is **7px** and straddles the boundary. The line is 1px, but nobody aims at 1px,
+which is why the zone is positioned against the cell rather than being a border on it.
+In the watchlist the line reads `--wb-divider`, the widget bar's alias for
+`{colors.border-subtle}` — that pane carries TradingView's measured light palette, as the
+rest of its chrome already does.
+
+**A divider resizes the column to its left; the last column is elastic and absorbs the
+delta.** Columns in between keep their width and simply shift. Handing the delta to the
+right-hand neighbour instead makes every drag a two-column edit, and the reader can never
+settle a layout — widening one column silently re-narrows the one they fixed a moment ago.
+The last column therefore has no resizer: it has no boundary of its own, only the table's
+edge.
 
 ### Metrics (`metric-tile`, `metric-band`)
 

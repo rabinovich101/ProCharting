@@ -137,6 +137,11 @@ import {
   type Venue,
 } from '@/features/chart/lib/symbol-venue';
 import {
+  DEFAULT_WATCHLIST_COLUMN_WIDTHS,
+  clampWatchlistColumnWidth,
+  visibleWatchlistColumns,
+} from '@/features/chart/lib/watchlist-columns';
+import {
   TIMELINE_STEPS,
   timeframeToMilliseconds,
   type TimeStep,
@@ -157,7 +162,10 @@ import {
 } from '@/features/chart/lib/chart-alerts';
 import { useChartAlerts, type ChartAlertRuntimeSnapshot } from '@/features/chart/lib/use-chart-alerts';
 import { usePriceScaleSettingsMenuController } from '@/features/chart/lib/use-price-scale-settings-menu-controller';
-import { useWidgetbarResizeController } from '@/features/chart/lib/use-widgetbar-resize-controller';
+import {
+  useWidgetbarResizeController,
+  type WatchlistResizableColumn,
+} from '@/features/chart/lib/use-widgetbar-resize-controller';
 import {
   DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS,
   createDefaultIndicatorVisibilityControls,
@@ -291,6 +299,7 @@ import type {
 import type {
   StockSessionQuote,
   WatchlistColumnSettings,
+  WatchlistColumnWidths,
   WatchlistDisplaySettings,
   WatchlistList,
   WatchlistQuote,
@@ -4710,9 +4719,21 @@ const sanitizeWatchlistLists = (raw: unknown): WatchlistList[] => {
   return sanitized.slice(0, MAX_WATCHLIST_LISTS);
 };
 
+const sanitizeWatchlistColumnWidths = (raw: unknown): WatchlistColumnWidths => {
+  const candidate = (raw ?? {}) as Partial<WatchlistColumnWidths>;
+  const read = (key: keyof WatchlistColumnWidths) =>
+    clampWatchlistColumnWidth(
+      typeof candidate[key] === 'number' && Number.isFinite(candidate[key])
+        ? (candidate[key] as number)
+        : DEFAULT_WATCHLIST_COLUMN_WIDTHS[key]
+    );
+  return { last: read('last'), change: read('change'), changePercent: read('changePercent'), volume: read('volume') };
+};
+
 const DEFAULT_WATCHLIST_DISPLAY_SETTINGS: WatchlistDisplaySettings = {
   tableView: true,
   columns: { last: true, change: true, changePercent: true, volume: false },
+  columnWidths: { ...DEFAULT_WATCHLIST_COLUMN_WIDTHS },
   showLogo: true,
   symbolDisplay: 'symbol',
 };
@@ -4737,6 +4758,7 @@ const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySetting
       volume:
         typeof rawColumns.volume === 'boolean' ? rawColumns.volume : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.volume,
     },
+    columnWidths: sanitizeWatchlistColumnWidths(candidate.columnWidths),
     showLogo: typeof candidate.showLogo === 'boolean' ? candidate.showLogo : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.showLogo,
     symbolDisplay: candidate.symbolDisplay === 'name' ? 'name' : 'symbol',
   };
@@ -4966,8 +4988,10 @@ function ChartWorkspaceContent() {
   const [watchlistAdvancedSort, setWatchlistAdvancedSort] = useState<WatchlistAdvancedSort | null>(null);
   const {
     watchlistSplit,
+    watchlistResizingColumn,
     widgetbarWidth,
     widgetbarPagesRef,
+    beginWatchlistColumnResize,
     handleWidgetbarResizeDrag,
     handleWatchlistSplitDrag,
   } = useWidgetbarResizeController();
@@ -5072,6 +5096,30 @@ function ChartWorkspaceContent() {
     } catch {
       // ignore storage failures (private browsing, quota, etc.)
     }
+  };
+
+  // Column widths are viewport layout, not an account setting: they take the same
+  // ungated path as the panel's own `.wb-resizer`, so a divider drag never trips the
+  // sign-in wall the ⋯ menu's options do.
+  const startWatchlistColumnResize = (
+    event: ReactPointerEvent<HTMLElement>,
+    column: WatchlistResizableColumn
+  ) => {
+    const visible = visibleWatchlistColumns(watchlistDisplaySettings.columns);
+    const elasticColumn = visible[visible.length - 1];
+    if (!elasticColumn) return;
+    beginWatchlistColumnResize(event, {
+      column,
+      elasticColumn,
+      widths: watchlistDisplaySettings.columnWidths,
+      onResize: (columnWidths, phase) => {
+        if (phase === 'move') {
+          setWatchlistDisplaySettings((current) => ({ ...current, columnWidths }));
+          return;
+        }
+        persistWatchlistDisplaySettings({ ...watchlistDisplaySettings, columnWidths });
+      },
+    });
   };
 
   const toggleWatchlistSettingsMenu = () => setWatchlistSettingsMenuOpen((current) => !current);
@@ -16659,6 +16707,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       selectedSymbolOption={selectedSymbolOption}
       setWatchlistSectionRenamingId={setWatchlistSectionRenamingId}
       setWatchlistSymbolDisplay={setWatchlistSymbolDisplay}
+      startWatchlistColumnResize={startWatchlistColumnResize}
       stockSessions={stockSessions}
       toggleWatchlistColumn={toggleWatchlistColumn}
       toggleWatchlistMenu={toggleWatchlistMenu}
@@ -16670,6 +16719,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       triggerWatchlistUpload={triggerWatchlistUpload}
       watchlistDisplaySettings={watchlistDisplaySettings}
       watchlistMenuOpen={watchlistMenuOpen}
+      watchlistResizingColumn={watchlistResizingColumn}
       watchlistSectionRenamingId={watchlistSectionRenamingId}
       watchlistSettingsMenuOpen={watchlistSettingsMenuOpen}
       watchlistShareStatus={watchlistShareStatus}

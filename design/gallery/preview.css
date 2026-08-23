@@ -1150,7 +1150,7 @@ html, body {
   text-align: left;
   z-index: 1;
 }
-.pc-table thead th:first-child { z-index: 3; }
+.pc-table thead th:first-child { z-index: 5; }
 .pc-table tbody tr:hover th,
 .pc-table tbody tr:hover td { background: var(--surface-2); }
 .pc-table tbody th { font-weight: var(--type-body-dense-strong-weight); }
@@ -1228,6 +1228,68 @@ html, body {
   box-shadow:
     inset 0 0 0 2px var(--focus-ring),
     inset 0 -1px 0 color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* ---------- data-table-resizer ----------
+   The divider a reader drags to rebalance column widths. Rest is *invisible* — a
+   vertical rule between every column turns a quote list into a spreadsheet. One
+   hover anywhere on the header reveals the whole set of boundaries at once
+   (`.pc-table thead:hover`), so the reader learns the table is adjustable without
+   ever being shown grid lines they did not ask for.
+
+   The grab zone is 7px and overhangs the boundary — the line is 1px, but nobody
+   aims at 1px — so it is positioned against the cell rather than being a border on
+   it. The *line* stays inside the owning cell (`right: 3px` = flush to that cell's
+   edge): a table cell paints its own background, and a line drawn past the boundary
+   would be buried by the next header cell. The lift below is what keeps the
+   overhanging half of the zone clickable; the app's watchlist header is a CSS grid
+   of background-less spans and needs neither trick. */
+.pc-table thead th:not(:first-child):has(.pc-th-resizer) { z-index: 4; }
+.pc-th-resizer {
+  bottom: 0;
+  cursor: col-resize;
+  position: absolute;
+  right: -3px;
+  top: 0;
+  touch-action: none;
+  width: 7px;
+  z-index: 4;
+}
+.pc-th-resizer::before {
+  background: transparent;
+  bottom: 0;
+  content: "";
+  position: absolute;
+  right: 3px;
+  top: 0;
+  width: 1px;
+}
+.pc-table thead:hover .pc-th-resizer::before,
+.pc-table thead.is-hover .pc-th-resizer::before { background: var(--border-subtle); }
+/* Own grab zone: the boundary commits to the accent and grows to 2px, and the same
+   column continues down the body at 12% so the reader can see which rows the drag
+   is about to reflow — measured off TradingView, whose guide runs header-top to
+   widget-bottom. Below the header it is a tint, not a line: at full strength it
+   would read as a table border that just appeared. */
+.pc-table thead .pc-th-resizer:hover::before,
+.pc-table thead .pc-th-resizer.is-hover::before,
+.pc-table thead .pc-th-resizer.is-active::before {
+  background: var(--accent);
+  width: 2px;
+}
+.pc-th-resizer::after {
+  background: transparent;
+  content: "";
+  position: absolute;
+  right: 3px;
+  top: 100%;
+  width: 2px;
+}
+.pc-table thead .pc-th-resizer:hover::after,
+.pc-table thead .pc-th-resizer.is-hover::after,
+.pc-table thead .pc-th-resizer.is-active::after {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  height: var(--pc-resizer-guide, 220px);
 }
 
 /* The column the reader came for leads at 600; every other numeric stays 500. */
