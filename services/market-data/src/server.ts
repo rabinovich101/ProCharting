@@ -242,22 +242,50 @@ const readCandleBatchPayload = async (
   db: Db,
   batch: CandleBatchRequest,
   settledEndTime: number,
+  preserveLatestTails: boolean,
 ) => {
-  const bestCovered = await selectBestCoveredCandleTime(
-    db,
-    batch.venue,
-    batch.symbols,
-    batch.interval,
-    settledEndTime,
-  );
-  if (bestCovered === null) {
+  if (!preserveLatestTails) {
+    const bestCovered = await selectBestCoveredCandleTime(
+      db,
+      batch.venue,
+      batch.symbols,
+      batch.interval,
+      settledEndTime,
+    );
+    if (bestCovered === null) {
+      return {
+        venue: batch.venue,
+        interval: batch.interval,
+        asOf: null,
+        coverage: 0,
+        requested: batch.symbols.length,
+        series: batch.symbols.map((symbol) => ({ symbol, latestTime: null, candles: [] })),
+      };
+    }
+
+    const loaded = await selectLatestCandlesForSymbols(
+      db,
+      batch.venue,
+      batch.symbols,
+      batch.interval,
+      bestCovered.time,
+      batch.limit,
+    );
+    const coverage = loaded.reduce(
+      (count, series) => count + (series.candles.at(-1)?.time === bestCovered.time ? 1 : 0),
+      0,
+    );
     return {
       venue: batch.venue,
       interval: batch.interval,
-      asOf: null,
-      coverage: 0,
+      asOf: bestCovered.time,
+      coverage,
       requested: batch.symbols.length,
-      series: batch.symbols.map((symbol) => ({ symbol, latestTime: null, candles: [] })),
+      series: loaded.map(({ symbol, candles }) => ({
+        symbol,
+        latestTime: candles.at(-1)?.time ?? null,
+        candles: candles.map(toTuple),
+      })),
     };
   }
 
@@ -266,17 +294,35 @@ const readCandleBatchPayload = async (
     batch.venue,
     batch.symbols,
     batch.interval,
-    bestCovered.time,
+    settledEndTime,
     batch.limit,
   );
-  const coverage = loaded.reduce(
-    (count, series) => count + (series.candles.at(-1)?.time === bestCovered.time ? 1 : 0),
-    0,
-  );
+  const coverageByTime = new Map<number, number>();
+  for (const series of loaded) {
+    const latestTime = series.candles.at(-1)?.time;
+    if (latestTime !== undefined) {
+      coverageByTime.set(latestTime, (coverageByTime.get(latestTime) ?? 0) + 1);
+    }
+  }
+  let asOf: number | null = null;
+  let bestCoverage = 0;
+  for (const [time, candidateCoverage] of coverageByTime) {
+    if (
+      candidateCoverage > bestCoverage ||
+      (candidateCoverage === bestCoverage && time > (asOf ?? 0))
+    ) {
+      asOf = time;
+      bestCoverage = candidateCoverage;
+    }
+  }
+  const coverage =
+    asOf === null
+      ? 0
+      : loaded.reduce((count, value) => count + (value.candles.at(-1)?.time === asOf ? 1 : 0), 0);
   return {
     venue: batch.venue,
     interval: batch.interval,
-    asOf: bestCovered.time,
+    asOf,
     coverage,
     requested: batch.symbols.length,
     series: loaded.map(({ symbol, candles }) => ({
@@ -292,6 +338,7 @@ const handleCandleBatch = async (
   request: http.IncomingMessage,
   res: http.ServerResponse,
   signal: AbortSignal,
+  preserveLatestTails = false,
 ) => {
   let batch: CandleBatchRequest;
   try {
@@ -312,7 +359,11 @@ const handleCandleBatch = async (
   try {
     signal.throwIfAborted();
     const settledEndTime = settledCandleBatchEndTime(batch.interval, batch.endTime, Date.now());
-    const key = JSON.stringify({ ...batch, endTime: settledEndTime });
+    const key = JSON.stringify({
+      version: preserveLatestTails ? 2 : 1,
+      ...batch,
+      endTime: settledEndTime,
+    });
     let reads = candleBatchReads.get(db);
     if (!reads) {
       reads = new Map();
@@ -329,10 +380,12 @@ const handleCandleBatch = async (
         );
       }
       candleBatchesInFlight += 1;
-      reading = readCandleBatchPayload(db, batch, settledEndTime).finally(() => {
-        candleBatchesInFlight -= 1;
-        reads?.delete(key);
-      });
+      reading = readCandleBatchPayload(db, batch, settledEndTime, preserveLatestTails).finally(
+        () => {
+          candleBatchesInFlight -= 1;
+          reads?.delete(key);
+        },
+      );
       reads.set(key, reading);
     }
     const payload = await reading;
@@ -760,8 +813,17 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       if (url.pathname === '/candles' && request.method === 'GET') {
         return await handleCandles(db, url, res, createDisconnectSignal(request, res));
       }
-      if (url.pathname === '/candles/batch' && request.method === 'POST') {
-        return await handleCandleBatch(db, request, res, createDisconnectSignal(request, res));
+      if (
+        (url.pathname === '/candles/batch' || url.pathname === '/candles/batch/v2') &&
+        request.method === 'POST'
+      ) {
+        return await handleCandleBatch(
+          db,
+          request,
+          res,
+          createDisconnectSignal(request, res),
+          url.pathname.endsWith('/v2'),
+        );
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);

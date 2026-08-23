@@ -1358,8 +1358,9 @@ result.
 path for every interval. `BUILD_IMAGE=0` lets maintenance reuse the image already produced by a
 successful deployment, which avoids daily build-cache growth. The `Maintain Daily Market Data`
 workflow runs only `1d` at 21:30 UTC on weekdays — after 16:15 New York settlement in both EST and
-EDT — with `TAIL_ONLY=1`, a 2 GiB free-space floor, serialization against deployment, and the
-runner's partial-failure exit code left visible to GitHub Actions. Tail-only mode never enters the
+EDT — with `TAIL_ONLY=1`, a 2 GiB free-space floor, serialization against deployment, and GitHub's
+360-minute maximum timeout. The runner's partial-failure exit code remains visible to GitHub
+Actions. Tail-only mode never enters the
 older-history loop: existing series receive at most the configured recent-tail windows, while a new
 series receives one bounded window of at most 500 bars. Intraday, weekly, and monthly universe-wide
 maintenance still requires an explicitly capacity-approved producer.

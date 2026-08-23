@@ -31,6 +31,8 @@ const runHarness = async (
   refresh = '0',
   appEnv: string | null = null,
   minFreeGb = '0',
+  buildImage = '1',
+  tailOnly = '0',
 ) => {
   const root = await mkdtemp(join(tmpdir(), 'procharting-backfill-runner-'));
   const cleanup = () => rm(root, { recursive: true, force: true });
@@ -56,9 +58,11 @@ const runHarness = async (
       dockerPath,
       `#!/usr/bin/env bash
 interval=""
+tail_only=""
 for arg in "$@"; do
   case "$arg" in
     --intervals=*) interval="\${arg#*=}" ;;
+    --tail-only=*) tail_only="\${arg#*=}" ;;
   esac
 done
 if [[ -z "$interval" ]]; then
@@ -67,6 +71,7 @@ if [[ -z "$interval" ]]; then
   exit "\${FAKE_DOCKER_BUILD_STATUS:-0}"
 fi
 printf 'interval:%s\\n' "$interval" >> "$FAKE_DOCKER_LOG"
+printf 'tail-only:%s\\n' "$tail_only" >> "$FAKE_DOCKER_LOG"
 status=0
 IFS=',' read -r -a entries <<< "\${FAKE_DOCKER_STATUSES:-}"
 for entry in "\${entries[@]}"; do
@@ -96,6 +101,8 @@ exit "\${FAKE_FLOCK_STATUS:-0}"
         SYMBOLS: symbolsFile,
         INTERVALS: '1d 1w',
         REFRESH: refresh,
+        BUILD_IMAGE: buildImage,
+        TAIL_ONLY: tailOnly,
         USE_ALPACA: appEnv === null ? '0' : '1',
         MIN_FREE_GB: minFreeGb,
         SLEEP_MS: '0',
@@ -119,6 +126,9 @@ exit "\${FAKE_FLOCK_STATUS:-0}"
       intervals: dockerCalls
         .filter((call) => call.startsWith('interval:'))
         .map((call) => call.slice('interval:'.length)),
+      tailOnly: dockerCalls
+        .filter((call) => call.startsWith('tail-only:'))
+        .map((call) => call.slice('tail-only:'.length)),
       result,
       runtimeLockExists: await readFile(runtimeLock, 'utf8').then(
         () => true,
@@ -185,6 +195,43 @@ test('full-US runner keeps fatal build failures distinct from partial status 10'
     } finally {
       await harness.cleanup();
     }
+  }
+});
+
+test('scheduled tails can reuse the deployed image without walking older history', async () => {
+  const harness = await runHarness('1d=0,1w=0', 125, 0, '0', null, '0', '0', '1');
+  try {
+    assert.equal(harness.result.status, 0);
+    assert.equal(harness.buildCount, 0);
+    assert.deepEqual(harness.intervals, ['1d', '1w']);
+    assert.deepEqual(harness.tailOnly, ['1', '1']);
+    assert.match(harness.result.stdout, /reusing the deployed market-data image/);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test('full-US runner rejects an invalid BUILD_IMAGE value before Docker work', async () => {
+  const harness = await runHarness('1d=0,1w=0', 0, 0, '0', null, '0', 'sometimes');
+  try {
+    assert.equal(harness.result.status, 1);
+    assert.equal(harness.buildCount, 0);
+    assert.deepEqual(harness.intervals, []);
+    assert.match(harness.result.stderr, /BUILD_IMAGE must be 0 or 1/);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test('full-US runner rejects an invalid TAIL_ONLY value before Docker work', async () => {
+  const harness = await runHarness('1d=0,1w=0', 0, 0, '0', null, '0', '0', 'sometimes');
+  try {
+    assert.equal(harness.result.status, 1);
+    assert.equal(harness.buildCount, 0);
+    assert.deepEqual(harness.intervals, []);
+    assert.match(harness.result.stderr, /TAIL_ONLY must be 0 or 1/);
+  } finally {
+    await harness.cleanup();
   }
 });
 

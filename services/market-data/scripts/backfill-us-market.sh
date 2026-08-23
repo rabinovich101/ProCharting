@@ -16,6 +16,8 @@
 #   MAX_WINDOWS per tail/history phase (default 1000000 = effectively unbounded)
 #   SYMBOLS     symbols file path (default /tmp/procharting-market-data/us-stocks.txt)
 #   REFRESH     0 = reuse an existing symbols file, 1 = refetch (default 1)
+#   BUILD_IMAGE 0 = reuse the deployed image, 1 = build before running (default 1)
+#   TAIL_ONLY   1 = refresh recent tails without walking older history (default 0)
 #   USE_ALPACA  1 = load optional credentials from PROCHARTS_ENV_FILE (default 0)
 #   ALLOW_LARGE_BACKFILL=1 acknowledges full-universe intraday storage scale
 #   MIN_FREE_GB minimum free host disk (default 200 Yahoo / 1000 Alpaca; 0 skips)
@@ -36,6 +38,8 @@ SLEEP_MS="${SLEEP_MS:-300}"
 MAX_WINDOWS="${MAX_WINDOWS:-1000000}"
 USE_ALPACA="${USE_ALPACA:-0}"
 REFRESH="${REFRESH:-1}"
+BUILD_IMAGE="${BUILD_IMAGE:-1}"
+TAIL_ONLY="${TAIL_ONLY:-0}"
 
 load_alpaca_credentials() {
   local entry name value
@@ -61,6 +65,14 @@ load_alpaca_credentials() {
 
 if [[ "$REFRESH" != "0" && "$REFRESH" != "1" ]]; then
   echo "[us-backfill] REFRESH must be 0 or 1." >&2
+  exit 1
+fi
+if [[ "$BUILD_IMAGE" != "0" && "$BUILD_IMAGE" != "1" ]]; then
+  echo "[us-backfill] BUILD_IMAGE must be 0 or 1." >&2
+  exit 1
+fi
+if [[ "$TAIL_ONLY" != "0" && "$TAIL_ONLY" != "1" ]]; then
+  echo "[us-backfill] TAIL_ONLY must be 0 or 1." >&2
   exit 1
 fi
 
@@ -146,19 +158,23 @@ SYMBOL_COUNT="$(awk 'NF && $1 !~ /^#/ { count += 1 } END { print count + 0 }' "$
 INTERVAL_COUNT="$(wc -w <<< "$INTERVALS" | tr -d ' ')"
 echo "[us-backfill] $SYMBOL_COUNT symbols x $INTERVAL_COUNT intervals; order: $INTERVALS"
 
-echo "[us-backfill] building current market-data image"
-if docker compose \
-  --env-file "$RUNTIME_DIR/.env" \
-  -f "$COMPOSE_FILE" \
-  build market-data; then
-  :
-else
-  BUILD_STATUS=$?
-  echo "[us-backfill] image build failed with fatal status $BUILD_STATUS." >&2
-  if [[ "$BUILD_STATUS" == "10" ]]; then
-    exit 2
+if [[ "$BUILD_IMAGE" == "1" ]]; then
+  echo "[us-backfill] building current market-data image"
+  if docker compose \
+    --env-file "$RUNTIME_DIR/.env" \
+    -f "$COMPOSE_FILE" \
+    build market-data; then
+    :
+  else
+    BUILD_STATUS=$?
+    echo "[us-backfill] image build failed with fatal status $BUILD_STATUS." >&2
+    if [[ "$BUILD_STATUS" == "10" ]]; then
+      exit 2
+    fi
+    exit "$BUILD_STATUS"
   fi
-  exit "$BUILD_STATUS"
+else
+  echo "[us-backfill] reusing the deployed market-data image"
 fi
 
 FAILED_INTERVALS=()
@@ -174,7 +190,8 @@ for interval in $INTERVALS; do
       --symbols-file=/symbols/us-stocks.txt \
       --intervals="$interval" \
       --sleep-ms="$SLEEP_MS" \
-      --max-windows="$MAX_WINDOWS"; then
+      --max-windows="$MAX_WINDOWS" \
+      --tail-only="$TAIL_ONLY"; then
     continue
   else
     RUN_STATUS=$?

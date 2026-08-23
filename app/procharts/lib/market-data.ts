@@ -138,10 +138,7 @@ export const parseLakeCandleBatchPayload = (payload: unknown): LakeCandleBatchRe
       candles.push(candle);
     }
     const actualLatestTime = candles.at(-1)?.[0] ?? null;
-    if (
-      actualLatestTime !== latestTime ||
-      (asOf !== null && actualLatestTime !== null && actualLatestTime > asOf)
-    ) {
+    if (actualLatestTime !== latestTime || (asOf === null && actualLatestTime !== null)) {
       return null;
     }
     seen.add(symbol);
@@ -155,7 +152,8 @@ export const parseLakeCandleBatchPayload = (payload: unknown): LakeCandleBatchRe
   if (
     series.length !== requested ||
     coverage !== actualCoverage ||
-    (asOf === null && coverage !== 0)
+    (asOf === null && coverage !== 0) ||
+    (asOf !== null && coverage === 0)
   ) {
     return null;
   }
@@ -243,7 +241,7 @@ export const fetchLakeCandleBatchResult = async (
 
   try {
     const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? LAKE_TIMEOUT_MS);
-    const response = await fetch(`${MARKET_DATA_URL}/candles/batch`, {
+    const response = await fetch(`${MARKET_DATA_URL}/candles/batch/v2`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

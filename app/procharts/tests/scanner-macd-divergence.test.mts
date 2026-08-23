@@ -146,17 +146,23 @@ assert.equal(scannerMacdCanonicalStockSymbol({ id: 'NASDAQ:AAPL', symbol: 'aapl'
 assert.equal(scannerMacdCanonicalStockSymbol({ id: 'STOCK:?', symbol: '?' }), null);
 
 const batchAsOf = Date.UTC(2026, 7, 21, 19, 30);
+const batchNewerTime = batchAsOf + 60 * 60 * 1_000;
 const validBatchPayload = {
   venue: 'stocks',
   interval: '1h',
   asOf: batchAsOf,
   coverage: 1,
-  requested: 2,
+  requested: 3,
   series: [
     {
       symbol: 'BRK-B',
       latestTime: batchAsOf,
       candles: [[batchAsOf, 100, 103, 99, 102, 1_000]],
+    },
+    {
+      symbol: 'NEW',
+      latestTime: batchNewerTime,
+      candles: [[batchNewerTime, 102, 105, 101, 104, 1_100]],
     },
     { symbol: 'OLD', latestTime: null, candles: [] },
   ],
@@ -165,7 +171,7 @@ assert.deepEqual(parseLakeCandleBatchPayload(validBatchPayload), validBatchPaylo
 assert.equal(
   isLakeCandleBatchResultForRequest(validBatchPayload, {
     venue: 'stocks',
-    symbols: ['BRK-B', 'OLD'],
+    symbols: ['BRK-B', 'NEW', 'OLD'],
     interval: '1h',
     limit: 1,
   }),
@@ -174,7 +180,7 @@ assert.equal(
 assert.equal(
   isLakeCandleBatchResultForRequest(validBatchPayload, {
     venue: 'stocks',
-    symbols: ['OLD', 'BRK-B'],
+    symbols: ['OLD', 'NEW', 'BRK-B'],
     interval: '1h',
     limit: 1,
   }),
@@ -184,7 +190,7 @@ assert.equal(
 assert.equal(
   isLakeCandleBatchResultForRequest(validBatchPayload, {
     venue: 'stocks',
-    symbols: ['BRK-B', 'OLD'],
+    symbols: ['BRK-B', 'NEW', 'OLD'],
     interval: '1h',
     limit: 0,
   }),
@@ -200,6 +206,7 @@ for (const malformed of [
     series: [
       { ...validBatchPayload.series[0], latestTime: batchAsOf - 1 },
       validBatchPayload.series[1],
+      validBatchPayload.series[2],
     ],
   },
   {
@@ -210,9 +217,14 @@ for (const malformed of [
         candles: [[batchAsOf, 100, 101, 99, 102, 1_000]],
       },
       validBatchPayload.series[1],
+      validBatchPayload.series[2],
     ],
   },
-  { ...validBatchPayload, series: [validBatchPayload.series[0], validBatchPayload.series[0]] },
+  {
+    ...validBatchPayload,
+    series: [validBatchPayload.series[0], validBatchPayload.series[0], validBatchPayload.series[2]],
+  },
+  { ...validBatchPayload, asOf: null, coverage: 0 },
 ]) {
   assert.equal(parseLakeCandleBatchPayload(malformed), null, 'malformed batch data fails closed');
 }

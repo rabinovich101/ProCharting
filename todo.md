@@ -1,3 +1,39 @@
+# Resolve PR #253 merge conflict — 2026-08-23
+
+Bring `codex/backtester-python` up to the latest `main` without rewriting published history. Preserve
+both the MACD stale-cohort fix and the independently merged Admin Database Studio work; only reconcile
+the documentation files changed by both branches.
+
+## Checklist
+
+- [x] 1 · Fetch the current PR/base refs and identify the divergence and overlapping files.
+- [x] 2 · Merge `origin/main` into the PR branch and resolve every conflict without dropping either
+      task's architecture or review history.
+- [x] 3 · Confirm there are no conflict markers or unintended code changes, then run proportional
+      type, test, lint, build, and diff validation for the merged tree.
+- [x] 4 · Smoke-test the merged app with Playwright/browser DevTools and clean temporary artifacts.
+- [x] 5 · Complete the review below, commit and push the resolution, verify PR #253 is mergeable, and
+      leave the branch clean.
+
+## Review
+
+- Merged all 67 base-branch commits without rewriting the published PR history. The only conflicts
+  were `ARCHITECTURE.md` and `todo.md`: the resolution preserves the Admin Database Studio record,
+  replaces `main`'s older pending MACD checklist with the completed production review, and retains
+  the verified 360-minute maintenance timeout. Relative to `origin/main`, the staged tree contains
+  only the original 13 MACD task files; no Admin Studio source or design file differs.
+- Verification passed: the full Procharts test chain including 112,948 indicator checks and the
+  Admin Studio suite; all 212 market-data tests (211 pass plus one expected host-only skip); root
+  TypeScript; repository lint; market-data and Next production builds; focused MACD Chromium
+  Playwright; and staged/unstaged diff checks.
+- A separate isolated browser session loaded the merged scanner and captured the exact MACD buy/1D
+  API request at HTTP 200 with no scanner 4xx/5xx, console errors, or page errors. The local app's
+  configured service is still the pre-v2 production server, so the new client intentionally reported
+  no common candle in that mixed-version smoke test; the service and app changes deploy together.
+  The browser session, local server, and Playwright result artifact were removed afterward.
+
+---
+
 # Admin Database Studio — a Supabase Studio inside `/admin` — 2026-08-23
 
 Goal: an operations-grade database console inside the existing ProCharting admin panel that
@@ -146,48 +182,75 @@ Reported warning:
 
 ## Root cause and behavior contract
 
-- The scanner splits the universe into bounded candle batches. The market-data endpoint currently
-  truncates every series to that batch's local best-covered candle, and the app then aligns all
-  batches to the oldest local `asOf`. A single stale cohort can therefore pull every otherwise
-  current batch back to an old date; the separate freshness guard then rejects that date and turns
-  broad coverage into `0 of 11,542`.
+- Production 1D candle ingestion had stopped after August 6. The scanner then split the universe
+  into bounded batches, the market-data endpoint truncated every series to each batch's local
+  best-covered candle, and the app aligned all batches to the oldest local `asOf`. One stale cohort
+  could therefore pull otherwise current histories backward; the separate freshness check correctly
+  rejected that date and collapsed broad coverage to zero.
 - The batch endpoint must return each symbol's real bounded tail through the shared settled cutoff.
-  Its `asOf` and `coverage` remain useful batch diagnostics, but must not destroy newer candles.
-- The app must choose one global best-covered completed candle from the actual returned histories,
-  after removing stale and too-short histories, preferring the newest candle on a coverage tie. It
-  may slice a newer history back to that candle, but an excluded history is still counted in the
-  warning and a stale plurality cannot suppress a smaller current cohort.
-- `2h` keeps deriving from canonical `1h` rows; cohort selection uses the final derived candle time,
-  not the source batch's one-hour diagnostic time.
+  Its `asOf` and `coverage` remain useful diagnostics, but must not destroy newer candles.
+- The app must remove stale and too-short histories before choosing one global best-covered completed
+  candle from the actual returned histories, preferring the newest candle on a coverage tie. A stale
+  plurality must not suppress a smaller current cohort.
+- `2h` continues to derive from canonical `1h` rows; voting uses the final derived candle time.
 - Complete export/MCP scans retain their strict all-symbol requirement. The interactive scanner
   remains bounded and performs no provider fallback or extra client-side request.
-- Production ingestion freshness is a separate operational prerequisite. Verify it read-only and
-  repair only recent tails rather than weakening the scanner freshness rule or reopening historical
-  bootstrap work.
+- Production freshness is a separate operational prerequisite. Daily maintenance must update only
+  recent tails and must never reopen the older-history bootstrap loop.
 
 ## Checklist
 
-- [x] 1 · Trace the UI warning through scanner candidate resolution, MACD lake caching, batch API,
-      settlement cutoff, database cohort query, validation boundary, tests, and architecture notes.
-- [x] 2 · Add regressions proving one stale batch cannot pull current batches backward, while truly
-      stale/missing histories and strict complete scans still fail closed.
-- [x] 3 · Return untruncated settled per-symbol tails from `/candles/batch/v2` while keeping v1
-      rollout-compatible with a full second tail read ending at its selected cohort, and update the
-      strict mixed-version response validation and service contract tests.
-- [x] 4 · Select the global best-covered final candle in the scanner resolver, including canonical
-      `2h` aggregation, and preserve exact usable coverage warnings.
+- [x] 1 · Trace the warning through scanner candidate resolution, MACD lake caching, the batch API,
+      settlement cutoff, database cohort query, validation boundary, tests, and production ingestion.
+- [x] 2 · Add regressions proving one stale batch or stale plurality cannot pull a current cohort
+      backward, while stale/missing histories and strict complete scans still fail closed.
+- [x] 3 · Add `/candles/batch/v2` with real settled per-symbol tails while preserving the exact v1
+      cohort contract with a full second tail read for service-first rollout compatibility.
+- [x] 4 · Select the global best-covered final candle after freshness/length filtering, including
+      canonical `2h` aggregation, and preserve exact usable-coverage warnings.
 - [x] 5 · Add a locked weekday daily-maintenance workflow that reuses the deployed image and runs in
       explicit tail-only mode, including a bounded 500-bar seed for newly listed symbols.
-- [ ] 6 · Run focused scanner/market-data suites, scanner regressions, TypeScript, lint, and build.
-- [ ] 7 · Update `ARCHITECTURE.md` and complete the review below with production coverage findings.
-- [ ] 8 · Verify the real 1D scanner in Playwright plus browser console/network inspection and remove
-      temporary browser artifacts.
-- [ ] 9 · Review and stage only this task's files, commit, push, and leave unrelated worktree edits
-      intact.
+- [x] 6 · Run focused scanner/market-data suites, the full service suite, TypeScript, lint, builds,
+      shell validation, and diff checks.
+- [x] 7 · Update `ARCHITECTURE.md` and complete the implementation review below.
+- [x] 8 · Verify the scanner flow with targeted Playwright plus browser console/network inspection.
+- [x] 9 · Finish the bounded production 1D recovery, validate the final cohort and representative
+      symbols, rerun the production scanner, and remove temporary recovery/browser artifacts.
+- [x] 10 · Review and stage only this task's files, commit, push, and leave unrelated work intact.
 
 ## Review
 
-Pending implementation and verification.
+- Added a versioned batch boundary that preserves real symbol tails. Legacy `/candles/batch` still
+  performs its original cohort query and then reads a complete bounded history through that `asOf`,
+  while `/candles/batch/v2` uses one indexed per-symbol tail read and derives diagnostics afterward.
+- Scanner resolution now stores each symbol's real final candle, excludes stale or sub-44-bar
+  histories before global voting, prefers the newest cohort on ties, and slices only usable histories
+  through the chosen candle. The exact raw diagnostic date remains visible when no cohort is usable.
+- Added `--tail-only=1`, `TAIL_ONLY`, and `BUILD_IMAGE=0`. Existing series refresh only their bounded
+  recent cursor window; a cold series receives one bounded 500-bar window; neither path enters older
+  history. The weekday workflow shares the deployment lock, starts after New York settlement, reuses
+  the deployed image, preserves partial-failure exit status 10, and uses GitHub's 360-minute maximum
+  timeout based on the measured roughly 220-minute full-universe Yahoo run.
+- Verification is green: both focused MACD app suites, the full app chain, 212 market-data tests
+  (211 pass and one expected host-only `flock` skip), root/service TypeScript, lint, service and
+  isolated Next production builds, runner shell syntax, and `git diff --check`. The focused MACD
+  Playwright flow and a separate browser inspection returned HTTP 200 with no browser errors.
+- Production recovery completed as one locked Yahoo-only 1D producer over all 12,752 symbols from
+  2026-08-05: 12,543 completed and 209 failed. The failures were exhaustively classified as 195
+  no-data/unsupported symbols plus 14 Yahoo incomplete-chart responses. One bounded retry of only
+  those 14 reproduced the same response for every symbol; no second retry or overlapping producer
+  ran. The missing wrapper status sidecars were recorded as an artifact anomaly, but both normal
+  terminal summaries and the deterministic partial-failure contract identify exit 10.
+- The final database frontier has 12,318 symbols on August 21, including 12,162 at the canonical
+  `13:30Z` key. Legacy `/candles/batch` returned HTTP 200 and `3/3` coverage for AAPL, MSFT, and NVDA;
+  each returned 60 candles through `2026-08-21T13:30:00.000Z`. Service health remained HTTP 200,
+  no producer remained, and disk headroom finished at roughly 4.85 GiB.
+- The signed-out production page correctly showed its OAuth gate, so the isolated browser session
+  issued the exact scanner request from the production origin after the already-passing local UI
+  Playwright flow. `macdFourBarDivergence` buy/`1D` returned HTTP 200 with the completed candle
+  `2026-08-21T13:30:00.000Z` and positive `199/11,542` coverage, rather than August 6 and zero.
+  Browser inspection found no scanner 4xx/5xx, console errors, or uncaught page errors; only the
+  task browser session and recovery artifacts were removed.
 
 ---
 

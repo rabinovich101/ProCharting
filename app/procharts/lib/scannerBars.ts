@@ -174,7 +174,7 @@ interface DailyBars {
 interface CachedMacdLakeBars extends DailyBars {
   expiresAt: number;
   fetchedFor: number;
-  asOf: number | null;
+  latestTime: number | null;
 }
 
 interface ResolvedMacdLakeBars {
@@ -497,14 +497,14 @@ const writeMacdLakeBars = (
   timeframe: ScannerMacdDivergenceTimeframe,
   bars: DailyBars,
   fetchedFor: number,
-  asOf: number | null,
+  latestTime: number | null,
 ) => {
   const key = macdLakeCacheKey(symbol, timeframe);
   macdLakeBarsCache.delete(key);
   macdLakeBarsCache.set(key, {
     expiresAt: Date.now() + MACD_LAKE_CACHE_MS,
     fetchedFor,
-    asOf,
+    latestTime,
     ...bars,
   });
   while (macdLakeBarsCache.size > MACD_LAKE_CACHE_MAX_SYMBOLS) {
@@ -530,13 +530,25 @@ const readCachedMacdLakeBars = (
   return { cached, missing };
 };
 
-const alignedMacdTime = (entries: Iterable<CachedMacdLakeBars>): number | null => {
-  let aligned: number | null = null;
+const bestCoveredMacdTime = (
+  entries: Iterable<CachedMacdLakeBars>,
+  include: (entry: CachedMacdLakeBars) => boolean = () => true,
+): number | null => {
+  const coverageByTime = new Map<number, number>();
   for (const entry of entries) {
-    if (entry.asOf !== null)
-      aligned = aligned === null ? entry.asOf : Math.min(aligned, entry.asOf);
+    if (entry.latestTime !== null && include(entry)) {
+      coverageByTime.set(entry.latestTime, (coverageByTime.get(entry.latestTime) ?? 0) + 1);
+    }
   }
-  return aligned;
+  let bestTime: number | null = null;
+  let bestCoverage = 0;
+  for (const [time, coverage] of coverageByTime) {
+    if (coverage > bestCoverage || (coverage === bestCoverage && time > (bestTime ?? 0))) {
+      bestTime = time;
+      bestCoverage = coverage;
+    }
+  }
+  return bestTime;
 };
 
 const barsThroughMacdTime = (entry: CachedMacdLakeBars, asOf: number): DailyBars | null => {
@@ -590,23 +602,9 @@ const loadMacdLakeBatch = async (
     converted.set(series.symbol, fromCandles(finalCandles.slice(-SCANNER_MAX_DAILY_BARS)));
   }
 
-  const batchTimes = new Map<number, number>();
-  for (const series of result.series) {
-    if (result.asOf === null || series.latestTime !== result.asOf) continue;
-    const time = converted.get(series.symbol)?.times.at(-1);
-    if (time !== undefined) batchTimes.set(time, (batchTimes.get(time) ?? 0) + 1);
-  }
-  let batchAsOf: number | null = null;
-  let batchCoverage = 0;
-  for (const [time, coverage] of batchTimes) {
-    if (coverage > batchCoverage || (coverage === batchCoverage && time > (batchAsOf ?? 0))) {
-      batchAsOf = time;
-      batchCoverage = coverage;
-    }
-  }
-
   for (const symbol of symbols) {
-    writeMacdLakeBars(symbol, timeframe, converted.get(symbol) ?? emptyBars(), bars, batchAsOf);
+    const resolved = converted.get(symbol) ?? emptyBars();
+    writeMacdLakeBars(symbol, timeframe, resolved, bars, resolved.times.at(-1) ?? null);
   }
 };
 
@@ -642,11 +640,19 @@ const resolveMacdLakeBars = async (
   }
 
   const resolved = readCachedMacdLakeBars(symbols, bars, timeframe);
-  const asOf = alignedMacdTime(resolved.cached.values());
+  const cachedEntries = Array.from(resolved.cached.values());
+  const diagnosticAsOf = bestCoveredMacdTime(cachedEntries);
+  const usableAsOf = bestCoveredMacdTime(
+    cachedEntries,
+    (entry) =>
+      entry.times.length >= SCANNER_MACD_DIVERGENCE_MINIMUM_BARS &&
+      entry.latestTime !== null &&
+      isScannerMacdCandleFresh(timeframe, entry.latestTime, endTime),
+  );
   const usable = new Map<string, DailyBars>();
-  if (asOf !== null && isScannerMacdCandleFresh(timeframe, asOf)) {
+  if (usableAsOf !== null) {
     for (const [symbol, entry] of resolved.cached) {
-      const aligned = barsThroughMacdTime(entry, asOf);
+      const aligned = barsThroughMacdTime(entry, usableAsOf);
       if (aligned) usable.set(symbol, aligned);
     }
   }
@@ -659,7 +665,7 @@ const resolveMacdLakeBars = async (
   }
 
   return {
-    asOf,
+    asOf: usableAsOf ?? diagnosticAsOf,
     bars: usable,
     coverage: usable.size,
     requested: symbols.length,
