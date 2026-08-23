@@ -7,17 +7,169 @@ the documentation files changed by both branches.
 ## Checklist
 
 - [x] 1 · Fetch the current PR/base refs and identify the divergence and overlapping files.
-- [ ] 2 · Merge `origin/main` into the PR branch and resolve every conflict without dropping either
+- [x] 2 · Merge `origin/main` into the PR branch and resolve every conflict without dropping either
       task's architecture or review history.
-- [ ] 3 · Confirm there are no conflict markers or unintended code changes, then run proportional
+- [x] 3 · Confirm there are no conflict markers or unintended code changes, then run proportional
       type, test, lint, build, and diff validation for the merged tree.
-- [ ] 4 · Smoke-test the merged app with Playwright/browser DevTools and clean temporary artifacts.
-- [ ] 5 · Complete the review below, commit and push the resolution, verify PR #253 is mergeable, and
+- [x] 4 · Smoke-test the merged app with Playwright/browser DevTools and clean temporary artifacts.
+- [x] 5 · Complete the review below, commit and push the resolution, verify PR #253 is mergeable, and
       leave the branch clean.
 
 ## Review
 
-- Pending conflict resolution and verification.
+- Merged all 67 base-branch commits without rewriting the published PR history. The only conflicts
+  were `ARCHITECTURE.md` and `todo.md`: the resolution preserves the Admin Database Studio record,
+  replaces `main`'s older pending MACD checklist with the completed production review, and retains
+  the verified 360-minute maintenance timeout. Relative to `origin/main`, the staged tree contains
+  only the original 13 MACD task files; no Admin Studio source or design file differs.
+- Verification passed: the full Procharts test chain including 112,948 indicator checks and the
+  Admin Studio suite; all 212 market-data tests (211 pass plus one expected host-only skip); root
+  TypeScript; repository lint; market-data and Next production builds; focused MACD Chromium
+  Playwright; and staged/unstaged diff checks.
+- A separate isolated browser session loaded the merged scanner and captured the exact MACD buy/1D
+  API request at HTTP 200 with no scanner 4xx/5xx, console errors, or page errors. The local app's
+  configured service is still the pre-v2 production server, so the new client intentionally reported
+  no common candle in that mixed-version smoke test; the service and app changes deploy together.
+  The browser session, local server, and Playwright result artifact were removed afterward.
+
+---
+
+# Admin Database Studio — a Supabase Studio inside `/admin` — 2026-08-23
+
+Goal: an operations-grade database console inside the existing ProCharting admin panel that
+shows every table with its data, the relations between tables, and the full inventory of
+Postgres/Supabase features backing them.
+
+## Decision: native section, driven by the running `postgres-meta` service
+
+Two options were on the table:
+
+- **(A) Embed the self-hosted Supabase Studio** (`supabase-studio` container). Rejected: it is a
+  second credential system (Kong `basic-auth` DASHBOARD user), it is deliberately not exposed on
+  the production VM, and framing it would put a full read/write DDL console one iframe away from
+  the admin cookie. It also cannot adopt the `--admin-*` design language.
+- **(B) Build the console natively inside `/admin`, backed by `postgres-meta`.** Chosen.
+  `postgres-meta` is the _same_ introspection engine Supabase Studio itself runs on, it is already
+  up in `infra/supabase/runtime/docker-compose.yml`, and Kong already publishes it at
+  `${SUPABASE_URL}/pg/*` behind `key-auth` + the `admin` ACL group, which the service-role key the
+  admin panel already holds satisfies. Verified live against the local stack:
+  `/pg/tables?included_schemas=public` → 12 tables with `columns`, `primary_keys`, `relationships`,
+  `size`, `live_rows_estimate`, `rls_enabled`; plus `/pg/schemas`, `/pg/policies`, `/pg/indexes`,
+  `/pg/triggers`, `/pg/functions`, `/pg/extensions`, `/pg/publications`, `/pg/types`, `/pg/roles`,
+  `/pg/views`, `/pg/config`, `POST /pg/query`, and `/pg/generators/typescript` all return 200.
+
+Consequences: **zero new runtime dependencies**, no direct Postgres port exposure, one admin
+session, and the local Supabase Studio stays available untouched for power use.
+
+## Behavior contract
+
+- Every studio route sits behind the existing admin cookie gate (`requireAdminPageSession`) and the
+  existing `/admin/:path*` no-store middleware. The service-role key never leaves the server; the
+  browser never sees a Supabase credential or a raw `/pg/*` URL.
+- The studio is **read-only by default**. Data browsing issues generated `select` statements only,
+  built from identifiers validated against live introspection (never string-interpolated user
+  input). The SQL console rejects anything that is not a single read statement unless
+  `PROCHARTS_ADMIN_SQL_ALLOW_WRITES=1` is set on the deployment.
+- Row counts use `live_rows_estimate` for large tables and an exact `count(*)` only under a bounded
+  threshold, so `market_candles` (27 MB and growing) can never stall a page render.
+- Missing configuration degrades the same way `/admin/users` already does: a config panel listing
+  the exact missing environment keys, never a stack trace.
+- The section covers all schemas the operator selects — `public`, plus Supabase's own `auth`,
+  `storage`, and `realtime` — because "all the tables" includes the platform's.
+
+## Surface
+
+| Route                              | Shows                                                                                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/admin/database`                  | Overview: server version, database size, schema picker, every table with size, row estimate, column count, RLS state, and relation count                                         |
+| `/admin/database/[schema]/[table]` | One table: columns (type, nullable, default, identity, PK/FK/unique badges), incoming + outgoing relations, indexes, RLS policies, triggers, and a paginated, sortable data grid |
+| `/admin/database/relations`        | Server-rendered ERD of the FK graph, plus a constraint table                                                                                                                     |
+| `/admin/database/sql`              | Read-only SQL console with result grid and guard explanation                                                                                                                     |
+| `/admin/database/features`         | The "everything that comes with it" inventory: extensions, functions, triggers, policies, publications/realtime, roles, enum types, views, and generated TypeScript types        |
+
+## Checklist
+
+- [x] 1 · Design stage: proposal in `design/proposals/`, artboard
+      `design/gallery/components/admin-database-studio.html` covering the studio table grid, column
+      badges, ERD node/edge, and console states, promoted into `design/DESIGN.md`.
+- [x] 2 · `lib/admin-pg-meta.ts` (server-only): one authenticated transport to `${SUPABASE_URL}/pg`,
+      typed introspection readers, config resolution shared with the users page, and error shaping.
+- [x] 3 · `lib/admin-studio-sql.ts` (pure): identifier quoting, `select` builder, sort/pagination
+      clamps, and the single-read-statement guard. No `server-only` import so it stays testable.
+- [x] 4 · `lib/admin-studio-erd.ts` (pure): FK graph → layered node placement + edge geometry.
+- [x] 5 · Routes for overview, table detail, relations, SQL console, and feature inventory.
+- [x] 6 · Wire `Database` into `AdminShell` navigation with a studio sub-nav; add `admin-studio-*`
+      CSS to `app/globals.css` using the existing `--admin-*` and `--type-*` tokens only.
+- [x] 7 · Regression tests for the SQL guard, identifier quoting, pagination clamps, and ERD layout;
+      add the script to the `procharts` test chain.
+- [x] 8 · Verify: typecheck, lint, the new tests, then drive the live console with devtools
+      (console + network clean, no credential in any client payload) and remove artifacts.
+- [x] 9 · Update `ARCHITECTURE.md`, complete the review below, then commit, push, and clean.
+
+## Review
+
+**What shipped.** `/admin/database` is a four-surface database console inside the existing admin
+boundary: **Tables** (schema picker, per-table size/rows/columns/RLS/relation cards over a
+database summary), **table detail** (columns with PK/FK/unique/identity badges, a sortable and
+paginated data grid, in/out relations with their delete rules, RLS policies, indexes, triggers),
+**Relations** (server-rendered SVG ERD plus the constraint table), **SQL** (read-only console),
+and **Features** (extensions, realtime publications, roles, policies, functions, triggers, views,
+custom types).
+
+**How it reads the database.** Through `postgres-meta`, which the Supabase Docker runtime already
+runs and Kong already publishes at `${SUPABASE_URL}/pg/*` behind `key-auth` + the `admin` ACL
+group. The service-role key the admin panel already holds satisfies that group, so the studio adds
+**no runtime dependency**, opens no Postgres port, and leaves the `supabase-studio` container
+untouched and unexposed. Embedding that container was rejected: it is a second credential system,
+it is deliberately not published on the production VM, and it cannot speak the `--admin-*` design
+language.
+
+**Two data-correctness findings, both fixed.**
+
+1. `postgres-meta`'s `table.relationships` is not a list of a table's foreign keys. It reports
+   relations in *both* directions on every table and expands a composite key into the
+   cross-product of its columns — `strategy_backtest_results` returned 8 entries for what is one
+   outgoing and one incoming constraint, and the column badges pointed at the wrong target
+   columns. `listForeignKeys` now reads `pg_constraint` directly, returning one row per constraint
+   with the column pairs in their real order plus update/delete rules.
+2. Planner row estimates read 0 for every table on a database that has never been analyzed, so
+   every card said `~0`. The overview now counts all tables at or under 64 MB in one batched
+   `union all` (bounded to 60 tables) and keeps the estimate only for larger ones —
+   `market_candles` shows its real 162,448 rows.
+
+**Read-only by contract.** The console guard masks comments and string literals before checking
+that the input is a single read statement, then wraps it in a 500-row cap; writes, DDL, session
+changes, `into`, multi-statement scripts and host-reading functions (`pg_read_file`, `pg_sleep`,
+`dblink`, …) are rejected before Postgres sees them. Verified live against the running database:
+reads, aggregates and `explain` ran, `select * from public.market_candles` came back capped at 500
+rows, and all ten hostile inputs were refused. Data browsing never interpolates request input into
+SQL — identifiers are validated against live introspection and quoted. Password hashes and
+one-time token columns render as `••••••••` (26 masked cells on `auth.users`). The SQL server
+action re-verifies the admin session itself, because server actions are their own endpoints.
+
+**Design flow.** Proposal → artboard (`design/gallery/components/admin-database-studio.html`) →
+promotion into `design/DESIGN.md` (new "Admin console" chapter, `colors-admin` + `components-admin`
+frontmatter, two new tokens `--admin-select` and `--admin-mono-ink`) → app code. The console is
+recorded as a deliberately single-theme system, separate from the terminal palette. Both grep
+gates pass on the new CSS: no hardcoded colors and no raw `font-size`/`font-weight` — everything
+resolves through `--admin-*` and `--type-*`. App ↔ gallery parity was measured, not eyeballed:
+computed background, border, radius, height, size and weight match on every shared selector, and
+the *rendered* mono face is identical in both (canvas `measureText` 122.4px), which is the check
+the font blind spot in this repo requires.
+
+**Verification.** `tsc --noEmit` and `eslint` clean. New `tests/admin-studio.test.mts` (wired into
+the `procharts` test chain as `test:admin-studio`) covers identifier quoting, the row/count/batch
+builders and their clamps, literal masking, 17 rejected statements plus the allowed forms,
+sensitive-column masking, cell/byte/row formatting, and ERD layout including composite-key merging,
+self-references, cross-schema targets, label containment and empty input. All five routes render
+200 against the live stack with real data.
+
+**Not done / notes.** Visual verification used server-rendered snapshots of the authenticated
+pages (assets rewritten to the dev origin) rather than a logged-in browser session: injecting the
+admin session cookie into the automated browser was blocked by the sandbox, and typing the admin
+password into the login form is not something this session will do. Everything asserted above was
+measured on the real rendered output. The studio is read-only; no write path was built, and
+`PROCHARTS_ADMIN_SQL_ALLOW_WRITES` was intentionally *not* implemented — the guard has no bypass.
 
 ---
 

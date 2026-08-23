@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProChartingLogo } from "@/components/brand-logo";
 
-type AdminSection = "users" | "settings";
+type AdminSection = "users" | "database" | "settings";
 
 interface AdminShellProps {
   children: ReactNode;
@@ -17,6 +17,8 @@ interface AdminPageHeroProps {
     value: string;
   }>;
   title: string;
+  /** Long identifiers (a qualified table name) need the mono, wrapping title. */
+  titleVariant?: "display" | "identifier";
 }
 
 const ADMIN_NAV_ITEMS: Array<{
@@ -30,6 +32,12 @@ const ADMIN_NAV_ITEMS: Array<{
     href: "/admin/users",
     id: "users",
     label: "Users",
+  },
+  {
+    description: "Tables, relations, and database features",
+    href: "/admin/database",
+    id: "database",
+    label: "Database",
   },
   {
     description: "Credentials and access controls",
@@ -82,12 +90,18 @@ export function AdminTopbar({ active }: { active: AdminSection }) {
   );
 }
 
-export function AdminPageHero({ description, eyebrow, meta, title }: AdminPageHeroProps) {
+export function AdminPageHero({
+  description,
+  eyebrow,
+  meta,
+  title,
+  titleVariant = "display",
+}: AdminPageHeroProps) {
   return (
     <header className="admin-page-hero">
       <div className="admin-page-copy">
         <span className="admin-eyebrow">{eyebrow}</span>
-        <h1>{title}</h1>
+        <h1 className={titleVariant === "identifier" ? "is-identifier" : undefined}>{title}</h1>
         <p>{description}</p>
       </div>
 

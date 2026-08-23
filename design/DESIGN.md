@@ -776,6 +776,138 @@ components:
     backgroundColor: "{colors.accent}"
     border: "1px solid {colors.accent}"
     tick: "{colors.accent-contrast}"
+
+# ---------------------------------------------------------------------------
+# Admin console — a SEPARATE, single-theme system from the terminal above.
+# Lives at /admin; mirrors app/procharts/app/globals.css -> .admin-shell and
+# design/tokens.css -> .admin-scope. Never mix these with {colors.*}.
+# ---------------------------------------------------------------------------
+colors-admin:
+  admin-bg: "#101316"
+  admin-ink: "#f7faf9"
+  admin-muted: "#9fa9a5"
+  admin-soft: "#cbd5d0"
+  admin-panel: "#181d20"
+  admin-panel-raised: "#20272a"
+  admin-panel-muted: "#14181b"
+  admin-border: "rgba(213, 222, 218, 0.14)"
+  admin-border-strong: "rgba(213, 222, 218, 0.26)"
+  admin-green: "#9be564"
+  admin-blue: "#78c7ff"
+  admin-yellow: "#f0c866"
+  admin-red: "#ff8585"
+  admin-select: "rgba(120, 199, 255, 0.16)"
+  admin-mono-ink: "#d7e4dd"
+
+components-admin:
+  admin-studio-subnav:
+    backgroundColor: "{colors-admin.admin-panel-muted}"
+    border: "1px solid {colors-admin.admin-border}"
+    rounded: 10px
+    padding: 6px
+    gap: 6px
+  admin-studio-subnav-link:
+    height: 34px
+    padding: "0 14px"
+    textColor: "{colors-admin.admin-muted}"
+    typography: "{typography.control}" uppercase
+    rounded: 8px
+  admin-studio-subnav-link-hover:
+    backgroundColor: "{colors-admin.admin-panel-raised}"
+    border: "1px solid {colors-admin.admin-border-strong}"
+    textColor: "{colors-admin.admin-ink}"
+  admin-studio-subnav-link-current:
+    backgroundColor: "{colors-admin.admin-select}"
+    border: "1px solid color-mix(in srgb, {colors-admin.admin-blue} 40%, transparent)"
+    textColor: "{colors-admin.admin-ink}"
+  admin-studio-subnav-link-focused:
+    outline: "2px solid {colors-admin.admin-blue}"
+    outlineOffset: 2px
+  admin-studio-schema:
+    height: 26px
+    padding: "0 10px"
+    backgroundColor: "{colors-admin.admin-panel}"
+    border: "1px solid {colors-admin.admin-border}"
+    rounded: "{rounded.pill}"
+    textColor: "{colors-admin.admin-soft}"
+    count: mono "{typography.mono-dense}" "{colors-admin.admin-muted}"
+  admin-studio-schema-current:
+    backgroundColor: "{colors-admin.admin-select}"
+    border: "1px solid color-mix(in srgb, {colors-admin.admin-blue} 40%, transparent)"
+    count: "{colors-admin.admin-blue}"
+  admin-studio-card:
+    backgroundColor: "{colors-admin.admin-panel}"
+    border: "1px solid {colors-admin.admin-border}"
+    rounded: 10px
+    padding: 16px
+    gap: 10px
+    minWidth: 268px
+    title: mono "{typography.body-dense-strong}" "{colors-admin.admin-ink}"
+    metricLabel: "{typography.micro-cap}" 700 uppercase "{colors-admin.admin-muted}"
+    metricValue: mono "{typography.price-mono}" "{colors-admin.admin-mono-ink}"
+  admin-studio-card-hover:
+    backgroundColor: "{colors-admin.admin-panel-raised}"
+    border: "1px solid {colors-admin.admin-border-strong}"
+  admin-studio-pill:
+    height: 22px
+    padding: "0 8px"
+    rounded: "{rounded.pill}"
+    backgroundColor: "{colors-admin.admin-panel-muted}"
+    border: "1px solid {colors-admin.admin-border}"
+    typography: "{typography.label-dense}" 600
+    tones: "good={colors-admin.admin-green} warn={colors-admin.admin-yellow} danger={colors-admin.admin-red} info={colors-admin.admin-blue}"
+  admin-studio-badge:
+    height: 18px
+    padding: "0 6px"
+    rounded: "{rounded.xs}"
+    typography: "{typography.micro-cap}" 700 uppercase
+    tones: "pk={colors-admin.admin-yellow} fk={colors-admin.admin-blue} unique={colors-admin.admin-green}"
+  admin-studio-table:
+    backgroundColor: "{colors-admin.admin-panel}"
+    cellPadding: "8px 10px"
+    rowBorder: "1px solid {colors-admin.admin-border}"
+    typography: "{typography.control-light}"
+    headerBackground: "{colors-admin.admin-panel-muted}"
+    headerTypography: "{typography.micro-cap}" 700 uppercase "{colors-admin.admin-muted}"
+    headerSticky: true
+    monoCell: mono "{colors-admin.admin-mono-ink}"
+    nullCell: italic "{colors-admin.admin-muted}"
+  admin-studio-table-row-hover:
+    backgroundColor: "{colors-admin.admin-panel-raised}"
+  admin-studio-erd-node:
+    fill: "{colors-admin.admin-panel}"
+    headerFill: "{colors-admin.admin-panel-raised}"
+    stroke: "{colors-admin.admin-border-strong}"
+    rounded: 8px
+    title: "{typography.label-dense}" 700 "{colors-admin.admin-ink}"
+    column: mono "{typography.micro-cap}" "{colors-admin.admin-mono-ink}"
+    keyColumn: "{colors-admin.admin-yellow}"
+  admin-studio-erd-edge:
+    stroke: "{colors-admin.admin-blue}"
+    strokeWidth: 1.25
+    opacity: 0.75
+    endpointDot: 3px "{colors-admin.admin-blue}"
+    label: mono "{typography.micro-cap}" "{colors-admin.admin-muted}"
+  admin-studio-editor:
+    minHeight: 132px
+    padding: 12px
+    backgroundColor: "{colors-admin.admin-panel-muted}"
+    border: "1px solid {colors-admin.admin-border}"
+    rounded: 10px
+    typography: mono "{typography.mono-cell}" 1.55 "{colors-admin.admin-mono-ink}"
+  admin-studio-notice:
+    padding: "10px 12px"
+    backgroundColor: "{colors-admin.admin-panel}"
+    border: "1px solid {colors-admin.admin-border}"
+    borderLeft: "3px solid <tone>"
+    rounded: 8px
+    typography: "{typography.control-light}" "{colors-admin.admin-soft}"
+  admin-studio-empty:
+    padding: 24px
+    border: "1px dashed {colors-admin.admin-border-strong}"
+    backgroundColor: "{colors-admin.admin-panel-muted}"
+    textColor: "{colors-admin.admin-muted}"
+    align: center
 ---
 
 # ProCharting Design System
@@ -1637,6 +1769,62 @@ and the gutter in both polarities — and the caret goes; the ink stays
   negative hairline. Loud enough to stop a scan, quiet enough to sit above data
   without becoming the subject. `notice-warn` is the same construction one step down.
 - `pager`: 40px footer, count in `{typography.mono-dense}`, prev/next at 28px.
+
+## Admin console — the operations surface
+
+`/admin` is **not** the terminal. It is a separate, deliberately single-theme
+system: a fixed dark operations console with its own palette (`{colors-admin.*}`,
+scoped to `.admin-shell` in the app and `.admin-scope` in the gallery). It has
+never shipped a light variant, and the database studio does not introduce one —
+that omission is a decision, not drift. The two-accent lime/pink rule above
+governs the terminal only; the console's semantic inks are green (healthy),
+yellow (attention), red (blocked) and blue (informational and *current*).
+
+The console's state grammar mirrors the terminal's with console values:
+rest = `{colors-admin.admin-panel}` · hover = `{colors-admin.admin-panel-raised}`
++ `{colors-admin.admin-border-strong}` · current/selected =
+`{colors-admin.admin-select}` + a 40% blue hairline · keyboard focus = a 2px
+`{colors-admin.admin-blue}` outline at 2px offset · disabled = 45% opacity.
+
+### Database studio
+
+Drawn in `design/gallery/components/admin-database-studio.html`; implemented at
+`/admin/database`. It renders every table with its data, the relations between
+tables, and the Postgres/Supabase feature inventory behind them.
+
+- **`admin-studio-subnav`** — the section's own row of pill links under the
+  existing `admin-topbar`. Current section carries the blue wash, never a
+  different type weight.
+- **`admin-studio-schema`** — schema switch; the table count rides in mono at
+  11px and turns blue when the schema is current, so the row reads as data.
+- **`admin-studio-card`** — one card per table: mono name, RLS pill, and three
+  mono metrics (rows, size, columns) on a 3-column grid. Row estimates are
+  prefixed `~` when they come from the planner rather than an exact count.
+- **`admin-studio-pill` / `admin-studio-badge`** — the pill carries table-level
+  state (RLS on/off, relation count); the badge carries column-level key roles
+  (PK yellow, FK blue, unique green). A `public` table with RLS off is
+  `warn`, because on this deployment that is a finding, not a neutral fact.
+- **`admin-studio-table`** — the shared dense ledger for columns, data rows,
+  policies, indexes and every inventory list. Sticky header, mono data cells one
+  step calmer than labels (`{colors-admin.admin-mono-ink}`), and `NULL` rendered
+  as an italic muted keyword so it can never be mistaken for the text "null".
+- **`admin-studio-erd-node` / `-edge`** — server-rendered SVG. Nodes are panel
+  boxes with a raised header; key columns take the yellow ink; edges are blue
+  1.25px curves with endpoint dots and a mono constraint label.
+- **`admin-studio-editor` / `admin-studio-notice`** — the read-only SQL console
+  and its guard messages. The `info` notice states the read-only contract on
+  every render; the `danger` notice names the rejected keyword.
+
+**Density:** cards on a 268px minimum track, 12px grid gap; ledger cells 8/10px;
+pills 22px; badges 18px; sub-nav 34px. Nothing in the console grows padding to
+fill space — it drops columns instead.
+
+**Type:** the console owns no font sizes. Every rule resolves through the shared
+`{typography.*}` tokens — chrome on `{typography.control}`, ledger body on
+`{typography.control-light}`, column and metric labels on `{typography.micro-cap}`,
+mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL editor on
+`{typography.mono-cell}` — so the same grep gate that guards the terminal
+(`font-(size|weight): [0-9]` must return nothing) guards the console too.
 
 ## Do's and Don'ts
 
