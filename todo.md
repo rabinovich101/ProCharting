@@ -1,79 +1,65 @@
-# MACD four-bar price divergence indicator — 2026-08-23
+# Remove the chart earnings-event feature — 2026-08-23
 
-The recording shows ORCL on the weekly chart with two negative MACD histogram waves
-circled. The newer red wave is shallower (its values are numerically greater, closer to
-zero) while price makes a lower low. The requested green case is the exact inverse:
-positive momentum makes a lower high while price makes a higher high.
+Roll back everything introduced by `9e61b1a feat(chart): add TradingView-style earnings
+markers` (plus its follow-up `187247e` and the uncommitted edits still sitting on top of
+it), so the chart no longer fetches, renders, or documents stock earnings events.
 
-## Behavior contract
+## Scope decisions
 
-- A histogram **wave** is one uninterrupted run on the same side of zero. A zero value
-  follows the app's existing MACD coloring and belongs to the positive/green side.
-- Compare the newest rolling four bars in the current wave with the **final four bars of
-  the immediately previous wave of the same sign**. A same-sign wave shorter than four
-  bars is not skipped; it makes the next comparison ineligible.
-- Bullish/red divergence requires each current histogram bar to be strictly greater
-  (shallower) than its chronological counterpart and the current wave's price low to be
-  strictly below the prior negative wave's price low.
-- Bearish/green divergence requires each current histogram bar to be strictly lower than
-  its chronological counterpart and the current wave's price high to be strictly above
-  the prior positive wave's price high.
-- Emit only the first qualifying marker in each wave. Anchor it to the candle that owns
-  the latest wave price extreme known when the condition first confirms: a green
-  up-triangle below the bullish low or a red down-triangle above the bearish high. The
-  marker stays at that first-confirmed location if the wave later extends.
-- Missing or non-finite histogram data resets current and previous wave history so the
-  detector never compares across a data gap.
-- The detector uses the selected MACD source, fast/slow/signal lengths, and oscillator and
-  signal MA types. It does not alter the existing MACD indicator.
-
-## Implementation decisions
-
-- Register a separate built-in `MACD 4-Bar Divergence` price overlay. Existing price-pane
-  indicators already own chart markers, so this requires no new canvas path or React state.
-- Keep the detector as a pure exported helper in `lib/indicators.ts`; one forward pass is
-  sufficient and adds no extra React render or browser-side data fetch.
-- Reuse the existing MACD calculation and indicator settings UI. Only the new definition,
-  formula branch, formula metadata, and focused tests should change.
-- Preserve the unrelated in-flight earnings-event changes already present in the worktree.
+- **Removed:** the `/api/stocks/earnings` route, the `earnings-events` pure helpers, the
+  `useStockEarningsEvents` hook, the `EarningsEventMarkers` overlay and its ChartWorkspace
+  wiring, `STOCK_EARNINGS_ENDPOINT`, the `chart-earnings-*` CSS, the `--chart-event-*`
+  tokens, the unit suite and its package script, the Playwright earnings specs and their
+  route mock, and the earnings design-system entry, gallery card, gallery preview, QA
+  section, and architecture chapter.
+- **Kept:** the scanner's `earningsDate` / `earningsNextDate` filters and columns, the
+  TradingView `price_earnings_ttm` / `earnings_per_share_*` fundamentals, and the `fund-pe`
+  indicator. Those belong to the screener, predate this feature, and were untouched by it.
+- **Kept:** the wheel listener now attaching to `.chart-pane-stack` instead of the raw
+  canvas. It is zoom-behavior code that later commits build on; only its earnings wording
+  is dropped.
 
 ## Checklist
 
-- [x] 1 · Inspect the recording and map the demonstrated red-wave relationship to the
-      symmetric green rule.
-- [x] 2 · Trace indicator registration, MACD calculation, settings, marker painting, and
-      registry tests; choose the existing price-overlay marker path.
-- [x] 3 · Implement the pure four-bar wave detector with strict histogram and price tests,
-  previous-wave tracking, and one signal per wave.
-- [x] 4 · Register `MACD 4-Bar Divergence`, wire MACD inputs and bullish/bearish colors,
-  and expose it through the existing indicator catalog.
-- [x] 5 · Add deterministic unit coverage for bullish, bearish, rejected, short-wave,
-  rolling-window, no-duplicate, settings-label, and registry behavior.
-- [x] 6 · Run the focused indicator suite, lint/typecheck, and the relevant broader tests.
-- [x] 7 · Verify in the running app with Playwright and browser developer tools: search,
-      add, render, settings, both color schemes where fixture data permits, and console/network.
-- [x] 8 · Update `ARCHITECTURE.md`, review the final diff, remove temporary browser/video
-      artifacts, commit only task-owned files, push the branch, and report any unrelated dirty
-      files that necessarily remain.
+- [x] 1 · Delete the earnings-only source, route, test, and gallery files.
+- [x] 2 · Unwire ChartWorkspace: imports, pane inputs, hook call, and overlay render.
+- [x] 3 · Drop `STOCK_EARNINGS_ENDPOINT` and the `chart-earnings-*` CSS block.
+- [x] 4 · Drop the `--chart-event-*` tokens and the gallery preview CSS block.
+- [x] 5 · Remove the package.json test script and the earnings Playwright specs/mock hook.
+- [x] 6 · Remove the ARCHITECTURE, DESIGN, gallery index, and design-qa sections.
+- [x] 7 · Verify: grep clean, lint, typecheck, full unit suite, production build.
+- [x] 8 · Verify in the running app with Playwright + devtools that stock charts render
+      with no earnings markers, no `/api/stocks/earnings` request, and no console errors.
+- [x] 9 · Clean artifacts, commit, push.
 
 ## Review
 
-- Added the separate `MACD 4-Bar Divergence` price overlay without changing the existing
-  MACD pane. Its pure detector tracks same-sign histogram waves in one forward pass,
-  compares strict chronological four-bar windows, evaluates whole-wave price extrema,
-  resets across data gaps, and emits one fixed bullish or bearish marker per wave.
-- Reused the built-in indicator catalog, MACD calculation inputs, price-marker renderer,
-  legend, settings dialog, and saved-layout model. The React surface adds only a derived
-  formula check; there is no new component state, effect, request, or rendering path.
-- Added deterministic unit coverage for both directions and the rejection, rolling,
-  short-wave, gap, price-extreme, tie, non-repainting, settings-label, and catalog cases.
-  `pnpm test:indicators` passed all 112,946 checks; `pnpm run typecheck:test`, lint, the
-  complete `pnpm test` chain, and the production build also passed.
-- Added an authenticated Chromium flow that searches for and adds the indicator, verifies
-  its price legend and settings action, checks every shared MACD input and both marker
-  colors, and asserts that no browser page or console errors occurred. The focused run
-  passed. A pre-existing broad catalog test still assumes signed-out indicator access and
-  times out at the account gate; the focused test uses the supported authenticated path.
-- Updated the indicator architecture contract and removed task-generated browser and
-  Playwright artifacts. Pre-existing earnings-event edits and the untracked `output/`
-  directory were deliberately preserved and excluded from this task.
+- Deleted the six earnings-only files: the `/api/stocks/earnings` route, `earnings-events.ts`,
+  `use-stock-earnings-events.ts`, `earnings-event-markers.tsx`, `earnings-events.test.mts`, and
+  the `design/gallery/components/earnings-events.html` artboard.
+- Unwired ChartWorkspace back to its pre-feature shape: both imports, `earningsPaneInputs`,
+  the `useStockEarningsEvents` call, and the marker branch in `renderPaneOverlays` are gone, so
+  that helper is again a plain arrow returning `<PaneOverlays />`. The wheel listener still binds
+  to `.chart-pane-stack`; only its earnings wording was dropped, because later zoom work builds
+  on that binding and reverting it would regress unrelated behavior.
+- Removed `STOCK_EARNINGS_ENDPOINT`, the 179-line `chart-earnings-*` CSS block, the six
+  `--chart-event-*` declarations in `app/globals.css`, the three in `design/tokens.css`, the
+  `test:earnings-events` script and its place in the `test` chain, the two Playwright earnings
+  specs with their `getEarningsEvents` mock hook and route, the `earnings-event-*` design-system
+  entries, the gallery card, the gallery preview CSS, the `design-qa.md` section, and the
+  `## Stock Earnings Events` architecture chapter.
+- Left the screener's earnings surface untouched: `earningsDate` / `earningsNextDate` filters and
+  presets, the TradingView `price_earnings_ttm` and `earnings_per_share_*` fundamentals, and the
+  `fund-pe` indicator. Those predate this feature and were not part of its commit.
+- Verified: `pnpm -w run typecheck` and lint clean, the full `pnpm test` chain exits 0, and the
+  production build succeeds with `/api/stocks/earnings` absent from the route manifest. The live
+  route now 404s and the running app fires no earnings request, renders no earnings DOM, and
+  resolves no `--chart-event-*` token.
+- Playwright: all 11 remaining `stock-symbols.spec.ts` tests pass (13 before; the 2 earnings tests
+  were removed), and `indicator-pane-sizes`, `dismiss-layer`, `drawing-timeframe-anchors`,
+  `undo-redo`, and `bar-replay` pass. The one failure seen there — `undo-redo` stock navigation
+  picking `MSFTUSDT` over `MSFT` — reproduces identically at `HEAD`: it is a pre-existing
+  cold-`.next` race in the spec's `selectStock` helper, where the first-hit compile of
+  `/api/stocks/search` lets a crypto option win the `hasText` match.
+- Browser and Playwright artifacts were removed. The untracked `output/` directory is unrelated
+  and left in place.

@@ -29,9 +29,6 @@ colors:
   positive: "#c2ef4e"
   negative: "#fa7faa"
   warn: "#fae07a"
-  chart-event-positive: "#089981"
-  chart-event-negative: "#f23645"
-  chart-event-estimated: "#a855f7"
   positive-dense: "#c2ef4e"
   negative-dense: "#fa7faa"
   warn-dense: "#fae07a"
@@ -54,9 +51,6 @@ colors-light:
   positive: "#16846d"
   negative: "#c84274"
   warn: "#b98a12"
-  chart-event-positive: "#089981"
-  chart-event-negative: "#f23645"
-  chart-event-estimated: "#7c3aed"
   positive-dense: "#0f6f5d"
   negative-dense: "#ad285b"
   warn-dense: "#7a5a00"
@@ -399,28 +393,6 @@ components:
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 6px
     marginTop: 6px
-  earnings-event-marker:
-    size: 22px
-    baselineGap: 2px
-    positiveColor: "{colors.chart-event-positive}"
-    negativeColor: "{colors.chart-event-negative}"
-    estimatedColor: "{colors.chart-event-estimated}"
-    visibility: "all markers visible at barSpacing >= 2px; entire layer absent below"
-  earnings-event-marker-selected:
-    backgroundColor: currentColor
-    textColor: "{colors.surface-light}"
-  earnings-event-marker-focused:
-    outline: "2px solid {colors.focus-ring}"
-    outlineOffset: 1px
-    rounded: "{rounded.md}"
-  earnings-event-card:
-    backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, {colors.surface-0})"
-    border: "1px solid color-mix(in srgb, currentColor 34%, {colors.border-subtle})"
-    rounded: "{rounded.xs}"
-    shadow: "{shadow-menu}"
-    width: 300px
-    padding: 12px 12px 16px
-    markerGap: 10px
   price-flash:
     padding: 2px 4px
     margin: -2px -4px
@@ -1316,26 +1288,6 @@ Friday.
   The glyph sits in the row's leading 12px marker track — the row is a grid, so a
   glyph anywhere else costs the ticker its width — and appears only when the session
   is **not** regular: an open market is the assumption, not news.
-
-### Earnings events (`earnings-event-*`)
-
-Stock price panes mark quarterly reports with a 22×22 outlined `E` shield. Its centre is the
-event candle's logical x-coordinate and its bottom edge sits exactly 2px above the plot/time-scale
-boundary. Reported beats use `{colors.chart-event-positive}`, misses use
-`{colors.chart-event-negative}`, and future/estimated reports use
-`{colors.chart-event-estimated}`; every state keeps the same shield geometry. The badge fills with
-its semantic color only while selected, using light ink for the `E`.
-
-Density is one deterministic switch shared by every interval: the complete marker layer renders at
-`barSpacing >= 2 CSS px` and is absent below it. Crossing the boundary repaints immediately with no
-fade, scale transition, or hysteresis. Hover alone does not change or open a marker. Click opens the
-card; keyboard focus may expose the same information, and `Escape`, outside press, symbol/interval
-change, or pan/zoom closes it.
-
-The floating card is 300px wide, centred 10px above the active marker and clamped 6px inside the
-plot edges. It uses the floating-menu surface, `{rounded.xs}`, `{shadow-menu}`, and 12px side/top plus
-16px bottom padding. EPS and revenue reported/estimate/surprise values use tabular numerals. The
-marker remains the signature element; the card stays quiet and data-dense.
 
 ### Price flash (`price-flash`)
 
