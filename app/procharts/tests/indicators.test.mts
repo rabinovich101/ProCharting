@@ -18,6 +18,7 @@ import {
   calculateRsiValues,
   averageTrueRangeValues,
   calculateMacdSeries,
+  calculateMacdFourBarDivergenceMarkers,
   calculateStochasticRaw,
   calculateDmiSeries,
   calculateSupertrendSeries,
@@ -353,6 +354,158 @@ for (const [atrPeriod, factor] of [
     if (v !== null) signal[validIdx[k]] = v;
   });
   assertSeriesEqual(macd.signal, signal, 'MACD signal');
+}
+
+// ---------- MACD four-bar price divergence ----------
+
+const makeDivergenceCandles = (lows: number[], highs = lows.map((low) => low + 20)): Candle[] =>
+  lows.map((low, index) => ({
+    time: index,
+    open: low + 2,
+    high: highs[index],
+    low,
+    close: low + 3,
+    volume: 1,
+  }));
+
+const assertDivergenceMarkers = (
+  actual: ReturnType<typeof calculateMacdFourBarDivergenceMarkers>,
+  expected: unknown,
+  label: string
+) => {
+  const actualJson = JSON.stringify(actual);
+  const expectedJson = JSON.stringify(expected);
+  assert(actualJson === expectedJson, `${label}: expected ${expectedJson}, got ${actualJson}`);
+};
+
+{
+  // The fifth current bar makes a still-lower low after confirmation. The first marker
+  // remains fixed, so the indicator neither duplicates nor repaints the signal.
+  const histogram = [null, -8, -7, -6, -5, 1, 1, 1, 1, -4, -3, -2, -1, -0.5];
+  const lows = [50, 104, 103, 102, 101, 110, 110, 110, 110, 100, 99, 97, 98, 90];
+  const markers = calculateMacdFourBarDivergenceMarkers(
+    makeDivergenceCandles(lows),
+    histogram,
+    '#00aa00',
+    '#aa0000'
+  );
+  assertDivergenceMarkers(
+    markers,
+    [{ index: 11, price: 97, shape: 'triangleUp', color: '#00aa00', position: 'below' }],
+    'bullish strict four-bar divergence'
+  );
+}
+
+{
+  // Zero follows the renderer's green-side convention. Equal highs anchor to the latest
+  // occurrence, while the later higher high cannot move an already confirmed marker.
+  const histogram = [8, 7, 6, 5, -1, -1, -1, -1, 4, 3, 2, 0, 0.5];
+  const highs = [97, 98, 99, 100, 90, 90, 90, 90, 101, 104, 102, 104, 200];
+  const markers = calculateMacdFourBarDivergenceMarkers(
+    makeDivergenceCandles(highs.map((high) => high - 20), highs),
+    histogram,
+    '#00aa00',
+    '#aa0000'
+  );
+  assertDivergenceMarkers(
+    markers,
+    [{ index: 11, price: 104, shape: 'triangleDown', color: '#aa0000', position: 'above' }],
+    'bearish strict four-bar divergence'
+  );
+}
+
+{
+  // The total is shallower, but the third current bar loses its chronological comparison.
+  const histogram = [-8, -7, -6, -5, 1, -4, -3, -7, -1];
+  const lows = [104, 103, 102, 101, 110, 100, 99, 98, 97];
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [],
+    'aggregate-only histogram strength is rejected'
+  );
+}
+
+{
+  const histogram = [-8, -7, -6, -5, 1, -4, -3, -6, -1];
+  const lows = [104, 103, 102, 101, 110, 100, 99, 98, 97];
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [],
+    'equal histogram values do not satisfy a strict comparison'
+  );
+}
+
+{
+  const histogram = [-8, -7, -6, -5, 1, -4, -3, -2, -1];
+  const lows = [104, 103, 102, 101, 110, 110, 109, 108, 101];
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [],
+    'an equal price low does not satisfy strict divergence'
+  );
+}
+
+{
+  // The first current window fails. The shifted window qualifies one bar later, while
+  // its price marker remains anchored to the earlier full-wave low.
+  const histogram = [-8, -7, -6, -5, 1, -9, -4, -3, -2, -1];
+  const lows = [104, 103, 102, 101, 110, 90, 110, 109, 108, 107];
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [{ index: 5, price: 90, shape: 'triangleUp', color: '#26a69a', position: 'below' }],
+    'rolling current window uses the full current-wave price extreme'
+  );
+}
+
+{
+  // The three-bar middle negative wave is the immediately previous red wave. It cannot
+  // be skipped in favor of an older eligible wave.
+  const histogram = [-8, -7, -6, -5, 1, -2, -2, -2, 1, -1, -1, -1, -1];
+  const lows = histogram.map((_, index) => 30 - index);
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [],
+    'a short same-sign wave invalidates the older reference'
+  );
+}
+
+for (const invalidValue of [null, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+  const histogram = [-8, -7, -6, -5, 1, invalidValue, -4, -3, -2, -1];
+  const lows = histogram.map((_, index) => 30 - index);
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [],
+    `invalid histogram gap ${String(invalidValue)} resets history`
+  );
+}
+
+{
+  // Price is lower than the prior wave's final-four low, but not its earlier whole-wave low.
+  const histogram = [-20, -8, -7, -6, -5, 1, -4, -3, -2, -1];
+  const lows = [80, 104, 103, 102, 101, 110, 100, 99, 98, 97];
+  assertDivergenceMarkers(
+    calculateMacdFourBarDivergenceMarkers(makeDivergenceCandles(lows), histogram),
+    [],
+    'previous price comparison uses the whole histogram wave'
+  );
+}
+
+{
+  const definition = getIndicatorDefinition('macd-four-bar-divergence');
+  assert(definition.pane === 'price', 'MACD four-bar divergence is a price overlay');
+  assert(definition.formula === 'macd-four-bar-divergence', 'MACD divergence uses its detector formula');
+  assert(
+    getIndicatorColorLabel(definition.formula, 'color') === 'Bullish marker color',
+    'MACD divergence labels its bullish color'
+  );
+  assert(
+    getIndicatorColorLabel(definition.formula, 'secondaryColor') === 'Bearish marker color',
+    'MACD divergence labels its bearish color'
+  );
+  assert(
+    getIndicatorLegendSuffix(definition, definition.defaults) === '12 26 9',
+    'MACD divergence legend exposes its MACD lengths'
+  );
 }
 
 {
@@ -2398,7 +2551,7 @@ INDICATOR_DEFINITIONS.forEach((definition) => {
 
   if (definition.formula === 'fundamental') {
     assert(computed.noData === true, `${definition.id}: fundamental flags noData`);
-  } else if (definition.formula !== 'volume') {
+  } else if (definition.formula !== 'volume' && definition.formula !== 'macd-four-bar-divergence') {
     assert(hasValue, `${definition.id}: produced at least one value`);
   }
 });
