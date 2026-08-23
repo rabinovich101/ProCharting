@@ -17,11 +17,26 @@ import {
   type BacktestTradeSort,
 } from './backtests.ts';
 import type { BacktestExportFormat } from './backtest-export.ts';
-import { clearSeriesUnavailable, healthCheck, upsertCandles, type Db } from './db.ts';
+import {
+  clearSeriesUnavailable,
+  healthCheck,
+  selectBestCoveredCandleTime,
+  selectLatestCandlesForSymbols,
+  upsertCandles,
+  type Db,
+} from './db.ts';
 import { getLakeCandles } from './gapfill.ts';
-import { isInterval } from './intervals.ts';
+import { isInterval, type Interval } from './intervals.ts';
+import { settledCandleBatchEndTime } from './candle-batch-settlement.ts';
 import { config } from './config.ts';
-import { dedupeAndSort, isVenue, toTuple, validateCandle, type Candle } from './types.ts';
+import {
+  dedupeAndSort,
+  isVenue,
+  toTuple,
+  validateCandle,
+  type Candle,
+  type Venue,
+} from './types.ts';
 import { loadBacktestUniverse } from './universe.ts';
 import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
 import {
@@ -34,6 +49,13 @@ import {
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 export const BACKTEST_CREATE_MAX_BODY_BYTES = 128 * 1024;
 export const PROSCRIPT_SCREEN_MAX_BODY_BYTES = 256 * 1024;
+export const CANDLE_BATCH_MAX_BODY_BYTES = 64 * 1024;
+export const CANDLE_BATCH_MAX_SYMBOLS = 200;
+export const CANDLE_BATCH_MAX_BARS = 500;
+export const CANDLE_BATCH_MAX_WORK = 50_000;
+export const CANDLE_BATCH_MAX_IN_FLIGHT = 4;
+let candleBatchesInFlight = 0;
+const candleBatchReads = new WeakMap<Db, Map<string, Promise<unknown>>>();
 const PROSCRIPT_SCREEN_MAX_IN_FLIGHT = 2;
 let proscriptScreensInFlight = 0;
 const MAX_INGEST_ROWS = 50_000;
@@ -51,6 +73,7 @@ const sendJson = (
 };
 
 class RequestBodyTooLargeError extends Error {}
+class CandleBatchValidationError extends Error {}
 
 const readBody = (request: http.IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -131,6 +154,195 @@ const sendBacktestError = (res: http.ServerResponse, error: unknown) => {
   }
   console.error('[market-data] backtest request failed:', error);
   return sendJson(res, 500, { error: 'Backtest request failed.' });
+};
+
+interface CandleBatchRequest {
+  venue: Venue;
+  symbols: string[];
+  interval: Interval;
+  limit: number;
+  endTime: number;
+}
+
+const CANDLE_BATCH_FIELDS = new Set(['venue', 'symbols', 'interval', 'limit', 'endTime']);
+
+const parseCandleBatchRequest = (value: unknown): CandleBatchRequest => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CandleBatchValidationError('Expected a JSON object.');
+  }
+  const body = value as Record<string, unknown>;
+  const unknownField = Object.keys(body).find((field) => !CANDLE_BATCH_FIELDS.has(field));
+  if (unknownField) {
+    throw new CandleBatchValidationError(`Unknown field: ${unknownField}.`);
+  }
+
+  if (typeof body.venue !== 'string' || !isVenue(body.venue)) {
+    throw new CandleBatchValidationError(`Invalid venue "${String(body.venue ?? '')}".`);
+  }
+  if (typeof body.interval !== 'string' || !isInterval(body.interval)) {
+    throw new CandleBatchValidationError(`Invalid interval "${String(body.interval ?? '')}".`);
+  }
+  if (!Array.isArray(body.symbols)) {
+    throw new CandleBatchValidationError('symbols must be an array.');
+  }
+  if (body.symbols.length < 1 || body.symbols.length > CANDLE_BATCH_MAX_SYMBOLS) {
+    throw new CandleBatchValidationError(
+      `symbols must contain 1 to ${CANDLE_BATCH_MAX_SYMBOLS} unique symbols.`,
+    );
+  }
+
+  const symbols: string[] = [];
+  const seen = new Set<string>();
+  for (const rawSymbol of body.symbols) {
+    if (typeof rawSymbol !== 'string') {
+      throw new CandleBatchValidationError('Every symbol must be a string.');
+    }
+    const symbol = rawSymbol.trim().toUpperCase();
+    if (!YAHOO_SYMBOL_PATTERN.test(symbol)) {
+      throw new CandleBatchValidationError(`Invalid symbol "${symbol}".`);
+    }
+    if (seen.has(symbol)) {
+      throw new CandleBatchValidationError(`Duplicate symbol "${symbol}".`);
+    }
+    seen.add(symbol);
+    symbols.push(symbol);
+  }
+
+  if (
+    !Number.isSafeInteger(body.limit) ||
+    (body.limit as number) < 1 ||
+    (body.limit as number) > CANDLE_BATCH_MAX_BARS
+  ) {
+    throw new CandleBatchValidationError(
+      `limit must be an integer from 1 to ${CANDLE_BATCH_MAX_BARS}.`,
+    );
+  }
+  if (symbols.length * (body.limit as number) > CANDLE_BATCH_MAX_WORK) {
+    throw new CandleBatchValidationError(
+      `symbols × limit must not exceed ${CANDLE_BATCH_MAX_WORK.toLocaleString('en-US')} candle rows.`,
+    );
+  }
+  if (!Number.isSafeInteger(body.endTime) || !TIME_PARAM_PATTERN.test(String(body.endTime))) {
+    throw new CandleBatchValidationError('Invalid endTime.');
+  }
+
+  return {
+    venue: body.venue,
+    symbols,
+    interval: body.interval,
+    limit: body.limit as number,
+    endTime: body.endTime as number,
+  };
+};
+
+const sendCandleBatchJson = (res: http.ServerResponse, status: number, body: unknown) =>
+  sendJson(res, status, body, { 'cache-control': 'private, no-store' });
+
+const readCandleBatchPayload = async (
+  db: Db,
+  batch: CandleBatchRequest,
+  settledEndTime: number,
+) => {
+  const bestCovered = await selectBestCoveredCandleTime(
+    db,
+    batch.venue,
+    batch.symbols,
+    batch.interval,
+    settledEndTime,
+  );
+  if (bestCovered === null) {
+    return {
+      venue: batch.venue,
+      interval: batch.interval,
+      asOf: null,
+      coverage: 0,
+      requested: batch.symbols.length,
+      series: batch.symbols.map((symbol) => ({ symbol, latestTime: null, candles: [] })),
+    };
+  }
+
+  const loaded = await selectLatestCandlesForSymbols(
+    db,
+    batch.venue,
+    batch.symbols,
+    batch.interval,
+    bestCovered.time,
+    batch.limit,
+  );
+  const coverage = loaded.reduce(
+    (count, series) => count + (series.candles.at(-1)?.time === bestCovered.time ? 1 : 0),
+    0,
+  );
+  return {
+    venue: batch.venue,
+    interval: batch.interval,
+    asOf: bestCovered.time,
+    coverage,
+    requested: batch.symbols.length,
+    series: loaded.map(({ symbol, candles }) => ({
+      symbol,
+      latestTime: candles.at(-1)?.time ?? null,
+      candles: candles.map(toTuple),
+    })),
+  };
+};
+
+const handleCandleBatch = async (
+  db: Db,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+  signal: AbortSignal,
+) => {
+  let batch: CandleBatchRequest;
+  try {
+    const raw = await readBody(request, CANDLE_BATCH_MAX_BODY_BYTES);
+    batch = parseCandleBatchRequest(JSON.parse(raw) as unknown);
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return sendCandleBatchJson(res, 413, {
+        error: `Candle batch requests are limited to ${CANDLE_BATCH_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+      });
+    }
+    if (error instanceof CandleBatchValidationError) {
+      return sendCandleBatchJson(res, 400, { error: error.message });
+    }
+    return sendCandleBatchJson(res, 400, { error: 'Invalid JSON body.' });
+  }
+
+  try {
+    signal.throwIfAborted();
+    const settledEndTime = settledCandleBatchEndTime(batch.interval, batch.endTime, Date.now());
+    const key = JSON.stringify({ ...batch, endTime: settledEndTime });
+    let reads = candleBatchReads.get(db);
+    if (!reads) {
+      reads = new Map();
+      candleBatchReads.set(db, reads);
+    }
+    let reading = reads.get(key);
+    if (!reading) {
+      if (candleBatchesInFlight >= CANDLE_BATCH_MAX_IN_FLIGHT) {
+        return sendJson(
+          res,
+          429,
+          { error: 'The candle batch reader is busy. Retry shortly.' },
+          { 'cache-control': 'private, no-store', 'retry-after': '2' },
+        );
+      }
+      candleBatchesInFlight += 1;
+      reading = readCandleBatchPayload(db, batch, settledEndTime).finally(() => {
+        candleBatchesInFlight -= 1;
+        reads?.delete(key);
+      });
+      reads.set(key, reading);
+    }
+    const payload = await reading;
+    signal.throwIfAborted();
+    return sendCandleBatchJson(res, 200, payload);
+  } catch (error) {
+    if (signal.aborted) return;
+    console.error('[market-data] candle batch read failed:', error);
+    return sendCandleBatchJson(res, 502, { error: 'Failed to read candle batch.' });
+  }
 };
 
 const handleProScriptScreen = async (
@@ -547,6 +759,9 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       }
       if (url.pathname === '/candles' && request.method === 'GET') {
         return await handleCandles(db, url, res, createDisconnectSignal(request, res));
+      }
+      if (url.pathname === '/candles/batch' && request.method === 'POST') {
+        return await handleCandleBatch(db, request, res, createDisconnectSignal(request, res));
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);

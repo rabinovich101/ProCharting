@@ -1,3 +1,86 @@
+# MACD 4-Bar Divergence scanner — all timeframes — 2026-08-23
+
+Extend the scanner condition added in the previous task from higher timeframes only to every
+timeframe the scanner already supports: `1m`, `5m`, `15m`, `30m`, `1h`, `2h`, `4h`, `1D`,
+`1W`, and `1M`.
+
+## Behavior contract
+
+- Use the single shared `SCANNER_INDICATOR_TIMEFRAMES` catalog as the source of truth so MACD
+  choices cannot drift from other scanner indicators.
+- Keep one independent MACD chip per timeframe. Each chip still selects either `Buy signal now`
+  or `Sell signal now`, and matching remains limited to a divergence that first confirms on the
+  latest completed candle for that timeframe.
+- Keep the chart's shipped close/12/26/9/EMA/EMA settings and shared strict four-bar detector.
+- MACD filters must use canonical, regular-session candles from the market-data lake. They must
+  not reuse the scanner's direct-Alpaca cache because its hourly candles include different
+  sessions/buckets and broad intraday requests exceed the provider pagination guard.
+- Every batch is evaluated at one explicit best-covered completed candle time. A missing or stale
+  symbol fails closed instead of being interpreted as a neutral/no-signal result.
+- URLs, presets, exports, and MCP queries must validate and preserve every supported timeframe,
+  while unknown timeframes must still be rejected.
+
+## Implementation decisions
+
+- Replace the MACD-only higher-timeframe subset with the scanner's canonical timeframe tuple and
+  derive the MACD timeframe type from that tuple. This is the smallest change and automatically
+  follows future scanner timeframe additions.
+- Add a bounded internal `POST /candles/batch` lake endpoint backed by the existing indexed
+  `selectBestCoveredCandleTime` and `selectLatestCandlesForSymbols` queries. Its response carries
+  `asOf`, exact coverage, per-symbol latest time, and compact candle tuples; invalid or oversized
+  work is rejected at the service boundary.
+- Add one server-side app client request per MACD timeframe and keep its cache distinct from the
+  existing direct-Alpaca series cache. Scanner `120` derives regular-session 2-hour candles from
+  canonical `1h` candles because the lake has no native `2h` interval.
+- Use the canonical symbol encoded in `ScannerRow.id` (`STOCK:BRK-B`) rather than the display
+  symbol (`BRK.B`) when addressing persisted Yahoo-normalized stock histories.
+- Exercise short and long intraday intervals, 2-hour aggregation, stale/missing fail-closed
+  behavior, the complete option order, and the all-timeframe validation matrix. Live verification
+  must inspect the batch request, response `asOf`, UI result, and browser console/network state.
+
+## Checklist
+
+- [x] 1 · Trace the canonical scanner timeframe catalog, MACD validation/identity/persistence,
+      local historical-series resolver, Alpaca timeframe mapping/chunk guard, UI, and tests.
+- [x] 2 · Make MACD divergence accept the canonical scanner timeframe set without duplicating it.
+- [x] 3 · Update editor guidance and preserve independent, accessible per-timeframe chips.
+- [x] 4 · Add the bounded canonical lake batch endpoint, cohort `asOf`/coverage contract, strict
+      validation, and service tests.
+- [x] 5 · Add the app batch client, canonical stock-symbol mapping, isolated MACD history cache,
+      latest-bar fail-closed checks, and canonical 2-hour aggregation.
+- [x] 6 · Expand unit and Playwright coverage for every option, intraday validation,
+      serialization, matching, editing, removal, aggregation, and stale/missing histories.
+- [x] 7 · Run focused suites, scanner regressions, market-data service tests, indicator parity,
+      TypeScript, lint, and build.
+- [x] 8 · Verify real intraday behavior with Playwright and browser DevTools/network inspection,
+      including the batch response `asOf`/coverage and a clean console.
+- [x] 9 · Update `ARCHITECTURE.md` and complete the review below.
+- [x] 10 · Remove browser artifacts, review/stage only task files, commit, push, and confirm the
+      unrelated `output/` worktree remains untouched.
+
+## Review
+
+- MACD divergence filters now accept the scanner's complete canonical timeframe tuple and keep a
+  distinct `M4D[|timeframe]` value and editable chip for each choice. The editor, validator, URL,
+  preset, export, and MCP paths all preserve the same ten values; unknown values still fail closed.
+- Scanner calculation uses completed regular-session candles from a strict, bounded
+  `POST /candles/batch` lake boundary. Requests and responses are validated at both services,
+  identical reads deduplicate, distinct reads are capped, forming rows are excluded, cross-chunk
+  cohorts align before evaluation, and stale, short, or missing histories never become a neutral
+  no-signal result. `120` derives canonical 2-hour candles from the stored 1-hour series.
+- Focused MACD, resolver, scanner regression, export, full market-data, TypeScript, lint, build,
+  112,948-case indicator parity, and the complete Chromium scanner suite passed. A separate live
+  browser/DevTools run verified all ten option labels and values, Sell + `120` serialization, the
+  `2h` chip/removal label, HTTP 200, and zero console, JavaScript, or failed-request errors.
+- The production audit found no continuous full-universe candle producer. The existing
+  `backfill-us-market.sh` runner is manual and resumable, but was not active or scheduled; current
+  intraday/weekly/monthly coverage is sparse. The feature therefore exposes exact coverage warnings
+  and fails closed. A capacity-approved bulk bootstrap plus a locked scheduled tail producer remains
+  a deployment prerequisite for reliable broad-universe “signal now” scans; this task deliberately
+  did not launch the potentially hundreds-of-millions-row backfill.
+
+---
+
 # MACD 4-Bar Divergence scanner signals — 2026-08-23
 
 Add the chart's existing `MACD 4-Bar Divergence` detector to the stock scanner so a

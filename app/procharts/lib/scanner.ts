@@ -235,9 +235,8 @@ export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1
 export type ScannerMacdDivergenceField = 'macdFourBarDivergence';
 export const SCANNER_MACD_DIVERGENCE_SIGNALS = ['buy', 'sell'] as const;
 export type ScannerMacdDivergenceSignal = (typeof SCANNER_MACD_DIVERGENCE_SIGNALS)[number];
-export const SCANNER_MACD_DIVERGENCE_TIMEFRAMES = ['1D', '1W', '1M'] as const;
-export type ScannerMacdDivergenceTimeframe =
-  (typeof SCANNER_MACD_DIVERGENCE_TIMEFRAMES)[number];
+export const SCANNER_MACD_DIVERGENCE_TIMEFRAMES = SCANNER_INDICATOR_TIMEFRAMES;
+export type ScannerMacdDivergenceTimeframe = ScannerIndicatorTimeframe;
 
 export const isScannerMacdDivergenceTimeframe = (
   value: string | undefined,

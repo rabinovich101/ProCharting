@@ -11,13 +11,19 @@ import {
   filterScannerRows,
   stripScannerLocalFilters,
   type ScannerIndicatorTimeframe,
+  type ScannerMacdDivergenceTimeframe,
   type ScannerQuery,
   type ScannerRow,
   type ScannerTrendlineRequest,
 } from '@/lib/scanner';
 import type { Candle } from '@/lib/indicators';
+import { fetchLakeCandleBatchResult, type LakeCandleBatchSeries } from '@/lib/market-data';
 import {
+  SCANNER_MACD_DIVERGENCE_MINIMUM_BARS,
+  aggregateCanonicalTwoHourCandles,
+  isScannerMacdCandleFresh,
   requiredMacdDivergenceBars,
+  scannerMacdCanonicalStockSymbol,
   scannerMacdDivergenceValues,
 } from '@/lib/scannerMacdDivergence';
 import {
@@ -51,6 +57,25 @@ import {
 const ALPACA_BARS_URL = 'https://data.alpaca.markets/v2/stocks/bars';
 const DAILY_BAR_CACHE_MS = 60 * 60 * 1000;
 const DAILY_BAR_CACHE_MAX_SYMBOLS = 8_000;
+const MACD_LAKE_CACHE_MS = 60 * 1000;
+const MACD_LAKE_CACHE_MAX_SYMBOLS = 8_000;
+const MACD_LAKE_BATCH_MAX_SYMBOLS = 200;
+const MACD_LAKE_BATCH_MAX_BARS = 500;
+const MACD_LAKE_BATCH_MAX_WORK = 50_000;
+
+/** Canonical lake interval read for each scanner timeframe; 2h is derived from settled 1h bars. */
+const MACD_LAKE_INTERVALS: Record<ScannerMacdDivergenceTimeframe, string> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '120': '1h',
+  '240': '4h',
+  '1D': '1d',
+  '1W': '1w',
+  '1M': '1M',
+};
 
 /** What Alpaca calls each timeframe the scanner offers. */
 const ALPACA_TIMEFRAMES: Record<ScannerIndicatorTimeframe, string> = {
@@ -128,6 +153,7 @@ export class ScannerLocalSeriesLimitError extends Error {
 }
 
 const barsCache = new Map<string, CachedBars>();
+const macdLakeBarsCache = new Map<string, CachedMacdLakeBars>();
 /** SIP is the full tape; accounts without it fall back to IEX for the rest of the process. */
 let alpacaFeed: 'sip' | 'iex' = 'sip';
 let warmInFlight = false;
@@ -144,6 +170,21 @@ interface DailyBars {
   closes: number[];
   volumes: number[];
 }
+
+interface CachedMacdLakeBars extends DailyBars {
+  expiresAt: number;
+  fetchedFor: number;
+  asOf: number | null;
+}
+
+interface ResolvedMacdLakeBars {
+  asOf: number | null;
+  bars: Map<string, DailyBars>;
+  coverage: number;
+  requested: number;
+}
+
+type FetchMacdLakeBatch = typeof fetchLakeCandleBatchResult;
 
 const emptyBars = (): DailyBars => ({
   times: [],
@@ -439,6 +480,192 @@ const toCandles = (bars: DailyBars): Candle[] =>
     volume: bars.volumes[index]!,
   }));
 
+const fromCandles = (candles: readonly Candle[]): DailyBars => ({
+  times: candles.map((candle) => candle.time),
+  opens: candles.map((candle) => candle.open),
+  highs: candles.map((candle) => candle.high),
+  lows: candles.map((candle) => candle.low),
+  closes: candles.map((candle) => candle.close),
+  volumes: candles.map((candle) => candle.volume),
+});
+
+const macdLakeCacheKey = (symbol: string, timeframe: ScannerMacdDivergenceTimeframe) =>
+  `lake:${symbol}|${timeframe}`;
+
+const writeMacdLakeBars = (
+  symbol: string,
+  timeframe: ScannerMacdDivergenceTimeframe,
+  bars: DailyBars,
+  fetchedFor: number,
+  asOf: number | null,
+) => {
+  const key = macdLakeCacheKey(symbol, timeframe);
+  macdLakeBarsCache.delete(key);
+  macdLakeBarsCache.set(key, {
+    expiresAt: Date.now() + MACD_LAKE_CACHE_MS,
+    fetchedFor,
+    asOf,
+    ...bars,
+  });
+  while (macdLakeBarsCache.size > MACD_LAKE_CACHE_MAX_SYMBOLS) {
+    const oldest = macdLakeBarsCache.keys().next().value;
+    if (!oldest) break;
+    macdLakeBarsCache.delete(oldest);
+  }
+};
+
+const readCachedMacdLakeBars = (
+  symbols: readonly string[],
+  bars: number,
+  timeframe: ScannerMacdDivergenceTimeframe,
+): { cached: Map<string, CachedMacdLakeBars>; missing: string[] } => {
+  const now = Date.now();
+  const cached = new Map<string, CachedMacdLakeBars>();
+  const missing: string[] = [];
+  for (const symbol of symbols) {
+    const entry = macdLakeBarsCache.get(macdLakeCacheKey(symbol, timeframe));
+    if (entry && entry.expiresAt > now && entry.fetchedFor >= bars) cached.set(symbol, entry);
+    else missing.push(symbol);
+  }
+  return { cached, missing };
+};
+
+const alignedMacdTime = (entries: Iterable<CachedMacdLakeBars>): number | null => {
+  let aligned: number | null = null;
+  for (const entry of entries) {
+    if (entry.asOf !== null)
+      aligned = aligned === null ? entry.asOf : Math.min(aligned, entry.asOf);
+  }
+  return aligned;
+};
+
+const barsThroughMacdTime = (entry: CachedMacdLakeBars, asOf: number): DailyBars | null => {
+  const finalIndex = entry.times.lastIndexOf(asOf);
+  if (finalIndex < 0 || finalIndex + 1 < SCANNER_MACD_DIVERGENCE_MINIMUM_BARS) return null;
+  const end = finalIndex + 1;
+  return {
+    times: entry.times.slice(0, end),
+    opens: entry.opens.slice(0, end),
+    highs: entry.highs.slice(0, end),
+    lows: entry.lows.slice(0, end),
+    closes: entry.closes.slice(0, end),
+    volumes: entry.volumes.slice(0, end),
+  };
+};
+
+const lakeSeriesCandles = (series: LakeCandleBatchSeries): Candle[] =>
+  series.candles.map(([time, open, high, low, close, volume]) => ({
+    time,
+    open,
+    high,
+    low,
+    close,
+    volume,
+  }));
+
+const loadMacdLakeBatch = async (
+  symbols: readonly string[],
+  bars: number,
+  timeframe: ScannerMacdDivergenceTimeframe,
+  endTime: number,
+  fetchBatch: FetchMacdLakeBatch,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const sourceLimit = timeframe === '120' ? Math.min(MACD_LAKE_BATCH_MAX_BARS, bars * 2) : bars;
+  const result = await fetchBatch({
+    venue: 'stocks',
+    symbols: [...symbols],
+    interval: MACD_LAKE_INTERVALS[timeframe],
+    limit: sourceLimit,
+    endTime,
+    signal,
+  });
+  if (!result) throw new Error('Canonical scanner candles are temporarily unavailable.');
+
+  const converted = new Map<string, DailyBars>();
+  for (const series of result.series) {
+    const sourceCandles = lakeSeriesCandles(series);
+    const finalCandles =
+      timeframe === '120' ? aggregateCanonicalTwoHourCandles(sourceCandles) : sourceCandles;
+    converted.set(series.symbol, fromCandles(finalCandles.slice(-SCANNER_MAX_DAILY_BARS)));
+  }
+
+  const batchTimes = new Map<number, number>();
+  for (const series of result.series) {
+    if (result.asOf === null || series.latestTime !== result.asOf) continue;
+    const time = converted.get(series.symbol)?.times.at(-1);
+    if (time !== undefined) batchTimes.set(time, (batchTimes.get(time) ?? 0) + 1);
+  }
+  let batchAsOf: number | null = null;
+  let batchCoverage = 0;
+  for (const [time, coverage] of batchTimes) {
+    if (coverage > batchCoverage || (coverage === batchCoverage && time > (batchAsOf ?? 0))) {
+      batchAsOf = time;
+      batchCoverage = coverage;
+    }
+  }
+
+  for (const symbol of symbols) {
+    writeMacdLakeBars(symbol, timeframe, converted.get(symbol) ?? emptyBars(), bars, batchAsOf);
+  }
+};
+
+const resolveMacdLakeBars = async (
+  symbols: readonly string[],
+  bars: number,
+  timeframe: ScannerMacdDivergenceTimeframe,
+  complete: boolean,
+  endTime: number,
+  fetchBatch: FetchMacdLakeBatch,
+  signal?: AbortSignal,
+): Promise<ResolvedMacdLakeBars> => {
+  const initial = readCachedMacdLakeBars(symbols, bars, timeframe);
+  const fetching = complete
+    ? initial.missing
+    : initial.missing.slice(0, MACD_LAKE_BATCH_MAX_SYMBOLS);
+  let failure: unknown = null;
+  const sourceLimit = timeframe === '120' ? Math.min(MACD_LAKE_BATCH_MAX_BARS, bars * 2) : bars;
+  const batchSize = Math.min(
+    MACD_LAKE_BATCH_MAX_SYMBOLS,
+    Math.max(1, Math.floor(MACD_LAKE_BATCH_MAX_WORK / sourceLimit)),
+  );
+  for (const batches of chunk(chunk(fetching, batchSize), 2)) {
+    signal?.throwIfAborted();
+    const results = await Promise.allSettled(
+      batches.map((batch) =>
+        loadMacdLakeBatch(batch, bars, timeframe, endTime, fetchBatch, signal),
+      ),
+    );
+    for (const result of results) {
+      if (result.status === 'rejected') failure = result.reason;
+    }
+  }
+
+  const resolved = readCachedMacdLakeBars(symbols, bars, timeframe);
+  const asOf = alignedMacdTime(resolved.cached.values());
+  const usable = new Map<string, DailyBars>();
+  if (asOf !== null && isScannerMacdCandleFresh(timeframe, asOf)) {
+    for (const [symbol, entry] of resolved.cached) {
+      const aligned = barsThroughMacdTime(entry, asOf);
+      if (aligned) usable.set(symbol, aligned);
+    }
+  }
+  if (complete && usable.size !== symbols.length) {
+    throw failure instanceof Error
+      ? failure
+      : new Error(
+          `Canonical MACD candles are temporarily unavailable for ${(symbols.length - usable.size).toLocaleString('en-US')} scanner symbols.`,
+        );
+  }
+
+  return {
+    asOf,
+    bars: usable,
+    coverage: usable.size,
+    requested: symbols.length,
+  };
+};
+
 /**
  * Trend-line detection enumerates every pair of up to forty anchors per side and validates each
  * survivor bar by bar, which is orders of magnitude more work than a pivot or volume-level scan.
@@ -487,7 +714,11 @@ const memoizedTrendlineValues = (
 export const resolveScannerLocalSeries = async (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
-  options: { complete?: boolean; signal?: AbortSignal } = {},
+  options: {
+    complete?: boolean;
+    signal?: AbortSignal;
+    fetchMacdBatch?: FetchMacdLakeBatch;
+  } = {},
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const macdDivergenceRequests = collectScannerMacdDivergenceRequests(query.fieldFilters);
@@ -513,15 +744,22 @@ export const resolveScannerLocalSeries = async (
     .filter((row) => row.assetGroup === 'stocks' && STOCK_SYMBOL_PATTERN.test(row.symbol))
     .sort((left, right) => right.quoteVolume - left.quoteVolume);
   const symbols = candidates.map((row) => row.symbol);
+  const canonicalSymbols = Array.from(
+    new Set(candidates.flatMap((row) => scannerMacdCanonicalStockSymbol(row) ?? [])),
+  );
 
   const timeframes = new Map<ScannerIndicatorTimeframe, number>();
+  const macdTimeframes = new Map<ScannerMacdDivergenceTimeframe, number>();
   const need = (timeframe: ScannerIndicatorTimeframe, bars: number) => {
     timeframes.set(timeframe, Math.max(timeframes.get(timeframe) ?? 0, bars));
   };
   // Slopes are defined on daily closes alone; that is why they carry no timeframe of their own.
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
   for (const request of macdDivergenceRequests) {
-    need(request.timeframe, requiredMacdDivergenceBars([request]));
+    macdTimeframes.set(
+      request.timeframe,
+      Math.max(macdTimeframes.get(request.timeframe) ?? 0, requiredMacdDivergenceBars([request])),
+    );
   }
   for (const request of levelRequests) {
     need(request.timeframe, requiredLevelBars([request]));
@@ -584,6 +822,42 @@ export const resolveScannerLocalSeries = async (
     series.set(timeframe, resolvedBars.cached);
   }
 
+  const macdSeries = new Map<ScannerMacdDivergenceTimeframe, ResolvedMacdLakeBars>();
+  const warnings: string[] = [];
+  const macdEndTime = Date.now();
+  const fetchMacdBatch = options.fetchMacdBatch ?? fetchLakeCandleBatchResult;
+  for (const timeframeBatch of chunk(Array.from(macdTimeframes.entries()), 2)) {
+    options.signal?.throwIfAborted();
+    const resolvedBatch = await Promise.all(
+      timeframeBatch.map(
+        async ([timeframe, bars]) =>
+          [
+            timeframe,
+            await resolveMacdLakeBars(
+              canonicalSymbols,
+              bars,
+              timeframe,
+              options.complete === true,
+              macdEndTime,
+              fetchMacdBatch,
+              options.signal,
+            ),
+          ] as const,
+      ),
+    );
+    for (const [timeframe, resolvedBars] of resolvedBatch) {
+      macdSeries.set(timeframe, resolvedBars);
+      if (resolvedBars.coverage >= resolvedBars.requested) continue;
+      const asOf =
+        resolvedBars.asOf === null
+          ? 'no common completed candle'
+          : `completed candle ${new Date(resolvedBars.asOf).toISOString()}`;
+      warnings.push(
+        `MACD 4-Bar Divergence ${timeframe} used ${asOf} for ${resolvedBars.coverage.toLocaleString('en-US')} of ${resolvedBars.requested.toLocaleString('en-US')} stocks; missing or stale histories were excluded.`,
+      );
+    }
+  }
+
   const resolved = candidates.flatMap((row) => {
     const values: Record<string, number> = {};
     // A row has to carry every series its filters read, or a chip would silently pass on a
@@ -595,10 +869,6 @@ export const resolveScannerLocalSeries = async (
         for (const request of slopeRequests) {
           Object.assign(values, scannerSlopeValues(bars.closes, request));
         }
-      }
-      for (const request of macdDivergenceRequests) {
-        if (request.timeframe !== timeframe) continue;
-        Object.assign(values, scannerMacdDivergenceValues(toCandles(bars), request));
       }
       for (const request of levelRequests) {
         if (request.timeframe !== timeframe) continue;
@@ -617,11 +887,21 @@ export const resolveScannerLocalSeries = async (
         Object.assign(values, scannerSupertrendValues(toCandles(bars), request));
       }
     }
+    const canonicalSymbol = scannerMacdCanonicalStockSymbol(row);
+    for (const request of macdDivergenceRequests) {
+      const bars = canonicalSymbol
+        ? macdSeries.get(request.timeframe)?.bars.get(canonicalSymbol)
+        : undefined;
+      if (!bars || bars.closes.length === 0) return [];
+      const signalValues = scannerMacdDivergenceValues(toCandles(bars), request);
+      if (Object.keys(signalValues).length === 0) return [];
+      Object.assign(values, signalValues);
+    }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
 
-  // Coverage is not reported: a scan that is still warming simply shows what it has, and the
-  // banner it used to raise was noise on every large scan. Provider outages still surface,
-  // through the asset-group warnings the route raises.
-  return { rows: resolved, warnings: [] };
+  // Alpaca-backed local series retain their quiet warm-up behavior. Canonical MACD histories are
+  // different: missing or stale rows can change which "signal now" events are visible, so their
+  // exact coverage is returned above instead of being mistaken for a complete no-signal result.
+  return { rows: resolved, warnings };
 };

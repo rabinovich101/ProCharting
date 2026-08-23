@@ -1750,10 +1750,10 @@ function ScannerWorkspace() {
                                 </label>
                               </div>
                               <p className={styles.numericHint}>
-                                Matches only when the chart&apos;s strict four-bar divergence
-                                first confirms on the latest candle. Uses the built-in MACD
-                                defaults: close, 12/26/9, EMA/EMA. Available on daily, weekly,
-                                and monthly candles.
+                                Matches only when the chart&apos;s strict four-bar divergence first
+                                confirms on the latest candle. Uses the built-in MACD defaults:
+                                close, 12/26/9, EMA/EMA. Available on every scanner timeframe from 1
+                                minute through 1 month.
                               </p>
                             </>
                           ) : isScannerSupertrendField(editingField) ? (
