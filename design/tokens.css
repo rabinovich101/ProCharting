@@ -292,3 +292,37 @@
 
   color-scheme: light;
 }
+
+/* ============================================================================
+ * Admin console palette — the operations surface at /admin
+ * ----------------------------------------------------------------------------
+ * A SEPARATE, single-theme system from the chart terminal above: the console is
+ * a fixed dark operations shell and has never shipped a light variant. Mirrors
+ * app/procharts/app/globals.css → .admin-shell; never fork the values.
+ *
+ * Scoped to .admin-scope in the gallery so an artboard can host it without the
+ * chart tokens above bleeding in.
+ * ========================================================================== */
+
+.admin-scope {
+  --admin-bg: #101316;
+  --admin-ink: #f7faf9;
+  --admin-muted: #9fa9a5;
+  --admin-soft: #cbd5d0;
+  --admin-panel: #181d20;
+  --admin-panel-raised: #20272a;
+  --admin-panel-muted: #14181b;
+  --admin-border: rgba(213, 222, 218, 0.14);
+  --admin-border-strong: rgba(213, 222, 218, 0.26);
+  --admin-green: #9be564;
+  --admin-blue: #78c7ff;
+  --admin-yellow: #f0c866;
+  --admin-red: #ff8585;
+  --admin-shadow: 0 22px 60px rgba(0, 0, 0, 0.34);
+
+  /* Added by the database studio (2026-08-23) */
+  --admin-select: rgba(120, 199, 255, 0.16); /* current section/schema wash */
+  --admin-mono-ink: #d7e4dd;                 /* ink for mono data cells     */
+
+  color-scheme: dark;
+}
