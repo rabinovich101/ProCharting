@@ -160,6 +160,152 @@ try {
     'complete scans fail closed when any requested history is stale',
   );
   assert.equal(fetches, 1, 'the strict retry reuses the bounded fresh cache entry');
+
+  const currentDailyAsOf = Date.UTC(2026, 7, 20, 13, 30);
+  const staleDailyAsOf = Date.UTC(2026, 7, 6, 13, 30);
+  const dailyTimesThrough = (end: number): number[] => {
+    const times: number[] = [];
+    for (let time = end; times.length < 60; time -= 24 * 60 * 60 * 1_000) {
+      const weekday = new Date(time).getUTCDay();
+      if (weekday !== 0 && weekday !== 6) times.push(time);
+    }
+    return times.reverse();
+  };
+  const dailyTuple = (time: number, index: number) =>
+    [time, 200 + index, 202 + index, 199 + index, 201 + index, 2_000 + index] as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+  const cohortRows = Array.from({ length: 201 }, (_unused, index) => {
+    const symbol = `S${String(index).padStart(3, '0')}`;
+    return {
+      ...rows[0]!,
+      id: `STOCK:${symbol}`,
+      symbol,
+      name: `Cohort ${index}`,
+      quoteVolume: 1_000_000 - index,
+    };
+  });
+  const cohortQuery = {
+    ...DEFAULT_SCANNER_FILTERS,
+    fieldFilters: [
+      {
+        field: 'macdFourBarDivergence' as const,
+        operator: 'is' as const,
+        value: 'buy',
+        timeframe: '1D' as const,
+      },
+    ],
+    offset: 0,
+    limit: 50,
+  };
+  let cohortFetches = 0;
+  const fetchCohortBatch = async (request: {
+    venue: 'stocks' | 'indices';
+    symbols: string[];
+    interval: string;
+    limit: number;
+    endTime?: number;
+  }) => {
+    cohortFetches += 1;
+    assert.equal(request.interval, '1d');
+    assert.equal(request.limit, 250);
+    assert.equal(request.endTime, NOW);
+    const asOf = request.symbols.length === 200 ? currentDailyAsOf : staleDailyAsOf;
+    const times = dailyTimesThrough(asOf);
+    return {
+      venue: 'stocks' as const,
+      interval: '1d',
+      asOf,
+      coverage: request.symbols.length,
+      requested: request.symbols.length,
+      series: request.symbols.map((symbol) => ({
+        symbol,
+        latestTime: asOf,
+        candles: times.map(dailyTuple),
+      })),
+    };
+  };
+
+  const firstCohortPass = await resolveScannerLocalSeries(cohortRows, cohortQuery, {
+    fetchMacdBatch: fetchCohortBatch,
+  });
+  assert.equal(cohortFetches, 1, 'an interactive pass keeps the 200-symbol request bound');
+  assert.equal(firstCohortPass.rows.length, 200);
+
+  const crossBatch = await resolveScannerLocalSeries(cohortRows, cohortQuery, {
+    fetchMacdBatch: fetchCohortBatch,
+  });
+  assert.equal(cohortFetches, 2, 'the next pass resolves the final cached cohort');
+  assert.equal(
+    crossBatch.rows.length,
+    200,
+    'one stale chunk cannot pull the current 200-symbol cohort back to its old candle',
+  );
+  assert.equal(crossBatch.warnings.length, 1);
+  assert.match(crossBatch.warnings[0]!, /2026-08-20T13:30:00.000Z/);
+  assert.match(crossBatch.warnings[0]!, /200 of 201 stocks/);
+
+  await assert.rejects(
+    resolveScannerLocalSeries(cohortRows, cohortQuery, {
+      complete: true,
+      fetchMacdBatch: fetchCohortBatch,
+    }),
+    /Canonical MACD candles are temporarily unavailable for 1 scanner symbols/,
+    'a complete scan still fails closed for the stale one-symbol cohort',
+  );
+  assert.equal(cohortFetches, 2, 'the complete retry reuses both bounded cache cohorts');
+
+  const pluralityRows = cohortRows.map((row, index) => {
+    const symbol = `P${String(index).padStart(3, '0')}`;
+    return { ...row, id: `STOCK:${symbol}`, symbol, name: `Plurality ${index}` };
+  });
+  let pluralityFetches = 0;
+  const fetchStalePluralityBatch = async (request: {
+    venue: 'stocks' | 'indices';
+    symbols: string[];
+    interval: string;
+    limit: number;
+    endTime?: number;
+  }) => {
+    pluralityFetches += 1;
+    const asOf = request.symbols.length === 200 ? staleDailyAsOf : currentDailyAsOf;
+    const times = dailyTimesThrough(asOf);
+    return {
+      venue: 'stocks' as const,
+      interval: '1d',
+      asOf,
+      coverage: request.symbols.length,
+      requested: request.symbols.length,
+      series: request.symbols.map((symbol) => ({
+        symbol,
+        latestTime: asOf,
+        candles: times.map(dailyTuple),
+      })),
+    };
+  };
+
+  const staleOnlyPass = await resolveScannerLocalSeries(pluralityRows, cohortQuery, {
+    fetchMacdBatch: fetchStalePluralityBatch,
+  });
+  assert.equal(staleOnlyPass.rows.length, 0);
+  assert.match(staleOnlyPass.warnings[0]!, /2026-08-06T13:30:00.000Z/);
+
+  const freshMinorityPass = await resolveScannerLocalSeries(pluralityRows, cohortQuery, {
+    fetchMacdBatch: fetchStalePluralityBatch,
+  });
+  assert.equal(pluralityFetches, 2);
+  assert.equal(
+    freshMinorityPass.rows.length,
+    1,
+    'a stale plurality is excluded before it can suppress a smaller current cohort',
+  );
+  assert.match(freshMinorityPass.warnings[0]!, /2026-08-20T13:30:00.000Z/);
+  assert.match(freshMinorityPass.warnings[0]!, /1 of 201 stocks/);
 } finally {
   Date.now = originalNow;
 }

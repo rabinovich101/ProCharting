@@ -291,7 +291,7 @@ test('external ingest rejects an invalid row instead of silently storing a parti
   }
 });
 
-test('candle batches select one cohort as-of and return bounded series in request order', async () => {
+test('v2 candle batches preserve settled tails while v1 stays rollout-compatible', async () => {
   const endTime = 1_700_003_600_000;
   const asOf = 1_700_000_000_000;
   const olderTime = asOf - 3_600_000;
@@ -300,29 +300,90 @@ test('candle batches select one cohort as-of and return bounded series in reques
     query: async (text: string, values?: unknown[]) => {
       queries.push({ text, values });
       if (text.includes('group by time')) {
-        return { rowCount: 1, rows: [{ time: asOf, coverage: 1 }] };
+        return { rowCount: 1, rows: [{ time: asOf, coverage: 3 }] };
       }
       if (text.includes('select requested.symbol, candle.time')) {
+        if (values?.[3] === asOf) {
+          return {
+            rowCount: 6,
+            rows: [
+              {
+                symbol: 'MSFT',
+                time: olderTime,
+                open: 398,
+                high: 402,
+                low: 397,
+                close: 400,
+                volume: 10,
+              },
+              {
+                symbol: 'MSFT',
+                time: asOf,
+                open: 400,
+                high: 404,
+                low: 399,
+                close: 403,
+                volume: 12,
+              },
+              {
+                symbol: 'AAPL',
+                time: olderTime,
+                open: 200,
+                high: 202,
+                low: 199,
+                close: 201,
+                volume: 20,
+              },
+              {
+                symbol: 'AAPL',
+                time: asOf,
+                open: 201,
+                high: 204,
+                low: 200,
+                close: 203,
+                volume: 22,
+              },
+              {
+                symbol: 'IBM',
+                time: olderTime,
+                open: 150,
+                high: 153,
+                low: 149,
+                close: 152,
+                volume: 30,
+              },
+              {
+                symbol: 'IBM',
+                time: asOf,
+                open: 152,
+                high: 155,
+                low: 151,
+                close: 154,
+                volume: 32,
+              },
+            ],
+          };
+        }
         return {
-          rowCount: 3,
+          rowCount: 6,
           rows: [
             {
               symbol: 'MSFT',
-              time: olderTime,
+              time: asOf,
               open: 400,
               high: 404,
               low: 399,
               close: 403,
-              volume: 10,
+              volume: 12,
             },
             {
               symbol: 'MSFT',
-              time: asOf,
+              time: endTime,
               open: 403,
-              high: 406,
+              high: 407,
               low: 402,
-              close: 405,
-              volume: 12,
+              close: 406,
+              volume: 14,
             },
             {
               symbol: 'AAPL',
@@ -332,6 +393,33 @@ test('candle batches select one cohort as-of and return bounded series in reques
               low: 199,
               close: 201,
               volume: 20,
+            },
+            {
+              symbol: 'AAPL',
+              time: asOf,
+              open: 201,
+              high: 204,
+              low: 200,
+              close: 203,
+              volume: 22,
+            },
+            {
+              symbol: 'IBM',
+              time: olderTime,
+              open: 150,
+              high: 153,
+              low: 149,
+              close: 152,
+              volume: 30,
+            },
+            {
+              symbol: 'IBM',
+              time: asOf,
+              open: 152,
+              high: 155,
+              low: 151,
+              close: 154,
+              volume: 32,
             },
           ],
         };
@@ -346,16 +434,18 @@ test('candle batches select one cohort as-of and return bounded series in reques
   try {
     const address = server.address();
     assert.ok(address && typeof address === 'object');
-    const response = await fetch(`http://127.0.0.1:${address.port}/candles/batch`, {
+    const endpoint = `http://127.0.0.1:${address.port}/candles/batch`;
+    const body = JSON.stringify({
+      venue: 'stocks',
+      symbols: [' msft ', 'aapl', 'ibm'],
+      interval: '1h',
+      limit: 2,
+      endTime,
+    });
+    const response = await fetch(`${endpoint}/v2`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        venue: 'stocks',
-        symbols: [' msft ', 'aapl'],
-        interval: '1h',
-        limit: 2,
-        endTime,
-      }),
+      body,
     });
 
     assert.equal(response.status, 200);
@@ -364,27 +454,80 @@ test('candle batches select one cohort as-of and return bounded series in reques
       venue: 'stocks',
       interval: '1h',
       asOf,
-      coverage: 1,
-      requested: 2,
+      coverage: 2,
+      requested: 3,
+      series: [
+        {
+          symbol: 'MSFT',
+          latestTime: endTime,
+          candles: [
+            [asOf, 400, 404, 399, 403, 12],
+            [endTime, 403, 407, 402, 406, 14],
+          ],
+        },
+        {
+          symbol: 'AAPL',
+          latestTime: asOf,
+          candles: [
+            [olderTime, 200, 202, 199, 201, 20],
+            [asOf, 201, 204, 200, 203, 22],
+          ],
+        },
+        {
+          symbol: 'IBM',
+          latestTime: asOf,
+          candles: [
+            [olderTime, 150, 153, 149, 152, 30],
+            [asOf, 152, 155, 151, 154, 32],
+          ],
+        },
+      ],
+    });
+    assert.equal(queries.length, 1);
+    assert.deepEqual(queries[0]!.values, ['stocks', ['MSFT', 'AAPL', 'IBM'], '1h', endTime, 2]);
+
+    const legacyResponse = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    assert.equal(legacyResponse.status, 200);
+    assert.deepEqual(await legacyResponse.json(), {
+      venue: 'stocks',
+      interval: '1h',
+      asOf,
+      coverage: 3,
+      requested: 3,
       series: [
         {
           symbol: 'MSFT',
           latestTime: asOf,
           candles: [
-            [olderTime, 400, 404, 399, 403, 10],
-            [asOf, 403, 406, 402, 405, 12],
+            [olderTime, 398, 402, 397, 400, 10],
+            [asOf, 400, 404, 399, 403, 12],
           ],
         },
         {
           symbol: 'AAPL',
-          latestTime: olderTime,
-          candles: [[olderTime, 200, 202, 199, 201, 20]],
+          latestTime: asOf,
+          candles: [
+            [olderTime, 200, 202, 199, 201, 20],
+            [asOf, 201, 204, 200, 203, 22],
+          ],
+        },
+        {
+          symbol: 'IBM',
+          latestTime: asOf,
+          candles: [
+            [olderTime, 150, 153, 149, 152, 30],
+            [asOf, 152, 155, 151, 154, 32],
+          ],
         },
       ],
     });
-    assert.equal(queries.length, 2);
-    assert.deepEqual(queries[0]!.values, ['stocks', ['MSFT', 'AAPL'], '1h', endTime]);
-    assert.deepEqual(queries[1]!.values, ['stocks', ['MSFT', 'AAPL'], '1h', asOf, 2]);
+    assert.equal(queries.length, 3);
+    assert.deepEqual(queries[1]!.values, ['stocks', ['MSFT', 'AAPL', 'IBM'], '1h', endTime]);
+    assert.deepEqual(queries[2]!.values, ['stocks', ['MSFT', 'AAPL', 'IBM'], '1h', asOf, 2]);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
@@ -566,9 +709,6 @@ test('candle batch database failures return a cache-disabled 502', async () => {
   const db = {
     query: async () => {
       queryCount += 1;
-      if (queryCount === 1) {
-        return { rowCount: 1, rows: [{ time: 1_700_000_000_000, coverage: 1 }] };
-      }
       throw new Error('database unavailable');
     },
   } as unknown as Db;
@@ -594,7 +734,7 @@ test('candle batch database failures return a cache-disabled 502', async () => {
     assert.equal(response.status, 502);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     assert.deepEqual(await response.json(), { error: 'Failed to read candle batch.' });
-    assert.equal(queryCount, 2);
+    assert.equal(queryCount, 1);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

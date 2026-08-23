@@ -36,6 +36,7 @@ const HISTORY_WINDOW_MS = 5 * 365 * DAY_MS;
 // A bounded forward window cannot be truncated by Alpaca's 10k response cap.
 // It also stays inside Yahoo's seven-day 1m request limit (9k minutes = 6.25d).
 const TAIL_WINDOW_BARS = 9_000;
+const TAIL_ONLY_INITIAL_BARS = 500;
 const EMPTY_HISTORY_CACHE_MS = 30 * DAY_MS;
 const UNAVAILABLE_RETRY_MS = DAY_MS;
 export const PARTIAL_FAILURE_EXIT_CODE = 10;
@@ -54,6 +55,7 @@ const BACKFILL_OPTION_NAMES = new Set([
   'to',
   'sleep-ms',
   'max-windows',
+  'tail-only',
 ]);
 
 interface BackfillArgs {
@@ -64,6 +66,7 @@ interface BackfillArgs {
   to: number;
   sleepMs: number;
   maxWindows: number;
+  tailOnly?: boolean;
   cacheUnsupported?: boolean;
 }
 
@@ -149,6 +152,10 @@ export const parseArgs = (argv: string[]): BackfillArgs => {
   const from = options.has('from') ? parseDateArg(options.get('from')!, '--from') : 0;
   const to = options.has('to') ? parseDateArg(options.get('to')!, '--to') : Date.now();
   if (from >= to) throw new Error('--from must be earlier than --to.');
+  const tailOnly = options.get('tail-only') ?? '0';
+  if (tailOnly !== '0' && tailOnly !== '1') {
+    throw new Error('--tail-only must be 0 or 1.');
+  }
 
   return {
     venue,
@@ -158,6 +165,7 @@ export const parseArgs = (argv: string[]): BackfillArgs => {
     to,
     sleepMs: parseIntegerOption(options.get('sleep-ms'), '--sleep-ms', 250, 0),
     maxWindows: parseIntegerOption(options.get('max-windows'), '--max-windows', 50, 1),
+    tailOnly: tailOnly === '1',
     cacheUnsupported: !options.has('from') && !options.has('to'),
   };
 };
@@ -259,6 +267,47 @@ export const backfillSeries = async (
   let total = 0;
   let sawCandles = false;
   let lastFetchProvider: StockProviderMode = providerMode;
+  if (args.tailOnly && state.newestTime === null) {
+    const initialSpan = Math.min(HISTORY_WINDOW_MS, INTERVAL_MS[interval] * TAIL_ONLY_INITIAL_BARS);
+    const start = clampStockHistoryStart(
+      symbol,
+      interval,
+      Math.max(args.from, args.to - initialSpan),
+      dependencies.now(),
+    );
+    if (start < args.to) {
+      const initialResult = await fetchSeriesWindow(start, args.to);
+      lastFetchProvider = initialResult.provider;
+      const hasCoverage = initialResult.coverageStart < initialResult.coverageEnd;
+      const initialCandles = dedupeAndSort(initialResult.candles);
+      if (initialCandles.length > 0) {
+        sawCandles = true;
+        total += await dependencies.upsertCandles(db, args.venue, symbol, interval, initialCandles);
+        await dependencies.updateIngestionState(
+          db,
+          args.venue,
+          symbol,
+          interval,
+          initialCandles[0]!.time,
+          initialCandles[initialCandles.length - 1]!.time,
+          initialResult.coverageStart,
+          initialResult.coverageEnd,
+          INTERVAL_MS[interval],
+        );
+      }
+      if (hasCoverage) {
+        await dependencies.updateTailCursor(
+          db,
+          args.venue,
+          symbol,
+          interval,
+          initialResult.coverageEnd,
+          initialResult.provider,
+          true,
+        );
+      }
+    }
+  }
   if (state.newestTime !== null && state.newestTime < args.to) {
     const sameProvider = state.tailProvider === providerMode;
     const canResumeTailCursor = sameProvider && state.tailContiguous && state.tailCursor !== null;
@@ -326,6 +375,14 @@ export const backfillSeries = async (
       tailWindow = { start: nextStart, end: Math.min(args.to, nextStart + maxSpan) };
       await dependencies.sleep(args.sleepMs);
     }
+  }
+
+  if (args.tailOnly) {
+    if (state.newestTime === null && !sawCandles) {
+      throw new SeriesBackfillError('No candles available in the current tail window.');
+    }
+    console.log(`[backfill] ${args.venue}:${symbol} ${interval}: done, ${total} rows written`);
+    return;
   }
 
   // Resume older history immediately before the stored minimum.

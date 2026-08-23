@@ -61,12 +61,15 @@ test('parseArgs validates bulk-run options instead of silently dropping mistakes
     '--intervals=1m,1d',
     '--sleep-ms=0',
     '--max-windows=2',
+    '--tail-only=1',
   ]);
   assert.deepEqual(args.symbols, ['AAPL', 'BRK-B']);
   assert.deepEqual(args.intervals, ['1m', '1d']);
   assert.equal(args.sleepMs, 0);
   assert.equal(args.maxWindows, 2);
+  assert.equal(args.tailOnly, true);
   assert.equal(args.cacheUnsupported, true);
+  assert.equal(parseArgs(['--symbols=AAPL']).tailOnly, false);
   assert.equal(parseArgs(['--symbols=AAPL', '--to=2026-08-07']).cacheUnsupported, false);
 
   assert.throws(
@@ -81,6 +84,10 @@ test('parseArgs validates bulk-run options instead of silently dropping mistakes
   assert.throws(
     () => parseArgs(['--symbols=AAPL', '--max-windows=9007199254740992']),
     /--max-windows must be an integer >= 1/,
+  );
+  assert.throws(
+    () => parseArgs(['--symbols=AAPL', '--tail-only=yes']),
+    /--tail-only must be 0 or 1/,
   );
   assert.throws(
     () => parseArgs(['--symbols=AAPL', '--from=2026-01-02', '--to=2026-01-01']),
@@ -347,6 +354,124 @@ test('max-windows=1 tail cursor advances across an empty page and resumes the ne
   assert.ok(secondWindow.start <= firstWindow.end, 'the resumed request overlaps the boundary');
   assert.ok(secondWindow.end > firstWindow.end, 'the second run advances past the empty page');
   assert.ok(state.newestTime! > storedNewest, 'a later contiguous candle advances newest_time');
+});
+
+test('tail-only maintenance skips the older-history loop for an existing series', async () => {
+  const to = Date.UTC(2026, 7, 23, 12);
+  const storedNewest = to - 17 * DAY_MS;
+  const requests: Array<{ start: number; end: number }> = [];
+  let historyLookups = 0;
+  const dependencies = {
+    getIngestionState: async () => ({
+      oldestTime: Date.UTC(2020, 0, 2),
+      newestTime: storedNewest,
+      tailCursor: null,
+      tailProvider: 'yahoo' as const,
+      tailContiguous: true,
+      unavailableUntil: null,
+    }),
+    getStockProviderMode: () => 'yahoo' as const,
+    findRecentEmptyWindowCoveringEnd: async () => {
+      historyLookups += 1;
+      return null;
+    },
+    fetchStockCandlesWithProvider: async (
+      _symbol: string,
+      _interval: string,
+      start: number,
+      end: number,
+    ) => {
+      requests.push({ start, end });
+      return {
+        candles: [{ time: end - DAY_MS, open: 100, high: 102, low: 99, close: 101, volume: 10 }],
+        provider: 'yahoo' as const,
+        coverageStart: start,
+        coverageEnd: end,
+      };
+    },
+    upsertCandles: async () => 1,
+    updateIngestionState: async () => true,
+    updateTailCursor: async () => {},
+    now: () => to,
+    sleep: async () => {},
+  } satisfies BackfillDependencyOverrides;
+
+  await backfillSeries(
+    {} as Parameters<typeof backfillSeries>[0],
+    {
+      venue: 'stocks',
+      symbols: ['AAPL'],
+      intervals: ['1d'],
+      from: 0,
+      to,
+      sleepMs: 0,
+      maxWindows: 1,
+      tailOnly: true,
+    },
+    'AAPL',
+    '1d',
+    dependencies,
+  );
+
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0]!.start >= storedNewest - DAY_MS);
+  assert.equal(requests[0]!.end, to);
+  assert.equal(historyLookups, 0);
+});
+
+test('tail-only maintenance seeds a new series with one bounded 500-bar window', async () => {
+  const to = Date.UTC(2026, 7, 23, 12);
+  const requests: Array<{ start: number; end: number }> = [];
+  const dependencies = {
+    getIngestionState: async () => ({
+      oldestTime: null,
+      newestTime: null,
+      tailCursor: null,
+      tailProvider: null,
+      tailContiguous: true,
+      unavailableUntil: null,
+    }),
+    getStockProviderMode: () => 'yahoo' as const,
+    findRecentEmptyWindowCoveringEnd: async () => assert.fail('history lookup must be skipped'),
+    fetchStockCandlesWithProvider: async (
+      _symbol: string,
+      _interval: string,
+      start: number,
+      end: number,
+    ) => {
+      requests.push({ start, end });
+      return {
+        candles: [{ time: end - DAY_MS, open: 100, high: 102, low: 99, close: 101, volume: 10 }],
+        provider: 'yahoo' as const,
+        coverageStart: start,
+        coverageEnd: end,
+      };
+    },
+    upsertCandles: async () => 1,
+    updateIngestionState: async () => true,
+    updateTailCursor: async () => {},
+    now: () => to,
+    sleep: async () => {},
+  } satisfies BackfillDependencyOverrides;
+
+  await backfillSeries(
+    {} as Parameters<typeof backfillSeries>[0],
+    {
+      venue: 'stocks',
+      symbols: ['NEW'],
+      intervals: ['1d'],
+      from: 0,
+      to,
+      sleepMs: 0,
+      maxWindows: 1,
+      tailOnly: true,
+    },
+    'NEW',
+    '1d',
+    dependencies,
+  );
+
+  assert.deepEqual(requests, [{ start: to - 500 * DAY_MS, end: to }]);
 });
 
 test('Yahoo empty suffixes cache only served coverage and resume behind cached pages', async () => {

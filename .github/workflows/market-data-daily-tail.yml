@@ -1,0 +1,39 @@
+name: Maintain Daily Market Data
+
+on:
+  schedule:
+    # 21:30 UTC is after 16:15 New York settlement in both EST and EDT.
+    - cron: '30 21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The backfill lock protects duplicate producers; this also prevents a deploy from rebuilding the
+# same image while the scheduled container is using it.
+concurrency:
+  group: procharts-vm-deploy
+  cancel-in-progress: false
+
+jobs:
+  daily-tail:
+    name: Refresh US 1D candles
+    runs-on: [self-hosted, procharts-vm]
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          clean: false
+
+      - name: Refresh completed daily candles
+        env:
+          BUILD_IMAGE: '0'
+          INTERVALS: 1d
+          MAX_WINDOWS: '1'
+          MIN_FREE_GB: '2'
+          REFRESH: '1'
+          TAIL_ONLY: '1'
+          USE_ALPACA: '0'
+        run: bash services/market-data/scripts/backfill-us-market.sh

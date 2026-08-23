@@ -1341,29 +1341,42 @@ Alpaca's broad hourly pagination includes incompatible session/bucket semantics 
 supply a complete interactive intraday scan. Stock keys come from `ScannerRow.id`, preserving the
 lake's Yahoo-normalized `BRK-B` key even though the UI displays `BRK.B`.
 
-The internal `POST /candles/batch` boundary accepts at most 200 unique symbols, 500 bars, and
-50,000 symbol×bar rows. It validates every field, applies a regular-US-session settlement cutoff
-before cohort selection so Yahoo forming rows cannot become “signal now,” recomputes coverage from
-the returned series, and responds in request order with one best-covered `asOf` plus every
-per-symbol `latestTime`. Four distinct reads may run concurrently; identical reads share one
-promise and excess work receives a retryable 429. Responses are private/no-store. The endpoint is
-read-only: a missing or stale lake cohort is excluded and reported rather than silently replaced
-with a provider result. `services/market-data/scripts/backfill-us-market.sh` is the existing locked,
-resumable full-US bootstrap path, but it is a manual one-shot runner and the HTTP service does not
-start it. A deployment that enables these filters must separately schedule bounded tail maintenance
-or provide an external producer; without that coverage, the scanner warning is the intended
-fail-closed result rather than a claim that no symbols have a signal.
+The internal `POST /candles/batch/v2` boundary accepts at most 200 unique symbols, 500 bars, and
+50,000 symbol×bar rows. It validates every field, applies a regular-US-session settlement cutoff so
+Yahoo forming rows cannot become “signal now,” and returns each bounded per-symbol tail through that
+cutoff in request order. The service derives a diagnostic best-covered `asOf` from the real
+per-symbol `latestTime` values after the read, preferring the newest time on a coverage tie; it does
+not truncate newer minority tails to a batch-local cohort. The original `/candles/batch` route keeps
+its cohort query plus a second indexed `limit`-row read ending at the selected `asOf`, so aligned
+histories remain full-length while an older app is still running during a service-first deploy. Four
+distinct reads may run concurrently; identical versioned reads share one promise and excess work
+receives a retryable 429. Responses are private/no-store. Both endpoints are read-only: a missing or
+stale lake history is never silently replaced with a provider result.
+
+`services/market-data/scripts/backfill-us-market.sh` remains the locked, resumable full-US bootstrap
+path for every interval. `BUILD_IMAGE=0` lets maintenance reuse the image produced by a successful
+deployment, avoiding daily build-cache growth. The `Maintain Daily Market Data` workflow runs only
+`1d` at 21:30 UTC on weekdays—after 16:15 New York settlement in both EST and EDT—with
+`TAIL_ONLY=1`, a 2 GiB free-space floor, the same concurrency group as deployment, and GitHub's
+360-minute maximum timeout. The runner's partial-failure exit code remains visible to Actions.
+Tail-only mode never enters the older-history loop: existing series receive at most the configured
+recent-tail windows, while a new series receives one bounded window of at most 500 bars. Intraday,
+weekly, and monthly universe-wide maintenance still requires an explicitly capacity-approved
+producer.
 
 The app pins one `endTime` for the scan, chunks requests within the same 50,000-row budget, and
-caches MACD histories separately from all Alpaca-backed scanner series. Different response chunks
-can choose adjacent source times, so resolution aligns them to the oldest chunk cohort and slices
-newer histories back to that exact candle. A symbol counts as covered only when it contains the
-aligned candle and at least the 44 bars required to evaluate the default MACD. Interactive scans
-show an explicit coverage warning; complete export/MCP scans fail closed if any requested symbol is
-not evaluation-ready. The lake has no native 2-hour stock series, so `120` reads twice as many
-canonical `1h` sources and UTC-floors them using the lake's higher-hour convention. DST-dependent
-session-edge singletons are accepted only when the adjacent hour belongs to a different UTC bucket;
-missing partners inside a bucket are omitted.
+caches MACD histories separately from all Alpaca-backed scanner series. It removes stale or short
+histories before cohort voting, then chooses the globally best-covered final candle across the
+evaluation-ready tails, again preferring the newest time on a tie. Histories that contain that exact
+candle are sliced to it; one stale chunk or even a stale plurality can no longer suppress a smaller
+current cohort. If no current cohort exists, the warning retains the raw diagnostic date while
+coverage remains zero. A symbol counts as covered only when it contains the selected candle and at
+least the 44 bars required to evaluate the default MACD. Interactive scans show exact partial
+coverage; complete export/MCP scans fail closed if any requested symbol is not evaluation-ready.
+The lake has no native 2-hour stock series, so `120` reads twice as many canonical `1h` sources and
+UTC-floors them using the lake's higher-hour convention before voting. DST-dependent session-edge
+singletons are accepted only when the adjacent hour belongs to a different UTC bucket; missing
+partners inside a bucket are omitted.
 
 Candidate selection strips the event filter until the local value exists, just like S/R and
 Supertrend, and attaches a value only to stock candidates that already pass every non-local
