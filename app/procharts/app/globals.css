@@ -8138,6 +8138,94 @@ button.watchlist-advanced-row:hover {
   overflow-y: auto;
 }
 
+/* --- column resizers ---
+   Spec: DESIGN.md § Data table → Column resizer, drawn in
+   design/gallery/components/data-table.html. The header row and the list share this
+   positioned, clipping box: the divider lives in the header cell but its guide runs on
+   past it, and `overflow: hidden` is what stops the guide at the bottom of the list —
+   exactly where TradingView ends it. */
+.wb-watchlist-table {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+/* The cells are the resizers' anchor, so they take the row's full height (the 28px line
+   box centres the label exactly where `align-items: center` already put it) — otherwise
+   the grab zone would be as short as the text. */
+.wb-table-header > span {
+  line-height: 28px;
+  position: relative;
+}
+
+/* Hangs off the right edge of the cell it belongs to, so it stays on the boundary even
+   when the tracks outgrow a narrow panel. The 7px zone straddles the line — the line is
+   1px, but nobody aims at 1px. z-index clears the rows, which are positioned too. */
+.wb-col-resizer {
+  bottom: 0;
+  pointer-events: none;
+  position: absolute;
+  right: -3px;
+  top: 0;
+  width: 7px;
+  z-index: 2;
+}
+
+/* Only the header row is grabbable; over the rows the pointer stays a pointer. */
+.wb-col-resizer-grip {
+  cursor: col-resize;
+  display: block;
+  inset: 0;
+  pointer-events: auto;
+  position: absolute;
+  touch-action: none;
+}
+
+.wb-col-resizer::before,
+.wb-col-resizer::after {
+  background: transparent;
+  content: '';
+  position: absolute;
+  right: 3px;
+}
+
+.wb-col-resizer::before {
+  bottom: 0;
+  top: 0;
+  width: 1px;
+}
+
+/* The guide, clipped by .wb-watchlist-table at the bottom of the list. */
+.wb-col-resizer::after {
+  height: 100vh;
+  top: 100%;
+  width: 2px;
+}
+
+/* Rest is invisible. One hover anywhere on the header reveals every boundary at once —
+   the table advertises that it is adjustable only while the reader is in a position to
+   adjust it, and never draws spreadsheet rules the rest of the time. */
+.wb-table-header:hover .wb-col-resizer::before {
+  background: var(--wb-divider);
+}
+
+/* Own grab zone, or mid-drag once pointer capture has taken the hover away: the boundary
+   commits to the accent and the guide continues down the list at 12%, so the reader sees
+   which rows the drag is about to reflow. */
+.wb-table-header .wb-col-resizer:hover::before,
+.wb-table-header .wb-col-resizer[data-resizing='true']::before {
+  background: var(--accent);
+  width: 2px;
+}
+
+.wb-table-header .wb-col-resizer:hover::after,
+.wb-table-header .wb-col-resizer[data-resizing='true']::after {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .wb-section-group:not(:first-child) .wb-section-row {
   border-top: 1px solid var(--wb-divider);
 }

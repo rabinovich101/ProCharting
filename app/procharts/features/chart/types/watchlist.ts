@@ -47,9 +47,20 @@ export interface WatchlistColumnSettings {
   volume: boolean;
 }
 
+// Widths (px) of the numeric columns, dragged by the dividers in the header row.
+// The Symbol track stays elastic (`minmax(36px, 1fr)`) so the panel's own resizer
+// keeps feeding it, which is why it has no entry here.
+export interface WatchlistColumnWidths {
+  last: number;
+  change: number;
+  changePercent: number;
+  volume: number;
+}
+
 export interface WatchlistDisplaySettings {
   tableView: boolean;
   columns: WatchlistColumnSettings;
+  columnWidths: WatchlistColumnWidths;
   showLogo: boolean;
   symbolDisplay: 'symbol' | 'name';
 }

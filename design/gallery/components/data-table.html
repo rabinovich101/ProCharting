@@ -177,6 +177,76 @@
   </section>
 
   <section class="spec-section">
+    <h2>data-table-resizer — the reader rebalances the columns</h2>
+    <div class="pc-table-wrap pc-density-wb pc-resizer-demo" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); max-width: 420px;">
+      <table class="pc-table" id="pc-resizer-table" style="min-width: 100%; table-layout: fixed;">
+        <colgroup>
+          <col /><col style="width: 84px;" /><col style="width: 78px;" /><col style="width: 70px;" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Symbol<span class="pc-th-resizer" data-col="0"></span></th>
+            <th scope="col">Last<span class="pc-th-resizer" data-col="1"></span></th>
+            <th scope="col">Chg<span class="pc-th-resizer" data-col="2"></span></th>
+            <th scope="col">Chg%</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">SPX</th><td>7,674.37</td><td data-tone="positive">33.21</td><td data-tone="positive">0.43%</td></tr>
+          <tr><th scope="row">DJI</th><td>53,282.32</td><td data-tone="positive">518.05</td><td data-tone="positive">0.98%</td></tr>
+          <tr><th scope="row">VIX</th><td>15.13</td><td data-tone="negative">−0.88</td><td data-tone="negative">−5.50%</td></tr>
+          <tr><th scope="row">NVDA</th><td>214.72</td><td data-tone="negative">−2.13</td><td data-tone="negative">−0.98%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <span class="spec-tag">live — hover the header, then drag a boundary</span>
+
+    <div class="spec-row" style="margin-top: var(--space-6); align-items: flex-start;">
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 200px;">
+          <thead><tr><th>Last<span class="pc-th-resizer"></span></th><th>Chg</th></tr></thead>
+          <tbody><tr><td>7,674.37</td><td data-tone="positive">33.21</td></tr></tbody>
+        </table>
+        <span class="spec-tag">rest · no line at all</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 200px;">
+          <thead class="is-hover"><tr><th>Last<span class="pc-th-resizer"></span></th><th>Chg</th></tr></thead>
+          <tbody><tr><td>7,674.37</td><td data-tone="positive">33.21</td></tr></tbody>
+        </table>
+        <span class="spec-tag">header hover · 1px --border-subtle</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 200px; --pc-resizer-guide: 30px;">
+          <thead class="is-hover"><tr><th>Last<span class="pc-th-resizer is-hover"></span></th><th>Chg</th></tr></thead>
+          <tbody><tr><td>7,674.37</td><td data-tone="positive">33.21</td></tr></tbody>
+        </table>
+        <span class="spec-tag">grab zone · 2px --accent + 12% guide</span>
+      </div>
+      <div class="spec-item">
+        <table class="pc-table" style="min-width: 200px; --pc-resizer-guide: 30px;">
+          <thead class="is-hover"><tr><th>Last<span class="pc-th-resizer is-active"></span></th><th>Chg</th></tr></thead>
+          <tbody><tr><td>7,674.37</td><td data-tone="positive">33.21</td></tr></tbody>
+        </table>
+        <span class="spec-tag">dragging · identical, pointer captured</span>
+      </div>
+    </div>
+
+    <p class="spec-note">Rest is <strong>invisible</strong>. A vertical rule between every column turns a
+      quote list into a spreadsheet, so the boundaries only exist while the reader is looking at the
+      header — one hover anywhere on <code>thead</code> reveals the whole set at 1px
+      <code>--border-subtle</code>. Enter a grab zone and that one boundary commits: 2px
+      <code>--accent</code> across the header plus a <code>12%</code> accent guide continuing down the body,
+      the same accent-on-drag grammar as the chart's pane handle. The zone is <strong>7px</strong> and
+      straddles the boundary — the line is 1px, but nobody aims at 1px — which is why it is positioned
+      against the cell rather than being a border on it.</p>
+    <p class="spec-note"><strong>A divider resizes the column to its left; the last column is elastic and
+      absorbs the delta.</strong> Columns in between keep their width and simply shift. The alternative —
+      handing the delta to the right-hand neighbour — makes every drag a two-column edit and the reader
+      can never settle a layout. The last column has no resizer, because it has no boundary of its own.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>data-table-sticky-col — separation, not smear</h2>
     <div class="spec-row" style="align-items: flex-start;">
       <div class="spec-item" style="flex: 1 1 300px; min-width: 0;">
@@ -213,6 +283,50 @@
       luminances of the same two semantic roles; on dark they alias the chart tones exactly.</p>
   </section>
 
+<script>
+/* Live demo only — the app implements this in React. Kept here so the drag can be
+   reviewed against the reference recording without running the app. */
+(function () {
+  var table = document.getElementById("pc-resizer-table");
+  if (!table) return;
+  var cols = table.querySelectorAll("colgroup col");
+  var MIN = 44;
+  table.querySelectorAll(".pc-th-resizer").forEach(function (handle) {
+    handle.addEventListener("pointerdown", function (ev) {
+      var i = Number(handle.dataset.col);
+      var last = cols.length - 1;
+      var startX = ev.clientX;
+      var cells = table.querySelectorAll("thead th");
+      var startW = cells[i].getBoundingClientRect().width;
+      var startLast = cells[last].getBoundingClientRect().width;
+      handle.classList.add("is-active");
+      handle.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+      function move(m) {
+        var d = m.clientX - startX;
+        d = Math.max(MIN - startW, Math.min(startLast - MIN, d));
+        if (i > 0) cols[i].style.width = startW + d + "px";
+        cols[last].style.width = startLast - d + "px";
+      }
+      function up() {
+        handle.classList.remove("is-active");
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+      }
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+    });
+  });
+  /* The guide has to reach the bottom of the scrolling body, which only the DOM knows. */
+  function sizeGuide() {
+    var wrap = table.closest(".pc-table-wrap");
+    var head = table.querySelector("thead").getBoundingClientRect().height;
+    table.style.setProperty("--pc-resizer-guide", (wrap.getBoundingClientRect().height - head) + "px");
+  }
+  sizeGuide();
+  window.addEventListener("resize", sizeGuide);
+})();
+</script>
 <script src="../preview.js"></script>
 </body>
 </html>

@@ -334,7 +334,8 @@ changes to this file unless you write a probe.
 `features/chart/types/watchlist.ts` owns the watchlist domain's vocabulary —
 `WatchlistQuote` and `StockSessionQuote` (the regular and extended-hours
 read-outs), `WatchlistList`/`WatchlistSection` (the saved multi-list model), and
-`WatchlistColumnSettings`/`WatchlistDisplaySettings` (the ⋯ menu's state). The
+`WatchlistColumnSettings`/`WatchlistColumnWidths`/`WatchlistDisplaySettings` (the
+⋯ menu's state plus the header's dragged column widths). The
 symbol catalog's own types, `SymbolSearchOption` and `SymbolSearchCategory`,
 live beside `Candle` in `features/chart/types/market.ts`. Both moves exist so
 component props can name these shapes instead of duplicating a narrowed
@@ -378,7 +379,9 @@ alert, copy, rename, add section, clear, create, upload, open), the ⋯ settings
 menu (table view, the four optional columns, logo, and ticker-vs-name display),
 and per-section collapse and inline rename. Rows render in two shapes off
 `tableView` — a two-line compact button, or a grid whose first 12px track is the
-session-badge cell so the badge costs the symbol name no room. The details half
+session-badge cell so the badge costs the symbol name no room. In the grid shape
+the header's column boundaries are draggable — see "Watchlist column widths"
+below. The details half
 reads `ASSET_DETAIL_STANDARDS` for the active symbol's asset type and prints its
 fields through `formatAssetDetailValue`, with the extended-hours block appearing
 only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
@@ -390,11 +393,44 @@ Only the details half is covered by e2e: three green `stock-symbols.spec.ts`
 tests read `.wb-details` for stock, crypto and futures. The list, both menus and
 both setters have no spec, so changes there need a throwaway probe.
 
-The bar's two geometry states and their shared DOM ref now live in
+The bar's geometry states and their shared DOM ref now live in
 `useWidgetbarResizeController`, but this does not give a child ownership: the
-hook executes on the `ChartWorkspaceContent` fiber and its five returned values
-are wired through under the same names. Consequently each resize setter still
+hook executes on the `ChartWorkspaceContent` fiber and its returned values are
+wired through under the same names. Consequently each resize setter still
 re-renders the workspace and reaches the render-loop dirty marker.
+
+#### Watchlist column widths
+
+`features/chart/lib/watchlist-columns.ts` is the single owner of the header's
+column geometry, because three places would otherwise have to agree on it:
+`ChartWorkspace` persists the widths, `useWidgetbarResizeController` mutates
+them mid-drag, and `WatchlistPage` turns them into a grid template. It exports
+the left-to-right `WATCHLIST_COLUMN_ORDER`, the defaults, the 34–200px clamp,
+`visibleWatchlistColumns`, `watchlistGridTemplate`, and the pure
+`resizeWatchlistColumns` the drag calls per pointer move
+(`tests/watchlist-columns.test.mts` covers it).
+
+The redistribution rule is TradingView's, measured frame-by-frame off a
+reference recording: **a divider sets the width of the column to its left, and
+the last visible column absorbs the delta.** Columns between them keep their
+width and simply shift, so the table's right edge never moves. Symbol stays
+`minmax(36px, 1fr)` — it has no stored width, so its divider only pays the
+elastic column and the grid hands Symbol whatever that frees up; that also keeps
+the panel's own `.wb-resizer` feeding the symbol name. If the elastic column
+would cross the clamp the delta is re-derived from the clamped value, so the
+grabbed column stops with it instead of letting the pointer run away from the
+divider.
+
+Unlike every option in the ⋯ menu, a divider drag is **not** account-gated: a
+column width is viewport layout, the same class as the panel width, and takes
+the ungated `persistWatchlistDisplaySettings` path (state on `pointermove`,
+localStorage once on `pointerup`).
+
+The handle hangs off the right edge of the header cell it belongs to rather than
+being placed by a computed offset, so it stays on the boundary even when the
+tracks outgrow a narrow panel. Its guide runs past the header and is stopped by
+`overflow: hidden` on the `.wb-watchlist-table` wrapper — the wrapper exists for
+exactly that, and is why the header and the list are now siblings inside it.
 
 **None of the five owns state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
