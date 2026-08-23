@@ -2476,7 +2476,7 @@ final Blob download.
 Stock technical filters use canonical fields instead of encoding a period in
 the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
 `bollingerBands`, `donchianChannels`, `keltnerChannels`, `ichimokuCloud`, `psar`,
-`rsi`, `macd`, `macdSignal`, `adx`, `atr`, and `atrPercent`, plus timeframe-aware
+`rsi`, `macd`, `adx`, `atr`, and `atrPercent`, plus timeframe-aware
 `relativeVolume`. `ScannerFieldFilter` carries optional validated `length` and
 `timeframe` parameters; SMA Cross and EMA Cross also use `length2` for the slow
 average, while a multi-line overlay uses `line` to select its source plot.

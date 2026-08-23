@@ -122,7 +122,6 @@ export const SCANNER_FILTER_FIELDS = [
   'psar',
   'rsi',
   'macd',
-  'macdSignal',
   'macdFourBarDivergence',
   'adx',
   'atr',
@@ -155,7 +154,6 @@ export const SCANNER_INDICATOR_FIELDS = [
   'psar',
   'rsi',
   'macd',
-  'macdSignal',
   'adx',
   'atr',
   'atrPercent',
@@ -322,7 +320,6 @@ export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly s
   psar: [],
   rsi: ['2', '3', '4', '5', '7', '9', '10', '14', '20', '21', '30'],
   macd: [],
-  macdSignal: [],
   adx: [],
   atr: ['14'],
   atrPercent: ['14'],
@@ -344,7 +341,6 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   psar: '',
   rsi: '14',
   macd: '',
-  macdSignal: '',
   adx: '',
   atr: '14',
   atrPercent: '14',
@@ -459,8 +455,7 @@ export const scannerIndicatorColumn = (
   if (field === 'atr' || field === 'atrPercent') return `ATR${history}${suffix}`;
   if (field === 'relativeVolume') return `relative_volume_10d_calc${history}${suffix}`;
   if (field === 'adx') return `ADX${history}${suffix}`;
-  if (field === 'macd') return `MACD.macd${history}${suffix}`;
-  return `MACD.signal${history}${suffix}`;
+  return `MACD.macd${history}${suffix}`;
 };
 
 /**
@@ -570,7 +565,6 @@ const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
   EMA200: 'ema200',
   RSI: 'rsi',
   'MACD.macd': 'macd',
-  'MACD.signal': 'macdSignal',
   ATR: 'atr',
   relative_volume_10d_calc: 'relativeVolume10d',
 };
@@ -1060,7 +1054,6 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'psar',
   'rsi',
   'macd',
-  'macdSignal',
   'adx',
   'atr',
   'atrPercent',
@@ -1236,7 +1229,6 @@ export interface ScannerRow {
   ema200?: number;
   rsi?: number;
   macd?: number;
-  macdSignal?: number;
   atr?: number;
   /** Extra technical values keyed by TradingView scan column (e.g. "SMA50|60"). */
   technicals?: Record<string, number>;
