@@ -7,6 +7,11 @@ RUN npm ci
 FROM node:22-bookworm-slim AS build
 
 WORKDIR /workspace
+# The repo root package.json must be present before tsc runs. Under `module: NodeNext` the emit
+# format of every file is decided by the nearest package.json, and `packages/scanner-core` has none
+# of its own (it is a plain source folder, like `packages/proscript`). Without this the package's
+# files fall back to CommonJS while the service's emit ESM, and the image fails at first import.
+COPY package.json ./package.json
 COPY --from=deps /workspace/services/scanner/node_modules ./services/scanner/node_modules
 COPY services/scanner/package.json services/scanner/tsconfig.json ./services/scanner/
 COPY services/scanner/src ./services/scanner/src
