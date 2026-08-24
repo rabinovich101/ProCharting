@@ -108,15 +108,21 @@ assert.equal(
 
 assert.equal(requiredMacdDivergenceBars([]), 0);
 assert.equal(
-  requiredMacdDivergenceBars([{ timeframe: '1D' }]),
+  requiredMacdDivergenceBars([{ field: 'macdFourBarDivergence', timeframe: '1D' }]),
   SCANNER_MACD_DIVERGENCE_HISTORY_BARS,
 );
 assert.deepEqual(
-  scannerMacdDivergenceValues(makeCandles(Array(20).fill(100)), { timeframe: '1D' }),
+  scannerMacdDivergenceValues(makeCandles(Array(20).fill(100)), {
+    field: 'macdFourBarDivergence',
+    timeframe: '1D',
+  }),
   {},
 );
 assert.deepEqual(
-  scannerMacdDivergenceValues(makeCandles(Array(60).fill(100)), { timeframe: '1D' }),
+  scannerMacdDivergenceValues(makeCandles(Array(60).fill(100)), {
+    field: 'macdFourBarDivergence',
+    timeframe: '1D',
+  }),
   { M4D: 0 },
   'a resolved series without a latest-bar event carries an explicit neutral value',
 );
@@ -133,10 +139,16 @@ const expectedColumns: Record<ScannerIndicatorTimeframe, string> = {
   '1M': 'M4D|1M',
 };
 for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
-  assert.equal(scannerMacdDivergenceColumn(timeframe), expectedColumns[timeframe]);
+  assert.equal(
+    scannerMacdDivergenceColumn('macdFourBarDivergence', timeframe),
+    expectedColumns[timeframe],
+  );
 }
 assert.deepEqual(
-  scannerMacdDivergenceValues(makeCandles(Array(60).fill(100)), { timeframe: '60' }),
+  scannerMacdDivergenceValues(makeCandles(Array(60).fill(100)), {
+    field: 'macdFourBarDivergence',
+    timeframe: '60',
+  }),
   { 'M4D|60': 0 },
   'intraday requests use their own synthetic column',
 );
@@ -522,7 +534,10 @@ assert.deepEqual(
     ...allTimeframeFilters,
     divergenceFilter({ value: 'sell', timeframe: '60' }),
   ]),
-  SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => ({ timeframe })),
+  SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => ({
+    field: 'macdFourBarDivergence',
+    timeframe,
+  })),
   'request collection covers every timeframe and deduplicates by timeframe',
 );
 assert.equal(

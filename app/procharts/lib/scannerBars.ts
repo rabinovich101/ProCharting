@@ -9,6 +9,8 @@ import {
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   filterScannerRows,
+  isScannerMacdFourBarDivergenceField,
+  isScannerMacdPivotDivergenceField,
   scannerMacdDivergenceColumn,
   stripScannerLocalFilters,
   type ScannerIndicatorTimeframe,
@@ -26,6 +28,10 @@ import {
   isScannerMacdCandleFresh,
   scannerMacdCanonicalStockSymbol,
 } from '@/lib/scannerMacdDivergence';
+import {
+  requiredMacdPivotDivergenceBars,
+  scannerMacdPivotDivergenceValues,
+} from '@/lib/scannerMacdPivotDivergence';
 import {
   requiredLevelBars,
   requiredVolumeLevelBars,
@@ -544,7 +550,15 @@ export const resolveScannerLocalSeries = async (
   } = {},
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
-  const macdDivergenceRequests = collectScannerMacdDivergenceRequests(query.fieldFilters);
+  const macdDivergenceRequests = collectScannerMacdDivergenceRequests(
+    query.fieldFilters,
+    isScannerMacdFourBarDivergenceField,
+  );
+  // The pivot divergence is rebuilt from cached bars, so it rides the local-series path.
+  const macdPivotDivergenceRequests = collectScannerMacdDivergenceRequests(
+    query.fieldFilters,
+    isScannerMacdPivotDivergenceField,
+  );
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
@@ -552,6 +566,7 @@ export const resolveScannerLocalSeries = async (
   if (
     slopeRequests.length === 0 &&
     macdDivergenceRequests.length === 0 &&
+    macdPivotDivergenceRequests.length === 0 &&
     levelRequests.length === 0 &&
     volumeLevelRequests.length === 0 &&
     trendlineRequests.length === 0 &&
@@ -581,6 +596,9 @@ export const resolveScannerLocalSeries = async (
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
   for (const request of macdDivergenceRequests) {
     macdTimeframes.add(request.timeframe);
+  }
+  for (const request of macdPivotDivergenceRequests) {
+    need(request.timeframe, requiredMacdPivotDivergenceBars([request]));
   }
   for (const request of levelRequests) {
     need(request.timeframe, requiredLevelBars([request]));
@@ -700,6 +718,10 @@ export const resolveScannerLocalSeries = async (
         if (request.timeframe !== timeframe) continue;
         Object.assign(values, scannerSupertrendValues(toCandles(bars), request));
       }
+      for (const request of macdPivotDivergenceRequests) {
+        if (request.timeframe !== timeframe) continue;
+        Object.assign(values, scannerMacdPivotDivergenceValues(toCandles(bars), request));
+      }
     }
     const canonicalSymbol = scannerMacdCanonicalStockSymbol(row);
     for (const request of macdDivergenceRequests) {
@@ -707,7 +729,7 @@ export const resolveScannerLocalSeries = async (
         ? macdSeries.get(request.timeframe)?.values.get(canonicalSymbol)
         : undefined;
       if (value === undefined) return [];
-      values[scannerMacdDivergenceColumn(request.timeframe)] = value;
+      values[scannerMacdDivergenceColumn(request.field, request.timeframe)] = value;
     }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
