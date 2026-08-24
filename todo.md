@@ -35,30 +35,39 @@ Approved decisions:
       scarce. Revisit when 1m/5m ingestion ships.
 
 ### Phase 2 — `services/scanner`
-- [ ] `src/config.ts`, `src/db.ts`, `src/server.ts`, `src/index.ts`
-- [ ] `src/filter-sql.ts` — filters → parameterized WHERE/ORDER BY/keyset
-- [ ] `src/scan.ts` — `POST /scan`
-- [ ] `src/refine.ts` — second-stage parameterized/geometric conditions
-- [ ] `src/snapshot-worker.ts` — `SKIP LOCKED` queue drain, incremental state
-- [ ] `src/fundamentals-worker.ts` — the only TradingView caller
-- [ ] `Dockerfile`, `docker-compose.yml`, `README.md`, tests
+- [x] `src/config.ts`, `src/db.ts`, `src/server.ts`, `src/index.ts`
+- [x] ~~`src/filter-sql.ts` — filters → parameterized WHERE/ORDER BY/keyset~~ **Deviation:** not
+      built. A SQL filter compiler is a second evaluator of the same conditions and would have to be
+      held in agreement with `applyScannerQuery` forever across ~96 fields, 16 operators, comparison
+      targets, cross conditions and percentage bands. The service supplies rows in the shape the app
+      already reads and reuses that one evaluator; SQL does only what it cannot get wrong (select,
+      join, project named keys), and a whole-row-set cache pays the cost the compiler would have
+      saved. This also removes the need for the planned conformance test.
+- [x] `src/scan.ts` — `POST /scan`
+- [x] `src/refine.ts` — second-stage parameterized/geometric conditions
+- [x] `src/snapshot-worker.ts` — `SKIP LOCKED` queue drain (full-tail recompute, not incremental
+      state; see the Phase 1 deviation)
+- [x] `src/fundamentals-worker.ts` — the only TradingView caller
+- [x] `Dockerfile`, `docker-compose.yml`, `README.md`, tests
 
 ### Phase 3 — App wiring
-- [ ] `lib/scanner-service.ts` client
-- [ ] `lib/scannerServer.ts` delegates stock queries
-- [ ] `lib/scannerProviders.ts` — drop the TradingView technicals path
-- [ ] `lib/scannerBars.ts` — drop the direct-Alpaca path
-- [ ] Routes and scanner UI unchanged
+- [x] `lib/scanner-service.ts` client
+- [x] `lib/scannerServer.ts` delegates stock queries
+- [x] `lib/scannerProviders.ts` — drop the TradingView technicals path
+- [x] `lib/scannerBars.ts` — drop the direct-Alpaca path
+- [x] Routes and scanner UI unchanged
 
 ### Phase 4 — Deploy
-- [ ] compose include + `scanner_compose()` in `scripts/deploy-vm.sh`
-- [ ] `SCANNER_URL`, worker enable flag
+- [x] compose include + `scanner_compose()` in `scripts/deploy-vm.sh`
+- [x] `SCANNER_URL`, worker enable flag
 
 ### Verification
-- [ ] `node --test` in `services/scanner` (SQL compile, keyset, incremental-vs-full equivalence)
-- [ ] Conformance: `filterScannerRows` and the SQL compiler agree on the same symbol set
+- [x] `node --test` in `services/scanner` — 49 pass (metrics vs the shared core, column round-trip,
+      cache invalidation, paging, worker claim/release, HTTP boundary)
+- [x] ~~Conformance: `filterScannerRows` and the SQL compiler agree on the same symbol set~~ — moot,
+      there is only one evaluator
 - [ ] Parity harness vs the current TradingView path (rank correlation + tolerance)
-- [ ] `services/market-data` tests still green
+- [x] `services/market-data` tests still green
 - [ ] Playwright `scanner.spec.ts` green against the known baseline
 - [ ] `docker compose up`, exercise `/scanner`, screenshot
 
