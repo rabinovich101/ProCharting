@@ -20,15 +20,19 @@ Approved decisions:
 ## Checklist
 
 ### Phase 0 — `packages/scanner-core`
-- [ ] `src/fields.ts` — field/operator/target/timeframe catalog moved out of `lib/scanner.ts`, re-exported so no app call site changes
-- [ ] `src/indicators.ts` — pure `seed()`/`step()` indicator set extracted from `lib/indicators.ts`
-- [ ] Move the pure geometry modules (levels, trendlines, supertrend, slope, macd pivot divergence)
-- [ ] `src/version.ts` — `SCANNER_ALGO_VERSION`
+- [x] `src/fields.ts` — field/operator/target/timeframe catalog moved out of `lib/scanner.ts`, re-exported so no app call site changes
+- [x] `src/indicators.ts` — pure `seed()`/`step()` indicator set extracted from `lib/indicators.ts`
+- [x] Move the pure geometry modules (levels, trendlines, supertrend, slope, macd pivot divergence)
+- [x] `src/version.ts` — `SCANNER_ALGO_VERSION`
 
 ### Phase 1 — Schema
-- [ ] `019_scanner_metrics.sql`
-- [ ] `020_scanner_fundamentals.sql`
-- [ ] `021_scanner_refresh_queue.sql` (+ `scanner_indicator_state`, enqueue trigger)
+- [x] `019_scanner_metrics.sql`
+- [x] `020_scanner_fundamentals.sql`
+- [x] `021_scanner_refresh_queue.sql` (+ enqueue triggers). **Deviation:** no `scanner_indicator_state`
+      table. Recomputing a dirty series from its stored tail costs a few ms, and the shipped
+      intervals produce at most a few hundred thousand recomputations a day; persisting EMA/Wilder
+      state would add ~15 KB of jsonb per series and a class of drift bugs to save CPU that is not
+      scarce. Revisit when 1m/5m ingestion ships.
 
 ### Phase 2 — `services/scanner`
 - [ ] `src/config.ts`, `src/db.ts`, `src/server.ts`, `src/index.ts`
