@@ -1097,6 +1097,116 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   on the preserved quarantine row. Missing or still-invalid provider values
   remain unresolved gaps and are never synthesized.
 
+## Scanner Engine (services/scanner)
+
+A second Dockerized service on the same Supabase Postgres the lake writes to. It exists because the
+scanner's stock universe used to come from two live `POST scanner.tradingview.com/america/scan`
+calls on the user request path — one for the 82-column universe, one for the query's technical
+columns — and the geometric conditions came from a direct Alpaca request per scan. All three are
+gone. What remains of that dependency is a single background worker that refreshes fundamentals on a
+fixed cadence; no user request waits on a third party.
+
+- **Schema** (`019_scanner_metrics.sql`, `020_scanner_fundamentals.sql`,
+  `021_scanner_refresh_queue.sql`): RLS on, `service_role` only, same access pattern as migration
+  006. `scanner_metrics` is one row per venue/symbol/interval at the latest settled candle;
+  `scanner_fundamentals` plus `scanner_fundamentals_runs` hold the fields OHLC cannot produce and a
+  record of every refresh attempt; `scanner_refresh_queue` is driven by statement-level triggers on
+  `market_candles`.
+- **Service** (`services/scanner/`): Node 22 + TypeScript, `node:http` + `pg` as the only runtime
+  dependencies, tsc build for Docker, `node --experimental-strip-types` for dev and tests.
+  Endpoints: `GET /health`, `GET /coverage?venue=`, and `POST /scan`.
+
+### The snapshot
+
+Metrics live in a `values` jsonb keyed by the scanner's own canonical column names (`SMA50`, `RSI`,
+`BB.upper`) with no timeframe suffix — the row's `interval` already carries that. Those keys are
+generated through the shared `scannerIndicatorColumn()` rather than written as literals, so the
+snapshot's key space cannot drift from the one the app's matchers read. `previous_values` carries the
+same keys one bar back, which is all the `crosses up`/`crosses down` operators read.
+
+Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
+of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a
+`SCANNER_ALGO_VERSION` bump, and a row stamped with a different version is refused rather than
+silently re-interpreted. Rows also carry the `market_candle_revisions` watermark they were computed
+from, so a restatement of old history is distinguishable from a current snapshot.
+
+Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
+derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run past the last candle
+because they are displaced forward; they are trimmed so `Lead1`/`Lead2` report the cloud at the
+current bar rather than the projected tip.
+
+Indexed scalars (`quote_volume`, `change_percent`, `rsi`, `sma_50`, …) are GENERATED from `values`
+rather than written beside it, so a hot column cannot drift from the metric it indexes.
+
+### One filter evaluator, not two
+
+Filtering, sorting and pagination are `applyScannerQuery` from `packages/scanner-core` — the exact
+function the Next app has always used. The service supplies rows in the shape the app already
+understands rather than re-expressing the filter semantics in SQL.
+
+This is deliberate. A SQL filter compiler would be a second evaluator of the same conditions, and the
+two would have to be held in agreement forever across ~96 fields, 16 operators, comparison targets,
+cross conditions and percentage bands. The SQL layer instead does only what it cannot get wrong:
+select the venue's rows, join the fundamentals, and project the named metric keys as bound
+parameters — a query names at most sixteen of a row's hundred-plus metrics, so whole documents are
+never moved.
+
+The cost that design would have saved is paid by a cache. The base row set does not depend on the
+query, so it is held whole and re-read only when its watermark moves; the watermark covers both
+`scanner_metrics` and `scanner_fundamentals`, including their row counts, because a fundamentals
+refresh changes what a scan should return even when no candle moved, and a delete moves the row set
+without moving either timestamp. This matters because the scanner UI pages a hundred rows at a time
+and re-runs the entire query for every page.
+
+### The refresh worker
+
+Triggers on `market_candles` enqueue the exact series a candle write touched; the worker drains that
+queue with `FOR UPDATE SKIP LOCKED`, so more than one worker or replica can run without
+coordinating. Nothing polls and there is no scheduled full sweep. The queue coalesces on the series
+primary key and inherits a useful property of `upsertCandles`' `is distinct from` guard: a
+byte-identical rewrite of the forming candle appears in no transition table and enqueues nothing, so
+the ten-second live-tail poll cannot spin the worker.
+
+A dirty series is recomputed from its stored tail rather than advanced from persisted recursive
+state. That costs a few milliseconds and keeps the whole universe current for a fraction of one core,
+while removing the possibility of a persisted EMA drifting from the candles behind it. Migration 021
+records the reasoning and the condition — 1m/5m ingestion — that would make an incremental path worth
+its complexity. A series with too little history has its snapshot row deleted rather than left stale:
+a delisted symbol must stop answering scans, not keep answering with numbers nothing backs.
+
+### Conditions rebuilt per scan
+
+Slopes, pivot and volume-scored S/R, automatic trend lines, Supertrend age and the MACD pivot
+divergence are parameterized by the filter itself, so there is no finite set of values to precompute.
+`src/refine.ts` rebuilds them from lake candles, after narrowing by every other condition first so
+the history read is proportional to the answer rather than to the universe. Computed values are
+cached against the exact series they came from — symbol, timeframe, bar count and last bar time — so
+a repeated scan or the next page recomputes nothing.
+
+### Intervals and failure behaviour
+
+`SCANNER_SNAPSHOT_INTERVALS` defaults to `1d,1w,1M,1h,4h`, deliberately not all eleven the lake can
+store: full-universe 1m/5m ingestion is a storage decision of its own, which
+`backfill-us-market.sh` gates behind an explicit acknowledgement and a disk floor. `120` (two-hour)
+has no stored interval and must be derived from `1h` sources. A filter on an unmaintained timeframe
+is reported as unavailable — a warning to an interactive scan, a refusal to a `strict` one — rather
+than quietly matching nothing.
+
+A failed fundamentals refresh is recorded and swallowed: the previous rows keep serving and the scan
+discloses their age in `coverage.fundamentals.ageMs`. Clearing the table or letting the error reach
+the scan would turn a provider blip into an empty scanner. Strict mode exists to stop a scan
+answering a condition it could not evaluate, so it refuses never-loaded fundamentals but only
+discloses old ones — failing a purely technical export because market caps are a quarter of an hour
+behind would be a refusal with nothing wrong behind it.
+
+### Shared core
+
+`packages/scanner-core` holds the pure indicator maths, the filter catalog, and the five geometry
+modules, imported by relative path from both sides exactly as `packages/proscript` is. The app's
+`lib/indicators.ts` and `lib/scanner*.ts` are explicit re-export shims, so no call site changed. The
+re-exports are named rather than `export *` because a `.mts` test importing by static ESM syntax
+needs the re-export to be statically enumerable.
+
 ## MCP Server (LLM Scan/Backtest Boundary)
 
 The MCP server defines eleven tools for LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks); `scan_us_stocks_proscript` is a stateless read against the private market-data lake; and seven front the durable `/backtester` family (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and persisted stock-lake candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
@@ -2471,21 +2581,25 @@ keeping the rest of an older preset usable.
 `app/procharts/app/api/scanner/route.ts` is the browser's paginated scanner-data
 boundary. It parses the legacy price, daily/24-hour change, and traded-value
 ranges plus a validated structured filter list, server-side sort, and pagination,
-loads only the selected asset groups, and returns normalized `ScannerRow` values. Provider loading and
-normalization live in `lib/scannerProviders.ts`: Yahoo daily chart metadata for
-the shared curated index catalog, TradingView's America scan response for the
-complete stock universe, Binance 24-hour ticker plus exchange-info payloads for
-spot/USD-M/COIN-M, and Bybit ticker plus instrument payloads for
-spot/linear/inverse. TradingView stock rows are normalized into the same
-provider-independent contract and cached for 60 seconds; dot-class display
-tickers use Yahoo's hyphen form only in their internal `STOCK:` chart id. If the
-whole-market scan and its stale cache are unavailable, the curated Yahoo stock
-loader remains a last-resort fallback for scans that do not require technical
-indicators. A failed provider or asset group is reported as a warning while
-successful groups remain usable. Five-second crypto
-and 15-second Yahoo caches use the existing resilient Redis L2 helper with a
-process-local stale fallback; the query-specific response remains private and
-uncached.
+loads only the selected asset groups, and returns normalized `ScannerRow` values.
+
+Stocks and indices come from the **scanner engine** (`services/scanner`, below), which answers
+from the market-data lake's precomputed snapshot. No scan request reaches a third party. Crypto
+still loads directly in `lib/scannerProviders.ts` — Binance 24-hour ticker plus exchange-info
+payloads for spot/USD-M/COIN-M, and Bybit ticker plus instrument payloads for spot/linear/inverse —
+because those groups always read the exchanges directly, never TradingView, and the lake
+deliberately does not hold their candles. Dot-class display tickers use Yahoo's hyphen form only in
+their internal `STOCK:` chart id. A failed provider or asset group is reported as a warning while
+successful groups remain usable, and the engine's own message is preserved rather than flattened
+into "temporarily unavailable", because "the snapshot does not maintain `RSI|5`" is actionable and
+the generic text is not. Five-second crypto caches use the existing resilient Redis L2 helper with a
+process-local stale fallback; the query-specific response remains private and uncached.
+
+`lib/scannerServer.ts` remains the single server query executor. It asks the engine for every
+matching lake row rather than a page (`limit: 0`), merges them with any crypto rows, and applies one
+global `applyScannerQuery` — sort order and page boundaries can only be decided once both sides are
+in hand. `lib/mcp/tools.ts` routes `scan_market` through the same executor, so the MCP path cannot
+drift from the browser one.
 
 TradingView's upstream `indexes` column is normalized from each constituent object's
 canonical `proname` into the catalog-backed `ScannerIndexId` set. Selecting multiple

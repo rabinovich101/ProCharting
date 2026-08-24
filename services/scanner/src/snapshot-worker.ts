@@ -1,0 +1,217 @@
+import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
+
+import {
+  claimRefreshBatch,
+  completeRefresh,
+  deleteSnapshotRows,
+  releaseRefresh,
+  selectCandleRevision,
+  selectCandleTails,
+  upsertSnapshotRows,
+  type Db,
+  type SeriesKey,
+  type SnapshotRow,
+} from './db.ts';
+import type { Interval, Venue } from './intervals.ts';
+import { computeSeriesMetrics } from './metrics.ts';
+
+export interface SnapshotWorkerOptions {
+  intervals: readonly string[];
+  bars: number;
+  batchSize: number;
+  concurrency: number;
+  idlePollMs: number;
+  leaseMs: number;
+}
+
+const groupKey = (venue: string, interval: string) => `${venue}|${interval}`;
+
+const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+  return chunks;
+};
+
+const mapConcurrent = async <T>(
+  values: readonly T[],
+  concurrency: number,
+  work: (value: T) => Promise<void>,
+): Promise<void> => {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+    while (cursor < values.length) {
+      const index = cursor;
+      cursor += 1;
+      await work(values[index]!);
+    }
+  });
+  await Promise.all(workers);
+};
+
+export interface DrainSummary {
+  claimed: number;
+  written: number;
+  removed: number;
+  failed: number;
+}
+
+/**
+ * Drains the refresh queue into the snapshot.
+ *
+ * A dirty series is recomputed from its stored tail rather than advanced from persisted recursive
+ * state. That costs a few milliseconds per series and, at the intervals this maintains, keeps the
+ * whole universe current for a fraction of one core -- while removing the possibility of a
+ * persisted EMA drifting from the candles behind it. See migration 021 for the full reasoning and
+ * the condition (1m/5m ingestion) that would make the incremental path worth its complexity.
+ */
+export const drainSnapshotQueue = async (
+  db: Db,
+  options: SnapshotWorkerOptions,
+): Promise<DrainSummary> => {
+  const claimed = await claimRefreshBatch(db, options.intervals, options.batchSize, options.leaseMs);
+  const summary: DrainSummary = { claimed: claimed.length, written: 0, removed: 0, failed: 0 };
+  if (claimed.length === 0) return summary;
+
+  // One revision read per venue/interval, taken before the candles are read. Stamping the row with
+  // the revision it was computed *from* is what lets a later restatement be detected as newer.
+  const groups = new Map<string, { venue: Venue; interval: Interval; symbols: string[] }>();
+  for (const key of claimed) {
+    const id = groupKey(key.venue, key.interval);
+    const group = groups.get(id) ?? { venue: key.venue, interval: key.interval, symbols: [] };
+    group.symbols.push(key.symbol);
+    groups.set(id, group);
+  }
+
+  const revisions = new Map<string, number>();
+  for (const [id, group] of groups) {
+    revisions.set(id, await selectCandleRevision(db, group.venue, group.interval));
+  }
+
+  const done: SeriesKey[] = [];
+  const gone: SeriesKey[] = [];
+  const failures = new Map<string, { keys: SeriesKey[]; error: string }>();
+
+  const units = [...groups.values()].flatMap((group) =>
+    chunksOf(group.symbols, 50).map((symbols) => ({ ...group, symbols })),
+  );
+
+  await mapConcurrent(units, options.concurrency, async (unit) => {
+    const keys = unit.symbols.map((symbol) => ({
+      venue: unit.venue,
+      symbol,
+      interval: unit.interval,
+    }));
+    try {
+      const series = await selectCandleTails(db, unit.venue, unit.symbols, unit.interval, options.bars);
+      const rows: SnapshotRow[] = [];
+      for (const entry of series) {
+        const metrics = computeSeriesMetrics(entry.candles);
+        const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
+        // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
+        // for a delisted or emptied series would keep answering scans with numbers nothing backs.
+        if (!metrics) {
+          gone.push(key);
+          continue;
+        }
+        rows.push({
+          ...key,
+          asOf: metrics.asOf,
+          algoVersion: SCANNER_ALGO_VERSION,
+          candleRevision: revisions.get(groupKey(unit.venue, unit.interval)) ?? 0,
+          bars: metrics.bars,
+          open: metrics.open,
+          high: metrics.high,
+          low: metrics.low,
+          close: metrics.close,
+          volume: metrics.volume,
+          values: metrics.values,
+          previousValues: metrics.previousValues,
+        });
+      }
+      if (rows.length > 0) {
+        // Read-modify-write across an await loses updates when workers interleave: `x += await f()`
+        // captures `x` before suspending. The count is resolved first, then applied.
+        const written = await upsertSnapshotRows(db, rows);
+        summary.written += written;
+      }
+      done.push(...keys);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'snapshot batch failed';
+      failures.set(`${unit.venue}|${unit.interval}|${unit.symbols[0] ?? ''}`, { keys, error: message });
+      summary.failed += keys.length;
+    }
+  });
+
+  if (gone.length > 0) {
+    const removed = await deleteSnapshotRows(db, gone);
+    summary.removed += removed;
+  }
+  // A removed series is still finished work: it leaves the queue with everything else.
+  if (done.length > 0) await completeRefresh(db, done);
+  for (const failure of failures.values()) {
+    await releaseRefresh(db, failure.keys, failure.error);
+  }
+
+  return summary;
+};
+
+/** Long-running drain loop. Backs off only when the queue is empty. */
+export class SnapshotWorker {
+  private running = false;
+  private active: Promise<void> | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  // Plain fields rather than constructor parameter properties: `node --experimental-strip-types`
+  // is strip-only and cannot emit the assignments a parameter property implies.
+  private readonly db: Db;
+  private readonly options: SnapshotWorkerOptions;
+
+  constructor(db: Db, options: SnapshotWorkerOptions) {
+    this.db = db;
+    this.options = options;
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.active = this.loop();
+  }
+
+  async stop() {
+    this.running = false;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    await this.active?.catch(() => {});
+    this.active = null;
+  }
+
+  private sleep(ms: number) {
+    return new Promise<void>((resolve) => {
+      this.timer = setTimeout(resolve, ms);
+      this.timer.unref?.();
+    });
+  }
+
+  private async loop() {
+    while (this.running) {
+      try {
+        const summary = await drainSnapshotQueue(this.db, this.options);
+        if (summary.claimed === 0) {
+          await this.sleep(this.options.idlePollMs);
+          continue;
+        }
+        if (summary.failed > 0) {
+          console.warn(
+            `[scanner] snapshot drain: ${summary.written} written, ${summary.removed} removed, ${summary.failed} failed`,
+          );
+        }
+      } catch (error) {
+        console.error('[scanner] snapshot drain failed:', error);
+        await this.sleep(this.options.idlePollMs);
+      }
+    }
+  }
+}

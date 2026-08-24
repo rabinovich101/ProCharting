@@ -1,0 +1,347 @@
+import {
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  type ScannerRow,
+} from '../../../packages/scanner-core/src/index.ts';
+
+import type { DbQueryExecutor } from './db.ts';
+import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
+
+/**
+ * This module is the local replacement for the two `scanner.tradingview.com/america/scan` calls the
+ * app used to make on every request, and it deliberately mirrors their shape:
+ *
+ *  - `loadScannerBaseRows` replaces the 82-column universe scan: a fixed field set for every
+ *    symbol, cacheable as a whole because it does not depend on the query.
+ *  - `loadScannerTechnicals` replaces the dynamic technicals scan: only the columns one query's
+ *    filters actually name, keyed by the same `SMA50|60` column names the app already builds with
+ *    `collectScannerIndicatorColumns()`.
+ *
+ * Keeping the two boundaries identical is what makes this a substitution rather than a rewrite:
+ * the app's filtering, sorting and pagination code sees exactly the row shape it saw before, so
+ * there is one filter evaluator in the system, not two that must be kept in agreement.
+ */
+
+/** Metric keys that populate the named `ScannerRow` props, mirroring the fixed upstream columns. */
+const BASE_METRIC_FIELDS: ReadonlyArray<readonly [keyof ScannerRow, string]> = [
+  ['open', 'open'],
+  ['averageVolume10d', 'average_volume_10d_calc'],
+  ['averageVolume30d', 'average_volume_30d_calc'],
+  ['relativeVolume10d', 'relative_volume_10d_calc'],
+  ['volatility', 'Volatility.D'],
+  ['gapPercent', 'gap'],
+  ['changeFromOpenPercent', 'change_from_open'],
+  ['performance1w', 'Perf.W'],
+  ['performance1m', 'Perf.1M'],
+  ['performance3m', 'Perf.3M'],
+  ['performance6m', 'Perf.6M'],
+  ['performance1y', 'Perf.Y'],
+  ['performanceYtd', 'Perf.YTD'],
+  ['sma20', 'SMA20'],
+  ['sma50', 'SMA50'],
+  ['sma200', 'SMA200'],
+  ['ema20', 'EMA20'],
+  ['ema50', 'EMA50'],
+  ['ema200', 'EMA200'],
+  ['rsi', 'RSI'],
+  ['macd', 'MACD.macd'],
+  ['atr', 'ATR'],
+];
+
+/**
+ * The fixed technical columns every row carries regardless of the query. These are the same
+ * columns the upstream universe scan always returned, so a filter naming one of them needs no
+ * dynamic fetch -- exactly as `BASE_INDICATOR_COLUMN_PROPS` assumes on the app side.
+ */
+const BASE_TECHNICAL_COLUMNS = [
+  'SMA20',
+  'SMA50',
+  'SMA200',
+  'EMA20',
+  'EMA50',
+  'EMA200',
+  'RSI',
+  'MACD.macd',
+  'ATR',
+  'relative_volume_10d_calc',
+] as const;
+
+/** Numeric fundamentals that populate named `ScannerRow` props, keyed by that same prop name. */
+const FUNDAMENTAL_FIELDS = [
+  'marketCap',
+  'enterpriseValue',
+  'floatShares',
+  'sharesOutstanding',
+  'employees',
+  'peRatio',
+  'priceToBook',
+  'priceToSales',
+  'priceToFreeCashFlow',
+  'evToEbitda',
+  'evToRevenue',
+  'epsDiluted',
+  'epsGrowth',
+  'totalRevenue',
+  'revenueGrowth',
+  'grossProfit',
+  'grossProfitGrowth',
+  'netIncome',
+  'netIncomeGrowth',
+  'grossMargin',
+  'operatingMargin',
+  'netMargin',
+  'roe',
+  'roa',
+  'roic',
+  'debtToEquity',
+  'currentRatio',
+  'quickRatio',
+  'dividendYield',
+  'dividendPerShare',
+  'payoutRatio',
+  'beta1y',
+  'premarketChangePercent',
+  'postmarketChangePercent',
+  'premarketVolume',
+  'postmarketVolume',
+  'analystRating',
+] as const;
+
+const finite = (value: unknown): number | undefined => {
+  if (value === null || value === undefined) return undefined;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+const text = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
+export interface BaseRowsResult {
+  rows: ScannerRow[];
+  /** Highest `updated_at` across the snapshot, used as the cache watermark. */
+  watermark: string | null;
+  asOf: number | null;
+}
+
+/**
+ * Every symbol in the venue's snapshot at the default timeframe, joined to its fundamentals.
+ *
+ * A symbol with no fundamentals row still appears: its classification and valuation fields are
+ * simply absent, which is what the filters already treat as "does not match" for those fields.
+ * Dropping it instead would let a fundamentals outage silently shrink the technical universe.
+ */
+export const loadScannerBaseRows = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  algoVersion: string,
+): Promise<BaseRowsResult> => {
+  const interval = SCANNER_TIMEFRAME_TO_INTERVAL[SCANNER_DEFAULT_INDICATOR_TIMEFRAME] ?? '1d';
+  const result = await db.query(
+    `select metrics.symbol,
+            metrics.as_of,
+            metrics.close,
+            metrics.high,
+            metrics.low,
+            metrics.volume,
+            metrics.quote_volume,
+            metrics.values as metric_values,
+            metrics.updated_at,
+            fundamentals.name,
+            fundamentals.market,
+            fundamentals.currency,
+            fundamentals.sector,
+            fundamentals.industry,
+            fundamentals.country,
+            fundamentals.icon_url,
+            fundamentals.index_ids,
+            fundamentals.earnings_next_date,
+            fundamentals.earnings_date,
+            fundamentals.values as fundamental_values
+       from public.scanner_metrics as metrics
+       left join public.scanner_fundamentals as fundamentals
+              on fundamentals.symbol = metrics.symbol
+      where metrics.venue = $1
+        and metrics.interval = $2
+        and metrics.algo_version = $3`,
+    [venue, interval, algoVersion],
+  );
+
+  let watermark: string | null = null;
+  let asOf: number | null = null;
+  const assetGroup = venue === 'indices' ? 'indices' : 'stocks';
+  const idPrefix = venue === 'indices' ? 'INDEX:' : 'STOCK:';
+
+  const rows = (result.rows as Array<Record<string, unknown>>).map((raw): ScannerRow => {
+    const symbol = String(raw.symbol);
+    const metricValues = (raw.metric_values ?? {}) as Record<string, unknown>;
+    const fundamentalValues = (raw.fundamental_values ?? {}) as Record<string, unknown>;
+    const price = finite(raw.close) ?? 0;
+    const volume = finite(raw.volume) ?? 0;
+    const updatedAt = raw.updated_at instanceof Date ? raw.updated_at.toISOString() : String(raw.updated_at ?? '');
+    if (!watermark || updatedAt > watermark) watermark = updatedAt;
+    const rowAsOf = finite(raw.as_of) ?? null;
+    if (rowAsOf !== null && (asOf === null || rowAsOf > asOf)) asOf = rowAsOf;
+
+    // Dot-class display tickers reach the chart through their Yahoo hyphen form, matching the id
+    // the upstream normalizer produced.
+    const chartSymbol = symbol.replaceAll('.', '-');
+    const technicals: Record<string, number> = {};
+    for (const column of BASE_TECHNICAL_COLUMNS) {
+      const value = finite(metricValues[column]);
+      if (value !== undefined) technicals[column] = value;
+    }
+
+    const row: ScannerRow = {
+      id: `${idPrefix}${chartSymbol}`,
+      symbol,
+      name: text(raw.name) ?? symbol,
+      assetGroup,
+      venue,
+      market: text(raw.market) ?? '',
+      currency: text(raw.currency) ?? 'USD',
+      price,
+      change: finite(metricValues.change_abs) ?? 0,
+      changePercent: finite(metricValues.change) ?? 0,
+      high: finite(raw.high) ?? 0,
+      low: finite(raw.low) ?? 0,
+      volume,
+      quoteVolume: finite(raw.quote_volume) ?? price * volume,
+      technicals,
+    };
+
+    // Optional props are collected separately and merged, so a value that is genuinely absent stays
+    // absent rather than becoming an explicit `undefined` the filters would have to special-case.
+    const optional: Record<string, unknown> = {};
+    const indexIds = Array.isArray(raw.index_ids) ? raw.index_ids.map(String).filter(Boolean) : [];
+    if (indexIds.length > 0) optional.indexIds = indexIds;
+    const iconUrl = text(raw.icon_url);
+    if (iconUrl) optional.iconUrl = iconUrl;
+    for (const key of ['sector', 'industry', 'country'] as const) {
+      const value = text(raw[key]);
+      if (value !== undefined) optional[key] = value;
+    }
+    for (const [prop, key] of BASE_METRIC_FIELDS) {
+      const value = finite(metricValues[key]);
+      if (value !== undefined) optional[prop] = value;
+    }
+    for (const prop of FUNDAMENTAL_FIELDS) {
+      const value = finite(fundamentalValues[prop]);
+      if (value !== undefined) optional[prop] = value;
+    }
+    const earningsNextDate = finite(raw.earnings_next_date);
+    if (earningsNextDate !== undefined) optional.earningsNextDate = earningsNextDate;
+    const earningsDate = finite(raw.earnings_date);
+    if (earningsDate !== undefined) optional.earningsDate = earningsDate;
+
+    return Object.assign(row, optional);
+  });
+
+  return { rows, watermark, asOf };
+};
+
+/** A dynamic technical column decomposed into where its value actually lives. */
+export interface TechnicalColumnRequest {
+  /** The column name as the app writes it, e.g. `SMA50|60`. */
+  column: string;
+  interval: Interval;
+  /** The bare metric key inside that interval's row, e.g. `SMA50`. */
+  key: string;
+  /** Offset columns (`SMA50[1]`) read the previous settled bar. */
+  previous: boolean;
+  /** True when the timeframe is derived rather than stored, so it cannot be served. */
+  unsupported: boolean;
+}
+
+const COLUMN_PATTERN = /^(?<key>.+?)(?<offset>\[\d+\])?(?:\|(?<timeframe>[^|]+))?$/;
+
+/**
+ * Splits an app-side column name into the snapshot row and key that hold it. The app builds these
+ * names with `scannerIndicatorColumn()`, and the snapshot writes the same bare keys, so this is a
+ * decomposition rather than a translation table that could fall out of step.
+ */
+export const parseTechnicalColumn = (column: string): TechnicalColumnRequest => {
+  const match = COLUMN_PATTERN.exec(column);
+  const key = match?.groups?.key ?? column;
+  const offset = match?.groups?.offset;
+  const timeframe = match?.groups?.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+  const interval = SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
+  return {
+    column,
+    interval: interval ?? '1d',
+    key,
+    // Only `[1]` is ever generated: the cross conditions are the sole readers of an offset, and
+    // they compare the current bar with the one before it.
+    previous: offset === '[1]',
+    unsupported: interval === undefined || (offset !== undefined && offset !== '[1]'),
+  };
+};
+
+export interface TechnicalsResult {
+  /** symbol -> column -> value, in the app's own column key space. */
+  bySymbol: Record<string, Record<string, number>>;
+  /** Columns this snapshot cannot serve, so the caller can fail closed rather than under-match. */
+  unsupported: string[];
+}
+
+/**
+ * The dynamic technical columns one query names, for one venue. Replaces the second upstream scan.
+ *
+ * Columns are grouped by the interval that holds them, so a query mixing daily and hourly
+ * conditions costs one read per interval rather than one per column.
+ */
+export const loadScannerTechnicals = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  columns: readonly string[],
+  algoVersion: string,
+  maintainedIntervals: readonly string[],
+): Promise<TechnicalsResult> => {
+  const bySymbol: Record<string, Record<string, number>> = {};
+  const unsupported: string[] = [];
+  if (columns.length === 0) return { bySymbol, unsupported };
+
+  const byInterval = new Map<Interval, TechnicalColumnRequest[]>();
+  for (const column of columns) {
+    const request = parseTechnicalColumn(column);
+    if (request.unsupported || !maintainedIntervals.includes(request.interval)) {
+      unsupported.push(column);
+      continue;
+    }
+    const group = byInterval.get(request.interval) ?? [];
+    group.push(request);
+    byInterval.set(request.interval, group);
+  }
+
+  for (const [interval, requests] of byInterval) {
+    // Only the named keys are projected, as parameterized jsonb extractions rather than whole
+    // documents: a snapshot row carries over a hundred metrics and a query names at most sixteen,
+    // so selecting `values` wholesale would move two orders of magnitude more data than the scan
+    // can use. The key is a bound parameter, never interpolated.
+    const params: unknown[] = [venue, interval, algoVersion];
+    const projections = requests.map((request, index) => {
+      params.push(request.key);
+      const source = request.previous ? 'previous_values' : 'values';
+      return `${source} ->> $${params.length} as "c${index}"`;
+    });
+    const result = await db.query(
+      `select symbol, ${projections.join(', ')}
+         from public.scanner_metrics
+        where venue = $1 and interval = $2 and algo_version = $3`,
+      params,
+    );
+    for (const raw of result.rows as Array<Record<string, unknown>>) {
+      const symbol = String(raw.symbol);
+      let target: Record<string, number> | undefined;
+      requests.forEach((request, index) => {
+        const value = finite(raw[`c${index}`]);
+        if (value === undefined) return;
+        target ??= bySymbol[symbol] ??= {};
+        target[request.column] = value;
+      });
+    }
+  }
+
+  return { bySymbol, unsupported };
+};

@@ -1,5 +1,6 @@
 include:
   - path: services/market-data/docker-compose.yml
+  - path: services/scanner/docker-compose.yml
 
 services:
   redis:
@@ -28,4 +29,5 @@ services:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
       MARKET_DATA_URL: "${MARKET_DATA_URL:-http://market-data:8080}"
+      SCANNER_URL: "${SCANNER_URL:-http://scanner:8090}"
       BACKTESTER_TRUSTED_CLIENT_IP_HEADER: "${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-}"

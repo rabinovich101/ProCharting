@@ -1,0 +1,52 @@
+# Scanner engine. Joins the self-hosted Supabase stack's network (supabase_default, created by
+# infra/supabase/runtime) to reach supabase-db, exactly as services/market-data does.
+#
+# Local run (from the repo root):
+#   export POSTGRES_PASSWORD=$(grep '^POSTGRES_PASSWORD=' infra/supabase/runtime/.env | cut -d= -f2)
+#   docker compose -f services/scanner/docker-compose.yml up -d --build
+#
+# The root docker-compose.yml `include:`s this file, so the full local stack comes up together.
+
+services:
+  scanner:
+    build:
+      context: ../..
+      dockerfile: services/scanner/Dockerfile
+    image: procharting-scanner:local
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8090/health').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    ports:
+      - '127.0.0.1:${SCANNER_PORT:-8090}:8090'
+    environment:
+      PORT: '8090'
+      DATABASE_URL: 'postgresql://postgres:${POSTGRES_PASSWORD:?export POSTGRES_PASSWORD from infra/supabase/runtime/.env}@supabase-db:5432/postgres'
+      SCANNER_SNAPSHOT_INTERVALS: '${SCANNER_SNAPSHOT_INTERVALS:-}'
+      SCANNER_SNAPSHOT_BARS: '${SCANNER_SNAPSHOT_BARS:-}'
+      SCANNER_SNAPSHOT_WORKER_ENABLED: '${SCANNER_SNAPSHOT_WORKER_ENABLED:-1}'
+      SCANNER_SNAPSHOT_BATCH_SIZE: '${SCANNER_SNAPSHOT_BATCH_SIZE:-}'
+      SCANNER_SNAPSHOT_CONCURRENCY: '${SCANNER_SNAPSHOT_CONCURRENCY:-}'
+      SCANNER_FUNDAMENTALS_WORKER_ENABLED: '${SCANNER_FUNDAMENTALS_WORKER_ENABLED:-1}'
+      SCANNER_FUNDAMENTALS_REFRESH_MS: '${SCANNER_FUNDAMENTALS_REFRESH_MS:-}'
+      SCANNER_FUNDAMENTALS_STALE_MS: '${SCANNER_FUNDAMENTALS_STALE_MS:-}'
+      SCANNER_SCAN_MAX_IN_FLIGHT: '${SCANNER_SCAN_MAX_IN_FLIGHT:-}'
+    networks:
+      - default
+      - supabase
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default

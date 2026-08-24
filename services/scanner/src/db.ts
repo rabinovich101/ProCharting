@@ -1,0 +1,437 @@
+import pg from 'pg';
+
+import type { Candle } from '../../../packages/scanner-core/src/index.ts';
+import type { Interval, Venue } from './intervals.ts';
+
+export type Db = pg.Pool;
+export type DbQueryExecutor = Pick<Db, 'query'>;
+
+// `bigint` and `numeric` arrive as strings by default so precision cannot be lost silently. Every
+// bigint this service reads is a millisecond timestamp or a revision counter, both far inside the
+// safe-integer range, and every numeric is a price. Parsing them here keeps the rest of the service
+// working in numbers.
+pg.types.setTypeParser(pg.types.builtins.INT8, (value) => Number(value));
+pg.types.setTypeParser(pg.types.builtins.NUMERIC, (value) => Number(value));
+
+export const createDb = (databaseUrl: string, max: number): Db =>
+  new pg.Pool({
+    connectionString: databaseUrl,
+    max,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
+
+export const healthCheck = async (db: Db): Promise<boolean> => {
+  const result = await db.query(
+    `select
+       to_regclass('public.scanner_metrics') is not null as metrics,
+       to_regclass('public.scanner_fundamentals') is not null as fundamentals,
+       to_regclass('public.scanner_refresh_queue') is not null as queue,
+       to_regclass('public.market_candles') is not null as candles`,
+  );
+  const row = result.rows[0] as
+    | { metrics: boolean; fundamentals: boolean; queue: boolean; candles: boolean }
+    | undefined;
+  return Boolean(row?.metrics && row.fundamentals && row.queue && row.candles);
+};
+
+export interface SeriesKey {
+  venue: Venue;
+  symbol: string;
+  interval: Interval;
+}
+
+/**
+ * Claims a batch of dirty series. `for update skip locked` is what lets more than one worker (or
+ * more than one replica) drain the same queue without coordinating: a row another worker is already
+ * holding is stepped over rather than waited on.
+ *
+ * The claim is a lease, not a delete. A worker that dies leaves its rows to expire and be reclaimed;
+ * a worker that succeeds deletes them itself.
+ */
+export const claimRefreshBatch = async (
+  db: Db,
+  intervals: readonly string[],
+  limit: number,
+  leaseMs: number,
+): Promise<SeriesKey[]> => {
+  const result = await db.query(
+    `update public.scanner_refresh_queue as queue
+        set locked_until = now() + make_interval(secs => $3::double precision),
+            attempts = queue.attempts + 1
+       from (
+         select venue, symbol, interval
+           from public.scanner_refresh_queue
+          where interval = any($1::text[])
+            and (locked_until is null or locked_until < now())
+          order by enqueued_at
+          limit $2
+            for update skip locked
+       ) as claimed
+      where queue.venue = claimed.venue
+        and queue.symbol = claimed.symbol
+        and queue.interval = claimed.interval
+      returning queue.venue, queue.symbol, queue.interval`,
+    [intervals, limit, leaseMs / 1_000],
+  );
+  return result.rows as SeriesKey[];
+};
+
+/** A series whose snapshot is current is off the queue entirely. */
+export const completeRefresh = async (db: DbQueryExecutor, keys: readonly SeriesKey[]) => {
+  if (keys.length === 0) return;
+  await db.query(
+    `delete from public.scanner_refresh_queue as queue
+      using unnest($1::text[], $2::text[], $3::text[]) as done(venue, symbol, interval)
+      where queue.venue = done.venue
+        and queue.symbol = done.symbol
+        and queue.interval = done.interval`,
+    [keys.map((k) => k.venue), keys.map((k) => k.symbol), keys.map((k) => k.interval)],
+  );
+};
+
+/**
+ * Releases a failed claim so a later pass retries it. The row keeps its attempt count, so a series
+ * that fails repeatedly is visible rather than silently spinning.
+ */
+export const releaseRefresh = async (
+  db: DbQueryExecutor,
+  keys: readonly SeriesKey[],
+  error: string,
+) => {
+  if (keys.length === 0) return;
+  await db.query(
+    `update public.scanner_refresh_queue as queue
+        set locked_until = null,
+            last_error = $4
+       from unnest($1::text[], $2::text[], $3::text[]) as failed(venue, symbol, interval)
+      where queue.venue = failed.venue
+        and queue.symbol = failed.symbol
+        and queue.interval = failed.interval`,
+    [
+      keys.map((k) => k.venue),
+      keys.map((k) => k.symbol),
+      keys.map((k) => k.interval),
+      error.slice(0, 500),
+    ],
+  );
+};
+
+export const selectCandleRevision = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  interval: Interval,
+): Promise<number> => {
+  const result = await db.query(
+    `select revision from public.market_candle_revisions where venue = $1 and interval = $2`,
+    [venue, interval],
+  );
+  const row = result.rows[0] as { revision: number } | undefined;
+  return row?.revision ?? 0;
+};
+
+export interface SymbolCandleSeries {
+  symbol: string;
+  candles: Candle[];
+}
+
+/** Indexed tail reads for a bounded symbol batch, returned oldest-first in request order. */
+export const selectCandleTails = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+  interval: Interval,
+  limit: number,
+): Promise<SymbolCandleSeries[]> => {
+  if (symbols.length === 0) return [];
+  const result = await db.query(
+    `with requested as (
+       select symbol, ordinal
+         from unnest($2::text[]) with ordinality as symbols(symbol, ordinal)
+     )
+     select requested.symbol, candle.time, candle.open, candle.high, candle.low,
+            candle.close, candle.volume
+       from requested
+       cross join lateral (
+         select time, open, high, low, close, volume
+           from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = $3
+          order by time desc
+          limit $4
+       ) as candle
+      order by requested.ordinal, candle.time asc`,
+    [venue, symbols, interval, limit],
+  );
+  const grouped = new Map(symbols.map((symbol) => [symbol, [] as Candle[]]));
+  for (const row of result.rows as Array<Candle & { symbol: string }>) {
+    grouped.get(row.symbol)?.push({
+      time: row.time,
+      open: row.open,
+      high: row.high,
+      low: row.low,
+      close: row.close,
+      volume: row.volume,
+    });
+  }
+  return symbols.map((symbol) => ({ symbol, candles: grouped.get(symbol) ?? [] }));
+};
+
+export interface SnapshotRow {
+  venue: Venue;
+  symbol: string;
+  interval: Interval;
+  asOf: number;
+  algoVersion: string;
+  candleRevision: number;
+  bars: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  values: Record<string, number>;
+  previousValues: Record<string, number>;
+}
+
+export const upsertSnapshotRows = async (
+  db: DbQueryExecutor,
+  rows: readonly SnapshotRow[],
+): Promise<number> => {
+  if (rows.length === 0) return 0;
+  const result = await db.query(
+    `insert into public.scanner_metrics
+       (venue, symbol, interval, as_of, algo_version, candle_revision, bars,
+        open, high, low, close, volume, values, previous_values, updated_at)
+     select venue, symbol, interval, as_of, algo_version, candle_revision, bars,
+            open, high, low, close, volume, values::jsonb, previous_values::jsonb, now()
+       from unnest(
+         $1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[], $6::bigint[], $7::int[],
+         $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[],
+         $13::text[], $14::text[]
+       ) as rows(venue, symbol, interval, as_of, algo_version, candle_revision, bars,
+                 open, high, low, close, volume, values, previous_values)
+     on conflict (venue, symbol, interval) do update set
+       as_of = excluded.as_of,
+       algo_version = excluded.algo_version,
+       candle_revision = excluded.candle_revision,
+       bars = excluded.bars,
+       open = excluded.open,
+       high = excluded.high,
+       low = excluded.low,
+       close = excluded.close,
+       volume = excluded.volume,
+       values = excluded.values,
+       previous_values = excluded.previous_values,
+       updated_at = now()`,
+    [
+      rows.map((r) => r.venue),
+      rows.map((r) => r.symbol),
+      rows.map((r) => r.interval),
+      rows.map((r) => r.asOf),
+      rows.map((r) => r.algoVersion),
+      rows.map((r) => r.candleRevision),
+      rows.map((r) => r.bars),
+      rows.map((r) => r.open),
+      rows.map((r) => r.high),
+      rows.map((r) => r.low),
+      rows.map((r) => r.close),
+      rows.map((r) => r.volume),
+      rows.map((r) => JSON.stringify(r.values)),
+      rows.map((r) => JSON.stringify(r.previousValues)),
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
+/** A series the lake no longer has usable history for must not keep answering scans. */
+export const deleteSnapshotRows = async (
+  db: DbQueryExecutor,
+  keys: readonly SeriesKey[],
+): Promise<number> => {
+  if (keys.length === 0) return 0;
+  const result = await db.query(
+    `delete from public.scanner_metrics as metrics
+      using unnest($1::text[], $2::text[], $3::text[]) as gone(venue, symbol, interval)
+      where metrics.venue = gone.venue
+        and metrics.symbol = gone.symbol
+        and metrics.interval = gone.interval`,
+    [keys.map((k) => k.venue), keys.map((k) => k.symbol), keys.map((k) => k.interval)],
+  );
+  return result.rowCount ?? 0;
+};
+
+export interface SnapshotCoverage {
+  interval: string;
+  symbols: number;
+  asOf: number | null;
+  atAsOf: number;
+  staleVersion: number;
+  oldestUpdate: string | null;
+}
+
+/**
+ * Coverage per interval at the version this process is running: how many series exist, the most
+ * covered settled candle, and how many are actually at it. A scan reports these so a thin snapshot
+ * is visible instead of looking like a small market.
+ */
+export const selectSnapshotCoverage = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  algoVersion: string,
+): Promise<SnapshotCoverage[]> => {
+  const result = await db.query(
+    `with current as (
+       select interval, as_of, count(*)::int as symbols
+         from public.scanner_metrics
+        where venue = $1 and algo_version = $2
+        group by interval, as_of
+     ),
+     best as (
+       select distinct on (interval) interval, as_of, symbols
+         from current
+        order by interval, symbols desc, as_of desc
+     )
+     select metrics.interval,
+            count(*)::int as symbols,
+            best.as_of,
+            count(*) filter (where metrics.as_of = best.as_of)::int as at_as_of,
+            count(*) filter (where metrics.algo_version <> $2)::int as stale_version,
+            min(metrics.updated_at)::text as oldest_update
+       from public.scanner_metrics as metrics
+       left join best on best.interval = metrics.interval
+      where metrics.venue = $1
+      group by metrics.interval, best.as_of
+      order by metrics.interval`,
+    [venue, algoVersion],
+  );
+  return (result.rows as Array<Record<string, unknown>>).map((row) => ({
+    interval: String(row.interval),
+    symbols: Number(row.symbols),
+    asOf: row.as_of === null || row.as_of === undefined ? null : Number(row.as_of),
+    atAsOf: Number(row.at_as_of),
+    staleVersion: Number(row.stale_version),
+    oldestUpdate: row.oldest_update === null ? null : String(row.oldest_update),
+  }));
+};
+
+export interface FundamentalsRow {
+  symbol: string;
+  name: string;
+  market: string;
+  currency: string;
+  sector: string | null;
+  industry: string | null;
+  country: string | null;
+  iconUrl: string | null;
+  indexIds: string[];
+  earningsNextDate: number | null;
+  earningsDate: number | null;
+  values: Record<string, number>;
+}
+
+export const startFundamentalsRun = async (
+  db: DbQueryExecutor,
+  sourceVersion: string,
+): Promise<number> => {
+  const result = await db.query(
+    `insert into public.scanner_fundamentals_runs (source_version) values ($1) returning id`,
+    [sourceVersion],
+  );
+  return Number((result.rows[0] as { id: number }).id);
+};
+
+export const finishFundamentalsRun = async (
+  db: DbQueryExecutor,
+  id: number,
+  outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
+) => {
+  await db.query(
+    `update public.scanner_fundamentals_runs
+        set status = $2, rows_written = $3, error = $4, finished_at = now()
+      where id = $1`,
+    [id, outcome.status, outcome.rowsWritten ?? 0, outcome.error?.slice(0, 1_000) ?? null],
+  );
+};
+
+export const upsertFundamentals = async (
+  db: DbQueryExecutor,
+  rows: readonly FundamentalsRow[],
+  sourceVersion: string,
+): Promise<number> => {
+  if (rows.length === 0) return 0;
+  const result = await db.query(
+    `insert into public.scanner_fundamentals
+       (symbol, name, market, currency, sector, industry, country, icon_url, index_ids,
+        earnings_next_date, earnings_date, values, source_version, fetched_at)
+     select symbol, name, market, currency, sector, industry, country, icon_url,
+            coalesce(string_to_array(nullif(index_ids, ''), ','), '{}'), earnings_next_date, earnings_date,
+            values::jsonb, $13, now()
+       from unnest(
+         $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+         $8::text[], $9::text[], $10::bigint[], $11::bigint[], $12::text[]
+       ) as rows(symbol, name, market, currency, sector, industry, country, icon_url,
+                 index_ids, earnings_next_date, earnings_date, values)
+     on conflict (symbol) do update set
+       name = excluded.name,
+       market = excluded.market,
+       currency = excluded.currency,
+       sector = excluded.sector,
+       industry = excluded.industry,
+       country = excluded.country,
+       icon_url = excluded.icon_url,
+       index_ids = excluded.index_ids,
+       earnings_next_date = excluded.earnings_next_date,
+       earnings_date = excluded.earnings_date,
+       values = excluded.values,
+       source_version = excluded.source_version,
+       fetched_at = now()`,
+    [
+      rows.map((r) => r.symbol),
+      rows.map((r) => r.name),
+      rows.map((r) => r.market),
+      rows.map((r) => r.currency),
+      rows.map((r) => r.sector),
+      rows.map((r) => r.industry),
+      rows.map((r) => r.country),
+      rows.map((r) => r.iconUrl),
+      rows.map((r) => r.indexIds.join(',')),
+      rows.map((r) => r.earningsNextDate),
+      rows.map((r) => r.earningsDate),
+      rows.map((r) => JSON.stringify(r.values)),
+      sourceVersion,
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
+export interface FundamentalsFreshness {
+  symbols: number;
+  fetchedAt: string | null;
+  ageMs: number | null;
+  lastRunStatus: string | null;
+  lastRunError: string | null;
+}
+
+export const selectFundamentalsFreshness = async (
+  db: DbQueryExecutor,
+): Promise<FundamentalsFreshness> => {
+  const result = await db.query(
+    `select
+       (select count(*)::int from public.scanner_fundamentals) as symbols,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fetched_at,
+       (select extract(epoch from (now() - max(fetched_at))) * 1000
+          from public.scanner_fundamentals) as age_ms,
+       (select status from public.scanner_fundamentals_runs
+         where finished_at is not null order by finished_at desc limit 1) as last_status,
+       (select error from public.scanner_fundamentals_runs
+         where finished_at is not null order by finished_at desc limit 1) as last_error`,
+  );
+  const row = (result.rows[0] ?? {}) as Record<string, unknown>;
+  return {
+    symbols: Number(row.symbols ?? 0),
+    fetchedAt: row.fetched_at === null || row.fetched_at === undefined ? null : String(row.fetched_at),
+    ageMs: row.age_ms === null || row.age_ms === undefined ? null : Number(row.age_ms),
+    lastRunStatus: row.last_status === null || row.last_status === undefined ? null : String(row.last_status),
+    lastRunError: row.last_error === null || row.last_error === undefined ? null : String(row.last_error),
+  };
+};

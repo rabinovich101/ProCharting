@@ -1,8 +1,5 @@
 import {
-  applyScannerQuery,
-  collectScannerIndicatorColumns,
   collectScannerSupertrendRequests,
-  hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerLevelFilterActive,
   normalizeScannerFieldFilters,
@@ -25,8 +22,7 @@ import {
   type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
-import { resolveScannerLocalSeries } from '@/lib/scannerBars';
-import { loadScannerAssetGroup } from '@/lib/scannerProviders';
+import { executeScannerQuery } from '@/lib/scannerServer';
 import { scannerSupertrendEvidence } from '@/lib/scannerSupertrend';
 import { screenUniverse } from '@/lib/backtesterScreen';
 import {
@@ -239,30 +235,19 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     limit: Math.max(1, Math.min(100, Math.floor(Number(args.limit)) || 25)),
   };
 
-  const indicatorColumns = collectScannerIndicatorColumns(fieldFilters);
-  const requiresIndicatorData = hasActiveScannerIndicatorFilters(fieldFilters);
-  const results = await Promise.allSettled(
-    assetGroups.map((group) =>
-      loadScannerAssetGroup(group, indicatorColumns, requiresIndicatorData),
-    ),
-  );
-  const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
-  const warnings = results.flatMap((result, index) =>
-    result.status === 'rejected' ? [`${assetGroups[index]} data is temporarily unavailable.`] : [],
-  );
-  if (rows.length === 0) {
-    throw new Error('Scanner data is temporarily unavailable for the requested asset groups.');
-  }
-
-  const local = await resolveScannerLocalSeries(rows, query, { complete: true });
-  const { rows: matched, total } = applyScannerQuery(local.rows, query);
+  // The same executor the browser and export routes use. An MCP scan is a complete scan, so it runs
+  // strict: a condition the engine could not evaluate fails the call rather than quietly reducing
+  // the result set an agent will read as the whole market.
+  const { rows: matched, total, updatedAt, warnings } = await executeScannerQuery(query, {
+    completeLocalSeries: true,
+  });
   const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
   return {
     total,
     offset: query.offset,
     limit: query.limit,
-    updatedAt: Date.now(),
-    warnings: [...warnings, ...local.warnings],
+    updatedAt,
+    warnings,
     rows: matched.map((row) => ({
       ...trimScannerRow(row, extraFields),
       ...scannerLevelSummary(row, fieldFilters),

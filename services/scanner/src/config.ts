@@ -1,0 +1,58 @@
+const intFromEnv = (value: string | undefined, fallback: number): number => {
+  if (value === undefined || value.trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+};
+
+const listFromEnv = (value: string | undefined, fallback: readonly string[]): string[] => {
+  const parsed = (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : [...fallback];
+};
+
+/**
+ * Intervals the snapshot maintains. Deliberately not all eleven the lake can store: a
+ * full-universe 1m/5m snapshot is a storage and ingestion decision of its own, and
+ * `backfill-us-market.sh` gates that ingestion behind an explicit acknowledgement. A scan on an
+ * unmaintained interval is reported as unavailable rather than answered from a thin snapshot.
+ */
+const DEFAULT_SNAPSHOT_INTERVALS = ['1d', '1w', '1M', '1h', '4h'] as const;
+
+export const config = {
+  port: intFromEnv(process.env.PORT, 8090),
+  databaseUrl: process.env.DATABASE_URL ?? '',
+  dbPoolMax: intFromEnv(process.env.DB_POOL_MAX, 6),
+
+  snapshotIntervals: listFromEnv(process.env.SCANNER_SNAPSHOT_INTERVALS, DEFAULT_SNAPSHOT_INTERVALS),
+  // How many bars each recomputation reads. The deepest metric is a 300-period moving average, and
+  // a moving average wants materially more history than its own window before it stops carrying
+  // seed error, so this is a deliberate multiple rather than a tight fit.
+  snapshotBars: intFromEnv(process.env.SCANNER_SNAPSHOT_BARS, 1_000),
+
+  snapshotWorkerEnabled: process.env.SCANNER_SNAPSHOT_WORKER_ENABLED?.trim() !== '0',
+  snapshotBatchSize: intFromEnv(process.env.SCANNER_SNAPSHOT_BATCH_SIZE, 200),
+  snapshotConcurrency: intFromEnv(process.env.SCANNER_SNAPSHOT_CONCURRENCY, 4),
+  snapshotIdlePollMs: intFromEnv(process.env.SCANNER_SNAPSHOT_IDLE_POLL_MS, 5_000),
+  snapshotLeaseMs: intFromEnv(process.env.SCANNER_SNAPSHOT_LEASE_MS, 120_000),
+
+  fundamentalsWorkerEnabled: process.env.SCANNER_FUNDAMENTALS_WORKER_ENABLED?.trim() !== '0',
+  // The app previously cached the same upstream payload for 60 seconds per process, so refreshing
+  // on that cadence keeps freshness identical while taking the call off the request path.
+  fundamentalsRefreshMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_REFRESH_MS, 60_000),
+  fundamentalsTimeoutMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_TIMEOUT_MS, 30_000),
+  // A snapshot older than this is reported to callers as a warning rather than served silently.
+  fundamentalsStaleMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_STALE_MS, 15 * 60_000),
+
+  scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
+  scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
+  // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway
+  // request without standing between a caller and a legitimate whole-market scan.
+  scanMaxRows: intFromEnv(process.env.SCANNER_SCAN_MAX_ROWS, 25_000),
+  scanMaxBodyBytes: intFromEnv(process.env.SCANNER_SCAN_MAX_BODY_BYTES, 128 * 1024),
+  // Second-stage conditions read candle history for the candidates SQL could not settle. The cap
+  // bounds that work before any of it starts.
+  refineMaxCandidates: intFromEnv(process.env.SCANNER_REFINE_MAX_CANDIDATES, 2_000),
+  refineConcurrency: intFromEnv(process.env.SCANNER_REFINE_CONCURRENCY, 4),
+};
