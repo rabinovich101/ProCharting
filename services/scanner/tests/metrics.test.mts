@@ -6,6 +6,8 @@ import {
   averageTrueRangeValues,
   calculateRsiValues,
   exponentialMovingAverageValues,
+  scannerMacdPivotDivergenceValues,
+  scannerSupertrendValues,
   simpleMovingAverageValues,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -80,8 +82,9 @@ test('the whole selectable length grid is present, so no offered filter reads a 
     'P.SAR',
     'ADX',
     'MACD.macd',
-    'Supertrend.direction',
-    'Supertrend.age',
+    // Precomputed rather than rebuilt per scan, under the exact keys the filters read.
+    'STD',
+    'STA',
   ]) {
     assert.ok(key in metrics.values, `${key} is missing`);
   }
@@ -155,11 +158,38 @@ test('the Ichimoku leads report the cloud at the last candle, not the projected 
   assert.notEqual(metrics.values['Ichimoku.Lead1'], shorter.values['Ichimoku.Lead1']);
 });
 
-test('supertrend age counts candles in the current direction, starting at one', () => {
-  const metrics = computeSeriesMetrics(buildCandles(400));
+test('supertrend is stored under the keys the filter reads, with its direction convention', () => {
+  const candles = buildCandles(400);
+  const metrics = computeSeriesMetrics(candles);
   assert.ok(metrics);
-  const direction = metrics.values['Supertrend.direction'];
-  const age = metrics.values['Supertrend.age'];
-  assert.ok(direction === 1 || direction === -1);
-  assert.ok(Number.isInteger(age) && age >= 1);
+  // Written by the shared helper, not by a second local implementation: Pine reports -1 while the
+  // uptrend line is active, and the helper inverts it. Recomputing it here would be free to disagree.
+  assert.deepEqual(
+    { STD: metrics.values.STD, STA: metrics.values.STA },
+    scannerSupertrendValues(candles, { timeframe: '1D' }),
+  );
+  assert.ok(metrics.values.STD === 1 || metrics.values.STD === -1);
+  assert.ok(Number.isInteger(metrics.values.STA) && metrics.values.STA >= 1);
+});
+
+test('the MACD pivot divergence is precomputed, so it is never subject to a candidate cap', () => {
+  const candles = buildCandles(400);
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+  // Its periods are fixed constants with no filter-facing parameter, which is exactly why it belongs
+  // in the snapshot: evaluated per scan it only ever saw the most-traded candidates, and a bullish
+  // divergence lives in thinly traded names.
+  assert.deepEqual(
+    { MPD: metrics.values.MPD },
+    scannerMacdPivotDivergenceValues(candles, { field: 'macdDivergence', timeframe: '1D' }),
+  );
+  assert.ok([-1, 0, 1].includes(metrics.values.MPD));
+});
+
+test('a history too short for the divergence leaves the key absent, not neutral', () => {
+  const short = computeSeriesMetrics(buildCandles(60));
+  assert.ok(short);
+  // A present 0 means "evaluated and neutral"; absence means "could not be evaluated". Collapsing
+  // the two would let an unevaluable symbol read as a confirmed non-signal.
+  assert.ok(!('MPD' in short.values));
 });

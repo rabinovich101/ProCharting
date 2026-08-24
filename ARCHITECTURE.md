@@ -1127,7 +1127,13 @@ same keys one bar back, which is all the `crosses up`/`crosses down` operators r
 Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
 of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a
 `SCANNER_ALGO_VERSION` bump, and a row stamped with a different version is refused rather than
-silently re-interpreted. Rows also carry the `market_candle_revisions` watermark they were computed
+silently re-interpreted.
+
+A version bump therefore invalidates the entire snapshot at once — and since only candle writes feed
+the refresh queue, a symbol whose candles are quiet would never be recomputed. `enqueueStaleSeries`
+runs at startup and queues every series in the lake with no row at the running version, which is what
+makes a bump self-healing instead of an outage; rows from a superseded version are then deleted,
+because reads filter on the running version and they can never satisfy a scan again. Rows also carry the `market_candle_revisions` watermark they were computed
 from, so a restatement of old history is distinguishable from a current snapshot.
 
 Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
@@ -1176,12 +1182,22 @@ a delisted symbol must stop answering scans, not keep answering with numbers not
 
 ### Conditions rebuilt per scan
 
-Slopes, pivot and volume-scored S/R, automatic trend lines, Supertrend age and the MACD pivot
-divergence are parameterized by the filter itself, so there is no finite set of values to precompute.
+Slopes, pivot and volume-scored S/R, and automatic trend lines are parameterized by the filter
+itself — a lookback, a pivot width — so there is no finite set of values to precompute.
 `src/refine.ts` rebuilds them from lake candles, after narrowing by every other condition first so
 the history read is proportional to the answer rather than to the universe. Computed values are
 cached against the exact series they came from — symbol, timeframe, bar count and last bar time — so
-a repeated scan or the next page recomputes nothing.
+a repeated scan or the next page recomputes nothing. An interactive scan resolves at most the 600
+most-traded candidates and says so; a `strict` scan refuses above 2,000 rather than under-report.
+
+Supertrend (`STD`/`STA`) and the MACD pivot divergence (`MPD`) deliberately do **not** live here.
+Their periods are fixed constants with no filter-facing parameter, so they are precomputed into the
+snapshot under the exact keys the matchers read and reach the whole universe. This was not a
+performance tidy-up: evaluated per scan they were subject to that 600-candidate cap, which is ordered
+by traded value, and a bullish divergence lives in beaten-down, thinly traded names — so "MACD
+Divergence buy" returned nothing across the whole market while "sell" returned matches. The rule for
+anything added later: if the filter exposes a parameter, it belongs in `refine.ts`; if it does not,
+it belongs in the snapshot.
 
 ### Intervals and failure behaviour
 

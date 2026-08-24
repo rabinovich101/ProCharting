@@ -117,6 +117,60 @@ export const releaseRefresh = async (
   );
 };
 
+/**
+ * Enqueues every series the lake holds that has no current snapshot row.
+ *
+ * This is what makes an algorithm-version bump self-healing. Rows are matched on `algo_version`, so
+ * a bump invalidates the whole snapshot at once -- but the refresh queue is only fed by candle
+ * writes, and a symbol whose candles are not moving would never be re-enqueued. Without this the
+ * scanner would go dark after a version bump and stay dark. Run at startup, before serving.
+ *
+ * It also covers a first install and any series that was ingested while no worker was running.
+ */
+export const enqueueStaleSeries = async (
+  db: DbQueryExecutor,
+  intervals: readonly string[],
+  algoVersion: string,
+): Promise<number> => {
+  const result = await db.query(
+    `insert into public.scanner_refresh_queue (venue, symbol, interval)
+     select lake.venue, lake.symbol, lake.interval
+       from (
+         select venue, symbol, interval
+           from public.market_candles
+          where interval = any($1::text[])
+          group by venue, symbol, interval
+       ) as lake
+       left join public.scanner_metrics as current
+              on current.venue = lake.venue
+             and current.symbol = lake.symbol
+             and current.interval = lake.interval
+             and current.algo_version = $2
+      where current.symbol is null
+     on conflict (venue, symbol, interval) do update set
+       enqueued_at = now(),
+       locked_until = null,
+       attempts = 0`,
+    [intervals, algoVersion],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Snapshot rows left behind by an older algorithm version. They can never satisfy a scan -- reads
+ * filter on the running version -- so they are only occupying space and confusing coverage.
+ */
+export const deleteStaleVersionRows = async (
+  db: DbQueryExecutor,
+  algoVersion: string,
+): Promise<number> => {
+  const result = await db.query(
+    `delete from public.scanner_metrics where algo_version <> $1`,
+    [algoVersion],
+  );
+  return result.rowCount ?? 0;
+};
+
 export const selectCandleRevision = async (
   db: DbQueryExecutor,
   venue: Venue,

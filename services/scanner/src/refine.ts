@@ -1,21 +1,15 @@
 import {
   collectScannerLevelRequests,
-  collectScannerMacdDivergenceRequests,
   collectScannerSlopeRequests,
-  collectScannerSupertrendRequests,
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   filterScannerRows,
   requiredDailyBars,
   requiredLevelBars,
-  requiredMacdPivotDivergenceBars,
-  requiredSupertrendBars,
   requiredTrendlineBars,
   requiredVolumeLevelBars,
   scannerLevelValues,
-  scannerMacdPivotDivergenceValues,
   scannerSlopeValues,
-  scannerSupertrendValues,
   scannerTrendlineValues,
   scannerVolumeLevelValues,
   stripScannerLocalFilters,
@@ -31,9 +25,15 @@ import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './inte
 /**
  * The conditions that cannot be precomputed into the snapshot, because their geometry is
  * parameterized by the filter itself: an average against its own past N bars, pivot and
- * volume-scored support/resistance, automatic trend lines, Supertrend age, and the MACD pivot
- * divergence. There is no finite set of values to store, so they are rebuilt per scan from candle
- * history.
+ * volume-scored support/resistance, and automatic trend lines. Each of those has a parameter the
+ * filter exposes -- a lookback, a pivot width -- so there is no finite set of values to store and
+ * they are rebuilt per scan from candle history.
+ *
+ * Supertrend and the MACD pivot divergence deliberately do NOT belong here. Their periods are fixed
+ * constants with no filter-facing parameter, so they are precomputed into the snapshot and reach the
+ * whole universe. Evaluated here they were subject to the candidate cap below, which is ordered by
+ * traded value -- and since a bullish divergence lives in beaten-down, thinly traded names, that cap
+ * silently made "MACD Divergence buy" look like it had no matches at all.
  *
  * They used to be rebuilt in the Next app from a direct Alpaca request per scan. Reading the lake
  * instead removes the last third-party call from the scan path and means these conditions see the
@@ -110,18 +110,14 @@ export const refineScannerRows = async (
   options: RefineOptions,
 ): Promise<RefineResult> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
-  const macdRequests = collectScannerMacdDivergenceRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
-  const supertrendRequests = collectScannerSupertrendRequests(query.fieldFilters);
   if (
     slopeRequests.length === 0 &&
-    macdRequests.length === 0 &&
     levelRequests.length === 0 &&
     volumeLevelRequests.length === 0 &&
-    trendlineRequests.length === 0 &&
-    supertrendRequests.length === 0
+    trendlineRequests.length === 0
   ) {
     return { rows: [...rows], warnings: [] };
   }
@@ -142,11 +138,9 @@ export const refineScannerRows = async (
   };
   // Slopes are defined on daily closes alone, which is why they carry no timeframe of their own.
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
-  for (const request of macdRequests) need(request.timeframe, requiredMacdPivotDivergenceBars([request]));
   for (const request of levelRequests) need(request.timeframe, requiredLevelBars([request]));
   for (const request of volumeLevelRequests) need(request.timeframe, requiredVolumeLevelBars([request]));
   for (const request of trendlineRequests) need(request.timeframe, requiredTrendlineBars([request]));
-  for (const request of supertrendRequests) need(request.timeframe, requiredSupertrendBars([request]));
 
   const warnings: string[] = [];
   const unmaintained: string[] = [];
@@ -244,14 +238,6 @@ export const refineScannerRows = async (
       for (const request of trendlineRequests) {
         if (request.timeframe !== timeframe) continue;
         compute('trendline', () => scannerTrendlineValues(candles, request));
-      }
-      for (const request of supertrendRequests) {
-        if (request.timeframe !== timeframe) continue;
-        compute('supertrend', () => scannerSupertrendValues(candles, request));
-      }
-      for (const request of macdRequests) {
-        if (request.timeframe !== timeframe) continue;
-        compute('macdPivot', () => scannerMacdPivotDivergenceValues(candles, request));
       }
     }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];

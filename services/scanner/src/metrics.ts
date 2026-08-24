@@ -9,12 +9,13 @@ import {
   calculateKeltnerSeries,
   calculateMacdSeries,
   calculateParabolicSarValues,
-  calculateSupertrendSeries,
   calculateRsiValues,
   calculateVwapValues,
   exponentialMovingAverageValues,
   hullMovingAverageValues,
   scannerIndicatorColumn,
+  scannerMacdPivotDivergenceValues,
+  scannerSupertrendValues,
   simpleMovingAverageValues,
   volumeWeightedMovingAverageValues,
   type Candle,
@@ -47,8 +48,8 @@ const DEFAULTS = {
   macdSlow: 26,
   macdSignal: 9,
   vwmaPeriod: 20,
-  supertrendAtrPeriod: 10,
-  supertrendFactor: 3,
+  // Supertrend and MACD-divergence periods are deliberately absent: `packages/scanner-core` owns
+  // them, and a second copy here would be free to drift from the one the filters actually use.
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -314,24 +315,24 @@ export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null =>
   putSeries(values, previousValues, 'MACD.signal', macd.signal);
   putSeries(values, previousValues, 'MACD.hist', macd.histogram);
 
-  // Supertrend is stored as direction plus candles-since-flip, which is what the filter compares;
-  // the band value itself has no filter.
-  const supertrend = calculateSupertrendSeries(
-    candles,
-    DEFAULTS.supertrendAtrPeriod,
-    DEFAULTS.supertrendFactor,
+  // Supertrend (`STD`/`STA`) and the MACD pivot divergence (`MPD`) are computed here rather than per
+  // scan. Both are fully determined by the series and the timeframe -- their periods are fixed
+  // constants, and the filters expose no parameter to tune -- so there is a finite set of values to
+  // store, unlike the S/R, trend-line and slope conditions whose geometry the filter parameterizes.
+  //
+  // Precomputing them is what lets those two filters see the whole universe. Evaluated per scan they
+  // were subject to the candidate cap, which is ordered by traded value, and a bullish divergence
+  // lives in beaten-down low-liquidity names -- so "MACD Divergence buy" reliably returned nothing
+  // while "sell" returned matches.
+  //
+  // The shared helpers own the key names and the direction convention (Pine reports -1 while the
+  // uptrend line is active, which they invert). Passing the default timeframe yields the bare keys
+  // the snapshot stores; the row's `interval` carries the timeframe.
+  Object.assign(values, scannerSupertrendValues(candles, { timeframe: '1D' }));
+  Object.assign(
+    values,
+    scannerMacdPivotDivergenceValues(candles, { field: 'macdDivergence', timeframe: '1D' }),
   );
-  const direction = supertrend.direction;
-  const currentDirection = direction[direction.length - 1];
-  if (currentDirection === 1 || currentDirection === -1) {
-    put(values, 'Supertrend.direction', currentDirection);
-    let age = 1;
-    for (let index = direction.length - 2; index >= 0; index -= 1) {
-      if (direction[index] !== currentDirection) break;
-      age += 1;
-    }
-    put(values, 'Supertrend.age', age);
-  }
 
   return {
     asOf: last.time,
