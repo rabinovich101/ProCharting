@@ -1330,33 +1330,29 @@ settings dialog and the painted badge/connector pixels.
 
 ### Scanner field
 
-The stock scanner exposes the same event as the `macdDivergence` field, deliberately kept
-separate from `macdFourBarDivergence` — the two screen unrelated signals, so they carry
-distinct labels, distinct help copy, distinct series prefixes (`MPD[|timeframe]` versus
-`M4D[|timeframe]`), and distinct filter identities. Both chips can sit on the rail at the
-same timeframe, and editing or removing one leaves the other untouched.
-`ScannerMacdDivergenceField` is the union of the two; `isScannerMacdDivergenceField` keeps
-the shared UI, validation, and normalization generic, while
-`isScannerMacdPivotDivergenceField` and `isScannerMacdFourBarDivergenceField` route each to
-its own backend. `scannerMacdDivergenceColumn` and `ScannerMacdDivergenceRequest` are keyed
-by field as well as timeframe, so the two can never collide in `ScannerRow.technicals`.
+The stock scanner exposes the same event as the `macdDivergence` field — the scanner's only
+MACD divergence filter. Its normal serialized filter shape is `operator: "is"`,
+`value: "buy" | "sell"`, plus any canonical scanner timeframe (`1`, `5`, `15`, `30`, `60`,
+`120`, `240`, `1D`, `1W`, or `1M`). Identity is field plus timeframe, so changing direction
+edits the same chip while another timeframe stays independent. `scannerMacdDivergenceColumn`
+and `ScannerMacdDivergenceRequest` are keyed by field as well as timeframe, under the
+synthetic `MPD[|timeframe]` key.
 
-The two backends differ. The four-bar signal is served full-universe by the market-data
-lake screen; the pivot signal is rebuilt locally in `lib/scannerMacdPivotDivergence.ts`
-from the scanner's own cached Alpaca bars, on the same local-series path as Supertrend and
-the level filters — it needs no external service, and it inherits that path's warm-up and
-candidate-limit behavior. `requiredMacdPivotDivergenceBars` asks for the MACD warm-up plus
-a full `maxLookback` pivot pair with windows on either side.
+The signal is rebuilt locally in `lib/scannerMacdPivotDivergence.ts` from the scanner's own
+cached Alpaca bars, on the same local-series path as Supertrend and the level filters — it
+needs no external service, and it inherits that path's warm-up and candidate-limit behavior.
+`requiredMacdPivotDivergenceBars` asks for the MACD warm-up plus a full `maxLookback` pivot
+pair with windows on either side.
 
 Settings track the chart indicator's shipped defaults (close, 12/26/9, EMA/EMA, pivots
 5/5, 5-60 bars apart), so a scanner hit is exactly the badge the chart paints; a unit test
-asserts that against `INDICATOR_DEFINITIONS` so the two cannot drift. Semantics match the
-four-bar chip: only the bar where `confirmedIndex` lands reports a signal — `1` for buy,
-`-1` for sell, `0` for an evaluated bar with no event — so "Buy signal now" is literal and
-a confirmed signal goes quiet once newer bars arrive. `tests/scanner-macd-pivot-divergence.test.mts`
-walks synthetic bullish and bearish series bar by bar against the indicator's own signal
-list, gated on those series actually producing divergences, and
-`tests/e2e/scanner.spec.ts` proves the two chips coexist independently.
+asserts that against `INDICATOR_DEFINITIONS` so the two cannot drift. Only the bar where
+`confirmedIndex` lands reports a signal — `1` for buy, `-1` for sell, `0` for an evaluated
+bar with no event — so "Buy signal now" is literal and a confirmed signal goes quiet once
+newer bars arrive. `tests/scanner-macd-pivot-divergence.test.mts` walks synthetic bullish and
+bearish series bar by bar against the indicator's own signal list, gated on those series
+actually producing divergences, and `tests/e2e/scanner.spec.ts` proves the chip applying,
+editing, and removing across timeframes.
 
 ## MACD Four-Bar Divergence
 
@@ -1387,28 +1383,16 @@ coverage in `tests/indicators.test.mts` locks the symmetric rules, strict pairwi
 comparison, whole-wave price extrema, short-wave and gap behavior, tie anchoring,
 non-repainting, settings labels, and catalog metadata.
 
-The stock scanner exposes the same event as the local-only
-`macdFourBarDivergence` field. Its normal serialized filter shape is `operator: "is"`,
-`value: "buy" | "sell"`, plus any canonical scanner timeframe (`1`, `5`, `15`, `30`, `60`,
-`120`, `240`, `1D`, `1W`, or `1M`). Identity is field plus timeframe, so changing direction
-edits the same chip while another timeframe remains independent. Catalog selection starts a new
-condition, while clicking an existing chip edits that exact identity; each MACD remove control
-names the field, timeframe, and signal so parallel chips remain distinguishable without colliding
-with the edit button's accessible name.
-The shared detector returns events containing both the confirmation index and the
-non-repainting price-extreme index. The chart projects those events to markers, while the
-scanner tests the confirmation index against the latest candle — it never mistakes an
-earlier price-extreme anchor for an old signal.
+This event is a **chart-only** overlay. It was also a scanner field, `macdFourBarDivergence`,
+until that filter was removed; the scanner's only MACD divergence filter is now the pivot
+`macdDivergence` above. The app-side adapter (`lib/scannerMacdDivergence.ts`), the lake screen
+client in `lib/market-data.ts`, and the `M4D[|timeframe]` series key went with it. The shared
+detector still returns events carrying both the confirmation index and the non-repainting
+price-extreme index; only the chart consumes them now, projecting them to price markers.
 
-`scannerMacdDivergence.ts` is the app adapter for that shared contract. A latest-bar
-bullish event is `1`, bearish is `-1`, and an evaluated candle with no event is `0` under
-the synthetic `M4D[|timeframe]` key. Stock keys come from `ScannerRow.id`, preserving the
-lake's Yahoo-normalized `BRK-B` key even though the UI displays `BRK.B`. The calculation
-is intentionally separate from the scanner's direct-Alpaca cache: Alpaca's broad hourly
-pagination has incompatible session/bucket semantics and cannot safely supply a complete
-interactive intraday scan.
-
-The internal `POST /screens/macd-divergence` boundary accepts only a canonical scanner
+The internal `POST /screens/macd-divergence` boundary in `services/market-data` still exists but
+has no caller left in the app — it was built exclusively for the removed scanner field, and is a
+candidate for removal on its own. It accepts only a canonical scanner
 `timeframe` plus a non-future epoch-millisecond `endTime`. It scans the service's immutable,
 versioned `symbols/us-stocks.txt` universe rather than the app's current filtered candidates,
 so identical users and filters share one market-wide result. A first pass reads only time,
@@ -1444,9 +1428,8 @@ again before publishing and retries once if writers moved it; another change ret
 retryable 503 rather than caching a mixed revision. Successful compact promises use a
 16-entry, 15-minute process-local LRU and identical requests deduplicate; completed weekly and
 monthly reads use their fixed period-close cutoff rather than a caller-specific millisecond key.
-One process-wide gate serializes distinct cold scans, and Next requests selected MACD timeframes
-sequentially so each receives its full `MARKET_DATA_MACD_SCREEN_TIMEOUT_MS` budget (120 seconds by
-default). Each scan uses at most three database workers. On a batch error the pool stops assigning
+One process-wide gate serializes distinct cold scans. Each scan uses at most three database
+workers. On a batch error the pool stops assigning
 work and drains active reads before releasing the global gate. The HTTP boundary admits at most
 eight in-flight callers before returning a retryable 429. A query whose nontechnical filters already
 produce no stock candidates skips the endpoint entirely. Responses remain private/no-store; the LRU
@@ -1464,7 +1447,7 @@ service-first deploy. Four distinct reads may run concurrently; identical versio
 one promise and excess work receives a retryable 429. Responses are private/no-store. Both
 endpoints are read-only: a missing or stale lake history is never silently replaced with a provider
 result. They remain the general candle-batch contract and the rollout-compatible path for older
-app versions; the normal MACD scanner no longer transfers those histories into Next.
+app versions.
 
 `services/market-data/scripts/backfill-us-market.sh` remains the locked, resumable full-US bootstrap
 path for every interval. `BUILD_IMAGE=0` lets maintenance reuse the image already produced by a

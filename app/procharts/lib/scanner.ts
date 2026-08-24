@@ -122,7 +122,6 @@ export const SCANNER_FILTER_FIELDS = [
   'psar',
   'rsi',
   'macd',
-  'macdFourBarDivergence',
   'macdDivergence',
   'adx',
   'atr',
@@ -231,15 +230,8 @@ export const SCANNER_INDICATOR_TIMEFRAMES = [
 export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
 export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
 
-/**
- * Two unrelated MACD divergence signals, deliberately kept as separate fields:
- * `macdFourBarDivergence` is the histogram-wave event served full-universe by the lake,
- * `macdDivergence` is the chart indicator's pivot divergence rebuilt from local bars.
- */
-export const SCANNER_MACD_DIVERGENCE_FIELDS = [
-  'macdFourBarDivergence',
-  'macdDivergence',
-] as const;
+/** The chart indicator's pivot divergence, rebuilt from local bars. */
+export const SCANNER_MACD_DIVERGENCE_FIELDS = ['macdDivergence'] as const;
 export type ScannerMacdDivergenceField = (typeof SCANNER_MACD_DIVERGENCE_FIELDS)[number];
 export const SCANNER_MACD_DIVERGENCE_SIGNALS = ['buy', 'sell'] as const;
 export type ScannerMacdDivergenceSignal = (typeof SCANNER_MACD_DIVERGENCE_SIGNALS)[number];
@@ -255,16 +247,6 @@ export const isScannerMacdDivergenceField = (
   value: ScannerFilterField,
 ): value is ScannerMacdDivergenceField =>
   SCANNER_MACD_DIVERGENCE_FIELDS.includes(value as ScannerMacdDivergenceField);
-
-/** Served by the canonical market-data lake screen. */
-export const isScannerMacdFourBarDivergenceField = (
-  value: ScannerFilterField,
-): value is 'macdFourBarDivergence' => value === 'macdFourBarDivergence';
-
-/** Rebuilt locally from cached bars, like Supertrend and the level filters. */
-export const isScannerMacdPivotDivergenceField = (
-  value: ScannerFilterField,
-): value is 'macdDivergence' => value === 'macdDivergence';
 
 export type ScannerSupertrendField = 'supertrend';
 export type ScannerSupertrendDirection = ScannerCrossDirection;
@@ -415,9 +397,8 @@ export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16;
 const indicatorTimeframeSuffix = (timeframe?: string) =>
   !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
 
-/** Distinct series prefixes, so the two divergence signals can be filtered side by side. */
+/** Its own series prefix, kept distinct from every other local-series family. */
 const MACD_DIVERGENCE_COLUMN_PREFIXES: Record<ScannerMacdDivergenceField, string> = {
-  macdFourBarDivergence: 'M4D',
   macdDivergence: 'MPD',
 };
 

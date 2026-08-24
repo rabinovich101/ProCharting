@@ -17,8 +17,6 @@ import {
   isScannerFieldFilter,
   isScannerFieldFilterActive,
   isScannerMacdDivergenceField,
-  isScannerMacdFourBarDivergenceField,
-  isScannerMacdPivotDivergenceField,
   matchesScannerFieldFilter,
   normalizeScannerFieldFilters,
   resolveScannerMacdDivergenceSignal,
@@ -239,22 +237,12 @@ for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
     scannerMacdDivergenceColumn('macdDivergence', timeframe),
     expectedColumns[timeframe],
   );
-  assert.notEqual(
-    scannerMacdDivergenceColumn('macdDivergence', timeframe),
-    scannerMacdDivergenceColumn('macdFourBarDivergence', timeframe),
-    'the two divergence signals must never share a series key',
-  );
 }
 
 // --- Field predicates -------------------------------------------------------------------------
 
 assert.equal(isScannerMacdDivergenceField('macdDivergence'), true);
-assert.equal(isScannerMacdDivergenceField('macdFourBarDivergence'), true);
 assert.equal(isScannerMacdDivergenceField('macd'), false);
-assert.equal(isScannerMacdPivotDivergenceField('macdDivergence'), true);
-assert.equal(isScannerMacdPivotDivergenceField('macdFourBarDivergence'), false);
-assert.equal(isScannerMacdFourBarDivergenceField('macdDivergence'), false);
-assert.equal(isScannerMacdFourBarDivergenceField('macdFourBarDivergence'), true);
 
 // --- Filter plumbing ---------------------------------------------------------------------------
 
@@ -270,21 +258,17 @@ assert.equal(hasActiveScannerIndicatorFilters([pivotFilter()]), true);
 // A pivot chip is resolved after the provider scan, so it is stripped from the provider query.
 assert.deepEqual(stripScannerLocalFilters([pivotFilter()]), []);
 
-// Identity separates the two signals, so both can sit on the rail on the same timeframe.
-assert.notEqual(
-  scannerFilterIdentity(pivotFilter()),
-  scannerFilterIdentity(pivotFilter({ field: 'macdFourBarDivergence' })),
-);
+// Identity separates the timeframes, so one chip per timeframe can sit on the rail.
 assert.notEqual(
   scannerFilterIdentity(pivotFilter()),
   scannerFilterIdentity(pivotFilter({ timeframe: '1W' })),
 );
 
-const bothSignals = [pivotFilter(), pivotFilter({ field: 'macdFourBarDivergence' })];
+const perTimeframe = [pivotFilter(), pivotFilter({ timeframe: '1W', value: 'sell' })];
 assert.deepEqual(
-  normalizeScannerFieldFilters(bothSignals),
-  bothSignals,
-  'the pivot and four-bar chips coexist rather than deduplicating each other',
+  normalizeScannerFieldFilters(perTimeframe),
+  perTimeframe,
+  'chips on different timeframes coexist rather than deduplicating each other',
 );
 assert.deepEqual(
   normalizeScannerFieldFilters([pivotFilter(), pivotFilter({ value: 'sell' })]),
@@ -292,33 +276,19 @@ assert.deepEqual(
   'one pivot chip per timeframe',
 );
 
-// --- Request collection routes each signal to its own backend -----------------------------------
+// --- Request collection -------------------------------------------------------------------------
 
-const mixed = [
-  pivotFilter(),
-  pivotFilter({ timeframe: '1W', value: 'sell' }),
-  pivotFilter({ field: 'macdFourBarDivergence', timeframe: '60' }),
-];
+const mixed = [pivotFilter(), pivotFilter({ timeframe: '1W', value: 'sell' })];
 assert.deepEqual(
-  collectScannerMacdDivergenceRequests(mixed, isScannerMacdPivotDivergenceField),
+  collectScannerMacdDivergenceRequests(mixed),
   [
     { field: 'macdDivergence', timeframe: '1D' },
     { field: 'macdDivergence', timeframe: '1W' },
   ],
-  'the local path collects only pivot requests',
+  'one request per filtered timeframe',
 );
 assert.deepEqual(
-  collectScannerMacdDivergenceRequests(mixed, isScannerMacdFourBarDivergenceField),
-  [{ field: 'macdFourBarDivergence', timeframe: '60' }],
-  'the lake path collects only four-bar requests',
-);
-assert.equal(
-  collectScannerMacdDivergenceRequests(mixed).length,
-  3,
-  'the default collector still sees every divergence request',
-);
-assert.deepEqual(
-  collectScannerMacdDivergenceRequests([pivotFilter({ value: 'nonsense' })], isScannerMacdPivotDivergenceField),
+  collectScannerMacdDivergenceRequests([pivotFilter({ value: 'nonsense' })]),
   [],
   'an inactive chip requests no calculation',
 );
@@ -334,11 +304,6 @@ assert.equal(
   resolveScannerMacdDivergenceSignal(rowWith({ MPD: 0 }), 'macdDivergence', '1D'),
   undefined,
 );
-assert.equal(
-  resolveScannerMacdDivergenceSignal(rowWith({ M4D: 1 }), 'macdDivergence', '1D'),
-  undefined,
-  'the pivot filter must not read the four-bar column',
-);
 
 assert.equal(matchesScannerFieldFilter(rowWith({ MPD: 1 }), pivotFilter()), true);
 assert.equal(matchesScannerFieldFilter(rowWith({ MPD: -1 }), pivotFilter()), false);
@@ -346,7 +311,6 @@ assert.equal(
   matchesScannerFieldFilter(rowWith({ MPD: -1 }), pivotFilter({ value: 'sell' })),
   true,
 );
-assert.equal(matchesScannerFieldFilter(rowWith({ M4D: 1 }), pivotFilter()), false);
 assert.equal(
   matchesScannerFieldFilter(rowWith({ 'MPD|1W': 1 }), pivotFilter({ timeframe: '1W' })),
   true,
