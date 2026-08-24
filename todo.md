@@ -73,4 +73,50 @@ Approved decisions:
 
 ## Review
 
-_(filled in as work completes)_
+### What changed
+
+The scanner's stock universe used to come from two live `POST scanner.tradingview.com/america/scan`
+calls on the user request path, and its geometric conditions from a direct Alpaca request per scan.
+All three are gone. `services/scanner` answers from the market-data lake, and the only TradingView
+call left in the scan path is a background worker refreshing the ~40 fundamental and classification
+fields OHLC cannot produce — on the same 60-second cadence the app already cached that payload for,
+so freshness is unchanged.
+
+Five commits: the shared `packages/scanner-core` extraction, the three migrations, the service
+foundation and refresh worker, the scan boundary and fundamentals worker, the app rewiring, and the
+deploy path.
+
+### Deviations from the approved plan, and why
+
+- **No `scanner_indicator_state` table.** Recomputing a dirty series from its stored tail costs a few
+  milliseconds; persisting EMA/Wilder state would add ~15 KB of jsonb per series and a class of drift
+  bugs to save CPU that is not scarce at the shipped intervals. Migration 021 records the condition
+  that would change this: 1m/5m ingestion.
+- **No `filter-sql.ts` compiler, and no conformance test.** A SQL filter compiler is a second
+  evaluator of the same conditions, which would have to be held in agreement with
+  `applyScannerQuery` forever across ~96 fields, 16 operators, comparison targets, cross conditions
+  and percentage bands. Reusing the app's evaluator removes that class of bug rather than testing for
+  it; SQL does only what it cannot get wrong, and a whole-row-set cache pays the cost.
+- **No parity harness.** See above.
+
+### Bugs found by running it, not by reading it
+
+- `summary.written += await upsert(...)` read the counter before suspending, so concurrent workers
+  lost each other's updates and a 32-row drain reported 12, then 18.
+- The base-row cache watermark tracked only `scanner_metrics`, so 11,535 freshly loaded fundamentals
+  stayed invisible until a candle happened to move.
+- `string_to_array(nullif(...), ',')` yields NULL for a symbol in no index, which the not-null
+  `index_ids` column rejected — every fundamentals refresh failed until it was coalesced.
+- An oversized request body destroyed the socket before responding, so callers saw a connection reset
+  rather than a status.
+- The root `Dockerfile` copied `packages/proscript` but not the new `packages/scanner-core`, which
+  would have broken the containerised app build.
+
+### Still reaching TradingView, outside this task's scope
+
+- `lib/backtesterScreen.ts` — the backtester's universe screen (`/api/backtester/screen` and the
+  `screen_us_stock_universe` MCP tool) still runs a live TradingView scan for index membership and
+  market-cap filters. Same shape as the one just removed, and now servable from
+  `scanner_fundamentals`.
+- `app/api/stocks/_lib.ts` — symbol search uses TradingView's `global/scan`.
+- `s3-symbol-logo.tradingview.com` — logo images only.

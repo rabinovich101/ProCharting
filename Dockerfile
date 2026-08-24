@@ -13,6 +13,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/app/procharts/node_modules ./node_modules
 COPY app/procharts ./
 COPY packages/proscript /app/packages/proscript
+# `lib/indicators.ts` and `lib/scanner*.ts` re-export this package by relative path, so the build
+# fails without it exactly as it would without proscript.
+COPY packages/scanner-core /app/packages/scanner-core
 RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime
