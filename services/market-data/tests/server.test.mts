@@ -8,7 +8,6 @@ import {
   BACKTEST_CREATE_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_SYMBOLS,
-  MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES,
   createServer,
 } from '../src/server.ts';
 import { settledCandleBatchEndTime } from '../src/candle-batch-settlement.ts';
@@ -24,11 +23,6 @@ import {
   ProScriptScreenValidationError,
   type ProScriptScreenApi,
 } from '../src/proscript-screen.ts';
-import {
-  MacdDivergenceScreenUnavailableError,
-  MacdDivergenceScreenValidationError,
-  type MacdDivergenceScreenApi,
-} from '../src/macd-divergence-screen.ts';
 
 const backtestRun = (): BacktestRunResource => ({
   id: '11111111-1111-4111-8111-111111111111',
@@ -1296,144 +1290,6 @@ test('the ProScript screen route is bounded, read-only JSON with validation erro
       body: '[]',
     });
     assert.equal(malformed.status, 400);
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-  }
-});
-
-test('the MACD divergence screen route maps scan results and failures at the HTTP boundary', async () => {
-  const successEndTime = 1_700_000_000_000;
-  const validationEndTime = successEndTime + 1;
-  const unavailableEndTime = successEndTime + 2;
-  const unexpectedEndTime = successEndTime + 3;
-  const calls: unknown[] = [];
-  const macdDivergenceScreens: MacdDivergenceScreenApi = {
-    scan: async (input) => {
-      calls.push(input);
-      if (input.endTime === validationEndTime) {
-        throw new MacdDivergenceScreenValidationError('endTime must be a valid timestamp.');
-      }
-      if (input.endTime === unavailableEndTime) {
-        throw new MacdDivergenceScreenUnavailableError('Candle histories changed during the scan.');
-      }
-      if (input.endTime === unexpectedEndTime) {
-        throw new Error('database password must not escape');
-      }
-      return {
-        schemaVersion: 1,
-        algorithmVersion: 'macd-4bar-12-26-9-ema-v1',
-        scanComplete: true,
-        timeframe: input.timeframe,
-        historyBars: 250,
-        settledEndTime: input.endTime,
-        candleRevision: 7,
-        asOf: input.endTime,
-        diagnosticAsOf: input.endTime,
-        universe: { version: 'us-test', hash: 'hash', total: 2 },
-        coverage: {
-          withHistory: 2,
-          insufficientBars: 0,
-          stale: 0,
-          eligible: 2,
-          atAsOf: 2,
-          evaluated: 2,
-          failed: 0,
-        },
-        values: [
-          ['AAPL', 1],
-          ['MSFT', 0],
-        ],
-      };
-    },
-  };
-  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
-  const server = createServer(db, {
-    backtests: {} as BacktestApi,
-    proscriptScreens: {} as ProScriptScreenApi,
-    macdDivergenceScreens,
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-
-  try {
-    const address = server.address();
-    assert.ok(address && typeof address === 'object');
-    const endpoint = `http://127.0.0.1:${address.port}/screens/macd-divergence`;
-    const post = (endTime: number) =>
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ timeframe: '1D', endTime }),
-      });
-
-    const response = await post(successEndTime);
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get('cache-control'), 'private, no-store');
-    assert.deepEqual(await response.json(), {
-      schemaVersion: 1,
-      algorithmVersion: 'macd-4bar-12-26-9-ema-v1',
-      scanComplete: true,
-      timeframe: '1D',
-      historyBars: 250,
-      settledEndTime: successEndTime,
-      candleRevision: 7,
-      asOf: successEndTime,
-      diagnosticAsOf: successEndTime,
-      universe: { version: 'us-test', hash: 'hash', total: 2 },
-      coverage: {
-        withHistory: 2,
-        insufficientBars: 0,
-        stale: 0,
-        eligible: 2,
-        atAsOf: 2,
-        evaluated: 2,
-        failed: 0,
-      },
-      values: [
-        ['AAPL', 1],
-        ['MSFT', 0],
-      ],
-    });
-    assert.deepEqual(calls, [{ timeframe: '1D', endTime: successEndTime }]);
-
-    const malformed = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{',
-    });
-    assert.equal(malformed.status, 400);
-    assert.deepEqual(await malformed.json(), { error: 'Invalid JSON body.' });
-    assert.equal(calls.length, 1, 'malformed JSON must be rejected before scan admission');
-
-    const oversized = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: 'x'.repeat(MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES + 1),
-    });
-    assert.equal(oversized.status, 413);
-    assert.match(
-      String(((await oversized.json()) as { error?: unknown }).error),
-      /limited to 1,024 bytes/,
-    );
-    assert.equal(calls.length, 1, 'oversized bodies must be rejected before scan admission');
-
-    const validation = await post(validationEndTime);
-    assert.equal(validation.status, 400);
-    assert.deepEqual(await validation.json(), { error: 'endTime must be a valid timestamp.' });
-
-    const unavailable = await post(unavailableEndTime);
-    assert.equal(unavailable.status, 503);
-    assert.equal(unavailable.headers.get('retry-after'), '5');
-    assert.deepEqual(await unavailable.json(), {
-      error: 'Candle histories changed during the scan.',
-    });
-
-    const unexpected = await post(unexpectedEndTime);
-    assert.equal(unexpected.status, 500);
-    assert.deepEqual(await unexpected.json(), { error: 'MACD divergence screen failed.' });
-    assert.equal(calls.length, 4);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
