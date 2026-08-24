@@ -120,3 +120,97 @@ deploy path.
   `scanner_fundamentals`.
 - `app/api/stocks/_lib.ts` — symbol search uses TradingView's `global/scan`.
 - `s3-symbol-logo.tradingview.com` — logo images only.
+
+---
+
+## Scanner: TradingView parity for the RSI, MACD and ATR % filters (2026-08-25)
+
+Reference: screen recording of TradingView's Stock Screener opening the RSI, MACD and
+ATR % filter panels. Those three panels in `/scanner` had no preset list, only the plain
+numeric condition set, no Target row, and no MACD Level/Signal plot selector.
+
+Decisions taken up front (user-confirmed):
+- MACD parameters render as a read-only `12, 26, 9` chip — the snapshot precomputes MACD at
+  the chart's shipped defaults only, and making it editable would either cap non-default
+  parameters at the top ~600 symbols by traded value or force a full re-snapshot.
+- ATR % offers only TradingView's five conditions (Above, Below, Between, Outside, Equal);
+  RSI and MACD get the full twelve.
+- No SQL filter compiler. Everything lands in the one shared evaluator.
+
+### Checklist
+
+- [x] 1 · `packages/scanner-core/src/query.ts` — MACD `level`/`signal` plots
+- [x] 1 · rsi/macd/atrPercent become comparable indicator fields
+- [x] 1 · new `rsi`/`macd`/`atrPercent` filter targets + lengths/lines
+- [x] 1 · `scannerTargetDefaultLength` prefers the indicator's own default
+- [x] 1 · per-field target lists (`scannerFilterTargetsFor`) + validation
+- [x] 1 · per-field operator lists (`scannerFilterOperatorsFor`, ATR % five)
+- [x] 1 · `targetTimeframe` on `ScannerFieldFilter`, end to end
+- [x] 1 · `atrPercent` as a target converts ATR to a percentage of price
+- [x] 1 · oscillator crosses against a typed constant
+- [x] 2 · `app/procharts/lib/scanner.ts` re-exports
+- [x] 3 · `services/scanner` — confirm no snapshot change is needed
+- [x] 4 · `scanner-config.ts` — labels, RSI/MACD/ATR % presets, summaries, fixed params
+- [x] 5 · `ScannerClient.tsx` — condition/target/target-timeframe selects, fixed chip
+- [x] 6 · tests (`scanner.test.mts`, scanner service, e2e)
+- [x] 7 · design gallery + `DESIGN.md`, `ARCHITECTURE.md`
+
+### Review — scanner RSI / MACD / ATR % parity
+
+**What changed.** The three panels now behave like the reference screener. All of it is one
+shared engine (`packages/scanner-core/src/query.ts`), so the Next app and `services/scanner`
+evaluate the same definitions — there is still exactly one filter evaluator.
+
+- **MACD has two plots.** `SCANNER_INDICATOR_LINES.macd = ['level', 'signal']`, mapped to the
+  `MACD.macd` / `MACD.signal` keys the snapshot already wrote but nothing could reach. `level`
+  is first, so every saved MACD filter keeps resolving to exactly the column it always did and
+  the snapshot needed no change (no `SCANNER_ALGO_VERSION` bump).
+- **`rsi`, `macd`, `atrPercent` are comparable indicator fields**, which turns on the Target row
+  and the reference's condition wording ("Above" / "Below or equal" rather than "Greater than").
+- **Condition and target lists are per field, from one source.** `scannerFilterOperatorsFor()`
+  and `scannerFilterTargetsFor()` feed both the editor's dropdowns and `isScannerFieldFilter`,
+  so a hand-written query cannot express a condition the panel does not offer. RSI and MACD get
+  the reference's twelve conditions; ATR % gets its five (Above, Below, Between, Outside,
+  Equal — note `outside` is new for it, and `gte`/`lte` are gone). Each of the three may only be
+  compared against `value` or itself.
+- **A target carries its own interval** (`targetTimeframe`), so one chip can screen a daily
+  reading against the same symbol's weekly one. It is written only when the two sides differ, so
+  every existing saved filter keeps its exact shape.
+- **Oscillators may cross a typed level.** "MACD level crosses up 0" and "RSI crosses down 30"
+  read the indicator's own previous bar and need no second series. An average crossing a fixed
+  price stays refused — it is not a condition that means anything.
+- **Presets** match the video's wording and order: eight RSI bands with their overbought/oversold
+  subtitles, six MACD momentum/crossover rules, seven ATR % percentage floors.
+- **MACD's periods are stated, not offered** — a read-only `12, 26, 9` chip drawn in the design
+  gallery and promoted to `DESIGN.md` as `scanner-filter-parameter-fixed` before the app CSS.
+
+**Deliberate consequences worth knowing.**
+
+- Chips for these three fields now read "RSI 14 1D below 30" rather than "less than 30", because
+  they use the comparable-indicator vocabulary. Two e2e assertions were updated for this.
+- A previously-accepted `atrPercent … lte` query is now refused, since the panel does not offer
+  it. One test fixture used `lte` and became `lt`.
+- Three e2e locators for `Target` / `Timeframe` needed `exact: true`, because those names now
+  prefix-match the target's own `Target timeframe` select.
+- The Target-timeframe control appears for **any** indicator target, so the moving-average and
+  band panels gain it too. That falls out of the shared mechanism, and the reference screener
+  gives every indicator target its own interval as well; carving the averages out would have
+  been the arbitrary special case.
+- MACD filters now always carry `line: 'level'`. Older saved filters without one still validate
+  and resolve to the same column.
+
+**Verified.**
+
+- `tests/scanner.test.mts` — new column, validation and matcher coverage for all three fields;
+  the whole scanner family (`supertrend`, `macd-pivot-divergence`, `export`, `levels`, `slope`)
+  still passes.
+- `services/scanner` — 51/51, plus two new scan tests proving `MACD.signal` is projected from
+  `values` and `MACD.signal[1]` from `previous_values`, and that a target on its own timeframe is
+  checked against *that* timeframe.
+- **Against the real snapshot**, through a scanner instance built from this branch: seven
+  conditions each returned exactly the symbols predicted from the stored values, including the
+  constant-threshold crosses, the `signal` plot, and both cross-timeframe self-comparisons.
+- The three panels driven in the browser and read back: preset lists, condition lists (12/12/5),
+  target lists, the fixed `12, 26, 9` chip, and the serialized filter on the wire.
+- `tests/e2e/scanner.spec.ts` — 39/39, including the four moving-average and Bollinger specs that
+  the new Target-timeframe control touched.

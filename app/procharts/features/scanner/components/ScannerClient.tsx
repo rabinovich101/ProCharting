@@ -29,17 +29,16 @@ import {
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MAX_SUPERTREND_AGE,
-  SCANNER_MOVING_AVERAGE_OPERATORS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
-  SCANNER_TRENDLINE_OPERATORS,
-  SCANNER_FILTER_TARGETS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
   isScannerCrossField,
   isScannerCrossOperator,
   isScannerComparableIndicatorField,
+  isScannerConstantCrossField,
+  isScannerIndicatorTarget,
   isScannerFieldFilterActive,
   isScannerIndicatorField,
   isScannerLevelField,
@@ -63,6 +62,8 @@ import {
   resolveScannerSupertrendDirection,
   scannerChangePercentColumn,
   scannerFilterIdentity,
+  scannerFilterOperatorsFor,
+  scannerFilterTargetsFor,
   scannerIndicatorDefaultLine,
   scannerLevelTimeframe,
   scannerSupertrendAgeColumn,
@@ -104,6 +105,7 @@ import {
   FILTER_DIALOG_ID,
   FILTER_LABELS,
   FILTER_RAIL_LABELS,
+  INDICATOR_FIXED_PARAMETERS,
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
@@ -144,6 +146,9 @@ import {
 } from '../services/scanner-client-service';
 
 type SupertrendAgeMode = 'current' | 'first' | 'exact';
+
+/** Above this many targets the list splits into Target/Indicators, as the reference does. */
+const TARGET_GROUPING_THRESHOLD = 5;
 
 const SUPERTREND_DIRECTION_LABELS = {
   up: 'Up trend',
@@ -194,6 +199,8 @@ function ScannerWorkspace() {
   const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
   const [editingTargetLength, setEditingTargetLength] = useState('');
   const [editingTargetLine, setEditingTargetLine] = useState('');
+  /** Empty means the target rides the filter's own interval. */
+  const [editingTargetTimeframe, setEditingTargetTimeframe] = useState('');
   const [editingManual, setEditingManual] = useState(false);
   const [presetSearch, setPresetSearch] = useState('');
   /** Empty means the chip carries no slope condition. */
@@ -656,9 +663,16 @@ function ScannerWorkspace() {
         : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
     setEditingFilterIdentity(existing ? scannerFilterIdentity(existing) : null);
+    // The field's own list decides the opening condition, so a field that offers no "or equal"
+    // (ATR %) does not open on one the select cannot show.
+    const fieldOperators = scannerFilterOperatorsFor(field);
     setEditingOperator(
       existing?.operator ??
-        (isScannerCrossField(field) ? 'is' : COMPARABLE_FILTERS.has(field) ? 'gte' : 'is'),
+        (isScannerCrossField(field)
+          ? 'is'
+          : COMPARABLE_FILTERS.has(field)
+            ? (fieldOperators.includes('gte') ? 'gte' : (fieldOperators[0] ?? 'gt'))
+            : 'is'),
     );
     setEditingValue(
       existing?.value ??
@@ -736,6 +750,7 @@ function ScannerWorkspace() {
     setEditingTarget(isScannerComparableIndicatorField(field) ? target : 'value');
     setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
     setEditingTargetLine(existing?.targetLine ?? scannerTargetDefaultLine(target) ?? '');
+    setEditingTargetTimeframe(existing?.targetTimeframe ?? '');
     const availablePresets = isScannerMovingAverageField(field)
       ? movingAveragePresets(field, length)
       : field === 'bollingerBands'
@@ -890,6 +905,14 @@ function ScannerWorkspace() {
                     overrides?.targetLine || editingTargetLine || scannerTargetDefaultLine(target),
                 }
               : {}),
+            // Only written when the target sits on its own interval, so the common
+            // same-interval comparison keeps the shape every saved preset already has.
+            ...(() => {
+              const targetTimeframe = overrides?.targetTimeframe ?? editingTargetTimeframe;
+              return isScannerIndicatorTarget(target) && targetTimeframe
+                ? { targetTimeframe }
+                : {};
+            })(),
           }
         : {}),
       ...(keepsSecondBound && valueTo ? { valueTo } : {}),
@@ -914,12 +937,24 @@ function ScannerWorkspace() {
   /** Switching condition keeps the filter valid: crosses and % need a series to compare to. */
   const changeEditingOperator = (operator: ScannerFilterOperator) => {
     setEditingOperator(operator);
-    // Only a comparable indicator crosses another series; a trend line is its own target.
+    // Only a comparable indicator crosses another series; a trend line is its own target, and an
+    // oscillator crosses a typed level, so neither of those needs one either.
     const needsSeries =
       editingField !== null &&
       isScannerComparableIndicatorField(editingField) &&
-      (isScannerCrossOperator(operator) || isScannerPercentOperator(operator));
-    if (needsSeries && editingTarget === 'value') changeEditingTarget('price');
+      (isScannerPercentOperator(operator) ||
+        (isScannerCrossOperator(operator) && !isScannerConstantCrossField(editingField)));
+    if (needsSeries && editingTarget === 'value') {
+      // Price is what a moving average is nearly always measured against, but a field with a
+      // narrow list may not offer it, so fall back to whatever series that field does have
+      // rather than to a target it never offers.
+      const fieldTargets = scannerFilterTargetsFor(editingField!);
+      changeEditingTarget(
+        fieldTargets.includes('price')
+          ? 'price'
+          : (fieldTargets.find((target) => target !== 'value') ?? 'price'),
+      );
+    }
     if (isScannerRangeOperator(operator) && editingTarget !== 'value') changeEditingTarget('value');
     // The percentage bounds are typed, so a value carried over from another condition
     // (a price, a raw indicator level) would read as a nonsense percentage.
@@ -939,6 +974,8 @@ function ScannerWorkspace() {
     setEditingTarget(target);
     setEditingTargetLength(scannerTargetDefaultLength(target) ?? '');
     setEditingTargetLine(scannerTargetDefaultLine(target) ?? '');
+    // A fresh target starts on the filter's own interval; empty is what says "the same one".
+    setEditingTargetTimeframe('');
   };
 
   const applyFilterPreset = (preset: FilterPreset) => {
@@ -948,6 +985,7 @@ function ScannerWorkspace() {
     setEditingTarget(target);
     setEditingTargetLength(preset.filter.targetLength ?? scannerTargetDefaultLength(target) ?? '');
     setEditingTargetLine(preset.filter.targetLine ?? scannerTargetDefaultLine(target) ?? '');
+    setEditingTargetTimeframe(preset.filter.targetTimeframe ?? '');
     setEditingValue(preset.filter.value ?? '');
     setEditingValueTo(preset.filter.valueTo ?? '');
     applyFieldFilter(preset.filter);
@@ -1223,6 +1261,28 @@ function ScannerWorkspace() {
       ? INDICATOR_TIMEFRAME_LABELS[editingTimeframe]
       : contextualPresetSet?.context;
   const manualLabel = comparableIndicatorField ? 'Manual setup' : contextualPresetSet?.manualLabel;
+  /**
+   * The targets this field offers, split the way the reference screener does. An oscillator
+   * offers only Value and itself, so it renders as one group rather than two.
+   */
+  const editingTargets = (editingField ? scannerFilterTargetsFor(editingField) : []).filter(
+    // A percentage band needs a series on the other side, never a typed number. A crossover does
+    // too -- except for an oscillator, which may cross a level, and a level is a number.
+    (target) =>
+      target !== 'value' ||
+      (!isScannerPercentOperator(editingOperator) &&
+        (!isScannerCrossOperator(editingOperator) ||
+          (editingField !== null && isScannerConstantCrossField(editingField)))),
+  );
+  // Two groups only when the field offers the whole catalog. A narrowed list is two entries,
+  // and splitting those across headings would be chrome with nothing to organise.
+  const editingTargetsGrouped = editingTargets.length > TARGET_GROUPING_THRESHOLD;
+  const editingPriceTargets = editingTargetsGrouped
+    ? editingTargets.filter((target) => PRICE_TARGETS.includes(target))
+    : editingTargets;
+  const editingIndicatorTargets = editingTargetsGrouped
+    ? editingTargets.filter((target) => !PRICE_TARGETS.includes(target))
+    : [];
   const editingComparesSeries = comparableIndicatorField !== null && editingTarget !== 'value';
   /** A trend-line cross screens the bar price goes through the line, so there is nothing to type. */
   const editingTrendlineCross = Boolean(
@@ -1527,6 +1587,18 @@ function ScannerWorkspace() {
                                 ))}
                               </select>
                             </label>
+                          ) : INDICATOR_FIXED_PARAMETERS[editingField] ? (
+                            // Stated rather than offered: the snapshot serves this indicator at
+                            // the chart's shipped settings only, so a hit describes the very
+                            // reading the chart draws.
+                            <div
+                              className={styles.parameterFixed}
+                              role="note"
+                              aria-label={`${FILTER_LABELS[editingField]} parameters`}
+                            >
+                              <span>Length</span>
+                              <strong>{INDICATOR_FIXED_PARAMETERS[editingField]}</strong>
+                            </div>
                           ) : null}
                           {SCANNER_INDICATOR_LINES[editingField] && (
                             <label className={styles.parameterField}>
@@ -1889,19 +1961,9 @@ function ScannerWorkspace() {
                                     )
                                   }
                                 >
-                                  {(comparableIndicatorField
-                                    ? SCANNER_MOVING_AVERAGE_OPERATORS
-                                    : isScannerTrendlineLevelField(editingField)
-                                      ? SCANNER_TRENDLINE_OPERATORS
-                                      : COMPARABLE_FILTERS.has(editingField)
-                                        ? (['gt', 'gte', 'lt', 'lte', 'eq', 'between'] as const)
-                                        : (['is', 'isNot', 'contains'] as const)
-                                  ).map((operator) => (
+                                  {scannerFilterOperatorsFor(editingField).map((operator) => (
                                     <option key={operator} value={operator}>
-                                      {operatorLabel(
-                                        operator as ScannerFilterOperator,
-                                        comparableIndicatorField !== null,
-                                      )}
+                                      {operatorLabel(operator, comparableIndicatorField !== null)}
                                     </option>
                                   ))}
                                 </select>
@@ -1956,27 +2018,28 @@ function ScannerWorkspace() {
                                         )
                                       }
                                     >
-                                      <optgroup label="Target">
-                                        {PRICE_TARGETS.filter(
-                                          (target) =>
-                                            target !== 'value' ||
-                                            (!isScannerPercentOperator(editingOperator) &&
-                                              !isScannerCrossOperator(editingOperator)),
-                                        ).map((target) => (
-                                          <option key={target} value={target}>
-                                            {TARGET_LABELS[target]}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                      <optgroup label="Indicators">
-                                        {SCANNER_FILTER_TARGETS.filter(
-                                          (target) => !PRICE_TARGETS.includes(target),
-                                        ).map((target) => (
-                                          <option key={target} value={target}>
-                                            {TARGET_LABELS[target]}
-                                          </option>
-                                        ))}
-                                      </optgroup>
+                                      {editingPriceTargets.length > 0 && (
+                                        <optgroup label="Target">
+                                          {editingPriceTargets.map((target) => (
+                                            <option key={target} value={target}>
+                                              {TARGET_LABELS[target]}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      )}
+                                      {editingIndicatorTargets.length > 0 && (
+                                        <optgroup
+                                          label={
+                                            editingPriceTargets.length > 0 ? 'Indicators' : 'Target'
+                                          }
+                                        >
+                                          {editingIndicatorTargets.map((target) => (
+                                            <option key={target} value={target}>
+                                              {TARGET_LABELS[target]}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      )}
                                     </select>
                                   </label>
                                   {SCANNER_TARGET_LENGTHS[editingTarget] && (
@@ -1992,6 +2055,28 @@ function ScannerWorkspace() {
                                         {SCANNER_TARGET_LENGTHS[editingTarget]?.map((length) => (
                                           <option key={length} value={length}>
                                             {length}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                  )}
+                                  {isScannerIndicatorTarget(editingTarget) && (
+                                    <label className={styles.editorField}>
+                                      <span>Target timeframe</span>
+                                      <select
+                                        aria-label="Target timeframe"
+                                        value={editingTargetTimeframe || editingTimeframe}
+                                        onChange={(event) =>
+                                          setEditingTargetTimeframe(
+                                            event.target.value === editingTimeframe
+                                              ? ''
+                                              : event.target.value,
+                                          )
+                                        }
+                                      >
+                                        {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                          <option key={timeframe} value={timeframe}>
+                                            {INDICATOR_TIMEFRAME_LABELS[timeframe]}
                                           </option>
                                         ))}
                                       </select>

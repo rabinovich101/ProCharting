@@ -1141,6 +1141,12 @@ derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run pas
 because they are displaced forward; they are trimmed so `Lead1`/`Lead2` report the cloud at the
 current bar rather than the projected tip.
 
+MACD stores three keys — `MACD.macd`, `MACD.signal`, `MACD.hist` — at the chart's shipped 12/26/9.
+The filter's `line` picks between the first two (`level` and `signal`), which is why the MACD panel
+states its periods in a read-only chip rather than offering them: there is exactly one
+parameterization in the snapshot, and a chip that could be tuned would either cap non-default
+periods at the refine candidate limit or demand a whole re-snapshot per grid point.
+
 Indexed scalars (`quote_volume`, `change_percent`, `rsi`, `sma_50`, …) are GENERATED from `values`
 rather than written beside it, so a hot column cannot drift from the metric it indexes.
 
@@ -1152,7 +1158,20 @@ understands rather than re-expressing the filter semantics in SQL.
 
 This is deliberate. A SQL filter compiler would be a second evaluator of the same conditions, and the
 two would have to be held in agreement forever across ~96 fields, 16 operators, comparison targets,
-cross conditions and percentage bands. The SQL layer instead does only what it cannot get wrong:
+cross conditions and percentage bands.
+
+The condition vocabulary is per field rather than global, and both the panel and the validator read
+it from the same two functions so a query can never express a condition the editor does not offer.
+`scannerFilterOperatorsFor(field)` returns the field's condition list — the twelve moving-average
+conditions for the comparable indicators, a five-condition list for `atrPercent`, the trend-line set,
+or the plain numeric/text sets. `scannerFilterTargetsFor(field)` returns what it may be measured
+against: the whole catalog for the averages and bands, and only `value` plus itself for the three
+oscillators (`rsi`, `macd`, `atrPercent`), matching the reference screener. A target that names an
+indicator carries its own `targetLength`, `targetLine` and `targetTimeframe`, so one chip can compare
+a daily reading against the same symbol's weekly one. Oscillators may also cross a typed constant
+(`isScannerConstantCrossField`) — "MACD level crosses up 0" — which reads the indicator's own
+previous bar and needs no second series; an average crossing a fixed price stays refused, because it
+is not a condition that means anything. The SQL layer instead does only what it cannot get wrong:
 select the venue's rows, join the fundamentals, and project the named metric keys as bound
 parameters — a query names at most sixteen of a row's hundred-plus metrics, so whole documents are
 never moved.

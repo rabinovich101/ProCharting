@@ -30,6 +30,8 @@ const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
 });
 
 interface FakeState {
+  /** Every dynamic-technicals read the scan issued, as [sql, params]. */
+  technicalReads: Array<[string, unknown[]]>;
   metricsWatermark: string | null;
   metricsCount: number;
   fundamentalsWatermark: string | null;
@@ -65,7 +67,11 @@ const baseRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
 
 const fakeDb = (state: FakeState) =>
   ({
-    query: async (text: string) => {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
+        state.technicalReads.push([text, params]);
+        return { rows: [] };
+      }
       if (text.includes('metrics_watermark')) {
         return {
           rows: [
@@ -104,6 +110,7 @@ let state: FakeState;
 beforeEach(() => {
   clearScannerRowCache();
   state = {
+    technicalReads: [],
     metricsWatermark: '2026-01-01T00:00:00.000Z',
     metricsCount: 2,
     fundamentalsWatermark: '2026-01-01T00:00:00.000Z',
@@ -205,6 +212,68 @@ test('an unmaintained timeframe warns interactively and refuses in strict mode',
   assert.match(result.warnings[0]!, /does not maintain RSI\|5/);
 
   // An export that quietly dropped the condition would look complete and be wrong.
+  await assert.rejects(
+    () => runScan(db, query({ fieldFilters: filters }), { ...OPTIONS, strict: true }),
+    ScanUnavailableError,
+  );
+});
+
+test('both MACD plots are served from the snapshot, current bar and previous', async () => {
+  const db = fakeDb(state);
+  const result = await runScan(
+    db,
+    query({
+      fieldFilters: [
+        {
+          field: 'macd',
+          operator: 'crossesUp',
+          value: '',
+          line: 'level',
+          timeframe: '1D',
+          target: 'macd',
+          targetLine: 'signal',
+        },
+      ],
+    }),
+    OPTIONS,
+  );
+  assert.deepEqual(result.warnings, [], 'the snapshot already holds every column this needs');
+  assert.equal(state.technicalReads.length, 1);
+  const [sql, params] = state.technicalReads[0]!;
+  // The level's current bar already rides every row, so three readings are projected. The bare
+  // key is the bound parameter either way; which table it is read from is what carries the bar.
+  assert.deepEqual(
+    [...sql.matchAll(/(previous_values|values) ->> \$(\d+)/g)].map((match) => [
+      match[1],
+      params[Number(match[2]) - 1],
+    ]),
+    [
+      ['previous_values', 'MACD.macd'],
+      ['values', 'MACD.signal'],
+      ['previous_values', 'MACD.signal'],
+    ],
+  );
+});
+
+test('a target on its own timeframe is checked against that timeframe, not the filter own', async () => {
+  const db = fakeDb(state);
+  // Daily RSI against the same symbol's weekly RSI. `1w` is not maintained here, so the weekly
+  // side is what has to be reported missing -- proving the target carries its own interval.
+  const filters = [
+    {
+      field: 'rsi' as const,
+      operator: 'gt' as const,
+      value: '',
+      length: '14',
+      timeframe: '1D',
+      target: 'rsi' as const,
+      targetLength: '14',
+      targetTimeframe: '1W',
+    },
+  ];
+  const result = await runScan(db, query({ fieldFilters: filters }), OPTIONS);
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0]!, /does not maintain RSI\|1W/);
   await assert.rejects(
     () => runScan(db, query({ fieldFilters: filters }), { ...OPTIONS, strict: true }),
     ScanUnavailableError,

@@ -509,6 +509,40 @@
   padding: 0 8px;
   width: 100%;
 }
+/* `scanner-filter-parameter-fixed`: a parameter the scanner serves only one way is stated,
+   never offered. Not a disabled select -- a disabled control promises something that could be
+   enabled, and this one never can -- so it keeps the input well and the label and drops the
+   border and the caret, at the same height and in the same slot. */
+.parameterFixed {
+  display: grid;
+  flex: 1 1 0;
+  gap: 3px;
+  min-width: 0;
+}
+.parameterFixed span {
+  color: var(--muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  text-transform: uppercase;
+}
+.parameterFixed strong {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  font-weight: inherit;
+  height: 34px;
+  min-width: 0;
+  opacity: 0.45;
+  overflow: hidden;
+  padding: 0 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .parameterField input:focus-visible,
 .parameterField select:focus-visible {
   border-color: var(--blue);

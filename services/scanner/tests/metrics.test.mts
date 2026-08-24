@@ -4,8 +4,10 @@ import { test } from 'node:test';
 import {
   SCANNER_INDICATOR_LENGTHS,
   averageTrueRangeValues,
+  calculateMacdSeries,
   calculateRsiValues,
   exponentialMovingAverageValues,
+  scannerIndicatorColumn,
   scannerMacdPivotDivergenceValues,
   scannerSupertrendValues,
   simpleMovingAverageValues,
@@ -88,6 +90,32 @@ test('the whole selectable length grid is present, so no offered filter reads a 
   ]) {
     assert.ok(key in metrics.values, `${key} is missing`);
   }
+});
+
+test('both MACD plots reach the filters, on the current bar and the one before', () => {
+  const candles = buildCandles(120);
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+  const macd = calculateMacdSeries(
+    candles.map((candle) => candle.close),
+    12,
+    26,
+    9,
+    'EMA',
+    'EMA',
+  );
+  // The signal line was always stored; the `signal` plot is what finally reads it, and the
+  // crossover conditions need the bar before it on both plots.
+  for (const [key, series] of [
+    ['MACD.macd', macd.macd],
+    ['MACD.signal', macd.signal],
+  ] as const) {
+    assert.equal(metrics.values[key], series.at(-1));
+    assert.equal(metrics.previousValues[key], series.at(-2));
+  }
+  // The column names the app builds are exactly the keys the snapshot writes.
+  assert.equal(scannerIndicatorColumn('macd', undefined, '1D', 0, 'level'), 'MACD.macd');
+  assert.equal(scannerIndicatorColumn('macd', undefined, '1D', 0, 'signal'), 'MACD.signal');
 });
 
 test('a length longer than the history is absent rather than zero', () => {

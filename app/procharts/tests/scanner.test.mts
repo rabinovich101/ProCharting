@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  SCANNER_ATR_PERCENT_OPERATORS,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_SLOPE_LOOKBACK,
@@ -24,6 +25,8 @@ import {
   resolveScannerLevelValue,
   scannerChangePercentColumn,
   scannerFilterIdentity,
+  scannerFilterOperatorsFor,
+  scannerFilterTargetsFor,
   scannerIndicatorColumn,
   scannerLevelColumn,
   scannerSortChangePercentColumn,
@@ -482,7 +485,7 @@ const indicatorParameterFilters = parseScannerSearchParams(
     filters: JSON.stringify([
       { field: 'sma', operator: 'gt', value: '100', length: '34', timeframe: '60' },
       { field: 'rsi', operator: 'lt', value: '70', length: '21', timeframe: '1M' },
-      { field: 'atrPercent', operator: 'lte', value: '5', length: '14', timeframe: '1W' },
+      { field: 'atrPercent', operator: 'lt', value: '5', length: '14', timeframe: '1W' },
       { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
       { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
       { field: 'rsi', operator: 'lt', value: '70', length: '6', timeframe: '1D' },
@@ -495,7 +498,7 @@ const indicatorParameterFilters = parseScannerSearchParams(
 assert.deepEqual(indicatorParameterFilters.fieldFilters, [
   { field: 'sma', operator: 'gt', value: '100', length: '34', timeframe: '60' },
   { field: 'rsi', operator: 'lt', value: '70', length: '21', timeframe: '1M' },
-  { field: 'atrPercent', operator: 'lte', value: '5', length: '14', timeframe: '1W' },
+  { field: 'atrPercent', operator: 'lt', value: '5', length: '14', timeframe: '1W' },
   { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
   { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
 ]);
@@ -980,6 +983,241 @@ assert.deepEqual(
   ['AAPL'],
 );
 
+// --- Oscillators: RSI, MACD and ATR % speak TradingView's full condition vocabulary. ---
+
+// MACD's two plots, and the signal line the snapshot always stored but nothing could reach.
+assert.equal(scannerIndicatorColumn('macd', undefined, '1D'), 'MACD.macd');
+assert.equal(scannerIndicatorColumn('macd', undefined, '1D', 0, 'level'), 'MACD.macd');
+assert.equal(scannerIndicatorColumn('macd', undefined, '1D', 0, 'signal'), 'MACD.signal');
+assert.equal(scannerIndicatorColumn('macd', undefined, '1W', 1, 'signal'), 'MACD.signal[1]|1W');
+
+// A field only offers its own targets. RSI against another band is not a condition the panel
+// can produce, so a hand-written query must not reach it either.
+assert.deepEqual(scannerFilterTargetsFor('rsi'), ['value', 'rsi']);
+assert.deepEqual(scannerFilterTargetsFor('macd'), ['value', 'macd']);
+assert.deepEqual(scannerFilterTargetsFor('atrPercent'), ['value', 'atrPercent']);
+assert.ok(scannerFilterTargetsFor('sma').includes('bollingerBands'));
+assert.equal(
+  isScannerFieldFilter({
+    field: 'rsi',
+    operator: 'gt',
+    value: '',
+    target: 'sma',
+    targetLength: '200',
+  }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({
+    field: 'rsi',
+    operator: 'gt',
+    value: '',
+    target: 'rsi',
+    targetLength: '21',
+    targetTimeframe: '1W',
+  }),
+  true,
+);
+// A target interval has to be one the scanner serves, and only an indicator target has one.
+assert.equal(
+  isScannerFieldFilter({
+    field: 'rsi',
+    operator: 'gt',
+    value: '',
+    target: 'rsi',
+    targetTimeframe: '3D',
+  }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'rsi', operator: 'gt', value: '50', targetTimeframe: '1W' }),
+  false,
+);
+
+// ATR % is the short list: no crossover, no percentage band, but Outside is its own.
+assert.deepEqual(scannerFilterOperatorsFor('atrPercent'), SCANNER_ATR_PERCENT_OPERATORS);
+assert.deepEqual(
+  [...SCANNER_ATR_PERCENT_OPERATORS],
+  ['gt', 'lt', 'between', 'outside', 'eq'],
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'atrPercent', operator: 'outside', value: '1', valueTo: '5' }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'atrPercent', operator: 'crossesUp', value: '5' }),
+  false,
+);
+assert.equal(isScannerFieldFilter({ field: 'atrPercent', operator: 'gte', value: '5' }), false);
+// RSI and MACD keep the full twelve.
+assert.equal(scannerFilterOperatorsFor('rsi').length, 12);
+assert.equal(scannerFilterOperatorsFor('macd').length, 12);
+
+// RSI 14 closes at 61.2 on NVDA and 48 on AAPL, and both were above 30 on the bar before, so
+// only NVDA's 28 -> 48 is a cross up through 30.
+const oscillatorRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { RSI: 48, 'RSI[1]': 28, 'RSI|1W': 55 } },
+  { ...rows[2]!, technicals: { RSI: 61.2, 'RSI[1]': 44, 'RSI|1W': 70 } },
+];
+const rsiCrossesUp30 = {
+  field: 'rsi',
+  operator: 'crossesUp',
+  value: '30',
+  length: '14',
+  timeframe: '1D',
+} as const;
+assert.equal(isScannerFieldFilter(rsiCrossesUp30), true);
+// The current bar's RSI already rides every row, so only the previous bar is fetched.
+assert.deepEqual(collectScannerIndicatorColumns([rsiCrossesUp30]), ['RSI[1]']);
+assert.deepEqual(
+  applyScannerQuery(oscillatorRows, { ...defaults, fieldFilters: [rsiCrossesUp30] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(oscillatorRows, {
+    ...defaults,
+    fieldFilters: [{ ...rsiCrossesUp30, operator: 'crossesDown', value: '50' }],
+  }).rows.map((row) => row.symbol),
+  [],
+);
+
+// Daily RSI against the same symbol's weekly RSI, one chip, two intervals.
+const rsiAgainstWeekly = {
+  field: 'rsi',
+  operator: 'gt',
+  value: '',
+  length: '14',
+  timeframe: '1D',
+  target: 'rsi',
+  targetLength: '14',
+  targetTimeframe: '1W',
+} as const;
+assert.deepEqual(collectScannerIndicatorColumns([rsiAgainstWeekly]), ['RSI|1W']);
+assert.deepEqual(
+  applyScannerQuery(oscillatorRows, { ...defaults, fieldFilters: [rsiAgainstWeekly] }).rows.map(
+    (row) => row.symbol,
+  ),
+  [],
+);
+assert.deepEqual(
+  applyScannerQuery(oscillatorRows, {
+    ...defaults,
+    fieldFilters: [{ ...rsiAgainstWeekly, operator: 'lt' }],
+  }).rows.map((row) => row.symbol),
+  // Default order is by traded value, so NVDA leads.
+  ['NVDA', 'AAPL'],
+);
+
+// MACD level crossing its own signal line — the bullish crossover preset.
+const macdRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: {
+      'MACD.macd': 1.2,
+      'MACD.signal': 0.9,
+      'MACD.macd[1]': 0.4,
+      'MACD.signal[1]': 0.6,
+    },
+  },
+  {
+    ...rows[2]!,
+    technicals: {
+      'MACD.macd': -0.5,
+      'MACD.signal': 0.2,
+      'MACD.macd[1]': 0.3,
+      'MACD.signal[1]': 0.1,
+    },
+  },
+];
+const macdCrossesUpSignal = {
+  field: 'macd',
+  operator: 'crossesUp',
+  value: '',
+  line: 'level',
+  timeframe: '1D',
+  target: 'macd',
+  targetLine: 'signal',
+} as const;
+assert.equal(isScannerFieldFilter(macdCrossesUpSignal), true);
+assert.deepEqual(
+  collectScannerIndicatorColumns([macdCrossesUpSignal]).sort(),
+  ['MACD.macd[1]', 'MACD.signal', 'MACD.signal[1]'],
+);
+assert.deepEqual(
+  applyScannerQuery(macdRows, { ...defaults, fieldFilters: [macdCrossesUpSignal] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(macdRows, {
+    ...defaults,
+    fieldFilters: [{ ...macdCrossesUpSignal, operator: 'crossesDown' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// The zero-line crossover reads the level against a typed constant, no second series.
+assert.deepEqual(
+  applyScannerQuery(macdRows, {
+    ...defaults,
+    fieldFilters: [
+      { field: 'macd', operator: 'crossesDown', value: '0', line: 'level', timeframe: '1D' },
+    ],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+// Reading the signal plot directly, rather than comparing against it.
+assert.deepEqual(
+  applyScannerQuery(macdRows, {
+    ...defaults,
+    fieldFilters: [
+      { field: 'macd', operator: 'lt', value: '0.5', line: 'signal', timeframe: '1D' },
+    ],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+
+// ATR % derives from the shared absolute ATR column on both sides of a comparison. AAPL at 210
+// with ATR 6.3 is 3%, and its weekly ATR 10.5 is 5%; NVDA at 180 with ATR 9 is 5% against a
+// weekly 5.4 -> 3%.
+const atrRows: ScannerRow[] = [
+  { ...rows[0]!, technicals: { ATR: 6.3, 'ATR|1W': 10.5 } },
+  { ...rows[2]!, technicals: { ATR: 9, 'ATR|1W': 5.4 } },
+];
+assert.deepEqual(
+  applyScannerQuery(atrRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'atrPercent', operator: 'gt', value: '4', length: '14', timeframe: '1D' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+const atrAgainstWeekly = {
+  field: 'atrPercent',
+  operator: 'gt',
+  value: '',
+  length: '14',
+  timeframe: '1D',
+  target: 'atrPercent',
+  targetLength: '14',
+  targetTimeframe: '1W',
+} as const;
+assert.equal(isScannerFieldFilter(atrAgainstWeekly), true);
+assert.deepEqual(collectScannerIndicatorColumns([atrAgainstWeekly]), ['ATR|1W']);
+assert.deepEqual(
+  applyScannerQuery(atrRows, { ...defaults, fieldFilters: [atrAgainstWeekly] }).rows.map(
+    (row) => row.symbol,
+  ),
+  ['NVDA'],
+);
+
+// Two chips on the same field differing only by the target's interval stay separate conditions.
+assert.notEqual(
+  scannerFilterIdentity(rsiAgainstWeekly),
+  scannerFilterIdentity({ ...rsiAgainstWeekly, targetTimeframe: '1M' }),
+);
+
 // AAPL closes at 210 with SMA 20 at 189 — 10% below price; NVDA closes at 180 with its
 // SMA 20 at 178.2, only 1% below.
 const percentRows: ScannerRow[] = [
@@ -1148,9 +1386,10 @@ assert.deepEqual(collectScannerIndicatorColumns([lowerBandVsUpperBand]), [
   'BB.lower|60',
   'BB.upper_50|60',
 ]);
+// Both bars of the source come first, then both bars of the target.
 assert.deepEqual(
   collectScannerIndicatorColumns([{ ...lowerBandVsUpperBand, operator: 'crossesUp' }]),
-  ['BB.lower|60', 'BB.upper_50|60', 'BB.lower[1]|60', 'BB.upper_50[1]|60'],
+  ['BB.lower|60', 'BB.lower[1]|60', 'BB.upper_50|60', 'BB.upper_50[1]|60'],
 );
 
 assert.deepEqual(

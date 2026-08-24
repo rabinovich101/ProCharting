@@ -1,5 +1,6 @@
 import {
   SCANNER_DATE_FILTER_FIELDS,
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_NUMERIC_FILTER_FIELDS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_TARGET_LENGTHS,
@@ -682,13 +683,16 @@ const TARGET_LABELS: Record<ScannerFilterTarget, string> = {
   high: 'High',
   low: 'Low',
   price: 'Price',
+  atrPercent: 'Average true range %',
   bollingerBands: 'Bollinger Bands',
   donchianChannels: 'Donchian channels',
   ema: 'Exponential moving average',
   hma: 'Hull moving average',
   ichimokuCloud: 'Ichimoku cloud',
   keltnerChannels: 'Keltner channels',
+  macd: 'Moving average convergence divergence',
   psar: 'Parabolic SAR',
+  rsi: 'Relative strength index',
   sma: 'Simple moving average',
   vwap: 'Volume-weighted average price',
   vwma: 'Volume-weighted moving average',
@@ -701,19 +705,24 @@ const TARGET_SHORT_LABELS: Record<ScannerFilterTarget, string> = {
   high: 'high',
   low: 'low',
   price: 'price',
+  atrPercent: 'ATR %',
   bollingerBands: 'BB',
   donchianChannels: 'Donchian',
   ema: 'EMA',
   hma: 'HMA',
   ichimokuCloud: 'Ichimoku',
   keltnerChannels: 'Keltner',
+  macd: 'MACD',
   psar: 'PSAR',
+  rsi: 'RSI',
   sma: 'SMA',
   vwap: 'VWAP',
   vwma: 'VWMA',
 };
 
 const TARGET_LINE_LABELS: Record<string, string> = {
+  level: 'Level',
+  signal: 'Signal',
   upper: 'Upper',
   basis: 'Basis',
   middle: 'Middle',
@@ -754,7 +763,14 @@ interface FilterPreset {
   description?: string;
   filter: Pick<
     ScannerFieldFilter,
-    'operator' | 'value' | 'valueTo' | 'line' | 'target' | 'targetLength' | 'targetLine'
+    | 'operator'
+    | 'value'
+    | 'valueTo'
+    | 'line'
+    | 'target'
+    | 'targetLength'
+    | 'targetLine'
+    | 'targetTimeframe'
   >;
 }
 
@@ -1004,6 +1020,89 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
       filterPreset('0-to-0-5', '0 to 0.5', 'Very low volatility', 'between', '0', '0.5'),
       filterPreset('above-0', 'Above 0', 'Positive sensitivity', 'gt', '0'),
       filterPreset('below-0', 'Below 0', 'Inverse sensitivity', 'lt', '0'),
+    ],
+  },
+  rsi: {
+    title: 'Relative strength index',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-90', 'Above 90', 'Extremely overbought', 'gt', '90'),
+      filterPreset('above-80', 'Above 80', 'Strong overbought', 'gt', '80'),
+      filterPreset('above-70', 'Above 70', 'Overbought', 'gt', '70'),
+      filterPreset('above-60', 'Above 60', 'Slightly overbought', 'gt', '60'),
+      filterPreset('below-40', 'Below 40', 'Slightly oversold', 'lt', '40'),
+      filterPreset('below-30', 'Below 30', 'Oversold', 'lt', '30'),
+      filterPreset('below-20', 'Below 20', 'Strong oversold', 'lt', '20'),
+      filterPreset('below-10', 'Below 10', 'Extremely oversold', 'lt', '10'),
+    ],
+  },
+  macd: {
+    title: 'Moving average convergence divergence',
+    manualLabel: 'Manual setup',
+    // Every one-tap MACD rule reads the MACD line itself; the signal line is where it is
+    // measured against, which is why the crossovers carry a target and the levels do not.
+    presets: [
+      {
+        id: 'level-above-0',
+        title: 'Level above 0',
+        description: 'Bullish momentum',
+        filter: { line: 'level', operator: 'gt', value: '0' },
+      },
+      {
+        id: 'level-crosses-up-0',
+        title: 'Level crosses up 0',
+        description: 'Bullish zero-line crossover',
+        filter: { line: 'level', operator: 'crossesUp', value: '0' },
+      },
+      {
+        id: 'level-crosses-up-signal',
+        title: 'Level crosses up Signal',
+        description: 'Bullish signal-line crossover',
+        filter: {
+          line: 'level',
+          operator: 'crossesUp',
+          value: '',
+          target: 'macd',
+          targetLine: 'signal',
+        },
+      },
+      {
+        id: 'level-crosses-down-signal',
+        title: 'Level crosses down Signal',
+        description: 'Bearish signal-line crossover',
+        filter: {
+          line: 'level',
+          operator: 'crossesDown',
+          value: '',
+          target: 'macd',
+          targetLine: 'signal',
+        },
+      },
+      {
+        id: 'level-crosses-down-0',
+        title: 'Level crosses down 0',
+        description: 'Bearish zero-line crossover',
+        filter: { line: 'level', operator: 'crossesDown', value: '0' },
+      },
+      {
+        id: 'level-below-0',
+        title: 'Level below 0',
+        description: 'Bearish momentum',
+        filter: { line: 'level', operator: 'lt', value: '0' },
+      },
+    ],
+  },
+  atrPercent: {
+    title: 'Average true range %',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-1', 'Above 1%', undefined, 'gt', '1'),
+      filterPreset('above-2', 'Above 2%', undefined, 'gt', '2'),
+      filterPreset('above-5', 'Above 5%', undefined, 'gt', '5'),
+      filterPreset('above-10', 'Above 10%', undefined, 'gt', '10'),
+      filterPreset('above-20', 'Above 20%', undefined, 'gt', '20'),
+      filterPreset('above-50', 'Above 50%', undefined, 'gt', '50'),
+      filterPreset('above-100', 'Above 100%', undefined, 'gt', '100'),
     ],
   },
   trendlineResistanceDistance: {
@@ -1317,7 +1416,7 @@ const bollingerBandsPresets = (length: string): FilterPreset[] => [
   },
 ];
 
-/** "SMA 200", "BB upper", "price" — the compared series, as it reads on a filter chip. */
+/** "SMA 200", "BB upper", "RSI 14 1W" — the compared series, as it reads on a filter chip. */
 const targetSummary = (filter: ScannerFieldFilter): string => {
   const target = filter.target ?? 'value';
   const length = SCANNER_TARGET_LENGTHS[target]
@@ -1326,7 +1425,14 @@ const targetSummary = (filter: ScannerFieldFilter): string => {
   const line = SCANNER_TARGET_LINES[target]
     ? (TARGET_LINE_LABELS[filter.targetLine ?? scannerTargetDefaultLine(target) ?? ''] ?? '')
     : '';
-  return [TARGET_SHORT_LABELS[target], length, line.toLocaleLowerCase()].filter(Boolean).join(' ');
+  // Only named when the two sides differ, so the common same-interval comparison stays short.
+  const timeframe =
+    filter.targetTimeframe && filter.targetTimeframe !== (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME)
+      ? (INDICATOR_TIMEFRAME_SUMMARIES[filter.targetTimeframe as ScannerIndicatorTimeframe] ?? '')
+      : '';
+  return [TARGET_SHORT_LABELS[target], length, line.toLocaleLowerCase(), timeframe]
+    .filter(Boolean)
+    .join(' ');
 };
 
 const percentSummary = (filter: ScannerFieldFilter) =>
@@ -1366,6 +1472,7 @@ const matchingPresetId = (
       preset.filter.target === filter.target &&
       (preset.filter.targetLength ?? '') === (filter.targetLength ?? '') &&
       (preset.filter.targetLine ?? '') === (filter.targetLine ?? '') &&
+      (preset.filter.targetTimeframe ?? '') === (filter.targetTimeframe ?? '') &&
       (preset.filter.value ?? '') === (filter.value ?? '') &&
       (preset.filter.valueTo ?? '') === (filter.valueTo ?? ''),
   )?.id ?? null;
@@ -1383,6 +1490,15 @@ const MACD_DIVERGENCE_SIGNAL_LABELS: Record<ScannerMacdDivergenceSignal, string>
 const MACD_DIVERGENCE_HINTS: Record<ScannerMacdDivergenceField, string> = {
   macdDivergence:
     "Matches only when the MACD Divergence indicator's BUY or SELL badge first confirms on the latest candle — a lower price low against a higher MACD low, or a higher price high against a lower MACD high. Uses the built-in defaults: close, 12/26/9, EMA/EMA, pivots 5/5, 5-60 bars apart.",
+};
+
+/**
+ * Indicators the scanner serves at one fixed parameterization, shown the way the reference
+ * screener shows its editable ones but stated rather than offered. The snapshot precomputes MACD
+ * at the chart's shipped 12/26/9 only, so a hit here describes exactly the MACD the chart draws.
+ */
+const INDICATOR_FIXED_PARAMETERS: Partial<Record<ScannerIndicatorField, string>> = {
+  macd: '12, 26, 9',
 };
 
 const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
@@ -1419,6 +1535,7 @@ export {
   FILTER_LABELS,
   FILTER_RAIL_FIELDS,
   FILTER_RAIL_LABELS,
+  INDICATOR_FIXED_PARAMETERS,
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,

@@ -1973,6 +1973,60 @@ html, body {
   right: 12px;
   top: 14px;
 }
+/* Indicator parameters inside the editor: picked ones and stated ones sit in one row and
+   read as one row. A parameter the scanner serves only one way is not a disabled control --
+   there is nothing to enable -- so it is drawn as a field-shaped well with no affordance:
+   surface-0 like every input, no border, and the standard 45% disabled ink. */
+.pc-scanner-filter-parameters {
+  align-items: end;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-4);
+  padding-bottom: var(--space-5);
+}
+.pc-scanner-filter-parameter {
+  display: grid;
+  flex: 1 1 0;
+  gap: 3px;
+  min-width: 0;
+}
+.pc-scanner-filter-parameter > span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  text-transform: uppercase;
+}
+.pc-scanner-filter-parameter select {
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  height: 34px;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  width: 100%;
+}
+.pc-scanner-filter-parameter-fixed > strong {
+  align-items: center;
+  background: var(--surface-0);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  font-weight: inherit;
+  height: 34px;
+  min-width: 0;
+  opacity: 0.45;
+  overflow: hidden;
+  padding: 0 var(--space-4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pc-scanner-filter-panel {
   background: var(--surface-1);
   border: 1px solid var(--border-strong);

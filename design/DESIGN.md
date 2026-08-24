@@ -326,6 +326,14 @@ components:
     width: 340px
     maxHeight: 560px
     viewportGutter: "20px desktop / 12px compact"
+  scanner-filter-parameter-fixed:
+    backgroundColor: "{colors.surface-0}"
+    border: "1px solid transparent"
+    rounded: "{rounded.md}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.body-dense}"
+    height: 34px
+    opacity: 0.45
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -1573,6 +1581,14 @@ The second lane contains **only applied conditions**, never permanent starter sh
 chips wrap on desktop and scroll inside their lane on compact screens; each carries one summary
 button and a separate remove button. A removed condition disappears from the lane and can be added
 again through the catalog. Summary text ellipsizes before a chip can widen the page.
+
+Inside the editor, the indicator parameter row mixes controls with facts. A parameter the
+scanner serves only one way — MACD's 12/26/9, which the snapshot precomputes at the chart's
+shipped settings — is **stated, never offered** (`scanner-filter-parameter-fixed`). It is not
+a disabled `<select>`: a disabled control promises something that could be enabled, and this
+one never can. It keeps the input well and the caps label above it, drops the border and the
+caret, and takes the universal 45% disabled ink — at the same 34px, in the same slot, so the
+row still reads as one row rather than a control beside a caption.
 
 The 340px builder is a fixed floating layer anchored 6px from the control that opened it. Prefer
 below/left alignment, then shift into a 20px desktop or 12px compact viewport gutter; flip above when
