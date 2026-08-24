@@ -1,97 +1,63 @@
-# Remove the orphaned `/screens/macd-divergence` market-data endpoint
+# Local scanner microservice (`services/scanner`)
 
 ## Context
 
-Commit `1892258` removed the `macdFourBarDivergence` scanner filter from the Next app, which
-deleted `fetchLakeMacdDivergenceScreenResult` and its payload parser from
-`app/procharts/lib/market-data.ts`. The `services/market-data` endpoint the filter was built
-for now has no caller in the repo. This task removes that server-side boundary.
+The `/scanner` workbench sources its entire US stock universe from two
+`POST https://scanner.tradingview.com/america/scan` calls that run on the user request path
+(`app/procharts/lib/scannerProviders.ts`). This task moves every price/volume/technical field
+onto the local Postgres candle lake behind a new `services/scanner` microservice. TradingView
+survives only as a scheduled background fundamentals snapshot — never on a user request.
 
-**Stays (still used by the price-chart overlay):**
-- `packages/proscript/src/macd-four-bar-divergence.ts`
-- the `macd-four-bar-divergence` indicator in `app/procharts/lib/indicators.ts`
-- the pivot `macd-divergence` oscillator indicator and the `macdDivergence` scanner field
+Approved decisions:
+
+| Decision | Choice |
+|---|---|
+| Fundamentals (~40 fields) | Keep TradingView, moved off the request path into a scheduled snapshot |
+| Universe | US stocks + indices. Crypto keeps its existing direct Binance/Bybit path |
+| Compute model | Precomputed `scanner_metrics` snapshot + incremental indicator state |
+| Placement | New `services/scanner` container reading the same Postgres |
 
 ## Checklist
 
-- [x] Confirm nothing outside the screen references the endpoint (source, docker, compose,
-      deploy workflow, scripts)
-- [x] Delete `services/market-data/src/macd-divergence-screen.ts`
-- [x] Delete `services/market-data/tests/macd-divergence-screen.test.mts`
-- [x] `services/market-data/src/server.ts`: drop the `./macd-divergence-screen.ts` import block,
-      `MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES`, `MACD_DIVERGENCE_SCREEN_MAX_IN_FLIGHT`,
-      `macdDivergenceScreensInFlight`, `handleMacdDivergenceScreen`, the
-      `macdDivergenceScreens` `ServerOptions` field + `createServer` default, and the
-      `/screens/macd-divergence` route
-- [x] `services/market-data/tests/server.test.mts`: drop the
-      `MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES` import, the `./macd-divergence-screen.ts` import
-      block, the `macdDivergenceScreens` fixture, the `createServer` wiring, and the whole
-      route test
-- [x] `services/market-data/README.md`: drop the `POST /screens/macd-divergence` endpoint entry,
-      the "Full-universe MACD four-bar screen" section, and the
-      `MARKET_DATA_MACD_SCREEN_TIMEOUT_MS` sentence
-- [x] `ARCHITECTURE.md`: drop the endpoint + caching/revision paragraphs from the
-      "MACD Four-Bar Divergence" section; keep the chart-overlay description
-- [x] Check the proscript helpers the screen used (`canonicalTwoHourCandleGroups`,
-      `isMacdFourBarDivergenceCandleFresh`) for other importers before touching them
-- [x] `npm test` in `services/market-data`
-- [x] `npx tsc -p services/market-data/tsconfig.json --noEmit`
-- [x] Repo-wide grep for `macd-divergence` / `MacdDivergenceScreen` leftovers
+### Phase 0 — `packages/scanner-core`
+- [ ] `src/fields.ts` — field/operator/target/timeframe catalog moved out of `lib/scanner.ts`, re-exported so no app call site changes
+- [ ] `src/indicators.ts` — pure `seed()`/`step()` indicator set extracted from `lib/indicators.ts`
+- [ ] Move the pure geometry modules (levels, trendlines, supertrend, slope, macd pivot divergence)
+- [ ] `src/version.ts` — `SCANNER_ALGO_VERSION`
+
+### Phase 1 — Schema
+- [ ] `019_scanner_metrics.sql`
+- [ ] `020_scanner_fundamentals.sql`
+- [ ] `021_scanner_refresh_queue.sql` (+ `scanner_indicator_state`, enqueue trigger)
+
+### Phase 2 — `services/scanner`
+- [ ] `src/config.ts`, `src/db.ts`, `src/server.ts`, `src/index.ts`
+- [ ] `src/filter-sql.ts` — filters → parameterized WHERE/ORDER BY/keyset
+- [ ] `src/scan.ts` — `POST /scan`
+- [ ] `src/refine.ts` — second-stage parameterized/geometric conditions
+- [ ] `src/snapshot-worker.ts` — `SKIP LOCKED` queue drain, incremental state
+- [ ] `src/fundamentals-worker.ts` — the only TradingView caller
+- [ ] `Dockerfile`, `docker-compose.yml`, `README.md`, tests
+
+### Phase 3 — App wiring
+- [ ] `lib/scanner-service.ts` client
+- [ ] `lib/scannerServer.ts` delegates stock queries
+- [ ] `lib/scannerProviders.ts` — drop the TradingView technicals path
+- [ ] `lib/scannerBars.ts` — drop the direct-Alpaca path
+- [ ] Routes and scanner UI unchanged
+
+### Phase 4 — Deploy
+- [ ] compose include + `scanner_compose()` in `scripts/deploy-vm.sh`
+- [ ] `SCANNER_URL`, worker enable flag
+
+### Verification
+- [ ] `node --test` in `services/scanner` (SQL compile, keyset, incremental-vs-full equivalence)
+- [ ] Conformance: `filterScannerRows` and the SQL compiler agree on the same symbol set
+- [ ] Parity harness vs the current TradingView path (rank correlation + tolerance)
+- [ ] `services/market-data` tests still green
+- [ ] Playwright `scanner.spec.ts` green against the known baseline
+- [ ] `docker compose up`, exercise `/scanner`, screenshot
 
 ## Review
 
-`POST /screens/macd-divergence` is gone from `services/market-data`. Net **-1,536 lines** of
-source/test and **-119 lines** of docs; every removal was a pure deletion with no behavior
-change to a surviving route.
-
-### Removed
-
-- `src/macd-divergence-screen.ts` (556 lines) and `tests/macd-divergence-screen.test.mts`
-  (684 lines).
-- `src/server.ts` (-77): the `./macd-divergence-screen.ts` import block,
-  `MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES`, `MACD_DIVERGENCE_SCREEN_MAX_IN_FLIGHT`,
-  `macdDivergenceScreensInFlight`, the 56-line `handleMacdDivergenceScreen`, the
-  `macdDivergenceScreens` `ServerOptions` field and its `createServer` default, and the route.
-- `tests/server.test.mts` (-144): the two imports plus the whole
-  "MACD divergence screen route maps scan results and failures" test and its fixture.
-- `README.md`: the endpoint bullet, the "Full-universe MACD four-bar screen" section, and the
-  `MARKET_DATA_MACD_SCREEN_TIMEOUT_MS` clause (the env var had no reader in code — it was
-  documentation of an app-side constant that went with the scanner filter).
-- `ARCHITECTURE.md`: the endpoint description and the cache-key/revision paragraph.
-
-### Deliberately kept
-
-`packages/proscript/src/macd-four-bar-divergence.ts` and the `macd-four-bar-divergence` chart
-indicator, as required — the price-pane marker overlay still uses the detector.
-
-### Left dead on purpose — worth a follow-up
-
-Removing the screen orphaned code the task did not list. All of it is unreferenced by `src/`
-now; each still has passing tests, so nothing is broken, just unused:
-
-- `src/db.ts`: `selectLatestMacdScreenCandlesForSymbols`, `selectMarketCandleRevision`,
-  `MacdScreenCandle`, `SymbolMacdScreenSeries` — the screen was the only caller.
-  Note `selectMarketCandleRevision` reads the migration-018 revision table whose triggers
-  `healthCheck()` still requires, so that schema is *not* dead even though the reader is.
-- `packages/proscript/src/macd-four-bar-divergence.ts`: the entire scanner-facing half —
-  `latestMacdFourBarDivergenceValue`, `MACD_FOUR_BAR_DIVERGENCE_HISTORY_BARS`,
-  `MACD_FOUR_BAR_DIVERGENCE_MINIMUM_BARS`, `MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION`,
-  `isMacdFourBarDivergenceCandleFresh`, `canonicalTwoHourCandleGroups`. The chart uses only
-  the detector. These are public exports of the package, so removing them is a separate call.
-
-`ARCHITECTURE.md` now records both facts rather than leaving the docs claiming a live caller.
-
-### Verification
-
-- `npm test` in `services/market-data`: **213 pass, 0 fail, 1 skip**. The skip is
-  "real flock serializes runners..." — environmental (`real flock is unavailable on this host`),
-  pre-existing and unrelated.
-- `npx tsc -p services/market-data/tsconfig.json --noEmit`: exit 0.
-- Repo-wide grep for `/screens/macd-divergence`, `MacdDivergenceScreen*`,
-  `MACD_DIVERGENCE_SCREEN*`, `macd-divergence-screen`: no hits outside this file and one
-  intentional historical sentence in `ARCHITECTURE.md`.
-- `.github/workflows/` (`ci.yml`, `deploy-vm.yml`, `market-data-daily-tail.yml`), both
-  `Dockerfile`s, both `docker-compose.yml`s and `services/market-data/scripts/`: no MACD or
-  endpoint references.
-- Removed the stale gitignored build output `dist/.../macd-divergence-screen.js`, which `tsc`
-  would otherwise have left behind with no source.
+_(filled in as work completes)_
