@@ -10,8 +10,11 @@ const OPTIONS = {
   maintainedIntervals: ['1d', '1h'],
   fundamentalsStaleMs: 15 * 60_000,
   maxLimit: 500,
+  maxRows: 25_000,
   maxInFlight: 2,
   maxBodyBytes: 4_096,
+  refineConcurrency: 4,
+  refineMaxCandidates: 2_000,
 };
 
 let releaseBaseLoad: (() => void) | null = null;

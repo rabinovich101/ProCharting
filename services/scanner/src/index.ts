@@ -37,8 +37,11 @@ const server = createServer(db, {
   maintainedIntervals: config.snapshotIntervals,
   fundamentalsStaleMs: config.fundamentalsStaleMs,
   maxLimit: config.scanMaxLimit,
+  maxRows: config.scanMaxRows,
   maxInFlight: config.scanMaxInFlight,
   maxBodyBytes: config.scanMaxBodyBytes,
+  refineConcurrency: config.refineConcurrency,
+  refineMaxCandidates: config.refineMaxCandidates,
 });
 
 if (config.snapshotWorkerEnabled) snapshotWorker.start();

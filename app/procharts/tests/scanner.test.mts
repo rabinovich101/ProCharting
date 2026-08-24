@@ -36,20 +36,11 @@ import {
   type ScannerRow,
 } from '../lib/scanner.ts';
 import {
-  assertTradingViewIndexMembership,
-  normalizeTradingViewTechnicals,
-  normalizeTradingViewStockRows,
-  TRADINGVIEW_STOCK_COLUMNS,
-} from '../lib/scannerTradingView.ts';
-import {
   getAssetIconFallback,
   getAssetIconUrl,
   getTradingViewAssetIconUrl,
 } from '../lib/assetIcons.ts';
 
-const tradingViewFields = (
-  values: Partial<Record<(typeof TRADINGVIEW_STOCK_COLUMNS)[number], unknown>>,
-) => TRADINGVIEW_STOCK_COLUMNS.map((column) => values[column] ?? null);
 
 assert.equal(isUsdEquivalentQuote('USDT'), true);
 assert.equal(isUsdEquivalentQuote('usd'), true);
@@ -352,114 +343,8 @@ assert.equal(
   8,
 );
 
-const technicals = normalizeTradingViewTechnicals(
-  {
-    data: [
-      { s: 'NASDAQ:NVDA', d: [' nvda ', 201.5, '42.25', null, 'not-a-number'] },
-      { s: 'NASDAQ:AAPL', d: ['AAPL', null, 55, 4.2] },
-      { s: 'NASDAQ:EMPTY', d: ['', 10, 20, 30] },
-      { s: 'NASDAQ:MALFORMED', d: 'not-an-array' },
-    ],
-  },
-  ['SMA34|60', 'RSI21|1W', 'ATR|60', 'EMA13|1M'],
-);
-assert.deepEqual(technicals, {
-  NVDA: { 'SMA34|60': 201.5, 'RSI21|1W': 42.25 },
-  AAPL: { 'RSI21|1W': 55, 'ATR|60': 4.2 },
-});
-
-const tradingViewRows = normalizeTradingViewStockRows({
-  totalCount: 3,
-  data: [
-    {
-      s: 'NASDAQ:NVDA',
-      d: tradingViewFields({
-        name: 'NVDA',
-        description: 'NVIDIA Corporation',
-        type: 'stock',
-        subtype: 'common',
-        exchange: 'NASDAQ',
-        currency: 'USD',
-        close: 211.8,
-        change: 4.06,
-        change_abs: 8.27,
-        high: 212.55,
-        low: 203.8,
-        open: 205,
-        volume: 124_378_464,
-        'Value.Traded': 26_343_358_675.2,
-        sector: 'Electronic Technology',
-        logoid: 'nvidia',
-        price_earnings_ttm: 45.6,
-        RSI: 61.2,
-        ATR: 6.5,
-        relative_volume_10d_calc: 1.7,
-        earnings_release_next_date: 1_786_752_000,
-        indexes: [
-          { proname: 'SP:SPX' },
-          { proname: 'NASDAQ:NDX' },
-          { proname: 'SP:SPX' },
-          { proname: 'NOT:A_REAL_INDEX' },
-          null,
-        ],
-      }),
-    },
-    {
-      s: 'NYSE:BRK.A',
-      d: [
-        'BRK.A',
-        'Berkshire Hathaway Inc.',
-        'stock',
-        'common',
-        'NYSE',
-        'USD',
-        737_000,
-        -1.05,
-        -7_820,
-        744_000,
-        735_000,
-        99,
-        72_963_000,
-      ],
-    },
-    {
-      s: 'NASDAQ:EMPTY',
-      d: [
-        'EMPTY',
-        'No quote',
-        'stock',
-        'common',
-        'NASDAQ',
-        'USD',
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-      ],
-    },
-  ],
-});
-assert.equal(tradingViewRows.length, 2);
-assert.equal(tradingViewRows[0]?.id, 'STOCK:NVDA');
-assert.equal(tradingViewRows[0]?.quoteVolume, 26_343_358_675.2);
-assert.equal(tradingViewRows[0]?.sector, 'Electronic Technology');
-assert.equal(tradingViewRows[0]?.peRatio, 45.6);
-assert.equal(tradingViewRows[0]?.rsi, 61.2);
-assert.equal(tradingViewRows[0]?.atr, 6.5);
-assert.equal(tradingViewRows[0]?.relativeVolume10d, 1.7);
-assert.equal(tradingViewRows[0]?.earningsNextDate, 1_786_752_000_000);
-assert.deepEqual(tradingViewRows[0]?.indexIds, ['SP:SPX', 'NASDAQ:NDX']);
-assert.equal(tradingViewRows[0]?.iconUrl, 'https://s3-symbol-logo.tradingview.com/nvidia--big.svg');
-assert.equal(tradingViewRows[1]?.id, 'STOCK:BRK-A');
-assert.equal(tradingViewRows[1]?.symbol, 'BRK.A');
-assert.doesNotThrow(() => assertTradingViewIndexMembership(tradingViewRows));
-assert.throws(
-  () => assertTradingViewIndexMembership(tradingViewRows.slice(1)),
-  /no recognized stock index memberships/,
-);
+// The upstream row and technicals normalizers moved to `services/scanner`, which is now the only
+// code that parses a provider payload; their coverage moved with them to that service's tests.
 
 const rows: ScannerRow[] = [
   {

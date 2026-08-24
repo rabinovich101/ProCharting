@@ -233,13 +233,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       strictProviders: true,
     });
     request.signal.throwIfAborted();
-    if (result.warnings.length > 0) {
-      return errorResponse(
-        'The complete scan is temporarily unavailable. Try again when all selected markets are available.',
-        503,
-        result.warnings,
-      );
-    }
+    // No blanket refusal on warnings any more. `strictProviders` and `completeLocalSeries` make
+    // `executeScannerQuery` throw for anything that leaves the result incomplete -- a failed group,
+    // an unmaintained timeframe, a scan too wide to resolve. What can still arrive as a warning is
+    // context, such as how old the fundamentals snapshot is, and an export is not wrong because of
+    // it. Refusing on those would fail a purely technical export over data it never read.
     if (result.total > maxRows) {
       return errorResponse(
         `This scan exceeds the ${format.toUpperCase()} export limit of ${maxRows.toLocaleString('en-US')} rows for ${columns.length.toLocaleString('en-US')} selected columns. Narrow the filters or choose a smaller table view.`,

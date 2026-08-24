@@ -8,14 +8,18 @@ import {
 
 import { healthCheck, selectSnapshotCoverage, type Db } from './db.ts';
 import { isVenue, type Venue } from './intervals.ts';
+import { RefineLimitError } from './refine.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
 
 export interface ServerOptions {
   maintainedIntervals: readonly string[];
   fundamentalsStaleMs: number;
   maxLimit: number;
+  maxRows: number;
   maxInFlight: number;
   maxBodyBytes: number;
+  refineConcurrency: number;
+  refineMaxCandidates: number;
 }
 
 const json = (
@@ -109,7 +113,10 @@ export const createServer = (db: Db, options: ServerOptions) => {
         maintainedIntervals: options.maintainedIntervals,
         fundamentalsStaleMs: options.fundamentalsStaleMs,
         maxLimit: options.maxLimit,
+        maxRows: options.maxRows,
         strict: body.strict === true,
+        refineConcurrency: options.refineConcurrency,
+        refineMaxCandidates: options.refineMaxCandidates,
       };
       const result = await runScan(db, query, scanOptions);
       return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });
@@ -152,6 +159,11 @@ export const createServer = (db: Db, options: ServerOptions) => {
         }
         if (error instanceof ScanValidationError) {
           return json(res, 400, { error: error.message });
+        }
+        // The scan is well formed but asks for more history work than one request may do. 413 says
+        // "narrow it", which is the actionable answer; a 500 would say "try again" and never work.
+        if (error instanceof RefineLimitError) {
+          return json(res, 413, { error: error.message });
         }
         if (error instanceof ScanUnavailableError) {
           return json(res, 503, { error: error.message }, { 'retry-after': '30' });

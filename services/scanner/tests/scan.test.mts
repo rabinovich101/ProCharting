@@ -17,6 +17,9 @@ const OPTIONS = {
   maintainedIntervals: ['1d', '1h'],
   fundamentalsStaleMs: 15 * 60_000,
   maxLimit: 500,
+  maxRows: 25_000,
+  refineConcurrency: 4,
+  refineMaxCandidates: 2_000,
 };
 
 const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
@@ -117,8 +120,29 @@ test('paging bounds are enforced at the boundary', async () => {
     () => runScan(db, query({ offset: -1 }), OPTIONS),
     ScanValidationError,
   );
-  await assert.rejects(() => runScan(db, query({ limit: 0 }), OPTIONS), ScanValidationError);
   await assert.rejects(() => runScan(db, query({ limit: 501 }), OPTIONS), ScanValidationError);
+  await assert.rejects(() => runScan(db, query({ limit: -1 }), OPTIONS), ScanValidationError);
+  await assert.rejects(() => runScan(db, query({ limit: 1.5 }), OPTIONS), ScanValidationError);
+});
+
+test('limit zero returns every match rather than a page', async () => {
+  const db = fakeDb(state);
+  const all = await runScan(db, query({ limit: 0, sort: 'symbol', direction: 'asc' }), OPTIONS);
+  assert.equal(all.total, 2);
+  assert.equal(all.rows.length, 2, 'an unpaginated scan is not sliced');
+
+  // The Next app merges these rows with crypto groups the lake does not hold, so a global sort and
+  // page number can only be decided once both sides are in hand.
+  const page = await runScan(db, query({ limit: 1, sort: 'symbol', direction: 'asc' }), OPTIONS);
+  assert.equal(page.rows.length, 1);
+});
+
+test('an unpaginated scan above the row ceiling is refused, not truncated', async () => {
+  const db = fakeDb(state);
+  await assert.rejects(
+    () => runScan(db, query({ limit: 0 }), { ...OPTIONS, maxRows: 1 }),
+    ScanValidationError,
+  );
 });
 
 test('an empty snapshot is unavailable, not an empty market', async () => {
@@ -187,22 +211,30 @@ test('an unmaintained timeframe warns interactively and refuses in strict mode',
   );
 });
 
-test('missing or stale fundamentals are reported rather than passed off as current', async () => {
+test('fundamentals that were never loaded fail a strict scan', async () => {
   state.fundamentalsCount = 0;
   const never = await runScan(fakeDb(state), query(), OPTIONS);
   assert.match(never.warnings.join(' '), /never been loaded/);
-
-  clearScannerRowCache();
-  state.fundamentalsCount = 2;
-  state.fundamentalsAgeMs = 40 * 60_000;
-  const stale = await runScan(fakeDb(state), query(), OPTIONS);
-  assert.match(stale.warnings.join(' '), /40 minutes old/);
 
   clearScannerRowCache();
   await assert.rejects(
     () => runScan(fakeDb(state), query(), { ...OPTIONS, strict: true }),
     ScanUnavailableError,
   );
+});
+
+test('fundamentals that are merely old are disclosed, including to a strict scan', async () => {
+  state.fundamentalsAgeMs = 40 * 60_000;
+  const stale = await runScan(fakeDb(state), query(), OPTIONS);
+  assert.match(stale.warnings.join(' '), /40 minutes old/);
+  assert.equal(stale.coverage.fundamentals.ageMs, 40 * 60_000);
+
+  clearScannerRowCache();
+  // Strict mode stops a scan answering a condition it could not evaluate. Age is a different thing:
+  // refusing a purely technical export because market caps are a quarter of an hour behind would be
+  // a refusal with nothing wrong behind it.
+  const strict = await runScan(fakeDb(state), query(), { ...OPTIONS, strict: true });
+  assert.match(strict.warnings.join(' '), /40 minutes old/);
 });
 
 test('coverage describes the universe the answer came from', async () => {

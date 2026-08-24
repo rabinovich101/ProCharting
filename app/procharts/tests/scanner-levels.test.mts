@@ -14,10 +14,6 @@
 import assert from 'node:assert/strict';
 
 import {
-  assertScannerAlpacaPaginationComplete,
-  scannerAlpacaChunkSize,
-} from '../lib/scannerBarSizing';
-import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   calculateAutomaticTrendLines,
   computeIndicatorSeries,
@@ -36,16 +32,6 @@ import {
   scannerVolumeLevelValues,
 } from '../lib/scannerLevels';
 import { requiredTrendlineBars, scannerTrendlineValues } from '../lib/scannerTrendlines';
-
-assert.equal(scannerAlpacaChunkSize(400, '1'), 5);
-assert.equal(scannerAlpacaChunkSize(1_300, '1'), 2);
-assert.equal(scannerAlpacaChunkSize(400, '1D'), 8);
-assert.equal(scannerAlpacaChunkSize(400, '1W'), 8);
-assert.doesNotThrow(() => assertScannerAlpacaPaginationComplete(null));
-assert.throws(
-  () => assertScannerAlpacaPaginationComplete('more-bars'),
-  /exceeded the 4-page chunk limit/,
-);
 
 /** The same seeded walk the indicator tests use, so both suites argue over the same shapes. */
 const makeCandles = (count: number, seed = 42): Candle[] => {

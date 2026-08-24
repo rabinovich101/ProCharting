@@ -87,6 +87,11 @@ create index if not exists scanner_metrics_relative_volume_idx
 create index if not exists scanner_metrics_coverage_idx
   on public.scanner_metrics (venue, interval, algo_version, as_of);
 
+-- The scan boundary caches the whole base row set and re-reads it only when the snapshot has moved.
+-- This makes that watermark probe an index-only scan instead of a sequential one.
+create index if not exists scanner_metrics_watermark_idx
+  on public.scanner_metrics (venue, interval, updated_at desc);
+
 alter table public.scanner_metrics enable row level security;
 
 revoke all on public.scanner_metrics from public;

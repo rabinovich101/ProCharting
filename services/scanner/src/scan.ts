@@ -8,18 +8,24 @@ import {
 
 import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Venue } from './intervals.ts';
+import { refineScannerRows, RefineLimitError } from './refine.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
 
 export class ScanValidationError extends Error {}
 export class ScanUnavailableError extends Error {}
+export { RefineLimitError } from './refine.ts';
 
 export interface ScanOptions {
   venue: Venue;
   maintainedIntervals: readonly string[];
   fundamentalsStaleMs: number;
   maxLimit: number;
+  /** Ceiling on an unpaginated (`limit: 0`) response. */
+  maxRows: number;
   /** Export and MCP scans fail closed rather than returning a plausible-looking partial result. */
   strict?: boolean;
+  refineConcurrency: number;
+  refineMaxCandidates: number;
 }
 
 export interface ScanCoverage {
@@ -144,8 +150,12 @@ export const runScan = async (
   if (!Number.isInteger(query.offset) || query.offset < 0) {
     throw new ScanValidationError('offset must be a non-negative integer.');
   }
-  if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > options.maxLimit) {
-    throw new ScanValidationError(`limit must be between 1 and ${options.maxLimit}.`);
+  // `limit: 0` asks for every matching row rather than a page. The Next app uses it because a query
+  // may also select crypto groups the lake does not hold, and a global sort and page number can only
+  // be decided once both sides are in hand.
+  const unpaginated = query.limit === 0;
+  if (!unpaginated && (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > options.maxLimit)) {
+    throw new ScanValidationError(`limit must be 0 (every match) or between 1 and ${options.maxLimit}.`);
   }
 
   const warnings: string[] = [];
@@ -180,13 +190,35 @@ export const runScan = async (
     warnings.push(message);
   } else if (freshness.ageMs !== null && freshness.ageMs > options.fundamentalsStaleMs) {
     const minutes = Math.round(freshness.ageMs / 60_000);
-    const message = `Fundamental data is ${minutes} minute${minutes === 1 ? '' : 's'} old.`;
-    if (options.strict) throw new ScanUnavailableError(message);
-    warnings.push(message);
+    // Old is disclosed, not refused -- including for exports. Strict mode exists to stop a scan
+    // answering a condition it could not evaluate; age is a different thing entirely, and failing a
+    // purely technical export because market caps are a quarter of an hour behind would be a
+    // refusal with nothing wrong behind it. `coverage.fundamentals.ageMs` carries the exact figure.
+    warnings.push(`Fundamental data is ${minutes} minute${minutes === 1 ? '' : 's'} old.`);
   }
 
   const rows = mergeTechnicals(base.rows, technicals.bySymbol);
-  const result = applyScannerQuery(rows, query);
+
+  // Conditions whose geometry the filter itself parameterizes -- slopes, S/R levels, trend lines,
+  // Supertrend age, the MACD pivot divergence -- have no finite set of values to precompute, so
+  // they are rebuilt here from the same lake the snapshot is built from.
+  const refined = await refineScannerRows(db, rows, query, {
+    venue: options.venue,
+    maintainedIntervals: options.maintainedIntervals,
+    concurrency: options.refineConcurrency,
+    complete: options.strict,
+  });
+  warnings.push(...refined.warnings);
+
+  const result = applyScannerQuery(
+    refined.rows,
+    unpaginated ? { ...query, offset: 0, limit: Number.MAX_SAFE_INTEGER } : query,
+  );
+  if (unpaginated && result.rows.length > options.maxRows) {
+    throw new ScanValidationError(
+      `This scan matches ${result.total.toLocaleString('en-US')} rows, above the ${options.maxRows.toLocaleString('en-US')} an unpaginated request may return. Narrow the filters or request a page.`,
+    );
+  }
 
   return {
     rows: result.rows,

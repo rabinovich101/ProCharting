@@ -47,6 +47,9 @@ export const config = {
 
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
+  // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway
+  // request without standing between a caller and a legitimate whole-market scan.
+  scanMaxRows: intFromEnv(process.env.SCANNER_SCAN_MAX_ROWS, 25_000),
   scanMaxBodyBytes: intFromEnv(process.env.SCANNER_SCAN_MAX_BODY_BYTES, 128 * 1024),
   // Second-stage conditions read candle history for the candidates SQL could not settle. The cap
   // bounds that work before any of it starts.

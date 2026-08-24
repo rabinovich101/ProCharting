@@ -1,13 +1,17 @@
 import {
   applyScannerQuery,
-  collectScannerIndicatorColumns,
-  hasActiveScannerIndicatorFilters,
+  type ScannerAssetGroup,
   type ScannerQuery,
   type ScannerResponse,
   type ScannerRow,
 } from '@/lib/scanner';
-import { resolveScannerLocalSeries, ScannerLocalSeriesLimitError } from '@/lib/scannerBars';
 import { loadScannerAssetGroup } from '@/lib/scannerProviders';
+import {
+  fetchScannerServiceRows,
+  isScannerServiceConfigured,
+  ScannerServiceError,
+  type ScannerServiceVenue,
+} from '@/lib/scanner-service';
 
 export class ScannerDataError extends Error {
   readonly warnings: string[];
@@ -30,13 +34,25 @@ interface ScannerQueryExecutionOptions {
 const stripScannerIndexMembership = ({ indexIds: _indexIds, ...row }: ScannerRow): ScannerRow =>
   row;
 
+/**
+ * Asset groups the local scanner engine answers. Everything price, volume, technical and
+ * fundamental for these comes from the market-data lake and the engine's own snapshot; no request
+ * reaches a third party. Crypto is deliberately excluded -- it has always read Binance and Bybit
+ * directly, never TradingView, and the lake does not hold its candles.
+ */
+const LAKE_GROUPS: Record<string, ScannerServiceVenue> = {
+  stocks: 'stocks',
+  indices: 'indices',
+};
+
+const isLakeGroup = (group: ScannerAssetGroup): group is 'stocks' | 'indices' =>
+  group in LAKE_GROUPS;
+
 export const executeScannerQuery = async (
   query: ScannerQuery,
   options: ScannerQueryExecutionOptions = {},
 ): Promise<ScannerResponse> => {
   options.signal?.throwIfAborted();
-  const indicatorColumns = collectScannerIndicatorColumns(query.fieldFilters);
-  const requiresIndicatorData = hasActiveScannerIndicatorFilters(query.fieldFilters);
   const requiresIndexData = (query.indexIds?.length ?? 0) > 0;
   if (requiresIndexData && !query.assetGroups.includes('stocks')) {
     return {
@@ -48,58 +64,85 @@ export const executeScannerQuery = async (
       warnings: [],
     };
   }
+  // An index-membership filter is a stocks-only concept, so it narrows the query rather than
+  // loading groups whose rows could never satisfy it.
   const assetGroups = requiresIndexData ? (['stocks'] as const) : query.assetGroups;
-  const results = await Promise.allSettled(
-    assetGroups.map((group) =>
-      loadScannerAssetGroup(group, indicatorColumns, requiresIndicatorData, {
-        requiresIndexData,
-        signal: options.signal,
-        strict: options.strictProviders,
-      }),
-    ),
-  );
-  const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
-  const warnings = results.flatMap((result, index) =>
-    result.status === 'rejected'
-      ? [`${assetGroups[index]} data is temporarily unavailable.`]
-      : [],
-  );
-  options.signal?.throwIfAborted();
 
-  if (options.strictProviders && warnings.length > 0) {
+  if (!isScannerServiceConfigured() && assetGroups.some(isLakeGroup)) {
     throw new ScannerDataError(
-      'The complete scan is temporarily unavailable. Try again when all selected markets are available.',
-      warnings,
+      'The scanner service is not configured. Set SCANNER_URL so scans can be served from the local market-data lake.',
+      [],
       503,
     );
   }
 
-  if (rows.length === 0) {
-    throw new ScannerDataError('Scanner data is temporarily unavailable.', warnings);
+  const lakeGroups = assetGroups.filter(isLakeGroup);
+  const directGroups = assetGroups.filter((group) => !isLakeGroup(group));
+
+  const results = await Promise.allSettled([
+    ...lakeGroups.map(async (group) => {
+      const result = await fetchScannerServiceRows(LAKE_GROUPS[group]!, query, {
+        strict: options.completeLocalSeries || options.strictProviders,
+        signal: options.signal,
+      });
+      return result;
+    }),
+    ...directGroups.map(async (group) => ({
+      rows: await loadScannerAssetGroup(group, {
+        signal: options.signal,
+        strict: options.strictProviders,
+      }),
+      warnings: [] as string[],
+    })),
+  ]);
+  options.signal?.throwIfAborted();
+
+  const groupOrder = [...lakeGroups, ...directGroups];
+  const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value.rows : []));
+  const warnings = results.flatMap((result, index) => {
+    if (result.status === 'fulfilled') return result.value.warnings;
+    // The engine's message names the actual problem -- an unmaintained timeframe, a scan too wide
+    // to export -- so it is kept instead of being flattened into "temporarily unavailable".
+    const reason = result.reason;
+    return reason instanceof ScannerServiceError
+      ? [reason.message]
+      : [`${groupOrder[index]} data is temporarily unavailable.`];
+  });
+
+  if (options.strictProviders || options.completeLocalSeries) {
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure && failure.status === 'rejected') {
+      const reason = failure.reason;
+      // An export that quietly dropped a group would look complete and be wrong.
+      throw new ScannerDataError(
+        reason instanceof ScannerServiceError
+          ? reason.message
+          : 'The complete scan is temporarily unavailable. Try again when all selected markets are available.',
+        warnings,
+        reason instanceof ScannerServiceError ? reason.status : 503,
+      );
+    }
   }
 
-  let local: Awaited<ReturnType<typeof resolveScannerLocalSeries>>;
-  try {
-    local = await resolveScannerLocalSeries(rows, query, {
-      complete: options.completeLocalSeries,
-      signal: options.signal,
-    });
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
+  if (rows.length === 0 && results.every((result) => result.status === 'rejected')) {
+    const first = results[0];
     throw new ScannerDataError(
-      error instanceof Error ? error.message : 'Slope and S/R conditions are unavailable.',
+      first && first.status === 'rejected' && first.reason instanceof ScannerServiceError
+        ? first.reason.message
+        : 'Scanner data is temporarily unavailable.',
       warnings,
-      error instanceof ScannerLocalSeriesLimitError ? 413 : 502,
     );
   }
 
-  const result = applyScannerQuery(local.rows, query);
+  // The engine already filtered and sorted its own rows, but a query may span both it and the
+  // direct crypto providers, and only one global pass can decide the order and the page.
+  const result = applyScannerQuery(rows, query);
   return {
     ...result,
     rows: result.rows.map(stripScannerIndexMembership),
     offset: query.offset,
     limit: query.limit,
     updatedAt: Date.now(),
-    warnings: [...warnings, ...local.warnings],
+    warnings,
   };
 };
