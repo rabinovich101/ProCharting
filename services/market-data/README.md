@@ -79,9 +79,11 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
 ## Full-universe MACD four-bar screen
 
 `POST /screens/macd-divergence` moves the broad MACD scanner calculation next to the
-canonical database. The service loads the immutable `symbols/us-stocks.txt` catalog once and
-returns its version/hash with every result; callers do not submit arbitrary symbol lists. The
-chart, app scanner, and service all use the versioned pure core in
+canonical database. **It currently has no caller:** the app's `macdFourBarDivergence` scanner
+filter was removed, and the endpoint was built exclusively for it. The route is still served and
+still covered by tests, but nothing in the Next app requests it. The service loads the immutable
+`symbols/us-stocks.txt` catalog once and returns its version/hash with every result; callers do
+not submit arbitrary symbol lists. The chart and service both use the versioned pure core in
 `packages/proscript/src/macd-four-bar-divergence.ts`, which owns the close/12/26/9 EMA math,
 strict four-bar detector, 250-bar history contract, freshness rules, and canonical `2h`
 grouping. A service/app algorithm-version mismatch therefore fails closed instead of silently
@@ -119,8 +121,8 @@ than cached. Successful compact promises use a bounded 16-entry, 15-minute proce
 identical requests share the same promise. One process-wide gate serializes distinct cold
 calculations. Each uses at most three database workers; a failed worker stops new batch assignment
 and active reads drain before the gate is released. The HTTP layer caps total in-flight screen calls
-at eight and returns retryable 429 beyond that bound. Next requests multiple MACD timeframes
-sequentially so each gets its own timeout. The process cache is an optimization only—Postgres plus
+at eight and returns retryable 429 beyond that bound. The process cache is an optimization
+only—Postgres plus
 the revision watermark remain authoritative.
 
 ## Durable advanced backtests

@@ -2329,7 +2329,6 @@ function ScannerWorkspace() {
           onSort={changeSort}
           rows={rows}
           total={total}
-          warnings={warnings}
         />
       </section>
     </main>

@@ -106,7 +106,6 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   psar: 'Parabolic SAR',
   rsi: 'Relative Strength Index (RSI)',
   macd: 'Moving Average Convergence Divergence (MACD)',
-  macdFourBarDivergence: 'MACD 4-Bar Divergence',
   macdDivergence: 'MACD Divergence',
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
@@ -181,7 +180,6 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'hma',
       'ichimokuCloud',
       'keltnerChannels',
-      'macdFourBarDivergence',
       'macdDivergence',
       'macd',
       'psar',
@@ -268,7 +266,6 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'atrPercent',
   'adx',
   'supertrend',
-  'macdFourBarDivergence',
   'macdDivergence',
   'bollingerBands',
   'srResistanceDistance',
@@ -303,7 +300,6 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   atrPercent: 'ATR %',
   adx: 'ADX',
   supertrend: 'Supertrend',
-  macdFourBarDivergence: 'MACD 4-Bar',
   macdDivergence: 'MACD Div',
   bollingerBands: 'BB',
   donchianChannels: 'Donchian',
@@ -1384,10 +1380,7 @@ const MACD_DIVERGENCE_SIGNAL_LABELS: Record<ScannerMacdDivergenceSignal, string>
   sell: 'Sell signal now',
 };
 
-/** Each divergence chip screens a different event, so each explains its own rule. */
 const MACD_DIVERGENCE_HINTS: Record<ScannerMacdDivergenceField, string> = {
-  macdFourBarDivergence:
-    "Matches only when the chart's strict four-bar divergence first confirms on the latest candle. Uses the built-in MACD defaults: close, 12/26/9, EMA/EMA. Available on every scanner timeframe from 1 minute through 1 month.",
   macdDivergence:
     "Matches only when the MACD Divergence indicator's BUY or SELL badge first confirms on the latest candle — a lower price low against a higher MACD low, or a higher price high against a lower MACD high. Uses the built-in defaults: close, 12/26/9, EMA/EMA, pivots 5/5, 5-60 bars apart.",
 };

@@ -9,25 +9,13 @@ import {
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   filterScannerRows,
-  isScannerMacdFourBarDivergenceField,
-  isScannerMacdPivotDivergenceField,
-  scannerMacdDivergenceColumn,
   stripScannerLocalFilters,
   type ScannerIndicatorTimeframe,
-  type ScannerMacdDivergenceTimeframe,
   type ScannerQuery,
   type ScannerRow,
   type ScannerTrendlineRequest,
 } from '@/lib/scanner';
 import type { Candle } from '@/lib/indicators';
-import {
-  fetchLakeMacdDivergenceScreenResult,
-  type LakeMacdDivergenceScreenValue,
-} from '@/lib/market-data';
-import {
-  isScannerMacdCandleFresh,
-  scannerMacdCanonicalStockSymbol,
-} from '@/lib/scannerMacdDivergence';
 import {
   requiredMacdPivotDivergenceBars,
   scannerMacdPivotDivergenceValues,
@@ -156,15 +144,6 @@ interface DailyBars {
   closes: number[];
   volumes: number[];
 }
-
-interface ResolvedMacdScreenValues {
-  asOf: number | null;
-  values: Map<string, LakeMacdDivergenceScreenValue>;
-  coverage: number;
-  requested: number;
-}
-
-type FetchMacdScreen = typeof fetchLakeMacdDivergenceScreenResult;
 
 const emptyBars = (): DailyBars => ({
   times: [],
@@ -460,41 +439,6 @@ const toCandles = (bars: DailyBars): Candle[] =>
     volume: bars.volumes[index]!,
   }));
 
-const resolveMacdScreenValues = async (
-  symbols: readonly string[],
-  timeframe: ScannerMacdDivergenceTimeframe,
-  complete: boolean,
-  endTime: number,
-  fetchScreen: FetchMacdScreen,
-  signal?: AbortSignal,
-): Promise<ResolvedMacdScreenValues> => {
-  signal?.throwIfAborted();
-  const result = await fetchScreen({ timeframe, endTime, signal });
-  if (!result) throw new Error('Canonical MACD screening is temporarily unavailable.');
-  if (result.asOf !== null && !isScannerMacdCandleFresh(timeframe, result.asOf, endTime)) {
-    throw new Error('Canonical MACD screening returned a stale candle.');
-  }
-
-  const serviceValues = new Map(result.values);
-  const values = new Map<string, LakeMacdDivergenceScreenValue>();
-  for (const symbol of symbols) {
-    const value = serviceValues.get(symbol);
-    if (value !== undefined) values.set(symbol, value);
-  }
-  if (complete && values.size !== symbols.length) {
-    throw new Error(
-      `Canonical MACD candles are temporarily unavailable for ${(symbols.length - values.size).toLocaleString('en-US')} scanner symbols.`,
-    );
-  }
-
-  return {
-    asOf: result.asOf ?? result.diagnosticAsOf,
-    values,
-    coverage: values.size,
-    requested: symbols.length,
-  };
-};
-
 /**
  * Trend-line detection enumerates every pair of up to forty anchors per side and validates each
  * survivor bar by bar, which is orders of magnitude more work than a pivot or volume-level scan.
@@ -546,26 +490,17 @@ export const resolveScannerLocalSeries = async (
   options: {
     complete?: boolean;
     signal?: AbortSignal;
-    fetchMacdScreen?: FetchMacdScreen;
   } = {},
 ): Promise<{ rows: ScannerRow[]; warnings: string[] }> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
-  const macdDivergenceRequests = collectScannerMacdDivergenceRequests(
-    query.fieldFilters,
-    isScannerMacdFourBarDivergenceField,
-  );
   // The pivot divergence is rebuilt from cached bars, so it rides the local-series path.
-  const macdPivotDivergenceRequests = collectScannerMacdDivergenceRequests(
-    query.fieldFilters,
-    isScannerMacdPivotDivergenceField,
-  );
+  const macdPivotDivergenceRequests = collectScannerMacdDivergenceRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
   const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
   const supertrendRequests = collectScannerSupertrendRequests(query.fieldFilters);
   if (
     slopeRequests.length === 0 &&
-    macdDivergenceRequests.length === 0 &&
     macdPivotDivergenceRequests.length === 0 &&
     levelRequests.length === 0 &&
     volumeLevelRequests.length === 0 &&
@@ -582,21 +517,14 @@ export const resolveScannerLocalSeries = async (
     .filter((row) => row.assetGroup === 'stocks' && STOCK_SYMBOL_PATTERN.test(row.symbol))
     .sort((left, right) => right.quoteVolume - left.quoteVolume);
   const symbols = candidates.map((row) => row.symbol);
-  const canonicalSymbols = Array.from(
-    new Set(candidates.flatMap((row) => scannerMacdCanonicalStockSymbol(row) ?? [])),
-  );
   if (candidates.length === 0) return { rows: [], warnings: [] };
 
   const timeframes = new Map<ScannerIndicatorTimeframe, number>();
-  const macdTimeframes = new Set<ScannerMacdDivergenceTimeframe>();
   const need = (timeframe: ScannerIndicatorTimeframe, bars: number) => {
     timeframes.set(timeframe, Math.max(timeframes.get(timeframe) ?? 0, bars));
   };
   // Slopes are defined on daily closes alone; that is why they carry no timeframe of their own.
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
-  for (const request of macdDivergenceRequests) {
-    macdTimeframes.add(request.timeframe);
-  }
   for (const request of macdPivotDivergenceRequests) {
     need(request.timeframe, requiredMacdPivotDivergenceBars([request]));
   }
@@ -665,31 +593,6 @@ export const resolveScannerLocalSeries = async (
     series.set(timeframe, resolvedBars.cached);
   }
 
-  const macdSeries = new Map<ScannerMacdDivergenceTimeframe, ResolvedMacdScreenValues>();
-  const warnings: string[] = [];
-  const macdEndTime = Date.now();
-  const fetchMacdScreen = options.fetchMacdScreen ?? fetchLakeMacdDivergenceScreenResult;
-  for (const timeframe of macdTimeframes) {
-    options.signal?.throwIfAborted();
-    const resolvedBars = await resolveMacdScreenValues(
-      canonicalSymbols,
-      timeframe,
-      options.complete === true,
-      macdEndTime,
-      fetchMacdScreen,
-      options.signal,
-    );
-    macdSeries.set(timeframe, resolvedBars);
-    if (resolvedBars.coverage >= resolvedBars.requested) continue;
-    const asOf =
-      resolvedBars.asOf === null
-        ? 'no common completed candle'
-        : `completed candle ${new Date(resolvedBars.asOf).toISOString()}`;
-    warnings.push(
-      `MACD 4-Bar Divergence ${timeframe} used ${asOf} for ${resolvedBars.coverage.toLocaleString('en-US')} of ${resolvedBars.requested.toLocaleString('en-US')} stocks; missing, stale, or short histories were excluded.`,
-    );
-  }
-
   const resolved = candidates.flatMap((row) => {
     const values: Record<string, number> = {};
     // A row has to carry every series its filters read, or a chip would silently pass on a
@@ -723,19 +626,8 @@ export const resolveScannerLocalSeries = async (
         Object.assign(values, scannerMacdPivotDivergenceValues(toCandles(bars), request));
       }
     }
-    const canonicalSymbol = scannerMacdCanonicalStockSymbol(row);
-    for (const request of macdDivergenceRequests) {
-      const value = canonicalSymbol
-        ? macdSeries.get(request.timeframe)?.values.get(canonicalSymbol)
-        : undefined;
-      if (value === undefined) return [];
-      values[scannerMacdDivergenceColumn(request.field, request.timeframe)] = value;
-    }
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
 
-  // Alpaca-backed local series retain their quiet warm-up behavior. Canonical MACD histories are
-  // different: missing or stale rows can change which "signal now" events are visible, so their
-  // exact coverage is returned above instead of being mistaken for a complete no-signal result.
-  return { rows: resolved, warnings };
+  return { rows: resolved, warnings: [] };
 };
