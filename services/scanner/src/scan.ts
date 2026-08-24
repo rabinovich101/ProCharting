@@ -2,6 +2,12 @@ import {
   SCANNER_ALGO_VERSION,
   applyScannerQuery,
   collectScannerIndicatorColumns,
+  collectScannerMacdDivergenceRequests,
+  collectScannerSupertrendRequests,
+  scannerMacdDivergenceColumn,
+  scannerSupertrendAgeColumn,
+  scannerSupertrendDirectionColumn,
+  scannerSupertrendTimeframes,
   type ScannerQuery,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -135,6 +141,24 @@ const mergeTechnicals = (
 };
 
 /**
+ * The Supertrend columns one query needs. An `allTimeframes` filter asks for the direction on every
+ * supported timeframe at once, so it expands to one column pair per timeframe rather than one.
+ */
+const collectPrecomputedSupertrendColumns = (
+  fieldFilters: ScannerQuery['fieldFilters'],
+): string[] => {
+  const columns = new Set<string>();
+  for (const filter of fieldFilters ?? []) {
+    if (filter.field !== 'supertrend') continue;
+    for (const timeframe of scannerSupertrendTimeframes(filter)) {
+      columns.add(scannerSupertrendDirectionColumn(timeframe));
+      columns.add(scannerSupertrendAgeColumn(timeframe));
+    }
+  }
+  return [...columns];
+};
+
+/**
  * Runs one scan entirely against local data.
  *
  * Filtering, sorting and pagination are `applyScannerQuery` -- the same function the app has always
@@ -166,7 +190,16 @@ export const runScan = async (
     );
   }
 
-  const columns = collectScannerIndicatorColumns(query.fieldFilters);
+  // Supertrend and the MACD pivot divergence live in the snapshot, so they are fetched as ordinary
+  // technical columns rather than rebuilt per scan. `collectScannerIndicatorColumns` does not know
+  // about them -- they are not indicator fields -- so their columns are added here.
+  const columns = [
+    ...collectScannerIndicatorColumns(query.fieldFilters),
+    ...collectScannerMacdDivergenceRequests(query.fieldFilters).map((request) =>
+      scannerMacdDivergenceColumn('macdDivergence', request.timeframe),
+    ),
+    ...collectPrecomputedSupertrendColumns(query.fieldFilters),
+  ];
   const technicals = await loadScannerTechnicals(
     db,
     options.venue,
