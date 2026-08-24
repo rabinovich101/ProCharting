@@ -1,3 +1,82 @@
+# Fix MACD scanner full-universe coverage — 2026-08-23
+
+Reported warning:
+
+> MACD 4-Bar Divergence 1D used completed candle 2026-08-21T13:30:00.000Z for
+> 199 of 11,542 stocks; missing or stale histories were excluded.
+
+## Root cause and behavior contract
+
+- The stale-candle incident is fixed: August 21 is the correct latest completed daily candle.
+  The remaining defect is interactive coverage. The Next.js resolver fetches at most 200 missing
+  MACD histories per request, holds them for only 60 seconds, and caps the cache below the scanner's
+  11,542-stock universe. A successful zero-match response therefore describes a small cohort while
+  looking like a completed market-wide scan.
+- The interactive scanner must evaluate every candidate for which the canonical lake has a fresh,
+  sufficiently long history. Work that has not run is not missing history and must never be reported
+  as a neutral value or a completed no-match result.
+- Full candle histories stay inside the market-data service. The app receives only the selected
+  completed candle, exact coverage, and one compact `-1 | 0 | 1` value per evaluated symbol.
+- The service must preserve the chart's shipped close/12/26/9 EMA settings, strict four-bar detector,
+  confirmation-index semantics, freshness rules, canonical stock symbols, and derived regular-session
+  2-hour candles. These rules live in shared pure code rather than a service-side approximation.
+- Every database batch is bounded and histories are discarded after evaluation. Any failed internal
+  batch fails the whole request; only deterministically missing, stale, or short symbol histories may
+  be excluded from an otherwise complete response.
+- Identical full-universe requests share one in-flight computation and a bounded cross-request cache
+  keyed by detector version, universe version, timeframe, settled cutoff, and candle revision. The
+  Next process does not retain the full-universe candle arrays.
+
+## Implementation decisions
+
+- Add a dedicated internal `POST /screens/macd-divergence` market-data boundary. The service owns its
+  validated US universe, loads 250 canonical bars per symbol (500 source `1h` bars for derived `2h`),
+  chooses the newest best-covered fresh completed candle, and returns compact values only.
+- Process fixed-size database batches with bounded concurrency. First-pass values are retained only as
+  small symbol/time/signal records; symbols newer than the chosen common candle are selectively reread
+  and aligned backward, preserving the existing cross-cohort semantics without retaining millions of
+  candle objects in memory.
+- Move the EMA-MACD scanner primitive, divergence event state machine, freshness policy, and canonical
+  2-hour aggregation into the already shared ProScript source boundary. The chart/scanner adapters keep
+  their public contracts and marker rendering unchanged.
+- Replace only the MACD branch in `resolveScannerLocalSeries`; Alpaca-backed S/R, slope, trendline, and
+  Supertrend behavior remains untouched. The scanner intersects the service universe with its own
+  post-nontechnical-filter candidates and reports deterministic exclusions exactly.
+- Serialize selected MACD timeframe requests behind the service's global cold-scan gate, skip the
+  service entirely for a known-empty candidate set, and distinguish zero coverage, partial coverage,
+  and a genuine fully evaluated no-match result in the scanner empty state.
+- Invalidate cached scans with a durable statement-level insert/update/delete watermark. Skip
+  byte-identical conflict updates, use stable completed-week/month cutoffs, retain pending promises
+  until settlement, and drain active database workers before a failed cold scan releases its gate.
+
+## Checklist
+
+- [x] 1 · Reproduce the 199/11,542 result, trace the 200-symbol fetch/cache boundary, verify PR #253 is
+      merged and fresh daily data exists, and select the compact service-side screening design.
+- [x] 2 · Extract and test the shared MACD divergence calculation, freshness rules, and canonical 2-hour
+      aggregation without changing chart marker behavior.
+- [x] 3 · Add the bounded full-universe market-data screen, strict request/response contract, failure
+      atomicity, in-flight deduplication, and bounded completed-result cache.
+- [x] 4 · Add the app client and replace the partial MACD history resolver with compact full-universe
+      values while preserving per-timeframe warnings and strict complete scans.
+- [x] 5 · Add regressions for beyond-200 matches, stale plurality/newest-tie alignment, 43/44-bar
+      eligibility, missing histories, 2-hour derivation, multiple timeframes, malformed payloads,
+      cache identity/deduplication, and internal batch failure.
+- [x] 6 · Update `ARCHITECTURE.md` and the market-data service documentation with the new ownership,
+      resource, caching, and failure contracts.
+- [ ] 7 · Run focused and full app/service tests, TypeScript, lint, builds, Docker/deploy validation,
+      and final diff/conflict-marker checks.
+- [ ] 8 · Verify a full scanner request with Playwright and browser DevTools: one browser scanner call,
+      no browser candle fan-out, no partial table commit, correct coverage/date, and a clean console.
+- [ ] 9 · Complete the review below, remove temporary artifacts, commit and push the task branch, open
+      or update the pull request, and leave the worktree clean.
+
+## Review
+
+Pending implementation and verification.
+
+---
+
 # Resolve PR #253 merge conflict — 2026-08-23
 
 Bring `codex/backtester-python` up to the latest `main` without rewriting published history. Preserve
@@ -127,7 +206,7 @@ language.
 **Two data-correctness findings, both fixed.**
 
 1. `postgres-meta`'s `table.relationships` is not a list of a table's foreign keys. It reports
-   relations in *both* directions on every table and expands a composite key into the
+   relations in _both_ directions on every table and expands a composite key into the
    cross-product of its columns — `strategy_backtest_results` returned 8 entries for what is one
    outgoing and one incoming constraint, and the column badges pointed at the wrong target
    columns. `listForeignKeys` now reads `pg_constraint` directly, returning one row per constraint
@@ -154,7 +233,7 @@ recorded as a deliberately single-theme system, separate from the terminal palet
 gates pass on the new CSS: no hardcoded colors and no raw `font-size`/`font-weight` — everything
 resolves through `--admin-*` and `--type-*`. App ↔ gallery parity was measured, not eyeballed:
 computed background, border, radius, height, size and weight match on every shared selector, and
-the *rendered* mono face is identical in both (canvas `measureText` 122.4px), which is the check
+the _rendered_ mono face is identical in both (canvas `measureText` 122.4px), which is the check
 the font blind spot in this repo requires.
 
 **Verification.** `tsc --noEmit` and `eslint` clean. New `tests/admin-studio.test.mts` (wired into
@@ -169,7 +248,7 @@ pages (assets rewritten to the dev origin) rather than a logged-in browser sessi
 admin session cookie into the automated browser was blocked by the sandbox, and typing the admin
 password into the login form is not something this session will do. Everything asserted above was
 measured on the real rendered output. The studio is read-only; no write path was built, and
-`PROCHARTS_ADMIN_SQL_ALLOW_WRITES` was intentionally *not* implemented — the guard has no bypass.
+`PROCHARTS_ADMIN_SQL_ALLOW_WRITES` was intentionally _not_ implemented — the guard has no bypass.
 
 ---
 
@@ -490,3 +569,66 @@ it), so the chart no longer fetches, renders, or documents stock earnings events
   `/api/stocks/search` lets a crypto option win the `hasText` match.
 - Browser and Playwright artifacts were removed. The untracked `output/` directory is unrelated
   and left in place.
+
+---
+
+## MACD Divergence indicator (oscillator pane with BUY/SELL signals)
+
+Goal: a new `MACD Divergence` indicator that stacks below the price chart like RSI or the
+regular MACD, plots MACD/signal/histogram, draws the divergence connector between the two
+oscillator pivots, and prints a BUY / SELL badge on the confirming pivot.
+
+Design decisions (made from existing project patterns, no new architecture):
+- One indicator belongs to exactly one pane, so the signals live in the indicator's own
+  oscillator pane. The existing `macd-four-bar-divergence` already covers price-pane markers.
+- Divergence is measured on the MACD line (not the histogram), so the connector lands on the
+  plotted blue line and reads the way TradingView's Divergence Indicator does.
+- Regular divergence only: bullish = price lower low + MACD higher low; bearish = price higher
+  high + MACD lower high. Pivot rule reuses the project's Pine-equivalent asymmetric comparison.
+
+Checklist:
+- [x] Read the indicator engine, painter, legend, and settings-dialog contracts
+- [x] `IndicatorSegment` type + `segments` on `IndicatorComputedSeries` (index/value connectors)
+- [x] `calculateMacdDivergenceSignals` in `lib/indicators.ts` (pivot finder + divergence rules)
+- [x] `macd-divergence` formula + registry definition (oscillator pane, Momentum)
+- [x] Legend suffix, setting labels, colour labels for the new formula
+- [x] `drawIndicatorSegments` painter + markers/segments drawn in `drawOscillatorPanes`
+- [x] Pane value padding so the BUY/SELL badges are not clipped by the pane
+- [x] Settings dialog: MACD length fields for the new formula
+- [x] Unit tests in `tests/indicators.test.mts` against an independent reference implementation
+- [x] Playwright verification of the pane, the connector, and the BUY/SELL badges
+- [x] ARCHITECTURE.md update
+
+### Review — MACD Divergence indicator
+
+Changes:
+- `app/procharts/lib/indicators.ts`: new `macd-divergence` formula and registry definition
+  (oscillator pane, Momentum, `MACD Div` short name); `calculateMacdDivergenceSignals` plus the
+  nullable-series `findOscillatorPivots` helper; new `IndicatorSegment` type and the `segments`
+  field on `IndicatorComputedSeries`; legend suffix, setting labels and colour labels.
+- `app/procharts/features/chart/lib/painters/indicators.ts`: `drawIndicatorSegments` (index→index
+  connectors in value space) and `getIndicatorPaneValueBounds` (the pane's min/max, now with
+  pixel-solved room for visible badge markers); `drawOscillatorPanes` draws segments and markers.
+- `app/procharts/features/chart/components/ChartWorkspace.tsx`: the live indicator-pane canvas
+  painter uses the shared bounds helper and draws segments + markers; the price-pane overlay loop
+  draws segments too, so the new field renders on either pane kind.
+- `app/procharts/features/chart/components/indicator-settings-fields.tsx`: the new formula gets the
+  MACD fast/slow/signal/MA-type inputs.
+- `app/procharts/tests/indicators.test.mts` and `tests/e2e/macd-divergence.spec.ts`: coverage.
+- `ARCHITECTURE.md`: new `## MACD Divergence` chapter and an updated `painters/indicators.ts`
+  paragraph.
+
+What the indicator does: MACD(12,26,9) with its signal line and four-colour histogram in its own
+lower pane; regular divergence measured on the MACD line against price, with a connector between
+the two pivots and a BUY (green, under a pivot low) or SELL (red, over a pivot high) badge on the
+confirming pivot. Inputs: pivot lookback left/right (5/5) and min/max lookback range (5/60).
+
+Verification: `pnpm run typecheck:test`, `pnpm run lint` and the full `pnpm test` chain are clean
+(115,120 indicator checks). `tests/e2e/macd-divergence.spec.ts` passes; `indicator-pane-sizes.spec.ts`
+passes (16/16 with `custom-indicators.spec.ts`). Screenshots confirmed the pane, the legend values,
+the connectors and both badges.
+
+Known pre-existing flake, not caused by this work: `custom-indicators.spec.ts`'s two "shared
+ProScript indicators" tests fail when the file runs as a whole because the spec never mocks
+`/rest/v1/chart_layouts`, so the layout sync's 401 lands in its `runtimeErrors` assertion; each test
+passes in isolation. `macd-divergence.spec.ts` mocks that route for exactly this reason.

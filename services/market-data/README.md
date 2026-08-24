@@ -34,6 +34,13 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
   `startTime` and `refreshTail` are optional; without `startTime` you get the latest `limit` bars
   at or before `endTime`. Live callers set `refreshTail=true` to refresh the inclusive correction
   window before the final database read.
+- `POST /screens/macd-divergence` — `{ "timeframe": "1D", "endTime": <ms> }` runs the
+  compact full-US-universe MACD four-bar screen at one settled candle. Timeframes are `1`, `5`,
+  `15`, `30`, `60`, `120`, `240`, `1D`, `1W`, and `1M`. The private/no-store response identifies
+  its schema, detector, universe, candle revision, exact global `asOf`, coverage, and ordered
+  `[symbol, -1|0|1]` values; it never returns candle histories. Busy cold-scan capacity returns
+  429, and a candle revision that cannot stabilize after one retry returns 503; both include
+  `Retry-After`.
 - `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`
   bulk upsert (max 50k rows) for external/future producers. A successful
   nonempty ingest clears a stale unsupported-series retry marker, but external
@@ -68,6 +75,53 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
   snapshot could overwrite a fresher same-timestamp client revision; Redis is
   reserved for ordinary non-OHLCV caches elsewhere. Zustand remains a
   low-frequency control store, while chart pane state owns candle arrays.
+
+## Full-universe MACD four-bar screen
+
+`POST /screens/macd-divergence` moves the broad MACD scanner calculation next to the
+canonical database. The service loads the immutable `symbols/us-stocks.txt` catalog once and
+returns its version/hash with every result; callers do not submit arbitrary symbol lists. The
+chart, app scanner, and service all use the versioned pure core in
+`packages/proscript/src/macd-four-bar-divergence.ts`, which owns the close/12/26/9 EMA math,
+strict four-bar detector, 250-bar history contract, freshness rules, and canonical `2h`
+grouping. A service/app algorithm-version mismatch therefore fails closed instead of silently
+changing signal meaning during a rollout.
+
+The service applies the same regular-session settlement boundary as candle batches, then reads
+only time/high/low/close in 100-symbol batches with at most three database queries in flight.
+`120` loads up to 500 settled `1h` sources and votes on their derived UTC-floored `2h` key; the
+other timeframes load 250 stored rows. Histories with fewer than 44 derived candles or a stale
+final candle are removed before voting. One exact market-wide `asOf` is chosen from the remaining
+fixed-universe final times by greatest coverage and newest-time tie break. The separate
+`diagnosticAsOf` retains the raw best cohort when no current cohort exists. Symbols on a newer
+eligible tail are aligned back only when they contain the selected candle, so every returned
+classification describes that exact `asOf`.
+
+The response is deliberately compact. `1` means a bullish event first confirmed on `asOf`, `-1`
+means bearish, and a present `0` means the symbol was successfully evaluated and is neutral. An
+absent symbol is not neutral: it had no history, fewer than 44 usable bars, a stale tail, or no
+bar at the exact global candle. `coverage.withHistory`, `insufficientBars`, `stale`, `eligible`,
+`atAsOf`, and `evaluated` expose those distinctions: `atAsOf` counts eligible first-pass tails
+already ending at the chosen candle, while `evaluated` additionally includes newer tails aligned
+back through that exact candle. `values.length` equals `evaluated`, and `failed` is always zero for
+a successful complete scan. Next strictly validates that contract, intersects the ordered tuples
+with its own canonical scanner candidates, reports partial interactive coverage, and requires every
+candidate for complete export/MCP work.
+
+Migration `018_market_candle_revisions.sql` increments one durable statement-level revision for
+each venue/interval affected by a candle insert, restatement, or deletion. Identical conflict rows
+skip `UPDATE`, preventing the ten-second live poll from advancing the revision for unchanged data.
+Cache identity includes detector version, universe version, timeframe, settled cutoff, and candle
+revision, so a long backfill invalidates an earlier same-candle partial result. Completed weekly and
+monthly periods use their stable period-close cutoff. A cold calculation re-reads the revision
+before publishing and retries once if it changed; failed or unstable promises are removed rather
+than cached. Successful compact promises use a bounded 16-entry, 15-minute process-local LRU, and
+identical requests share the same promise. One process-wide gate serializes distinct cold
+calculations. Each uses at most three database workers; a failed worker stops new batch assignment
+and active reads drain before the gate is released. The HTTP layer caps total in-flight screen calls
+at eight and returns retryable 429 beyond that bound. Next requests multiple MACD timeframes
+sequentially so each gets its own timeout. The process cache is an optimization only—Postgres plus
+the revision watermark remain authoritative.
 
 ## Durable advanced backtests
 
@@ -274,9 +328,11 @@ Schema lives with the other app migrations:
 `infra/supabase/migrations/007_market_data_backfill_progress.sql`, with candle
 integrity checks in `013_market_candles_integrity.sql`, token-owned live leases
 in `016_market_fetch_window_claims.sql`, and provider priority/provenance in
-`017_market_candle_provenance.sql`
-(`market_candles`, `market_fetch_windows`, `market_ingestion_state`; RLS on,
-anon/authenticated revoked). Apply it with the existing tooling:
+`017_market_candle_provenance.sql`. Compact scanner invalidation uses the
+statement-level revision watermark in `018_market_candle_revisions.sql`
+(`market_candles`, `market_fetch_windows`, `market_ingestion_state`,
+`market_candle_revisions`; RLS on, anon/authenticated revoked). Apply it with the
+existing tooling:
 
 ```sh
 sh infra/supabase/scripts/supabase.sh migrate
@@ -456,10 +512,11 @@ expected real-`flock` skip on this macOS host).
 
 App-side candle routing uses `MARKET_DATA_URL` to enable the mandatory lake
 boundary and `MARKET_DATA_TIMEOUT_MS` (default `14000`) for ordinary lake calls;
-the ten-second relay supplies its own shorter request bound, while the lake's
-live operation remains capped at eight seconds. `REDIS_URL` may enable other app
-caches but never stores canonical OHLCV arrays. The stream cadence itself is the
-fixed `STOCK_STREAM_POLL_MS = 10000` contract, not a deployment variable.
+the compact full-universe screen uses `MARKET_DATA_MACD_SCREEN_TIMEOUT_MS` (default
+`120000`). The ten-second relay supplies its own shorter request bound, while the
+lake's live operation remains capped at eight seconds. `REDIS_URL` may enable other
+app caches but never stores canonical OHLCV arrays. The stream cadence itself is
+the fixed `STOCK_STREAM_POLL_MS = 10000` contract, not a deployment variable.
 
 ## VM deployment
 

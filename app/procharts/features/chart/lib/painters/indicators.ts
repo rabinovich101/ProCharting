@@ -69,6 +69,39 @@ export const lastDrawableIndex = (computed: IndicatorComputedSeries, candleCount
   return Math.min(longestLine - 1, Math.ceil(viewEndIndex) - 1);
 };
 
+/**
+ * The pane's value bounds, with room for badge markers.
+ *
+ * A badge is drawn outside the bar it marks, in pixels, so without extra value room the plot clip
+ * cuts it in half. Only the side a visible badge points to is padded, and the padding is solved in
+ * pixels, so a pane whose signals are scrolled out of view keeps its full height for the plot.
+ * With no markers this is the plain 8% padding every oscillator pane has always used.
+ */
+export const getIndicatorPaneValueBounds = (
+  computed: IndicatorComputedSeries,
+  rawMin: number,
+  rawMax: number,
+  paneHeight: number,
+  startIndex: number,
+  endIndex: number
+) => {
+  const range = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.1);
+  const basePadding = range * 0.08;
+  const visibleMarkers = computed.markers?.filter(
+    (marker) => marker.index >= startIndex && marker.index <= endIndex
+  );
+  const badgeRoom = Math.min(24, paneHeight * 0.2);
+  const topRoom = visibleMarkers?.some((marker) => marker.position === 'above') ? badgeRoom : 0;
+  const bottomRoom = visibleMarkers?.some((marker) => marker.position === 'below') ? badgeRoom : 0;
+  const innerHeight = Math.max(24, paneHeight - topRoom - bottomRoom);
+  const valuePerPixel = (range + basePadding * 2) / innerHeight;
+
+  return {
+    minValue: rawMin - basePadding - bottomRoom * valuePerPixel,
+    maxValue: rawMax + basePadding + topRoom * valuePerPixel,
+  };
+};
+
 export const drawIndicatorSeriesLine = (
   ctx: CanvasRenderingContext2D,
   line: IndicatorComputedLine,
@@ -251,6 +284,38 @@ export const drawIndicatorFills = (
     }
 
     flushRun();
+  });
+};
+
+/**
+ * Straight connectors between two bars in the pane's value space — the divergence line joining
+ * two MACD pivots. Kept separate from the line painter because neighbouring segments may share a
+ * pivot bar, which a single value-per-index series cannot represent.
+ */
+export const drawIndicatorSegments = (
+  ctx: CanvasRenderingContext2D,
+  computed: IndicatorComputedSeries,
+  startIndex: number,
+  endIndex: number,
+  xForIndex: (index: number) => number,
+  valueToY: (value: number) => number
+) => {
+  computed.segments?.forEach((segment) => {
+    if (segment.toIndex < startIndex || segment.fromIndex > endIndex) return;
+
+    const fromY = valueToY(segment.fromValue);
+    const toY = valueToY(segment.toValue);
+    if (!Number.isFinite(fromY) || !Number.isFinite(toY)) return;
+
+    ctx.save();
+    ctx.strokeStyle = segment.color;
+    ctx.lineWidth = segment.lineWidth ?? 1.4;
+    if (segment.dashed) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(xForIndex(segment.fromIndex), fromY);
+    ctx.lineTo(xForIndex(segment.toIndex), toY);
+    ctx.stroke();
+    ctx.restore();
   });
 };
 
@@ -461,9 +526,15 @@ export const drawOscillatorPanes = ({
 
     const rawMin = computed.min ?? minOf(visibleValues);
     const rawMax = computed.max ?? maxOf(visibleValues);
-    const range = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.1);
-    const minValue = rawMin - range * 0.08;
-    const maxValue = rawMax + range * 0.08;
+    const paneEndIndex = lastDrawableIndex(computed, candles.length, viewRange.endIndex);
+    const { minValue, maxValue } = getIndicatorPaneValueBounds(
+      computed,
+      rawMin,
+      rawMax,
+      pane.height,
+      firstVisibleIndex,
+      paneEndIndex
+    );
     const valueRange = maxValue - minValue || 1;
     const valueToY = (value: number) => pane.top + ((maxValue - value) / valueRange) * pane.height;
 
@@ -507,7 +578,6 @@ export const drawOscillatorPanes = ({
       ctx.setLineDash([]);
     });
 
-    const paneEndIndex = lastDrawableIndex(computed, candles.length, viewRange.endIndex);
     drawIndicatorFills(ctx, computed, firstVisibleIndex, paneEndIndex, xForIndex, valueToY);
 
     if (computed.histogram) {
@@ -535,6 +605,17 @@ export const drawOscillatorPanes = ({
     computed.lines.forEach((line) => {
       drawIndicatorSeriesLine(ctx, line, firstVisibleIndex, paneEndIndex, xForIndex, valueToY, 1.35);
     });
+
+    drawIndicatorSegments(ctx, computed, firstVisibleIndex, paneEndIndex, xForIndex, valueToY);
+    drawIndicatorMarkers(
+      ctx,
+      computed,
+      firstVisibleIndex,
+      Math.min(candles.length - 1, paneEndIndex),
+      xForIndex,
+      valueToY,
+      indicatorPaneFontSize
+    );
 
     ctx.restore();
 

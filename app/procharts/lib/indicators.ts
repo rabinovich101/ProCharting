@@ -1,4 +1,4 @@
-import { runProScriptIndicator } from './strategy';
+import { calculateMacdFourBarDivergenceEvents, runProScriptIndicator } from './strategy';
 
 // TradingView-style indicator engine: types, math, definitions, and series computation.
 // Formulas follow the published TradingView/Pine v5 reference implementations.
@@ -59,6 +59,7 @@ export type IndicatorFormula =
   | 'twap'
   | 'rsi'
   | 'macd'
+  | 'macd-divergence'
   | 'macd-four-bar-divergence'
   | 'stochastic'
   | 'stoch-rsi'
@@ -191,6 +192,7 @@ export interface IndicatorLineSeries {
 
 export interface IndicatorMarker {
   index: number;
+  /** The pane's own value space: a price on price panes, the oscillator value on oscillator panes. */
   price: number;
   shape: 'triangleUp' | 'triangleDown' | 'cross' | 'label';
   color: string;
@@ -208,6 +210,21 @@ export interface IndicatorFill {
   downColor?: string;
 }
 
+/**
+ * A straight connector between two bars in the pane's value space, for indicators that join two
+ * non-adjacent points — the divergence line between two MACD pivots. A line series cannot express
+ * this: consecutive divergences may share a pivot, and one series cannot both end and start there.
+ */
+export interface IndicatorSegment {
+  fromIndex: number;
+  fromValue: number;
+  toIndex: number;
+  toValue: number;
+  color: string;
+  dashed?: boolean;
+  lineWidth?: number;
+}
+
 export interface IndicatorComputedSeries {
   lines: IndicatorLineSeries[];
   histogram?: Array<number | null>;
@@ -216,6 +233,7 @@ export interface IndicatorComputedSeries {
   histogramColors?: Array<string | null>;
   fillColor?: string;
   fills?: IndicatorFill[];
+  segments?: IndicatorSegment[];
   markers?: IndicatorMarker[];
   min?: number;
   max?: number;
@@ -859,22 +877,6 @@ export const calculateMacdSeries = (
   return { macd, signal, histogram };
 };
 
-const MACD_DIVERGENCE_WINDOW_SIZE = 4;
-
-type MacdHistogramSide = 'positive' | 'negative';
-
-interface MacdHistogramRun {
-  side: MacdHistogramSide;
-  recentIndices: number[];
-  priceExtremeIndex: number;
-  signalEmitted: boolean;
-}
-
-interface MacdHistogramReference {
-  values: number[];
-  priceExtremeIndex: number;
-}
-
 export type MacdFourBarDivergenceDirection = 'bullish' | 'bearish';
 
 export interface MacdFourBarDivergenceSignal {
@@ -884,17 +886,6 @@ export interface MacdFourBarDivergenceSignal {
   /** The non-repainting price marker, which may anchor to an earlier wave extreme. */
   marker: IndicatorMarker;
 }
-
-const getMacdHistogramReference = (
-  run: MacdHistogramRun,
-  histogram: Array<number | null>
-): MacdHistogramReference | null => {
-  if (run.recentIndices.length < MACD_DIVERGENCE_WINDOW_SIZE) return null;
-  return {
-    values: run.recentIndices.map((index) => histogram[index]!),
-    priceExtremeIndex: run.priceExtremeIndex,
-  };
-};
 
 /**
  * Finds the strict, symmetric four-bar MACD/price divergence shown in the reference
@@ -907,91 +898,22 @@ export const calculateMacdFourBarDivergenceSignals = (
   histogram: Array<number | null>,
   bullishColor = '#26a69a',
   bearishColor = '#ef5350'
-): MacdFourBarDivergenceSignal[] => {
-  const signals: MacdFourBarDivergenceSignal[] = [];
-  const previousReferenceBySide: Record<MacdHistogramSide, MacdHistogramReference | null> = {
-    positive: null,
-    negative: null,
-  };
-  let currentRun: MacdHistogramRun | null = null;
-
-  const finishCurrentRun = () => {
-    if (!currentRun) return;
-    previousReferenceBySide[currentRun.side] = getMacdHistogramReference(currentRun, histogram);
-  };
-
-  const length = Math.min(candles.length, histogram.length);
-  for (let index = 0; index < length; index += 1) {
-    const value = histogram[index];
-    if (value === null || !Number.isFinite(value)) {
-      currentRun = null;
-      previousReferenceBySide.positive = null;
-      previousReferenceBySide.negative = null;
-      continue;
-    }
-
-    // Match the existing MACD renderer: an exact zero is a positive/green bar.
-    const side: MacdHistogramSide = value >= 0 ? 'positive' : 'negative';
-    if (currentRun === null || currentRun.side !== side) {
-      finishCurrentRun();
-      currentRun = {
-        side,
-        recentIndices: [],
-        priceExtremeIndex: index,
-        signalEmitted: false,
-      };
-    }
-
-    currentRun.recentIndices.push(index);
-    if (currentRun.recentIndices.length > MACD_DIVERGENCE_WINDOW_SIZE) {
-      currentRun.recentIndices.shift();
-    }
-
-    const extremeCandle = candles[currentRun.priceExtremeIndex];
-    const barCandle = candles[index];
-    if (
-      (side === 'negative' && barCandle.low <= extremeCandle.low) ||
-      (side === 'positive' && barCandle.high >= extremeCandle.high)
-    ) {
-      currentRun.priceExtremeIndex = index;
-    }
-
-    if (currentRun.signalEmitted) continue;
-    const currentReference = getMacdHistogramReference(currentRun, histogram);
-    const previousReference = previousReferenceBySide[side];
-    if (!currentReference || !previousReference) continue;
-
-    const histogramDiverges = currentReference.values.every((currentValue, offset) =>
-      side === 'negative'
-        ? currentValue > previousReference.values[offset]
-        : currentValue < previousReference.values[offset]
-    );
-    if (!histogramDiverges) continue;
-
-    const currentExtremeCandle = candles[currentReference.priceExtremeIndex];
-    const previousExtremeCandle = candles[previousReference.priceExtremeIndex];
-    const priceDiverges =
-      side === 'negative'
-        ? currentExtremeCandle.low < previousExtremeCandle.low
-        : currentExtremeCandle.high > previousExtremeCandle.high;
-    if (!priceDiverges) continue;
-
-    signals.push({
-      confirmedIndex: index,
-      direction: side === 'negative' ? 'bullish' : 'bearish',
+): MacdFourBarDivergenceSignal[] =>
+  calculateMacdFourBarDivergenceEvents(candles, histogram).map((event) => {
+    const extreme = candles[event.priceExtremeIndex]!;
+    const bullish = event.direction === 'bullish';
+    return {
+      confirmedIndex: event.confirmedIndex,
+      direction: event.direction,
       marker: {
-        index: currentReference.priceExtremeIndex,
-        price: side === 'negative' ? currentExtremeCandle.low : currentExtremeCandle.high,
-        shape: side === 'negative' ? 'triangleUp' : 'triangleDown',
-        color: side === 'negative' ? bullishColor : bearishColor,
-        position: side === 'negative' ? 'below' : 'above',
+        index: event.priceExtremeIndex,
+        price: bullish ? extreme.low : extreme.high,
+        shape: bullish ? 'triangleUp' : 'triangleDown',
+        color: bullish ? bullishColor : bearishColor,
+        position: bullish ? 'below' : 'above',
       },
-    });
-    currentRun.signalEmitted = true;
-  }
-
-  return signals;
-};
+    };
+  });
 
 export const calculateMacdFourBarDivergenceMarkers = (
   candles: Candle[],
@@ -1002,6 +924,133 @@ export const calculateMacdFourBarDivergenceMarkers = (
   calculateMacdFourBarDivergenceSignals(candles, histogram, bullishColor, bearishColor).map(
     (signal) => signal.marker
   );
+
+export type MacdDivergenceDirection = 'bullish' | 'bearish';
+
+export interface MacdDivergenceSignal {
+  direction: MacdDivergenceDirection;
+  /** The earlier MACD pivot the divergence is measured from. */
+  fromIndex: number;
+  fromValue: number;
+  /** The confirming MACD pivot; the BUY/SELL badge sits on this bar. */
+  toIndex: number;
+  toValue: number;
+  /** The bar where the pivot's right-hand window closed, so the signal could first be acted on. */
+  confirmedIndex: number;
+}
+
+interface OscillatorPivot {
+  index: number;
+  value: number;
+}
+
+/**
+ * Pine's `ta.pivothigh` / `ta.pivotlow` over a nullable oscillator series, with the same
+ * asymmetric comparison `calculatePivotPointsFromSeries` uses on price: ties on the left
+ * disqualify a pivot, ties on the right do not. A bar whose window is not fully warmed up
+ * yields no pivot rather than a pivot judged against missing values.
+ */
+const findOscillatorPivots = (
+  values: Array<number | null>,
+  leftBars: number,
+  rightBars: number
+): { highs: OscillatorPivot[]; lows: OscillatorPivot[] } => {
+  const highs: OscillatorPivot[] = [];
+  const lows: OscillatorPivot[] = [];
+
+  for (let index = leftBars; index < values.length - rightBars; index += 1) {
+    const value = values[index];
+    if (value === null || value === undefined || !Number.isFinite(value)) continue;
+
+    let isHigh = true;
+    let isLow = true;
+
+    for (let offset = 1; offset <= leftBars && (isHigh || isLow); offset += 1) {
+      const neighbour = values[index - offset];
+      if (neighbour === null || neighbour === undefined) {
+        isHigh = false;
+        isLow = false;
+        break;
+      }
+      if (neighbour >= value) isHigh = false;
+      if (neighbour <= value) isLow = false;
+    }
+    for (let offset = 1; offset <= rightBars && (isHigh || isLow); offset += 1) {
+      const neighbour = values[index + offset];
+      if (neighbour === null || neighbour === undefined) {
+        isHigh = false;
+        isLow = false;
+        break;
+      }
+      if (neighbour > value) isHigh = false;
+      if (neighbour < value) isLow = false;
+    }
+
+    if (isHigh) highs.push({ index, value });
+    if (isLow) lows.push({ index, value });
+  }
+
+  return { highs, lows };
+};
+
+/**
+ * Regular MACD/price divergence, following TradingView's Divergence Indicator: each MACD pivot is
+ * compared with the immediately preceding pivot of the same kind, and only when the two sit
+ * `minLookback`..`maxLookback` bars apart.
+ *
+ * Bullish (BUY): price cuts a lower low while MACD turns a higher low.
+ * Bearish (SELL): price prints a higher high while MACD turns a lower high.
+ */
+export const calculateMacdDivergenceSignals = (
+  candles: Candle[],
+  macdLine: Array<number | null>,
+  leftBars: number,
+  rightBars: number,
+  minLookback: number,
+  maxLookback: number
+): MacdDivergenceSignal[] => {
+  const { highs, lows } = findOscillatorPivots(macdLine, leftBars, rightBars);
+  const signals: MacdDivergenceSignal[] = [];
+
+  const collect = (
+    pivots: OscillatorPivot[],
+    direction: MacdDivergenceDirection,
+    diverges: (previous: OscillatorPivot, current: OscillatorPivot) => boolean
+  ) => {
+    for (let pivot = 1; pivot < pivots.length; pivot += 1) {
+      const previous = pivots[pivot - 1];
+      const current = pivots[pivot];
+      const distance = current.index - previous.index;
+      if (distance < minLookback || distance > maxLookback) continue;
+      if (!diverges(previous, current)) continue;
+
+      signals.push({
+        direction,
+        fromIndex: previous.index,
+        fromValue: previous.value,
+        toIndex: current.index,
+        toValue: current.value,
+        confirmedIndex: current.index + rightBars,
+      });
+    }
+  };
+
+  collect(lows, 'bullish', (previous, current) => {
+    const previousLow = candles[previous.index]?.low;
+    const currentLow = candles[current.index]?.low;
+    if (previousLow === undefined || currentLow === undefined) return false;
+    return current.value > previous.value && currentLow < previousLow;
+  });
+
+  collect(highs, 'bearish', (previous, current) => {
+    const previousHigh = candles[previous.index]?.high;
+    const currentHigh = candles[current.index]?.high;
+    if (previousHigh === undefined || currentHigh === undefined) return false;
+    return current.value < previous.value && currentHigh > previousHigh;
+  });
+
+  return signals.sort((first, second) => first.toIndex - second.toIndex);
+};
 
 export const calculateDonchianSeries = (candles: Candle[], period: number) => {
   const upper = highestValues(candles.map((candle) => candle.high), period);
@@ -2483,7 +2532,11 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     settings.signalPeriod,
     defaults.signalPeriod ?? 9,
     1,
-    definition.formula === 'macd' || definition.formula === 'macd-four-bar-divergence' ? 50 : 500
+    definition.formula === 'macd' ||
+      definition.formula === 'macd-divergence' ||
+      definition.formula === 'macd-four-bar-divergence'
+      ? 50
+      : 500
   );
   const stdDev = sanitizeFloat(settings.stdDev, defaults.stdDev ?? 2, 0.1, 10);
   const multiplier = sanitizeFloat(
@@ -3209,6 +3262,50 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
           ? signColorHistogram(macd.histogram, histogramPositiveColor, histogramNegativeColor)
           : fourColorHistogram(macd.histogram),
         guideLines: [{ value: 0 }],
+      };
+    }
+
+    case 'macd-divergence': {
+      const macd = calculateMacdSeries(values, fastPeriod, slowPeriod, signalPeriod, oscillatorMaType, signalMaType);
+      const signals = calculateMacdDivergenceSignals(candles, macd.macd, period, period2, period3, period4);
+      const segments: IndicatorSegment[] = [];
+      const markers: IndicatorMarker[] = [];
+
+      signals.forEach((signal) => {
+        const bullish = signal.direction === 'bullish';
+        const signalColor = bullish ? tertiaryColor : quaternaryColor;
+
+        segments.push({
+          fromIndex: signal.fromIndex,
+          fromValue: signal.fromValue,
+          toIndex: signal.toIndex,
+          toValue: signal.toValue,
+          color: signalColor,
+          lineWidth: 1.4,
+        });
+        markers.push({
+          index: signal.toIndex,
+          price: signal.toValue,
+          shape: 'label',
+          text: bullish ? 'BUY' : 'SELL',
+          color: signalColor,
+          textColor: '#ffffff',
+          position: bullish ? 'below' : 'above',
+        });
+      });
+
+      return {
+        lines: [
+          { label: 'MACD', color, values: macd.macd },
+          { label: 'Signal', color: secondaryColor, values: macd.signal },
+        ],
+        histogram: macd.histogram,
+        histogramPositive: histogramPositiveColor,
+        histogramNegative: histogramNegativeColor,
+        histogramColors: signColorHistogram(macd.histogram, histogramPositiveColor, histogramNegativeColor),
+        guideLines: [{ value: 0 }],
+        segments,
+        markers,
       };
     }
 
@@ -4757,6 +4854,33 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     },
   },
   {
+    id: 'macd-divergence',
+    name: 'MACD Divergence',
+    shortName: 'MACD Div',
+    description: 'MACD with regular price divergence and BUY/SELL signals',
+    category: 'Momentum',
+    pane: 'oscillator',
+    formula: 'macd-divergence',
+    defaults: {
+      fastPeriod: 12,
+      slowPeriod: 26,
+      signalPeriod: 9,
+      period: 5,
+      period2: 5,
+      period3: 5,
+      period4: 60,
+      source: 'close',
+      oscillatorMaType: 'EMA',
+      signalMaType: 'EMA',
+      color: '#2962ff',
+      secondaryColor: '#ff6d00',
+      tertiaryColor: '#089981',
+      quaternaryColor: '#f23645',
+      histogramPositiveColor: '#26a69a',
+      histogramNegativeColor: '#ef5350',
+    },
+  },
+  {
     id: 'macd-four-bar-divergence',
     name: 'MACD 4-Bar Divergence',
     shortName: 'MACD 4D',
@@ -5518,6 +5642,8 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'macd':
     case 'macd-four-bar-divergence':
       return `${fastPeriod} ${slowPeriod} ${signalPeriod}`;
+    case 'macd-divergence':
+      return `${fastPeriod} ${slowPeriod} ${signalPeriod} ${period} ${period2}`;
     case 'stochastic':
       return `${period} ${period2} ${signalPeriod}`;
     case 'stoch-rsi':
@@ -5645,6 +5771,12 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   'chop-zone': { period: 'Lookback', period2: 'EMA length' },
   bbtrend: { period: 'Short length', period2: 'Long length' },
   rsi: { period: 'RSI length', period2: 'MA length' },
+  'macd-divergence': {
+    period: 'Pivot lookback left',
+    period2: 'Pivot lookback right',
+    period3: 'Min lookback range',
+    period4: 'Max lookback range',
+  },
   fractals: { period: 'Periods' },
 };
 
@@ -5667,6 +5799,12 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   'linreg-channel': { color: 'Basis color', secondaryColor: 'Upper color', tertiaryColor: 'Lower color' },
   macd: { color: 'MACD color', secondaryColor: 'Signal color' },
   'macd-four-bar-divergence': { color: 'Bullish marker color', secondaryColor: 'Bearish marker color' },
+  'macd-divergence': {
+    color: 'MACD color',
+    secondaryColor: 'Signal color',
+    tertiaryColor: 'Bullish (BUY) color',
+    quaternaryColor: 'Bearish (SELL) color',
+  },
   rsi: { color: 'RSI color', secondaryColor: 'RSI-based MA color' },
   stochastic: { color: '%K color', secondaryColor: '%D color' },
   'stoch-rsi': { color: '%K color', secondaryColor: '%D color' },

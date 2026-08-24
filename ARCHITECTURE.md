@@ -776,11 +776,18 @@ label stack and the crosshair badge both need it.
 
 `painters/indicators.ts` completes the split of `drawChart`: the volume histogram
 (`drawVolumeBars`) and the stacked oscillator panes (`drawOscillatorPanes`), plus
-the five helpers they share with the code that stayed behind —
-`drawIndicatorSeriesLine`, `drawIndicatorFills`, `drawIndicatorMarkers`,
-`lastDrawableIndex` and `formatIndicatorNumber`, which are called from the
-price-pane overlay loop and the separate stacked-pane painter as well as from
-here. Unlike the chrome it takes a **single** `ChartIndicatorPaintEnv`: both
+the seven helpers they share with the code that stayed behind —
+`drawIndicatorSeriesLine`, `drawIndicatorFills`, `drawIndicatorSegments`,
+`drawIndicatorMarkers`, `getIndicatorPaneValueBounds`, `lastDrawableIndex` and
+`formatIndicatorNumber`, which are called from the price-pane overlay loop and
+the separate stacked-pane painter as well as from here.
+`drawIndicatorSegments` draws straight index-to-index connectors in the pane's
+value space (the divergence line between two MACD pivots); a value-per-index
+line series cannot express those, because neighbouring segments may share a
+pivot bar. `getIndicatorPaneValueBounds` owns an oscillator pane's min/max:
+the long-standing 8% padding, plus pixel-solved room on whichever side a
+*visible* badge marker points to, so badges are never cut by the plot clip and
+a pane whose signals are scrolled out of view keeps its full plot height. Unlike the chrome it takes a **single** `ChartIndicatorPaintEnv`: both
 blocks run at the same point in the draw order, after the price-axis label stack
 and before the axis frame, so nothing forces the extends-a-narrower-env split.
 The `paneShowVolume && volumeArea.height > 0` guard stays at the call site, the
@@ -1292,15 +1299,46 @@ would have a model read the first row as the best symbol.
 The CSV and PDF export endpoints are deliberately not exposed: streamed binary
 does not fit a JSON tool result, and the paged tools cover the analytical need.
 
+## MACD Divergence
+
+The `macd-divergence` built-in in `app/procharts/lib/indicators.ts` is the oscillator-pane
+counterpart to the price-pane four-bar overlay: it stacks under the chart like RSI or the
+regular MACD, plots the same MACD/signal/histogram triple, and prints its BUY/SELL signals
+inside its own pane. One indicator belongs to exactly one pane, so the signals live where
+the indicator lives; the price chart keeps `macd-four-bar-divergence` for price-pane markers.
+
+Divergence is measured on the **MACD line**, not the histogram, so the connector lands on
+the plotted blue line. `calculateMacdDivergenceSignals` follows TradingView's Divergence
+Indicator: `findOscillatorPivots` applies Pine's `pivothigh`/`pivotlow` (left ties
+disqualify, right ties do not — the same asymmetry `calculatePivotPointsFromSeries` uses on
+price) over the nullable MACD series, each pivot is compared with the immediately preceding
+pivot of the same kind, and the pair must sit `period3`..`period4` bars apart. Regular
+bullish is a lower price low against a higher MACD low; regular bearish is a higher price
+high against a lower MACD high. Hidden divergence is deliberately not detected.
+
+Each signal produces one `IndicatorSegment` joining the two pivots and one badge
+`IndicatorMarker` on the confirming pivot — BUY below a pivot low, SELL above a pivot high.
+`confirmedIndex` records the bar where the right-hand pivot window closed, so a consumer
+that must not act on a forming pivot has the non-repainting bar without the chart having to
+delay the drawing. Inputs reuse the shared settings vocabulary: `fastPeriod`/`slowPeriod`/
+`signalPeriod` for the MACD, `period`/`period2` for the pivot lookback and
+`period3`/`period4` for the lookback range, with `tertiaryColor`/`quaternaryColor` as the
+BUY/SELL colors. Coverage in `tests/indicators.test.mts` compares the detector against an
+independent Pine-derived reference over three parameter sets plus hand-built bullish and
+bearish fixtures, and `tests/e2e/macd-divergence.spec.ts` proves the pane, the legend, the
+settings dialog and the painted badge/connector pixels.
+
 ## MACD Four-Bar Divergence
 
 The `macd-four-bar-divergence` built-in in `app/procharts/lib/indicators.ts` is a
-price-pane marker overlay, not a second MACD pane. It reuses the normal MACD source,
-fast/slow/signal lengths, oscillator MA type, and signal MA type, then passes that
-histogram to the pure `calculateMacdFourBarDivergenceMarkers` detector. The catalog
-entry therefore flows through the existing indicator picker, settings dialog, legend,
-saved-layout, and price-marker painter without adding React state, another request, or a
-new canvas rendering path.
+price-pane marker overlay, not a second MACD pane. The exact close/12/26/9 EMA math,
+four-bar event detector, 250-bar scanner history contract, freshness rules, and canonical
+two-hour grouping now live in the pure
+`packages/proscript/src/macd-four-bar-divergence.ts` core. The chart wrapper projects its
+events into colored price markers, while the market-data screen uses the same versioned
+core to classify the latest confirmation. The catalog entry still flows through the
+existing indicator picker, settings dialog, legend, saved-layout, and price-marker painter
+without adding React state or a new canvas rendering path.
 
 A histogram wave is one uninterrupted same-sign run, with zero on the positive side to
 match the MACD painter. Once the current run has four bars, its rolling four values are
@@ -1327,19 +1365,62 @@ edits the same chip while another timeframe remains independent. Catalog selecti
 condition, while clicking an existing chip edits that exact identity; each MACD remove control
 names the field, timeframe, and signal so parallel chips remain distinguishable without colliding
 with the edit button's accessible name.
-The shared detector returns `MacdFourBarDivergenceSignal` events containing both the
-confirmation index and the non-repainting marker. The chart still projects those events
-to markers, while the scanner tests the confirmation index against the latest candle — it
-never mistakes an earlier price-extreme anchor for an old signal.
+The shared detector returns events containing both the confirmation index and the
+non-repainting price-extreme index. The chart projects those events to markers, while the
+scanner tests the confirmation index against the latest candle — it never mistakes an
+earlier price-extreme anchor for an old signal.
 
-`scannerMacdDivergence.ts` rebuilds the histogram with the catalog entry's shipped
-12/26/9 EMA defaults and maps a latest-bar bullish event to `1`, bearish to `-1`, and no
-event to `0` under the synthetic `M4D[|timeframe]` key. `resolveScannerLocalSeries`
-collects one request per selected timeframe and reads a bounded 250-bar window from the canonical
-market-data lake. This path is intentionally separate from the scanner's direct-Alpaca cache:
-Alpaca's broad hourly pagination includes incompatible session/bucket semantics and cannot safely
-supply a complete interactive intraday scan. Stock keys come from `ScannerRow.id`, preserving the
-lake's Yahoo-normalized `BRK-B` key even though the UI displays `BRK.B`.
+`scannerMacdDivergence.ts` is the app adapter for that shared contract. A latest-bar
+bullish event is `1`, bearish is `-1`, and an evaluated candle with no event is `0` under
+the synthetic `M4D[|timeframe]` key. Stock keys come from `ScannerRow.id`, preserving the
+lake's Yahoo-normalized `BRK-B` key even though the UI displays `BRK.B`. The calculation
+is intentionally separate from the scanner's direct-Alpaca cache: Alpaca's broad hourly
+pagination has incompatible session/bucket semantics and cannot safely supply a complete
+interactive intraday scan.
+
+The internal `POST /screens/macd-divergence` boundary accepts only a canonical scanner
+`timeframe` plus a non-future epoch-millisecond `endTime`. It scans the service's immutable,
+versioned `symbols/us-stocks.txt` universe rather than the app's current filtered candidates,
+so identical users and filters share one market-wide result. A first pass reads only time,
+high, low, and close in 100-symbol batches with at most three database reads in parallel,
+then converts `120` from up to 500 canonical `1h` sources; every other timeframe uses a
+250-row tail. Histories with fewer than 44 derived bars or a stale final candle are excluded
+before cohort voting. The single global `asOf` is the most-covered final time across the
+remaining fixed-universe histories, with the newest time winning a tie; `diagnosticAsOf`
+separately preserves the best raw cohort when nothing is usable. Eligible histories newer
+than the selected cohort are re-read and sliced only if they contain that exact candle, so
+every emitted value describes the same `asOf`. Two-hour voting and alignment use the
+UTC-floored derived key, accept only complete pairs or real session-edge singletons, and
+never expose an incomplete source bucket.
+
+The endpoint returns no candle arrays. Its versioned compact result carries the settled
+cutoff, candle revision, universe identity, `asOf`, diagnostic date, coverage breakdown,
+and ordered `[symbol, -1 | 0 | 1]` tuples. A present `0` is a successfully evaluated neutral
+symbol; a missing tuple means that symbol had no fresh, sufficiently long history containing
+the exact global candle. This distinction is load-bearing: the app intersects the service
+tuples with its canonical candidate set and attaches zero as a real technical value, while
+absence excludes that candidate. Interactive scans report the resulting partial coverage;
+complete export/MCP scans still fail closed when any candidate is absent. `coverage.atAsOf`
+counts eligible first-pass tails already ending at the selected candle; `coverage.evaluated`
+additionally includes newer tails successfully re-read through that exact `asOf`.
+
+Migration `018_market_candle_revisions.sql` maintains a statement-level revision for every
+venue/interval insert, restatement, or deletion. Byte-identical conflict rows do not execute an
+update, so the ten-second live-tail poll cannot invalidate a scanner result without changing
+canonical OHLCV or provenance. The screen cache key includes the shared algorithm
+version, universe version, timeframe, settled cutoff, and that revision, so same-candle
+backfill progress invalidates an earlier partial result. A cold scan checks the revision
+again before publishing and retries once if writers moved it; another change returns a
+retryable 503 rather than caching a mixed revision. Successful compact promises use a
+16-entry, 15-minute process-local LRU and identical requests deduplicate; completed weekly and
+monthly reads use their fixed period-close cutoff rather than a caller-specific millisecond key.
+One process-wide gate serializes distinct cold scans, and Next requests selected MACD timeframes
+sequentially so each receives its full `MARKET_DATA_MACD_SCREEN_TIMEOUT_MS` budget (120 seconds by
+default). Each scan uses at most three database workers. On a batch error the pool stops assigning
+work and drains active reads before releasing the global gate. The HTTP boundary admits at most
+eight in-flight callers before returning a retryable 429. A query whose nontechnical filters already
+produce no stock candidates skips the endpoint entirely. Responses remain private/no-store; the LRU
+is only an internal computation cache.
 
 The internal `POST /candles/batch/v2` boundary accepts at most 200 unique symbols, 500 bars, and
 50,000 symbol×bar rows. It validates every field, applies a regular-US-session settlement cutoff
@@ -1352,7 +1433,8 @@ keeps the original cohort query plus a second indexed `limit`-row read ending at
 service-first deploy. Four distinct reads may run concurrently; identical versioned reads share
 one promise and excess work receives a retryable 429. Responses are private/no-store. Both
 endpoints are read-only: a missing or stale lake history is never silently replaced with a provider
-result.
+result. They remain the general candle-batch contract and the rollout-compatible path for older
+app versions; the normal MACD scanner no longer transfers those histories into Next.
 
 `services/market-data/scripts/backfill-us-market.sh` remains the locked, resumable full-US bootstrap
 path for every interval. `BUILD_IMAGE=0` lets maintenance reuse the image already produced by a
@@ -1365,19 +1447,13 @@ older-history loop: existing series receive at most the configured recent-tail w
 series receives one bounded window of at most 500 bars. Intraday, weekly, and monthly universe-wide
 maintenance still requires an explicitly capacity-approved producer.
 
-The app pins one `endTime` for the scan, chunks requests within the same 50,000-row budget, and
-caches MACD histories separately from all Alpaca-backed scanner series. It removes stale or
-short histories before cohort voting, then chooses the globally best-covered final candle across
-the evaluation-ready tails, again preferring the newest time on a tie. Histories that contain that
-exact candle are sliced to it; one stale chunk or even a stale plurality can no longer suppress a
-smaller current cohort. If no current cohort exists, the warning retains the raw diagnostic date
-while coverage remains zero. A symbol counts as covered only when it contains the selected candle
-and at least the 44 bars required to evaluate the default MACD. Interactive scans show exact partial
-coverage; complete export/MCP scans fail closed if any requested symbol is not evaluation-ready.
-The lake has no native 2-hour stock series, so `120` reads twice as many canonical `1h` sources and
-UTC-floors them using the lake's higher-hour convention before voting. DST-dependent session-edge
-singletons are accepted only when the adjacent hour belongs to a different UTC bucket; missing
-partners inside a bucket are omitted.
+The app pins one `endTime` across the selected MACD timeframes and accepts only a structurally
+complete response with the expected schema, algorithm, 250-bar contract, echoed timeframe,
+settled cutoff, universe counts, coverage invariants, unique canonical symbols, and tri-state
+values. It may request two timeframes concurrently, but distinct cold calculations serialize at
+the lake gate. The service-wide cohort deliberately does not change with the page's non-technical
+filters; the app computes its warning numerator only after intersecting that compact result with
+the filtered canonical candidates.
 
 Candidate selection strips the event filter until the local value exists, just like S/R and
 Supertrend, and attaches a value only to stock candidates that already pass every non-local

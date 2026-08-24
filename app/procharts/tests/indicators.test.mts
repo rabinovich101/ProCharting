@@ -20,6 +20,7 @@ import {
   calculateMacdSeries,
   calculateMacdFourBarDivergenceMarkers,
   calculateMacdFourBarDivergenceSignals,
+  calculateMacdDivergenceSignals,
   calculateStochasticRaw,
   calculateDmiSeries,
   calculateSupertrendSeries,
@@ -560,6 +561,201 @@ for (const invalidValue of [null, Number.NaN, Number.POSITIVE_INFINITY, Number.N
   assert(
     getIndicatorLegendSuffix(definition, definition.defaults) === '12 26 9',
     'MACD divergence legend exposes its MACD lengths'
+  );
+}
+
+// ---------- MACD regular divergence (oscillator pane, BUY/SELL) ----------
+
+// Independent reference: Pine's pivothigh/pivotlow plus TradingView's Divergence Indicator rule,
+// written straight from the docs rather than from lib/indicators.ts.
+const refMacdDivergence = (
+  candleSeries: Candle[],
+  macdLine: Array<number | null>,
+  leftBars: number,
+  rightBars: number,
+  minLookback: number,
+  maxLookback: number
+) => {
+  const pivotAt = (index: number, kind: 'high' | 'low') => {
+    const value = macdLine[index];
+    if (value === null || value === undefined) return false;
+    for (let offset = 1; offset <= leftBars; offset += 1) {
+      const neighbour = macdLine[index - offset];
+      if (neighbour === null || neighbour === undefined) return false;
+      if (kind === 'high' ? neighbour >= value : neighbour <= value) return false;
+    }
+    for (let offset = 1; offset <= rightBars; offset += 1) {
+      const neighbour = macdLine[index + offset];
+      if (neighbour === null || neighbour === undefined) return false;
+      if (kind === 'high' ? neighbour > value : neighbour < value) return false;
+    }
+    return true;
+  };
+
+  const found = (kind: 'high' | 'low') => {
+    const indexes: number[] = [];
+    for (let index = leftBars; index < macdLine.length - rightBars; index += 1) {
+      if (pivotAt(index, kind)) indexes.push(index);
+    }
+    return indexes;
+  };
+
+  const out: Array<{ direction: string; fromIndex: number; toIndex: number; confirmedIndex: number }> = [];
+  const scan = (kind: 'high' | 'low') => {
+    const indexes = found(kind);
+    for (let i = 1; i < indexes.length; i += 1) {
+      const previous = indexes[i - 1];
+      const current = indexes[i];
+      const distance = current - previous;
+      if (distance < minLookback || distance > maxLookback) continue;
+
+      const oscPrevious = macdLine[previous]!;
+      const oscCurrent = macdLine[current]!;
+      const diverges =
+        kind === 'low'
+          ? oscCurrent > oscPrevious && candleSeries[current].low < candleSeries[previous].low
+          : oscCurrent < oscPrevious && candleSeries[current].high > candleSeries[previous].high;
+      if (!diverges) continue;
+
+      out.push({
+        direction: kind === 'low' ? 'bullish' : 'bearish',
+        fromIndex: previous,
+        toIndex: current,
+        confirmedIndex: current + rightBars,
+      });
+    }
+  };
+
+  scan('low');
+  scan('high');
+  return out.sort((a, b) => a.toIndex - b.toIndex);
+};
+
+{
+  const macd = calculateMacdSeries(closes, 12, 26, 9, 'EMA', 'EMA');
+  ([
+    [5, 5, 5, 60],
+    [3, 2, 2, 30],
+    [8, 8, 10, 120],
+  ] as Array<[number, number, number, number]>).forEach(([left, right, minLookback, maxLookback]) => {
+    const actual = calculateMacdDivergenceSignals(
+      candles,
+      macd.macd,
+      left,
+      right,
+      minLookback,
+      maxLookback
+    );
+    const expected = refMacdDivergence(candles, macd.macd, left, right, minLookback, maxLookback);
+    const label = `MACD divergence ${left}/${right}/${minLookback}/${maxLookback}`;
+
+    assert(actual.length === expected.length, `${label}: ${actual.length} signals != ${expected.length}`);
+    assert(actual.length > 0, `${label}: reference itself finds signals on the fixture`);
+    actual.forEach((signal, index) => {
+      const reference = expected[index];
+      if (!reference) return;
+      assert(
+        signal.direction === reference.direction &&
+          signal.fromIndex === reference.fromIndex &&
+          signal.toIndex === reference.toIndex &&
+          signal.confirmedIndex === reference.confirmedIndex,
+        `${label}: signal ${index} ${JSON.stringify(signal)} != ${JSON.stringify(reference)}`
+      );
+      assert(
+        signal.fromValue === macd.macd[reference.fromIndex] &&
+          signal.toValue === macd.macd[reference.toIndex],
+        `${label}: signal ${index} anchors to the MACD pivot values`
+      );
+    });
+  });
+}
+
+{
+  // Hand-built: MACD lows rise (-5 → -2) while price lows fall (100 → 90) — regular bullish.
+  const macdLine = [0, -1, -5, -1, 0, 1, 0, -1, -2, -1, 0, 1];
+  const priceLows = [110, 105, 100, 105, 110, 115, 112, 100, 90, 95, 100, 105];
+  const fixture = makeDivergenceCandles(priceLows);
+  const bullish = calculateMacdDivergenceSignals(fixture, macdLine, 2, 2, 2, 60);
+  assert(bullish.length === 1, `bullish fixture yields one signal, got ${bullish.length}`);
+  assert(bullish[0]?.direction === 'bullish', 'hand-built fixture is a bullish divergence');
+  assert(bullish[0]?.fromIndex === 2 && bullish[0]?.toIndex === 8, 'bullish divergence joins the two MACD lows');
+  assert(bullish[0]?.confirmedIndex === 10, 'bullish signal confirms rightBars after its pivot');
+
+  // Same pivots, but price also makes a higher low: no divergence.
+  const alignedLows = [110, 105, 100, 105, 110, 115, 112, 105, 102, 106, 110, 115];
+  assert(
+    calculateMacdDivergenceSignals(makeDivergenceCandles(alignedLows), macdLine, 2, 2, 2, 60).length === 0,
+    'agreeing price and MACD lows produce no signal'
+  );
+
+  // The pivots sit 6 bars apart, so a max lookback of 5 rejects them.
+  assert(
+    calculateMacdDivergenceSignals(fixture, macdLine, 2, 2, 2, 5).length === 0,
+    'divergence beyond the max lookback range is rejected'
+  );
+  assert(
+    calculateMacdDivergenceSignals(fixture, macdLine, 2, 2, 7, 60).length === 0,
+    'divergence closer than the min lookback range is rejected'
+  );
+}
+
+{
+  // Mirror image: MACD highs fall while price highs rise — regular bearish.
+  const macdLine = [0, 1, 5, 1, 0, -1, 0, 1, 2, 1, 0, -1];
+  const priceLows = [100, 105, 110, 105, 100, 95, 98, 110, 120, 115, 110, 105];
+  const bearish = calculateMacdDivergenceSignals(makeDivergenceCandles(priceLows), macdLine, 2, 2, 2, 60);
+  assert(bearish.length === 1, `bearish fixture yields one signal, got ${bearish.length}`);
+  assert(bearish[0]?.direction === 'bearish', 'hand-built fixture is a bearish divergence');
+  assert(bearish[0]?.fromIndex === 2 && bearish[0]?.toIndex === 8, 'bearish divergence joins the two MACD highs');
+}
+
+{
+  const definition = getIndicatorDefinition('macd-divergence');
+  assert(definition.pane === 'oscillator', 'MACD Divergence stacks in its own pane like RSI');
+  assert(definition.category === 'Momentum', 'MACD Divergence is filed under Momentum');
+  assert(
+    getIndicatorLegendSuffix(definition, definition.defaults) === '12 26 9 5 5',
+    'MACD Divergence legend exposes MACD lengths and pivot bars'
+  );
+  assert(
+    getIndicatorSettingLabel(definition.formula, 'period') === 'Pivot lookback left',
+    'MACD Divergence names its pivot inputs'
+  );
+  assert(
+    getIndicatorColorLabel(definition.formula, 'tertiaryColor') === 'Bullish (BUY) color',
+    'MACD Divergence labels its BUY color'
+  );
+
+  const computed = computeIndicatorSeries(
+    { id: 'macd-divergence-test', definitionId: 'macd-divergence', visible: true, settings: { ...definition.defaults } },
+    candles
+  );
+  assert(computed.lines.length === 2, 'MACD Divergence plots the MACD and signal lines');
+  assert(computed.histogram !== undefined, 'MACD Divergence plots the histogram');
+  assert((computed.markers?.length ?? 0) > 0, 'MACD Divergence emits BUY/SELL markers');
+  assert(
+    computed.segments?.length === computed.markers?.length,
+    'every divergence marker has its connector segment'
+  );
+  assert(
+    computed.markers?.every((marker) => marker.text === 'BUY' || marker.text === 'SELL') === true,
+    'markers are labelled BUY or SELL'
+  );
+  assert(
+    computed.markers?.every(
+      (marker) =>
+        (marker.text === 'BUY' && marker.position === 'below') ||
+        (marker.text === 'SELL' && marker.position === 'above')
+    ) === true,
+    'BUY sits under its pivot low and SELL above its pivot high'
+  );
+  assert(
+    computed.segments?.every(
+      (segment, index) =>
+        segment.toIndex === computed.markers?.[index]?.index &&
+        segment.toValue === computed.markers?.[index]?.price
+    ) === true,
+    'each segment ends on the bar its badge marks'
   );
 }
 

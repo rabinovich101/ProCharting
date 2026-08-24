@@ -5,7 +5,12 @@
 import assert from 'node:assert/strict';
 
 import type { Candle } from '../lib/indicators';
-import { isLakeCandleBatchResultForRequest, parseLakeCandleBatchPayload } from '../lib/market-data';
+import {
+  isLakeCandleBatchResultForRequest,
+  isLakeMacdDivergenceScreenResultForRequest,
+  parseLakeCandleBatchPayload,
+  parseLakeMacdDivergenceScreenPayload,
+} from '../lib/market-data';
 import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_INDICATOR_TIMEFRAMES,
@@ -34,6 +39,7 @@ import {
   scannerMacdCanonicalStockSymbol,
   scannerMacdDivergenceValues,
 } from '../lib/scannerMacdDivergence';
+import { MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION } from '../../../packages/proscript/src/macd-four-bar-divergence';
 
 const makeCandles = (lows: number[], highs = lows.map((low) => low + 20)): Candle[] =>
   lows.map((low, index) => ({
@@ -227,6 +233,104 @@ for (const malformed of [
   { ...validBatchPayload, asOf: null, coverage: 0 },
 ]) {
   assert.equal(parseLakeCandleBatchPayload(malformed), null, 'malformed batch data fails closed');
+}
+
+const screenSettledEndTime = batchNewerTime;
+const validScreenPayload = {
+  schemaVersion: 1,
+  algorithmVersion: MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION,
+  scanComplete: true,
+  timeframe: '1D',
+  historyBars: SCANNER_MACD_DIVERGENCE_HISTORY_BARS,
+  settledEndTime: screenSettledEndTime,
+  candleRevision: 42,
+  asOf: batchAsOf,
+  diagnosticAsOf: batchNewerTime,
+  universe: { version: 'us-stocks-test-v1', hash: 'test-universe-hash', total: 3 },
+  coverage: {
+    withHistory: 3,
+    insufficientBars: 1,
+    stale: 0,
+    eligible: 2,
+    atAsOf: 1,
+    evaluated: 2,
+    failed: 0,
+  },
+  values: [
+    ['BRK-B', 1],
+    ['NEW', 0],
+  ],
+};
+assert.deepEqual(parseLakeMacdDivergenceScreenPayload(validScreenPayload), validScreenPayload);
+const parsedScreenPayload = parseLakeMacdDivergenceScreenPayload(validScreenPayload)!;
+assert.equal(
+  isLakeMacdDivergenceScreenResultForRequest(parsedScreenPayload, {
+    timeframe: '1D',
+    endTime: screenSettledEndTime,
+  }),
+  true,
+);
+assert.equal(
+  isLakeMacdDivergenceScreenResultForRequest(parsedScreenPayload, {
+    timeframe: '1W',
+    endTime: screenSettledEndTime,
+  }),
+  false,
+  'a compact screen for another timeframe fails closed',
+);
+assert.equal(
+  isLakeMacdDivergenceScreenResultForRequest(parsedScreenPayload, {
+    timeframe: '1D',
+    endTime: screenSettledEndTime - 1,
+  }),
+  false,
+  'a response settled after the requested observation time fails closed',
+);
+
+for (const malformed of [
+  { ...validScreenPayload, schemaVersion: 2 },
+  { ...validScreenPayload, algorithmVersion: 'outdated-detector' },
+  { ...validScreenPayload, scanComplete: false },
+  { ...validScreenPayload, timeframe: '2H' },
+  { ...validScreenPayload, historyBars: SCANNER_MACD_DIVERGENCE_HISTORY_BARS - 1 },
+  { ...validScreenPayload, settledEndTime: 0 },
+  { ...validScreenPayload, asOf: screenSettledEndTime + 1 },
+  { ...validScreenPayload, coverage: { ...validScreenPayload.coverage, withHistory: 4 } },
+  {
+    ...validScreenPayload,
+    coverage: { ...validScreenPayload.coverage, insufficientBars: 0 },
+  },
+  { ...validScreenPayload, coverage: { ...validScreenPayload.coverage, atAsOf: 3 } },
+  { ...validScreenPayload, coverage: { ...validScreenPayload.coverage, failed: 1 } },
+  { ...validScreenPayload, values: [['BRK-B', 1]] },
+  {
+    ...validScreenPayload,
+    values: [
+      ['BRK-B', 1],
+      ['BRK-B', 0],
+    ],
+  },
+  {
+    ...validScreenPayload,
+    values: [
+      ['brk-b', 1],
+      ['NEW', 0],
+    ],
+  },
+  {
+    ...validScreenPayload,
+    values: [
+      ['BRK-B', 2],
+      ['NEW', 0],
+    ],
+  },
+  { ...validScreenPayload, asOf: null },
+]) {
+  assert.equal(
+    parseLakeMacdDivergenceScreenPayload(malformed),
+    null,
+    'malformed or partial compact MACD screen data fails closed',
+  );
 }
 
 const makeHourlyCandles = (times: number[]): Candle[] =>

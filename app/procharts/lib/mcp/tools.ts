@@ -254,7 +254,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     throw new Error('Scanner data is temporarily unavailable for the requested asset groups.');
   }
 
-  const local = await resolveScannerLocalSeries(rows, query);
+  const local = await resolveScannerLocalSeries(rows, query, { complete: true });
   const { rows: matched, total } = applyScannerQuery(local.rows, query);
   const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
   return {
