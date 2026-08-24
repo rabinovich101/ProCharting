@@ -107,6 +107,7 @@ import {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
+  MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,
@@ -973,7 +974,7 @@ function ScannerWorkspace() {
         MACD_DIVERGENCE_SIGNAL_LABELS[
           filter.value as keyof typeof MACD_DIVERGENCE_SIGNAL_LABELS
         ] ?? filter.value;
-      return `MACD 4-Bar Divergence ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} · ${signal}`;
+      return `${FILTER_LABELS[filter.field]} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} · ${signal}`;
     }
     if (isScannerSupertrendField(filter.field)) {
       const scope = filter.allTimeframes
@@ -1730,7 +1731,7 @@ function ScannerWorkspace() {
                                 <label className={styles.editorField}>
                                   <span>Signal</span>
                                   <select
-                                    aria-label="MACD 4-Bar Divergence signal"
+                                    aria-label={`${FILTER_LABELS[editingField]} signal`}
                                     value={editingValue}
                                     onChange={(event) => setEditingValue(event.target.value)}
                                     autoFocus
@@ -1745,7 +1746,7 @@ function ScannerWorkspace() {
                                 <label className={styles.editorField}>
                                   <span>Timeframe</span>
                                   <select
-                                    aria-label="MACD 4-Bar Divergence timeframe"
+                                    aria-label={`${FILTER_LABELS[editingField]} timeframe`}
                                     value={editingTimeframe}
                                     onChange={(event) =>
                                       changeEditingTimeframe(
@@ -1762,10 +1763,7 @@ function ScannerWorkspace() {
                                 </label>
                               </div>
                               <p className={styles.numericHint}>
-                                Matches only when the chart&apos;s strict four-bar divergence first
-                                confirms on the latest candle. Uses the built-in MACD defaults:
-                                close, 12/26/9, EMA/EMA. Available on every scanner timeframe from 1
-                                minute through 1 month.
+                                {MACD_DIVERGENCE_HINTS[editingField]}
                               </p>
                             </>
                           ) : isScannerSupertrendField(editingField) ? (

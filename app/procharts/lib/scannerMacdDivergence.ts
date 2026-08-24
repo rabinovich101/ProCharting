@@ -80,9 +80,7 @@ export const scannerMacdDivergenceValues = (
   if (candles.length < SCANNER_MACD_DIVERGENCE_MINIMUM_BARS) return {};
   const histogram = calculateMacdFourBarHistogram(candles.map((candle) => candle.close));
   return {
-    [scannerMacdDivergenceColumn(request.timeframe)]: latestMacdFourBarDivergenceValue(
-      candles,
-      histogram,
-    ),
+    [scannerMacdDivergenceColumn(request.field, request.timeframe)]:
+      latestMacdFourBarDivergenceValue(candles, histogram),
   };
 };

@@ -1328,6 +1328,36 @@ independent Pine-derived reference over three parameter sets plus hand-built bul
 bearish fixtures, and `tests/e2e/macd-divergence.spec.ts` proves the pane, the legend, the
 settings dialog and the painted badge/connector pixels.
 
+### Scanner field
+
+The stock scanner exposes the same event as the `macdDivergence` field, deliberately kept
+separate from `macdFourBarDivergence` — the two screen unrelated signals, so they carry
+distinct labels, distinct help copy, distinct series prefixes (`MPD[|timeframe]` versus
+`M4D[|timeframe]`), and distinct filter identities. Both chips can sit on the rail at the
+same timeframe, and editing or removing one leaves the other untouched.
+`ScannerMacdDivergenceField` is the union of the two; `isScannerMacdDivergenceField` keeps
+the shared UI, validation, and normalization generic, while
+`isScannerMacdPivotDivergenceField` and `isScannerMacdFourBarDivergenceField` route each to
+its own backend. `scannerMacdDivergenceColumn` and `ScannerMacdDivergenceRequest` are keyed
+by field as well as timeframe, so the two can never collide in `ScannerRow.technicals`.
+
+The two backends differ. The four-bar signal is served full-universe by the market-data
+lake screen; the pivot signal is rebuilt locally in `lib/scannerMacdPivotDivergence.ts`
+from the scanner's own cached Alpaca bars, on the same local-series path as Supertrend and
+the level filters — it needs no external service, and it inherits that path's warm-up and
+candidate-limit behavior. `requiredMacdPivotDivergenceBars` asks for the MACD warm-up plus
+a full `maxLookback` pivot pair with windows on either side.
+
+Settings track the chart indicator's shipped defaults (close, 12/26/9, EMA/EMA, pivots
+5/5, 5-60 bars apart), so a scanner hit is exactly the badge the chart paints; a unit test
+asserts that against `INDICATOR_DEFINITIONS` so the two cannot drift. Semantics match the
+four-bar chip: only the bar where `confirmedIndex` lands reports a signal — `1` for buy,
+`-1` for sell, `0` for an evaluated bar with no event — so "Buy signal now" is literal and
+a confirmed signal goes quiet once newer bars arrive. `tests/scanner-macd-pivot-divergence.test.mts`
+walks synthetic bullish and bearish series bar by bar against the indicator's own signal
+list, gated on those series actually producing divergences, and
+`tests/e2e/scanner.spec.ts` proves the two chips coexist independently.
+
 ## MACD Four-Bar Divergence
 
 The `macd-four-bar-divergence` built-in in `app/procharts/lib/indicators.ts` is a

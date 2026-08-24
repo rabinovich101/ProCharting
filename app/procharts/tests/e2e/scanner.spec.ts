@@ -52,6 +52,10 @@ const rows = [
       M4D: 1,
       'M4D|120': 0,
       'M4D|1W': 0,
+      // The pivot divergence is a separate signal: Apple's daily is a sell, so the two
+      // MACD chips can be told apart when both are on the rail.
+      MPD: -1,
+      'MPD|120': 0,
       // BB(50) on 1h is 10% wide from lower to upper, inside the manual 5%-15% band.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 200,
@@ -143,6 +147,9 @@ const rows = [
       M4D: 0,
       'M4D|120': -1,
       'M4D|1W': -1,
+      // NVIDIA's pivot divergence mirrors Apple's, so each chip selects a different row.
+      MPD: 1,
+      'MPD|120': 0,
       // NVIDIA's wider BB(50) spread falls outside the same 5%-15% comparison.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 170,
@@ -2030,6 +2037,88 @@ test('filters MACD four-bar buy and sell signals confirming now', async ({ page 
   await expect(sellChip).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+});
+
+test('filters MACD pivot divergence separately from the four-bar signal', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'MACD Divergence');
+  const editor = page.getByRole('dialog', { name: 'MACD Divergence filter' });
+  const signal = editor.getByRole('combobox', { name: 'MACD Divergence signal' });
+  const timeframe = editor.getByRole('combobox', { name: 'MACD Divergence timeframe' });
+  await expect(signal).toHaveValue('buy');
+  await expect(signal.locator('option')).toHaveText(['Buy signal now', 'Sell signal now']);
+  await expect(timeframe).toHaveValue('1D');
+  // The pivot chip explains its own rule rather than the four-bar one.
+  await expect(editor.getByText(/lower price low against a higher MACD low/)).toBeVisible();
+
+  const sellRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('filters')?.includes('macdDivergence') === true
+    );
+  });
+  await signal.selectOption('sell');
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  expect(JSON.parse(new URL((await sellRequest).url()).searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'macdDivergence', operator: 'is', value: 'sell', timeframe: '1D' },
+  ]);
+
+  // Apple's daily pivot signal is a sell; NVIDIA's is a buy.
+  const pivotChip = page.getByRole('button', {
+    name: 'MACD Divergence 1D · Sell signal now',
+    exact: true,
+  });
+  await expect(pivotChip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // The four-bar chip is a different field, so both sit on the rail at the same timeframe.
+  await addScannerFilter(page, 'MACD 4-Bar Divergence');
+  const fourBarEditor = page.getByRole('dialog', { name: 'MACD 4-Bar Divergence filter' });
+  const bothRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.length === 2;
+  });
+  await fourBarEditor.getByRole('button', { name: 'Apply' }).click();
+  expect(JSON.parse(new URL((await bothRequest).url()).searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'macdDivergence', operator: 'is', value: 'sell', timeframe: '1D' },
+    { field: 'macdFourBarDivergence', operator: 'is', value: 'buy', timeframe: '1D' },
+  ]);
+
+  const fourBarChip = page.getByRole('button', {
+    name: 'MACD 4-Bar Divergence 1D · Buy signal now',
+    exact: true,
+  });
+  await expect(pivotChip).toBeVisible();
+  await expect(fourBarChip).toBeVisible();
+  // Apple satisfies both: a pivot sell and a four-bar buy on the daily.
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  // Removing one chip must leave the other untouched.
+  const removePivotRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.length === 1 && filters[0]?.field === 'macdFourBarDivergence';
+  });
+  await page
+    .getByRole('button', {
+      name: 'Remove MACD Divergence filter · 1D · Sell signal now',
+      exact: true,
+    })
+    .click();
+  await removePivotRequest;
+  await expect(pivotChip).toHaveCount(0);
+  await expect(fourBarChip).toBeVisible();
 });
 
 test('screens the first Supertrend candle and an all-timeframe alignment', async ({ page }) => {

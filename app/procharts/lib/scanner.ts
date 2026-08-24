@@ -123,6 +123,7 @@ export const SCANNER_FILTER_FIELDS = [
   'rsi',
   'macd',
   'macdFourBarDivergence',
+  'macdDivergence',
   'adx',
   'atr',
   'atrPercent',
@@ -230,7 +231,16 @@ export const SCANNER_INDICATOR_TIMEFRAMES = [
 export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
 export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
 
-export type ScannerMacdDivergenceField = 'macdFourBarDivergence';
+/**
+ * Two unrelated MACD divergence signals, deliberately kept as separate fields:
+ * `macdFourBarDivergence` is the histogram-wave event served full-universe by the lake,
+ * `macdDivergence` is the chart indicator's pivot divergence rebuilt from local bars.
+ */
+export const SCANNER_MACD_DIVERGENCE_FIELDS = [
+  'macdFourBarDivergence',
+  'macdDivergence',
+] as const;
+export type ScannerMacdDivergenceField = (typeof SCANNER_MACD_DIVERGENCE_FIELDS)[number];
 export const SCANNER_MACD_DIVERGENCE_SIGNALS = ['buy', 'sell'] as const;
 export type ScannerMacdDivergenceSignal = (typeof SCANNER_MACD_DIVERGENCE_SIGNALS)[number];
 export const SCANNER_MACD_DIVERGENCE_TIMEFRAMES = SCANNER_INDICATOR_TIMEFRAMES;
@@ -243,7 +253,18 @@ export const isScannerMacdDivergenceTimeframe = (
 
 export const isScannerMacdDivergenceField = (
   value: ScannerFilterField,
-): value is ScannerMacdDivergenceField => value === 'macdFourBarDivergence';
+): value is ScannerMacdDivergenceField =>
+  SCANNER_MACD_DIVERGENCE_FIELDS.includes(value as ScannerMacdDivergenceField);
+
+/** Served by the canonical market-data lake screen. */
+export const isScannerMacdFourBarDivergenceField = (
+  value: ScannerFilterField,
+): value is 'macdFourBarDivergence' => value === 'macdFourBarDivergence';
+
+/** Rebuilt locally from cached bars, like Supertrend and the level filters. */
+export const isScannerMacdPivotDivergenceField = (
+  value: ScannerFilterField,
+): value is 'macdDivergence' => value === 'macdDivergence';
 
 export type ScannerSupertrendField = 'supertrend';
 export type ScannerSupertrendDirection = ScannerCrossDirection;
@@ -394,9 +415,17 @@ export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16;
 const indicatorTimeframeSuffix = (timeframe?: string) =>
   !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
 
-/** Synthetic local-series key for a latest-bar MACD four-bar divergence event. */
-export const scannerMacdDivergenceColumn = (timeframe?: string): string =>
-  `M4D${indicatorTimeframeSuffix(timeframe)}`;
+/** Distinct series prefixes, so the two divergence signals can be filtered side by side. */
+const MACD_DIVERGENCE_COLUMN_PREFIXES: Record<ScannerMacdDivergenceField, string> = {
+  macdFourBarDivergence: 'M4D',
+  macdDivergence: 'MPD',
+};
+
+/** Synthetic local-series key for a latest-bar MACD divergence event. */
+export const scannerMacdDivergenceColumn = (
+  field: ScannerMacdDivergenceField,
+  timeframe?: string,
+): string => `${MACD_DIVERGENCE_COLUMN_PREFIXES[field]}${indicatorTimeframeSuffix(timeframe)}`;
 
 /**
  * The TradingView scan column serving a Change % filter on a non-default timeframe
@@ -1149,6 +1178,7 @@ export interface ScannerSupertrendRequest {
 }
 
 export interface ScannerMacdDivergenceRequest {
+  field: ScannerMacdDivergenceField;
   timeframe: ScannerMacdDivergenceTimeframe;
 }
 
@@ -1499,18 +1529,23 @@ export const collectScannerSupertrendRequests = (
   return Array.from(requests.values());
 };
 
-/** One default-settings MACD divergence calculation per requested timeframe. */
+/**
+ * One default-settings MACD divergence calculation per requested field and timeframe.
+ * `include` narrows to a single signal, because the two are served by different backends.
+ */
 export const collectScannerMacdDivergenceRequests = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
+  include: (field: ScannerFilterField) => boolean = isScannerMacdDivergenceField,
 ): ScannerMacdDivergenceRequest[] => {
-  const requests = new Map<ScannerMacdDivergenceTimeframe, ScannerMacdDivergenceRequest>();
+  const requests = new Map<string, ScannerMacdDivergenceRequest>();
   for (const filter of fieldFilters) {
     if (!isScannerMacdDivergenceField(filter.field) || !isScannerFieldFilterActive(filter)) {
       continue;
     }
+    if (!include(filter.field)) continue;
     const timeframe = scannerLevelTimeframe(filter);
     if (!isScannerMacdDivergenceTimeframe(timeframe)) continue;
-    requests.set(timeframe, { timeframe });
+    requests.set(`${filter.field}:${timeframe}`, { field: filter.field, timeframe });
   }
   return Array.from(requests.values());
 };
@@ -1539,9 +1574,10 @@ export const resolveScannerSupertrendAge = (
 
 export const resolveScannerMacdDivergenceSignal = (
   row: ScannerRow,
+  field: ScannerMacdDivergenceField,
   timeframe: ScannerIndicatorTimeframe,
 ): ScannerMacdDivergenceSignal | undefined => {
-  const value = row.technicals?.[scannerMacdDivergenceColumn(timeframe)];
+  const value = row.technicals?.[scannerMacdDivergenceColumn(field, timeframe)];
   return value === 1 ? 'buy' : value === -1 ? 'sell' : undefined;
 };
 
@@ -2048,7 +2084,10 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
   if (!isScannerFieldFilterActive(filter)) return true;
   if (isScannerMacdDivergenceField(filter.field)) {
-    return resolveScannerMacdDivergenceSignal(row, scannerLevelTimeframe(filter)) === filter.value;
+    return (
+      resolveScannerMacdDivergenceSignal(row, filter.field, scannerLevelTimeframe(filter)) ===
+      filter.value
+    );
   }
   if (isScannerSupertrendField(filter.field)) {
     return matchesScannerSupertrendFilter(row, filter);
