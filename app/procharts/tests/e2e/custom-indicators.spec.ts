@@ -102,6 +102,22 @@ const installAppMocks = async (page: Page, catalog: MockSharedCatalog) => {
   );
 
   await page.route(
+    (url) => url.pathname === '/rest/v1/chart_layouts',
+    async (route) => {
+      const method = route.request().method();
+      if (method === 'GET') {
+        await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+        return;
+      }
+      if (method === 'POST') {
+        await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+        return;
+      }
+      await route.fulfill({ body: '', status: 204 });
+    },
+  );
+
+  await page.route(
     (url) => url.pathname === '/api/binance/tickers',
     async (route) => {
       await route.fulfill({
