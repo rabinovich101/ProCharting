@@ -1018,6 +1018,26 @@ export const calculateDonchianSeries = (candles: Candle[], period: number) => {
   return { upper, lower, middle };
 };
 
+/**
+ * Keltner Channels: an EMA basis with an ATR envelope. Extracted from the chart's inline `keltner`
+ * case so the scanner reads the same three lines the chart draws.
+ */
+export const calculateKeltnerSeries = (
+  candles: Candle[],
+  values: number[],
+  period: number,
+  atrPeriod: number,
+  multiplier: number
+) => {
+  const basis = exponentialMovingAverageValues(values, period);
+  const atr = averageTrueRangeValues(candles, atrPeriod);
+  return {
+    basis,
+    upper: combineSeries(basis, atr, (b, a) => b + a * multiplier),
+    lower: combineSeries(basis, atr, (b, a) => b - a * multiplier),
+  };
+};
+
 export const calculateSupertrendSeries = (candles: Candle[], atrPeriod: number, factor: number) => {
   const atr = averageTrueRangeValues(candles, atrPeriod);
   const upperBand = emptySeries(candles.length);

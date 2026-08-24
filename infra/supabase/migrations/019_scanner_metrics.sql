@@ -42,7 +42,7 @@ create table if not exists public.scanner_metrics (
   -- Indexed scalars are GENERATED from `values` rather than written alongside it, so a hot column
   -- and the metric it indexes cannot drift apart.
   quote_volume double precision generated always as (close * volume) stored,
-  change_percent double precision generated always as ((values ->> 'change_percent')::double precision) stored,
+  change_percent double precision generated always as ((values ->> 'change')::double precision) stored,
   relative_volume double precision generated always as ((values ->> 'relative_volume_10d_calc')::double precision) stored,
   rsi double precision generated always as ((values ->> 'RSI')::double precision) stored,
   adx double precision generated always as ((values ->> 'ADX')::double precision) stored,

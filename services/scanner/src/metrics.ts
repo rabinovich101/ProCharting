@@ -1,0 +1,347 @@
+import {
+  SCANNER_INDICATOR_LENGTHS,
+  SCANNER_INDICATOR_LINES,
+  averageTrueRangeValues,
+  calculateBollingerBands,
+  calculateDmiSeries,
+  calculateDonchianSeries,
+  calculateIchimokuSeries,
+  calculateKeltnerSeries,
+  calculateMacdSeries,
+  calculateParabolicSarValues,
+  calculateSupertrendSeries,
+  calculateRsiValues,
+  calculateVwapValues,
+  exponentialMovingAverageValues,
+  hullMovingAverageValues,
+  scannerIndicatorColumn,
+  simpleMovingAverageValues,
+  volumeWeightedMovingAverageValues,
+  type Candle,
+  type ScannerIndicatorField,
+  type Series,
+} from '../../../packages/scanner-core/src/index.ts';
+
+/**
+ * Indicator settings are the chart's shipped defaults, taken from `INDICATOR_DEFINITIONS`. That is
+ * the whole point of the shared core: a scanner hit describes the same event the chart draws, so
+ * these must never be tuned independently. Changing one is a `SCANNER_ALGO_VERSION` bump.
+ */
+const DEFAULTS = {
+  bollingerStdDev: 2,
+  donchianPeriod: 20,
+  keltnerPeriod: 20,
+  keltnerAtrPeriod: 10,
+  keltnerMultiplier: 2,
+  ichimokuConversion: 9,
+  ichimokuBase: 26,
+  ichimokuSpanB: 52,
+  ichimokuDisplacement: 26,
+  psarStart: 0.02,
+  psarIncrement: 0.02,
+  psarMax: 0.2,
+  adxDiPeriod: 14,
+  adxSmoothing: 14,
+  atrPeriod: 14,
+  macdFast: 12,
+  macdSlow: 26,
+  macdSignal: 9,
+  vwmaPeriod: 20,
+  supertrendAtrPeriod: 10,
+  supertrendFactor: 3,
+} as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Calendar windows for the performance columns, which are timeframe-independent by definition. */
+const PERFORMANCE_WINDOWS: ReadonlyArray<readonly [string, number]> = [
+  ['Perf.W', 7 * DAY_MS],
+  ['Perf.1M', 30 * DAY_MS],
+  ['Perf.3M', 91 * DAY_MS],
+  ['Perf.6M', 182 * DAY_MS],
+  ['Perf.Y', 365 * DAY_MS],
+];
+
+export interface SeriesMetrics {
+  asOf: number;
+  bars: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  values: Record<string, number>;
+  previousValues: Record<string, number>;
+}
+
+const finite = (value: number | null | undefined): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/** Writes a key only when the value is a real number, so absence means "not computable here". */
+const put = (target: Record<string, number>, key: string, value: number | null | undefined) => {
+  const parsed = finite(value);
+  if (parsed !== null) target[key] = parsed;
+};
+
+/** The last and second-to-last defined values of a computed series. */
+const tail = (series: Series): { last: number | null; previous: number | null } => ({
+  last: finite(series[series.length - 1]),
+  previous: finite(series[series.length - 2]),
+});
+
+const putSeries = (
+  values: Record<string, number>,
+  previous: Record<string, number>,
+  key: string,
+  series: Series,
+) => {
+  const { last, previous: prior } = tail(series);
+  put(values, key, last);
+  put(previous, key, prior);
+};
+
+const column = (field: ScannerIndicatorField, length?: string, line?: string) =>
+  scannerIndicatorColumn(field, length, undefined, 0, line);
+
+/**
+ * The percentage change from the close `windowMs` of wall-clock earlier — the first bar at or
+ * before that instant, so a holiday or a halted session shifts the anchor rather than dropping the
+ * figure. Returns null when the history does not reach back that far, which is a real distinction:
+ * a young listing has no one-year performance, it does not have zero.
+ */
+const performanceOver = (candles: Candle[], asOf: number, windowMs: number): number | null => {
+  const target = asOf - windowMs;
+  let anchor: Candle | null = null;
+  for (let index = candles.length - 1; index >= 0; index -= 1) {
+    const candle = candles[index]!;
+    if (candle.time <= target) {
+      anchor = candle;
+      break;
+    }
+  }
+  if (!anchor || anchor.close <= 0) return null;
+  const close = candles[candles.length - 1]!.close;
+  return ((close - anchor.close) / anchor.close) * 100;
+};
+
+const performanceYtd = (candles: Candle[], asOf: number): number | null => {
+  const yearStart = Date.UTC(new Date(asOf).getUTCFullYear(), 0, 1);
+  let anchor: Candle | null = null;
+  for (const candle of candles) {
+    if (candle.time >= yearStart) {
+      anchor = candle;
+      break;
+    }
+  }
+  // The opening bar of the year is the anchor, so the figure is measured from its open rather than
+  // from a close that already contains part of the year's move.
+  if (!anchor || anchor.open <= 0) return null;
+  const close = candles[candles.length - 1]!.close;
+  return ((close - anchor.open) / anchor.open) * 100;
+};
+
+const averageOfLast = (values: readonly number[], period: number): number | null => {
+  if (values.length < period || period <= 0) return null;
+  let total = 0;
+  for (let index = values.length - period; index < values.length; index += 1) {
+    total += values[index]!;
+  }
+  return total / period;
+};
+
+/**
+ * Every precomputable metric for one series at its latest settled candle.
+ *
+ * Returns null when the history is too short to describe anything: a single bar has no change, no
+ * average and no indicator, and writing zeros for it would make an empty series look like a flat
+ * one to every filter.
+ */
+export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null => {
+  if (candles.length < 2) return null;
+
+  const last = candles[candles.length - 1]!;
+  const prior = candles[candles.length - 2]!;
+  const closes = candles.map((candle) => candle.close);
+  const volumes = candles.map((candle) => candle.volume);
+  const values: Record<string, number> = {};
+  const previousValues: Record<string, number> = {};
+
+  // The bar itself, under the names a comparison target uses (`TARGET_BASE_COLUMNS`).
+  put(values, 'open', last.open);
+  put(values, 'high', last.high);
+  put(values, 'low', last.low);
+  put(values, 'close', last.close);
+  put(values, 'volume', last.volume);
+  put(previousValues, 'open', prior.open);
+  put(previousValues, 'high', prior.high);
+  put(previousValues, 'low', prior.low);
+  put(previousValues, 'close', prior.close);
+  put(previousValues, 'volume', prior.volume);
+
+  // Quote derivatives. `change` is the percentage, matching the upstream column of that name;
+  // `change_abs` is the absolute move.
+  if (prior.close > 0) {
+    put(values, 'change', ((last.close - prior.close) / prior.close) * 100);
+    put(values, 'change_abs', last.close - prior.close);
+    put(values, 'gap', ((last.open - prior.close) / prior.close) * 100);
+  }
+  if (last.open > 0) {
+    put(values, 'change_from_open', ((last.close - last.open) / last.open) * 100);
+  }
+  if (last.low > 0) {
+    put(values, 'Volatility.D', ((last.high - last.low) / last.low) * 100);
+  }
+
+  const averageVolume10 = averageOfLast(volumes, 10);
+  const averageVolume30 = averageOfLast(volumes, 30);
+  put(values, 'average_volume_10d_calc', averageVolume10);
+  put(values, 'average_volume_30d_calc', averageVolume30);
+  if (averageVolume10 !== null && averageVolume10 > 0) {
+    put(values, column('relativeVolume'), last.volume / averageVolume10);
+  }
+
+  for (const [key, windowMs] of PERFORMANCE_WINDOWS) {
+    put(values, key, performanceOver(candles, last.time, windowMs));
+  }
+  put(values, 'Perf.YTD', performanceYtd(candles, last.time));
+
+  for (const length of SCANNER_INDICATOR_LENGTHS.sma) {
+    putSeries(values, previousValues, column('sma', length), simpleMovingAverageValues(closes, Number(length)));
+  }
+  for (const length of SCANNER_INDICATOR_LENGTHS.ema) {
+    putSeries(values, previousValues, column('ema', length), exponentialMovingAverageValues(closes, Number(length)));
+  }
+  for (const length of SCANNER_INDICATOR_LENGTHS.hma) {
+    putSeries(values, previousValues, column('hma', length), hullMovingAverageValues(closes, Number(length)));
+  }
+  for (const length of SCANNER_INDICATOR_LENGTHS.rsi) {
+    putSeries(values, previousValues, column('rsi', length), calculateRsiValues(closes, Number(length)));
+  }
+
+  putSeries(
+    values,
+    previousValues,
+    column('vwma'),
+    volumeWeightedMovingAverageValues(candles, 'close', DEFAULTS.vwmaPeriod),
+  );
+  putSeries(values, previousValues, column('vwap'), calculateVwapValues(candles, 'hlc3'));
+
+  for (const length of SCANNER_INDICATOR_LENGTHS.bollingerBands) {
+    const bands = calculateBollingerBands(closes, Number(length), DEFAULTS.bollingerStdDev);
+    const lines = { upper: bands.upper, basis: bands.basis, lower: bands.lower };
+    for (const line of SCANNER_INDICATOR_LINES.bollingerBands ?? []) {
+      putSeries(values, previousValues, column('bollingerBands', length, line), lines[line as keyof typeof lines]);
+    }
+  }
+
+  const donchian = calculateDonchianSeries(candles, DEFAULTS.donchianPeriod);
+  const donchianLines = { upper: donchian.upper, middle: donchian.middle, lower: donchian.lower };
+  for (const line of SCANNER_INDICATOR_LINES.donchianChannels ?? []) {
+    putSeries(
+      values,
+      previousValues,
+      column('donchianChannels', undefined, line),
+      donchianLines[line as keyof typeof donchianLines],
+    );
+  }
+
+  const keltner = calculateKeltnerSeries(
+    candles,
+    closes,
+    DEFAULTS.keltnerPeriod,
+    DEFAULTS.keltnerAtrPeriod,
+    DEFAULTS.keltnerMultiplier,
+  );
+  const keltnerLines = { upper: keltner.upper, basis: keltner.basis, lower: keltner.lower };
+  for (const line of SCANNER_INDICATOR_LINES.keltnerChannels ?? []) {
+    putSeries(
+      values,
+      previousValues,
+      column('keltnerChannels', undefined, line),
+      keltnerLines[line as keyof typeof keltnerLines],
+    );
+  }
+
+  const ichimoku = calculateIchimokuSeries(
+    candles,
+    DEFAULTS.ichimokuConversion,
+    DEFAULTS.ichimokuBase,
+    DEFAULTS.ichimokuSpanB,
+    DEFAULTS.ichimokuDisplacement,
+  );
+  // `spanA`/`spanB` are displaced forward, so the array runs past the last candle. The upstream
+  // `Lead1`/`Lead2` columns report the cloud *at* the current bar, not the projected tip, so the
+  // spans are trimmed back to the candle count before their tail is read.
+  const ichimokuLines: Record<string, Series> = {
+    conversion: ichimoku.conversion,
+    base: ichimoku.base,
+    lead1: ichimoku.spanA.slice(0, candles.length),
+    lead2: ichimoku.spanB.slice(0, candles.length),
+  };
+  for (const line of SCANNER_INDICATOR_LINES.ichimokuCloud ?? []) {
+    const series = ichimokuLines[line];
+    if (series) putSeries(values, previousValues, column('ichimokuCloud', undefined, line), series);
+  }
+
+  putSeries(
+    values,
+    previousValues,
+    column('psar'),
+    calculateParabolicSarValues(candles, DEFAULTS.psarStart, DEFAULTS.psarIncrement, DEFAULTS.psarMax),
+  );
+
+  // `atrPercent` deliberately has no stored key: it shares the `ATR` column upstream and both the
+  // SQL compiler and the app's matcher derive it as `ATR / price * 100`. Storing it as well would
+  // be a second source of truth for the same number.
+  putSeries(values, previousValues, column('atr'), averageTrueRangeValues(candles, DEFAULTS.atrPeriod));
+
+  putSeries(
+    values,
+    previousValues,
+    column('adx'),
+    calculateDmiSeries(candles, DEFAULTS.adxDiPeriod, DEFAULTS.adxSmoothing).adx,
+  );
+
+  const macd = calculateMacdSeries(
+    closes,
+    DEFAULTS.macdFast,
+    DEFAULTS.macdSlow,
+    DEFAULTS.macdSignal,
+    'EMA',
+    'EMA',
+  );
+  putSeries(values, previousValues, column('macd'), macd.macd);
+  putSeries(values, previousValues, 'MACD.signal', macd.signal);
+  putSeries(values, previousValues, 'MACD.hist', macd.histogram);
+
+  // Supertrend is stored as direction plus candles-since-flip, which is what the filter compares;
+  // the band value itself has no filter.
+  const supertrend = calculateSupertrendSeries(
+    candles,
+    DEFAULTS.supertrendAtrPeriod,
+    DEFAULTS.supertrendFactor,
+  );
+  const direction = supertrend.direction;
+  const currentDirection = direction[direction.length - 1];
+  if (currentDirection === 1 || currentDirection === -1) {
+    put(values, 'Supertrend.direction', currentDirection);
+    let age = 1;
+    for (let index = direction.length - 2; index >= 0; index -= 1) {
+      if (direction[index] !== currentDirection) break;
+      age += 1;
+    }
+    put(values, 'Supertrend.age', age);
+  }
+
+  return {
+    asOf: last.time,
+    bars: candles.length,
+    open: last.open,
+    high: last.high,
+    low: last.low,
+    close: last.close,
+    volume: last.volume,
+    values,
+    previousValues,
+  };
+};

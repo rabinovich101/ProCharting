@@ -25,6 +25,7 @@ export {
   calculateDmiSeries,
   calculateDonchianSeries,
   calculateIchimokuSeries,
+  calculateKeltnerSeries,
   calculateMacdDivergenceSignals,
   calculateMacdSeries,
   calculateMovingAverageNullable,
@@ -146,6 +147,7 @@ import {
   calculateDmiSeries,
   calculateDonchianSeries,
   calculateIchimokuSeries,
+  calculateKeltnerSeries,
   calculateMacdDivergenceSignals,
   calculateMacdSeries,
   calculateMovingAverageNullable,
@@ -501,10 +503,13 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     }
 
     case 'keltner': {
-      const basis = exponentialMovingAverageValues(values, period);
-      const atr = averageTrueRangeValues(candles, period2);
-      const upper = combineSeries(basis, atr, (b, a) => b + a * multiplier);
-      const lower = combineSeries(basis, atr, (b, a) => b - a * multiplier);
+      const { basis, upper, lower } = calculateKeltnerSeries(
+        candles,
+        values,
+        period,
+        period2,
+        multiplier,
+      );
       return {
         fills: fillColor ? [{ upper: 1, lower: 2, color: fillColor }] : undefined,
         lines: [
