@@ -1,3 +1,5 @@
+export * from './macd-four-bar-divergence.ts';
+
 export interface StrategyCandle {
   time: number;
   open: number;

@@ -365,6 +365,21 @@ const installMocks = async (page: Page) => {
   await page.route('**/api/**', fulfillApi);
 };
 
+const fulfillEmptyScanner = async (route: Route, warnings: string[] = []) => {
+  await route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      rows: [],
+      total: 0,
+      offset: 0,
+      limit: 100,
+      updatedAt: Date.now(),
+      warnings,
+    }),
+  });
+};
+
 const addScannerFilter = async (page: Page, filterName: string) => {
   await page.getByRole('button', { name: 'Add filter' }).click();
   await page
@@ -632,6 +647,76 @@ test('continuously appends scanner results without numbered pages', async ({ pag
   await expect.poll(() => requestOffsets).toEqual([0, 100, 200]);
   await expect(page.getByText('205 of 205 results loaded')).toBeVisible();
   await expect(page.getByText('All results loaded')).toBeVisible();
+});
+
+test('explains an empty scan when no MACD histories were evaluated', async ({ page }) => {
+  await installMocks(page);
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillEmptyScanner(route, [
+      'MACD 4-Bar Divergence 1D used completed candle 2026-08-21T13:30:00.000Z for 0 of 11,542 stocks; missing, stale, or short histories were excluded.',
+    ]),
+  );
+
+  await page.goto('/scanner');
+  const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
+  await expect(
+    resultsPanel.getByText('Technical histories unavailable', { exact: true }),
+  ).toBeVisible();
+  await expect(resultsPanel.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(resultsPanel.getByRole('button', { name: 'Reset filters' })).toHaveCount(0);
+});
+
+test('explains an empty scan when only part of the MACD universe was evaluated', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillEmptyScanner(route, [
+      'MACD 4-Bar Divergence 1D used completed candle 2026-08-21T13:30:00.000Z for 199 of 11,542 stocks; missing, stale, or short histories were excluded.',
+    ]),
+  );
+
+  await page.goto('/scanner');
+  const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
+  await expect(resultsPanel.getByText('No evaluated assets match', { exact: true })).toBeVisible();
+  await expect(resultsPanel.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(resultsPanel.getByRole('button', { name: 'Reset filters' })).toHaveCount(0);
+});
+
+test('shows the normal empty state and clears it immediately when filters reset', async ({
+  page,
+}) => {
+  await installMocks(page);
+  let requestCount = 0;
+  let releaseDelayedResponse!: () => void;
+  const delayedResponse = new Promise<void>((resolve) => {
+    releaseDelayedResponse = resolve;
+  });
+  await page.route('**/api/scanner?**', async (route) => {
+    requestCount += 1;
+    if (requestCount === 2) await delayedResponse;
+    await fulfillEmptyScanner(route);
+  });
+
+  await page.goto('/scanner');
+  const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
+  const normalEmptyState = resultsPanel.getByText('No assets match', { exact: true });
+  const resetFilters = resultsPanel.getByRole('button', { name: 'Reset filters' });
+  await expect(normalEmptyState).toBeVisible();
+  await expect(resetFilters).toBeVisible();
+  await expect(resultsPanel.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+  try {
+    await resetFilters.click();
+    await expect(
+      resultsPanel.getByText('Scanning selected markets…', { exact: true }),
+    ).toBeVisible();
+    await expect(normalEmptyState).toHaveCount(0);
+  } finally {
+    releaseDelayedResponse();
+  }
+
+  await expect(normalEmptyState).toBeVisible();
 });
 
 test('downloads the current scanner result set as CSV and PDF', async ({ page }) => {

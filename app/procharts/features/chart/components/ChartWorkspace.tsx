@@ -191,10 +191,12 @@ import {
 import {
   drawIndicatorFills,
   drawIndicatorMarkers,
+  drawIndicatorSegments,
   drawIndicatorSeriesLine,
   drawOscillatorPanes,
   drawVolumeBars,
   formatIndicatorNumber,
+  getIndicatorPaneValueBounds,
   lastDrawableIndex,
   type ChartIndicatorPaintEnv,
 } from '@/features/chart/lib/painters/indicators';
@@ -6763,9 +6765,15 @@ function ChartWorkspaceContent() {
 
     const rawMin = computed.min ?? minOf(visibleValues);
     const rawMax = computed.max ?? maxOf(visibleValues);
-    const range = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.1);
-    const minValue = rawMin - range * 0.08;
-    const maxValue = rawMax + range * 0.08;
+    const paneEndIndex = lastDrawableIndex(computed, candles.length, viewRange.endIndex);
+    const { minValue, maxValue } = getIndicatorPaneValueBounds(
+      computed,
+      rawMin,
+      rawMax,
+      chartArea.height,
+      firstVisibleIndex,
+      paneEndIndex
+    );
     const valueRange = maxValue - minValue || 1;
     const valueToY = (value: number) => chartArea.top + ((maxValue - value) / valueRange) * chartArea.height;
     // Publish this pane's live geometry so pointer events and drawings can convert
@@ -6830,7 +6838,6 @@ function ChartWorkspaceContent() {
       ctx.setLineDash([]);
     });
 
-    const paneEndIndex = lastDrawableIndex(computed, candles.length, viewRange.endIndex);
     drawIndicatorFills(ctx, computed, firstVisibleIndex, paneEndIndex, xForIndex, valueToY);
 
     if (computed.histogram) {
@@ -6855,6 +6862,17 @@ function ChartWorkspaceContent() {
     computed.lines.forEach((line) => {
       drawIndicatorSeriesLine(ctx, line, firstVisibleIndex, paneEndIndex, xForIndex, valueToY, 1.35);
     });
+
+    drawIndicatorSegments(ctx, computed, firstVisibleIndex, paneEndIndex, xForIndex, valueToY);
+    drawIndicatorMarkers(
+      ctx,
+      computed,
+      firstVisibleIndex,
+      Math.min(candles.length - 1, paneEndIndex),
+      xForIndex,
+      valueToY,
+      indicatorPaneFontSize
+    );
 
     // Drawings that live on this indicator pane render above the plots, inside
     // the same plot clip — mirroring the price pane painter.
@@ -15075,6 +15093,7 @@ function ChartWorkspaceContent() {
       computed.lines.forEach((line) => {
         drawIndicatorSeriesLine(ctx, line, firstVisibleIndex, endIndex, xForIndex, priceToY, defaultLineWidth);
       });
+      drawIndicatorSegments(ctx, computed, firstVisibleIndex, endIndex, xForIndex, priceToY);
       drawIndicatorMarkers(
         ctx,
         computed,

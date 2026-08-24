@@ -334,6 +334,9 @@ function ScannerWorkspace() {
       setRows([]);
       setTotal(0);
       setOffset(0);
+      setLoading(true);
+      setError('');
+      setWarnings([]);
       setLoadMoreError('');
       markPresetDirty();
     },
@@ -481,6 +484,9 @@ function ScannerWorkspace() {
     setRows([]);
     setTotal(0);
     setOffset(0);
+    setLoading(true);
+    setError('');
+    setWarnings([]);
     setLoadMoreError('');
     setRefreshNonce((value) => value + 1);
   }, []);
@@ -593,6 +599,9 @@ function ScannerWorkspace() {
     setRows([]);
     setTotal(0);
     setOffset(0);
+    setLoading(true);
+    setError('');
+    setWarnings([]);
     setLoadMoreError('');
     setPresetStatus(`Loaded ${preset.name}.`);
   };
@@ -617,6 +626,9 @@ function ScannerWorkspace() {
     setRows([]);
     setTotal(0);
     setOffset(0);
+    setLoading(true);
+    setError('');
+    setWarnings([]);
     setLoadMoreError('');
     markPresetDirty();
     closeFilterMenu(false);
@@ -2319,6 +2331,7 @@ function ScannerWorkspace() {
           onSort={changeSort}
           rows={rows}
           total={total}
+          warnings={warnings}
         />
       </section>
     </main>

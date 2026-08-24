@@ -11,6 +11,8 @@ import {
   logFetchWindow,
   releaseFetchWindowClaim,
   selectLatestCandlesInRange,
+  selectLatestMacdScreenCandlesForSymbols,
+  selectMarketCandleRevision,
   selectRangeCandles,
   upsertCandles,
   updateIngestionState,
@@ -96,6 +98,63 @@ test('bounded range reads select the newest limit oldest-first without restricti
   assert.equal(durable[0]!.time, 1);
   assert.equal(durable.at(-1)!.time, 5_001);
   assert.doesNotMatch(calls[1]!.text, /\blimit\b/);
+});
+
+test('MACD revision reads use the venue/interval watermark and fail closed to zero', async () => {
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const revisions: Array<{ revision?: unknown }> = [{ revision: 42 }, { revision: 4.5 }];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      return { rowCount: 1, rows: [revisions.shift()] };
+    },
+  } as unknown as Db;
+
+  assert.equal(await selectMarketCandleRevision(db, 'stocks', '1d'), 42);
+  assert.equal(await selectMarketCandleRevision(db, 'stocks', '1d'), 0);
+  assert.match(calls[0]!.text, /from public\.market_candle_revisions/);
+  assert.deepEqual(calls[0]!.values, ['stocks', '1d']);
+});
+
+test('MACD batch reads project only HLC tails and preserve requested symbols with missing history', async () => {
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      return {
+        rowCount: 3,
+        rows: [
+          { symbol: 'AAPL', time: 100, high: 12, low: 9, close: 11 },
+          { symbol: 'AAPL', time: 200, high: 13, low: 10, close: 12 },
+          { symbol: 'MSFT', time: 200, high: 22, low: 19, close: 21 },
+        ],
+      };
+    },
+  } as unknown as Db;
+
+  const result = await selectLatestMacdScreenCandlesForSymbols(
+    db,
+    'stocks',
+    ['AAPL', 'MISSING', 'MSFT'],
+    '1d',
+    500,
+    250,
+  );
+
+  assert.deepEqual(result, [
+    {
+      symbol: 'AAPL',
+      candles: [
+        { time: 100, high: 12, low: 9, close: 11 },
+        { time: 200, high: 13, low: 10, close: 12 },
+      ],
+    },
+    { symbol: 'MISSING', candles: [] },
+    { symbol: 'MSFT', candles: [{ time: 200, high: 22, low: 19, close: 21 }] },
+  ]);
+  assert.deepEqual(calls[0]!.values, ['stocks', ['AAPL', 'MISSING', 'MSFT'], '1d', 500, 250]);
+  assert.match(calls[0]!.text, /select time, high, low, close/);
+  assert.doesNotMatch(calls[0]!.text, /\bcandle\.(?:open|volume)\b/);
 });
 
 test('candle upserts reject invalid rows and keep whole-row source arrays aligned', async () => {
@@ -184,6 +243,11 @@ test('candle conflict SQL permits revisions and promotions but rejects SIP downg
 
   assert.match(sql, /insert into public\.market_candles[\s\S]*source_provider/);
   assert.match(sql, /source_provider = excluded\.source_provider/);
+  assert.match(
+    sql,
+    /row\([\s\S]*existing\.open[\s\S]*existing\.source_provider[\s\S]*\) is distinct from row\([\s\S]*excluded\.open[\s\S]*excluded\.source_provider/,
+    'byte-identical refreshes must not execute UPDATE and invalidate scanner caches',
+  );
   assert.equal(upsertSqlAllowsSourceReplacement(sql, 'yahoo', 'alpaca_sip'), false);
   assert.equal(upsertSqlAllowsSourceReplacement(sql, 'external', 'alpaca_sip'), false);
   assert.equal(upsertSqlAllowsSourceReplacement(sql, 'alpaca_sip', 'yahoo'), true);
@@ -429,6 +493,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -443,6 +508,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
     'strategy_backtest_results',
     'strategy_backtest_trades',
     'market_candles',
+    'market_candle_revisions',
     'market_fetch_windows',
     'market_ingestion_state',
   ]) {
@@ -460,6 +526,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   assert.match(queries[0]!, /fetch_window\.claim_bucket_start/);
   assert.match(queries[0]!, /fetch_window\.claim_expires_at/);
   assert.match(queries[0]!, /candle\.source_provider/);
+  assert.match(queries[0]!, /candle_revision\.revision/);
+  assert.match(queries[0]!, /candle_revision\.updated_at/);
   assert.match(queries[1]!, /strategy_backtest_runs_full_daily/);
   assert.match(queries[1]!, /strategy_backtest_runs_date_window/);
   assert.match(queries[1]!, /strategy_backtest_runs_bars_v2/);
@@ -474,6 +542,10 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   assert.match(queries[1]!, /lowered_source_column_ready/);
   assert.match(queries[1]!, /is_nullable = 'NO'/);
   assert.match(queries[1]!, /canonical_default = '''proscript'''/);
+  assert.match(queries[1]!, /market_candles_revision_insert/);
+  assert.match(queries[1]!, /market_candles_revision_update/);
+  assert.match(queries[1]!, /market_candles_revision_delete/);
+  assert.match(queries[1]!, /candle_revision_triggers_ready/);
 
   const nullableStrategyLanguageDb = {
     query: async (text: string) =>
@@ -491,6 +563,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -514,6 +587,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -537,6 +611,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -560,6 +635,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -583,6 +659,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -606,6 +683,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: false,
                 python_lowering_ready: true,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -629,6 +707,7 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: false,
                 python_engine_ready: true,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
@@ -652,12 +731,37 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_scope_ready: true,
                 python_lowering_ready: true,
                 python_engine_ready: false,
+                candle_revision_triggers_ready: true,
               },
             ],
           }
         : { rowCount: 0, rows: [] },
   } as unknown as Db;
   assert.equal(await healthCheck(missingPythonEngineConstraintDb), false);
+
+  const missingCandleRevisionTriggersDb = {
+    query: async (text: string) =>
+      text.includes('pg_catalog.pg_constraint')
+        ? {
+            rowCount: 1,
+            rows: [
+              {
+                all_timeframes_ready: true,
+                date_windows_ready: true,
+                large_bar_windows_ready: true,
+                strategy_language_column_ready: true,
+                lowered_source_column_ready: true,
+                strategy_languages_ready: true,
+                python_scope_ready: true,
+                python_lowering_ready: true,
+                python_engine_ready: true,
+                candle_revision_triggers_ready: false,
+              },
+            ],
+          }
+        : { rowCount: 0, rows: [] },
+  } as unknown as Db;
+  assert.equal(await healthCheck(missingCandleRevisionTriggersDb), false);
 
   const failingDb = {
     query: async () => {

@@ -23,6 +23,7 @@ interface ScannerResultsTableProps {
   onSort: (sort: ScannerSort) => void;
   rows: ScannerRow[];
   total: number;
+  warnings: string[];
 }
 
 /**
@@ -47,7 +48,14 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
   onSort,
   rows,
   total,
+  warnings,
 }: ScannerResultsTableProps) {
+  const macdCoverageWarnings = warnings.filter((warning) =>
+    warning.startsWith('MACD 4-Bar Divergence '),
+  );
+  const noMacdCoverage = macdCoverageWarnings.some((warning) =>
+    / for 0 of [\d,]+ stocks;/.test(warning),
+  );
   return (
     <section className={styles.tablePanel} aria-label="Scanner results">
       <div className={styles.tableViewport} aria-busy={loading}>
@@ -159,11 +167,33 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
         )}
         {!loading && !error && rows.length === 0 && (
           <div className={styles.tableState}>
-            <strong>No assets match</strong>
-            <span>Broaden the price, change, or traded-value range.</span>
-            <button type="button" onClick={onResetFilters}>
-              Reset filters
-            </button>
+            {noMacdCoverage ? (
+              <>
+                <strong>Technical histories unavailable</strong>
+                <span>
+                  At least one selected MACD timeframe has no fresh, sufficiently long histories.
+                </span>
+                <button type="button" onClick={onRefresh}>
+                  Try again
+                </button>
+              </>
+            ) : macdCoverageWarnings.length > 0 ? (
+              <>
+                <strong>No evaluated assets match</strong>
+                <span>Some MACD histories were unavailable; see the coverage notice above.</span>
+                <button type="button" onClick={onRefresh}>
+                  Try again
+                </button>
+              </>
+            ) : (
+              <>
+                <strong>No assets match</strong>
+                <span>Broaden the price, change, or traded-value range.</span>
+                <button type="button" onClick={onResetFilters}>
+                  Reset filters
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

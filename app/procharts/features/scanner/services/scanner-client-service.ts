@@ -15,8 +15,14 @@ export async function fetchScannerPage(
   const response = await fetch(`/api/scanner?${createScannerSearchParams(filters, offset)}`, {
     signal,
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data?.error || 'Scanner data could not be loaded.');
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message =
+      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+        ? data.error
+        : 'Scanner data could not be loaded.';
+    throw new Error(message);
+  }
   return data as ScannerResponse;
 }
 

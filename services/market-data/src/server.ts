@@ -45,10 +45,18 @@ import {
   type ProScriptScreenApi,
   type ProScriptScreenInput,
 } from './proscript-screen.ts';
+import {
+  MacdDivergenceScreenUnavailableError,
+  MacdDivergenceScreenValidationError,
+  createMacdDivergenceScreenApi,
+  type MacdDivergenceScreenApi,
+  type MacdDivergenceScreenInput,
+} from './macd-divergence-screen.ts';
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 export const BACKTEST_CREATE_MAX_BODY_BYTES = 128 * 1024;
 export const PROSCRIPT_SCREEN_MAX_BODY_BYTES = 256 * 1024;
+export const MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES = 1_024;
 export const CANDLE_BATCH_MAX_BODY_BYTES = 64 * 1024;
 export const CANDLE_BATCH_MAX_SYMBOLS = 200;
 export const CANDLE_BATCH_MAX_BARS = 500;
@@ -58,6 +66,8 @@ let candleBatchesInFlight = 0;
 const candleBatchReads = new WeakMap<Db, Map<string, Promise<unknown>>>();
 const PROSCRIPT_SCREEN_MAX_IN_FLIGHT = 2;
 let proscriptScreensInFlight = 0;
+const MACD_DIVERGENCE_SCREEN_MAX_IN_FLIGHT = 8;
+let macdDivergenceScreensInFlight = 0;
 const MAX_INGEST_ROWS = 50_000;
 const TIME_PARAM_PATTERN = /^\d{10,16}$/;
 const BACKTEST_QUERY_MAX_LENGTH = 64;
@@ -444,6 +454,62 @@ const handleProScriptScreen = async (
   }
 };
 
+const handleMacdDivergenceScreen = async (
+  screens: MacdDivergenceScreenApi,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+  signal: AbortSignal,
+) => {
+  let payload: MacdDivergenceScreenInput;
+  try {
+    const raw = await readBody(request, MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES);
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new SyntaxError('Expected an object.');
+    }
+    payload = parsed as MacdDivergenceScreenInput;
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return sendJson(res, 413, {
+        error: `MACD divergence screen requests are limited to ${MACD_DIVERGENCE_SCREEN_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+      });
+    }
+    return sendJson(res, 400, { error: 'Invalid JSON body.' });
+  }
+
+  if (macdDivergenceScreensInFlight >= MACD_DIVERGENCE_SCREEN_MAX_IN_FLIGHT) {
+    return sendJson(
+      res,
+      429,
+      { error: 'The MACD divergence scanner is busy. Retry shortly.' },
+      { 'retry-after': '5' },
+    );
+  }
+  macdDivergenceScreensInFlight += 1;
+  try {
+    const result = await screens.scan(payload);
+    if (signal.aborted) return;
+    return sendJson(res, 200, result, { 'cache-control': 'private, no-store' });
+  } catch (error) {
+    if (signal.aborted) return;
+    if (error instanceof MacdDivergenceScreenValidationError) {
+      return sendJson(res, 400, { error: error.message });
+    }
+    if (error instanceof MacdDivergenceScreenUnavailableError) {
+      return sendJson(
+        res,
+        503,
+        { error: error.message },
+        { 'retry-after': '5', 'cache-control': 'private, no-store' },
+      );
+    }
+    console.error('[market-data] MACD divergence screen failed:', error);
+    return sendJson(res, 500, { error: 'MACD divergence screen failed.' });
+  } finally {
+    macdDivergenceScreensInFlight -= 1;
+  }
+};
+
 const parseCandleRows = (value: unknown): Candle[] => {
   if (!Array.isArray(value))
     throw new Error('candles must be an array of [time, open, high, low, close, volume] rows.');
@@ -787,12 +853,15 @@ const handleCancelBacktest = async (
 export interface ServerOptions {
   backtests?: BacktestApi;
   proscriptScreens?: ProScriptScreenApi;
+  macdDivergenceScreens?: MacdDivergenceScreenApi;
 }
 
 export const createServer = (db: Db, options: ServerOptions = {}): http.Server => {
   const universe = loadBacktestUniverse();
   const backtests = options.backtests ?? createBacktestApi(db, universe);
   const proscriptScreens = options.proscriptScreens ?? createProScriptScreenApi(db, universe);
+  const macdDivergenceScreens =
+    options.macdDivergenceScreens ?? createMacdDivergenceScreenApi(db, universe);
   return http.createServer(async (request, res) => {
     const startedAt = Date.now();
     try {
@@ -830,6 +899,14 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       }
       if (url.pathname === '/screens/proscript' && request.method === 'POST') {
         return await handleProScriptScreen(proscriptScreens, request, res);
+      }
+      if (url.pathname === '/screens/macd-divergence' && request.method === 'POST') {
+        return await handleMacdDivergenceScreen(
+          macdDivergenceScreens,
+          request,
+          res,
+          createDisconnectSignal(request, res),
+        );
       }
       if (url.pathname === '/backtests/universe' && request.method === 'GET') {
         return handleBacktestUniverse(backtests, url, res);

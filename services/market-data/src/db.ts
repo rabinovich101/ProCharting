@@ -31,12 +31,14 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
               run.lowered_strategy_source, run.start_time, run.end_before,
               target.ordinal, result.status, trade.trade_ordinal, trade.trade,
               fetch_window.claim_token, fetch_window.claim_bucket_start,
-              fetch_window.claim_expires_at, candle.source_provider
+              fetch_window.claim_expires_at, candle.source_provider,
+              candle_revision.revision, candle_revision.updated_at
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
          cross join public.strategy_backtest_trades as trade
          cross join public.market_candles as candle
+         cross join public.market_candle_revisions as candle_revision
          cross join public.market_fetch_windows as fetch_window
          cross join public.market_ingestion_state as ingestion
         limit 0`,
@@ -140,7 +142,19 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
             and convalidated
             and canonical_definition =
               'check(strategy_language=''python''andengine_version=''python-ast-v1+proscript-v2''orstrategy_language=''proscript''and(engine_version=any(array[''proscript-v1'',''proscript-v2''])))'
-       ) as python_engine_ready`,
+       ) as python_engine_ready,
+       (
+         select count(*) = 3
+           from pg_catalog.pg_trigger
+          where tgrelid = 'public.market_candles'::regclass
+            and tgname in (
+              'market_candles_revision_insert',
+              'market_candles_revision_update',
+              'market_candles_revision_delete'
+            )
+            and tgenabled <> 'D'
+            and not tgisinternal
+       ) as candle_revision_triggers_ready`,
     );
     const capabilityRow = capabilities.rows[0] as
       | {
@@ -153,6 +167,7 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
           python_scope_ready?: boolean;
           python_lowering_ready?: boolean;
           python_engine_ready?: boolean;
+          candle_revision_triggers_ready?: boolean;
         }
       | undefined;
     return (
@@ -164,7 +179,8 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
       capabilityRow.strategy_languages_ready === true &&
       capabilityRow.python_scope_ready === true &&
       capabilityRow.python_lowering_ready === true &&
-      capabilityRow.python_engine_ready === true
+      capabilityRow.python_engine_ready === true &&
+      capabilityRow.candle_revision_triggers_ready === true
     );
   } catch {
     return false;
@@ -232,7 +248,14 @@ export const upsertCandles = async (
              when 'yahoo' then 2
              when 'alpaca_sip' then 3
              else 4
-           end`,
+           end
+       and row(
+             existing.open, existing.high, existing.low, existing.close,
+             existing.volume, existing.source_provider
+           ) is distinct from row(
+             excluded.open, excluded.high, excluded.low, excluded.close,
+             excluded.volume, excluded.source_provider
+           )`,
     [venue, symbol, interval, times, opens, highs, lows, closes, volumes, sourceProviders],
   );
   return result.rowCount ?? 0;
@@ -301,6 +324,73 @@ export const selectBestCoveredCandleTime = async (
   return typeof row?.time === 'number' && typeof row.coverage === 'number'
     ? { time: row.time, coverage: row.coverage }
     : null;
+};
+
+/** Durable cache identity for every canonical write affecting one venue/interval. */
+export const selectMarketCandleRevision = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  interval: Interval,
+): Promise<number> => {
+  const result = await db.query(
+    `select revision
+       from public.market_candle_revisions
+      where venue = $1 and interval = $2`,
+    [venue, interval],
+  );
+  const row = result.rows[0] as { revision?: number } | undefined;
+  return typeof row?.revision === 'number' && Number.isSafeInteger(row.revision) ? row.revision : 0;
+};
+
+export interface MacdScreenCandle {
+  time: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface SymbolMacdScreenSeries {
+  symbol: string;
+  candles: MacdScreenCandle[];
+}
+
+/** MACD screening never serializes unused open/volume columns out of Postgres. */
+export const selectLatestMacdScreenCandlesForSymbols = async (
+  db: Db,
+  venue: Venue,
+  symbols: readonly string[],
+  interval: Interval,
+  end: number,
+  limit: number,
+): Promise<SymbolMacdScreenSeries[]> => {
+  if (symbols.length === 0) return [];
+  const result = await db.query(
+    `with requested as (
+       select symbol, ordinal
+         from unnest($2::text[]) with ordinality as symbols(symbol, ordinal)
+     )
+     select requested.symbol, candle.time, candle.high, candle.low, candle.close
+       from requested
+       cross join lateral (
+         select time, high, low, close
+           from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = $3 and time <= $4
+          order by time desc
+          limit $5
+       ) as candle
+      order by requested.ordinal, candle.time asc`,
+    [venue, symbols, interval, end, limit],
+  );
+  const grouped = new Map(symbols.map((symbol) => [symbol, [] as MacdScreenCandle[]]));
+  for (const row of result.rows as Array<MacdScreenCandle & { symbol: string }>) {
+    grouped.get(row.symbol)?.push({
+      time: row.time,
+      high: row.high,
+      low: row.low,
+      close: row.close,
+    });
+  }
+  return symbols.map((symbol) => ({ symbol, candles: grouped.get(symbol) ?? [] }));
 };
 
 export interface SymbolCandleSeries {

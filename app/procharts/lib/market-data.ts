@@ -2,8 +2,16 @@
 // `null` means the lake was not able to answer. Stock OHLCV callers fail closed;
 // they never bypass persistence by serving a direct provider response.
 
+import {
+  MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION,
+  MACD_FOUR_BAR_DIVERGENCE_HISTORY_BARS,
+} from '../../../packages/proscript/src/macd-four-bar-divergence.ts';
+import { isScannerMacdDivergenceTimeframe, type ScannerMacdDivergenceTimeframe } from './scanner';
+
 const MARKET_DATA_URL = process.env.MARKET_DATA_URL?.replace(/\/+$/, '');
 const LAKE_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_000) || 14_000;
+const MACD_DIVERGENCE_SCREEN_TIMEOUT_MS =
+  Number(process.env.MARKET_DATA_MACD_SCREEN_TIMEOUT_MS ?? 120_000) || 120_000;
 
 export type LakeVenue = 'stocks' | 'indices';
 
@@ -56,6 +64,38 @@ export interface LakeCandleBatchResult {
   coverage: number;
   requested: number;
   series: LakeCandleBatchSeries[];
+}
+
+export interface LakeMacdDivergenceScreenRequest {
+  timeframe: ScannerMacdDivergenceTimeframe;
+  endTime?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export type LakeMacdDivergenceScreenValue = -1 | 0 | 1;
+
+export interface LakeMacdDivergenceScreenResult {
+  schemaVersion: 1;
+  algorithmVersion: typeof MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION;
+  scanComplete: true;
+  timeframe: ScannerMacdDivergenceTimeframe;
+  historyBars: typeof MACD_FOUR_BAR_DIVERGENCE_HISTORY_BARS;
+  settledEndTime: number;
+  candleRevision: number;
+  asOf: number | null;
+  diagnosticAsOf: number | null;
+  universe: { version: string; hash: string; total: number };
+  coverage: {
+    withHistory: number;
+    insufficientBars: number;
+    stale: number;
+    eligible: number;
+    atAsOf: number;
+    evaluated: number;
+    failed: 0;
+  };
+  values: Array<[symbol: string, value: LakeMacdDivergenceScreenValue]>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -179,6 +219,119 @@ export const isLakeCandleBatchResultForRequest = (
       series.symbol === request.symbols[index] && series.candles.length <= request.limit,
   );
 
+const MACD_SCREEN_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
+
+/** Strict boundary for the compact, complete market-data-side MACD screen. */
+export const parseLakeMacdDivergenceScreenPayload = (
+  payload: unknown,
+): LakeMacdDivergenceScreenResult | null => {
+  if (
+    !isRecord(payload) ||
+    payload.schemaVersion !== 1 ||
+    payload.algorithmVersion !== MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION ||
+    payload.scanComplete !== true ||
+    typeof payload.timeframe !== 'string' ||
+    !isScannerMacdDivergenceTimeframe(payload.timeframe) ||
+    payload.historyBars !== MACD_FOUR_BAR_DIVERGENCE_HISTORY_BARS ||
+    !isPositiveSafeInteger(payload.settledEndTime) ||
+    !isNonNegativeSafeInteger(payload.candleRevision) ||
+    (payload.asOf !== null && !isPositiveSafeInteger(payload.asOf)) ||
+    (payload.diagnosticAsOf !== null && !isPositiveSafeInteger(payload.diagnosticAsOf)) ||
+    !isRecord(payload.universe) ||
+    typeof payload.universe.version !== 'string' ||
+    !payload.universe.version ||
+    typeof payload.universe.hash !== 'string' ||
+    !payload.universe.hash ||
+    !isPositiveSafeInteger(payload.universe.total) ||
+    !isRecord(payload.coverage) ||
+    !Array.isArray(payload.values)
+  ) {
+    return null;
+  }
+  if (
+    (payload.asOf !== null && payload.asOf > payload.settledEndTime) ||
+    (payload.diagnosticAsOf !== null && payload.diagnosticAsOf > payload.settledEndTime)
+  ) {
+    return null;
+  }
+
+  const coverage = payload.coverage;
+  if (
+    !isNonNegativeSafeInteger(coverage.withHistory) ||
+    !isNonNegativeSafeInteger(coverage.insufficientBars) ||
+    !isNonNegativeSafeInteger(coverage.stale) ||
+    !isNonNegativeSafeInteger(coverage.eligible) ||
+    !isNonNegativeSafeInteger(coverage.atAsOf) ||
+    !isNonNegativeSafeInteger(coverage.evaluated) ||
+    coverage.failed !== 0
+  ) {
+    return null;
+  }
+  if (
+    coverage.withHistory > payload.universe.total ||
+    coverage.insufficientBars + coverage.stale + coverage.eligible !== coverage.withHistory ||
+    coverage.atAsOf > coverage.eligible ||
+    coverage.evaluated < coverage.atAsOf ||
+    coverage.evaluated > coverage.eligible ||
+    payload.values.length !== coverage.evaluated ||
+    (payload.asOf === null && (coverage.atAsOf !== 0 || coverage.evaluated !== 0)) ||
+    (payload.asOf !== null && coverage.atAsOf === 0)
+  ) {
+    return null;
+  }
+
+  const seen = new Set<string>();
+  const values: Array<[string, LakeMacdDivergenceScreenValue]> = [];
+  for (const pair of payload.values) {
+    if (!Array.isArray(pair) || pair.length !== 2) return null;
+    const [symbol, value] = pair;
+    if (
+      typeof symbol !== 'string' ||
+      !MACD_SCREEN_SYMBOL_PATTERN.test(symbol) ||
+      seen.has(symbol) ||
+      (value !== -1 && value !== 0 && value !== 1)
+    ) {
+      return null;
+    }
+    seen.add(symbol);
+    values.push([symbol, value]);
+  }
+
+  return {
+    schemaVersion: 1,
+    algorithmVersion: MACD_FOUR_BAR_DIVERGENCE_ALGORITHM_VERSION,
+    scanComplete: true,
+    timeframe: payload.timeframe as ScannerMacdDivergenceTimeframe,
+    historyBars: MACD_FOUR_BAR_DIVERGENCE_HISTORY_BARS,
+    settledEndTime: payload.settledEndTime,
+    candleRevision: payload.candleRevision,
+    asOf: payload.asOf,
+    diagnosticAsOf: payload.diagnosticAsOf,
+    universe: {
+      version: payload.universe.version,
+      hash: payload.universe.hash,
+      total: payload.universe.total,
+    },
+    coverage: {
+      withHistory: coverage.withHistory,
+      insufficientBars: coverage.insufficientBars,
+      stale: coverage.stale,
+      eligible: coverage.eligible,
+      atAsOf: coverage.atAsOf,
+      evaluated: coverage.evaluated,
+      failed: 0,
+    },
+    values,
+  };
+};
+
+export const isLakeMacdDivergenceScreenResultForRequest = (
+  result: LakeMacdDivergenceScreenResult,
+  request: Pick<LakeMacdDivergenceScreenRequest, 'timeframe' | 'endTime'>,
+): boolean =>
+  result.timeframe === request.timeframe &&
+  (request.endTime === undefined || result.settledEndTime <= request.endTime);
+
 const parseLakeRefreshState = (
   value: string | null,
   refreshRequested: boolean,
@@ -258,6 +411,44 @@ export const fetchLakeCandleBatchResult = async (
     const parsed = parseLakeCandleBatchPayload((await response.json()) as unknown);
     request.signal?.throwIfAborted();
     if (!parsed || !isLakeCandleBatchResultForRequest(parsed, request)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    request.signal?.throwIfAborted();
+    return null;
+  }
+};
+
+/** One compact full-universe calculation; candle histories never cross into the Next process. */
+export const fetchLakeMacdDivergenceScreenResult = async (
+  request: LakeMacdDivergenceScreenRequest,
+): Promise<LakeMacdDivergenceScreenResult | null> => {
+  request.signal?.throwIfAborted();
+  if (!MARKET_DATA_URL) return null;
+  const endTime = request.endTime ?? Date.now();
+
+  try {
+    const timeoutSignal = AbortSignal.timeout(
+      request.timeoutMs ?? MACD_DIVERGENCE_SCREEN_TIMEOUT_MS,
+    );
+    const response = await fetch(`${MARKET_DATA_URL}/screens/macd-divergence`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ timeframe: request.timeframe, endTime }),
+      cache: 'no-store',
+      signal: request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal,
+    });
+    if (!response.ok) return null;
+    const parsed = parseLakeMacdDivergenceScreenPayload((await response.json()) as unknown);
+    request.signal?.throwIfAborted();
+    if (
+      !parsed ||
+      !isLakeMacdDivergenceScreenResultForRequest(parsed, {
+        timeframe: request.timeframe,
+        endTime,
+      })
+    ) {
       return null;
     }
     return parsed;

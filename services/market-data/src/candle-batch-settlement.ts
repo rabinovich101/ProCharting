@@ -125,7 +125,9 @@ const weeklyCutoff = (observation: number, endTime: number, baseDate: number): n
     16,
     0,
   );
-  return observation >= fridayClose + SIP_DELAY_MS ? endTime : Math.min(endTime, weekStart - 1);
+  return observation >= fridayClose + SIP_DELAY_MS
+    ? Math.min(endTime, fridayClose)
+    : Math.min(endTime, weekStart - 1);
 };
 
 const monthlyCutoff = (observation: number, endTime: number, current: LocalDateTime): number => {
@@ -141,7 +143,9 @@ const monthlyCutoff = (observation: number, endTime: number, current: LocalDateT
     16,
     0,
   );
-  return observation >= lastClose + SIP_DELAY_MS ? endTime : Math.min(endTime, monthStart - 1);
+  return observation >= lastClose + SIP_DELAY_MS
+    ? Math.min(endTime, lastClose)
+    : Math.min(endTime, monthStart - 1);
 };
 
 /**
