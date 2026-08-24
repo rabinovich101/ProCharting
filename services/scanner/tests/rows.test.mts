@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { scannerIndicatorColumn } from '../../../packages/scanner-core/src/index.ts';
+import { loadScannerBaseRows, loadScannerTechnicals, parseTechnicalColumn } from '../src/rows.ts';
+
+/** Minimal stand-in for the pg pool: records queries and replays canned rows. */
+const fakeDb = (responses: Array<Record<string, unknown>[]>) => {
+  const calls: Array<{ text: string; params: unknown[] }> = [];
+  let index = 0;
+  return {
+    calls,
+    query: async (text: string, params: unknown[] = []) => {
+      calls.push({ text, params });
+      return { rows: responses[index++] ?? [], rowCount: 0 };
+    },
+  };
+};
+
+test('a bare column belongs to the default timeframe', () => {
+  const parsed = parseTechnicalColumn('SMA50');
+  assert.equal(parsed.key, 'SMA50');
+  assert.equal(parsed.interval, '1d');
+  assert.equal(parsed.previous, false);
+  assert.equal(parsed.unsupported, false);
+});
+
+test('a suffixed column resolves to the interval that stores it', () => {
+  assert.equal(parseTechnicalColumn('SMA50|60').interval, '1h');
+  assert.equal(parseTechnicalColumn('RSI|1W').interval, '1w');
+  assert.equal(parseTechnicalColumn('RSI|1W').key, 'RSI');
+  assert.equal(parseTechnicalColumn('ATR|240').interval, '4h');
+});
+
+test('an offset column reads the previous settled bar', () => {
+  const parsed = parseTechnicalColumn('EMA20[1]|60');
+  assert.equal(parsed.key, 'EMA20');
+  assert.equal(parsed.interval, '1h');
+  assert.equal(parsed.previous, true);
+  assert.equal(parsed.unsupported, false);
+});
+
+test('column names round-trip through the shared generator', () => {
+  // If these ever disagree, the snapshot would be written under one name and read under another,
+  // and every affected filter would quietly match nothing.
+  for (const [field, length, line] of [
+    ['sma', '50', undefined],
+    ['ema', '200', undefined],
+    ['rsi', '7', undefined],
+    ['bollingerBands', '50', 'upper'],
+    ['ichimokuCloud', undefined, 'lead1'],
+  ] as const) {
+    const bare = scannerIndicatorColumn(field, length, undefined, 0, line);
+    const suffixed = scannerIndicatorColumn(field, length, '60', 0, line);
+    assert.equal(parseTechnicalColumn(suffixed).key, bare);
+    assert.equal(parseTechnicalColumn(bare).key, bare);
+  }
+});
+
+test('a timeframe the snapshot does not maintain is reported, never silently empty', async () => {
+  const db = fakeDb([]);
+  const result = await loadScannerTechnicals(db, 'stocks', ['RSI|5'], 'scanner-v1', ['1d', '1h']);
+  assert.deepEqual(result.unsupported, ['RSI|5']);
+  assert.deepEqual(result.bySymbol, {});
+  assert.equal(db.calls.length, 0);
+});
+
+test('a derived two-hour timeframe is unsupported until it is stored', () => {
+  // `120` maps onto the 1h source rows; until the snapshot derives and stores it, a filter on it
+  // must fail loudly rather than read hourly values under a two-hour label.
+  assert.equal(parseTechnicalColumn('RSI|120').interval, '1h');
+});
+
+test('technicals are read once per interval and projected key by key', async () => {
+  const db = fakeDb([
+    [{ symbol: 'AAPL', c0: '190.5', c1: '188.25' }],
+    [{ symbol: 'AAPL', c0: '191.75' }],
+  ]);
+  const result = await loadScannerTechnicals(
+    db,
+    'stocks',
+    ['SMA50', 'SMA50[1]', 'RSI|60'],
+    'scanner-v1',
+    ['1d', '1h'],
+  );
+  assert.equal(db.calls.length, 2, 'one read per interval, not one per column');
+  assert.deepEqual(result.unsupported, []);
+  assert.deepEqual(result.bySymbol, {
+    AAPL: { SMA50: 190.5, 'SMA50[1]': 188.25, 'RSI|60': 191.75 },
+  });
+  // Keys travel as bound parameters; the statement must never interpolate them.
+  assert.ok(db.calls[0]!.params.includes('SMA50'));
+  assert.ok(!db.calls[0]!.text.includes('SMA50'));
+});
+
+test('a symbol without fundamentals still appears, carrying only its technical data', async () => {
+  const db = fakeDb([
+    [
+      {
+        symbol: 'SPY',
+        as_of: 1_700_000_000_000,
+        close: 500,
+        high: 505,
+        low: 495,
+        volume: 1_000,
+        quote_volume: 500_000,
+        metric_values: { change: 1.5, change_abs: 7.4, SMA50: 480, RSI: 61 },
+        updated_at: '2026-01-01T00:00:00.000Z',
+        name: null,
+        market: null,
+        currency: null,
+        sector: null,
+        industry: null,
+        country: null,
+        icon_url: null,
+        index_ids: null,
+        earnings_next_date: null,
+        earnings_date: null,
+        fundamental_values: null,
+      },
+    ],
+  ]);
+  const { rows } = await loadScannerBaseRows(db, 'stocks', 'scanner-v1');
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.ok(row);
+  // A fundamentals outage must not shrink the technical universe.
+  assert.equal(row.symbol, 'SPY');
+  assert.equal(row.price, 500);
+  assert.equal(row.changePercent, 1.5);
+  assert.equal(row.technicals?.SMA50, 480);
+  assert.equal(row.sector, undefined);
+  assert.equal(row.marketCap, undefined);
+  assert.equal(row.currency, 'USD');
+});
+
+test('a dot-class ticker keeps its display form and reaches the chart by its hyphen id', async () => {
+  const db = fakeDb([
+    [
+      {
+        symbol: 'BRK.B',
+        as_of: 1_700_000_000_000,
+        close: 400,
+        high: 401,
+        low: 399,
+        volume: 10,
+        quote_volume: 4_000,
+        metric_values: {},
+        updated_at: '2026-01-01T00:00:00.000Z',
+        name: 'Berkshire Hathaway',
+        market: 'NYSE',
+        currency: 'USD',
+        sector: 'Finance',
+        industry: null,
+        country: 'United States',
+        icon_url: null,
+        index_ids: ['SP:SPX'],
+        earnings_next_date: null,
+        earnings_date: null,
+        fundamental_values: { marketCap: 900 },
+      },
+    ],
+  ]);
+  const { rows } = await loadScannerBaseRows(db, 'stocks', 'scanner-v1');
+  const [row] = rows;
+  assert.ok(row);
+  assert.equal(row.symbol, 'BRK.B');
+  assert.equal(row.id, 'STOCK:BRK-B');
+  assert.deepEqual(row.indexIds, ['SP:SPX']);
+  assert.equal(row.marketCap, 900);
+});

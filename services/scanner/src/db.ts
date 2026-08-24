@@ -364,7 +364,7 @@ export const upsertFundamentals = async (
        (symbol, name, market, currency, sector, industry, country, icon_url, index_ids,
         earnings_next_date, earnings_date, values, source_version, fetched_at)
      select symbol, name, market, currency, sector, industry, country, icon_url,
-            string_to_array(nullif(index_ids, ''), ','), earnings_next_date, earnings_date,
+            coalesce(string_to_array(nullif(index_ids, ''), ','), '{}'), earnings_next_date, earnings_date,
             values::jsonb, $13, now()
        from unnest(
          $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],

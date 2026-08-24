@@ -1,0 +1,209 @@
+import {
+  SCANNER_ALGO_VERSION,
+  applyScannerQuery,
+  collectScannerIndicatorColumns,
+  type ScannerQuery,
+  type ScannerRow,
+} from '../../../packages/scanner-core/src/index.ts';
+
+import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
+import { SCANNER_TIMEFRAME_TO_INTERVAL, type Venue } from './intervals.ts';
+import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
+
+export class ScanValidationError extends Error {}
+export class ScanUnavailableError extends Error {}
+
+export interface ScanOptions {
+  venue: Venue;
+  maintainedIntervals: readonly string[];
+  fundamentalsStaleMs: number;
+  maxLimit: number;
+  /** Export and MCP scans fail closed rather than returning a plausible-looking partial result. */
+  strict?: boolean;
+}
+
+export interface ScanCoverage {
+  universe: number;
+  matched: number;
+  asOf: number | null;
+  fundamentals: {
+    symbols: number;
+    ageMs: number | null;
+    lastRunStatus: string | null;
+  };
+}
+
+export interface ScanResult {
+  rows: ScannerRow[];
+  total: number;
+  offset: number;
+  limit: number;
+  updatedAt: number;
+  warnings: string[];
+  coverage: ScanCoverage;
+}
+
+interface BaseRowsCacheEntry {
+  watermark: string | null;
+  rows: ScannerRow[];
+  asOf: number | null;
+  count: number;
+}
+
+/**
+ * The base row set does not depend on the query, so it is cached whole and re-read only when the
+ * snapshot has actually moved. This matters more than it looks: the scanner UI pages a hundred rows
+ * at a time and re-runs the entire query for every page, so without this a single scroll through the
+ * universe would re-read it more than a hundred times.
+ */
+const baseRowsCache = new Map<string, BaseRowsCacheEntry>();
+
+interface SnapshotWatermark {
+  watermark: string | null;
+  count: number;
+}
+
+/**
+ * Identity of the cached row set. It has to cover *both* sources the base rows are built from:
+ * the snapshot supplies price and technicals, the fundamentals table supplies classification and
+ * valuation, and a refresh of either one changes what a scan should return. Watching only the
+ * snapshot would leave a freshly loaded fundamentals set invisible until a candle happened to move.
+ */
+const readWatermark = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  interval: string,
+): Promise<SnapshotWatermark> => {
+  const result = await db.query(
+    `select
+       (select count(*)::int from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_count,
+       (select max(updated_at)::text from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_watermark,
+       (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark`,
+    [venue, interval],
+  );
+  const row = (result.rows[0] ?? {}) as Record<string, unknown>;
+  const stamp = (value: unknown) => (value === null || value === undefined ? '-' : String(value));
+  return {
+    watermark: `${stamp(row.metrics_watermark)}|${stamp(row.fundamentals_watermark)}`,
+    // Counts are part of the identity because a delete moves the row set without moving either
+    // maximum timestamp.
+    count: Number(row.metrics_count ?? 0) + Number(row.fundamentals_count ?? 0),
+  };
+};
+
+const loadBaseRowsCached = async (db: Db, venue: Venue): Promise<BaseRowsCacheEntry> => {
+  const key = `${venue}|${SCANNER_ALGO_VERSION}`;
+  const interval = SCANNER_TIMEFRAME_TO_INTERVAL['1D'] ?? '1d';
+  const current = await readWatermark(db, venue, interval);
+  const cached = baseRowsCache.get(key);
+  if (cached && cached.watermark === current.watermark && cached.count === current.count) {
+    return cached;
+  }
+  const loaded = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION);
+  const entry: BaseRowsCacheEntry = {
+    watermark: current.watermark,
+    count: current.count,
+    rows: loaded.rows,
+    asOf: loaded.asOf,
+  };
+  baseRowsCache.set(key, entry);
+  return entry;
+};
+
+/** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
+export const clearScannerRowCache = () => baseRowsCache.clear();
+
+const mergeTechnicals = (
+  rows: readonly ScannerRow[],
+  bySymbol: Record<string, Record<string, number>>,
+): ScannerRow[] => {
+  if (Object.keys(bySymbol).length === 0) return [...rows];
+  return rows.map((row) => {
+    const values = bySymbol[row.symbol];
+    if (!values) return row;
+    return { ...row, technicals: { ...row.technicals, ...values } };
+  });
+};
+
+/**
+ * Runs one scan entirely against local data.
+ *
+ * Filtering, sorting and pagination are `applyScannerQuery` -- the same function the app has always
+ * used. That is deliberate: this service supplies rows in the shape the app already understands
+ * instead of re-implementing the filter semantics in SQL, so there is exactly one evaluator in the
+ * system and no way for two of them to disagree about what a condition means.
+ */
+export const runScan = async (
+  db: Db,
+  query: ScannerQuery,
+  options: ScanOptions,
+): Promise<ScanResult> => {
+  if (!Number.isInteger(query.offset) || query.offset < 0) {
+    throw new ScanValidationError('offset must be a non-negative integer.');
+  }
+  if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > options.maxLimit) {
+    throw new ScanValidationError(`limit must be between 1 and ${options.maxLimit}.`);
+  }
+
+  const warnings: string[] = [];
+  const base = await loadBaseRowsCached(db, options.venue);
+  if (base.rows.length === 0) {
+    throw new ScanUnavailableError(
+      'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',
+    );
+  }
+
+  const columns = collectScannerIndicatorColumns(query.fieldFilters);
+  const technicals = await loadScannerTechnicals(
+    db,
+    options.venue,
+    columns,
+    SCANNER_ALGO_VERSION,
+    options.maintainedIntervals,
+  );
+  if (technicals.unsupported.length > 0) {
+    const message = `The scanner snapshot does not maintain ${technicals.unsupported.join(', ')}. Choose a timeframe the snapshot covers.`;
+    // A condition whose values are missing silently matches nothing, which reads as "no results"
+    // rather than "not available". Strict callers refuse; interactive ones are told.
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+
+  const freshness = await selectFundamentalsFreshness(db);
+  if (freshness.symbols === 0) {
+    const message =
+      'Fundamental and classification data has never been loaded, so those filters and columns are empty.';
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  } else if (freshness.ageMs !== null && freshness.ageMs > options.fundamentalsStaleMs) {
+    const minutes = Math.round(freshness.ageMs / 60_000);
+    const message = `Fundamental data is ${minutes} minute${minutes === 1 ? '' : 's'} old.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+
+  const rows = mergeTechnicals(base.rows, technicals.bySymbol);
+  const result = applyScannerQuery(rows, query);
+
+  return {
+    rows: result.rows,
+    total: result.total,
+    offset: query.offset,
+    limit: query.limit,
+    updatedAt: Date.now(),
+    warnings,
+    coverage: {
+      universe: base.rows.length,
+      matched: result.total,
+      asOf: base.asOf,
+      fundamentals: {
+        symbols: freshness.symbols,
+        ageMs: freshness.ageMs,
+        lastRunStatus: freshness.lastRunStatus,
+      },
+    },
+  };
+};

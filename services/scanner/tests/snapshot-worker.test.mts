@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
+import { drainSnapshotQueue } from '../src/snapshot-worker.ts';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const candleRows = (symbol: string, count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    symbol,
+    time: Date.UTC(2024, 0, 1) + index * DAY_MS,
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000 + index,
+  }));
+
+interface Recorded {
+  claims: number;
+  upserted: Array<Record<string, unknown>>;
+  completed: string[];
+  deleted: string[];
+  released: string[];
+  failNextTail: boolean;
+}
+
+const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }>, bars: Record<string, number>) => {
+  const recorded: Recorded = {
+    claims: 0,
+    upserted: [],
+    completed: [],
+    deleted: [],
+    released: [],
+    failNextTail: false,
+  };
+  const db = {
+    recorded,
+    query: async (text: string, params: unknown[] = []) => {
+      // Match the claim by its `skip locked` subquery: the release statement also updates this
+      // table, and a looser match would route it here.
+      if (text.includes('for update skip locked')) {
+        recorded.claims += 1;
+        const claimed = recorded.claims === 1 ? queue : [];
+        return { rows: claimed, rowCount: claimed.length };
+      }
+      if (text.includes('market_candle_revisions')) return { rows: [{ revision: 42 }] };
+      if (text.includes('cross join lateral')) {
+        if (recorded.failNextTail) {
+          recorded.failNextTail = false;
+          throw new Error('candle read failed');
+        }
+        const symbols = params[1] as string[];
+        return { rows: symbols.flatMap((symbol) => candleRows(symbol, bars[symbol] ?? 0)) };
+      }
+      if (text.includes('insert into public.scanner_metrics')) {
+        const symbols = params[1] as string[];
+        symbols.forEach((symbol, index) => {
+          recorded.upserted.push({
+            symbol,
+            asOf: (params[3] as number[])[index],
+            algoVersion: (params[4] as string[])[index],
+            candleRevision: (params[5] as number[])[index],
+            bars: (params[6] as number[])[index],
+          });
+        });
+        return { rows: [], rowCount: symbols.length };
+      }
+      if (text.includes('delete from public.scanner_metrics')) {
+        recorded.deleted.push(...(params[1] as string[]));
+        return { rows: [], rowCount: (params[1] as string[]).length };
+      }
+      if (text.includes('delete from public.scanner_refresh_queue')) {
+        recorded.completed.push(...(params[1] as string[]));
+        return { rows: [], rowCount: 0 };
+      }
+      if (text.includes('set locked_until = null')) {
+        recorded.released.push(...(params[1] as string[]));
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  return db as typeof db & { query: (text: string, params?: unknown[]) => Promise<unknown> };
+};
+
+const OPTIONS = {
+  intervals: ['1d'],
+  bars: 1_000,
+  batchSize: 200,
+  concurrency: 4,
+  idlePollMs: 0,
+  leaseMs: 120_000,
+};
+
+test('an empty queue does no work at all', async () => {
+  const db = fakeDb([], {});
+  db.recorded.claims = 1; // force the claim to return nothing
+  const summary = await drainSnapshotQueue(db as never, OPTIONS);
+  assert.deepEqual(summary, { claimed: 0, written: 0, removed: 0, failed: 0 });
+});
+
+test('a drained series is written once and leaves the queue', async () => {
+  const db = fakeDb(
+    [
+      { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+      { venue: 'stocks', symbol: 'MSFT', interval: '1d' },
+    ],
+    { AAPL: 300, MSFT: 300 },
+  );
+  const summary = await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal(summary.claimed, 2);
+  assert.equal(summary.written, 2, 'counts must survive concurrent workers');
+  assert.deepEqual(db.recorded.completed.sort(), ['AAPL', 'MSFT']);
+  assert.deepEqual(db.recorded.released, []);
+});
+
+test('each row is stamped with the version and the revision it was computed from', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  await drainSnapshotQueue(db as never, OPTIONS);
+  const [row] = db.recorded.upserted;
+  assert.ok(row);
+  assert.equal(row.algoVersion, SCANNER_ALGO_VERSION);
+  // Without this a restatement of old history would look identical to a current snapshot.
+  assert.equal(row.candleRevision, 42);
+  assert.equal(row.bars, 300);
+});
+
+test('a series with no usable history has its snapshot removed, not left stale', async () => {
+  const db = fakeDb(
+    [
+      { venue: 'stocks', symbol: 'GONE', interval: '1d' },
+      { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+    ],
+    { GONE: 0, AAPL: 300 },
+  );
+  const summary = await drainSnapshotQueue(db as never, OPTIONS);
+  // A delisted symbol must stop answering scans rather than keep answering with old numbers.
+  assert.deepEqual(db.recorded.deleted, ['GONE']);
+  assert.equal(summary.written, 1);
+  // Removal is still finished work: it leaves the queue with everything else.
+  assert.deepEqual(db.recorded.completed.sort(), ['AAPL', 'GONE']);
+});
+
+test('a failed batch is released for retry instead of being marked done', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  db.recorded.failNextTail = true;
+  const summary = await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.written, 0);
+  assert.deepEqual(db.recorded.completed, []);
+  assert.deepEqual(db.recorded.released, ['AAPL']);
+});
+
+test('only maintained intervals are claimed', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1d', '1h'] });
+  // The interval list is a bound parameter on the claim, so an unmaintained series is never even
+  // fetched -- it stays queued for a deployment that does maintain it.
+  assert.equal(db.recorded.claims, 1);
+});

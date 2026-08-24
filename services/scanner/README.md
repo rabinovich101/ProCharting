@@ -1,0 +1,143 @@
+# `@procharting/scanner`
+
+The scanner engine. It precomputes every metric that can be derived from the market-data lake into a
+durable snapshot, and answers full-universe scans from that snapshot plus a locally cached
+fundamentals table.
+
+Before this service existed, every scan made two live `POST scanner.tradingview.com/america/scan`
+calls on the user request path — one for the 82-column universe, one for the query's technical
+columns. Both are gone. What remains of that dependency is a single background worker that refreshes
+fundamentals on a fixed cadence; no user request ever waits on a third party.
+
+## What computes where
+
+| Data | Source |
+|---|---|
+| Price, volume, and every technical indicator | `market_candles` → `scanner_metrics` |
+| Sector, industry, country, market cap, valuation, margins, dividends, earnings dates, analyst rating, index membership | `scanner_fundamentals`, refreshed in the background |
+| Extended-hours quotes | `scanner_fundamentals` — the candle series deliberately excludes pre/post-market rows, so they have no canonical home in the lake |
+
+## Endpoints
+
+- `GET /health` — readiness plus the running `algoVersion` and the intervals the snapshot maintains.
+- `GET /coverage?venue=stocks` — per-interval symbol counts, the most-covered settled candle, how
+  many series are actually at it, and how many rows are on a stale algorithm version.
+- `POST /scan` — `{ venue, query, offset, limit, strict? }`, where `query` is the app's own
+  `ScannerFilterState`. Returns `{ algoVersion, rows, total, offset, limit, updatedAt, warnings,
+  coverage }`. Responses are `private, no-store`. Beyond the in-flight bound the boundary returns a
+  retryable 429; an empty snapshot or a refused strict scan returns 503 with `Retry-After`.
+
+## One filter evaluator, not two
+
+Filtering, sorting and pagination are `applyScannerQuery` from `packages/scanner-core` — the exact
+function the Next app has always used. The service's job is to supply rows in the shape the app
+already understands, not to re-express the filter semantics in SQL.
+
+This is a deliberate choice. A SQL filter compiler would be a second evaluator of the same
+conditions, and the two would have to be kept in agreement forever across ~96 fields, 16 operators,
+comparison targets, cross conditions and percentage bands. Instead the SQL layer does only what it
+cannot get wrong: select the venue's rows, join the fundamentals, and project the named metric keys.
+
+The cost that design would have saved is paid by a cache instead. The base row set does not depend
+on the query, so it is held whole and re-read only when its watermark moves — and the watermark
+covers *both* sources, because a fundamentals refresh changes what a scan should return even when no
+candle moved. This matters more than it looks: the scanner UI pages a hundred rows at a time and
+re-runs the entire query for every page.
+
+## The snapshot
+
+`scanner_metrics` holds one row per venue/symbol/interval at the latest settled candle. Metrics live
+in a `values` jsonb keyed by the scanner's own canonical column names (`SMA50`, `RSI`, `BB.upper`)
+with no timeframe suffix — the row's `interval` already carries that. Those keys are generated
+through the shared `scannerIndicatorColumn()` rather than written as literals, so the snapshot's key
+space cannot drift from the one the app's matchers read. `previous_values` carries the same keys one
+bar back, which is all the `crosses up`/`crosses down` operators read.
+
+Indicator settings are the chart's shipped defaults. That is the point of the shared core: a scanner
+hit describes the same event the chart draws, so changing one is a `SCANNER_ALGO_VERSION` bump, and
+a row stamped with a different version is refused rather than silently re-interpreted.
+
+Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
+derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run past the last candle
+because they are displaced forward; they are trimmed so `Lead1`/`Lead2` report the cloud at the
+current bar rather than the projected tip.
+
+## The refresh worker
+
+Statement-level triggers on `market_candles` (migration 021) enqueue the exact series a candle write
+touched. The worker drains that queue with `FOR UPDATE SKIP LOCKED`, so more than one worker or
+replica can run without coordinating. Nothing polls and there is no scheduled full sweep.
+
+The queue coalesces on the series primary key, and inherits a useful property of `upsertCandles`'
+`is distinct from` guard: a byte-identical rewrite of the forming candle appears in no transition
+table and enqueues nothing, so the ten-second live-tail poll cannot spin the worker.
+
+A dirty series is recomputed from its stored tail rather than advanced from persisted recursive
+state. That costs a few milliseconds and keeps the whole universe current for a fraction of one
+core, while removing the possibility of a persisted EMA drifting from the candles behind it.
+Migration 021 records the reasoning and the condition — 1m/5m ingestion — that would make an
+incremental path worth its complexity.
+
+A series with too little history has its snapshot row deleted rather than left stale: a delisted
+symbol must stop answering scans, not keep answering with numbers nothing backs.
+
+## Intervals
+
+`SCANNER_SNAPSHOT_INTERVALS` defaults to `1d,1w,1M,1h,4h`. This is deliberately not all eleven the
+lake can store: full-universe 1m/5m ingestion is a storage decision of its own, which
+`backfill-us-market.sh` gates behind an explicit acknowledgement and a disk floor. A filter on an
+unmaintained timeframe is reported as unavailable — as a warning to an interactive scan, as a
+refusal to a strict one — rather than quietly matching nothing.
+
+`120` (two-hour) has no stored interval and must be derived from `1h` sources using the canonical
+UTC-floored grouping. Until it is, it is reported as unmaintained.
+
+## Failure behaviour
+
+A fundamentals refresh that fails is recorded in `scanner_fundamentals_runs` and swallowed: the
+previous snapshot keeps serving, and the scan boundary reports its age. Clearing the table or
+letting the error reach the scan would turn a provider blip into an empty scanner, which is a far
+worse answer than slightly older fundamentals.
+
+`strict: true` — the export and MCP paths — refuses anything an interactive scan would only warn
+about. An export that quietly dropped a condition would look complete and be wrong.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | — | required; the Supabase Postgres holding the lake |
+| `PORT` | `8090` | |
+| `DB_POOL_MAX` | `6` | |
+| `SCANNER_SNAPSHOT_INTERVALS` | `1d,1w,1M,1h,4h` | intervals the snapshot maintains |
+| `SCANNER_SNAPSHOT_BARS` | `1000` | bars each recomputation reads |
+| `SCANNER_SNAPSHOT_WORKER_ENABLED` | `1` | `0` disables the refresh loop |
+| `SCANNER_SNAPSHOT_BATCH_SIZE` | `200` | series claimed per drain |
+| `SCANNER_SNAPSHOT_CONCURRENCY` | `4` | parallel candle reads per drain |
+| `SCANNER_SNAPSHOT_IDLE_POLL_MS` | `5000` | backoff when the queue is empty |
+| `SCANNER_SNAPSHOT_LEASE_MS` | `120000` | claim lease; a dead worker's rows expire |
+| `SCANNER_FUNDAMENTALS_WORKER_ENABLED` | `1` | `0` disables the only third-party call |
+| `SCANNER_FUNDAMENTALS_REFRESH_MS` | `60000` | matches the app's previous 60-second cache |
+| `SCANNER_FUNDAMENTALS_TIMEOUT_MS` | `30000` | |
+| `SCANNER_FUNDAMENTALS_STALE_MS` | `900000` | age at which a scan warns |
+| `SCANNER_SCAN_MAX_LIMIT` | `500` | |
+| `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
+| `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |
+
+## Local development
+
+```sh
+eval "$(sh services/scanner/scripts/local-env.sh)"
+cd services/scanner && npm install && npm run dev
+```
+
+```sh
+cd services/scanner && npm test
+```
+
+The container joins the Supabase stack's network, exactly as `services/market-data` does:
+
+```sh
+export POSTGRES_PASSWORD=$(grep '^POSTGRES_PASSWORD=' infra/supabase/runtime/.env | cut -d= -f2)
+docker compose -f services/scanner/docker-compose.yml up -d --build
+```

@@ -1,0 +1,164 @@
+import http from 'node:http';
+
+import {
+  SCANNER_ALGO_VERSION,
+  isScannerFilterState,
+  type ScannerQuery,
+} from '../../../packages/scanner-core/src/index.ts';
+
+import { healthCheck, selectSnapshotCoverage, type Db } from './db.ts';
+import { isVenue, type Venue } from './intervals.ts';
+import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
+
+export interface ServerOptions {
+  maintainedIntervals: readonly string[];
+  fundamentalsStaleMs: number;
+  maxLimit: number;
+  maxInFlight: number;
+  maxBodyBytes: number;
+}
+
+const json = (
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) => {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    // Scan results are account-shaped and never belong in a shared cache.
+    'cache-control': 'private, no-store',
+    ...headers,
+  });
+  res.end(payload);
+};
+
+export class ScanBodyTooLargeError extends Error {}
+
+/**
+ * Buffers the request body up to a hard limit.
+ *
+ * An oversized body stops being buffered but is still drained rather than destroyed: tearing the
+ * socket down mid-upload leaves the caller with a connection reset, which is indistinguishable from
+ * the service being down. Draining costs a little bandwidth and buys an honest status code.
+ */
+const readBody = (request: http.IncomingMessage, maxBytes: number): Promise<string> =>
+  new Promise((resolve, reject) => {
+    let size = 0;
+    let overflowed = false;
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => {
+      if (overflowed) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        overflowed = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      if (overflowed) {
+        reject(new ScanBodyTooLargeError(`Request body exceeds ${maxBytes} bytes.`));
+        return;
+      }
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    request.on('error', reject);
+  });
+
+export const createServer = (db: Db, options: ServerOptions) => {
+  let inFlight = 0;
+
+  const handleScan = async (request: http.IncomingMessage, res: http.ServerResponse) => {
+    // A full-universe scan is bounded work but not free work, so the boundary admits a fixed number
+    // of callers and tells the rest to come back rather than queueing without limit.
+    if (inFlight >= options.maxInFlight) {
+      return json(res, 429, { error: 'The scanner is busy. Try again shortly.' }, { 'retry-after': '2' });
+    }
+    inFlight += 1;
+    try {
+      const raw = await readBody(request, options.maxBodyBytes);
+      let payload: unknown;
+      try {
+        payload = JSON.parse(raw) as unknown;
+      } catch {
+        throw new ScanValidationError('Request body must be JSON.');
+      }
+      if (typeof payload !== 'object' || payload === null) {
+        throw new ScanValidationError('Request body must be an object.');
+      }
+      const body = payload as Record<string, unknown>;
+      const venue = typeof body.venue === 'string' ? body.venue : 'stocks';
+      if (!isVenue(venue)) throw new ScanValidationError(`Unsupported venue: ${venue}.`);
+      // Validation is the app's own type guard, so the service accepts exactly the queries the app
+      // can express -- no second, drifting definition of a valid filter. `runScan` bounds offset
+      // and limit itself, since `ScannerFilterState` does not carry them.
+      if (!isScannerFilterState(body.query)) {
+        throw new ScanValidationError('query is not a valid scanner query.');
+      }
+      const query: ScannerQuery = {
+        ...body.query,
+        offset: Number(body.offset ?? 0),
+        limit: Number(body.limit ?? 100),
+      };
+
+      const scanOptions: ScanOptions = {
+        venue: venue as Venue,
+        maintainedIntervals: options.maintainedIntervals,
+        fundamentalsStaleMs: options.fundamentalsStaleMs,
+        maxLimit: options.maxLimit,
+        strict: body.strict === true,
+      };
+      const result = await runScan(db, query, scanOptions);
+      return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  return http.createServer((request, res) => {
+    void (async () => {
+      try {
+        const url = new URL(request.url ?? '/', 'http://localhost');
+
+        if (url.pathname === '/health' && request.method === 'GET') {
+          const ready = await healthCheck(db);
+          return json(res, ready ? 200 : 503, {
+            status: ready ? 'ok' : 'degraded',
+            algoVersion: SCANNER_ALGO_VERSION,
+            maintainedIntervals: options.maintainedIntervals,
+          });
+        }
+
+        if (url.pathname === '/coverage' && request.method === 'GET') {
+          const venue = url.searchParams.get('venue') ?? 'stocks';
+          if (!isVenue(venue)) {
+            return json(res, 400, { error: `Unsupported venue: ${venue}.` });
+          }
+          const coverage = await selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION);
+          return json(res, 200, { venue, algoVersion: SCANNER_ALGO_VERSION, coverage });
+        }
+
+        if (url.pathname === '/scan' && request.method === 'POST') {
+          return await handleScan(request, res);
+        }
+
+        return json(res, 404, { error: 'Not found.' });
+      } catch (error) {
+        if (error instanceof ScanBodyTooLargeError) {
+          return json(res, 413, { error: error.message });
+        }
+        if (error instanceof ScanValidationError) {
+          return json(res, 400, { error: error.message });
+        }
+        if (error instanceof ScanUnavailableError) {
+          return json(res, 503, { error: error.message }, { 'retry-after': '30' });
+        }
+        console.error('[scanner] unhandled request error:', error);
+        return json(res, 500, { error: 'The scanner is temporarily unavailable.' });
+      }
+    })();
+  });
+};

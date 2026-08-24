@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import type { AddressInfo } from 'node:net';
+
+import { DEFAULT_SCANNER_FILTERS } from '../../../packages/scanner-core/src/index.ts';
+import { clearScannerRowCache } from '../src/scan.ts';
+import { createServer } from '../src/server.ts';
+
+const OPTIONS = {
+  maintainedIntervals: ['1d', '1h'],
+  fundamentalsStaleMs: 15 * 60_000,
+  maxLimit: 500,
+  maxInFlight: 2,
+  maxBodyBytes: 4_096,
+};
+
+let releaseBaseLoad: (() => void) | null = null;
+
+const db = {
+  query: async (text: string) => {
+    if (text.includes('to_regclass')) {
+      return { rows: [{ metrics: true, fundamentals: true, queue: true, candles: true }] };
+    }
+    if (text.includes('metrics_watermark')) {
+      return {
+        rows: [
+          {
+            metrics_count: 1,
+            metrics_watermark: '2026-01-01T00:00:00.000Z',
+            fundamentals_count: 1,
+            fundamentals_watermark: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      };
+    }
+    if (text.includes('scanner_fundamentals as fundamentals')) {
+      if (releaseBaseLoad) await new Promise<void>((resolve) => (releaseBaseLoad = resolve));
+      return {
+        rows: [
+          {
+            symbol: 'AAPL',
+            as_of: 1_700_000_000_000,
+            close: 100,
+            high: 101,
+            low: 99,
+            volume: 10,
+            quote_volume: 1_000,
+            metric_values: { change: 1, change_abs: 1 },
+            updated_at: '2026-01-01T00:00:00.000Z',
+            name: 'Apple Inc.',
+            market: 'NASDAQ',
+            currency: 'USD',
+            sector: null,
+            industry: null,
+            country: null,
+            icon_url: null,
+            index_ids: [],
+            earnings_next_date: null,
+            earnings_date: null,
+            fundamental_values: {},
+          },
+        ],
+      };
+    }
+    if (text.includes('last_status')) {
+      return {
+        rows: [
+          { symbols: 1, fetched_at: '2026-01-01T00:00:00.000Z', age_ms: 1_000, last_status: 'succeeded', last_error: null },
+        ],
+      };
+    }
+    if (text.includes('scanner_metrics as metrics')) return { rows: [] };
+    return { rows: [] };
+  },
+} as never;
+
+const server = createServer(db, OPTIONS);
+let base = '';
+
+before(async () => {
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  clearScannerRowCache();
+});
+
+after(() => {
+  server.close();
+});
+
+const scan = (body: unknown, init: RequestInit = {}) =>
+  fetch(`${base}/scan`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    ...init,
+  });
+
+const validQuery = { ...DEFAULT_SCANNER_FILTERS };
+
+test('health reports the version and the intervals it maintains', async () => {
+  const response = await fetch(`${base}/health`);
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.equal(body.status, 'ok');
+  assert.equal(body.algoVersion, 'scanner-v1');
+  assert.deepEqual(body.maintainedIntervals, ['1d', '1h']);
+});
+
+test('an unknown route is a 404, not a scan', async () => {
+  assert.equal((await fetch(`${base}/scanner`)).status, 404);
+  assert.equal((await fetch(`${base}/scan`)).status, 404, 'GET /scan is not the scan endpoint');
+});
+
+test('a malformed body is rejected before any database work', async () => {
+  const notJson = await fetch(`${base}/scan`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: 'not json',
+  });
+  assert.equal(notJson.status, 400);
+  assert.equal((await scan({ query: { assetGroups: [] } })).status, 400);
+  assert.equal((await scan({ query: validQuery, venue: 'crypto' })).status, 400);
+});
+
+test('an oversized body gets a status, not a dropped connection', async () => {
+  const response = await scan({ query: validQuery, padding: 'x'.repeat(8_192) });
+  // Destroying the socket instead would look identical to the service being down.
+  assert.equal(response.status, 413);
+});
+
+test('a valid scan returns rows in the shape the app already reads', async () => {
+  const response = await scan({ query: validQuery, offset: 0, limit: 10 });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const body = (await response.json()) as Record<string, any>;
+  assert.equal(body.algoVersion, 'scanner-v1');
+  assert.equal(body.total, 1);
+  assert.equal(body.rows[0].symbol, 'AAPL');
+  assert.equal(body.rows[0].id, 'STOCK:AAPL');
+  assert.ok(body.coverage);
+});
+
+test('coverage rejects an unknown venue', async () => {
+  assert.equal((await fetch(`${base}/coverage?venue=crypto`)).status, 400);
+  assert.equal((await fetch(`${base}/coverage?venue=stocks`)).status, 200);
+});
+
+test('the boundary sheds load instead of queueing without limit', async () => {
+  clearScannerRowCache();
+  // Hold the base-row read open so the in-flight slots stay occupied.
+  releaseBaseLoad = () => {};
+  const held = [scan({ query: validQuery }), scan({ query: validQuery })];
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const rejected = await scan({ query: validQuery });
+  assert.equal(rejected.status, 429);
+  assert.equal(rejected.headers.get('retry-after'), '2');
+
+  const release = releaseBaseLoad;
+  releaseBaseLoad = null;
+  release?.();
+  await Promise.allSettled(held);
+});

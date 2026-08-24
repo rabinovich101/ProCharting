@@ -1,0 +1,217 @@
+import { isScannerIndexId } from '../../../packages/scanner-core/src/index.ts';
+
+import type { FundamentalsRow } from './db.ts';
+
+/**
+ * The one place in the codebase that talks to TradingView.
+ *
+ * It runs in a background worker on a fixed cadence, never on a user request. Everything it fetches
+ * is a fundamental or classification field -- figures that cannot be derived from OHLC, which is why
+ * they still have an external source while every price, volume and technical value now comes from
+ * the local candle lake.
+ */
+const SCAN_URL = 'https://scanner.tradingview.com/america/scan';
+
+/**
+ * Only the columns OHLC cannot produce, plus the identity needed to join them to a snapshot row.
+ * The price, volume, performance and technical columns the app used to request here are gone: the
+ * snapshot owns them now, and asking for both would create a second answer to the same question.
+ */
+export const FUNDAMENTAL_COLUMNS = [
+  'name',
+  'description',
+  'type',
+  'exchange',
+  'currency',
+  'logoid',
+  'indexes',
+  'sector',
+  'industry',
+  'country',
+  'market_cap_basic',
+  'enterprise_value_fq',
+  'float_shares_outstanding',
+  'total_shares_outstanding_fundamental',
+  'number_of_employees',
+  'price_earnings_ttm',
+  'price_book_ratio',
+  'price_sales_ratio',
+  'price_free_cash_flow_ttm',
+  'enterprise_value_ebitda_ttm',
+  'enterprise_value_to_revenue_ttm',
+  'earnings_per_share_diluted_ttm',
+  'earnings_per_share_diluted_yoy_growth_ttm',
+  'total_revenue',
+  'total_revenue_yoy_growth_ttm',
+  'gross_profit',
+  'gross_profit_yoy_growth_ttm',
+  'net_income',
+  'net_income_yoy_growth_ttm',
+  'gross_margin',
+  'operating_margin',
+  'net_margin',
+  'return_on_equity',
+  'return_on_assets',
+  'return_on_invested_capital',
+  'debt_to_equity',
+  'current_ratio',
+  'quick_ratio',
+  'dividends_yield_current',
+  'dividends_per_share_fq',
+  'dividend_payout_ratio_ttm',
+  'beta_1_year',
+  'recommendation_mark',
+  'earnings_release_next_date',
+  'earnings_release_date',
+  // Extended-hours quotes have no canonical home in the lake: the candle series deliberately
+  // excludes pre- and post-market rows so an intraday bar cannot be polluted by them.
+  'premarket_change',
+  'postmarket_change',
+  'premarket_volume',
+  'postmarket_volume',
+] as const;
+
+type FundamentalColumn = (typeof FUNDAMENTAL_COLUMNS)[number];
+const COLUMN_INDEX = new Map<FundamentalColumn, number>(
+  FUNDAMENTAL_COLUMNS.map((column, index) => [column, index]),
+);
+
+/** Upstream column name -> the `ScannerRow` prop the app reads it as. */
+const NUMERIC_FIELDS: ReadonlyArray<readonly [FundamentalColumn, string]> = [
+  ['market_cap_basic', 'marketCap'],
+  ['enterprise_value_fq', 'enterpriseValue'],
+  ['float_shares_outstanding', 'floatShares'],
+  ['total_shares_outstanding_fundamental', 'sharesOutstanding'],
+  ['number_of_employees', 'employees'],
+  ['price_earnings_ttm', 'peRatio'],
+  ['price_book_ratio', 'priceToBook'],
+  ['price_sales_ratio', 'priceToSales'],
+  ['price_free_cash_flow_ttm', 'priceToFreeCashFlow'],
+  ['enterprise_value_ebitda_ttm', 'evToEbitda'],
+  ['enterprise_value_to_revenue_ttm', 'evToRevenue'],
+  ['earnings_per_share_diluted_ttm', 'epsDiluted'],
+  ['earnings_per_share_diluted_yoy_growth_ttm', 'epsGrowth'],
+  ['total_revenue', 'totalRevenue'],
+  ['total_revenue_yoy_growth_ttm', 'revenueGrowth'],
+  ['gross_profit', 'grossProfit'],
+  ['gross_profit_yoy_growth_ttm', 'grossProfitGrowth'],
+  ['net_income', 'netIncome'],
+  ['net_income_yoy_growth_ttm', 'netIncomeGrowth'],
+  ['gross_margin', 'grossMargin'],
+  ['operating_margin', 'operatingMargin'],
+  ['net_margin', 'netMargin'],
+  ['return_on_equity', 'roe'],
+  ['return_on_assets', 'roa'],
+  ['return_on_invested_capital', 'roic'],
+  ['debt_to_equity', 'debtToEquity'],
+  ['current_ratio', 'currentRatio'],
+  ['quick_ratio', 'quickRatio'],
+  ['dividends_yield_current', 'dividendYield'],
+  ['dividends_per_share_fq', 'dividendPerShare'],
+  ['dividend_payout_ratio_ttm', 'payoutRatio'],
+  ['beta_1_year', 'beta1y'],
+  ['recommendation_mark', 'analystRating'],
+  ['premarket_change', 'premarketChangePercent'],
+  ['postmarket_change', 'postmarketChangePercent'],
+  ['premarket_volume', 'premarketVolume'],
+  ['postmarket_volume', 'postmarketVolume'],
+];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const textValue = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const numberValue = (value: unknown): number | undefined => {
+  if (value === null || value === undefined || value === '') return undefined;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+const epochMilliseconds = (value: unknown): number | null => {
+  const parsed = numberValue(value);
+  if (parsed === undefined || parsed <= 0) return null;
+  return parsed < 1_000_000_000_000 ? parsed * 1000 : parsed;
+};
+
+const indexIdsValue = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  const ids = value.flatMap((entry): string[] => {
+    if (!isRecord(entry) || typeof entry.proname !== 'string') return [];
+    return isScannerIndexId(entry.proname) ? [entry.proname] : [];
+  });
+  return Array.from(new Set(ids));
+};
+
+export const normalizeFundamentalsPayload = (payload: unknown): FundamentalsRow[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('The fundamentals provider returned an unexpected payload.');
+  }
+
+  const rows = new Map<string, FundamentalsRow>();
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
+    const fields = entry.d;
+    const field = (column: FundamentalColumn) => fields[COLUMN_INDEX.get(column) ?? -1];
+    const symbol = textValue(field('name')).toUpperCase();
+    // The snapshot keys stocks by their upstream display ticker, so the join is exact. A non-stock
+    // instrument sharing a ticker must not overwrite the stock's fundamentals.
+    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) || field('type') !== 'stock') continue;
+    if (rows.has(symbol)) continue;
+
+    const values: Record<string, number> = {};
+    for (const [column, prop] of NUMERIC_FIELDS) {
+      const value = numberValue(field(column));
+      if (value !== undefined) values[prop] = value;
+    }
+
+    const logoId = textValue(field('logoid'));
+    rows.set(symbol, {
+      symbol,
+      name: textValue(field('description')) || symbol,
+      market: textValue(field('exchange')),
+      currency: textValue(field('currency')) || 'USD',
+      sector: textValue(field('sector')) || null,
+      industry: textValue(field('industry')) || null,
+      country: textValue(field('country')) || null,
+      iconUrl: /^[a-z0-9/_-]+$/i.test(logoId)
+        ? `https://s3-symbol-logo.tradingview.com/${logoId}--big.svg`
+        : null,
+      indexIds: indexIdsValue(field('indexes')),
+      earningsNextDate: epochMilliseconds(field('earnings_release_next_date')),
+      earningsDate: epochMilliseconds(field('earnings_release_date')),
+      values,
+    });
+  }
+
+  if (rows.size === 0) throw new Error('The fundamentals provider returned no stock rows.');
+  return Array.from(rows.values());
+};
+
+export const fetchFundamentals = async (timeoutMs: number): Promise<FundamentalsRow[]> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+        options: { lang: 'en' },
+        markets: ['america'],
+        symbols: { query: { types: [] }, tickers: [] },
+        columns: FUNDAMENTAL_COLUMNS,
+        sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+        range: [0, 20_000],
+      }),
+      // Node's fetch has no HTTP cache, so there is nothing to opt out of here.
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`The fundamentals provider returned HTTP ${response.status}.`);
+    }
+    return normalizeFundamentalsPayload((await response.json()) as unknown);
+  } finally {
+    clearTimeout(timeout);
+  }
+};
