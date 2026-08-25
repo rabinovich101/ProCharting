@@ -57,6 +57,17 @@ const rows = [
       'BB.lower_50|60': 200,
       ADX: 18,
       'ADX|1W': 27,
+      // RSI crossed up through 30 on this bar, and the weekly reading is higher than the daily.
+      'RSI[1]': 28,
+      'RSI|1W': 55,
+      // A bullish MACD crossover: the level came up through both the signal line and zero.
+      'MACD.macd': 1.2,
+      'MACD.signal': 0.9,
+      'MACD.macd[1]': -0.4,
+      'MACD.signal[1]': 0.6,
+      // ATR 6.3 on a 210 close is 3%; the weekly 10.5 is 5%, so the weekly is the wider one.
+      ATR: 6.3,
+      'ATR|1W': 10.5,
       // Supertrend is up on every supported timeframe. Daily and 1h are first-candle flips;
       // the other ages make the all-timeframe result columns prove each series is returned.
       STD: 1,
@@ -148,6 +159,17 @@ const rows = [
       'BB.lower_50|60': 170,
       ADX: 32,
       'ADX|1W': 22,
+      // No crossing: RSI was already above 30, and the weekly reading is the higher one.
+      'RSI[1]': 44,
+      'RSI|1W': 70,
+      // The mirror of Apple's: the level came down through both the signal line and zero.
+      'MACD.macd': -0.5,
+      'MACD.signal': 0.2,
+      'MACD.macd[1]': 0.3,
+      'MACD.signal[1]': 0.1,
+      // ATR 9 on a 180 close is 5%, above Apple's 3%, and above its own weekly 5.4 -> 3%.
+      ATR: 9,
+      'ATR|1W': 5.4,
       // NVIDIA has already spent five daily candles in its up trend and is down on 1W, so it
       // fails both the first-candle scan and an otherwise-up all-timeframe alignment.
       STD: 1,
@@ -1407,7 +1429,9 @@ test('builds and restores a Bollinger Bands comparison from the filter catalog',
   await chip.click();
   const restored = page.getByRole('dialog', { name: 'Bollinger Bands filter' });
   await expect(restored.getByRole('combobox', { name: 'Length', exact: true })).toHaveValue('50');
-  await expect(restored.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('60');
+  await expect(restored.getByRole('combobox', { name: 'Timeframe', exact: true })).toHaveValue(
+    '60',
+  );
   await expect(restored.getByRole('combobox', { name: 'Plot' })).toHaveValue('upper');
   await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('abovePercent');
   await expect(restored.getByRole('combobox', { name: 'Target', exact: true })).toHaveValue(
@@ -1823,6 +1847,226 @@ test('screens the native ADX value on the selected timeframe', async ({ page }) 
   await expect(page.getByRole('button', { name: 'ADX 1W greater than or equal 25' })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+});
+
+test('the RSI panel offers the reference presets, conditions and self-comparison', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Relative Strength Index (RSI)');
+  const editor = page.getByRole('dialog', { name: 'Relative Strength Index (RSI) filter' });
+  await expect(editor.getByText('Relative strength index', { exact: true })).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: 'Length' })).toHaveValue('14');
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+
+  // The one-tap list, in the reference's own order and wording.
+  const presets = editor.getByLabel('Preset conditions').getByRole('button');
+  await expect(presets).toHaveText([
+    'Above 90Extremely overbought',
+    'Above 80Strong overbought',
+    'Above 70Overbought',
+    'Above 60Slightly overbought',
+    'Below 40Slightly oversold',
+    'Below 30Oversold',
+    'Below 20Strong oversold',
+    'Below 10Extremely oversold',
+  ]);
+
+  // "Below 30" one tap: Apple's 48 stays out, NVIDIA's 61.2 too, so nothing matches.
+  await presets.filter({ hasText: 'Below 30' }).click();
+  await expect(page.getByRole('button', { name: 'RSI 14 1D below 30' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // Manual setup carries the full twelve conditions and the two targets the field offers.
+  await page.getByRole('button', { name: 'RSI 14 1D below 30' }).click();
+  const manual = page.getByRole('dialog', { name: 'Relative Strength Index (RSI) filter' });
+  await manual.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  await expect(manual.getByRole('combobox', { name: 'Condition' }).locator('option')).toHaveText([
+    'Above',
+    'Above or equal',
+    'Below',
+    'Below or equal',
+    'Crosses',
+    'Crosses up',
+    'Crosses down',
+    'Between',
+    'Outside',
+    'Equal',
+    'Above %',
+    'Below %',
+  ]);
+
+  // Crossing a typed level, not another series: only Apple came up through 30.
+  await manual.getByRole('combobox', { name: 'Condition' }).selectOption('crossesUp');
+  await expect(
+    manual.getByRole('combobox', { name: 'Target', exact: true }).locator('option'),
+  ).toHaveText(['Value', 'Relative strength index']);
+  await manual.getByRole('textbox', { name: 'Value', exact: true }).fill('30');
+  await manual.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // The daily reading against the same symbol's weekly one, each on its own interval.
+  await page.getByRole('button', { name: /^RSI 14 1D crosses up 30/ }).click();
+  const compare = page.getByRole('dialog', { name: 'Relative Strength Index (RSI) filter' });
+  await compare.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
+  await compare.getByRole('combobox', { name: 'Target', exact: true }).selectOption('rsi');
+  await expect(compare.getByRole('combobox', { name: 'Target length' })).toHaveValue('14');
+  const targetTimeframe = compare.getByRole('combobox', { name: 'Target timeframe' });
+  await expect(targetTimeframe).toHaveValue('1D');
+  await targetTimeframe.selectOption('1W');
+  const request = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('filters')?.includes('targetTimeframe') === true
+    );
+  });
+  await compare.getByRole('button', { name: 'Apply' }).click();
+  expect(
+    JSON.parse(new URL((await request).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'rsi',
+      operator: 'lt',
+      value: '',
+      length: '14',
+      timeframe: '1D',
+      target: 'rsi',
+      targetLength: '14',
+      targetTimeframe: '1W',
+    },
+  ]);
+  // Both symbols sit under their own weekly RSI.
+  await expect(page.getByRole('button', { name: 'RSI 14 1D below RSI 14 1W' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+});
+
+test('the MACD panel offers both plots, its crossover presets and fixed parameters', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Moving Average Convergence Divergence (MACD)');
+  const editor = page.getByRole('dialog', {
+    name: 'Moving Average Convergence Divergence (MACD) filter',
+  });
+  // The periods are stated, not offered: the snapshot serves the chart's shipped 12/26/9 only.
+  await expect(
+    editor.getByRole('combobox', { name: 'Length', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    editor
+      .getByRole('note', { name: 'Moving Average Convergence Divergence (MACD) parameters' })
+      .getByText('12, 26, 9'),
+  ).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+
+  const presets = editor.getByLabel('Preset conditions').getByRole('button');
+  await expect(presets).toHaveText([
+    'Level above 0Bullish momentum',
+    'Level crosses up 0Bullish zero-line crossover',
+    'Level crosses up SignalBullish signal-line crossover',
+    'Level crosses down SignalBearish signal-line crossover',
+    'Level crosses down 0Bearish zero-line crossover',
+    'Level below 0Bearish momentum',
+  ]);
+
+  // Apple's level came up through its signal line; NVIDIA's went the other way.
+  const crossoverRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('filters')?.includes('targetLine') === true
+    );
+  });
+  await presets.filter({ hasText: 'Level crosses up Signal' }).click();
+  expect(
+    JSON.parse(new URL((await crossoverRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'macd',
+      operator: 'crossesUp',
+      value: '',
+      line: 'level',
+      timeframe: '1D',
+      target: 'macd',
+      targetLine: 'signal',
+    },
+  ]);
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // The signal line is a source in its own right, not only a comparison target.
+  await page.getByRole('button', { name: /^MACD level 1D crosses up MACD/ }).click();
+  const manual = page.getByRole('dialog', {
+    name: 'Moving Average Convergence Divergence (MACD) filter',
+  });
+  await manual.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  const plot = manual.getByRole('combobox', { name: 'Plot' });
+  await expect(plot.locator('option')).toHaveText(['Level', 'Signal']);
+  await expect(plot).toHaveValue('level');
+  await plot.selectOption('signal');
+  await manual.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
+  await manual.getByRole('combobox', { name: 'Target', exact: true }).selectOption('value');
+  await manual.getByRole('textbox', { name: 'Value', exact: true }).fill('0.5');
+  await manual.getByRole('button', { name: 'Apply' }).click();
+  // NVIDIA's signal line is 0.2, Apple's is 0.9.
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('the ATR % panel offers its percentage presets and its five conditions', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Average True Range Percent (ATR %)');
+  const editor = page.getByRole('dialog', { name: 'Average True Range Percent (ATR %) filter' });
+  await expect(editor.getByRole('combobox', { name: 'Length' })).toHaveValue('14');
+  const presets = editor.getByLabel('Preset conditions').getByRole('button');
+  await expect(presets).toHaveText([
+    'Above 1%',
+    'Above 2%',
+    'Above 5%',
+    'Above 10%',
+    'Above 20%',
+    'Above 50%',
+    'Above 100%',
+  ]);
+
+  // Apple's daily ATR is 3% of its close and NVIDIA's is 5%, so 2% keeps both and 10% neither.
+  await presets.filter({ hasText: 'Above 2%' }).click();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+
+  // ATR % is the short list: no crossover and no percentage band, but Outside is its own.
+  await page.getByRole('button', { name: 'ATR % 14 1D above 2' }).click();
+  const manual = page.getByRole('dialog', { name: 'Average True Range Percent (ATR %) filter' });
+  await manual.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  await expect(manual.getByRole('combobox', { name: 'Condition' }).locator('option')).toHaveText([
+    'Above',
+    'Below',
+    'Between',
+    'Outside',
+    'Equal',
+  ]);
+  await expect(
+    manual.getByRole('combobox', { name: 'Target', exact: true }).locator('option'),
+  ).toHaveText(['Value', 'Average true range %']);
+  await expect(manual.locator('[data-value-unit="%"]')).toHaveText('%');
+
+  // Only NVIDIA's daily volatility runs above its own weekly.
+  await manual.getByRole('combobox', { name: 'Target', exact: true }).selectOption('atrPercent');
+  await manual.getByRole('combobox', { name: 'Target timeframe' }).selectOption('1W');
+  await manual.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: 'ATR % 14 1D above ATR % 14 1W' })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
 test('filters MACD pivot divergence buy and sell signals confirming now', async ({ page }) => {

@@ -57,6 +57,42 @@
     </section>
 
     <section class="spec-section">
+      <h2>Indicator parameters — picked and stated in one row</h2>
+      <div class="pc-scanner-filter-panel" role="dialog" aria-label="MACD filter" style="position: static">
+        <div class="pc-scanner-filter-panel-head">
+          <strong>Moving average convergence divergence</strong
+          ><button type="button" aria-label="Close filters">×</button>
+        </div>
+        <div class="pc-scanner-filter-parameters" aria-label="Indicator parameters">
+          <div class="pc-scanner-filter-parameter pc-scanner-filter-parameter-fixed" role="note">
+            <span>Length</span><strong>12, 26, 9</strong>
+          </div>
+          <label class="pc-scanner-filter-parameter">
+            <span>Plot</span>
+            <select aria-label="Plot">
+              <option>Level</option>
+              <option>Signal</option>
+            </select>
+          </label>
+          <label class="pc-scanner-filter-parameter">
+            <span>Timeframe</span>
+            <select aria-label="Timeframe">
+              <option>1 day</option>
+              <option>1 week</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p class="spec-note">
+        A parameter the scanner serves only one way is <b>stated, never offered</b>. It is not a
+        disabled select — a disabled control promises something that could be enabled, and this one
+        never can — so it drops the border and the caret and keeps only the input well, the label
+        above it, and the universal 45% disabled ink. It occupies the same slot, at the same 34px,
+        so the row still reads as one row.
+      </p>
+    </section>
+
+    <section class="spec-section">
       <h2>Right-edge collision — shift, overlay, never widen the document</h2>
       <div class="pc-scanner-filter-boundary">
         <span class="pc-scanner-filter-gutter" aria-hidden="true"></span>
