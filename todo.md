@@ -1,88 +1,85 @@
-# Mobile chart shell — phone layout for `/`
+# Remove the MACD 4-Bar Divergence indicator
 
-## Context
+Reported: "i asked few sessions before to remove MACD 4-bar-Divergence ... i still
+see this indicator in my indicators".
 
-The chart page has no phone layout. On a ~393px viewport today the command bar
-wraps to two rows, the shell is sized in `100vh` (so mobile Safari hides the
-bottom of the chart behind its own UI), the page scrolls instead of behaving like
-an app shell, the right widget bar still eats width, and the signed-in account
-button is hidden entirely. The user-supplied TradingView-on-iPhone capture defines
-the target: **one 38px command row · a 44px left drawing rail · no right widget
-bar · the chart filling every remaining pixel.**
+## Root cause
 
-No new features. This is placement and sizing of chrome that already exists.
-Scope, confirmed with the user: the chart page only.
+The earlier request was only carried out on the **scanner** side. `1892258
+feat(scanner): remove the MACD 4-Bar Divergence filter` deleted the scanner field,
+its adapter and the `/screens/macd-divergence` endpoint (`b19bbc9`), but the
+**chart** built-in was never touched. `app/procharts/lib/indicators.ts:2650` still
+registers `{ id: 'macd-four-bar-divergence', name: 'MACD 4-Bar Divergence' }`, so it
+still shows up in the indicator picker. ARCHITECTURE.md even records that the
+scanner half of the proscript core "now has no caller" — the chart half kept it alive.
 
-### Measurements taken off the reference (image px → CSS px at 393pt)
+Not to be confused with `macd-divergence` ("MACD Divergence", the oscillator-pane
+pivot indicator with BUY/SELL labels). That one stays.
 
-| Element | Reference | Spec |
-|---|---|---|
-| Command bar | ~88 img → ~38 | 38px, one row, never wraps |
-| Left rail | ~98 img → ~42 | 44px, 38px button pitch |
-| Right widget bar | absent | hidden ≤ 767px |
-| Chart | the remainder | `100dvh − 38px` × `100vw − 44px` |
+## Blast radius (verified — the only caller of the proscript core is the chart)
+
+- `app/procharts/lib/indicators.ts` — 8 sites
+- `app/procharts/features/chart/components/indicator-settings-fields.tsx` — 1 site
+- `packages/proscript/src/macd-four-bar-divergence.ts` — whole file (401 lines), plus
+  its `export *` in `packages/proscript/src/index.ts`
+- `packages/scanner-core/src/indicators.ts` — one `IndicatorFormula` union member
+- `packages/scanner-core/src/macd-pivot-divergence.ts:51` — stale doc comment
+- `app/procharts/tests/indicators.test.mts` — imports + the four-bar section
+- `app/procharts/tests/e2e/custom-indicators.spec.ts` — one whole test
+- `ARCHITECTURE.md` — the "MACD Four-Bar Divergence" section
+
+Saved layouts are safe: `ChartWorkspace.tsx:642` filters active indicators through
+`hasIndicatorDefinition`, so an instance saved against the removed id is dropped
+instead of crashing.
 
 ## Checklist
 
-- [x] Propose — `design/proposals/mobile-chart-shell.md`
-- [x] Draw — `design/gallery/components/mobile-shell.html` (+ `.pc-mshell` recipe, index card)
-- [x] Review the drawing vs the reference (Playwright, both themes)
-- [x] Promote — `design/DESIGN.md` § Responsive Behavior + § Grid & Chrome anatomy,
-      `frame.*` constants, `--chart-topbar-height` / `--chart-rail-width` in `tokens.css`
-- [x] App: `viewport` export in `app/procharts/app/layout.tsx`
-- [x] App: `.chart-terminal` → `100dvh` + frame tokens + `overscroll-behavior`
-- [x] App: new `@media (max-width: 767px)` shell block (rail 44px, widget bar hidden,
-      rail scrolls, legends/menus re-clamped)
-- [x] App: rewrite the ≤560px header rules — grid → one nowrap flex row
-- [x] App: ≤900px keeps the account button; auth pills compact and pinned
-- [x] App: delete the dead `.chart-canvas` min-heights and the `overflow-y: auto`
-- [x] Verify: `tests/e2e/mobile-chart-shell.spec.ts` — 9 assertions, all passing
-- [x] Verify: Playwright + Selenium screenshots vs the reference, both themes
-- [x] Verify: app ↔ gallery parity; no new hardcoded colors
-- [x] Sync: `ARCHITECTURE.md`, delete the proposal, commit/push, clean screenshots
+- [x] 1. `lib/indicators.ts`: drop the `calculateMacdFourBarDivergenceEvents` import
+- [x] 2. `lib/indicators.ts`: drop the signal/marker helpers and their types
+- [x] 3. `lib/indicators.ts`: drop the formula from the `signalPeriod` max ternary
+- [x] 4. `lib/indicators.ts`: drop the `computeIndicatorSeries` case
+- [x] 5. `lib/indicators.ts`: drop the catalog definition
+- [x] 6. `lib/indicators.ts`: drop the legend-suffix case and the colour labels
+- [x] 7. `indicator-settings-fields.tsx`: drop the formula from `canEditMacd`
+- [x] 8. `packages/scanner-core`: drop the union member, fix the stale comment
+- [x] 9. `packages/proscript`: delete the module and its re-export
+- [x] 10. Tests: drop the unit section, the exemption and the e2e test
+- [x] 11. ARCHITECTURE.md: delete the section, fix the cross-references
+- [x] 12. Typecheck + unit tests + e2e
+- [x] 13. Browser check: the picker no longer offers it
 
 ## Review
 
-### What changed
+Done. `MACD 4-Bar Divergence` no longer exists anywhere in the codebase — the catalog
+entry, its compute case, its markers helper, its settings/legend/colour plumbing, the
+401-line proscript core behind it, the `IndicatorFormula` union member, both test suites
+and the ARCHITECTURE section are all gone. The picker now offers exactly two MACD entries,
+`MACD` and `MACD Divergence` (verified in the browser on a `divergence` search).
 
-CSS only, plus one Next `viewport` export. **No component file changed** — the
-reference asks for placement, not features, and every control in the phone bar is
-the same control the desktop bar renders.
+Notes worth keeping:
 
-| File | Change |
-|---|---|
-| `app/layout.tsx` | `viewport` export: `viewportFit: "cover"` (so `env(safe-area-inset-*)` resolves) and `userScalable: false` (the canvas owns pinch) |
-| `app/globals.css` | `--chart-topbar-height` / `--chart-rail-width` frame tokens; `100dvh` shell + `overscroll-behavior: none`; a new `@media (max-width: 767px)` block **last in the file**; the ≤560px header grid replaced by one nowrap row; ≤900px keeps the account button |
-| `design/*` | proposal → `gallery/components/mobile-shell.html` + `.pc-mshell` recipe → promoted into `DESIGN.md` § Responsive Behavior and § Grid & Chrome anatomy, `frame.*` in the frontmatter, `--chart-topbar-height`/`--chart-rail-width` in `tokens.css` |
-| `tests/e2e/mobile-chart-shell.spec.ts` | new — 9 specs pinning the frame at 393×852 |
-| `tests/e2e/chart-alerts.spec.ts` | the mobile alert entry now fills the 38px bar instead of being 44px square (see below) |
+- The shared `makeDivergenceCandles` fixture builder lived inside the four-bar test
+  section but is used by the regular-divergence tests, so it was re-seated under the
+  surviving section header rather than deleted with the block.
+- Deleting the whole `## MACD Four-Bar Divergence` section would have taken three
+  paragraphs about `POST /candles/batch/v2` and `backfill-us-market.sh` with it — they had
+  simply accreted under that heading and are documented nowhere else. They now sit under
+  `## Market-Data Candle Batch and Maintenance`. The paragraph about the app pinning one
+  `endTime` across MACD timeframes went with the section: it documented the lake screen
+  client that was already removed with the scanner field. The "candidate selection strips
+  the event filter" paragraph is still true of the surviving pivot field, so it moved into
+  that field's own subsection.
+- Saved layouts holding the removed indicator degrade cleanly: `ChartWorkspace.tsx:642`
+  filters active indicators through `hasIndicatorDefinition` before rendering.
 
-### Measured result at 393×852
+Verification:
 
-Bar **38px** · rail **44px** · canvas **349 × 814** starting at y=38 · document
-`scrollHeight === innerHeight` · widget bar `display: none` · command row
-`scrollWidth === clientWidth` (fits down to 320px, signed in and signed out).
-
-### Two decisions worth knowing
-
-- **The ≤767px block is last in the file** because `.wb-container { display: block }`
-  is declared ~1,800 lines later. Equal specificity, so source order is what wins —
-  not `!important`, not an inflated selector.
-- **The mobile alert entry is no longer 44px square.** The reference bar is 38px,
-  and a 44px child inflates it — every pixel the bar gains, the chart loses. The
-  button now fills the row edge to edge (38 × 37), which is the largest target the
-  frame allows; above 767px the bar still has the padding to carry the full 44px,
-  and still does. `chart-alerts.spec.ts` was updated to assert the frame instead of
-  the old constant.
-
-### Regression status
-
-Full suite: **161 passed / 17 failed**. Measured against a stashed baseline of the
-same specs, 15 of those 17 fail identically without this change (12 ×
-`signed-out-auth`, 2 × `strategy-lab`, 1 × `undo-redo` — the known Supabase-on-:8000
-set). The 16th was the alert spec, now fixed; the 17th (`macd-divergence`) passes on
-re-run and was a flake. **No regressions.**
-
-`strategy-lab` › *stays within a 390 by 844 viewport without page overflow* is still
-failing — it was failing before this change, and Strategy Lab is outside the
-confirmed scope (chart page only), so it is left as found.
+- `npx tsc --noEmit` clean.
+- Full `pnpm test` chain green — `tests/indicators.test.mts` reports 92 technical + 26
+  fundamental definitions (was 93), 115,100 checks passed.
+- `custom-indicators.spec.ts` + `macd-divergence.spec.ts`: 3 passed, 1 failed. That
+  failure (`macd-divergence.spec.ts:147`, two console 503s) reproduces identically on a
+  stashed clean tree when the two specs run together, so it is pre-existing cross-spec
+  interference, not a regression from this change. Both specs pass when run alone.
+- Browser: indicator picker searched for `MACD` and for `divergence` returns only
+  `MACD` and `MACD Divergence`; no page errors.

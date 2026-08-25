@@ -47,8 +47,7 @@ export const requiredMacdPivotDivergenceBars = (
 
 /**
  * A divergence confirms `rightBars` after its pivot, which is the first bar it could be acted
- * on. Only that bar reports a signal, so "Buy signal now" means exactly what it says — the same
- * current-bar rule `latestMacdFourBarDivergenceValue` applies to the four-bar event.
+ * on. Only that bar reports a signal, so "Buy signal now" means exactly what it says.
  */
 export const latestMacdPivotDivergenceValue = (candles: Candle[]): -1 | 0 | 1 => {
   const currentIndex = candles.length - 1;

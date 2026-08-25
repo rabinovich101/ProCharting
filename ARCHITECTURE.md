@@ -1446,11 +1446,10 @@ does not fit a JSON tool result, and the paged tools cover the analytical need.
 
 ## MACD Divergence
 
-The `macd-divergence` built-in in `app/procharts/lib/indicators.ts` is the oscillator-pane
-counterpart to the price-pane four-bar overlay: it stacks under the chart like RSI or the
-regular MACD, plots the same MACD/signal/histogram triple, and prints its BUY/SELL signals
-inside its own pane. One indicator belongs to exactly one pane, so the signals live where
-the indicator lives; the price chart keeps `macd-four-bar-divergence` for price-pane markers.
+The `macd-divergence` built-in in `app/procharts/lib/indicators.ts` is the app's only MACD
+divergence indicator: it stacks under the chart like RSI or the regular MACD, plots the same
+MACD/signal/histogram triple, and prints its BUY/SELL signals inside its own pane. One
+indicator belongs to exactly one pane, so the signals live where the indicator lives.
 
 Divergence is measured on the **MACD line**, not the histogram, so the connector lands on
 the plotted blue line. `calculateMacdDivergenceSignals` follows TradingView's Divergence
@@ -1499,44 +1498,13 @@ bearish series bar by bar against the indicator's own signal list, gated on thos
 actually producing divergences, and `tests/e2e/scanner.spec.ts` proves the chip applying,
 editing, and removing across timeframes.
 
-## MACD Four-Bar Divergence
+Candidate selection strips the event filter until the local value exists, just like S/R and
+Supertrend, and attaches a value only to stock candidates that already pass every non-local
+condition. The catalog/editor supplies `Buy signal now` and `Sell signal now` across the complete
+timeframe list. URL, preset, export-query, and MCP paths reuse the same validated
+`ScannerFieldFilter` contract without a TradingView pseudo-column or client-side indicator calculation.
 
-The `macd-four-bar-divergence` built-in in `app/procharts/lib/indicators.ts` is a
-price-pane marker overlay, not a second MACD pane. The exact close/12/26/9 EMA math,
-four-bar event detector, 250-bar scanner history contract, freshness rules, and canonical
-two-hour grouping now live in the pure
-`packages/proscript/src/macd-four-bar-divergence.ts` core, whose scanner-facing half
-(`latestMacdFourBarDivergenceValue`, the bar-count and algorithm-version constants,
-`isMacdFourBarDivergenceCandleFresh`, `canonicalTwoHourCandleGroups`) now has no caller.
-The chart wrapper projects its events into colored price markers. The catalog entry still
-flows through the existing indicator picker, settings dialog, legend, saved-layout, and price-marker painter
-without adding React state or a new canvas rendering path.
-
-A histogram wave is one uninterrupted same-sign run, with zero on the positive side to
-match the MACD painter. Once the current run has four bars, its rolling four values are
-compared chronologically and strictly with the final four bars of the immediately
-previous run on that side. Bullish divergence on a negative/red wave requires every
-current value to be shallower while the current wave-to-date makes a lower price low;
-bearish divergence on a positive/green wave is the inverse, requiring weaker positive
-values while the current wave-to-date makes a higher price high. A short intervening
-same-sign wave invalidates an older reference, and missing or
-non-finite histogram data clears both sides so comparisons never cross a gap.
-
-Only the first qualifying marker in a wave is emitted. It stays anchored to the latest
-equal-or-more-extreme candle known at confirmation instead of repainting if the wave
-extends. The detector is one forward pass with a bounded four-index queue; focused
-coverage in `tests/indicators.test.mts` locks the symmetric rules, strict pairwise
-comparison, whole-wave price extrema, short-wave and gap behavior, tie anchoring,
-non-repainting, settings labels, and catalog metadata.
-
-This event is a **chart-only** overlay. It was also a scanner field, `macdFourBarDivergence`,
-until that filter was removed; the scanner's only MACD divergence filter is now the pivot
-`macdDivergence` above. The app-side adapter (`lib/scannerMacdDivergence.ts`), the lake screen
-client in `lib/market-data.ts`, and the `M4D[|timeframe]` series key went with it, and the
-`services/market-data` `POST /screens/macd-divergence` endpoint that served it — built
-exclusively for this field — was removed afterwards. The shared
-detector still returns events carrying both the confirmation index and the non-repainting
-price-extreme index; only the chart consumes them now, projecting them to price markers.
+## Market-Data Candle Batch and Maintenance
 
 The internal `POST /candles/batch/v2` boundary accepts at most 200 unique symbols, 500 bars, and
 50,000 symbol×bar rows. It validates every field, applies a regular-US-session settlement cutoff
@@ -1562,20 +1530,6 @@ Actions. Tail-only mode never enters the
 older-history loop: existing series receive at most the configured recent-tail windows, while a new
 series receives one bounded window of at most 500 bars. Intraday, weekly, and monthly universe-wide
 maintenance still requires an explicitly capacity-approved producer.
-
-The app pins one `endTime` across the selected MACD timeframes and accepts only a structurally
-complete response with the expected schema, algorithm, 250-bar contract, echoed timeframe,
-settled cutoff, universe counts, coverage invariants, unique canonical symbols, and tri-state
-values. It may request two timeframes concurrently, but distinct cold calculations serialize at
-the lake gate. The service-wide cohort deliberately does not change with the page's non-technical
-filters; the app computes its warning numerator only after intersecting that compact result with
-the filtered canonical candidates.
-
-Candidate selection strips the event filter until the local value exists, just like S/R and
-Supertrend, and attaches a value only to stock candidates that already pass every non-local
-condition. The catalog/editor supplies `Buy signal now` and `Sell signal now` across the complete
-timeframe list. URL, preset, export-query, and MCP paths reuse the same validated
-`ScannerFieldFilter` contract without a TradingView pseudo-column or client-side indicator calculation.
 
 ## Volume-Scored Support and Resistance
 
