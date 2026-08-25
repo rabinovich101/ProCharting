@@ -425,6 +425,9 @@ const restoreStockSymbol = async (page: Page, symbol: string) => {
     layout.panes[0].symbol = `STOCK:${restoredSymbol}`;
     window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
     window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
+    // The chart mirrors its symbol into `?symbol=`, and that param outranks the stored
+    // layout on the next load. Clear it so the reload is a layout restore, not a deep link.
+    window.history.replaceState(window.history.state, '', window.location.pathname);
   }, symbol);
 };
 

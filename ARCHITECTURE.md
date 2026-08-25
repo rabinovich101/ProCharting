@@ -4572,6 +4572,30 @@ now. And a first-run **seeded** default is excluded from the merge entirely: it 
 a placeholder above every real layout on the account and overwrite them. Any sync failure
 degrades silently to the previous localStorage-only behavior.
 
+### The `?symbol=` deep link and the address bar
+
+`?symbol=` outranks every layout that restores itself. It is read **once** per page session
+(`requestedChartSymbol`, a lazy `useState` initializer) and re-applied to pane 0 after both
+automatic restores: the localStorage hydrate — from a `finally`, so the four seed-and-return
+paths honour it too — and the account sync, which lands seconds later and used to overwrite
+the deep-linked symbol with the layout's own. The account site re-applies it only while
+pane 0 is still showing it, so a symbol the user picked in the meantime is kept. Applying a
+layout **by hand** from the layouts menu is a fresh decision and its symbol wins, which is
+why this is not folded into `restoreSavedChartLayout` itself.
+
+The param is validated against `VENUE_PREFIXES`, not just shape: `getSymbolVenue` falls back
+to `binance-spot` for an unknown prefix, so `FOO:AAPL` would otherwise be charted as a
+Binance pair named `FOO:AAPL`.
+
+One effect mirrors the charted symbol back with `history.replaceState`, which covers every
+symbol change (search, watchlist, layout restore, undo) without touching each call site and
+keeps the chart out of the back stack. It holds its first write until the deep link is
+actually charted — until then the URL is ahead of the app, not behind it — and a symbol that
+cannot round trip (a ratio expression) removes the param instead of leaving a stale one.
+Because the URL therefore almost always carries a symbol, a **reload** is a deep link: it
+outranks the saved layout. Tests that rewrite the stored layout and reload must clear the
+param (see `restoreStockSymbol` in `tests/e2e/stock-symbols.spec.ts`).
+
 Historical candles are loaded through the local API route, which validates symbol
 and interval inputs before proxying Binance klines. Live updates use a persistent
 Binance websocket with `SUBSCRIBE` and `UNSUBSCRIBE` messages so changing symbols
