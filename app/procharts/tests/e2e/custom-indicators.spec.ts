@@ -200,62 +200,6 @@ const expectInsideViewport = async (page: Page, dialog: Locator) => {
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
 };
 
-test('authenticated users can add MACD 4-Bar Divergence and inspect its settings', async ({
-  page,
-}) => {
-  const consoleErrors: string[] = [];
-  const pageErrors: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  const catalog: MockSharedCatalog = { indicators: [], postCount: 0 };
-  await installAppMocks(page, catalog);
-  await signInAsTestUser(page);
-  await page.goto('/');
-
-  const picker = await openIndicatorPicker(page, 2);
-  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('MACD 4-Bar Divergence');
-  const indicatorOption = picker.getByRole('menuitemcheckbox', {
-    name: /MACD 4-Bar Divergence/,
-  });
-  await expect(indicatorOption).toBeVisible();
-  await expect(indicatorOption).toHaveAttribute('aria-checked', 'false');
-  await indicatorOption.click();
-  await expect(indicatorOption).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
-  await picker.getByRole('button', { name: 'Close indicators' }).click();
-
-  const settingsButton = page.getByRole('button', {
-    name: 'Settings for MACD 4-Bar Divergence',
-  });
-  const legendRow = page.locator('.indicator-legend-row').filter({ has: settingsButton });
-  await legendRow.hover();
-  await expect(legendRow.locator('.indicator-legend-title')).toContainText('MACD 4D 12 26 9');
-  await settingsButton.click();
-
-  const settings = page.getByRole('dialog', { name: 'MACD 4D', exact: true });
-  await expect(settings.getByLabel('Fast length')).toHaveValue('12');
-  await expect(settings.getByLabel('Slow length')).toHaveValue('26');
-  await expect(settings.getByLabel('Source')).toHaveValue('close');
-  await expect(settings.getByLabel('Oscillator MA type')).toHaveValue('EMA');
-  await expect(settings.getByLabel('Signal smoothing')).toHaveValue('9');
-  await expect(settings.getByLabel('Signal line MA type')).toHaveValue('EMA');
-
-  await settings.getByRole('tab', { name: 'Style' }).click();
-  const bullishStyle = settings.locator('.indicator-style-row').filter({
-    hasText: 'Bullish marker color',
-  });
-  const bearishStyle = settings.locator('.indicator-style-row').filter({
-    hasText: 'Bearish marker color',
-  });
-  await expect(bullishStyle.locator('input[type="color"]')).toHaveValue('#26a69a');
-  await expect(bearishStyle.locator('input[type="color"]')).toHaveValue('#ef5350');
-  expect(pageErrors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
-});
-
 test.describe('shared ProScript indicators', () => {
   test('discovers, searches, adds, refreshes, and restores community indicators', async ({
     page,

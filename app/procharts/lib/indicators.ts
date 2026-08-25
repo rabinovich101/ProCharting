@@ -1,4 +1,4 @@
-import { calculateMacdFourBarDivergenceEvents, runProScriptIndicator } from './strategy';
+import { runProScriptIndicator } from './strategy';
 
 // TradingView-style indicator engine: catalog, definitions, and chart series computation.
 // The pure math lives in `packages/scanner-core`, shared verbatim with `services/scanner`
@@ -193,55 +193,6 @@ import {
   wilderMovingAverageValues,
 } from '../../../packages/scanner-core/src/indicators.ts';
 
-
-export type MacdFourBarDivergenceDirection = 'bullish' | 'bearish';
-
-export interface MacdFourBarDivergenceSignal {
-  /** The bar where all histogram and price conditions first became true. */
-  confirmedIndex: number;
-  direction: MacdFourBarDivergenceDirection;
-  /** The non-repainting price marker, which may anchor to an earlier wave extreme. */
-  marker: IndicatorMarker;
-}
-
-/**
- * Finds the strict, symmetric four-bar MACD/price divergence shown in the reference
- * recording. Each current value is compared chronologically with the final four values
- * of the immediately previous same-sign wave; price compares whole-wave extremes.
- * Markers stay at the first qualifying extreme instead of repainting later in the wave.
- */
-export const calculateMacdFourBarDivergenceSignals = (
-  candles: Candle[],
-  histogram: Array<number | null>,
-  bullishColor = '#26a69a',
-  bearishColor = '#ef5350'
-): MacdFourBarDivergenceSignal[] =>
-  calculateMacdFourBarDivergenceEvents(candles, histogram).map((event) => {
-    const extreme = candles[event.priceExtremeIndex]!;
-    const bullish = event.direction === 'bullish';
-    return {
-      confirmedIndex: event.confirmedIndex,
-      direction: event.direction,
-      marker: {
-        index: event.priceExtremeIndex,
-        price: bullish ? extreme.low : extreme.high,
-        shape: bullish ? 'triangleUp' : 'triangleDown',
-        color: bullish ? bullishColor : bearishColor,
-        position: bullish ? 'below' : 'above',
-      },
-    };
-  });
-
-export const calculateMacdFourBarDivergenceMarkers = (
-  candles: Candle[],
-  histogram: Array<number | null>,
-  bullishColor = '#26a69a',
-  bearishColor = '#ef5350'
-): IndicatorMarker[] =>
-  calculateMacdFourBarDivergenceSignals(candles, histogram, bullishColor, bearishColor).map(
-    (signal) => signal.marker
-  );
-
 /** Histogram colouring is chart presentation, so it stays out of the shared math core. */
 const FOUR_COLOR_POS_RISE = '#26a69a';
 const FOUR_COLOR_POS_FALL = '#b2dfdb';
@@ -295,11 +246,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     settings.signalPeriod,
     defaults.signalPeriod ?? 9,
     1,
-    definition.formula === 'macd' ||
-      definition.formula === 'macd-divergence' ||
-      definition.formula === 'macd-four-bar-divergence'
-      ? 50
-      : 500
+    definition.formula === 'macd' || definition.formula === 'macd-divergence' ? 50 : 500
   );
   const stdDev = sanitizeFloat(settings.stdDev, defaults.stdDev ?? 2, 0.1, 10);
   const multiplier = sanitizeFloat(
@@ -1072,14 +1019,6 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
         guideLines: [{ value: 0 }],
         segments,
         markers,
-      };
-    }
-
-    case 'macd-four-bar-divergence': {
-      const macd = calculateMacdSeries(values, fastPeriod, slowPeriod, signalPeriod, oscillatorMaType, signalMaType);
-      return {
-        lines: [],
-        markers: calculateMacdFourBarDivergenceMarkers(candles, macd.histogram, color, secondaryColor),
       };
     }
 
@@ -2647,25 +2586,6 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     },
   },
   {
-    id: 'macd-four-bar-divergence',
-    name: 'MACD 4-Bar Divergence',
-    shortName: 'MACD 4D',
-    description: 'Four-bar MACD histogram divergence against price highs and lows',
-    category: 'Momentum',
-    pane: 'price',
-    formula: 'macd-four-bar-divergence',
-    defaults: {
-      fastPeriod: 12,
-      slowPeriod: 26,
-      signalPeriod: 9,
-      source: 'close',
-      oscillatorMaType: 'EMA',
-      signalMaType: 'EMA',
-      color: '#26a69a',
-      secondaryColor: '#ef5350',
-    },
-  },
-  {
     id: 'mass',
     name: 'Mass Index',
     shortName: 'Mass',
@@ -3406,7 +3326,6 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'rsi':
       return `${period} ${source} ${oscillatorMaType} ${period2}`;
     case 'macd':
-    case 'macd-four-bar-divergence':
       return `${fastPeriod} ${slowPeriod} ${signalPeriod}`;
     case 'macd-divergence':
       return `${fastPeriod} ${slowPeriod} ${signalPeriod} ${period} ${period2}`;
@@ -3564,7 +3483,6 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   donchian: { color: 'Upper color', secondaryColor: 'Lower color', tertiaryColor: 'Basis color' },
   'linreg-channel': { color: 'Basis color', secondaryColor: 'Upper color', tertiaryColor: 'Lower color' },
   macd: { color: 'MACD color', secondaryColor: 'Signal color' },
-  'macd-four-bar-divergence': { color: 'Bullish marker color', secondaryColor: 'Bearish marker color' },
   'macd-divergence': {
     color: 'MACD color',
     secondaryColor: 'Signal color',

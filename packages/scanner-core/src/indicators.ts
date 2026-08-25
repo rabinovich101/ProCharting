@@ -64,7 +64,6 @@ export type IndicatorFormula =
   | 'rsi'
   | 'macd'
   | 'macd-divergence'
-  | 'macd-four-bar-divergence'
   | 'stochastic'
   | 'stoch-rsi'
   | 'smi'
