@@ -130,7 +130,7 @@ ATR % filter panels. Those three panels in `/scanner` had no preset list, only t
 numeric condition set, no Target row, and no MACD Level/Signal plot selector.
 
 Decisions taken up front (user-confirmed):
-- MACD parameters render as a read-only `12, 26, 9` chip — the snapshot precomputes MACD at
+- MACD parameters render as a read-only `12, 26` chip — the snapshot precomputes MACD at
   the chart's shipped defaults only, and making it editable would either cap non-default
   parameters at the top ~600 symbols by traded value or force a full re-snapshot.
 - ATR % offers only TradingView's five conditions (Above, Below, Between, Outside, Equal);
@@ -181,7 +181,7 @@ evaluate the same definitions — there is still exactly one filter evaluator.
   price stays refused — it is not a condition that means anything.
 - **Presets** match the video's wording and order: eight RSI bands with their overbought/oversold
   subtitles, six MACD momentum/crossover rules, seven ATR % percentage floors.
-- **MACD's periods are stated, not offered** — a read-only `12, 26, 9` chip drawn in the design
+- **MACD's periods are stated, not offered** — a read-only `12, 26` chip drawn in the design
   gallery and promoted to `DESIGN.md` as `scanner-filter-parameter-fixed` before the app CSS.
 
 **Deliberate consequences worth knowing.**
@@ -211,6 +211,46 @@ evaluate the same definitions — there is still exactly one filter evaluator.
   conditions each returned exactly the symbols predicted from the stored values, including the
   constant-threshold crosses, the `signal` plot, and both cross-timeframe self-comparisons.
 - The three panels driven in the browser and read back: preset lists, condition lists (12/12/5),
-  target lists, the fixed `12, 26, 9` chip, and the serialized filter on the wire.
+  target lists, the fixed `12, 26` chip, and the serialized filter on the wire.
 - `tests/e2e/scanner.spec.ts` — 39/39, including the four moving-average and Bollinger specs that
   the new Target-timeframe control touched.
+
+### Follow-up — the value field's details (2026-08-25)
+
+Flagged in review: the MACD manual value showed a `USD` suffix, which the reference does not
+show and which is not even meaningful for a MACD level. Re-cropped the recording at the editor
+and fixed every difference visible in that control.
+
+- **The unit is gone where the value has none.** RSI showed `0–100` and MACD showed `USD`; the
+  reference leaves both blank. A bounded range is not a unit, and a MACD level is a difference
+  between two averages whose currency changes with the venue. ATR % keeps its `%`, which is the
+  one the reference does mark. ADX (`0–100`) and the averages (`USD`) were left alone — they are
+  outside the three panels in question, but ADX is the identical pseudo-unit case if it should
+  go too.
+- **The unit moved inside the field.** It sat outside as a sibling `<span>`; it now lives in the
+  well right before the stepper, as the reference draws it, so it reads as part of the number.
+- **The value field gained a stepper** — two half-height chevron buttons, matching the
+  reference. It steps from zero when the field is empty and uses a functional state update, so
+  two quick clicks land on 2 rather than both landing on 1. Absent on dates (own picker) and on
+  compact quantities like `2.5B`, where an increment means nothing.
+- **The fixed MACD chip now reads `12, 26`, not `12, 26, 9`**, and is no longer dimmed. The
+  recording shows fast/slow only, at the same tone as the editable controls beside it — a
+  disabled opacity says "unavailable", and this is a fact that simply is not adjustable.
+  Dropping the caret is what carries that. `DESIGN.md` updated.
+
+The stepper's buttons share the value's well, and a `<label>` may only name one control, so the
+input carries an explicit `aria-label` and its wrapper became a `<div>` — without that the field
+lost its accessible name and seven e2e specs could no longer find it.
+
+Drawn in `design/gallery/components/scanner-filter-builder.html` as `scanner-filter-value` and
+`scanner-filter-stepper` and promoted to `design/DESIGN.md` before the app CSS, per the flow.
+The focus ring in `scanner.module.css` was a repeated `rgba()` literal and is now `--blue-ring`.
+
+**Still different from the recording, and deliberately so** — these are the app's own design
+grammar across every filter panel, not something to change for three of them:
+
+- The editor's fields carry caps labels (CONDITION / TARGET / VALUE); the reference has none.
+- The header parameter row carries LENGTH / TIMEFRAME labels; the reference has bare
+  `14 ⌄  1 day ⌄` links under the title.
+- The reference has a `(?)` help dot beside the title and a `Reset` link / trash icon in the
+  header; ours has a Remove button in the preset-list footer, which covers the same function.

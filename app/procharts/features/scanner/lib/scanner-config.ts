@@ -519,8 +519,11 @@ const INDICATOR_INPUT_UNITS: Record<ScannerIndicatorField, string | undefined> =
   keltnerChannels: 'USD',
   ichimokuCloud: 'USD',
   psar: 'USD',
-  rsi: '0–100',
-  macd: 'USD',
+  // An oscillator's reading has no unit -- "0-100" is a range, not one, and a MACD level is a
+  // difference between two averages whose currency changes with the venue. The reference
+  // screener leaves both blank and marks only the one value that really is a percentage.
+  rsi: undefined,
+  macd: undefined,
   adx: '0–100',
   atr: 'USD',
   atrPercent: '%',
@@ -1498,7 +1501,9 @@ const MACD_DIVERGENCE_HINTS: Record<ScannerMacdDivergenceField, string> = {
  * at the chart's shipped 12/26/9 only, so a hit here describes exactly the MACD the chart draws.
  */
 const INDICATOR_FIXED_PARAMETERS: Partial<Record<ScannerIndicatorField, string>> = {
-  macd: '12, 26, 9',
+  // Fast and slow only, as the reference states them. The 9-period signal smoothing is a
+  // property of the Signal plot rather than of the pair this row names.
+  macd: '12, 26',
 };
 
 const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
