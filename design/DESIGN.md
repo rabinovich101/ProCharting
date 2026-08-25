@@ -326,6 +326,17 @@ components:
     width: 340px
     maxHeight: 560px
     viewportGutter: "20px desktop / 12px compact"
+  scanner-filter-value:
+    backgroundColor: "{colors.surface-0}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    minHeight: 34px
+    padding: "0 {spacing.s3} 0 {spacing.s4}"
+    unitColor: "{colors.text-muted}"
+  scanner-filter-stepper:
+    size: "20px x 26px, two half-height buttons"
+    icon: "11px chevron, {colors.text-muted}"
+    hover: "{colors.surface-2} fill, {colors.text-strong} ink"
   scanner-filter-parameter-fixed:
     backgroundColor: "{colors.surface-0}"
     border: "1px solid transparent"
@@ -333,7 +344,6 @@ components:
     textColor: "{colors.text-strong}"
     typography: "{typography.body-dense}"
     height: 34px
-    opacity: 0.45
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -1582,13 +1592,23 @@ chips wrap on desktop and scroll inside their lane on compact screens; each carr
 button and a separate remove button. A removed condition disappears from the lane and can be added
 again through the catalog. Summary text ellipsizes before a chip can widen the page.
 
+The editor's numeric value is one well (`scanner-filter-value`) holding the input, the unit,
+and a stepper. **The unit belongs inside the field**, right before the stepper, because it is
+part of the number; parked outside as a sibling it reads as a caption and the field looks
+unfinished. A field carries one only when its value really has a unit — a percentage does, an
+oscillator's reading does not, and a bounded range like "0–100" is not a unit at all and must
+not be dressed as one. The `scanner-filter-stepper` is two half-height buttons in a single 20px
+slot; each is 13px tall, which is below a comfortable target on its own, so it is only ever a
+convenience beside a field that can still be typed into.
+
 Inside the editor, the indicator parameter row mixes controls with facts. A parameter the
-scanner serves only one way — MACD's 12/26/9, which the snapshot precomputes at the chart's
-shipped settings — is **stated, never offered** (`scanner-filter-parameter-fixed`). It is not
+scanner serves only one way — MACD's fast/slow pair, which the snapshot precomputes at the
+chart's shipped settings — is **stated, never offered** (`scanner-filter-parameter-fixed`). It is not
 a disabled `<select>`: a disabled control promises something that could be enabled, and this
-one never can. It keeps the input well and the caps label above it, drops the border and the
-caret, and takes the universal 45% disabled ink — at the same 34px, in the same slot, so the
-row still reads as one row rather than a control beside a caption.
+one never can. It keeps the input well and the caps label above it and drops only the border and
+the caret — at the same 34px, in the same slot, at full ink. **It is not dimmed**: disabled
+opacity would say "unavailable", and this reads as a stated fact that happens not to be
+adjustable. Dropping the caret is what carries that; the row still reads as one row.
 
 The 340px builder is a fixed floating layer anchored 6px from the control that opened it. Prefer
 below/left alignment, then shift into a 20px desktop or 12px compact viewport gutter; flip above when

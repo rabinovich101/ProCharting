@@ -8,6 +8,7 @@
   --muted: #6a6d78;
   --blue: #2962ff;
   --blue-soft: #eaf0ff;
+  --blue-ring: rgba(41, 98, 255, 0.16);
   --green: #089981;
   --red: #f23645;
   background: var(--bg);
@@ -537,7 +538,6 @@
   font-weight: inherit;
   height: 34px;
   min-width: 0;
-  opacity: 0.45;
   overflow: hidden;
   padding: 0 8px;
   text-overflow: ellipsis;
@@ -546,7 +546,7 @@
 .parameterField input:focus-visible,
 .parameterField select:focus-visible {
   border-color: var(--blue);
-  outline: 2px solid rgba(41, 98, 255, 0.16);
+  outline: 2px solid var(--blue-ring);
   outline-offset: 1px;
 }
 .editorField {
@@ -568,20 +568,70 @@
   height: 22px;
   width: 100%;
 }
+/* `scanner-filter-value`: one well holds the number, the unit it actually has, and the stepper.
+   The unit sits inside because it is part of the number -- outside it reads as a caption. */
 .valueInput {
   align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  min-height: 34px;
   min-width: 0;
+  padding: 0 6px 0 8px;
+}
+.valueInput:focus-within {
+  border-color: var(--blue);
+  outline: 2px solid var(--blue-ring);
+  outline-offset: 1px;
 }
 .valueInput input {
+  background: transparent;
+  border: 0;
+  color: var(--text);
   flex: 1;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  height: 32px;
+  min-width: 0;
+  outline: 0;
+  padding: 0;
 }
 .valueUnit {
   color: var(--muted);
   flex: none;
   font-size: var(--type-body-dense-size);
   line-height: 22px;
+}
+/* `scanner-filter-stepper`: a convenience beside a field that can still be typed into, which is
+   why two 13px buttons in one slot is acceptable here and would not be as a sole control. */
+.valueStepper {
+  display: grid;
+  flex: none;
+  grid-template-rows: 1fr 1fr;
+  height: 26px;
+  width: 20px;
+}
+.valueStepper button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
+}
+.valueStepper button:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.valueStepper button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }
 .valueFields {
   display: flex;

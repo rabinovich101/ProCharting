@@ -785,7 +785,7 @@ test('shows the related unit for every manual technical value', async ({ page })
   await page.goto('/scanner');
 
   const compactNumberHint = 'Use K, M, B, or T for thousands, millions, billions, or trillions.';
-  const fields = [
+  const fields: ReadonlyArray<readonly [string, string | null, boolean]> = [
     ['Change %', '%', false],
     ['Price', 'USD', false],
     ['Volume', 'units', true],
@@ -801,13 +801,15 @@ test('shows the related unit for every manual technical value', async ({ page })
     ['Hull Moving Average (HMA)', 'USD', false],
     ['Ichimoku Cloud', 'USD', false],
     ['Keltner Channels', 'USD', false],
-    ['Moving Average Convergence Divergence (MACD)', 'USD', false],
+    // An oscillator's level has no unit — the reference screener leaves these blank, and
+    // "0–100" would be a range dressed up as one.
+    ['Moving Average Convergence Divergence (MACD)', null, false],
     ['Parabolic SAR', 'USD', false],
-    ['Relative Strength Index (RSI)', '0–100', false],
+    ['Relative Strength Index (RSI)', null, false],
     ['Simple Moving Average (SMA)', 'USD', false],
     ['Volume-Weighted Average Price (VWAP)', 'USD', false],
     ['Volume-Weighted Moving Average (VWMA)', 'USD', false],
-  ] as const;
+  ];
 
   for (const [field, unit, showsCompactNumberHint] of fields) {
     await addScannerFilter(page, field);
@@ -819,7 +821,11 @@ test('shows the related unit for every manual technical value', async ({ page })
       'placeholder',
       'Enter value',
     );
-    await expect(editor.locator(`[data-value-unit="${unit}"]`)).toHaveText(unit);
+    if (unit === null) {
+      await expect(editor.locator('[data-value-unit]')).toHaveCount(0);
+    } else {
+      await expect(editor.locator(`[data-value-unit="${unit}"]`)).toHaveText(unit);
+    }
     if (showsCompactNumberHint) {
       await expect(editor.getByText(compactNumberHint, { exact: true })).toBeVisible();
     } else {
@@ -1963,7 +1969,7 @@ test('the MACD panel offers both plots, its crossover presets and fixed paramete
   await expect(
     editor
       .getByRole('note', { name: 'Moving Average Convergence Divergence (MACD) parameters' })
-      .getByText('12, 26, 9'),
+      .getByText('12, 26'),
   ).toBeVisible();
   await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
 

@@ -5,6 +5,7 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  ChevronUp,
   Plus,
   RotateCw,
   Save,
@@ -13,7 +14,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 
 import {
   DEFAULT_SCANNER_FILTERS,
@@ -1303,6 +1313,62 @@ function ScannerWorkspace() {
       ? editingField
       : null;
   const editingSlopeFilter = editingField ? editingSlope(editingField) : null;
+
+  /**
+   * One numeric value: the field it is typed into, the unit it carries, and the stepper. Only a
+   * plain number can be stepped -- a date has its own picker, and a compact quantity like `2.5B`
+   * has no meaningful increment -- so the arrows appear where they mean something.
+   */
+  const renderValueField = (
+    label: string,
+    value: string,
+    setValue: Dispatch<SetStateAction<string>>,
+    autoFocus = false,
+  ) => {
+    // Reads the field's own latest value rather than the one this render closed over, so two
+    // clicks in quick succession land on 2 rather than both landing on 1.
+    const step = (direction: 1 | -1) =>
+      setValue((current) => {
+        const parsed = parseScannerNumber(current.trim());
+        // An empty or unparsable field starts the count from zero rather than refusing to move.
+        return String(Math.round(((parsed ?? 0) + direction) * 1e6) / 1e6);
+      });
+    const steppable =
+      editingField !== null && filterInputType(editingField) !== 'date' && !editingInputHint;
+    return (
+      <div className={styles.valueInput}>
+        <input
+          // Named explicitly: the stepper's buttons share this well, and a <label> wrapping more
+          // than one control no longer names the field the way the caption reads.
+          aria-label={label}
+          type={filterInputType(editingField!)}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder={filterInputPlaceholder(editingField!)}
+          autoFocus={autoFocus}
+        />
+        {editingInputUnit && (
+          <span
+            className={styles.valueUnit}
+            data-value-unit={editingInputUnit}
+            aria-hidden="true"
+          >
+            {editingInputUnit}
+          </span>
+        )}
+        {steppable && (
+          <span className={styles.valueStepper}>
+            <button type="button" aria-label="Increase value" onClick={() => step(1)}>
+              <ChevronUp size={11} />
+            </button>
+            <button type="button" aria-label="Decrease value" onClick={() => step(-1)}>
+              <ChevronDown size={11} />
+            </button>
+          </span>
+        )}
+      </div>
+    );
+  };
   /** A condition is chosen but its lookback or band is not typed in yet. */
   const editingSlopeIncomplete = Boolean(editingSlopeOperator) && editingSlopeFilter === null;
   /** An S/R level is being edited but one of its pivot bars is not a usable whole number. */
@@ -2104,52 +2170,24 @@ function ScannerWorkspace() {
                               )}
                               {editingNeedsValue && !isScannerPercentOperator(editingOperator) && (
                                 <div className={styles.valueFields}>
-                                  <label className={styles.editorField}>
+                                  {/* A div, not a label: the well holds the stepper's buttons
+                                      too, and a label may only name one control. */}
+                                  <div className={styles.editorField}>
                                     <span>
                                       {isScannerRangeOperator(editingOperator) ? 'From' : 'Value'}
                                     </span>
-                                    <div className={styles.valueInput}>
-                                      <input
-                                        type={filterInputType(editingField)}
-                                        value={editingValue}
-                                        onChange={(event) => setEditingValue(event.target.value)}
-                                        placeholder={filterInputPlaceholder(editingField)}
-                                        autoFocus
-                                      />
-                                      {editingInputUnit && (
-                                        <span
-                                          className={styles.valueUnit}
-                                          data-value-unit={editingInputUnit}
-                                          aria-hidden="true"
-                                        >
-                                          {editingInputUnit}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </label>
+                                    {renderValueField(
+                                      isScannerRangeOperator(editingOperator) ? 'From' : 'Value',
+                                      editingValue,
+                                      setEditingValue,
+                                      true,
+                                    )}
+                                  </div>
                                   {isScannerRangeOperator(editingOperator) && (
-                                    <label className={styles.editorField}>
+                                    <div className={styles.editorField}>
                                       <span>To</span>
-                                      <div className={styles.valueInput}>
-                                        <input
-                                          type={filterInputType(editingField)}
-                                          value={editingValueTo}
-                                          onChange={(event) =>
-                                            setEditingValueTo(event.target.value)
-                                          }
-                                          placeholder={filterInputPlaceholder(editingField)}
-                                        />
-                                        {editingInputUnit && (
-                                          <span
-                                            className={styles.valueUnit}
-                                            data-value-unit={editingInputUnit}
-                                            aria-hidden="true"
-                                          >
-                                            {editingInputUnit}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </label>
+                                      {renderValueField('To', editingValueTo, setEditingValueTo)}
+                                    </div>
                                   )}
                                 </div>
                               )}

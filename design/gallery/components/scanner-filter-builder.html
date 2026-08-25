@@ -65,7 +65,7 @@
         </div>
         <div class="pc-scanner-filter-parameters" aria-label="Indicator parameters">
           <div class="pc-scanner-filter-parameter pc-scanner-filter-parameter-fixed" role="note">
-            <span>Length</span><strong>12, 26, 9</strong>
+            <span>Length</span><strong>12, 26</strong>
           </div>
           <label class="pc-scanner-filter-parameter">
             <span>Plot</span>
@@ -86,9 +86,43 @@
       <p class="spec-note">
         A parameter the scanner serves only one way is <b>stated, never offered</b>. It is not a
         disabled select — a disabled control promises something that could be enabled, and this one
-        never can — so it drops the border and the caret and keeps only the input well, the label
-        above it, and the universal 45% disabled ink. It occupies the same slot, at the same 34px,
-        so the row still reads as one row.
+        never can — so it drops only the border and the caret, keeping the input well, the label
+        above it, and full ink. <b>It is not dimmed:</b> disabled opacity would say "unavailable",
+        and this is a fact that simply is not adjustable. It occupies the same slot, at the same
+        34px, so the row still reads as one row.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>The numeric value — unit inside the field, stepper beside it</h2>
+      <div class="pc-scanner-filter-panel" role="dialog" aria-label="Value field" style="position: static">
+        <div class="pc-scanner-filter-panel-head">
+          <strong>Average true range %</strong
+          ><button type="button" aria-label="Close filters">×</button>
+        </div>
+        <label class="pc-scanner-filter-value">
+          <input aria-label="Value" placeholder="Enter value" />
+          <span aria-hidden="true">%</span>
+          <span class="pc-scanner-filter-stepper">
+            <button type="button" aria-label="Increase" class="is-hover"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+            <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+          </span>
+        </label>
+        <label class="pc-scanner-filter-value">
+          <input aria-label="Value" value="70" />
+          <span class="pc-scanner-filter-stepper">
+            <button type="button" aria-label="Increase"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+            <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+          </span>
+        </label>
+      </div>
+      <p class="spec-note">
+        The unit lives <b>inside</b> the well, right before the stepper, because it is part of the
+        number — parked outside as a sibling it reads as a caption and the field looks unfinished.
+        A field only carries one when the value really has one: a percentage does, an oscillator's
+        reading does not, and "0–100" is a range rather than a unit. The stepper is two half-height
+        buttons in one 20px slot; at that size it is a convenience beside a typable field, never the
+        only way to reach a value.
       </p>
     </section>
 
