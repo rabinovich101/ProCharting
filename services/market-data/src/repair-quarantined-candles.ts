@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 import { config } from './config.ts';
-import { createDb, upsertCandles, type Db } from './db.ts';
+import { createDb, upsertCandlesInTransaction, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import {
   fetchStockCandlesWithProvider,
@@ -250,6 +250,7 @@ export const restoreQuarantinedCandle = async (
   }
 
   const client = await db.connect();
+  let discardClient = false;
   try {
     await client.query('begin');
     const unresolved = await client.query(
@@ -265,7 +266,7 @@ export const restoreQuarantinedCandle = async (
       return false;
     }
 
-    await upsertCandles(client, key.venue, key.symbol, key.interval, [candle]);
+    await upsertCandlesInTransaction(client, key.venue, key.symbol, key.interval, [candle]);
     await client.query(
       `update public.market_candles_quarantine
           set repair_attempts = repair_attempts + 1,
@@ -279,10 +280,14 @@ export const restoreQuarantinedCandle = async (
     await client.query('commit');
     return true;
   } catch (error) {
-    await client.query('rollback').catch(() => {});
+    try {
+      await client.query('rollback');
+    } catch {
+      discardClient = true;
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(discardClient);
   }
 };
 

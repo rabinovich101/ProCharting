@@ -40,12 +40,25 @@ create table if not exists public.market_candles_period_dedupe_audit (
   survivor_time bigint not null,
   survivor_is_canonical boolean not null,
   removed_at timestamptz not null default now(),
+  repair_last_attempted_at timestamptz,
+  repair_completed_at timestamptz,
   constraint market_candles_period_dedupe_audit_pk primary key (venue, symbol, interval, time)
 );
 
+-- `create table if not exists` does not add columns when a previous attempt
+-- already created the audit table. Keep replay safe for partially completed
+-- deployments as well as clean installs.
+alter table public.market_candles_period_dedupe_audit
+  add column if not exists repair_last_attempted_at timestamptz;
+
+alter table public.market_candles_period_dedupe_audit
+  add column if not exists repair_completed_at timestamptz;
+
 comment on table public.market_candles_period_dedupe_audit is
   'Rows removed by migration 023. survivor_is_canonical = false marks a period whose '
-  'kept row is itself non-canonical and therefore needs a provider refetch.';
+  'kept row is itself non-canonical and therefore needs a provider refetch. '
+  'repair_last_attempted_at rotates bounded repair batches past empty or failed periods. '
+  'repair_completed_at marks audit periods successfully restated from the provider.';
 
 with ranked as (
   select
@@ -77,34 +90,47 @@ with ranked as (
   from public.market_candles
   where interval in ('1w', '1M')
 ),
-duplicates as (
+duplicates as materialized (
   select *
     from ranked
    where period_rows > 1
      and time <> survivor_time
+), audited as (
+  insert into public.market_candles_period_dedupe_audit (
+    venue, symbol, interval, time, period_open,
+    open, high, low, close, volume, source_provider,
+    survivor_time, survivor_is_canonical
+  )
+  select
+    d.venue, d.symbol, d.interval, d.time, d.period_open,
+    d.open, d.high, d.low, d.close, d.volume, d.source_provider,
+    d.survivor_time,
+    -- The kept row should be the provider's period-open bar. Settled weeks sit at
+    -- the exchange's own midnight (04:00 UTC under EDT, 05:00 under EST), so allow
+    -- the survivor to land anywhere in the period's first calendar day.
+    d.survivor_time < d.period_open + 86400000 as survivor_is_canonical
+  from duplicates d
+  on conflict (venue, symbol, interval, time) do update set
+    period_open = excluded.period_open,
+    open = excluded.open,
+    high = excluded.high,
+    low = excluded.low,
+    close = excluded.close,
+    volume = excluded.volume,
+    source_provider = excluded.source_provider,
+    survivor_time = excluded.survivor_time,
+    survivor_is_canonical = excluded.survivor_is_canonical,
+    removed_at = now(),
+    repair_last_attempted_at = null,
+    repair_completed_at = null
+  returning venue, symbol, interval, time
 )
-insert into public.market_candles_period_dedupe_audit (
-  venue, symbol, interval, time, period_open,
-  open, high, low, close, volume, source_provider,
-  survivor_time, survivor_is_canonical
-)
-select
-  d.venue, d.symbol, d.interval, d.time, d.period_open,
-  d.open, d.high, d.low, d.close, d.volume, d.source_provider,
-  d.survivor_time,
-  -- The kept row should be the provider's period-open bar. Settled weeks sit at
-  -- the exchange's own midnight (04:00 UTC under EDT, 05:00 under EST), so allow
-  -- the survivor to land anywhere in the period's first calendar day.
-  d.survivor_time < d.period_open + 86400000 as survivor_is_canonical
-from duplicates d
-on conflict (venue, symbol, interval, time) do nothing;
-
 delete from public.market_candles c
- using public.market_candles_period_dedupe_audit a
- where c.venue = a.venue
-   and c.symbol = a.symbol
-   and c.interval = a.interval
-   and c.time = a.time;
+ using duplicates d
+ where c.venue = d.venue
+   and c.symbol = d.symbol
+   and c.interval = d.interval
+   and c.time = d.time;
 
 commit;
 
@@ -120,8 +146,14 @@ commit;
 --                  timezone('UTC', to_timestamp(time / 1000.0)))
 --    having count(*) > 1;
 --
--- 2. Periods whose survivor is itself non-canonical still need a refetch:
+-- 2. Periods still awaiting a successful provider restatement:
 --
---    select distinct venue, symbol, interval, period_open
+--    select venue, symbol, interval, period_open,
+--           bool_or(repair_completed_at is null and repair_last_attempted_at is null)
+--             as has_unattempted_row,
+--           min(repair_last_attempted_at) filter (where repair_completed_at is null)
+--             as oldest_pending_attempt
 --      from public.market_candles_period_dedupe_audit
---     where not survivor_is_canonical;
+--     group by venue, symbol, interval, period_open
+--    having bool_or(repair_completed_at is null)
+--     order by has_unattempted_row desc, oldest_pending_attempt asc nulls first;

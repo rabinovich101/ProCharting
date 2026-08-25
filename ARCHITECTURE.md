@@ -988,8 +988,18 @@ historical archive over time.
   arbitrary timestamps. `upsertCandles` additionally drops stale in-period rows,
   so a period whose key legitimately moves — the first poll of a week may see
   only the forming row before the settled period-open bar arrives — restates
-  instead of doubling. Migration 023 removes rows written before this, and 024
-  makes one-row-per-period a partial unique index.
+  instead of doubling. That delete and replacement share one checked-out
+  PostgreSQL transaction and a per-series advisory lock; an insert failure rolls
+  the deletion back, and concurrent key moves serialize before the period index
+  is checked. Callers already inside a transaction (quarantine restoration) use
+  the explicit in-transaction entry point so its audit update remains atomic too.
+  Migration 023 removes rows written before this and records only the duplicate
+  set found by that execution, so replaying the repository's ledgerless migration
+  runner cannot delete a candle that repair later restored. Successful provider
+  restatements mark their audit group complete; every outcome records its last
+  attempt, so failed and empty groups stay pending without starving later work
+  in bounded reruns. Migration 024 makes
+  one-row-per-period a partial unique index.
 - **App integration** is server-owned and fail-closed. New client
   `app/procharts/lib/market-data.ts` (`fetchLakeCandles` returns `null`
   on any error/timeout — default 14s via `MARKET_DATA_TIMEOUT_MS`;
@@ -1060,7 +1070,12 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   service failures all fail the release; only `PROCHARTS_MARKET_DATA_DEPLOY=off`
   explicitly bypasses both lake and proxy gates. Compose status and the last 120
   service log lines are emitted on service failure instead of publishing a false
-  green result. The Docker build
+  green result. Migration 024 is the one first-rollout exception to the generic
+  migration-before-service order: its initial production release must stage the
+  canonicalizing image, quiesce candle writers for 023, start and verify that
+  image, quiesce again for the unique-index build, then apply 024. After that
+  staged release, ordinary migration replays are safe and the standard deploy
+  path resumes. The Docker build
   copies the repository `package.json` so NodeNext compiles shared ProScript as
   ESM, then imports the emitted module during the image build to verify its
   `compileProScript` export. CI has a dedicated Node 22 market-data job that runs

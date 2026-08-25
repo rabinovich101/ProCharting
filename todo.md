@@ -53,7 +53,37 @@ the new spec.
 
 ## Review
 
-See "Review" section at the bottom after implementation.
+**What changed** (`app/procharts/features/chart/components/ChartWorkspace.tsx`, +95/-18):
+
+1. `asDeepLinkableSymbol()` replaces the shape-only regex and validates the venue prefix
+   against `VENUE_PREFIXES`; `getRequestedChartSymbol()` delegates to it.
+2. `requestedChartSymbol` — a `useState` lazy initializer, so the param is read once at
+   render, before the mirroring effect can ever rewrite it.
+3. `applyRequestedChartSymbol()` next to `restoreSavedChartLayout`, called from the hydrate
+   effect's new `finally` (so the four seed-and-return paths honour the URL) and from the
+   account sync, guarded by `livePaneStatesRef.current[0]?.symbol === requestedChartSymbol`
+   so a symbol the user picked in the meantime survives.
+4. One `history.replaceState` effect mirrors the charted symbol back into the URL. It holds
+   its first write until the deep link is charted, and drops the param for symbols that
+   cannot round trip (expressions) rather than leaving a stale one.
+
+**Verified.** New spec `tests/e2e/deep-link-symbol.spec.ts` (3 tests). Against the pre-fix
+code it reproduces the report exactly — URL `?symbol=STOCK:AMTC`, header `ETHUSDT · Binance`
+— and AMTC never appeared at all, because a fresh browser takes the seed-and-return path
+that skipped the URL block entirely. All 3 pass with the fix.
+
+**Full suite: 165 passed / 18 failed.** A pre-fix baseline of the same specs gives 14
+failures with identical names (`signed-out-auth` ×12, `strategy-lab` ×2), plus
+`macd-divergence` which fails 2-of-3 runs on pre-fix code as well (its unmocked
+`/api/indicators` 503 races the spec's final console assertion). The 3 remaining failures
+were mine and are fixed: `restoreStockSymbol` now clears `?symbol=` before its reload,
+because a reload of a mirrored URL is a deep link. That is the one deliberate behavior
+change — the URL now outranks the saved layout on reload, matching TradingView, and is
+documented in ARCHITECTURE.md.
+
+**Not changed.** The empty-candle deep link (`AMTC`) needed no code: `pane-overlays.tsx:90`
+already renders "No candles returned"; the silent fallback was the layout restore, and it is
+gone.
 
 ---
 
@@ -96,11 +126,15 @@ fix would have silently corrupted every weekly bar.
       gated on 023 + the canonicalizing build.
 - [x] Phase 5b — `upsertCandles` drops stale in-period rows. Found while testing 024: a
       period's key legitimately moves, which the index would otherwise turn into a hard
-      ingest failure.
-- [x] Phase 6 — tests (7 canonicalization + 4 repair-script). Suite: 223 pass, 0 fail.
+      ingest failure. Production review then tightened this to one transaction plus a
+      per-series advisory lock, so an insert failure cannot lose the old row and concurrent
+      moves serialize.
+- [x] Phase 6 — tests (7 canonicalization + repair/transaction coverage). Suite: 230 pass,
+      0 fail, 1 expected platform skip.
 - [x] Phase 7 — collapse warning on read; operator invariant queries in 023.
 - [x] Phase 8 — ARCHITECTURE.md candle-key contract.
-- [ ] **Deploy + run migrations** (needs DB access — see Review).
+- [x] Initial production deploy + migrations. Workflow run `32885653823` applied 023
+      (`DELETE 928`) and 024; run `32887141002` replayed them successfully.
 
 ## Review
 
@@ -110,23 +144,73 @@ fix would have silently corrupted every weekly bar.
 `repair-period-candles.ts` (new), migrations 023/024 (new), tests, ARCHITECTURE.md.
 
 **Verified:**
-- Full service suite 223 pass / 0 fail; `tsc --noEmit` clean.
+- Full service suite 230 pass / 0 fail / 1 expected platform skip; TypeScript build clean.
 - Migrations executed against a throwaway Postgres seeded with production-shaped data
   (400 cumulative APP snapshots + settled weeks + a clean symbol + daily rows): 401 rows
-  removed, settled weeks and daily untouched, zero duplicates remaining, **idempotent** on
-  re-run, audit table correct.
+  removed, settled weeks and daily untouched, zero duplicates remaining. A later release
+  audit found that the original replay test had not covered **repair followed by migration
+  replay**; 023 is now scoped to its current duplicate set and that missing case passes.
 - Unique index proven to block a duplicate week while allowing a new one, and the key-move
   hazard proven fixed.
 - **End-to-end against live Yahoo** through the real ingest path: APP/AAPL/NVDA each return
   57 bars = 57 distinct weeks, **0 duplicated weeks**, forming week keyed at the correct
   Monday `2026-08-24T04:00Z` with `O=304.50` (Monday's open) and merged volume.
 
-**Not done — needs DB access.** Migrations 023/024 and `repair-period` have not been run
-against production; existing junk rows are still stored there. The serve-time guard means
-charts render correctly regardless, but storage keeps the rows until 023 runs. SSH to the
-VM failed (agent had no identities; the key is passphrase-protected) and the harness
-blocked scripted credential handling.
+**Production state.** Migrations 023/024 ran before the release hardening audit: 928 rows
+were removed, the partial unique index is valid/ready, and a read-only reconciliation found
+zero remaining duplicate periods. Provider repair and deployment of the transactional
+writer remain in the production-completion checklist below.
 
 **Deliberately out of scope:** the `1d` 20:00-keyed rows. Phase 0 identified the mechanism
 (`POST /ingest` has no canonicalization) but the fix belongs with that endpoint, and 023 is
 scoped to `1w`/`1M` so daily is untouched. Tracked separately.
+
+---
+
+# Production completion: weekly/monthly candle repair
+
+Requested 2026-08-25: finish the production work left after the implementation and
+throwaway-Postgres verification above.
+
+## Release checklist
+
+- [x] Audit the commits, migration SQL, repair command, deployment script, and branch
+      ancestry. PRs 267/268 put the original candle fix on `main` at `f8d4de0`; two
+      successful VM deployments applied 023/024 before this hardening pass.
+- [x] Fix release blockers found by the independent audit: make 023 replay-safe after a
+      repair, make period key movement transactional and serialized, make repair batches
+      rotate with attempt/completion markers, and make the HTTP verifier fail on timeout,
+      empty, malformed, short, unordered, duplicated, or non-first-day-keyed history.
+- [x] Re-run the service suite and TypeScript build: 230 pass, 0 fail, 1 expected skip;
+      build clean.
+- [x] Re-run 023/024 in real throwaway PostgreSQL through repair and repeated migration
+      replay; prove daily rows untouched, the partial index valid, concurrent key moves
+      serialized, and failed replacements rolled back.
+- [x] Capture the read-only production baseline and rollback anchors. Checkout/main is
+      `f8d4de0`; image is `sha256:10828a8e…cea9`; app and lake are healthy; root has 3.4 GB
+      free and 1.397 GB reclaimable build cache. The database has 0 duplicate groups/rows,
+      928 audited rows across 54 periods, 0 missing/noncanonical audited periods, and a
+      valid/ready unique index. The 34,672,616 daily rows fingerprint to
+      `628054513160445064111` and must remain unchanged by repair.
+- [ ] Commit and push the release hardening, merge it to `main`, and wait for the ordinary VM
+      deployment. Because 024 is already live, migration replay is safe; do not start repair
+      until the deployed image proves the advisory lock and repair markers are present.
+- [ ] Run `repair-period` against the production audit queue until every queued period has
+      been attempted; capture processed/restated/empty/failed counts and retry any transient
+      failures safely.
+- [ ] Run the repository verification probe against production for APP, AAPL, and NVDA,
+      checking both 1w/1M history depth, order, first-day keys, and one-row-per-period. Then
+      separately assert APP's forming-week exact provider key/OHLCV; this is intentionally
+      stricter than the generic probe.
+- [ ] Verify the production chart in a real browser with DevTools evidence: 1W APP renders
+      genuine history, no console errors, and candle/API requests are successful.
+- [ ] Remove temporary browser artifacts, update this review with observed production
+      results, commit the directly related documentation, push the branch, and leave both
+      local and production checkouts clean.
+
+## Production review
+
+SSH authentication is working. The initial 023/024 release is already healthy and the
+read-only baseline above is captured. Production mutation remains paused until the
+corrected commit is pushed and the ordinary deployment replaces the nontransactional
+writer.

@@ -187,7 +187,7 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
   }
 };
 
-export const upsertCandles = async (
+const upsertCandlesWithExecutor = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
@@ -217,29 +217,10 @@ export const upsertCandles = async (
     sourceProviders.push(candle.sourceProvider);
   }
 
-  // A calendar period's key can move: the first poll of a week may see only the
-  // forming row, and a later poll adds the settled period-open bar ahead of it.
-  // The primary key is the timestamp, so without this the moved bar would land
-  // beside its predecessor as a second row for the same week. Drop the stale
-  // in-period rows first so the period keeps exactly one bar.
-  if (interval === '1w' || interval === '1M') {
-    await db.query(
-      `delete from public.market_candles
-        where venue = $1 and symbol = $2 and interval = $3
-          and time <> all($4::bigint[])
-          and date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
-            select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
-              from unnest($4::bigint[]) as incoming(t)
-          )`,
-      [venue, symbol, interval, times, interval === '1w' ? 'week' : 'month'],
-    );
-  }
-
   // Same-source restatements self-repair, while the explicit rank makes the
   // final row order-independent across concurrent Yahoo, SIP, and external
   // writers. A lower-quality whole row can never downgrade a stored SIP row.
-  const result = await db.query(
-    `insert into public.market_candles as existing
+  const upsertSql = `insert into public.market_candles as existing
        (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
      select $1, $2, $3, t, o, h, l, c, v, source_provider
        from unnest(
@@ -273,10 +254,90 @@ export const upsertCandles = async (
            ) is distinct from row(
              excluded.open, excluded.high, excluded.low, excluded.close,
              excluded.volume, excluded.source_provider
-           )`,
-    [venue, symbol, interval, times, opens, highs, lows, closes, volumes, sourceProviders],
-  );
+           )`;
+  const upsertValues = [
+    venue,
+    symbol,
+    interval,
+    times,
+    opens,
+    highs,
+    lows,
+    closes,
+    volumes,
+    sourceProviders,
+  ];
+
+  if (interval === '1w' || interval === '1M') {
+    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+      JSON.stringify([venue, symbol, interval]),
+    ]);
+    await db.query(
+      `delete from public.market_candles
+        where venue = $1 and symbol = $2 and interval = $3
+          and time <> all($4::bigint[])
+          and date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
+            select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
+              from unnest($4::bigint[]) as incoming(t)
+          )`,
+      [venue, symbol, interval, times, interval === '1w' ? 'week' : 'month'],
+    );
+  }
+
+  const result = await db.query(upsertSql, upsertValues);
   return result.rowCount ?? 0;
+};
+
+/**
+ * Use only with a client whose caller already opened a transaction. This keeps
+ * quarantine restoration and its audit update in the same transaction while
+ * sharing the period-key serialization used by ordinary ingest.
+ */
+export const upsertCandlesInTransaction = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  candles: readonly SourcedCandle[],
+): Promise<number> => upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
+
+export const upsertCandles = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  candles: readonly SourcedCandle[],
+): Promise<number> => {
+  if (candles.length === 0) return 0;
+  if (interval !== '1w' && interval !== '1M') {
+    return upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
+  }
+
+  // A calendar period's key can move: the first poll of a week may see only the
+  // forming row, and a later poll adds the settled period-open bar ahead of it.
+  // Deleting that stale key and inserting its replacement must be one atomic
+  // operation. The transaction prevents a failed insert from losing the old
+  // period, while the per-series advisory lock serializes concurrent key moves
+  // before the calendar-period unique index checks the replacement.
+  const client = await db.connect();
+  let discardClient = false;
+  try {
+    await client.query('begin');
+    const result = await upsertCandlesWithExecutor(client, venue, symbol, interval, candles);
+    await client.query('commit');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('rollback');
+    } catch {
+      // Preserve the operation's original failure and discard a connection
+      // whose transactional state could not be restored.
+      discardClient = true;
+    }
+    throw error;
+  } finally {
+    client.release(discardClient);
+  }
 };
 
 export const selectLatestCandles = async (
