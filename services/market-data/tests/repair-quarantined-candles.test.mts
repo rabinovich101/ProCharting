@@ -144,6 +144,53 @@ test('the database restore boundary independently rejects non-exact or invalid b
   );
 });
 
+test('database restoration commits the candle and quarantine marker in one transaction', async () => {
+  const queries: string[] = [];
+  const releases: boolean[] = [];
+  const client = {
+    query: async (text: string) => {
+      queries.push(text.trim());
+      if (/^select 1\s+from public\.market_candles_quarantine/s.test(text.trim())) {
+        return { rowCount: 1, rows: [{}] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+    release: (discard: boolean) => releases.push(discard),
+  };
+  const db = { connect: async () => client };
+
+  assert.equal(await restoreQuarantinedCandle(db as never, key, candle(key.time), 'yahoo'), true);
+  assert.equal(queries[0], 'begin');
+  assert.match(queries[1]!, /for update$/);
+  assert.match(queries[2]!, /^insert into public\.market_candles/);
+  assert.match(queries[3]!, /^update public\.market_candles_quarantine/);
+  assert.equal(queries[4], 'commit');
+  assert.deepEqual(releases, [false]);
+});
+
+test('database restoration discards a client whose rollback fails', async () => {
+  const releases: boolean[] = [];
+  const client = {
+    query: async (text: string) => {
+      const query = text.trim();
+      if (query === 'begin') return { rowCount: null, rows: [] };
+      if (/^select 1\s+from public\.market_candles_quarantine/s.test(query)) {
+        return { rowCount: 1, rows: [{}] };
+      }
+      if (query === 'rollback') throw new Error('connection lost');
+      throw new Error('insert failed');
+    },
+    release: (discard: boolean) => releases.push(discard),
+  };
+  const db = { connect: async () => client };
+
+  await assert.rejects(
+    restoreQuarantinedCandle(db as never, key, candle(key.time), 'yahoo'),
+    /insert failed/,
+  );
+  assert.deepEqual(releases, [true]);
+});
+
 test('repair CLI arguments are bounded integers', () => {
   assert.deepEqual(parseRepairArgs([]), { limit: 1_000, sleepMs: 250 });
   assert.deepEqual(parseRepairArgs(['--limit=25', '--sleep-ms=0']), {

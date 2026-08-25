@@ -274,7 +274,10 @@ Schema lives with the other app migrations:
 `infra/supabase/migrations/007_market_data_backfill_progress.sql`, with candle
 integrity checks in `013_market_candles_integrity.sql`, token-owned live leases
 in `016_market_fetch_window_claims.sql`, and provider priority/provenance in
-`017_market_candle_provenance.sql`. Compact scanner invalidation uses the
+`017_market_candle_provenance.sql`. Weekly/monthly legacy duplicates are audited
+and removed by `023_market_candles_period_dedupe.sql`; successful provider
+restatements mark each audit group complete, while `024_market_candles_period_unique.sql`
+enforces one row per calendar period. Compact scanner invalidation uses the
 statement-level revision watermark in `018_market_candle_revisions.sql`
 (`market_candles`, `market_fetch_windows`, `market_ingestion_state`,
 `market_candle_revisions`; RLS on, anon/authenticated revoked). Apply it with the
@@ -283,6 +286,23 @@ existing tooling:
 ```sh
 sh infra/supabase/scripts/supabase.sh migrate
 ```
+
+The production runtime image contains compiled JavaScript rather than `src/`.
+After 023, run bounded repair batches inside the deployed container. Every
+attempt gets a timestamp, so later batches rotate past an empty or failed
+provider period instead of starving the rest of the queue:
+
+```sh
+docker compose --env-file /home/ooo/procharts-supabase/runtime/.env \
+  -f services/market-data/docker-compose.yml exec -T market-data \
+  node dist/services/market-data/src/repair-period-candles.js --limit=1000 --sleep-ms=250
+```
+
+First compare the pending and never-attempted counts with the migration's
+post-condition query. Repeat until every pending group has an attempt timestamp,
+then explicitly retry or accept each reported empty/failed period. Empty and
+failed runs exit nonzero and remain pending; a byte-identical provider candle
+still counts as a successful repair and is marked complete.
 
 ## Run locally
 

@@ -14,6 +14,10 @@
  *     so the period has no trustworthy bar and MUST be refetched.
  *   - the rest -- the kept row is the true period open but may predate the
  *     duplicates it outlived, so refetching restates it.
+ * Successful groups are marked with `repair_completed_at`; every attempt is
+ * marked with `repair_last_attempted_at`. Failed or empty groups remain pending,
+ * but attempt ordering rotates bounded reruns past them instead of starving the
+ * rest of the queue.
  *
  * Usage: npm --prefix services/market-data run repair-period -- [--limit=N] [--sleep-ms=N] [--dry-run]
  */
@@ -40,7 +44,9 @@ export interface PeriodRepairKey {
 }
 
 export interface PeriodRepairDependencies {
-  fetch(key: PeriodRepairKey, windowStart: number, windowEnd: number): Promise<unknown>;
+  fetch(key: PeriodRepairKey, windowStart: number, windowEnd: number): Promise<boolean>;
+  markAttempted(key: PeriodRepairKey): Promise<void>;
+  markRepaired(key: PeriodRepairKey): Promise<void>;
   sleep(ms: number): Promise<void>;
 }
 
@@ -112,18 +118,25 @@ export const periodRepairWindow = (key: PeriodRepairKey): { start: number; end: 
   };
 };
 
-export const selectPeriodRepairKeys = async (
-  db: Db,
-  limit: number,
-): Promise<PeriodRepairKey[]> => {
+export const selectPeriodRepairKeys = async (db: Db, limit: number): Promise<PeriodRepairKey[]> => {
   const result = await db.query(
     `select venue, symbol, interval, period_open,
-            bool_and(survivor_is_canonical) as survivor_is_canonical
+            bool_and(survivor_is_canonical) as survivor_is_canonical,
+            bool_or(
+              repair_completed_at is null and repair_last_attempted_at is null
+            ) as has_unattempted_row,
+            min(repair_last_attempted_at) filter (
+              where repair_completed_at is null
+            ) as oldest_pending_attempt
        from public.market_candles_period_dedupe_audit
       group by venue, symbol, interval, period_open
-      -- Periods with no trustworthy bar first; they are the ones a chart
-      -- currently renders wrongly.
-      order by bool_and(survivor_is_canonical) asc, period_open desc
+     having bool_or(repair_completed_at is null)
+      -- Never-attempted periods lead. Thereafter oldest-attempted leads, so
+      -- persistent provider gaps cannot occupy a bounded page forever.
+      order by has_unattempted_row desc,
+               oldest_pending_attempt asc nulls first,
+               bool_and(survivor_is_canonical) asc,
+               period_open desc
       limit $1`,
     [limit],
   );
@@ -157,10 +170,24 @@ export const repairPeriodCandles = async (
     const window = periodRepairWindow(key);
     try {
       const restated = await dependencies.fetch(key, window.start, window.end);
-      if (restated === 0) summary.empty += 1;
-      else summary.restated += 1;
+      if (!restated) {
+        await dependencies.markAttempted(key);
+        summary.empty += 1;
+      } else {
+        await dependencies.markRepaired(key);
+        summary.restated += 1;
+      }
     } catch (error) {
       summary.failed += 1;
+      try {
+        await dependencies.markAttempted(key);
+      } catch (markerError) {
+        console.warn(
+          `[repair-period] ${key.venue}:${key.symbol} ${key.interval} ` +
+            `${new Date(key.periodOpen).toISOString()} could not record the attempt:`,
+          markerError instanceof Error ? markerError.message : markerError,
+        );
+      }
       console.warn(
         `[repair-period] ${key.venue}:${key.symbol} ${key.interval} ` +
           `${new Date(key.periodOpen).toISOString()} failed:`,
@@ -180,7 +207,7 @@ const main = async () => {
   const db = createDb(config.databaseUrl, 2);
   try {
     const keys = await selectPeriodRepairKeys(db, options.limit);
-    console.log(`[repair-period] ${keys.length} period(s) queued.`);
+    console.log(`[repair-period] ${keys.length} pending period(s) queued.`);
     const needingRefetch = keys.filter((key) => !key.survivorIsCanonical).length;
     if (needingRefetch > 0) {
       console.log(`[repair-period] ${needingRefetch} have no canonical bar and are prioritised.`);
@@ -213,8 +240,34 @@ const main = async () => {
           const candles = result.candles.filter(
             (candle) => canonicalPeriodOpen(candle.time, key.interval) === key.periodOpen,
           );
-          if (candles.length === 0) return 0;
-          return upsertCandles(db, key.venue, key.symbol, key.interval, candles);
+          if (candles.length === 0) return false;
+          // A byte-identical canonical bar is still a successful repair. The
+          // upsert row count may be zero when no database values changed.
+          await upsertCandles(db, key.venue, key.symbol, key.interval, candles);
+          return true;
+        },
+        markAttempted: async (key) => {
+          const result = await db.query(
+            `update public.market_candles_period_dedupe_audit
+                set repair_last_attempted_at = clock_timestamp()
+              where venue = $1 and symbol = $2 and interval = $3 and period_open = $4`,
+            [key.venue, key.symbol, key.interval, key.periodOpen],
+          );
+          if ((result.rowCount ?? 0) === 0) {
+            throw new Error('audit period disappeared before its attempt was recorded');
+          }
+        },
+        markRepaired: async (key) => {
+          const result = await db.query(
+            `update public.market_candles_period_dedupe_audit
+                set repair_last_attempted_at = clock_timestamp(),
+                    repair_completed_at = clock_timestamp()
+              where venue = $1 and symbol = $2 and interval = $3 and period_open = $4`,
+            [key.venue, key.symbol, key.interval, key.periodOpen],
+          );
+          if ((result.rowCount ?? 0) === 0) {
+            throw new Error('audit period disappeared before repair completion was recorded');
+          }
         },
         sleep: (ms) => delay(ms),
       },
@@ -225,7 +278,7 @@ const main = async () => {
       `[repair-period] processed=${summary.processed} restated=${summary.restated} ` +
         `empty=${summary.empty} failed=${summary.failed}`,
     );
-    if (summary.failed > 0) process.exitCode = 1;
+    if (summary.failed > 0 || summary.empty > 0) process.exitCode = 1;
   } finally {
     await db.end();
   }

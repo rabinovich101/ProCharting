@@ -255,6 +255,73 @@ test('candle conflict SQL permits revisions and promotions but rejects SIP downg
   assert.equal(upsertSqlAllowsSourceReplacement(sql, 'alpaca_sip', 'alpaca_sip'), true);
 });
 
+test('weekly key movement is serialized and committed as one transaction', async () => {
+  const calls: Array<{ text: string; values?: unknown[] }> = [];
+  let releasedWith: Error | boolean | undefined;
+  const client = {
+    query: async (text: string, values?: unknown[]) => {
+      calls.push({ text, values });
+      return { rowCount: text.includes('insert into public.market_candles') ? 1 : 0, rows: [] };
+    },
+    release: (error?: Error | boolean) => {
+      releasedWith = error;
+    },
+  };
+  const db = {
+    connect: async () => client,
+    query: async () => {
+      throw new Error('weekly writes must use the checked-out transaction client');
+    },
+  } as unknown as Db;
+  const candle: SourcedCandle = {
+    time: Date.parse('2026-08-24T04:00:00Z'),
+    open: 100,
+    high: 105,
+    low: 99,
+    close: 104,
+    volume: 1_000,
+    sourceProvider: 'yahoo',
+  };
+
+  assert.equal(await upsertCandles(db, 'stocks', 'APP', '1w', [candle]), 1);
+  assert.deepEqual(
+    calls.map(({ text }) => text.trim().split(/\s+/, 1)[0]!.toLowerCase()),
+    ['begin', 'select', 'delete', 'insert', 'commit'],
+  );
+  assert.match(calls[1]!.text, /pg_advisory_xact_lock/);
+  assert.deepEqual(calls[2]!.values, ['stocks', 'APP', '1w', [candle.time], 'week']);
+  assert.equal(releasedWith, false);
+});
+
+test('a failed weekly replacement rolls back instead of losing the prior period', async () => {
+  const calls: string[] = [];
+  let releasedWith: Error | boolean | undefined;
+  const client = {
+    query: async (text: string) => {
+      calls.push(text.trim().split(/\s+/, 1)[0]!.toLowerCase());
+      if (text.includes('insert into public.market_candles')) throw new Error('unique violation');
+      return { rowCount: 0, rows: [] };
+    },
+    release: (error?: Error | boolean) => {
+      releasedWith = error;
+    },
+  };
+  const db = { connect: async () => client } as unknown as Db;
+  const candle: SourcedCandle = {
+    time: Date.parse('2026-08-24T04:00:00Z'),
+    open: 100,
+    high: 105,
+    low: 99,
+    close: 104,
+    volume: 1_000,
+    sourceProvider: 'yahoo',
+  };
+
+  await assert.rejects(upsertCandles(db, 'stocks', 'APP', '1w', [candle]), /unique violation/);
+  assert.deepEqual(calls, ['begin', 'select', 'delete', 'insert', 'rollback']);
+  assert.equal(releasedWith, false);
+});
+
 test('live fetch-window completion preserves its bucket so the next bucket can claim', async () => {
   const calls: Array<{ text: string; values: unknown[] }> = [];
   const claimRowCounts = [1, 0, 1];
