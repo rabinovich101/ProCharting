@@ -18,6 +18,7 @@ import {
 import { INTERVAL_MS, type Interval } from './intervals.ts';
 import {
   ALPACA_SIP_DELAY_MS,
+  canonicalizePeriodCandles,
   fetchStockCandlesForPersistence,
   getStockProviderMode,
 } from './upstream/stocks.ts';
@@ -164,7 +165,22 @@ export const bootstrapClaimIdentity = (
   return { start: sentinel, end: sentinel };
 };
 
-const readCached = (db: Db, request: LakeCandlesRequest): Promise<Candle[]> =>
+/**
+ * How far to over-read for calendar intervals before collapsing duplicates.
+ *
+ * The row query is `order by time desc limit N`, so deduplicating *after* the
+ * slice cannot recover displaced history: production held 440 rows for a single
+ * APP week, which meant a limit of 400 returned two hours of data instead of
+ * 400 weeks. Reading a bounded multiple first lets the collapse below reach
+ * real bars. The cap keeps a pathological series from unbounded reads.
+ */
+const PERIOD_OVERREAD_FACTOR = 8;
+const PERIOD_OVERREAD_MAX = 20_000;
+
+const isCalendarPeriod = (interval: Interval): interval is '1w' | '1M' =>
+  interval === '1w' || interval === '1M';
+
+const readRows = (db: Db, request: LakeCandlesRequest, limit: number): Promise<Candle[]> =>
   request.start !== undefined
     ? selectLatestCandlesInRange(
         db,
@@ -173,7 +189,7 @@ const readCached = (db: Db, request: LakeCandlesRequest): Promise<Candle[]> =>
         request.interval,
         request.start,
         request.end,
-        request.limit,
+        limit,
       )
     : selectLatestCandles(
         db,
@@ -181,8 +197,36 @@ const readCached = (db: Db, request: LakeCandlesRequest): Promise<Candle[]> =>
         request.symbol,
         request.interval,
         request.end,
-        request.limit,
+        limit,
       );
+
+/**
+ * Read cached rows, collapsing any stored weekly/monthly duplicates on the way
+ * out.
+ *
+ * Ingest canonicalizes these already, so in a healthy series this is a no-op.
+ * It stays as a serving-side guard for two reasons: rows written before the
+ * ingest fix are still on disk until the dedupe migration runs, and `POST
+ * /ingest` accepts external candles at arbitrary timestamps, so a producer can
+ * still introduce a non-canonical key.
+ */
+const readCached = async (db: Db, request: LakeCandlesRequest): Promise<Candle[]> => {
+  if (!isCalendarPeriod(request.interval)) return readRows(db, request, request.limit);
+
+  const overRead = Math.min(request.limit * PERIOD_OVERREAD_FACTOR, PERIOD_OVERREAD_MAX);
+  const rows = await readRows(db, request, overRead);
+  const canonical = canonicalizePeriodCandles(rows, request.interval);
+
+  if (canonical.length !== rows.length) {
+    console.warn(
+      `[market-data] collapsed ${rows.length - canonical.length} duplicate ` +
+        `${request.interval} row(s) for ${request.venue}:${request.symbol} on read; ` +
+        'stored history needs the period dedupe migration.',
+    );
+  }
+
+  return canonical.slice(-request.limit);
+};
 
 const waitForClaimedBootstrap = async (
   db: Db,

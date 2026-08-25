@@ -1,85 +1,132 @@
-# Remove the MACD 4-Bar Divergence indicator
+# Fix: `?symbol=` deep link is silently overridden by the saved-layout restore
 
-Reported: "i asked few sessions before to remove MACD 4-bar-Divergence ... i still
-see this indicator in my indicators".
+Reported: a browser showed `procharts.thefiscalwire.com/?symbol=STOCK%3AAMTC` while the
+chart header and quote panel said `APP • NASDAQ` (AppLovin).
 
-## Root cause
+## Root cause (verified in `app/procharts/features/chart/components/ChartWorkspace.tsx`)
 
-The earlier request was only carried out on the **scanner** side. `1892258
-feat(scanner): remove the MACD 4-Bar Divergence filter` deleted the scanner field,
-its adapter and the `/screens/macd-divergence` endpoint (`b19bbc9`), but the
-**chart** built-in was never touched. `app/procharts/lib/indicators.ts:2650` still
-registers `{ id: 'macd-four-bar-divergence', name: 'MACD 4-Bar Divergence' }`, so it
-still shows up in the indicator picker. ARCHITECTURE.md even records that the
-scanner half of the proscript core "now has no caller" — the chart half kept it alive.
+1. `getRequestedChartSymbol()` (:2994) reads and validates `?symbol=`.
+2. It is applied in exactly one place: the localStorage hydrate effect (:7639, deps `[]`),
+   right after `restoreSavedChartLayout(layoutToRestore, false)`.
+3. The account-layout sync effect (:16029, keyed `[authUser]`) runs **later** — it awaits
+   Supabase — and calls `restoreSavedChartLayout(target, false)`, whose
+   `setChartPanes(restoredPanes)` (:15889) replaces every pane's symbol with the saved
+   layout's. Nothing there knows the URL asked for something. **This is the reported bug.**
+4. The URL is write-only: no `replaceState`/`router.replace` anywhere in the file, so it
+   stays stale after any symbol change — including the one in (3).
+5. Four early-return paths in the hydrate effect (:7584, :7590, :7623, :7655) seed and
+   `return` before reaching the URL block, landing on `DEFAULT_ACCOUNT_LAYOUT_SYMBOL`
+   (`BTCUSDT`, :714) no matter what the URL said.
+6. The validation regex `/^(?:[A-Z_]+:)?…/` accepts **any** prefix, and
+   `getSymbolVenue` (`features/chart/lib/symbol-venue.ts:72`) falls back to `binance-spot`
+   for unknown prefixes — so `FOO:AAPL` is charted as a Binance pair named `FOO:AAPL`.
 
-Not to be confused with `macd-divergence` ("MACD Divergence", the oscillator-pane
-pivot indicator with BUY/SELL labels). That one stays.
+## Plan
 
-## Blast radius (verified — the only caller of the proscript core is the chart)
+- [x] 1. Validate the prefix. `asDeepLinkableSymbol()` accepts only prefixes in
+      `VENUE_PREFIXES`; `getRequestedChartSymbol()` delegates to it.
+- [x] 2. Capture the requested symbol **once per page session** (`useState` lazy init, so it
+      is read before anything can rewrite the URL) and make it authoritative.
+- [x] 3. `applyRequestedChartSymbol()` — one helper next to `restoreSavedChartLayout`, called
+      at **both** automatic restore sites (hydrate + account sync). Deliberately *not*
+      called from inside `restoreSavedChartLayout`, so a layout the user picks by hand from
+      the menu still wins.
+- [x] 4. Account-sync site only re-applies while the deep link is still on screen — a symbol
+      the user picked in the meantime is theirs to keep.
+- [x] 5. Move the hydrate effect's restore body into an inner function so all four early
+      returns still fall through to the URL application.
+- [x] 6. Mirror the active symbol back into the URL with `history.replaceState` (one effect,
+      covers search / watchlist / layout restore / undo). Held until the deep link has been
+      applied, so the default `BTCUSDT` can never overwrite it; a symbol that cannot round
+      trip (expressions) removes the param rather than leaving a stale one.
+- [x] 7. e2e: `tests/e2e/deep-link-symbol.spec.ts` — signed in, account layout on a different
+      symbol, load `/?symbol=STOCK:AMTC`, assert the deep link wins and the URL stays.
+- [x] 8. Typecheck + full e2e regression, then update ARCHITECTURE.md.
 
-- `app/procharts/lib/indicators.ts` — 8 sites
-- `app/procharts/features/chart/components/indicator-settings-fields.tsx` — 1 site
-- `packages/proscript/src/macd-four-bar-divergence.ts` — whole file (401 lines), plus
-  its `export *` in `packages/proscript/src/index.ts`
-- `packages/scanner-core/src/indicators.ts` — one `IndicatorFormula` union member
-- `packages/scanner-core/src/macd-pivot-divergence.ts:51` — stale doc comment
-- `app/procharts/tests/indicators.test.mts` — imports + the four-bar section
-- `app/procharts/tests/e2e/custom-indicators.spec.ts` — one whole test
-- `ARCHITECTURE.md` — the "MACD Four-Bar Divergence" section
+## Empty-data deep link (`AMTC` returns `[]` from `/api/stocks`)
 
-Saved layouts are safe: `ChartWorkspace.tsx:642` filters active indicators through
-`hasIndicatorDefinition`, so an instance saved against the removed id is dropped
-instead of crashing.
-
-## Checklist
-
-- [x] 1. `lib/indicators.ts`: drop the `calculateMacdFourBarDivergenceEvents` import
-- [x] 2. `lib/indicators.ts`: drop the signal/marker helpers and their types
-- [x] 3. `lib/indicators.ts`: drop the formula from the `signalPeriod` max ternary
-- [x] 4. `lib/indicators.ts`: drop the `computeIndicatorSeries` case
-- [x] 5. `lib/indicators.ts`: drop the catalog definition
-- [x] 6. `lib/indicators.ts`: drop the legend-suffix case and the colour labels
-- [x] 7. `indicator-settings-fields.tsx`: drop the formula from `canEditMacd`
-- [x] 8. `packages/scanner-core`: drop the union member, fix the stale comment
-- [x] 9. `packages/proscript`: delete the module and its re-export
-- [x] 10. Tests: drop the unit section, the exemption and the e2e test
-- [x] 11. ARCHITECTURE.md: delete the section, fix the cross-references
-- [x] 12. Typecheck + unit tests + e2e
-- [x] 13. Browser check: the picker no longer offers it
+No new code needed. `pane-overlays.tsx:90` already renders **"No candles returned — Try
+another symbol or timeframe."** when a load succeeds with zero candles. The "silent
+fallback" the reporter saw was the layout restore replacing the symbol, not the empty-data
+path; once the deep link wins, the empty state is what shows and it is truthful. Covered by
+the new spec.
 
 ## Review
 
-Done. `MACD 4-Bar Divergence` no longer exists anywhere in the codebase — the catalog
-entry, its compute case, its markers helper, its settings/legend/colour plumbing, the
-401-line proscript core behind it, the `IndicatorFormula` union member, both test suites
-and the ARCHITECTURE section are all gone. The picker now offers exactly two MACD entries,
-`MACD` and `MACD Divergence` (verified in the browser on a `divergence` search).
+See "Review" section at the bottom after implementation.
 
-Notes worth keeping:
+---
 
-- The shared `makeDivergenceCandles` fixture builder lived inside the four-bar test
-  section but is used by the regular-divergence tests, so it was re-seated under the
-  surviving section header rather than deleted with the block.
-- Deleting the whole `## MACD Four-Bar Divergence` section would have taken three
-  paragraphs about `POST /candles/batch/v2` and `backfill-us-market.sh` with it — they had
-  simply accreted under that heading and are documented nowhere else. They now sit under
-  `## Market-Data Candle Batch and Maintenance`. The paragraph about the app pinning one
-  `endTime` across MACD timeframes went with the section: it documented the lake screen
-  client that was already removed with the scanner field. The "candidate selection strips
-  the event filter" paragraph is still true of the surviving pivot field, so it moved into
-  that field's own subsection.
-- Saved layouts holding the removed indicator degrade cleanly: `ChartWorkspace.tsx:642`
-  filters active indicators through `hasIndicatorDefinition` before rendering.
+# Fix: duplicate weekly/monthly candle rows corrupt stock charts
 
-Verification:
+Reported as "a bug in APP on the weekly timeframe". Not APP-specific and not a rendering
+bug — a data-ingest defect affecting every stock on 1W and 1M, worsening while any chart
+stayed open.
 
-- `npx tsc --noEmit` clean.
-- Full `pnpm test` chain green — `tests/indicators.test.mts` reports 92 technical + 26
-  fundamental definitions (was 93), 115,100 checks passed.
-- `custom-indicators.spec.ts` + `macd-divergence.spec.ts`: 3 passed, 1 failed. That
-  failure (`macd-divergence.spec.ts:147`, two console 503s) reproduces identically on a
-  stashed clean tree when the two specs run together, so it is pre-existing cross-spec
-  interference, not a regression from this change. Both specs pass when run alone.
-- Browser: indicator picker searched for `MACD` and for `divergence` returns only
-  `MACD` and `MACD Divergence`; no page errors.
+## Root cause
+
+Yahoo returns the forming period **twice**: the settled part keyed at the period open, plus
+a row keyed by `regularMarketTime` (the live quote clock). `fetchYahooCandles` only
+re-bucketed `4h/8h/12h`, so `1w`/`1M` passed through untouched, and because the primary key
+is `(venue, symbol, interval, time)` each poll **inserted** rather than restated. At the
+~10s live-tail cadence that is ~360 junk rows/hour, forever.
+
+Measured in production 2026-08-25: APP 1w held **440** extra rows; `limit=400` returned a
+**2-hour** span instead of 400 weeks. AAPL grew 2→3 across four API calls while testing.
+
+The trap: duplicates mix **restatements** (400 cumulative snapshots of one Tuesday, volume
+168,336→1,172,573 — summing gives 234,927,026, a 200× inflation) with **partitions**
+(disjoint Monday/Tuesday rows, which must be summed). Any naive "group by week and sum"
+fix would have silently corrupted every weekly bar.
+
+## Checklist
+
+- [x] Phase 0 — identify the daily (`1d`) writer. Yahoo daily is clean (261 rows, zero
+      duplicate dates, all 13:30 UTC); Alpaca and the legacy path both key to `session.open`.
+      **`POST /ingest` is the only path with no canonicalization at all** — it accepts
+      arbitrary timestamps, which is how 20:00-keyed daily rows appear.
+- [x] Phase 1 — hoist `canonicalPeriodOpen` into `intervals.ts` (was private to the
+      backtester); add `utcDayStart`; add `canonicalizePeriodCandles` (two-level collapse).
+- [x] Phase 2 — apply canonicalization on ingest in `fetchYahooCandles`.
+- [x] Phase 3 — serve-time guard in `getLakeCandles`/`readCached`, over-reading before the
+      `limit` slice so displaced history is recoverable.
+- [x] Phase 4 — migration `023_market_candles_period_dedupe.sql` (delete + audit table) and
+      `src/repair-period-candles.ts` (`npm run repair-period`).
+- [x] Phase 5 — migration `024_market_candles_period_unique.sql` (partial unique index),
+      gated on 023 + the canonicalizing build.
+- [x] Phase 5b — `upsertCandles` drops stale in-period rows. Found while testing 024: a
+      period's key legitimately moves, which the index would otherwise turn into a hard
+      ingest failure.
+- [x] Phase 6 — tests (7 canonicalization + 4 repair-script). Suite: 223 pass, 0 fail.
+- [x] Phase 7 — collapse warning on read; operator invariant queries in 023.
+- [x] Phase 8 — ARCHITECTURE.md candle-key contract.
+- [ ] **Deploy + run migrations** (needs DB access — see Review).
+
+## Review
+
+**Changed:** `intervals.ts` (+`canonicalPeriodOpen`, `utcDayStart`), `upstream/stocks.ts`
+(+`canonicalizePeriodCandles`, applied for 1w/1M), `gapfill.ts` (serve-time collapse),
+`db.ts` (in-period key-move cleanup), `backtests.ts` (uses the hoisted helper),
+`repair-period-candles.ts` (new), migrations 023/024 (new), tests, ARCHITECTURE.md.
+
+**Verified:**
+- Full service suite 223 pass / 0 fail; `tsc --noEmit` clean.
+- Migrations executed against a throwaway Postgres seeded with production-shaped data
+  (400 cumulative APP snapshots + settled weeks + a clean symbol + daily rows): 401 rows
+  removed, settled weeks and daily untouched, zero duplicates remaining, **idempotent** on
+  re-run, audit table correct.
+- Unique index proven to block a duplicate week while allowing a new one, and the key-move
+  hazard proven fixed.
+- **End-to-end against live Yahoo** through the real ingest path: APP/AAPL/NVDA each return
+  57 bars = 57 distinct weeks, **0 duplicated weeks**, forming week keyed at the correct
+  Monday `2026-08-24T04:00Z` with `O=304.50` (Monday's open) and merged volume.
+
+**Not done — needs DB access.** Migrations 023/024 and `repair-period` have not been run
+against production; existing junk rows are still stored there. The serve-time guard means
+charts render correctly regardless, but storage keeps the rows until 023 runs. SSH to the
+VM failed (agent had no identities; the key is passphrase-protected) and the harness
+blocked scripted credential handling.
+
+**Deliberately out of scope:** the `1d` 20:00-keyed rows. Phase 0 identified the mechanism
+(`POST /ingest` has no canonicalization) but the fix belongs with that endpoint, and 023 is
+scoped to `1w`/`1M` so daily is untouched. Tracked separately.

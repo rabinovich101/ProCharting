@@ -963,6 +963,33 @@ historical archive over time.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits same-source restatements, and
   prevents a transient Yahoo fallback from downgrading a settled SIP row.
+- **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
+  Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
+  from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does
+  not return a single bar for the period currently forming: it returns the
+  settled part keyed at the period open *plus* an extra row keyed by
+  `regularMarketTime`, the live quote clock. Since the primary key is
+  `(venue, symbol, interval, time)`, an uncanonicalized poll minted a fresh key
+  every ~10s and inserted rather than restated — production accumulated 440 rows
+  for one APP week, which displaced real history from the query window entirely.
+  `canonicalizePeriodCandles` (`upstream/stocks.ts`) now collapses each response
+  onto one bar per calendar period before persistence. The collapse is
+  two-level, because duplicates inside a period have opposite arithmetic:
+  successive snapshots of the same trading day are cumulative and must not be
+  added, while genuinely disjoint days must be. So the last snapshot per UTC day
+  wins, then those days merge across the period. The merged bar keeps the
+  group's earliest provider timestamp — settled weeks sit at the exchange's own
+  midnight (04:00 UTC under EDT, 05:00 under EST) and re-keying them would
+  rewrite stored history. Periods anchor to UTC Monday / the UTC first, never
+  `floor(time / INTERVAL_MS)`, which would bucket weeks on Thursday because
+  epoch 0 was a Thursday. `getLakeCandles` re-applies the same collapse on read
+  (over-reading first, since deduplicating after a `limit` slice cannot recover
+  displaced history) because `POST /ingest` still accepts external candles at
+  arbitrary timestamps. `upsertCandles` additionally drops stale in-period rows,
+  so a period whose key legitimately moves — the first poll of a week may see
+  only the forming row before the settled period-open bar arrives — restates
+  instead of doubling. Migration 023 removes rows written before this, and 024
+  makes one-row-per-period a partial unique index.
 - **App integration** is server-owned and fail-closed. New client
   `app/procharts/lib/market-data.ts` (`fetchLakeCandles` returns `null`
   on any error/timeout — default 14s via `MARKET_DATA_TIMEOUT_MS`;

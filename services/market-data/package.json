@@ -14,7 +14,8 @@
     "dev": "node --experimental-strip-types src/index.ts",
     "backfill": "node --experimental-strip-types src/backfill.ts",
     "repair-quarantined": "node --experimental-strip-types src/repair-quarantined-candles.ts",
-    "test": "node --experimental-strip-types --test tests/*.test.mts"
+    "test": "node --experimental-strip-types --test tests/*.test.mts",
+    "repair-period": "node --experimental-strip-types src/repair-period-candles.ts"
   },
   "dependencies": {
     "dejavu-fonts-ttf": "^2.37.3",
