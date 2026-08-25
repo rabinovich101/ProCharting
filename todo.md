@@ -221,9 +221,9 @@ throwaway-Postgres verification above.
 - [ ] Complete the authenticated 1W canvas check after a real account session is available;
       both the isolated test browser and connected in-app browser are signed out, and the
       repository's E2E session is deliberately local-only rather than a production credential.
-- [ ] Remove temporary browser artifacts, update this review with observed production
-      results, commit the directly related documentation, push the branch, and leave both
-      local and production checkouts clean.
+- [x] Remove temporary browser artifacts, update this review with observed production
+      results, and publish the directly related documentation in PR 271. The task-created
+      SSH/browser/probe files are gone; production and the final local checkout are clean.
 
 ## Production review
 
