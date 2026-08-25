@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 import { config } from './config.ts';
-import { createDb, upsertCandlesInTransaction, type Db } from './db.ts';
+import { createDb, upsertCandlesInTransactionDetailed, type Db } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import {
   fetchStockCandlesWithProvider,
@@ -266,7 +266,16 @@ export const restoreQuarantinedCandle = async (
       return false;
     }
 
-    await upsertCandlesInTransaction(client, key.venue, key.symbol, key.interval, [candle]);
+    const upsert = await upsertCandlesInTransactionDetailed(
+      client,
+      key.venue,
+      key.symbol,
+      key.interval,
+      [candle],
+    );
+    if (upsert.rejected > 0) {
+      throw new Error('Refusing to mark a regressive forming-period snapshot as repaired.');
+    }
     await client.query(
       `update public.market_candles_quarantine
           set repair_attempts = repair_attempts + 1,
