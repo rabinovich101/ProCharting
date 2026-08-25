@@ -1457,13 +1457,48 @@ const utc = (iso: string) => Date.parse(iso);
  * Yahoo emits daily-granularity rows, not a weekly bar.
  */
 const YAHOO_APP_WEEKLY_TAIL = [
-  { time: utc('2026-08-03T04:00:00Z'), open: 395.0, high: 400.0, low: 340.0, close: 346.8, volume: 30_000_000 },
-  { time: utc('2026-08-10T04:00:00Z'), open: 346.0, high: 350.0, low: 310.0, close: 315.44, volume: 28_000_000 },
-  { time: utc('2026-08-17T04:00:00Z'), open: 315.0, high: 319.42, low: 298.0, close: 305.77, volume: 24_000_000 },
+  {
+    time: utc('2026-08-03T04:00:00Z'),
+    open: 395.0,
+    high: 400.0,
+    low: 340.0,
+    close: 346.8,
+    volume: 30_000_000,
+  },
+  {
+    time: utc('2026-08-10T04:00:00Z'),
+    open: 346.0,
+    high: 350.0,
+    low: 310.0,
+    close: 315.44,
+    volume: 28_000_000,
+  },
+  {
+    time: utc('2026-08-17T04:00:00Z'),
+    open: 315.0,
+    high: 319.42,
+    low: 298.0,
+    close: 305.77,
+    volume: 24_000_000,
+  },
   // week of 2026-08-24, settled part (Monday)
-  { time: utc('2026-08-24T04:00:00Z'), open: 304.5, high: 307.0, low: 297.5, close: 298.59, volume: 4_569_300 },
+  {
+    time: utc('2026-08-24T04:00:00Z'),
+    open: 304.5,
+    high: 307.0,
+    low: 297.5,
+    close: 298.59,
+    volume: 4_569_300,
+  },
   // week of 2026-08-24, live row keyed by regularMarketTime (Tuesday)
-  { time: utc('2026-08-25T15:34:31Z'), open: 300.06, high: 307.18, low: 300.0, close: 306.41, volume: 1_183_345 },
+  {
+    time: utc('2026-08-25T15:34:31Z'),
+    open: 300.06,
+    high: 307.18,
+    low: 300.0,
+    close: 306.41,
+    volume: 1_183_345,
+  },
 ];
 
 test('a forming week collapses onto one bar keyed at the period open', () => {
@@ -1533,7 +1568,10 @@ test('same-day restatements are not summed into weekly volume', () => {
 
   assert.equal(canonical.length, 1);
   assert.equal(canonical[0]!.volume, lastVolume, 'cumulative snapshots must not accumulate');
-  assert.ok(canonical[0]!.volume < 2_000_000, 'a summed result would be two orders of magnitude larger');
+  assert.ok(
+    canonical[0]!.volume < 2_000_000,
+    'a summed result would be two orders of magnitude larger',
+  );
 });
 
 test('canonicalization is idempotent', () => {
@@ -1543,8 +1581,22 @@ test('canonicalization is idempotent', () => {
 
 test('weeks anchor to Monday rather than the epoch-relative floor', () => {
   // floor(t / 7d) would bucket by Thursday, since epoch 0 was a Thursday.
-  const sunday = { time: utc('2026-08-23T04:00:00Z'), open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 };
-  const monday = { time: utc('2026-08-24T04:00:00Z'), open: 2, high: 3, low: 1.5, close: 2.5, volume: 20 };
+  const sunday = {
+    time: utc('2026-08-23T04:00:00Z'),
+    open: 1,
+    high: 2,
+    low: 0.5,
+    close: 1.5,
+    volume: 10,
+  };
+  const monday = {
+    time: utc('2026-08-24T04:00:00Z'),
+    open: 2,
+    high: 3,
+    low: 1.5,
+    close: 2.5,
+    volume: 20,
+  };
 
   const canonical = canonicalizePeriodCandles([sunday, monday], '1w');
 
@@ -1565,4 +1617,67 @@ test('months collapse on the calendar, not on a fixed 31-day width', () => {
     { ...canonical[0] },
     { time: utc('2026-02-02T05:00:00Z'), open: 10, high: 15, low: 8, close: 14, volume: 350 },
   );
+});
+
+test('a calendar-period fetch keeps Yahoo live rows newer than its frozen request cutoff', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const monday = utc('2026-08-24T04:00:00Z');
+  const requestedAt = utc('2026-08-25T15:34:30Z');
+  const liveTime = requestedAt + 8_000;
+  Date.now = () => requestedAt;
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.searchParams.get('interval'), '1wk');
+    assert.equal(Number(url.searchParams.get('period2')) * 1_000, requestedAt);
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [monday / 1_000, liveTime / 1_000],
+              indicators: {
+                quote: [
+                  {
+                    open: [304.5, 300.06],
+                    high: [307, 309.9],
+                    low: [297.5, 300],
+                    close: [298.59, 309.08],
+                    volume: [4_579_500, 3_147_737],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesForPersistence(
+      'APP',
+      '1w',
+      utc('2026-08-24T00:00:00Z'),
+      requestedAt,
+      8,
+      1_000,
+    );
+    assert.deepEqual(result.candles, [
+      {
+        time: monday,
+        open: 304.5,
+        high: 309.9,
+        low: 297.5,
+        close: 309.08,
+        volume: 7_727_237,
+        sourceProvider: 'yahoo',
+      },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
 });

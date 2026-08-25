@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
-import { createDb, upsertCandles, type Db } from './db.ts';
+import { createDb, upsertCandlesDetailed, type Db } from './db.ts';
 import { canonicalPeriodOpen, INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import { fetchStockCandlesForPersistence } from './upstream/stocks.ts';
 import { isVenue, type Venue } from './types.ts';
@@ -241,10 +241,18 @@ const main = async () => {
             (candle) => canonicalPeriodOpen(candle.time, key.interval) === key.periodOpen,
           );
           if (candles.length === 0) return false;
-          // A byte-identical canonical bar is still a successful repair. The
-          // upsert row count may be zero when no database values changed.
-          await upsertCandles(db, key.venue, key.symbol, key.interval, candles);
-          return true;
+          // A byte-identical canonical bar is still a successful repair, but a
+          // regressive forming-period candidate must remain pending until Yahoo
+          // supplies a complete snapshot. The detailed result distinguishes the
+          // two cases even though both can change zero database rows.
+          const upsert = await upsertCandlesDetailed(
+            db,
+            key.venue,
+            key.symbol,
+            key.interval,
+            candles,
+          );
+          return upsert.rejected === 0;
         },
         markAttempted: async (key) => {
           const result = await db.query(

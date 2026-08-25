@@ -187,14 +187,19 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
   }
 };
 
+export interface CandleUpsertResult {
+  changed: number;
+  rejected: number;
+}
+
 const upsertCandlesWithExecutor = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<number> => {
-  if (candles.length === 0) return 0;
+): Promise<CandleUpsertResult> => {
+  if (candles.length === 0) return { changed: 0, rejected: 0 };
 
   const times: number[] = [];
   const opens: number[] = [];
@@ -255,23 +260,85 @@ const upsertCandlesWithExecutor = async (
              excluded.open, excluded.high, excluded.low, excluded.close,
              excluded.volume, excluded.source_provider
            )`;
-  const upsertValues = [
-    venue,
-    symbol,
-    interval,
-    times,
-    opens,
-    highs,
-    lows,
-    closes,
-    volumes,
-    sourceProviders,
-  ];
-
+  let acceptedIndexes = times.map((_, index) => index);
+  let rejected = 0;
   if (interval === '1w' || interval === '1M') {
     await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
       JSON.stringify([venue, symbol, interval]),
     ]);
+
+    // A provider response can temporarily contain less of the forming period
+    // than an earlier response. Classify every candidate while the series lock
+    // is held and before deleting a moved key: ON CONFLICT only sees an exact
+    // primary key and therefore cannot protect a richer differently-keyed row.
+    const rejectedResult = await db.query(
+      `select distinct incoming.ordinality::int as ordinality
+         from unnest(
+           $4::bigint[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
+           $9::float8[], $10::text[]
+         ) with ordinality as incoming(t, o, h, l, c, v, source_provider, ordinality)
+        where exists (
+          select 1
+            from public.market_candles as stored
+           where stored.venue = $1 and stored.symbol = $2 and stored.interval = $3
+             and date_trunc(
+                   case when $3 = '1w' then 'week' else 'month' end,
+                   timezone('UTC', to_timestamp(stored.time / 1000.0))
+                 ) = date_trunc(
+                   case when $3 = '1w' then 'week' else 'month' end,
+                   timezone('UTC', to_timestamp(incoming.t / 1000.0))
+                 )
+             and (
+               case incoming.source_provider
+                 when 'external' then 0
+                 when 'legacy' then 1
+                 when 'yahoo' then 2
+                 when 'alpaca_sip' then 3
+                 else -1
+               end <
+               case stored.source_provider
+                 when 'external' then 0
+                 when 'legacy' then 1
+                 when 'yahoo' then 2
+                 when 'alpaca_sip' then 3
+                 else 4
+               end
+               or (
+                 incoming.source_provider = 'yahoo'
+                 and stored.source_provider = 'yahoo'
+                 and date_trunc(
+                       case when $3 = '1w' then 'week' else 'month' end,
+                       timezone('UTC', to_timestamp(incoming.t / 1000.0))
+                     ) = date_trunc(
+                       case when $3 = '1w' then 'week' else 'month' end,
+                       timezone('UTC', statement_timestamp())
+                     )
+                 and (
+                   incoming.t > stored.time
+                   or (incoming.t = stored.time and incoming.o <> stored.open)
+                   or incoming.h < stored.high
+                   or incoming.l > stored.low
+                   or incoming.v < stored.volume
+                 )
+               )
+             )
+        )`,
+      [venue, symbol, interval, times, opens, highs, lows, closes, volumes, sourceProviders],
+    );
+    const rejectedOrdinals = new Set(
+      rejectedResult.rows.map((row: Record<string, unknown>) => Number(row.ordinality) - 1),
+    );
+    acceptedIndexes = acceptedIndexes.filter((index) => !rejectedOrdinals.has(index));
+    rejected = times.length - acceptedIndexes.length;
+    if (rejected > 0) {
+      console.warn(
+        `[market-data] rejected ${String(rejected)} regressive period candle(s) ` +
+          `for ${venue}:${symbol} ${interval}`,
+      );
+    }
+    if (acceptedIndexes.length === 0) return { changed: 0, rejected };
+
+    const acceptedTimes = acceptedIndexes.map((index) => times[index]!);
     await db.query(
       `delete from public.market_candles
         where venue = $1 and symbol = $2 and interval = $3
@@ -280,12 +347,26 @@ const upsertCandlesWithExecutor = async (
             select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
               from unnest($4::bigint[]) as incoming(t)
           )`,
-      [venue, symbol, interval, times, interval === '1w' ? 'week' : 'month'],
+      [venue, symbol, interval, acceptedTimes, interval === '1w' ? 'week' : 'month'],
     );
   }
 
+  const selectAccepted = <T>(values: readonly T[]): T[] =>
+    acceptedIndexes.map((index) => values[index]!);
+  const upsertValues = [
+    venue,
+    symbol,
+    interval,
+    selectAccepted(times),
+    selectAccepted(opens),
+    selectAccepted(highs),
+    selectAccepted(lows),
+    selectAccepted(closes),
+    selectAccepted(volumes),
+    selectAccepted(sourceProviders),
+  ];
   const result = await db.query(upsertSql, upsertValues);
-  return result.rowCount ?? 0;
+  return { changed: result.rowCount ?? 0, rejected };
 };
 
 /**
@@ -293,22 +374,31 @@ const upsertCandlesWithExecutor = async (
  * quarantine restoration and its audit update in the same transaction while
  * sharing the period-key serialization used by ordinary ingest.
  */
+export const upsertCandlesInTransactionDetailed = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  candles: readonly SourcedCandle[],
+): Promise<CandleUpsertResult> => upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
+
 export const upsertCandlesInTransaction = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<number> => upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
+): Promise<number> =>
+  (await upsertCandlesInTransactionDetailed(db, venue, symbol, interval, candles)).changed;
 
-export const upsertCandles = async (
+export const upsertCandlesDetailed = async (
   db: Db,
   venue: Venue,
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<number> => {
-  if (candles.length === 0) return 0;
+): Promise<CandleUpsertResult> => {
+  if (candles.length === 0) return { changed: 0, rejected: 0 };
   if (interval !== '1w' && interval !== '1M') {
     return upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
   }
@@ -339,6 +429,14 @@ export const upsertCandles = async (
     client.release(discardClient);
   }
 };
+
+export const upsertCandles = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  candles: readonly SourcedCandle[],
+): Promise<number> => (await upsertCandlesDetailed(db, venue, symbol, interval, candles)).changed;
 
 export const selectLatestCandles = async (
   db: Db,

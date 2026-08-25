@@ -4,12 +4,7 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Candle, SourcedCandle } from '../types.ts';
-import {
-  canonicalPeriodOpen,
-  INTERVAL_MS,
-  utcDayStart,
-  type Interval,
-} from '../intervals.ts';
+import { canonicalPeriodOpen, INTERVAL_MS, utcDayStart, type Interval } from '../intervals.ts';
 
 export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
@@ -961,7 +956,15 @@ const fetchYahooCandles = async (
   const candles = parseYahooCandles(
     await fetchJson(url, timeoutMs, {}, true, signal),
     symbol,
-  ).filter((candle) => candle.time >= start && candle.time <= sourceEnd);
+  ).filter(
+    (candle) =>
+      candle.time >= start &&
+      // Yahoo can stamp the live weekly/monthly partition a few seconds after
+      // the request's frozen period2. Keep provider-returned calendar rows long
+      // enough to merge them; the canonical period key is still range-checked
+      // against endTime below, so a later period cannot leak into the result.
+      (interval === '1w' || interval === '1M' || candle.time <= sourceEnd),
+  );
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what

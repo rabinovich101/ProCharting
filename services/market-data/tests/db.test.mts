@@ -15,6 +15,7 @@ import {
   selectMarketCandleRevision,
   selectRangeCandles,
   upsertCandles,
+  upsertCandlesDetailed,
   updateIngestionState,
   wasWindowFetchedRecently,
   type Db,
@@ -286,11 +287,91 @@ test('weekly key movement is serialized and committed as one transaction', async
   assert.equal(await upsertCandles(db, 'stocks', 'APP', '1w', [candle]), 1);
   assert.deepEqual(
     calls.map(({ text }) => text.trim().split(/\s+/, 1)[0]!.toLowerCase()),
-    ['begin', 'select', 'delete', 'insert', 'commit'],
+    ['begin', 'select', 'select', 'delete', 'insert', 'commit'],
   );
   assert.match(calls[1]!.text, /pg_advisory_xact_lock/);
-  assert.deepEqual(calls[2]!.values, ['stocks', 'APP', '1w', [candle.time], 'week']);
+  assert.match(calls[2]!.text, /with ordinality/);
+  assert.match(calls[2]!.text, /incoming\.source_provider = 'yahoo'/);
+  assert.match(calls[2]!.text, /incoming\.t > stored\.time/);
+  assert.match(calls[2]!.text, /incoming\.h < stored\.high/);
+  assert.match(calls[2]!.text, /incoming\.l > stored\.low/);
+  assert.match(calls[2]!.text, /incoming\.v < stored\.volume/);
+  assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [candle.time], 'week']);
   assert.equal(releasedWith, false);
+});
+
+test('a rejected forming-period snapshot cannot delete or overwrite the stored period', async () => {
+  const calls: string[] = [];
+  const client = {
+    query: async (text: string) => {
+      calls.push(text.trim().split(/\s+/, 1)[0]!.toLowerCase());
+      return text.includes('with ordinality')
+        ? { rowCount: 1, rows: [{ ordinality: 1 }] }
+        : { rowCount: 0, rows: [] };
+    },
+    release: () => undefined,
+  };
+  const db = { connect: async () => client } as unknown as Db;
+  const mondayOnly: SourcedCandle = {
+    time: Date.parse('2026-08-24T04:00:00Z'),
+    open: 304.5,
+    high: 307,
+    low: 297.5,
+    close: 298.59,
+    volume: 4_579_500,
+    sourceProvider: 'yahoo',
+  };
+
+  assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'APP', '1w', [mondayOnly]), {
+    changed: 0,
+    rejected: 1,
+  });
+  assert.deepEqual(
+    calls,
+    ['begin', 'select', 'select', 'commit'],
+    'classification must stop both stale-key deletion and the insert',
+  );
+});
+
+test('period snapshot rejection filters delete and insert arrays by ordinality', async () => {
+  const calls: Array<{ text: string; values?: unknown[] }> = [];
+  const client = {
+    query: async (text: string, values?: unknown[]) => {
+      calls.push({ text, values });
+      if (text.includes('with ordinality')) {
+        return { rowCount: 1, rows: [{ ordinality: 2 }] };
+      }
+      return { rowCount: text.includes('insert into public.market_candles') ? 1 : 0, rows: [] };
+    },
+    release: () => undefined,
+  };
+  const db = { connect: async () => client } as unknown as Db;
+  const historical: SourcedCandle = {
+    time: Date.parse('2026-08-17T04:00:00Z'),
+    open: 315,
+    high: 319.42,
+    low: 298,
+    close: 305.77,
+    volume: 24_000_000,
+    sourceProvider: 'yahoo',
+  };
+  const forming: SourcedCandle = {
+    time: Date.parse('2026-08-24T04:00:00Z'),
+    open: 304.5,
+    high: 307,
+    low: 297.5,
+    close: 298.59,
+    volume: 4_579_500,
+    sourceProvider: 'yahoo',
+  };
+
+  assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'APP', '1w', [historical, forming]), {
+    changed: 1,
+    rejected: 1,
+  });
+  assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [historical.time], 'week']);
+  assert.deepEqual(calls[4]!.values?.[3], [historical.time]);
+  assert.deepEqual(calls[4]!.values?.[9], ['yahoo']);
 });
 
 test('a failed weekly replacement rolls back instead of losing the prior period', async () => {
@@ -318,7 +399,7 @@ test('a failed weekly replacement rolls back instead of losing the prior period'
   };
 
   await assert.rejects(upsertCandles(db, 'stocks', 'APP', '1w', [candle]), /unique violation/);
-  assert.deepEqual(calls, ['begin', 'select', 'delete', 'insert', 'rollback']);
+  assert.deepEqual(calls, ['begin', 'select', 'select', 'delete', 'insert', 'rollback']);
   assert.equal(releasedWith, false);
 });
 

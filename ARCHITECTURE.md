@@ -936,7 +936,10 @@ historical archive over time.
   per-request spans are separate: 1m retains ~30d but pages in 7d requests;
   5m/15m/30m retain 60d; 1h-derived feeds retain ~730d. A six-hour margin keeps
   requests inside Yahoo's now-relative caps, expired windows return exhausted
-  without a known 422, and out-of-range current ticks are filtered. Detailed
+  without a known 422, and out-of-range intraday/daily ticks are filtered. Yahoo
+  can stamp a live weekly/monthly partition a few seconds beyond a request's
+  frozen `period2`; calendar rows therefore survive until period canonicalization,
+  whose final canonical key is still bounded by the caller's range. Detailed
   fetch results carry the actual provider plus proven wall-clock coverage, so a
   retention-clamped Yahoo fallback cannot masquerade as contiguous Alpaca
   history. Alpaca pagination/result-limit overshoot narrows coverage to the
@@ -961,8 +964,8 @@ historical archive over time.
   daily rows. Daily history before Alpaca's July-2020 floor remains on Yahoo.
   Each returned row retains its whole-row source through validation, dedupe,
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
-  `yahoo`, `legacy`, and `external`, permits same-source restatements, and
-  prevents a transient Yahoo fallback from downgrading a settled SIP row.
+  `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
+  and prevents a transient Yahoo fallback from downgrading a settled SIP row.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
   Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
   from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does
@@ -991,8 +994,21 @@ historical archive over time.
   instead of doubling. That delete and replacement share one checked-out
   PostgreSQL transaction and a per-series advisory lock; an insert failure rolls
   the deletion back, and concurrent key moves serialize before the period index
-  is checked. Callers already inside a transaction (quarantine restoration) use
-  the explicit in-transaction entry point so its audit update remains atomic too.
+  is checked. While that lock is held and before any stale-key deletion, every
+  incoming row is classified against every stored row in its calendar period.
+  Lower-ranked providers cannot replace a higher-ranked row even through a key
+  move. Within the current Yahoo week/month, the stored key cannot move later;
+  high and volume cannot decrease, low cannot increase, and the open cannot
+  change at the same key. Close remains free to track the latest trade. An
+  earlier period-open key is accepted only with a non-regressive envelope.
+  Historical Yahoo corrections remain unrestricted. Rejected ordinals are
+  removed from both the delete and insert arrays, so a mixed batch can still
+  persist its safe rows and the richer forming row wins regardless of concurrent
+  completion order. Callers already inside a transaction (quarantine
+  restoration) use the explicit
+  in-transaction entry point so its audit update remains atomic too; both repair
+  paths consume the detailed rejection count and never mark a protected snapshot
+  repaired merely because it changed zero rows.
   Migration 023 removes rows written before this and records only the duplicate
   set found by that execution, so replaying the repository's ledgerless migration
   runner cannot delete a candle that repair later restored. Successful provider

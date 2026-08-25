@@ -192,16 +192,26 @@ throwaway-Postgres verification above.
       928 audited rows across 54 periods, 0 missing/noncanonical audited periods, and a
       valid/ready unique index. The 34,672,616 daily rows fingerprint to
       `628054513160445064111` and must remain unchanged by repair.
-- [ ] Commit and push the release hardening, merge it to `main`, and wait for the ordinary VM
-      deployment. Because 024 is already live, migration replay is safe; do not start repair
-      until the deployed image proves the advisory lock and repair markers are present.
-- [ ] Run `repair-period` against the production audit queue until every queued period has
-      been attempted; capture processed/restated/empty/failed counts and retry any transient
-      failures safely.
-- [ ] Run the repository verification probe against production for APP, AAPL, and NVDA,
-      checking both 1w/1M history depth, order, first-day keys, and one-row-per-period. Then
-      separately assert APP's forming-week exact provider key/OHLCV; this is intentionally
-      stricter than the generic probe.
+- [x] Commit and push the release hardening, merge it to `main`, and wait for the ordinary VM
+      deployment. PR 269 deployed merge `cc22d6f` successfully in workflow `32890341432`;
+      the running image contains the advisory lock and repair markers.
+- [x] Run `repair-period` against the production audit queue. All 54 periods completed:
+      `processed=54 restated=54 empty=0 failed=0`; duplicate groups/excess rows remain `0/0`
+      and the daily-row fingerprint is unchanged.
+- [x] Run the repository verification probe against production for APP, AAPL, and NVDA.
+      Both 1w/1M return 57 ordered, first-day-keyed bars for 57 distinct periods with zero
+      duplicates.
+- [x] Prevent a current Yahoo 1w/1M snapshot from regressing a richer stored snapshot.
+      Production polling exposed two linked gaps after the initial deploy: Yahoo can return
+      a live partition just beyond the request's frozen upper bound, and period-key cleanup
+      ran before exact-key conflict rules. Retain calendar-period rows through canonicalization
+      and reject lower-ranked/regressive candidates under the advisory lock before deletion.
+- [x] Prove the regression guard with focused unit tests, the full service suite/build, and a
+      real PostgreSQL matrix covering exact/cross-key regression, expansion, close-only change,
+      historical correction, source priority, mixed batches, rollback, and concurrency. The
+      suite is 233 passed / 0 failed / 1 expected skip; TypeScript and Prettier are clean.
+- [ ] Deploy the guard, verify the exact SHA/image, and repeat the public plus exact APP/Yahoo
+      checks across several live polls with no Monday-only regression.
 - [ ] Verify the production chart in a real browser with DevTools evidence: 1W APP renders
       genuine history, no console errors, and candle/API requests are successful.
 - [ ] Remove temporary browser artifacts, update this review with observed production
@@ -210,7 +220,7 @@ throwaway-Postgres verification above.
 
 ## Production review
 
-SSH authentication is working. The initial 023/024 release is already healthy and the
-read-only baseline above is captured. Production mutation remains paused until the
-corrected commit is pushed and the ordinary deployment replaces the nontransactional
-writer.
+SSH authentication is working. The hardened 023/024 release and all 54 repairs are live;
+the unique index is healthy, no duplicate periods remain, and daily data was unchanged.
+The follow-up forming-period regression guard is locally proven but not yet deployed, so
+production completion remains open until its release and repeated live/browser checks pass.
