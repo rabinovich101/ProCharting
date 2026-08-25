@@ -6,6 +6,7 @@ import { FundamentalsWorker } from './fundamentals-worker.ts';
 import { isInterval } from './intervals.ts';
 import { createServer } from './server.ts';
 import { SnapshotWorker } from './snapshot-worker.ts';
+import { SymbolDirectoryWorker } from './symbol-directory-worker.ts';
 
 if (!config.databaseUrl) {
   console.error('[scanner] DATABASE_URL is required.');
@@ -33,6 +34,12 @@ const fundamentalsWorker = new FundamentalsWorker(db, {
   timeoutMs: config.fundamentalsTimeoutMs,
 });
 
+const symbolDirectoryWorker = new SymbolDirectoryWorker(db, {
+  refreshMs: config.symbolDirectoryRefreshMs,
+  timeoutMs: config.symbolDirectoryTimeoutMs,
+  minPruneRows: config.symbolDirectoryMinPruneRows,
+});
+
 const server = createServer(db, {
   maintainedIntervals: config.snapshotIntervals,
   fundamentalsStaleMs: config.fundamentalsStaleMs,
@@ -42,6 +49,7 @@ const server = createServer(db, {
   maxBodyBytes: config.scanMaxBodyBytes,
   refineConcurrency: config.refineConcurrency,
   refineMaxCandidates: config.refineMaxCandidates,
+  symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
 });
 
 // A version bump invalidates every stored row, and only candle writes feed the refresh queue, so
@@ -60,10 +68,11 @@ if (config.snapshotWorkerEnabled) {
 
 if (config.snapshotWorkerEnabled) snapshotWorker.start();
 if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
+if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
 
 server.listen(config.port, () => {
   console.log(
-    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? 'on' : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}`,
+    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? 'on' : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}`,
   );
 });
 
@@ -73,7 +82,7 @@ const shutdown = () => {
   shuttingDown = true;
   console.log('[scanner] shutting down');
   server.close();
-  void Promise.all([snapshotWorker.stop(), fundamentalsWorker.stop()])
+  void Promise.all([snapshotWorker.stop(), fundamentalsWorker.stop(), symbolDirectoryWorker.stop()])
     .then(() => db.end())
     .then(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

@@ -6,6 +6,9 @@ export const BINANCE_FUTURES_TICKERS_ENDPOINT = '/api/binance/futures/tickers';
 export const BINANCE_COINM_TICKERS_ENDPOINT = '/api/binance/coinm/tickers';
 export const BYBIT_FUTURES_TICKERS_ENDPOINT = '/api/bybit/tickers?category=linear';
 export const BYBIT_INVERSE_TICKERS_ENDPOINT = '/api/bybit/tickers?category=inverse';
+/** Ranked instrument search: the local directory first, Yahoo only for what it does not carry. */
+export const SYMBOL_SEARCH_ENDPOINT = '/api/symbols/search';
+/** Yahoo-only lookup, still the authority for exact identity of a single stock symbol. */
 export const STOCK_SEARCH_ENDPOINT = '/api/stocks/search';
 export const STOCK_SNAPSHOTS_ENDPOINT = '/api/stocks/snapshots';
 export const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';

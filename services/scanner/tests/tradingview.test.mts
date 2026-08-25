@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
+import {
+  FUNDAMENTAL_COLUMNS,
+  SYMBOL_DIRECTORY_COLUMNS,
+  normalizeFundamentalsPayload,
+  normalizeSymbolDirectoryPayload,
+} from '../src/tradingview.ts';
 
 const at = (column: string) => FUNDAMENTAL_COLUMNS.indexOf(column as never);
 
@@ -106,4 +111,90 @@ test('a missing numeric is absent rather than zero', () => {
   // A company with no reported P/E must not screen as the cheapest stock in the market.
   assert.ok(!('peRatio' in row.values));
   assert.equal(row.earningsNextDate, null);
+});
+
+// --- Symbol directory ---------------------------------------------------------------------------
+
+const directoryAt = (column: string) => SYMBOL_DIRECTORY_COLUMNS.indexOf(column as never);
+
+const buildDirectoryRow = (overrides: Record<string, unknown>) => {
+  const fields = new Array<unknown>(SYMBOL_DIRECTORY_COLUMNS.length).fill(null);
+  for (const [column, value] of Object.entries(overrides)) {
+    const index = directoryAt(column);
+    if (index >= 0) fields[index] = value;
+  }
+  return { s: 'NASDAQ:TEST', d: fields };
+};
+
+test('the directory asks only for what search renders and ranks', () => {
+  // A wider column set would make this a second, drifting copy of the fundamentals snapshot.
+  for (const column of ['sector', 'indexes', 'price_earnings_ttm', 'close', 'volume']) {
+    assert.equal(directoryAt(column), -1, `${column} must not be fetched for the directory`);
+  }
+  for (const column of ['name', 'description', 'type', 'exchange', 'logoid', 'market_cap_basic']) {
+    assert.ok(directoryAt(column) >= 0, `${column} is required`);
+  }
+});
+
+test('the directory carries funds, which is why it is not the fundamentals snapshot', () => {
+  const rows = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({
+        name: 'SPY',
+        description: 'SPDR S&P 500 ETF TRUST',
+        type: 'fund',
+        exchange: 'AMEX',
+        currency: 'USD',
+        country: 'United States',
+        logoid: 'spdr-s-p-500-etf-trust',
+        market_cap_basic: 600_000_000_000,
+      }),
+      buildDirectoryRow({ name: 'BRK.B', description: 'BERKSHIRE HATHAWAY', type: 'dr' }),
+      buildDirectoryRow({ name: 'IDX', description: 'An index', type: 'index' }),
+      buildDirectoryRow({ name: 'BAD/SYMBOL', description: 'Rejected', type: 'stock' }),
+    ],
+  });
+
+  assert.deepEqual(
+    rows.map((row) => row.symbol),
+    ['SPY', 'BRK.B'],
+    'funds and depositary receipts are in; indices and unroutable symbols are out',
+  );
+  assert.deepEqual(rows[0], {
+    symbol: 'SPY',
+    name: 'SPDR S&P 500 ETF TRUST',
+    exchange: 'AMEX',
+    instrumentType: 'fund',
+    currency: 'USD',
+    country: 'United States',
+    iconUrl: 'https://s3-symbol-logo.tradingview.com/spdr-s-p-500-etf-trust--big.svg',
+    marketCap: 600_000_000_000,
+  });
+});
+
+test('a duplicated ticker keeps its most prominent listing', () => {
+  // The provider sorts by market cap, so the first row for a ticker is the one to keep.
+  const rows = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({ name: 'X', description: 'United States Steel', type: 'stock', market_cap_basic: 9 }),
+      buildDirectoryRow({ name: 'X', description: 'Something smaller', type: 'stock', market_cap_basic: 1 }),
+    ],
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.name, 'United States Steel');
+});
+
+test('a suspicious logo id is dropped rather than rendered', () => {
+  const [row] = normalizeSymbolDirectoryPayload({
+    data: [buildDirectoryRow({ name: 'EVIL', description: 'Evil Corp', type: 'stock', logoid: '../../etc' })],
+  });
+  assert.ok(row);
+  assert.equal(row.iconUrl, null);
+  assert.equal(row.currency, 'USD', 'a missing currency falls back rather than emptying');
+  assert.equal(row.marketCap, null);
+});
+
+test('an empty directory refresh throws so the previous snapshot keeps serving', () => {
+  assert.throws(() => normalizeSymbolDirectoryPayload({}), /unexpected payload/);
+  assert.throws(() => normalizeSymbolDirectoryPayload({ data: [] }), /no rows/);
 });

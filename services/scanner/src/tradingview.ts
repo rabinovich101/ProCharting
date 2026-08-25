@@ -1,6 +1,6 @@
 import { isScannerIndexId } from '../../../packages/scanner-core/src/index.ts';
 
-import type { FundamentalsRow } from './db.ts';
+import type { FundamentalsRow, SymbolDirectoryRow } from './db.ts';
 
 /**
  * The one place in the codebase that talks to TradingView.
@@ -211,6 +211,100 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
       throw new Error(`The fundamentals provider returned HTTP ${response.status}.`);
     }
     return normalizeFundamentalsPayload((await response.json()) as unknown);
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+/**
+ * Identity-only columns for the searchable symbol directory. Deliberately far narrower than
+ * `FUNDAMENTAL_COLUMNS`: search needs a ticker, a name, somewhere to show, a logo and one number to
+ * rank by. Everything else would be a second, drifting copy of the fundamentals snapshot.
+ */
+export const SYMBOL_DIRECTORY_COLUMNS = [
+  'name',
+  'description',
+  'type',
+  'exchange',
+  'currency',
+  'country',
+  'logoid',
+  'market_cap_basic',
+] as const;
+
+type SymbolDirectoryColumn = (typeof SYMBOL_DIRECTORY_COLUMNS)[number];
+
+const DIRECTORY_COLUMN_INDEX = new Map<SymbolDirectoryColumn, number>(
+  SYMBOL_DIRECTORY_COLUMNS.map((column, index) => [column, index]),
+);
+
+/**
+ * The instrument classes a user can actually chart and therefore expects to find. `fund` is why
+ * this directory exists separately from the fundamentals snapshot -- that one filters to `stock`
+ * and would hide every ETF, including SPY and QQQ.
+ */
+const DIRECTORY_TYPES = ['stock', 'fund', 'dr'] as const;
+
+export const normalizeSymbolDirectoryPayload = (payload: unknown): SymbolDirectoryRow[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('The symbol directory provider returned an unexpected payload.');
+  }
+
+  const allowedTypes = new Set<string>(DIRECTORY_TYPES);
+  const rows = new Map<string, SymbolDirectoryRow>();
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
+    const fields = entry.d;
+    const field = (column: SymbolDirectoryColumn) => fields[DIRECTORY_COLUMN_INDEX.get(column) ?? -1];
+    const symbol = textValue(field('name')).toUpperCase();
+    const instrumentType = textValue(field('type'));
+    // Same symbol guard the fundamentals snapshot uses, so a directory hit always maps to a symbol
+    // the rest of the stack can route. First row wins: the provider sorts by market cap, so a
+    // duplicated ticker keeps its most prominent listing.
+    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) || !allowedTypes.has(instrumentType)) continue;
+    if (rows.has(symbol)) continue;
+
+    const logoId = textValue(field('logoid'));
+    rows.set(symbol, {
+      symbol,
+      name: textValue(field('description')) || symbol,
+      exchange: textValue(field('exchange')),
+      instrumentType,
+      currency: textValue(field('currency')) || 'USD',
+      country: textValue(field('country')) || null,
+      iconUrl: /^[a-z0-9/_-]+$/i.test(logoId)
+        ? `https://s3-symbol-logo.tradingview.com/${logoId}--big.svg`
+        : null,
+      marketCap: numberValue(field('market_cap_basic')) ?? null,
+    });
+  }
+
+  if (rows.size === 0) throw new Error('The symbol directory provider returned no rows.');
+  return Array.from(rows.values());
+};
+
+export const fetchSymbolDirectory = async (timeoutMs: number): Promise<SymbolDirectoryRow[]> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        filter: [{ left: 'type', operation: 'in_range', right: DIRECTORY_TYPES }],
+        options: { lang: 'en' },
+        markets: ['america'],
+        symbols: { query: { types: [] }, tickers: [] },
+        columns: SYMBOL_DIRECTORY_COLUMNS,
+        sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+        range: [0, 25_000],
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`The symbol directory provider returned HTTP ${response.status}.`);
+    }
+    return normalizeSymbolDirectoryPayload((await response.json()) as unknown);
   } finally {
     clearTimeout(timeout);
   }

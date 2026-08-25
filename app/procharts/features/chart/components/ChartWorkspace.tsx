@@ -128,6 +128,7 @@ import {
   STOCK_SNAPSHOTS_ENDPOINT,
   STOCK_STREAM_ENDPOINT,
   STOCK_SYMBOL_PREFIX,
+  SYMBOL_SEARCH_ENDPOINT,
   VENUE_EXCHANGE_LABEL,
   VENUE_KLINES_ENDPOINT,
   VENUE_PREFIXES,
@@ -136,6 +137,21 @@ import {
   stripExchangePrefix,
   type Venue,
 } from '@/features/chart/lib/symbol-venue';
+import {
+  SYMBOL_SEARCH_RESULT_LIMIT,
+  hasExactNonEquityMatch,
+  marketCapPopularity,
+  rankSymbolOptions,
+  type RankedSymbolOptions,
+} from '@/features/chart/lib/symbol-search-ranking';
+import {
+  SYMBOL_SEARCH_DEBOUNCE_MS,
+  coversLongTail,
+  fetchSymbolSearchResults,
+  isSymbolSearchResolved,
+  rememberSymbolSearch,
+  type RemoteSymbolResult,
+} from '@/features/chart/lib/symbol-search-request';
 import {
   DEFAULT_WATCHLIST_COLUMN_WIDTHS,
   clampWatchlistColumnWidth,
@@ -1027,9 +1043,19 @@ const createDefaultDrawingTimeframeVisibility = () =>
     visibilityByTimeframe[timeframe] = true;
     return visibilityByTimeframe;
   }, {});
-const withSymbolIcon = (option: SymbolSearchOption): SymbolSearchOption => ({
+/**
+ * Curated seed lists are already ordered by prominence, so their index *is* the popularity signal
+ * until the directory supplies a real market cap. The values sit in the same log band as
+ * `marketCapPopularity` so one comparator orders every asset class: a top crypto pair ranks
+ * alongside a mega cap, the tail of the list alongside a large cap.
+ */
+const SEED_POPULARITY_TOP = 12.5;
+const seedPopularity = (index: number) => SEED_POPULARITY_TOP - index * 0.05;
+
+const withSymbolIcon = (option: SymbolSearchOption, index: number): SymbolSearchOption => ({
   ...option,
   iconUrl: option.iconUrl ?? getAssetIconUrl(option.base),
+  popularity: seedPopularity(index),
 });
 
 const SYMBOL_SEARCH_OPTIONS: SymbolSearchOption[] = ([
@@ -1160,7 +1186,7 @@ const SYMBOL_SEARCH_OPTIONS: SymbolSearchOption[] = ([
 // "Crypto") so stocks never leak into that default watchlist. No iconUrl here — the active
 // stock is identity-checked against exact search data before a search or profile logo is used,
 // so SymbolLogo's stock fallback renders until a trusted company image is available.
-const STOCK_SEED_OPTIONS: SymbolSearchOption[] = STOCK_SEEDS.map((entry) => ({
+const STOCK_SEED_OPTIONS: SymbolSearchOption[] = STOCK_SEEDS.map((entry, index) => ({
   symbol: `${STOCK_SYMBOL_PREFIX}${entry.symbol}`,
   base: entry.symbol,
   quote: '',
@@ -1169,6 +1195,7 @@ const STOCK_SEED_OPTIONS: SymbolSearchOption[] = STOCK_SEEDS.map((entry) => ({
   tags: ['stocks', 'equity'],
   categories: ['stocks'] as SymbolSearchCategory[],
   color: entry.color,
+  popularity: seedPopularity(index),
 }));
 
 const INDEX_SYMBOL_COLORS = ['#2962ff', '#ff6d00', '#00a67e', '#8e24aa', '#d81b60', '#546e7a'];
@@ -4204,34 +4231,6 @@ const indexSymbolOptions = (options: readonly SymbolSearchOption[]) => {
 /** Static fallback catalog — safe to index once at module scope. */
 const SYMBOL_SEARCH_OPTION_BY_SYMBOL = indexSymbolOptions(SYMBOL_SEARCH_OPTIONS);
 
-const getSymbolSearchScore = (
-  option: SymbolSearchOption,
-  category: SymbolSearchCategory,
-  query: string
-) => {
-  const matchesCategory = category === 'all' || option.categories.includes(category);
-  const normalizedQuery = query.trim().toLowerCase();
-
-  if (!matchesCategory) return null;
-  if (normalizedQuery.length === 0) return 0;
-
-  const publicSymbol = stripExchangePrefix(option.symbol).toLowerCase();
-  const base = option.base.toLowerCase();
-  const name = option.name.toLowerCase();
-  const nameWords = name.split(/[^a-z0-9]+/).filter(Boolean);
-  const stockPriority = option.categories.includes('stocks') ? 0 : 2;
-
-  if (publicSymbol === normalizedQuery || base === normalizedQuery || name === normalizedQuery) return 0;
-  if (name.startsWith(normalizedQuery)) return 5 + stockPriority;
-  if (nameWords.some((word) => word.startsWith(normalizedQuery))) return 10 + stockPriority;
-  if (publicSymbol.startsWith(normalizedQuery) || base.startsWith(normalizedQuery)) return 20;
-  if (name.includes(normalizedQuery)) return 30 + stockPriority;
-  if (publicSymbol.includes(normalizedQuery) || base.includes(normalizedQuery)) return 40;
-
-  const metadata = [option.quote, option.exchange, ...option.tags].map((value) => value.toLowerCase());
-  return metadata.some((value) => value.includes(normalizedQuery)) ? 50 : null;
-};
-
 const getRightOffsetBars = (chartWidth: number) =>
   Math.round(clamp(chartWidth / 140, 5, 12));
 
@@ -5474,6 +5473,9 @@ function ChartWorkspaceContent() {
     ...STOCK_SEED_OPTIONS,
     ...INDEX_SEED_SYMBOL_OPTIONS,
   ]);
+  // Read by the search effect, which must not re-run when the catalog it merges into changes.
+  const symbolSearchOptionsRef = useRef(symbolSearchOptions);
+  symbolSearchOptionsRef.current = symbolSearchOptions;
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [symbolSearchQuery, setSymbolSearchQuery] = useState('BTCUSDT');
   const [symbolSearchCategory, setSymbolSearchCategory] = useState<SymbolSearchCategory>('all');
@@ -6539,34 +6541,41 @@ function ChartWorkspaceContent() {
    * render. The list is therefore built from a deferred query so typing stays
    * ahead of it; the `<input value>` keeps the immediate state.
    */
-  const buildSymbolSearchOptions = useCallback(
-    (query: string) => {
+  const rankSymbolSearchOptions = useCallback(
+    (query: string): RankedSymbolOptions => {
       const expression = parseSymbolExpression(query);
       const expressionOptions =
         expression && (symbolSearchCategory === 'all' || symbolSearchCategory === 'crypto')
           ? [createFallbackSymbolSearchOption(expression.symbol)]
           : [];
 
-      return [
-        ...expressionOptions,
-        ...symbolSearchOptions
-        .map((option, catalogIndex) => ({
-          option,
-          catalogIndex,
-          score: getSymbolSearchScore(option, symbolSearchCategory, query),
-        }))
-        .filter((match): match is typeof match & { score: number } => match.score !== null)
-        .sort((left, right) => left.score - right.score || left.catalogIndex - right.catalogIndex)
-        .map((match) => match.option),
-      ];
+      const ranked = rankSymbolOptions(symbolSearchOptions, {
+        category: symbolSearchCategory,
+        query,
+        // The ratio expression is a synthetic row the catalog does not contain, so it is prepended
+        // rather than ranked; the cap still applies to the whole visible list.
+        limit: SYMBOL_SEARCH_RESULT_LIMIT - expressionOptions.length,
+        getPublicTicker: stripExchangePrefix,
+      });
+
+      return {
+        options: [...expressionOptions, ...ranked.options],
+        total: ranked.total + expressionOptions.length,
+      };
     },
     [symbolSearchCategory, symbolSearchOptions],
   );
-  const deferredSymbolSearchQuery = useDeferredValue(symbolSearchQuery);
-  const filteredSymbolOptions = useMemo(
-    () => buildSymbolSearchOptions(deferredSymbolSearchQuery),
-    [buildSymbolSearchOptions, deferredSymbolSearchQuery],
+  const buildSymbolSearchOptions = useCallback(
+    (query: string) => rankSymbolSearchOptions(query).options,
+    [rankSymbolSearchOptions],
   );
+  const deferredSymbolSearchQuery = useDeferredValue(symbolSearchQuery);
+  const rankedSymbolOptions = useMemo(
+    () => rankSymbolSearchOptions(deferredSymbolSearchQuery),
+    [rankSymbolSearchOptions, deferredSymbolSearchQuery],
+  );
+  const filteredSymbolOptions = rankedSymbolOptions.options;
+  const symbolSearchMatchTotal = rankedSymbolOptions.total;
   const activeSymbolSearchIndex = Math.min(
     rawSymbolSearchIndex,
     Math.max(filteredSymbolOptions.length - 1, 0),
@@ -7113,6 +7122,56 @@ function ChartWorkspaceContent() {
     };
   }, []);
 
+  const mergeRemoteSymbolResults = useCallback((results: readonly RemoteSymbolResult[]) => {
+    if (results.length === 0) return;
+
+    const mapped: SymbolSearchOption[] = results.map((result) => {
+      const isIndex = result.kind === 'index';
+      return {
+        symbol: `${isIndex ? INDEX_SYMBOL_PREFIX : STOCK_SYMBOL_PREFIX}${result.symbol}`,
+        base: result.symbol,
+        quote: '',
+        name: result.name,
+        exchange: result.exchange,
+        tags: isIndex ? ['index', 'indices', 'market'] : ['stocks', 'equity'],
+        categories: isIndex ? ['indices'] : ['stocks'],
+        color: getGeneratedSymbolColor(result.symbol),
+        iconUrl: result.iconUrl,
+        popularity: marketCapPopularity(result.marketCap),
+      };
+    });
+
+    // Preserve stronger existing logos (for example Finnhub), while allowing
+    // curated seed rows to receive the CDN logo returned by live search. A row that
+    // arrives with a popularity weight upgrades one that has none, so a seed ticker
+    // starts ranking by market cap as soon as the directory answers.
+    setSymbolSearchOptions((current) => {
+      const incoming = new Map(mapped.map((option) => [option.symbol, option]));
+      let updated = false;
+      const enriched = current.map((option) => {
+        const next = incoming.get(option.symbol);
+        if (!next) return option;
+        const iconUrl = option.iconUrl ?? next.iconUrl;
+        const popularity = option.popularity ?? next.popularity;
+        if (iconUrl === option.iconUrl && popularity === option.popularity) return option;
+        updated = true;
+        return { ...option, iconUrl, popularity };
+      });
+      const known = new Set(enriched.map((option) => option.symbol));
+      const fresh = mapped.filter((option) => !known.has(option.symbol));
+      return updated || fresh.length > 0 ? [...enriched, ...fresh] : current;
+    });
+  }, []);
+
+  /**
+   * Live symbol lookup for whatever the curated catalog cannot answer.
+   *
+   * The directory endpoint is asked first because it is the only source fast enough for a
+   * keystroke; Yahoo is a second hop, taken only when the directory came back thin, for the
+   * indices and international listings the US directory does not carry. A query already resolved
+   * this session is skipped outright: its rows are still in the catalog, and re-asking would only
+   * flip the status back to "Searching…" for an answer already on screen.
+   */
   useEffect(() => {
     const query = symbolSearchQuery.trim();
     if (headerPanel !== 'symbolSearch' || query.length === 0) {
@@ -7120,49 +7179,39 @@ function ChartWorkspaceContent() {
       return;
     }
 
+    if (
+      isSymbolSearchResolved(query) ||
+      hasExactNonEquityMatch(symbolSearchOptionsRef.current, query, stripExchangePrefix)
+    ) {
+      setSymbolSearchPending(false);
+      return;
+    }
+
     let cancelled = false;
+    const controller = new AbortController();
     setSymbolSearchPending(true);
+
     const handle = window.setTimeout(async () => {
       try {
-        const response = await fetch(`${STOCK_SEARCH_ENDPOINT}?q=${encodeURIComponent(query)}`);
-        if (!response.ok || cancelled) return;
+        const directory = await fetchSymbolSearchResults(
+          SYMBOL_SEARCH_ENDPOINT,
+          query,
+          controller.signal,
+        );
+        if (cancelled) return;
+        mergeRemoteSymbolResults(directory.results);
 
-        const data = await response.json();
-        const results: { symbol: string; name: string; exchange: string; kind?: 'stock' | 'index'; iconUrl?: string }[] = Array.isArray(data?.results)
-          ? data.results
-          : [];
-        if (cancelled || results.length === 0) return;
+        if (!coversLongTail(directory)) {
+          const yahoo = await fetchSymbolSearchResults(
+            STOCK_SEARCH_ENDPOINT,
+            query,
+            controller.signal,
+          );
+          if (cancelled) return;
+          mergeRemoteSymbolResults(yahoo.results);
+        }
 
-        const mapped: SymbolSearchOption[] = results.map((result) => {
-          const isIndex = result.kind === 'index';
-          return {
-            symbol: `${isIndex ? INDEX_SYMBOL_PREFIX : STOCK_SYMBOL_PREFIX}${result.symbol}`,
-            base: result.symbol,
-            quote: '',
-            name: result.name,
-            exchange: result.exchange,
-            tags: isIndex ? ['index', 'indices', 'market'] : ['stocks', 'equity'],
-            categories: isIndex ? ['indices'] : ['stocks'],
-            color: getGeneratedSymbolColor(result.symbol),
-            iconUrl: result.iconUrl,
-          };
-        });
-
-        // Preserve stronger existing logos (for example Finnhub), while allowing
-        // curated seed rows to receive the CDN logo returned by live search.
-        setSymbolSearchOptions((current) => {
-          const incoming = new Map(mapped.map((option) => [option.symbol, option]));
-          let updated = false;
-          const enriched = current.map((option) => {
-            const next = incoming.get(option.symbol);
-            if (option.iconUrl || !next?.iconUrl) return option;
-            updated = true;
-            return { ...option, iconUrl: next.iconUrl };
-          });
-          const known = new Set(enriched.map((option) => option.symbol));
-          const fresh = mapped.filter((option) => !known.has(option.symbol));
-          return updated || fresh.length > 0 ? [...enriched, ...fresh] : current;
-        });
+        rememberSymbolSearch(query);
       } catch {
         // Live search enrichment is best-effort; the curated seed list still works.
       } finally {
@@ -7170,13 +7219,16 @@ function ChartWorkspaceContent() {
           setSymbolSearchPending(false);
         }
       }
-    }, 300);
+    }, SYMBOL_SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
+      // The closure flag alone left the request running: aborting also frees the socket, which
+      // matters when a fast typist opens one per keystroke.
+      controller.abort();
       window.clearTimeout(handle);
     };
-  }, [symbolSearchQuery, headerPanel]);
+  }, [symbolSearchQuery, headerPanel, mergeRemoteSymbolResults]);
 
   useEffect(() => {
     canvasRefs.current = canvasRefs.current.slice(0, paneCount);
@@ -17101,6 +17153,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               symbolSearchCategory={symbolSearchCategory}
               setSymbolSearchCategory={setSymbolSearchCategory}
               symbolSearchPending={symbolSearchPending}
+              symbolSearchMatchTotal={symbolSearchMatchTotal}
               symbolSearchInputRef={symbolSearchInputRef}
               filteredSymbolOptions={filteredSymbolOptions}
               buildSymbolSearchOptions={buildSymbolSearchOptions}

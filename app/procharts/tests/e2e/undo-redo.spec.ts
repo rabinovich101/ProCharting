@@ -137,8 +137,10 @@ const installAppMocks = async (page: Page) => {
     },
   );
 
+  // The dialog asks the local directory first and only falls back to the Yahoo route, so both
+  // pathnames need an answer or the second hop reaches the real provider.
   await page.route(
-    (url) => url.pathname === '/api/stocks/search',
+    (url) => url.pathname === '/api/stocks/search' || url.pathname === '/api/symbols/search',
     async (route) => {
       const query = new URL(route.request().url()).searchParams.get('q')?.toUpperCase();
       const results = [

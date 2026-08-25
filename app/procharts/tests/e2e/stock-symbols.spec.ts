@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { expect, test, type Page, type Response, type Route } from '@playwright/test';
 
 import { signInAsTestUser } from './support/session';
 
@@ -287,26 +287,44 @@ const installMarketMocks = async (
     },
   );
 
-  await page.route(
-    (url) => url.pathname === '/api/stocks/search',
-    async (route) => {
-      const query = new URL(route.request().url()).searchParams.get('q')?.toLowerCase();
-      const results =
-        query === 'apple'
+  // Both search endpoints answer from the same table. `/api/symbols/search` is the fast local
+  // directory the dialog asks first; `/api/stocks/search` is the Yahoo fallback it asks second when
+  // the directory came back thin, and the identity resolver still calls directly.
+  const searchResultsFor = (query: string | undefined) => {
+    const results =
+      query === 'apple'
+        ? [
+            {
+              symbol: 'AAPL',
+              name: 'Apple Inc.',
+              exchange: 'NASDAQ',
+              iconUrl: APPLE_STOCK_LOGO_URL,
+            },
+            {
+              symbol: 'APLE',
+              name: 'Apple Hospitality REIT, Inc.',
+              exchange: 'NYSE',
+              iconUrl:
+                'https://s3-symbol-logo.tradingview.com/apple-hospitality-reit--big.svg',
+            },
+            {
+              symbol: 'APC.DE',
+              name: 'Apple Inc.',
+              exchange: 'XETRA',
+              iconUrl: APPLE_STOCK_LOGO_URL,
+            },
+          ]
+        : query === 'p'
           ? [
               {
-                symbol: 'AAPL',
-                name: 'Apple Inc.',
-                exchange: 'NASDAQ',
-                iconUrl: APPLE_STOCK_LOGO_URL,
-              },
-              {
-                symbol: 'APLE',
-                name: 'Apple Hospitality REIT, Inc.',
+                symbol: 'P',
+                name: 'Everpure Inc.',
                 exchange: 'NYSE',
-                iconUrl:
-                  'https://s3-symbol-logo.tradingview.com/apple-hospitality-reit--big.svg',
+                iconUrl: 'https://s3-symbol-logo.tradingview.com/pure-storage--big.svg',
               },
+            ]
+        : query === 'apc.de'
+          ? [
               {
                 symbol: 'APC.DE',
                 name: 'Apple Inc.',
@@ -314,44 +332,33 @@ const installMarketMocks = async (
                 iconUrl: APPLE_STOCK_LOGO_URL,
               },
             ]
-          : query === 'p'
-            ? [
-                {
-                  symbol: 'P',
-                  name: 'Everpure Inc.',
-                  exchange: 'NYSE',
-                  iconUrl: 'https://s3-symbol-logo.tradingview.com/pure-storage--big.svg',
-                },
-              ]
-          : query === 'apc.de'
-            ? [
-                {
-                  symbol: 'APC.DE',
-                  name: 'Apple Inc.',
-                  exchange: 'XETRA',
-                  iconUrl: APPLE_STOCK_LOGO_URL,
-                },
-              ]
-          : query === 'brk.b'
-            ? [
-                {
-                  symbol: 'BRK-B',
-                  name: 'Berkshire Hathaway Inc.',
-                  exchange: 'NYSE',
-                  iconUrl: BERKSHIRE_STOCK_LOGO_URL,
-                },
-              ]
-          : query === 's&p'
-            ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
-          : [];
+        : query === 'brk.b'
+          ? [
+              {
+                symbol: 'BRK-B',
+                name: 'Berkshire Hathaway Inc.',
+                exchange: 'NYSE',
+                iconUrl: BERKSHIRE_STOCK_LOGO_URL,
+              },
+            ]
+        : query === 's&p'
+          ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
+        : [];
 
-      await route.fulfill({
-        body: JSON.stringify({ results }),
-        contentType: 'application/json',
-        status: 200,
-      });
-    },
-  );
+    return results;
+  };
+
+  const fulfilSearch = async (route: Route) => {
+    const query = new URL(route.request().url()).searchParams.get('q')?.toLowerCase();
+    await route.fulfill({
+      body: JSON.stringify({ results: searchResultsFor(query) }),
+      contentType: 'application/json',
+      status: 200,
+    });
+  };
+
+  await page.route((url) => url.pathname === '/api/stocks/search', fulfilSearch);
+  await page.route((url) => url.pathname === '/api/symbols/search', fulfilSearch);
 
   await page.route(
     (url) => url.pathname === '/api/stocks/snapshots',
@@ -636,6 +643,107 @@ test('company-name search ranks and selects related stock tickers', async ({ pag
 
   await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('AAPL');
   await expect(page.getByLabel('AAPL 1D OHLC legend pane 1')).toBeVisible();
+});
+
+test('a slow lookup never claims the symbol was not found', async ({ page }) => {
+  await installMarketMocks(page);
+
+  // Both search endpoints hold their answer, so the dialog spends a long, observable window in the
+  // state that used to render "No symbols found" over a search that had not finished.
+  let releaseDirectory = () => {};
+  const directoryHeld = new Promise<void>((resolve) => {
+    releaseDirectory = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === '/api/symbols/search' || url.pathname === '/api/stocks/search',
+    async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('q')?.toLowerCase();
+      if (query !== 'pltr') return route.fallback();
+
+      await directoryHeld;
+      await route.fulfill({
+        body: JSON.stringify({
+          results: [{ symbol: 'PLTR', name: 'Palantir Technologies Inc.', exchange: 'NASDAQ' }],
+        }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+
+  const searchInput = page.getByLabel('Search symbols');
+  await searchInput.fill('PLTR');
+
+  const status = page.locator('.symbol-search-status');
+  await expect(status).toHaveAttribute('data-pending', 'true');
+  await expect(page.locator('.symbol-search-empty')).toHaveText('Searching…');
+  await expect(page.getByText('No symbols found')).toHaveCount(0);
+
+  releaseDirectory();
+
+  await expect(status).toHaveAttribute('data-pending', 'false');
+  await expect(page.getByRole('option').first()).toContainText('PLTR');
+});
+
+test('a query with no match still reports it, once the lookup has finished', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+
+  const searchInput = page.getByLabel('Search symbols');
+  await searchInput.fill('ZZZZQQ');
+
+  await expect(page.locator('.symbol-search-status')).toHaveAttribute('data-pending', 'false');
+  await expect(page.locator('.symbol-search-empty')).toHaveText('No symbols found');
+});
+
+test('a ticker prefix outranks a company whose name merely starts the same way', async ({
+  page,
+}) => {
+  await installMarketMocks(page);
+
+  await page.route(
+    (url) => url.pathname === '/api/symbols/search' || url.pathname === '/api/stocks/search',
+    async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('q')?.toLowerCase();
+      if (query !== 'aa') return route.fallback();
+
+      await route.fulfill({
+        body: JSON.stringify({
+          results: [
+            // Deliberately provider-ordered worst-first: relevance must come from the ranking,
+            // not from the order the rows happened to arrive in.
+            { symbol: 'AARD', name: 'Aardvark Therapeutics, Inc.', exchange: 'NASDAQ', marketCap: 1e8 },
+            { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', marketCap: 3.5e12 },
+            { symbol: 'AA', name: 'Alcoa Corporation', exchange: 'NYSE', marketCap: 1e10 },
+          ],
+        }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+
+  const searchInput = page.getByLabel('Search symbols');
+  await searchInput.fill('AA');
+  await expect(page.locator('.symbol-search-status')).toHaveAttribute('data-pending', 'false');
+
+  const results = page.getByRole('option');
+  // Exact ticker, then the ticker prefixes by market cap. The company merely *named* "Aardvark"
+  // used to lead this list.
+  await expect(results.nth(0)).toContainText('AA');
+  await expect(results.nth(0)).toContainText('Alcoa');
+  await expect(results.nth(1)).toContainText('AAPL');
+  await expect(results.nth(2)).toContainText('AARD');
 });
 
 test('restored reused ticker rejects stale company logos', async ({ page }) => {
