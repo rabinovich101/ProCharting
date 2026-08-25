@@ -210,17 +210,46 @@ throwaway-Postgres verification above.
       real PostgreSQL matrix covering exact/cross-key regression, expansion, close-only change,
       historical correction, source priority, mixed batches, rollback, and concurrency. The
       suite is 233 passed / 0 failed / 1 expected skip; TypeScript and Prettier are clean.
-- [ ] Deploy the guard, verify the exact SHA/image, and repeat the public plus exact APP/Yahoo
-      checks across several live polls with no Monday-only regression.
-- [ ] Verify the production chart in a real browser with DevTools evidence: 1W APP renders
-      genuine history, no console errors, and candle/API requests are successful.
-- [ ] Remove temporary browser artifacts, update this review with observed production
-      results, commit the directly related documentation, push the branch, and leave both
-      local and production checkouts clean.
+- [x] Deploy the guard, verify the exact SHA/image, and repeat the public plus exact APP/Yahoo
+      checks across several live polls with no Monday-only regression. PR 270 deployed merge
+      `608d09e` in workflow `32894878606`; the healthy container runs image
+      `sha256:8d6aa01f…34ee42`, and 12/12 APP polls retained the richer merged week.
+- [x] Complete the production browser/DevTools checks available to a signed-out session. APP
+      renders genuine multi-year history, stock/SSE requests return 200, console and page-error
+      logs are empty, and a browser-origin 1W request returns 57 rows at 57 distinct keys with
+      the expected forming candle. The UI correctly opens the account gate for 1W.
+- [ ] Complete the authenticated 1W canvas check after a real account session is available;
+      both the isolated test browser and connected in-app browser are signed out, and the
+      repository's E2E session is deliberately local-only rather than a production credential.
+- [x] Remove temporary browser artifacts, update this review with observed production
+      results, and publish the directly related documentation in PR 271. The task-created
+      SSH/browser/probe files are gone; production and the final local checkout are clean.
 
 ## Production review
 
-SSH authentication is working. The hardened 023/024 release and all 54 repairs are live;
-the unique index is healthy, no duplicate periods remain, and daily data was unchanged.
-The follow-up forming-period regression guard is locally proven but not yet deployed, so
-production completion remains open until its release and repeated live/browser checks pass.
+SSH authentication is working. PR 270's merge `608d09e32659ebaa838209a25292a70432708800`
+deployed successfully in workflow `32894878606`; production is clean and the healthy
+market-data container runs image
+`sha256:8d6aa01f0776080bc3905dbcb44b6828d5939f65e4e95f65f20838e75234ee42`.
+The deployed bundle contains the advisory lock, atomic writer, forming-period classifier,
+post-cutoff Yahoo merge, and repair attempt/completion markers. The unique period index is
+unique/valid/ready, duplicate groups and excess rows are `0/0`, and all 54 audit groups are
+complete. The daily invariant remains exactly 34,672,616 rows with fingerprint
+`628054513160445064111`. No relevant ingest or constraint errors appeared in the final
+20-minute log window; `forming_period_rejections=0`.
+
+The public verifier passed APP, AAPL, and NVDA for both 1w and 1M: every series returned 57
+ordered bars for 57 distinct periods, `dup=0`, `extra=0`, and `worst=1`. Across 12 exact APP
+polls Yahoo returned two partitions each time, while the served week stayed keyed at
+`2026-08-24T04:00:00Z` with `O=304.5`, `H=310.880004882812`, `L=297.5`,
+`C=310.540008544922`, and merged `V=8,552,661`. That volume exceeded either individual
+partition on every poll; high, low, and volume never regressed.
+
+The real-browser pass showed APP's genuine multi-year signed-out chart, successful 200 stock
+history/snapshot/SSE requests, and empty console/page-error logs. A browser-origin 1W probe
+returned the same 57 distinct keys and forming candle. The actual 1W canvas is account-only:
+both available browser surfaces are signed out, and selecting 1W correctly opens "Sign up to
+use other timeframes." The local E2E helper creates a fake session for localhost and is not a
+production credential, so it was not used to bypass this gate. One authenticated visual check
+therefore remains; all server, database, API, polling, and public-browser release evidence is
+complete.
