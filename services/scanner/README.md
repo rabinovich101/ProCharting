@@ -22,6 +22,9 @@ fundamentals on a fixed cadence; no user request ever waits on a third party.
 - `GET /health` — readiness plus the running `algoVersion` and the intervals the snapshot maintains.
 - `GET /coverage?venue=stocks` — per-interval symbol counts, the most-covered settled candle, how
   many series are actually at it, and how many rows are on a stale algorithm version.
+- `GET /symbols?q=&limit=` — ranked symbol search over `symbol_directory`, for the chart's Symbol
+  search dialog. One indexed query per keystroke, so it sits outside `/scan`'s in-flight admission
+  control. Relevance tiers mirror the browser's ranking module; ties break on market cap.
 - `POST /scan` — `{ venue, query, offset, limit, strict? }`, where `query` is the app's own
   `ScannerFilterState`. Returns `{ algoVersion, rows, total, offset, limit, updatedAt, warnings,
   coverage }`. Responses are `private, no-store`. Beyond the in-flight bound the boundary returns a
@@ -120,6 +123,11 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_FUNDAMENTALS_REFRESH_MS` | `60000` | matches the app's previous 60-second cache |
 | `SCANNER_FUNDAMENTALS_TIMEOUT_MS` | `30000` | |
 | `SCANNER_FUNDAMENTALS_STALE_MS` | `900000` | age at which a scan warns |
+| `SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED` | `1` | `0` stops refreshing the searchable symbol directory |
+| `SCANNER_SYMBOL_DIRECTORY_REFRESH_MS` | `21600000` | a listing directory changes by the hour at most |
+| `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` | `30000` | |
+| `SCANNER_SYMBOL_DIRECTORY_MIN_PRUNE_ROWS` | `5000` | below this a refresh is treated as truncated and does not delete |
+| `SCANNER_SYMBOL_DIRECTORY_MAX_LIMIT` | `50` | ceiling on `GET /symbols?limit=` |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
 | `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |

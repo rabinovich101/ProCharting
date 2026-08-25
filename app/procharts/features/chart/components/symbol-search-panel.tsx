@@ -31,7 +31,10 @@ interface SymbolSearchPanelProps {
   setSymbolSearchCategory: Dispatch<SetStateAction<SymbolSearchCategory>>;
   symbolSearchPending: boolean;
   symbolSearchInputRef: RefObject<HTMLInputElement | null>;
+  /** Already ranked and capped by `rankSymbolOptions` — this is the visible slice. */
   filteredSymbolOptions: SymbolSearchOption[];
+  /** Every match, including the ones past the visible cap. */
+  symbolSearchMatchTotal: number;
   buildSymbolSearchOptions: (query: string) => SymbolSearchOption[];
   activeSymbolSearchIndex: number;
   setActiveSymbolSearchIndex: Dispatch<SetStateAction<number>>;
@@ -62,6 +65,7 @@ export function SymbolSearchPanel({
   symbolSearchPending,
   symbolSearchInputRef,
   filteredSymbolOptions,
+  symbolSearchMatchTotal,
   buildSymbolSearchOptions,
   activeSymbolSearchIndex,
   setActiveSymbolSearchIndex,
@@ -182,7 +186,7 @@ export function SymbolSearchPanel({
           {symbolSearchPending
             ? 'Searching company listings…'
             : symbolSearchQuery.trim().length > 0
-              ? `${filteredSymbolOptions.length} matching symbols`
+              ? `${symbolSearchMatchTotal} matching symbols`
               : 'Search by ticker or company name'}
         </div>
         <div
@@ -224,8 +228,16 @@ export function SymbolSearchPanel({
               </button>
             );
           })}
+          {/*
+            While a lookup is in flight the local catalog usually has nothing to show yet, and
+            claiming "No symbols found" there contradicts the status row directly above and reads
+            as a failed search seconds before the results arrive. Same element and class either
+            way, so only the copy changes.
+          */}
           {filteredSymbolOptions.length === 0 && (
-            <span className="header-panel-empty symbol-search-empty">No symbols found</span>
+            <span className="header-panel-empty symbol-search-empty">
+              {symbolSearchPending ? 'Searching…' : 'No symbols found'}
+            </span>
           )}
         </div>
       </div>

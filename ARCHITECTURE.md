@@ -3045,6 +3045,21 @@ boundary instead of a misleading successful empty scan. The same explicit
 unavailable behavior applies when stock-only technical filters are combined with
 indices or crypto groups, including legacy fixed-period moving-average filters.
 
+`services/scanner` also owns the searchable symbol directory behind that dialog. A
+`SymbolDirectoryWorker` refreshes `public.symbol_directory` every six hours (a listing directory
+changes by the hour at most, so the fundamentals worker's one-minute cadence would be pure provider
+traffic), writing ticker, company name, exchange, instrument type, currency, country, logo URL and
+market cap for every `stock`, `fund` and `dr` in the US universe. It is a separate table from
+`scanner_fundamentals` on purpose: that snapshot filters to `type = 'stock'` and would hide every
+ETF, and it answers scans rather than keystrokes. Failure semantics match the fundamentals worker --
+recorded in `symbol_directory_runs`, previous rows keep serving -- and the post-refresh prune that
+removes delisted symbols is skipped below `symbolDirectoryMinPruneRows`, so a truncated provider
+response cannot empty the directory. `GET /symbols?q=&limit=` serves it with the relevance tiers
+above expressed in SQL and ordered by market cap; it is a single indexed query, so it sits outside
+the `/scan` in-flight admission counter rather than queueing behind full-universe scans.
+`lib/symbol-directory-service.ts` is the Next boundary, with its own two-second timeout because a
+slow directory must fall through to Yahoo rather than stall the search box.
+
 The light scanner UI owns a searchable TradingView-style filter catalog and
 operator/value editor. Common market, currency, price, change, high/low, volume,
 and traded-value fields remain usable across normalized asset groups. The stock
@@ -3160,7 +3175,32 @@ browser-visible stock API errors do not expose upstream provider branding; provi
 internal routing/documentation details. This does not change saved-layout, Supabase,
 renderer-package, or crypto-market routing boundaries.
 
-The Symbol search dialog keeps its full mixed instrument catalog in the browser and performs a debounced request to `/api/stocks/search` for natural company-name discovery. Yahoo results are merged into that catalog with the internal `STOCK:` routing prefix, while the dialog and command bar expose only the public ticker. Search scoring is app-local and stable: exact ticker/name matches rank first, followed by company-name and word prefixes, ticker prefixes, contained names/tickers, and metadata matches. This lets a company query such as `apple` place `AAPL · Apple Inc.` ahead of unrelated instruments that merely contain the same text without changing provider routing.
+The Symbol search dialog keeps its full mixed instrument catalog in the browser and asks two
+endpoints for what the catalog cannot answer. `/api/symbols/search` comes first, after a 120 ms
+debounce: it reads the local `symbol_directory` snapshot through the scanner service and returns
+ranked US equities, ETFs and depositary receipts with a market-cap weight. `/api/stocks/search`
+(Yahoo) is a second hop, taken only when the directory returns fewer than
+`SYMBOL_SEARCH_SUFFICIENT_RESULTS` rows, and it remains the authority for indices, international
+listings and exact single-symbol identity. Both merge into the same catalog under the internal
+`STOCK:`/`INDEX:` routing prefixes, while the dialog and command bar expose only the public ticker.
+Each request carries an `AbortController` so a superseded keystroke frees its socket, and a query
+already resolved this session is skipped outright -- its rows are still in the catalog, so re-asking
+would only flip the status back to "Searching...". A query that already has an exact non-equity
+ticker match, which is how the dialog opens, issues no request at all.
+
+Search ranking lives in `features/chart/lib/symbol-search-ranking.ts` and is unit tested. Tiers, in
+order: exact ticker or base, exact name, **ticker prefix**, name-initials acronym, name prefix,
+name-word prefix, ticker substring, name substring, metadata. Ticker prefix deliberately outranks
+name prefix -- the previous inline scorer had these inverted, so `aa` ranked every company merely
+*named* "Aa..." above `AA` and `AAPL`. Inside a tier the order is: the exchange half of an
+`EXCHANGE:TICKER` query, then `popularity`, then the shorter ticker, then catalog order.
+`popularity` is log-scaled so one comparator orders every asset class -- `log10(marketCap)` for
+directory rows, a positional weight for the curated crypto and stock seeds. Queries are
+diacritic- and punctuation-normalized. The visible list is capped at `SYMBOL_SEARCH_RESULT_LIMIT`
+(50) while the status row reports the full match count, so a one-character query no longer paints
+thousands of DOM nodes. While a lookup is in flight the result area reads "Searching..." rather than
+"No symbols found", which previously contradicted the status row directly above it for the whole
+request window.
 
 Stock search keeps Yahoo Finance as the discovery and relevance source, then
 performs one best-effort TradingView global-scanner request containing only the

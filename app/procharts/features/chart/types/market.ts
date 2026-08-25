@@ -39,4 +39,10 @@ export interface SymbolSearchOption {
   categories: SymbolSearchCategory[];
   color: string;
   iconUrl?: string;
+  /**
+   * Relevance weight used only to break ties inside a search match tier. Log-scaled so one number
+   * compares across asset classes: `log10(marketCap)` for stocks, a curated weight in the same band
+   * for the crypto majors. Absent means "unranked", which sorts last.
+   */
+  popularity?: number;
 }

@@ -489,3 +489,201 @@ export const selectFundamentalsFreshness = async (
     lastRunError: row.last_error === null || row.last_error === undefined ? null : String(row.last_error),
   };
 };
+
+// --- Symbol directory ---------------------------------------------------------------------------
+//
+// The searchable instrument index behind the chart's Symbol search dialog. Kept apart from
+// `scanner_fundamentals` because that snapshot filters to `type = 'stock'` (no ETFs) and refreshes
+// on a scan cadence; search wants every chartable instrument and changes by the hour, not the
+// minute.
+
+export interface SymbolDirectoryRow {
+  symbol: string;
+  name: string;
+  exchange: string;
+  instrumentType: string;
+  currency: string;
+  country: string | null;
+  iconUrl: string | null;
+  marketCap: number | null;
+}
+
+export interface SymbolDirectoryMatch extends SymbolDirectoryRow {
+  /** Relevance tier; lower wins. Mirrors the client's `SYMBOL_MATCH_TIER`. */
+  tier: number;
+}
+
+export const startSymbolDirectoryRun = async (
+  db: DbQueryExecutor,
+  sourceVersion: string,
+): Promise<number> => {
+  const result = await db.query(
+    `insert into public.symbol_directory_runs (source_version) values ($1) returning id`,
+    [sourceVersion],
+  );
+  return Number((result.rows[0] as { id: number }).id);
+};
+
+export const finishSymbolDirectoryRun = async (
+  db: DbQueryExecutor,
+  id: number,
+  outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
+) => {
+  await db.query(
+    `update public.symbol_directory_runs
+        set status = $2, rows_written = $3, error = $4, finished_at = now()
+      where id = $1`,
+    [id, outcome.status, outcome.rowsWritten ?? 0, outcome.error?.slice(0, 1_000) ?? null],
+  );
+};
+
+export const upsertSymbolDirectory = async (
+  db: DbQueryExecutor,
+  rows: readonly SymbolDirectoryRow[],
+  sourceVersion: string,
+): Promise<number> => {
+  if (rows.length === 0) return 0;
+  const result = await db.query(
+    `insert into public.symbol_directory
+       (symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
+        source_version, fetched_at)
+     select symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap, $9, now()
+       from unnest(
+         $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+         $8::double precision[]
+       ) as rows(symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap)
+     on conflict (symbol) do update set
+       name = excluded.name,
+       exchange = excluded.exchange,
+       instrument_type = excluded.instrument_type,
+       currency = excluded.currency,
+       country = excluded.country,
+       icon_url = excluded.icon_url,
+       market_cap = excluded.market_cap,
+       source_version = excluded.source_version,
+       fetched_at = now()`,
+    [
+      rows.map((r) => r.symbol),
+      rows.map((r) => r.name),
+      rows.map((r) => r.exchange),
+      rows.map((r) => r.instrumentType),
+      rows.map((r) => r.currency),
+      rows.map((r) => r.country),
+      rows.map((r) => r.iconUrl),
+      rows.map((r) => r.marketCap),
+      sourceVersion,
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * A delisted symbol has to leave the directory or search keeps offering a chart that cannot load.
+ * The refresh is a full snapshot, so anything the newest successful run did not write is gone
+ * upstream. Scoped by `source_version` so a shape change cannot strand old rows either.
+ */
+export const deleteStaleSymbolDirectoryRows = async (
+  db: DbQueryExecutor,
+  sourceVersion: string,
+  fetchedBefore: Date,
+): Promise<number> => {
+  const result = await db.query(
+    `delete from public.symbol_directory
+      where source_version <> $1 or fetched_at < $2`,
+    [sourceVersion, fetchedBefore],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Ranked lookup for one query.
+ *
+ * The `case` tiers mirror `features/chart/lib/symbol-search-ranking.ts` so the server and the
+ * browser agree on what "most relevant" means: exact ticker, exact name, ticker prefix, name
+ * prefix, name-word prefix, then the substring fallbacks. Inside a tier, market cap decides -- that
+ * is the popularity signal the old client-only ranking never had, and it is what puts `TSLA` above
+ * an illiquid listing that merely shares the prefix.
+ *
+ * `like` needs its own metacharacters escaped: an unescaped `%` in user input would match the whole
+ * directory.
+ */
+export const searchSymbolDirectory = async (
+  db: DbQueryExecutor,
+  query: string,
+  limit: number,
+): Promise<SymbolDirectoryMatch[]> => {
+  const normalized = query.trim().toUpperCase();
+  if (normalized.length === 0) return [];
+
+  const result = await db.query(
+    `with q as (
+       select $1::text as up, replace(replace(replace($1::text, '\\', '\\\\'), '%', '\\%'), '_', '\\_') as pattern
+     )
+     select symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
+            case
+              when symbol = q.up                                       then 0
+              when upper(name) = q.up                                  then 1
+              when symbol like q.pattern || '%'                        then 10
+              when upper(name) like q.pattern || '%'                   then 30
+              when upper(name) like '% ' || q.pattern || '%'           then 40
+              when symbol like '%' || q.pattern || '%'                 then 50
+              else 60
+            end as tier
+       from public.symbol_directory, q
+      where symbol like '%' || q.pattern || '%'
+         or upper(name) like '%' || q.pattern || '%'
+      order by tier asc, market_cap desc nulls last, length(symbol) asc, symbol asc
+      limit $2`,
+    [normalized, limit],
+  );
+
+  return result.rows.map((row) => {
+    const record = row as {
+      symbol: string;
+      name: string;
+      exchange: string;
+      instrument_type: string;
+      currency: string;
+      country: string | null;
+      icon_url: string | null;
+      market_cap: number | null;
+      tier: number;
+    };
+    return {
+      symbol: record.symbol,
+      name: record.name,
+      exchange: record.exchange,
+      instrumentType: record.instrument_type,
+      currency: record.currency,
+      country: record.country,
+      iconUrl: record.icon_url,
+      marketCap: record.market_cap,
+      tier: Number(record.tier),
+    };
+  });
+};
+
+export interface SymbolDirectoryFreshness {
+  symbols: number;
+  fetchedAt: string | null;
+  ageMs: number | null;
+}
+
+export const selectSymbolDirectoryFreshness = async (
+  db: DbQueryExecutor,
+): Promise<SymbolDirectoryFreshness> => {
+  const result = await db.query(
+    `select
+       (select count(*)::int from public.symbol_directory) as symbols,
+       (select max(fetched_at)::text from public.symbol_directory) as fetched_at,
+       (select extract(epoch from (now() - max(fetched_at))) * 1000 from public.symbol_directory) as age_ms`,
+  );
+  const row = result.rows[0] as
+    | { symbols: number | null; fetched_at: string | null; age_ms: number | null }
+    | undefined;
+  return {
+    symbols: Number(row?.symbols ?? 0),
+    fetchedAt: row?.fetched_at ?? null,
+    ageMs: row?.age_ms === null || row?.age_ms === undefined ? null : Number(row.age_ms),
+  };
+};

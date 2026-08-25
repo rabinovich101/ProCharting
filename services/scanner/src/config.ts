@@ -45,6 +45,18 @@ export const config = {
   // A snapshot older than this is reported to callers as a warning rather than served silently.
   fundamentalsStaleMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_STALE_MS, 15 * 60_000),
 
+  symbolDirectoryWorkerEnabled: process.env.SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED?.trim() !== '0',
+  // A listing directory changes by the hour at most -- new tickers, renames, delistings. Refreshing
+  // on the fundamentals' one-minute cadence would be 360x the provider traffic for no new answers.
+  symbolDirectoryRefreshMs: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_REFRESH_MS, 6 * 3_600_000),
+  symbolDirectoryTimeoutMs: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS, 30_000),
+  // A refresh smaller than this is treated as truncated and does not prune, so a short provider
+  // response cannot delete most of the searchable universe.
+  symbolDirectoryMinPruneRows: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_MIN_PRUNE_ROWS, 5_000),
+  // Search is a keystroke path: the browser renders a bounded list, so the service never needs to
+  // build a bigger one.
+  symbolDirectoryMaxLimit: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_MAX_LIMIT, 50),
+
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
   // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway

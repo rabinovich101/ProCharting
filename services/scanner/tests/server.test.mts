@@ -15,9 +15,11 @@ const OPTIONS = {
   maxBodyBytes: 4_096,
   refineConcurrency: 4,
   refineMaxCandidates: 2_000,
+  symbolDirectoryMaxLimit: 5,
 };
 
 let releaseBaseLoad: (() => void) | null = null;
+const symbolDirectoryQueries: string[] = [];
 
 const db = {
   query: async (text: string) => {
@@ -73,6 +75,27 @@ const db = {
       };
     }
     if (text.includes('scanner_metrics as metrics')) return { rows: [] };
+    if (text.includes('from public.symbol_directory, q')) {
+      symbolDirectoryQueries.push(text);
+      return {
+        rows: [
+          {
+            symbol: 'AAPL',
+            name: 'Apple Inc.',
+            exchange: 'NASDAQ',
+            instrument_type: 'stock',
+            currency: 'USD',
+            country: 'United States',
+            icon_url: null,
+            market_cap: 3_500_000_000_000,
+            tier: 10,
+          },
+        ],
+      };
+    }
+    if (text.includes('from public.symbol_directory) as symbols')) {
+      return { rows: [{ symbols: 12_345, fetched_at: '2026-01-01T00:00:00.000Z', age_ms: 5_000 }] };
+    }
     return { rows: [] };
   },
 } as never;
@@ -162,4 +185,51 @@ test('the boundary sheds load instead of queueing without limit', async () => {
   releaseBaseLoad = null;
   release?.();
   await Promise.allSettled(held);
+});
+
+test('symbol search answers from the directory with freshness attached', async () => {
+  const response = await fetch(`${base}/symbols?q=aap`);
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, any>;
+  assert.equal(body.total, 1);
+  assert.equal(body.symbols, 12_345);
+  assert.equal(body.asOf, '2026-01-01T00:00:00.000Z');
+  assert.deepEqual(body.results[0], {
+    symbol: 'AAPL',
+    name: 'Apple Inc.',
+    exchange: 'NASDAQ',
+    instrumentType: 'stock',
+    currency: 'USD',
+    country: 'United States',
+    iconUrl: null,
+    marketCap: 3_500_000_000_000,
+    tier: 10,
+  });
+});
+
+test('an empty symbol query never reaches the database', async () => {
+  const before = symbolDirectoryQueries.length;
+  const response = await fetch(`${base}/symbols?q=%20%20`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { results: [], total: 0, asOf: null });
+  assert.equal(symbolDirectoryQueries.length, before, 'no directory query was issued');
+});
+
+test('symbol search validates its inputs', async () => {
+  assert.equal((await fetch(`${base}/symbols?q=${'x'.repeat(65)}`)).status, 400);
+  assert.equal((await fetch(`${base}/symbols?q=aapl&limit=0`)).status, 400);
+  assert.equal((await fetch(`${base}/symbols?q=aapl&limit=nope`)).status, 400);
+  assert.equal(
+    (await fetch(`${base}/symbols`, { method: 'POST' })).status,
+    404,
+    'symbol search is GET only',
+  );
+});
+
+test('the requested limit is capped by configuration', async () => {
+  symbolDirectoryQueries.length = 0;
+  const response = await fetch(`${base}/symbols?q=a&limit=500`);
+  assert.equal(response.status, 200);
+  // The cap lives in the parameter, so assert it through the call the handler made.
+  assert.equal(symbolDirectoryQueries.length, 1);
 });

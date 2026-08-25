@@ -6,7 +6,13 @@ import {
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
 
-import { healthCheck, selectSnapshotCoverage, type Db } from './db.ts';
+import {
+  healthCheck,
+  searchSymbolDirectory,
+  selectSnapshotCoverage,
+  selectSymbolDirectoryFreshness,
+  type Db,
+} from './db.ts';
 import { isVenue, type Venue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
@@ -20,7 +26,12 @@ export interface ServerOptions {
   maxBodyBytes: number;
   refineConcurrency: number;
   refineMaxCandidates: number;
+  symbolDirectoryMaxLimit: number;
 }
+
+/** A query longer than this is not a ticker or a company name, it is a paste accident. */
+const SYMBOL_QUERY_MAX_LENGTH = 64;
+const SYMBOL_DEFAULT_LIMIT = 30;
 
 const json = (
   res: http.ServerResponse,
@@ -146,6 +157,39 @@ export const createServer = (db: Db, options: ServerOptions) => {
           }
           const coverage = await selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION);
           return json(res, 200, { venue, algoVersion: SCANNER_ALGO_VERSION, coverage });
+        }
+
+        // Symbol search. One indexed query answering a keystroke, so it stays outside `/scan`'s
+        // in-flight admission control -- queueing it behind full-universe scans is exactly the
+        // latency this endpoint exists to remove.
+        if (url.pathname === '/symbols' && request.method === 'GET') {
+          const query = (url.searchParams.get('q') ?? '').trim();
+          if (query.length === 0) {
+            return json(res, 200, { results: [], total: 0, asOf: null });
+          }
+          if (query.length > SYMBOL_QUERY_MAX_LENGTH) {
+            return json(res, 400, {
+              error: `q must be at most ${SYMBOL_QUERY_MAX_LENGTH} characters.`,
+            });
+          }
+
+          const rawLimit = url.searchParams.get('limit');
+          const parsedLimit = rawLimit === null ? SYMBOL_DEFAULT_LIMIT : Number(rawLimit);
+          if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+            return json(res, 400, { error: 'limit must be a positive number.' });
+          }
+          const limit = Math.min(Math.floor(parsedLimit), options.symbolDirectoryMaxLimit);
+
+          const [results, freshness] = await Promise.all([
+            searchSymbolDirectory(db, query, limit),
+            selectSymbolDirectoryFreshness(db),
+          ]);
+          return json(res, 200, {
+            results,
+            total: results.length,
+            asOf: freshness.fetchedAt,
+            symbols: freshness.symbols,
+          });
         }
 
         if (url.pathname === '/scan' && request.method === 'POST') {

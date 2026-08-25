@@ -18,12 +18,23 @@ const INTRADAY_LOOKBACK_MS = 60 * DAY_MS;
 const ONE_MINUTE_LOOKBACK_MS = 7 * DAY_MS;
 const DAILY_LOOKBACK_MS = 5 * 365 * DAY_MS;
 const FETCH_TIMEOUT_MS = 12_000;
+/**
+ * Search sits on a keystroke, so it does not get the candle paths' patience. A lookup that has not
+ * answered in four seconds is not going to be useful to someone still typing, and the caller has a
+ * local directory to fall back on.
+ */
+const SEARCH_FETCH_TIMEOUT_MS = 4_000;
+/**
+ * Logos are decoration. This budget is what keeps the identity provider off the critical path --
+ * whatever has not arrived by then is filled in on the next request from cache.
+ */
+export const SEARCH_LOGO_TIMEOUT_MS = 600;
 export const ALPACA_HISTORY_START_MS = Date.UTC(2020, 6, 27);
 export const ALPACA_SIP_DELAY_MS = 15 * 60 * 1000;
 
-const createFetchSignal = (signal?: AbortSignal) => {
+const createFetchSignal = (signal?: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS) => {
   signal?.throwIfAborted();
-  const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 };
 
@@ -238,7 +249,9 @@ export const fetchTradingViewSearchLogoUrls = async (
   if (tickers.length === 0) return {};
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  // The route stops *waiting* after SEARCH_LOGO_TIMEOUT_MS, but the request keeps running to
+  // completion so the enriched payload still reaches the cache for the next keystroke.
+  const timeout = setTimeout(() => controller.abort(), SEARCH_FETCH_TIMEOUT_MS);
 
   try {
     const response = await fetch(TRADINGVIEW_STOCK_SCAN_URL, {
@@ -725,14 +738,18 @@ const createChartUrl = (
   return url;
 };
 
-async function fetchYahooJson(url: URL, signal?: AbortSignal): Promise<unknown> {
+async function fetchYahooJson(
+  url: URL,
+  signal?: AbortSignal,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<unknown> {
   const response = await fetch(url, {
     headers: {
       accept: 'application/json',
       'user-agent': 'Mozilla/5.0 (compatible; ProCharting/1.0)',
     },
     cache: 'no-store',
-    signal: createFetchSignal(signal),
+    signal: createFetchSignal(signal, timeoutMs),
   });
   const body = await response.text();
 
@@ -1039,6 +1056,6 @@ export const buildYahooSearchUrl = (query: string) => {
   return url;
 };
 
-export async function fetchYahooSearch(query: string): Promise<unknown> {
-  return fetchYahooJson(buildYahooSearchUrl(query));
+export async function fetchYahooSearch(query: string, signal?: AbortSignal): Promise<unknown> {
+  return fetchYahooJson(buildYahooSearchUrl(query), signal, SEARCH_FETCH_TIMEOUT_MS);
 }
