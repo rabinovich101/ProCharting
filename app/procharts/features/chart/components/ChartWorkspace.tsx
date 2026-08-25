@@ -2991,10 +2991,25 @@ const createPaneHoverState = (): PaneHoverState => ({
   drawingHoverTarget: null,
   indicatorId: null,
 });
+const KNOWN_VENUE_PREFIXES = new Set(Object.values(VENUE_PREFIXES));
+const DEEP_LINKABLE_SYMBOL_PATTERN = /^(?:([A-Z_]+):)?[\^A-Z0-9._-]{1,40}$/;
+/**
+ * The `?symbol=` values the chart can round-trip: exactly the shape a pane stores, carrying
+ * a venue prefix this build knows. An unknown prefix is not harmless — `getSymbolVenue`
+ * falls back to `binance-spot`, so `FOO:AAPL` would quietly be charted as a Binance pair
+ * named `FOO:AAPL`. Symbol expressions are out of scope: they carry characters the pattern
+ * rejects, so they are dropped from the URL rather than written back unreadably.
+ */
+const asDeepLinkableSymbol = (value: string) => {
+  const symbol = value.trim().toUpperCase();
+  const match = DEEP_LINKABLE_SYMBOL_PATTERN.exec(symbol);
+  if (!match) return null;
+  const prefix = match[1];
+  return !prefix || KNOWN_VENUE_PREFIXES.has(`${prefix}:`) ? symbol : null;
+};
 const getRequestedChartSymbol = () => {
   if (typeof window === 'undefined') return null;
-  const symbol = new URLSearchParams(window.location.search).get('symbol')?.trim().toUpperCase() ?? '';
-  return /^(?:[A-Z_]+:)?[\^A-Z0-9._-]{1,40}$/.test(symbol) ? symbol : null;
+  return asDeepLinkableSymbol(new URLSearchParams(window.location.search).get('symbol') ?? '');
 };
 const createChartPaneState = (
   symbol = DEFAULT_ACCOUNT_LAYOUT_SYMBOL,
@@ -4868,6 +4883,11 @@ function ChartWorkspaceContent() {
   const [chartPanes, setChartPanes] = useState<ChartPaneState[]>(() => [
     createChartPaneState(DEFAULT_ACCOUNT_LAYOUT_SYMBOL, DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME),
   ]);
+  // The `?symbol=` a deep link arrived with, read once and kept for the whole page session.
+  // It has to be a snapshot: the chart writes the symbol back into the URL as the user moves
+  // around, so re-reading the param later would just return whatever is on screen — and the
+  // layout restores that this outranks land long after mount, when that is already true.
+  const [requestedChartSymbol] = useState(getRequestedChartSymbol);
   // Bar replay. `null` = off. Replay never writes to `chartPanes`: the live array stays
   // whole and a truncated copy is derived for the renderer, so the live feed, the history
   // backfill and every drawing anchor keep working untouched. See lib/replay.ts.
@@ -7636,26 +7656,38 @@ function ChartWorkspaceContent() {
 
       setSavedChartLayouts(validLayouts);
       restoreSavedChartLayout(layoutToRestore, false);
-      const requestedSymbol = getRequestedChartSymbol();
-      if (requestedSymbol) {
-        setChartPanes((current) => current.map((pane, index) =>
-          index === 0
-            ? {
-                ...pane,
-                symbol: requestedSymbol,
-                loading: true,
-                error: null,
-                lockedPriceToBarRatio: null,
-                manualPriceRange: null,
-              }
-            : pane
-        ));
-        setActivePaneIndex(0);
-      }
     } catch {
       seedDefaultSavedChartLayout();
+    } finally {
+      // `finally`, so the early returns above still honour the deep link. Each of them
+      // seeds the BTCUSDT default, which is what a `?symbol=` visitor used to land on.
+      applyRequestedChartSymbol();
     }
   }, []);
+
+  // Keep the URL honest about what is on screen. Every symbol change — search, watchlist,
+  // layout restore, undo — lands in a pane, so mirroring the charted symbol here covers all
+  // of them with one writer. `replaceState` keeps the chart out of the back stack, and no
+  // Next.js navigation is triggered, so nothing re-renders off the back of it.
+  const deepLinkSymbolConsumedRef = useRef(requestedChartSymbol === null);
+  useEffect(() => {
+    // Until the deep link is actually charted, the URL is ahead of the app, not behind it:
+    // writing here would replace it with the default the restores start from.
+    if (!deepLinkSymbolConsumedRef.current) {
+      if (activeSymbol !== requestedChartSymbol) return;
+      deepLinkSymbolConsumedRef.current = true;
+    }
+
+    const url = new URL(window.location.href);
+    // A symbol that cannot round trip (an expression) drops the param instead of leaving
+    // the previous symbol behind: no claim beats a false one.
+    const deepLinkable = asDeepLinkableSymbol(activeSymbol);
+    if (url.searchParams.get('symbol') === deepLinkable) return;
+
+    if (deepLinkable) url.searchParams.set('symbol', deepLinkable);
+    else url.searchParams.delete('symbol');
+    window.history.replaceState(window.history.state, '', url);
+  }, [activeSymbol, requestedChartSymbol]);
 
   const getEstimatedChartWidth = (paneIndex = activePaneIndex) => {
     const canvasWidth = canvasRefs.current[paneIndex]?.getBoundingClientRect().width ?? 0;
@@ -15849,6 +15881,29 @@ const copyCurrentChartLayout = () => {
   setLayoutName(nextLayout.name);
   setLayoutSaveStatus('Saved copy');
 };
+// A deep link outranks any layout that restores itself: the hydrate effect and the account
+// sync both put the layout's own symbol on pane 0, the account one long after mount. This is
+// deliberately not folded into `restoreSavedChartLayout` — a layout the user picks by hand
+// from the menu is a fresh decision, and its symbol wins.
+const applyRequestedChartSymbol = () => {
+  if (!requestedChartSymbol) return;
+
+  setChartPanes((current) =>
+    current.map((pane, index) =>
+      index === 0 && pane.symbol !== requestedChartSymbol
+        ? {
+            ...pane,
+            symbol: requestedChartSymbol,
+            loading: true,
+            error: null,
+            lockedPriceToBarRatio: null,
+            manualPriceRange: null,
+          }
+        : pane
+    )
+  );
+  setActivePaneIndex(0);
+};
 const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true) => {
   clearChartHistory();
   const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
@@ -16040,7 +16095,11 @@ const removeSavedChartLayout = (layoutId: string) => {
       const localTarget = local.find((layout) => layout.id === target.id);
       const remoteIsNewer = !localTarget || target.updatedAt > localTarget.updatedAt;
       if (remoteIsNewer || target.id !== activeSavedLayoutIdRef.current) {
+        // Only re-assert the deep link while it is still what the chart shows: this lands
+        // seconds after mount, and a symbol the user picked in the meantime is theirs.
+        const deepLinkStillCharted = livePaneStatesRef.current[0]?.symbol === requestedChartSymbol;
         restoreSavedChartLayout(target, false);
+        if (deepLinkStillCharted) applyRequestedChartSymbol();
       }
     };
 
