@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mobile chart shell — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .frame-note { color: var(--text-muted); font-size: var(--type-micro-cap-size); font-family: var(--font-mono); margin-top: 8px; }
+  .measure { border-top: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); font-family: var(--font-mono); font-size: var(--type-micro-cap-size); padding-top: 3px; }
+  .two-up { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 24px; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Workbench</span><h1>Mobile chart shell</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>The shell — 393px wide, one bar, one rail, the rest is chart</h2>
+    <div class="spec-stage">
+      <div class="two-up">
+        <div>
+          <div class="pc-mshell">
+            <div class="pc-mshell-bar">
+              <button class="pc-mshell-symbol" type="button">
+                <span class="pc-mshell-badge">C</span>
+                <span class="pc-mshell-ticker">COST</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              <span class="pc-dot live" aria-hidden="true"></span>
+              <button class="pc-mshell-cmd" type="button">1D</button>
+              <button class="pc-mshell-cmd" type="button" aria-label="Chart style">▮</button>
+              <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
+              <span class="pc-mshell-spacer"></span>
+              <span class="pc-mshell-auth">
+                <button class="pc-mshell-login" type="button">Log in</button>
+                <button class="pc-mshell-signup" type="button">Sign up</button>
+              </span>
+            </div>
+            <div class="pc-mshell-body">
+              <div class="pc-mshell-rail">
+                <button type="button" aria-label="Cursor">✛</button>
+                <button type="button" class="is-active" aria-label="Trend line">╱</button>
+                <button type="button" aria-label="Horizontal lines">☰</button>
+                <button type="button" aria-label="Patterns">⋀</button>
+                <button type="button" aria-label="Forecast">⌁</button>
+                <button type="button" aria-label="Shapes">◇</button>
+                <button type="button" aria-label="Text">T</button>
+                <button type="button" aria-label="Icons">☺</button>
+                <span class="pc-mshell-rail-sep" aria-hidden="true"></span>
+                <button type="button" aria-label="Measure">⟺</button>
+                <button type="button" aria-label="Zoom">⊕</button>
+                <button type="button" aria-label="Magnet">⋃</button>
+                <button type="button" aria-label="Lock">⌸</button>
+                <button type="button" aria-label="Hide">◉</button>
+                <button type="button" aria-label="Remove">🗑</button>
+              </div>
+              <div class="pc-mshell-chart">
+                <div class="pc-mshell-legend">
+                  <strong>Costco Wholesale Cor…</strong>
+                  <span>971.40 +23.66 (+2.50%)</span>
+                </div>
+                <div class="pc-mshell-plot"></div>
+                <div class="pc-mshell-axis is-price">1 040.00</div>
+                <div class="pc-mshell-axis is-time"><span>2024</span><span>2025</span><span>2026</span></div>
+              </div>
+            </div>
+          </div>
+          <p class="measure">bar 38px · rail 44px · chart = 100dvh − 38px, 100vw − 44px</p>
+          <p class="frame-note">signed out · dark</p>
+        </div>
+
+        <div>
+          <div class="pc-mshell">
+            <div class="pc-mshell-bar">
+              <button class="pc-mshell-symbol" type="button">
+                <span class="pc-mshell-badge">B</span>
+                <span class="pc-mshell-ticker">BTCUSDT</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              <span class="pc-dot live" aria-hidden="true"></span>
+              <button class="pc-mshell-cmd is-active" type="button">4h</button>
+              <button class="pc-mshell-cmd" type="button" aria-label="Chart style">▮</button>
+              <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
+              <button class="pc-mshell-cmd" type="button" aria-label="Alert">🔔</button>
+              <span class="pc-mshell-spacer"></span>
+              <span class="pc-mshell-auth">
+                <button class="pc-mshell-account" type="button">trader@example.com</button>
+              </span>
+            </div>
+            <div class="pc-mshell-body">
+              <div class="pc-mshell-rail">
+                <button type="button" class="is-hover" aria-label="Cursor">✛</button>
+                <button type="button" aria-label="Trend line">╱</button>
+                <button type="button" class="is-focus" aria-label="Horizontal lines">☰</button>
+                <button type="button" class="is-disabled" aria-label="Patterns" style="opacity:.45">⋀</button>
+                <button type="button" aria-label="Forecast">⌁</button>
+                <button type="button" aria-label="Shapes">◇</button>
+                <button type="button" aria-label="Text">T</button>
+                <button type="button" aria-label="Icons">☺</button>
+                <span class="pc-mshell-rail-sep" aria-hidden="true"></span>
+                <button type="button" aria-label="Measure">⟺</button>
+                <button type="button" aria-label="Zoom">⊕</button>
+                <button type="button" aria-label="Magnet">⋃</button>
+                <button type="button" aria-label="Lock">⌸</button>
+                <button type="button" aria-label="Hide">◉</button>
+                <button type="button" aria-label="Remove">🗑</button>
+              </div>
+              <div class="pc-mshell-chart">
+                <div class="pc-mshell-legend">
+                  <strong>BTC / TetherUS · 4h</strong>
+                  <span>64 210.5 −412.0 (−0.64%)</span>
+                </div>
+                <div class="pc-mshell-plot"></div>
+                <div class="pc-mshell-axis is-price">64 500.0</div>
+                <div class="pc-mshell-axis is-time"><span>08:00</span><span>16:00</span><span>00:00</span></div>
+              </div>
+            </div>
+          </div>
+          <p class="measure">signed in: the account button replaces the two auth pills — Save, layouts, Trade and Publish stay hidden</p>
+          <p class="frame-note">signed in · same frame</p>
+        </div>
+      </div>
+      <p class="spec-note">
+        The shell is <code>100dvh</code>, never <code>100vh</code> — mobile Safari's <code>vh</code> is
+        the URL-bar-expanded viewport, which pushes the last ~60px of chart under the browser chrome.
+        <code>overflow: hidden</code> on the shell and <code>overscroll-behavior: none</code> keep the
+        gesture on the canvas instead of the document.
+      </p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Bar states — the universal grammar, unchanged at phone width</h2>
+    <div class="spec-stage">
+      <div class="pc-mshell" style="height: auto;">
+        <div class="pc-mshell-bar">
+          <button class="pc-mshell-cmd" type="button">rest</button>
+          <button class="pc-mshell-cmd is-hover" type="button">hover</button>
+          <button class="pc-mshell-cmd is-active" type="button">active</button>
+          <button class="pc-mshell-cmd is-focus" type="button">focus</button>
+          <button class="pc-mshell-cmd is-disabled" type="button">disabled</button>
+        </div>
+      </div>
+      <p class="spec-note">
+        rest = quiet · hover = <code>--surface-2</code> · selected = <code>--accent-soft</code> ·
+        focus = <code>--focus-ring</code> · disabled = 45%. Mobile drops <em>elements</em> (labels,
+        the widget bar, the second header cluster), never density: nothing grows, nothing re-tints.
+      </p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Rail states — 44 × 38 hit area</h2>
+    <div class="spec-stage">
+      <div class="pc-mshell-rail" style="border: 1px solid var(--border-subtle); flex-direction: row; height: 46px; width: max-content;">
+        <button type="button">✛</button>
+        <button type="button" class="is-hover">╱</button>
+        <button type="button" class="is-active">☰</button>
+        <button type="button" class="is-focus">⋀</button>
+        <button type="button" style="opacity:.45">⌁</button>
+      </div>
+      <p class="spec-note">
+        The rail stays a <em>rail</em> on a phone — it does not become a sheet. It is 44px wide with
+        38px rows, scrolls vertically when the twelve tool groups exceed the height, and pads its
+        bottom by <code>env(safe-area-inset-bottom)</code> so the last tool clears the home indicator.
+      </p>
+    </div>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

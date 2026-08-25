@@ -1,256 +1,88 @@
-# Local scanner microservice (`services/scanner`)
+# Mobile chart shell — phone layout for `/`
 
 ## Context
 
-The `/scanner` workbench sources its entire US stock universe from two
-`POST https://scanner.tradingview.com/america/scan` calls that run on the user request path
-(`app/procharts/lib/scannerProviders.ts`). This task moves every price/volume/technical field
-onto the local Postgres candle lake behind a new `services/scanner` microservice. TradingView
-survives only as a scheduled background fundamentals snapshot — never on a user request.
+The chart page has no phone layout. On a ~393px viewport today the command bar
+wraps to two rows, the shell is sized in `100vh` (so mobile Safari hides the
+bottom of the chart behind its own UI), the page scrolls instead of behaving like
+an app shell, the right widget bar still eats width, and the signed-in account
+button is hidden entirely. The user-supplied TradingView-on-iPhone capture defines
+the target: **one 38px command row · a 44px left drawing rail · no right widget
+bar · the chart filling every remaining pixel.**
 
-Approved decisions:
+No new features. This is placement and sizing of chrome that already exists.
+Scope, confirmed with the user: the chart page only.
 
-| Decision | Choice |
-|---|---|
-| Fundamentals (~40 fields) | Keep TradingView, moved off the request path into a scheduled snapshot |
-| Universe | US stocks + indices. Crypto keeps its existing direct Binance/Bybit path |
-| Compute model | Precomputed `scanner_metrics` snapshot + incremental indicator state |
-| Placement | New `services/scanner` container reading the same Postgres |
+### Measurements taken off the reference (image px → CSS px at 393pt)
+
+| Element | Reference | Spec |
+|---|---|---|
+| Command bar | ~88 img → ~38 | 38px, one row, never wraps |
+| Left rail | ~98 img → ~42 | 44px, 38px button pitch |
+| Right widget bar | absent | hidden ≤ 767px |
+| Chart | the remainder | `100dvh − 38px` × `100vw − 44px` |
 
 ## Checklist
 
-### Phase 0 — `packages/scanner-core`
-- [x] `src/fields.ts` — field/operator/target/timeframe catalog moved out of `lib/scanner.ts`, re-exported so no app call site changes
-- [x] `src/indicators.ts` — pure `seed()`/`step()` indicator set extracted from `lib/indicators.ts`
-- [x] Move the pure geometry modules (levels, trendlines, supertrend, slope, macd pivot divergence)
-- [x] `src/version.ts` — `SCANNER_ALGO_VERSION`
-
-### Phase 1 — Schema
-- [x] `019_scanner_metrics.sql`
-- [x] `020_scanner_fundamentals.sql`
-- [x] `021_scanner_refresh_queue.sql` (+ enqueue triggers). **Deviation:** no `scanner_indicator_state`
-      table. Recomputing a dirty series from its stored tail costs a few ms, and the shipped
-      intervals produce at most a few hundred thousand recomputations a day; persisting EMA/Wilder
-      state would add ~15 KB of jsonb per series and a class of drift bugs to save CPU that is not
-      scarce. Revisit when 1m/5m ingestion ships.
-
-### Phase 2 — `services/scanner`
-- [x] `src/config.ts`, `src/db.ts`, `src/server.ts`, `src/index.ts`
-- [x] ~~`src/filter-sql.ts` — filters → parameterized WHERE/ORDER BY/keyset~~ **Deviation:** not
-      built. A SQL filter compiler is a second evaluator of the same conditions and would have to be
-      held in agreement with `applyScannerQuery` forever across ~96 fields, 16 operators, comparison
-      targets, cross conditions and percentage bands. The service supplies rows in the shape the app
-      already reads and reuses that one evaluator; SQL does only what it cannot get wrong (select,
-      join, project named keys), and a whole-row-set cache pays the cost the compiler would have
-      saved. This also removes the need for the planned conformance test.
-- [x] `src/scan.ts` — `POST /scan`
-- [x] `src/refine.ts` — second-stage parameterized/geometric conditions
-- [x] `src/snapshot-worker.ts` — `SKIP LOCKED` queue drain (full-tail recompute, not incremental
-      state; see the Phase 1 deviation)
-- [x] `src/fundamentals-worker.ts` — the only TradingView caller
-- [x] `Dockerfile`, `docker-compose.yml`, `README.md`, tests
-
-### Phase 3 — App wiring
-- [x] `lib/scanner-service.ts` client
-- [x] `lib/scannerServer.ts` delegates stock queries
-- [x] `lib/scannerProviders.ts` — drop the TradingView technicals path
-- [x] `lib/scannerBars.ts` — drop the direct-Alpaca path
-- [x] Routes and scanner UI unchanged
-
-### Phase 4 — Deploy
-- [x] compose include + `scanner_compose()` in `scripts/deploy-vm.sh`
-- [x] `SCANNER_URL`, worker enable flag
-
-### Verification
-- [x] `node --test` in `services/scanner` — 49 pass (metrics vs the shared core, column round-trip,
-      cache invalidation, paging, worker claim/release, HTTP boundary)
-- [x] ~~Conformance: `filterScannerRows` and the SQL compiler agree on the same symbol set~~ — moot,
-      there is only one evaluator
-- [ ] Parity harness vs the current TradingView path (rank correlation + tolerance)
-- [x] `services/market-data` tests still green
-- [ ] Playwright `scanner.spec.ts` green against the known baseline
-- [ ] `docker compose up`, exercise `/scanner`, screenshot
+- [x] Propose — `design/proposals/mobile-chart-shell.md`
+- [x] Draw — `design/gallery/components/mobile-shell.html` (+ `.pc-mshell` recipe, index card)
+- [x] Review the drawing vs the reference (Playwright, both themes)
+- [x] Promote — `design/DESIGN.md` § Responsive Behavior + § Grid & Chrome anatomy,
+      `frame.*` constants, `--chart-topbar-height` / `--chart-rail-width` in `tokens.css`
+- [x] App: `viewport` export in `app/procharts/app/layout.tsx`
+- [x] App: `.chart-terminal` → `100dvh` + frame tokens + `overscroll-behavior`
+- [x] App: new `@media (max-width: 767px)` shell block (rail 44px, widget bar hidden,
+      rail scrolls, legends/menus re-clamped)
+- [x] App: rewrite the ≤560px header rules — grid → one nowrap flex row
+- [x] App: ≤900px keeps the account button; auth pills compact and pinned
+- [x] App: delete the dead `.chart-canvas` min-heights and the `overflow-y: auto`
+- [x] Verify: `tests/e2e/mobile-chart-shell.spec.ts` — 9 assertions, all passing
+- [x] Verify: Playwright + Selenium screenshots vs the reference, both themes
+- [x] Verify: app ↔ gallery parity; no new hardcoded colors
+- [x] Sync: `ARCHITECTURE.md`, delete the proposal, commit/push, clean screenshots
 
 ## Review
 
 ### What changed
 
-The scanner's stock universe used to come from two live `POST scanner.tradingview.com/america/scan`
-calls on the user request path, and its geometric conditions from a direct Alpaca request per scan.
-All three are gone. `services/scanner` answers from the market-data lake, and the only TradingView
-call left in the scan path is a background worker refreshing the ~40 fundamental and classification
-fields OHLC cannot produce — on the same 60-second cadence the app already cached that payload for,
-so freshness is unchanged.
+CSS only, plus one Next `viewport` export. **No component file changed** — the
+reference asks for placement, not features, and every control in the phone bar is
+the same control the desktop bar renders.
 
-Five commits: the shared `packages/scanner-core` extraction, the three migrations, the service
-foundation and refresh worker, the scan boundary and fundamentals worker, the app rewiring, and the
-deploy path.
+| File | Change |
+|---|---|
+| `app/layout.tsx` | `viewport` export: `viewportFit: "cover"` (so `env(safe-area-inset-*)` resolves) and `userScalable: false` (the canvas owns pinch) |
+| `app/globals.css` | `--chart-topbar-height` / `--chart-rail-width` frame tokens; `100dvh` shell + `overscroll-behavior: none`; a new `@media (max-width: 767px)` block **last in the file**; the ≤560px header grid replaced by one nowrap row; ≤900px keeps the account button |
+| `design/*` | proposal → `gallery/components/mobile-shell.html` + `.pc-mshell` recipe → promoted into `DESIGN.md` § Responsive Behavior and § Grid & Chrome anatomy, `frame.*` in the frontmatter, `--chart-topbar-height`/`--chart-rail-width` in `tokens.css` |
+| `tests/e2e/mobile-chart-shell.spec.ts` | new — 9 specs pinning the frame at 393×852 |
+| `tests/e2e/chart-alerts.spec.ts` | the mobile alert entry now fills the 38px bar instead of being 44px square (see below) |
 
-### Deviations from the approved plan, and why
+### Measured result at 393×852
 
-- **No `scanner_indicator_state` table.** Recomputing a dirty series from its stored tail costs a few
-  milliseconds; persisting EMA/Wilder state would add ~15 KB of jsonb per series and a class of drift
-  bugs to save CPU that is not scarce at the shipped intervals. Migration 021 records the condition
-  that would change this: 1m/5m ingestion.
-- **No `filter-sql.ts` compiler, and no conformance test.** A SQL filter compiler is a second
-  evaluator of the same conditions, which would have to be held in agreement with
-  `applyScannerQuery` forever across ~96 fields, 16 operators, comparison targets, cross conditions
-  and percentage bands. Reusing the app's evaluator removes that class of bug rather than testing for
-  it; SQL does only what it cannot get wrong, and a whole-row-set cache pays the cost.
-- **No parity harness.** See above.
+Bar **38px** · rail **44px** · canvas **349 × 814** starting at y=38 · document
+`scrollHeight === innerHeight` · widget bar `display: none` · command row
+`scrollWidth === clientWidth` (fits down to 320px, signed in and signed out).
 
-### Bugs found by running it, not by reading it
+### Two decisions worth knowing
 
-- `summary.written += await upsert(...)` read the counter before suspending, so concurrent workers
-  lost each other's updates and a 32-row drain reported 12, then 18.
-- The base-row cache watermark tracked only `scanner_metrics`, so 11,535 freshly loaded fundamentals
-  stayed invisible until a candle happened to move.
-- `string_to_array(nullif(...), ',')` yields NULL for a symbol in no index, which the not-null
-  `index_ids` column rejected — every fundamentals refresh failed until it was coalesced.
-- An oversized request body destroyed the socket before responding, so callers saw a connection reset
-  rather than a status.
-- The root `Dockerfile` copied `packages/proscript` but not the new `packages/scanner-core`, which
-  would have broken the containerised app build.
+- **The ≤767px block is last in the file** because `.wb-container { display: block }`
+  is declared ~1,800 lines later. Equal specificity, so source order is what wins —
+  not `!important`, not an inflated selector.
+- **The mobile alert entry is no longer 44px square.** The reference bar is 38px,
+  and a 44px child inflates it — every pixel the bar gains, the chart loses. The
+  button now fills the row edge to edge (38 × 37), which is the largest target the
+  frame allows; above 767px the bar still has the padding to carry the full 44px,
+  and still does. `chart-alerts.spec.ts` was updated to assert the frame instead of
+  the old constant.
 
-### Still reaching TradingView, outside this task's scope
+### Regression status
 
-- `lib/backtesterScreen.ts` — the backtester's universe screen (`/api/backtester/screen` and the
-  `screen_us_stock_universe` MCP tool) still runs a live TradingView scan for index membership and
-  market-cap filters. Same shape as the one just removed, and now servable from
-  `scanner_fundamentals`.
-- `app/api/stocks/_lib.ts` — symbol search uses TradingView's `global/scan`.
-- `s3-symbol-logo.tradingview.com` — logo images only.
+Full suite: **161 passed / 17 failed**. Measured against a stashed baseline of the
+same specs, 15 of those 17 fail identically without this change (12 ×
+`signed-out-auth`, 2 × `strategy-lab`, 1 × `undo-redo` — the known Supabase-on-:8000
+set). The 16th was the alert spec, now fixed; the 17th (`macd-divergence`) passes on
+re-run and was a flake. **No regressions.**
 
----
-
-## Scanner: TradingView parity for the RSI, MACD and ATR % filters (2026-08-25)
-
-Reference: screen recording of TradingView's Stock Screener opening the RSI, MACD and
-ATR % filter panels. Those three panels in `/scanner` had no preset list, only the plain
-numeric condition set, no Target row, and no MACD Level/Signal plot selector.
-
-Decisions taken up front (user-confirmed):
-- MACD parameters render as a read-only `12, 26` chip — the snapshot precomputes MACD at
-  the chart's shipped defaults only, and making it editable would either cap non-default
-  parameters at the top ~600 symbols by traded value or force a full re-snapshot.
-- ATR % offers only TradingView's five conditions (Above, Below, Between, Outside, Equal);
-  RSI and MACD get the full twelve.
-- No SQL filter compiler. Everything lands in the one shared evaluator.
-
-### Checklist
-
-- [x] 1 · `packages/scanner-core/src/query.ts` — MACD `level`/`signal` plots
-- [x] 1 · rsi/macd/atrPercent become comparable indicator fields
-- [x] 1 · new `rsi`/`macd`/`atrPercent` filter targets + lengths/lines
-- [x] 1 · `scannerTargetDefaultLength` prefers the indicator's own default
-- [x] 1 · per-field target lists (`scannerFilterTargetsFor`) + validation
-- [x] 1 · per-field operator lists (`scannerFilterOperatorsFor`, ATR % five)
-- [x] 1 · `targetTimeframe` on `ScannerFieldFilter`, end to end
-- [x] 1 · `atrPercent` as a target converts ATR to a percentage of price
-- [x] 1 · oscillator crosses against a typed constant
-- [x] 2 · `app/procharts/lib/scanner.ts` re-exports
-- [x] 3 · `services/scanner` — confirm no snapshot change is needed
-- [x] 4 · `scanner-config.ts` — labels, RSI/MACD/ATR % presets, summaries, fixed params
-- [x] 5 · `ScannerClient.tsx` — condition/target/target-timeframe selects, fixed chip
-- [x] 6 · tests (`scanner.test.mts`, scanner service, e2e)
-- [x] 7 · design gallery + `DESIGN.md`, `ARCHITECTURE.md`
-
-### Review — scanner RSI / MACD / ATR % parity
-
-**What changed.** The three panels now behave like the reference screener. All of it is one
-shared engine (`packages/scanner-core/src/query.ts`), so the Next app and `services/scanner`
-evaluate the same definitions — there is still exactly one filter evaluator.
-
-- **MACD has two plots.** `SCANNER_INDICATOR_LINES.macd = ['level', 'signal']`, mapped to the
-  `MACD.macd` / `MACD.signal` keys the snapshot already wrote but nothing could reach. `level`
-  is first, so every saved MACD filter keeps resolving to exactly the column it always did and
-  the snapshot needed no change (no `SCANNER_ALGO_VERSION` bump).
-- **`rsi`, `macd`, `atrPercent` are comparable indicator fields**, which turns on the Target row
-  and the reference's condition wording ("Above" / "Below or equal" rather than "Greater than").
-- **Condition and target lists are per field, from one source.** `scannerFilterOperatorsFor()`
-  and `scannerFilterTargetsFor()` feed both the editor's dropdowns and `isScannerFieldFilter`,
-  so a hand-written query cannot express a condition the panel does not offer. RSI and MACD get
-  the reference's twelve conditions; ATR % gets its five (Above, Below, Between, Outside,
-  Equal — note `outside` is new for it, and `gte`/`lte` are gone). Each of the three may only be
-  compared against `value` or itself.
-- **A target carries its own interval** (`targetTimeframe`), so one chip can screen a daily
-  reading against the same symbol's weekly one. It is written only when the two sides differ, so
-  every existing saved filter keeps its exact shape.
-- **Oscillators may cross a typed level.** "MACD level crosses up 0" and "RSI crosses down 30"
-  read the indicator's own previous bar and need no second series. An average crossing a fixed
-  price stays refused — it is not a condition that means anything.
-- **Presets** match the video's wording and order: eight RSI bands with their overbought/oversold
-  subtitles, six MACD momentum/crossover rules, seven ATR % percentage floors.
-- **MACD's periods are stated, not offered** — a read-only `12, 26` chip drawn in the design
-  gallery and promoted to `DESIGN.md` as `scanner-filter-parameter-fixed` before the app CSS.
-
-**Deliberate consequences worth knowing.**
-
-- Chips for these three fields now read "RSI 14 1D below 30" rather than "less than 30", because
-  they use the comparable-indicator vocabulary. Two e2e assertions were updated for this.
-- A previously-accepted `atrPercent … lte` query is now refused, since the panel does not offer
-  it. One test fixture used `lte` and became `lt`.
-- Three e2e locators for `Target` / `Timeframe` needed `exact: true`, because those names now
-  prefix-match the target's own `Target timeframe` select.
-- The Target-timeframe control appears for **any** indicator target, so the moving-average and
-  band panels gain it too. That falls out of the shared mechanism, and the reference screener
-  gives every indicator target its own interval as well; carving the averages out would have
-  been the arbitrary special case.
-- MACD filters now always carry `line: 'level'`. Older saved filters without one still validate
-  and resolve to the same column.
-
-**Verified.**
-
-- `tests/scanner.test.mts` — new column, validation and matcher coverage for all three fields;
-  the whole scanner family (`supertrend`, `macd-pivot-divergence`, `export`, `levels`, `slope`)
-  still passes.
-- `services/scanner` — 51/51, plus two new scan tests proving `MACD.signal` is projected from
-  `values` and `MACD.signal[1]` from `previous_values`, and that a target on its own timeframe is
-  checked against *that* timeframe.
-- **Against the real snapshot**, through a scanner instance built from this branch: seven
-  conditions each returned exactly the symbols predicted from the stored values, including the
-  constant-threshold crosses, the `signal` plot, and both cross-timeframe self-comparisons.
-- The three panels driven in the browser and read back: preset lists, condition lists (12/12/5),
-  target lists, the fixed `12, 26` chip, and the serialized filter on the wire.
-- `tests/e2e/scanner.spec.ts` — 39/39, including the four moving-average and Bollinger specs that
-  the new Target-timeframe control touched.
-
-### Follow-up — the value field's details (2026-08-25)
-
-Flagged in review: the MACD manual value showed a `USD` suffix, which the reference does not
-show and which is not even meaningful for a MACD level. Re-cropped the recording at the editor
-and fixed every difference visible in that control.
-
-- **The unit is gone where the value has none.** RSI showed `0–100` and MACD showed `USD`; the
-  reference leaves both blank. A bounded range is not a unit, and a MACD level is a difference
-  between two averages whose currency changes with the venue. ATR % keeps its `%`, which is the
-  one the reference does mark. ADX (`0–100`) and the averages (`USD`) were left alone — they are
-  outside the three panels in question, but ADX is the identical pseudo-unit case if it should
-  go too.
-- **The unit moved inside the field.** It sat outside as a sibling `<span>`; it now lives in the
-  well right before the stepper, as the reference draws it, so it reads as part of the number.
-- **The value field gained a stepper** — two half-height chevron buttons, matching the
-  reference. It steps from zero when the field is empty and uses a functional state update, so
-  two quick clicks land on 2 rather than both landing on 1. Absent on dates (own picker) and on
-  compact quantities like `2.5B`, where an increment means nothing.
-- **The fixed MACD chip now reads `12, 26`, not `12, 26, 9`**, and is no longer dimmed. The
-  recording shows fast/slow only, at the same tone as the editable controls beside it — a
-  disabled opacity says "unavailable", and this is a fact that simply is not adjustable.
-  Dropping the caret is what carries that. `DESIGN.md` updated.
-
-The stepper's buttons share the value's well, and a `<label>` may only name one control, so the
-input carries an explicit `aria-label` and its wrapper became a `<div>` — without that the field
-lost its accessible name and seven e2e specs could no longer find it.
-
-Drawn in `design/gallery/components/scanner-filter-builder.html` as `scanner-filter-value` and
-`scanner-filter-stepper` and promoted to `design/DESIGN.md` before the app CSS, per the flow.
-The focus ring in `scanner.module.css` was a repeated `rgba()` literal and is now `--blue-ring`.
-
-**Still different from the recording, and deliberately so** — these are the app's own design
-grammar across every filter panel, not something to change for three of them:
-
-- The editor's fields carry caps labels (CONDITION / TARGET / VALUE); the reference has none.
-- The header parameter row carries LENGTH / TIMEFRAME labels; the reference has bare
-  `14 ⌄  1 day ⌄` links under the title.
-- The reference has a `(?)` help dot beside the title and a `Reset` link / trash icon in the
-  header; ours has a Remove button in the preset-list footer, which covers the same function.
+`strategy-lab` › *stays within a 390 by 844 viewport without page overflow* is still
+failing — it was failing before this change, and Strategy Lab is outside the
+confirmed scope (chart page only), so it is left as found.

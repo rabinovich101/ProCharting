@@ -4786,6 +4786,55 @@ the same face.
 Grep gate for this subsystem, alongside the color one:
 `grep -nE "font-(size|weight): [0-9]" <changed css>` must return nothing.
 
+### Mobile chart shell (≤ 767px)
+
+The chart page has one alternate frame, and it lives entirely in
+`app/procharts/app/globals.css` — no component branches on viewport width, and no
+`.tsx` file knows the breakpoint exists. Two frame tokens on `.chart-terminal`
+carry it: `--chart-topbar-height` (38px at every width — the *whole* bar,
+hairline included) and `--chart-rail-width` (52px, redeclared 44px in the mobile
+block). Everything that has to line up with the frame reads those tokens rather
+than repeating the number: the drawing rail and its flyout's `left`, the
+viewport-clamped `position: fixed` menus' `top`, and the legend `max-width`
+clamps.
+
+The `@media (max-width: 767px)` block sits **last in the file** on purpose. It
+overrides base rules of equal specificity (`.wb-container { display: block }` is
+declared ~1,800 lines after the breakpoints), so source order — not `!important`,
+and not inflated selectors — is what makes it win.
+
+What the block changes:
+
+- `.chart-terminal` becomes `height: 100dvh` + `overflow: hidden` — an app shell
+  that never scrolls. `dvh`, because mobile Safari resolves `vh` against the
+  URL-bar-expanded viewport and `100vh` buries the last ~60px of chart. The base
+  rule keeps a `100vh` line first as the fallback, and adds
+  `overscroll-behavior: none` so a drag on the canvas cannot become a
+  pull-to-refresh.
+- `.chart-stage` drops to two grid tracks and `.wb-container` is hidden. The
+  widget bar is **hidden, not re-homed**: `renderWidgetbar()` still returns the
+  same tree, no state changes, and rotating to a wider viewport brings it back.
+- The command bar is one nowrap 37px row inside the 38px frame. Labels drop to
+  glyphs (chart style, indicators, the exchange under the ticker) until the row
+  fits at 320px; it never wraps and never scrolls, because `.header-panel` is
+  still `position: absolute` and an `overflow-x: auto` bar would clip it.
+- `.header-right-cluster` is `position: sticky; right: 0` over the bar's own fill,
+  so Log in / Sign up — or the account button — can never be pushed off the edge.
+  Related: the `≤900px` block hides the cluster's *children except*
+  `.tv-account-button`, which is what keeps a signed-in phone able to sign out.
+- The rail scrolls vertically and pads its bottom with
+  `env(safe-area-inset-bottom)`, which resolves only because `app/layout.tsx`
+  exports `viewport.viewportFit: "cover"`. That same export sets
+  `userScalable: false`: the canvas implements its own pan/pinch over
+  `touch-action: none`, so browser zoom would fight it rather than add to it.
+
+`app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the frame at 393×852 —
+no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last
+tool is reachable, a hidden widget bar, a canvas equal to the remainder, both auth
+buttons on screen, a viewport-contained menu, and a working touch pan. The spec
+is the regression net for the thing that is otherwise invisible: chrome that
+grows a row or a column silently steals the phone's only screen.
+
 ## Access Tiers (free tier vs account)
 
 The app is publicly browsable. A visitor who has never signed in lands on `/` and gets a
