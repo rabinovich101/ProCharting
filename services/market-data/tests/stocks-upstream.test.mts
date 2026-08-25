@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   ALPACA_SIP_DELAY_MS,
   aggregateCandles,
+  canonicalizePeriodCandles,
   clampYahooStart,
   fetchStockCandles,
   fetchStockCandlesForPersistence,
@@ -1436,4 +1437,132 @@ test('supportsAlpacaIntradayHistory matches supported US SIP history intervals',
   assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), true);
   assert.equal(supportsAlpacaIntradayHistory('^GSPC', '1m'), false);
   assert.equal(supportsAlpacaIntradayHistory('000001.SS', '1m'), false);
+});
+
+// ---------------------------------------------------------------------------
+// Weekly/monthly canonicalization.
+//
+// Regression coverage for the defect where Yahoo's forming-period row is keyed
+// by `regularMarketTime` instead of the period open, so every poll minted a new
+// primary key and `upsertCandles` inserted instead of restating. Production had
+// accumulated 440 junk rows for APP 1w, which displaced real history entirely.
+
+const utc = (iso: string) => Date.parse(iso);
+
+/**
+ * Verbatim tail of the real Yahoo `interval=1wk` response for APP captured on
+ * 2026-08-25. Rows 0-2 are settled weeks. The last two are the SAME week: the
+ * settled Monday keyed at exchange midnight, plus the live row keyed at
+ * `regularMarketTime`. Each matches its daily bar exactly — for a forming week
+ * Yahoo emits daily-granularity rows, not a weekly bar.
+ */
+const YAHOO_APP_WEEKLY_TAIL = [
+  { time: utc('2026-08-03T04:00:00Z'), open: 395.0, high: 400.0, low: 340.0, close: 346.8, volume: 30_000_000 },
+  { time: utc('2026-08-10T04:00:00Z'), open: 346.0, high: 350.0, low: 310.0, close: 315.44, volume: 28_000_000 },
+  { time: utc('2026-08-17T04:00:00Z'), open: 315.0, high: 319.42, low: 298.0, close: 305.77, volume: 24_000_000 },
+  // week of 2026-08-24, settled part (Monday)
+  { time: utc('2026-08-24T04:00:00Z'), open: 304.5, high: 307.0, low: 297.5, close: 298.59, volume: 4_569_300 },
+  // week of 2026-08-24, live row keyed by regularMarketTime (Tuesday)
+  { time: utc('2026-08-25T15:34:31Z'), open: 300.06, high: 307.18, low: 300.0, close: 306.41, volume: 1_183_345 },
+];
+
+test('a forming week collapses onto one bar keyed at the period open', () => {
+  const canonical = canonicalizePeriodCandles(YAHOO_APP_WEEKLY_TAIL, '1w');
+
+  assert.equal(canonical.length, 4, 'five upstream rows describe four calendar weeks');
+
+  const formingWeek = canonical.at(-1)!;
+  assert.equal(
+    formingWeek.time,
+    utc('2026-08-24T04:00:00Z'),
+    'the merged bar keeps the exchange-midnight key, not regularMarketTime',
+  );
+  // Ground truth from the daily series: Monday open, extremes across both days,
+  // latest close, and the two disjoint days' volumes added.
+  assert.deepEqual(
+    { ...formingWeek },
+    {
+      time: utc('2026-08-24T04:00:00Z'),
+      open: 304.5,
+      high: 307.18,
+      low: 297.5,
+      close: 306.41,
+      volume: 5_752_645,
+    },
+  );
+});
+
+test('repeated polls of a forming week stay at one bar', () => {
+  // Each poll returns the settled Monday plus a live row at a fresh clock time.
+  let rows = [...YAHOO_APP_WEEKLY_TAIL];
+  for (let poll = 1; poll <= 50; poll += 1) {
+    rows = [
+      ...YAHOO_APP_WEEKLY_TAIL.slice(0, 4),
+      {
+        time: utc('2026-08-25T15:34:31Z') + poll * 10_000,
+        open: 300.06,
+        high: 307.18,
+        low: 300.0,
+        close: 306.41,
+        volume: 1_183_345 + poll,
+      },
+    ];
+    assert.equal(
+      canonicalizePeriodCandles(rows, '1w').length,
+      4,
+      `poll ${poll} must not mint a new weekly bar`,
+    );
+  }
+});
+
+test('same-day restatements are not summed into weekly volume', () => {
+  // The exact production failure: 400 cumulative snapshots of one Tuesday,
+  // volume climbing monotonically. Summing yields 234,927,026 — a 200x
+  // inflation — so only the final snapshot may survive.
+  const snapshots = Array.from({ length: 400 }, (_, index) => ({
+    time: utc('2026-08-25T13:34:05Z') + index * 10_000,
+    open: 300.06,
+    high: 305.65,
+    low: 300.0,
+    close: 305.05,
+    volume: 168_336 + index * 2_513,
+  }));
+  const lastVolume = snapshots.at(-1)!.volume;
+
+  const canonical = canonicalizePeriodCandles(snapshots, '1w');
+
+  assert.equal(canonical.length, 1);
+  assert.equal(canonical[0]!.volume, lastVolume, 'cumulative snapshots must not accumulate');
+  assert.ok(canonical[0]!.volume < 2_000_000, 'a summed result would be two orders of magnitude larger');
+});
+
+test('canonicalization is idempotent', () => {
+  const once = canonicalizePeriodCandles(YAHOO_APP_WEEKLY_TAIL, '1w');
+  assert.deepEqual(canonicalizePeriodCandles(once, '1w'), once);
+});
+
+test('weeks anchor to Monday rather than the epoch-relative floor', () => {
+  // floor(t / 7d) would bucket by Thursday, since epoch 0 was a Thursday.
+  const sunday = { time: utc('2026-08-23T04:00:00Z'), open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 };
+  const monday = { time: utc('2026-08-24T04:00:00Z'), open: 2, high: 3, low: 1.5, close: 2.5, volume: 20 };
+
+  const canonical = canonicalizePeriodCandles([sunday, monday], '1w');
+
+  assert.equal(canonical.length, 2, 'a Sunday and the following Monday are different weeks');
+});
+
+test('months collapse on the calendar, not on a fixed 31-day width', () => {
+  const rows = [
+    { time: utc('2026-02-02T05:00:00Z'), open: 10, high: 12, low: 9, close: 11, volume: 100 },
+    { time: utc('2026-02-27T05:00:00Z'), open: 11, high: 15, low: 8, close: 14, volume: 250 },
+    { time: utc('2026-03-02T05:00:00Z'), open: 14, high: 16, low: 13, close: 15, volume: 300 },
+  ];
+
+  const canonical = canonicalizePeriodCandles(rows, '1M');
+
+  assert.equal(canonical.length, 2);
+  assert.deepEqual(
+    { ...canonical[0] },
+    { time: utc('2026-02-02T05:00:00Z'), open: 10, high: 15, low: 8, close: 14, volume: 350 },
+  );
 });

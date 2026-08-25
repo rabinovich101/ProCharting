@@ -34,3 +34,30 @@ export const INTERVAL_MS: Record<Interval, number> = {
   // never to align candle times.
   '1M': 31 * DAY_MS,
 };
+
+/**
+ * The canonical opening instant of the calendar period a time falls in.
+ *
+ * Weeks anchor to UTC Monday and months to the UTC first — never to
+ * `floor(time / INTERVAL_MS)`, which would anchor weeks to Thursday (epoch 0
+ * was a Thursday) and cannot express an irregular calendar month at all.
+ *
+ * This is a bucket *identity*, not a storage key: settled weekly bars are
+ * stored at the exchange's own midnight (04:00 UTC under EDT, 05:00 under
+ * EST), so callers group by this value but keep the provider's timestamp.
+ */
+export const canonicalPeriodOpen = (time: number, timeframe: '1w' | '1M'): number => {
+  const date = new Date(time);
+  if (timeframe === '1M') return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  return Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate() - ((date.getUTCDay() + 6) % 7),
+  );
+};
+
+/** The UTC calendar day a time falls in, used to collapse intra-day restatements. */
+export const utcDayStart = (time: number): number => {
+  const date = new Date(time);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+};

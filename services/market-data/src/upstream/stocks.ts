@@ -4,7 +4,12 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Candle, SourcedCandle } from '../types.ts';
-import { INTERVAL_MS, type Interval } from '../intervals.ts';
+import {
+  canonicalPeriodOpen,
+  INTERVAL_MS,
+  utcDayStart,
+  type Interval,
+} from '../intervals.ts';
 
 export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
@@ -856,6 +861,62 @@ export const aggregateCandles = (candles: readonly Candle[], intervalMs: number)
   return Array.from(aggregated.values()).sort((left, right) => left.time - right.time);
 };
 
+/**
+ * Collapse a weekly/monthly response onto one bar per calendar period.
+ *
+ * Yahoo does not return a single bar for the period currently forming. It
+ * returns the settled part keyed at the period open *plus* one extra row keyed
+ * by `regularMarketTime` — the live quote clock — so the key changes on every
+ * poll and `upsertCandles` inserts a new row instead of restating the old one.
+ * A chart left open on 1W accrued ~360 rows/hour this way until the junk
+ * displaced real history entirely.
+ *
+ * The collapse has to be two-level, because duplicates inside one period are
+ * of two kinds with opposite arithmetic:
+ *
+ *   - Restatements — successive snapshots of the *same* trading day, whose
+ *     volume is cumulative and must NOT be added. Observed: 400 stored rows
+ *     for one Tuesday climbing 168,336 -> 1,172,573; summing them yields
+ *     234,927,026, a 200x inflation.
+ *   - Partitions — genuinely disjoint days of the same week (Yahoo's settled
+ *     row is Monday, its live row is Tuesday). Here volume must be added.
+ *
+ * So: keep the last snapshot per UTC day, then merge those days across the
+ * period. The merged bar keeps the group's earliest existing timestamp rather
+ * than a synthesized UTC midnight — settled bars are stored at the exchange's
+ * own midnight (04:00 UTC under EDT, 05:00 under EST) and re-keying them would
+ * rewrite all stored history.
+ */
+export const canonicalizePeriodCandles = (
+  candles: readonly Candle[],
+  timeframe: '1w' | '1M',
+): Candle[] => {
+  // Level 1: last snapshot wins per UTC day (restatements are cumulative).
+  const byDay = new Map<number, Candle>();
+  for (const candle of [...candles].sort((left, right) => left.time - right.time)) {
+    byDay.set(utcDayStart(candle.time), candle);
+  }
+
+  // Level 2: merge the surviving days into their calendar period (partitions).
+  const byPeriod = new Map<number, { time: number; candle: Candle }>();
+  for (const candle of [...byDay.values()].sort((left, right) => left.time - right.time)) {
+    const periodOpen = canonicalPeriodOpen(candle.time, timeframe);
+    const existing = byPeriod.get(periodOpen);
+    if (!existing) {
+      byPeriod.set(periodOpen, { time: candle.time, candle: { ...candle } });
+      continue;
+    }
+    existing.candle.high = Math.max(existing.candle.high, candle.high);
+    existing.candle.low = Math.min(existing.candle.low, candle.low);
+    existing.candle.close = candle.close;
+    existing.candle.volume += candle.volume;
+  }
+
+  return [...byPeriod.values()]
+    .map(({ time, candle }) => ({ ...candle, time }))
+    .sort((left, right) => left.time - right.time);
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -902,9 +963,15 @@ const fetchYahooCandles = async (
     symbol,
   ).filter((candle) => candle.time >= start && candle.time <= sourceEnd);
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
+  // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
+  // a month is not a fixed width), and passing them through untouched is what
+  // let Yahoo's live `regularMarketTime` row become a new primary key on every
+  // poll. They get calendar-aware canonicalization instead.
   const canonicalCandles = aggregationIntervalMs
     ? aggregateCandles(candles, aggregationIntervalMs)
-    : candles;
+    : interval === '1w' || interval === '1M'
+      ? canonicalizePeriodCandles(candles, interval)
+      : candles;
   return {
     candles: canonicalCandles
       .filter((candle) => candle.time >= startTime && candle.time <= endTime)

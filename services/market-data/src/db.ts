@@ -217,6 +217,24 @@ export const upsertCandles = async (
     sourceProviders.push(candle.sourceProvider);
   }
 
+  // A calendar period's key can move: the first poll of a week may see only the
+  // forming row, and a later poll adds the settled period-open bar ahead of it.
+  // The primary key is the timestamp, so without this the moved bar would land
+  // beside its predecessor as a second row for the same week. Drop the stale
+  // in-period rows first so the period keeps exactly one bar.
+  if (interval === '1w' || interval === '1M') {
+    await db.query(
+      `delete from public.market_candles
+        where venue = $1 and symbol = $2 and interval = $3
+          and time <> all($4::bigint[])
+          and date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
+            select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
+              from unnest($4::bigint[]) as incoming(t)
+          )`,
+      [venue, symbol, interval, times, interval === '1w' ? 'week' : 'month'],
+    );
+  }
+
   // Same-source restatements self-repair, while the explicit rank makes the
   // final row order-independent across concurrent Yahoo, SIP, and external
   // writers. A lower-quality whole row can never downgrade a stored SIP row.

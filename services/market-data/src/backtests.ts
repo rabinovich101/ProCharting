@@ -25,7 +25,7 @@ import {
   type BacktestExportResource,
 } from './backtest-export.ts';
 import { selectLatestCandles, selectRangeCandles, type Db } from './db.ts';
-import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
+import { canonicalPeriodOpen, INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import {
   PYTHON_BACKTEST_ENGINE_VERSION,
   PythonRunnerUnavailableError,
@@ -2003,16 +2003,6 @@ const failBacktestRun = async (
 const nextUtcDate = (time: number): number => {
   const date = new Date(time);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
-};
-
-const canonicalPeriodOpen = (time: number, timeframe: '1w' | '1M'): number => {
-  const date = new Date(time);
-  if (timeframe === '1M') return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  return Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate() - ((date.getUTCDay() + 6) % 7),
-  );
 };
 
 const normalizeDateWindowPeriodCandles = (
