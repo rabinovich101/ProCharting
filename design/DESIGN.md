@@ -221,6 +221,11 @@ spacing:
   s8: 20px
   s9: 24px
 
+frame:
+  topbar-height: 38px
+  rail-width: 52px
+  rail-width-mobile: 44px
+
 motion:
   fast: 120ms ease
   ui: 160ms ease
@@ -794,6 +799,31 @@ components:
     backgroundColor: "{colors.accent}"
     border: "1px solid {colors.accent}"
     tick: "{colors.accent-contrast}"
+  mobile-shell:
+    height: 100dvh
+    overflow: hidden
+    overscrollBehavior: none
+    grid: "bar {frame.topbar-height} / rail {frame.rail-width-mobile} + chart"
+    widgetBar: hidden
+  mobile-shell-bar:
+    height: "{frame.topbar-height}"
+    padding: "{spacing.s2} max({spacing.s3}, env(safe-area-inset-right)) {spacing.s2} max({spacing.s3}, env(safe-area-inset-left))"
+    flexWrap: nowrap
+    gap: "{spacing.s1}"
+    controlMinWidth: 32px
+    controlPadding: "0 {spacing.s2}"
+  mobile-shell-auth:
+    position: "sticky right"
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 96%, #000000)"
+    typography: "{typography.label-dense}"
+    minHeight: 30px
+    padding: "0 {spacing.s4}"
+    accountMaxWidth: 88px
+  mobile-shell-rail:
+    width: "{frame.rail-width-mobile}"
+    button: "44 x 38"
+    overflowY: auto
+    padding: "{spacing.s2} 0 calc({spacing.s2} + env(safe-area-inset-bottom))"
 
 # ---------------------------------------------------------------------------
 # Admin console — a SEPARATE, single-theme system from the terminal above.
@@ -1202,10 +1232,16 @@ Base-2 micro grid: `{spacing.s1}` 2 · `{spacing.s2}` 4 · `{spacing.s3}` 6 ·
 
 ### Grid & Chrome anatomy
 
-Fixed chrome frames an elastic center: top command bar (38px) · left drawing rail
-(~52px) · right widget bar (panel 320–360px + 44px icon rail) · bottom
-scale/status strip. The chart pane absorbs all remaining space. Floating layers
-anchor to their trigger with 6px offset (`top: calc(100% + 6px)`).
+Fixed chrome frames an elastic center: top command bar (`{frame.topbar-height}`,
+38px) · left drawing rail (`{frame.rail-width}`, 52px) · right widget bar (panel
+320–360px + 44px icon rail) · bottom scale/status strip. The chart pane absorbs all
+remaining space. Floating layers anchor to their trigger with 6px offset
+(`top: calc(100% + 6px)`).
+
+The two frame constants are tokens (`--chart-topbar-height`, `--chart-rail-width`),
+not repeated numbers: the bar height is also the offset every viewport-clamped menu
+measures from, and the rail width is what the legends clamp against. Change the
+frame in one place or it drifts.
 
 ### Whitespace Philosophy
 
@@ -1898,15 +1934,55 @@ mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL ed
 | Name | Width | Key changes |
 |---|---|---|
 | Desktop | ≥ 1152px | Full chrome: left rail, right widget bar, all clusters |
-| Compact | 768–1151px | Widget bar collapses to icon rail; toolbar clusters truncate with overflow menus |
-| Mobile | ≤ 767px | Rails become sheets; bars keep 38px height but drop labels to icons; dialogs go full-width (`calc(100vw−16px)`) |
+| Compact | 768–1151px | Widget bar collapses to its icon rail; the header's second cluster drops to the account button alone; toolbar clusters truncate |
+| Mobile | ≤ 767px | The mobile chart shell below |
+
+### The mobile chart shell (`mobile-shell`)
+
+Drawn in `gallery/components/mobile-shell.html`. Three parts, no fourth:
+
+```
+┌───────────────────────────────────────┐
+│ [◎ COST ▾] ● 1D ▮ ƒ ······ [Log in][Sign up] │  38px, one row
+├────┬──────────────────────────────────┤
+│ ▮  │                                  │
+│ ▮  │            chart                 │  100dvh − 38px
+│ ▮  │                                  │
+└────┴──────────────────────────────────┘
+  44px rail
+```
+
+- **The shell is `100dvh` and `overflow: hidden`.** Never `100vh` — mobile Safari
+  resolves `vh` against the URL-bar-expanded viewport, so `100vh` buries the last
+  ~60px of chart under the browser chrome. `overscroll-behavior: none` keeps a drag
+  on the canvas from becoming a pull-to-refresh. The document does not scroll; the
+  chart does.
+- **The bar keeps its 38px and its single row.** It never wraps and never scrolls:
+  labels drop to glyphs (`chart style`, `indicators`, the exchange under the ticker)
+  until the row fits. A wrapped command bar is a defect — every row it grows costs
+  the chart the same height.
+- **The rail stays a rail** at 44px with 38px rows, scrolling vertically when the
+  tool groups exceed the height and padding its bottom by
+  `env(safe-area-inset-bottom)`. It does not become a sheet: the reference product
+  keeps the drawing tools one tap away, and a sheet costs a tap plus an occlusion.
+- **The right widget bar is hidden**, not re-homed. It returns on rotation to a
+  wider viewport; nothing about it changes state.
+- **The account cluster is pinned** (`position: sticky; right: 0`, bar background)
+  so Log in / Sign up — or the account button when signed in — can never be pushed
+  off the edge by a long symbol.
+- **Menus stay anchored dropdowns**, clamped to the viewport
+  (`position: fixed; top: calc({frame.topbar-height} + 8px)`, insets of 10px, height
+  capped against `100dvh`). Not bottom sheets: the trigger stays visible, and the
+  same menu markup serves both form factors.
 
 ### Touch & density
-- Interactive rows never shrink below 38px on touch; icon-only buttons stay
-  ≥ 32×32 with expanded hit areas.
-- Density is preserved on mobile — the system drops *elements* (labels,
-  secondary clusters) rather than adding padding or growing type.
-- Menus become bottom sheets under 480px, keeping the same tokens.
+- Interactive rows never shrink below 30px, inside a 38px bar; icon-only buttons
+  keep a ≥32px wide hit area, and rail buttons are 44 × 38.
+- Density is preserved on mobile — the system drops *elements* (labels, the widget
+  bar, the header's save/publish cluster) rather than adding padding or growing type.
+- The canvas owns touch: `touch-action: none` on the chart, and the page is
+  published with `user-scalable=no`, because the chart implements its own pan and
+  pinch-zoom. Browser zoom fighting chart zoom is the worst mobile-chart defect.
 
 ## Iteration Guide
 

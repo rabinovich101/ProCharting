@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Rubik } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
@@ -29,6 +29,19 @@ const GA_MEASUREMENT_ID = "G-HW6ZYLMS7C";
 export const metadata: Metadata = {
   title: "ProCharting Market Desk",
   description: "Live ProCharting canvas market test app",
+};
+
+// The chart canvas implements its own pan and pinch-zoom (`handleTouchStart` /
+// `handleTouchMove` in ChartWorkspace, over a `touch-action: none` canvas), so
+// browser pinch would fight the chart's own gesture rather than add to it.
+// `viewportFit: "cover"` is what makes env(safe-area-inset-*) resolve, which the
+// mobile shell uses to keep the drawing rail clear of the home indicator.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

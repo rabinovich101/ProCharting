@@ -237,6 +237,13 @@
   --space-8: 20px;
   --space-9: 24px;
 
+  /* Chrome frame (design/DESIGN.md § Grid & Chrome anatomy). Layout constants, not
+   * colors: they are theme-independent and are re-declared at the mobile
+   * breakpoint, so every consumer (bar, fixed menu offsets, legend clamps) reads
+   * the frame from one place instead of repeating the number. */
+  --chart-topbar-height: 38px; /* top command bar — same on mobile           */
+  --chart-rail-width: 52px;    /* left drawing rail; 44px at <= 767px        */
+
   /* Elevation */
   --shadow-menu:
     0 18px 52px rgba(0, 0, 0, 0.42),

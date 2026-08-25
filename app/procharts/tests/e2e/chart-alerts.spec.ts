@@ -439,17 +439,22 @@ test.describe('TradingView-style chart alerts', () => {
       .toBeNull();
   });
 
-  test('keeps a direct 44px mobile alert entry without horizontal overflow', async ({ page }) => {
+  test('keeps a direct mobile alert entry filling the bar without horizontal overflow', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInAsTestUser(page);
     await installAppMocks(page);
     await page.goto('/');
 
+    // The phone command bar is 38px (design/DESIGN.md § Responsive Behavior — the
+    // height measured off the TradingView reference), so the entry takes the whole
+    // row rather than the 44px square it keeps on a tablet: a 44px child would
+    // inflate the bar, and every pixel the bar gains is a pixel of chart lost.
     const mobileAlertButton = page.locator('.mobile-alert-command');
     await expect(mobileAlertButton).toBeVisible({ timeout: 60_000 });
     const buttonBox = await mobileAlertButton.boundingBox();
-    expect(buttonBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect(buttonBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    const barBox = await page.locator('.chart-topbar').boundingBox();
+    expect(buttonBox?.height ?? 0).toBeGreaterThanOrEqual((barBox?.height ?? 0) - 1);
+    expect(buttonBox?.width ?? 0).toBeGreaterThanOrEqual(38);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth === document.documentElement.clientWidth,
