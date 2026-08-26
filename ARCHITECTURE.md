@@ -3687,12 +3687,16 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    and that any referenced release slot is running. This preflight happens
    before migrations or service containers, so an incomplete one-time setup or
    ambiguous Caddy state cannot partially mutate a release.
-3. Applies Supabase migrations and brings the lake and scanner to their pinned
+3. Renders the same temporary environment file the app container will receive
+   and requires a non-empty public Supabase URL and publishable/anon key there.
+   Ambient runner variables do not satisfy this check, and configured values
+   are never printed.
+4. Applies Supabase migrations and brings the lake and scanner to their pinned
    image tags with `docker compose up -d --wait`, which blocks on the
    healthchecks already declared in each compose file.
-4. Pulls the app image. A registry failure aborts here, before anything live is
-   touched.
-5. Starts the new image on the **idle** slot — `procharts-app-blue` on
+5. Pulls the app image. A registry failure aborts here before an app slot,
+   traffic, or release state is touched.
+6. Starts the new image on the **idle** slot — `procharts-app-blue` on
    `127.0.0.1:3001` or `procharts-app-green` on `:3002`. The one persisted
    Caddy backend must match the backend reported by Caddy's local admin API;
    that confirmed port is the source of truth for the live slot. This matters
@@ -3700,33 +3704,38 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    job is interrupted there, the next release still replaces the idle container
    rather than whichever slot happens to sort first. Any file/runtime mismatch
    fails closed before Docker is touched.
-6. **Gates** it: `/api/ready` must pass `PROCHARTS_APP_READY_CONSECUTIVE` times
+7. **Gates** it: `/api/ready` must pass `PROCHARTS_APP_READY_CONSECUTIVE` times
    in a row (Next answers 200 while still lazily compiling, so one probe is not
    enough), and `/api/health` must report the SHA being released — which proves
    the probe is talking to the new container and not something stale on that
    port.
-7. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
+8. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
    the old file, and runs `caddy reload`. Caddy's reload is graceful: in-flight
    requests finish against the old configuration. A failed reload restores and
    reloads the prior file; if failback cannot be confirmed, both backends remain
    running for recovery. The public path must then serve the expected release
    SHA before release state is written or the legacy pm2 fallback is removed.
-8. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
+9. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
    container. `/api/stocks/stream` is long-lived SSE, and stopping the old slot
    at flip time would sever every open stream.
 
-**Any failure before step 7 leaves the running release untouched and serving** —
-a broken release is a no-op, not an outage. Measured on a local reproduction of
-this topology, a cutover under continuous traffic served 188/188 requests with
-zero non-200 responses while the backend demonstrably changed mid-flight.
+**Any failure before step 8 leaves Caddy, app traffic and release state untouched** —
+a broken app candidate cannot cause an outage. Migrations and the market-data /
+scanner service images may already have advanced in step 4, which is why those
+changes must remain compatible with the still-serving app. Measured on a local
+reproduction of this topology, a cutover under continuous traffic served 188/188
+requests with zero non-200 responses while the backend demonstrably changed
+mid-flight.
 
-Rollback is the same code path: `scripts/rollback-vm.sh` (or the workflow's
-`image_tag` dispatch input) releases the previously recorded tag through the
-identical gate, so rollback is exercised by every deploy rather than being a
-path that runs for the first time during an incident. The displaced tag is
-recorded in `$HOME/.procharts/release`. Rollback defaults
-`PROCHARTS_SUPABASE_MIGRATIONS=false`: schema changes are not un-applied, which
-is why the migration rule below is mandatory rather than advisory.
+Rollback is the same code path: `scripts/rollback-vm.sh` releases the previously
+recorded tag through the identical gate, so rollback is exercised by every
+deploy rather than being a path that runs for the first time during an incident.
+The displaced tag is recorded in `$HOME/.procharts/release`. `rollback-vm.sh`
+defaults `PROCHARTS_SUPABASE_MIGRATIONS=false`: schema changes are not un-applied,
+which is why the migration rule below is mandatory rather than advisory. A
+workflow `image_tag` dispatch retains the normal `auto` migration mode because
+the same input is also used to retry an already-built release after a safe
+pre-migration stop; supplying a tag alone cannot distinguish those intentions.
 Manual workflow dispatch accepts only the immutable `sha-` tag followed by the
 full 40-character commit SHA, and passes that input to the runner through an
 environment variable rather than interpolating it into shell source.
@@ -3754,9 +3763,9 @@ their HTML. Their server shells are a few hundred bytes with no data fetching an
 the pages are account-personalized anyway, so the cost is negligible;
 `/docs/[[...mdxPath]]` keeps its static generation because it needs no auth.
 
-The consequence is that the app image is **identical for every deployment** —
-it contains no Supabase values at all. `/etc/procharts/app.env` is the single
-source of truth, reaching the container through the `--env-file` described below,
+The consequence is that the app image contains **no public Supabase URL or
+publishable key**. `/etc/procharts/app.env` is the single source of truth for
+those values, reaching the container through the `--env-file` described below,
 and rotating the publishable key no longer requires a rebuild. Both the
 unprefixed `SUPABASE_PUBLIC_URL` / `SUPABASE_PUBLISHABLE_KEY` names and the
 existing `NEXT_PUBLIC_*` ones are accepted, so no environment file needs
@@ -3769,13 +3778,27 @@ destinations are frozen into `.next/routes-manifest.json`, so a run-time value
 cannot move them. It is a Docker build argument (`http://kong:8000` in
 production) carried into the runtime image so `/api/ready` probes the gateway the
 manifest actually uses. The deploy deliberately does **not** set it on the
-container, because that would only desync the probe from the proxies.
+container, because that would only desync the probe from the proxies. Production
+Kong runs as `supabase-kong` on `supabase_default` with the `kong` and `api-gw`
+aliases; a probe from another container on that network resolves `kong` and
+reaches Auth. The image's `http://kong:8000` target is therefore the verified
+container route, not a guessed service name. Kong protects `/auth/v1/health`
+with key auth: `/api/ready` sends the already-public anon/publishable key as the
+`apikey` header only on that dependency probe. It does not forward the key to
+market-data or scanner and never includes it in the readiness response.
 
 `.dockerignore` excludes `**/.env*`, not just the context root. The anchored
 patterns alone left `app/procharts/.env.local` reachable by the build, and Next
 then inlined a developer's local values into the image. The old pm2 deploy moved
 those files aside for exactly this reason; the `**` forms are what replace that
 safeguard now that the build happens elsewhere.
+
+The runtime image stays non-root. Its application tree is read-only to the
+`node` user except for `app/procharts/.next/cache`, which Next updates while
+serving dynamic and prerendered routes. The Docker build creates that one cache
+directory as `node:node` and asserts it is writable after switching users; this
+keeps runtime caching functional without granting write access to application
+code or static assets.
 
 Inside a container `127.0.0.1` is the container itself, not the VM, so
 `ensure_market_data_url_env` and `ensure_scanner_url_env` rewrite loopback URLs
@@ -3788,15 +3811,20 @@ container joins the external `supabase_default` network for the same reason
 
 `/etc/procharts/app.env` remains server-local, owned `root:ooo` mode `0640` so
 the runner can source it. pm2 inherited the whole sourced environment, but a
-container receives only what it is given, so the deploy re-emits every key the
-file defines into a mode-`0600` temporary `--env-file` using the value bash
-already parsed — quoting therefore behaves exactly as it did under pm2, nothing
-added to the file later is silently dropped, and no other runner environment
-variable (the Actions token included) reaches the container. The deploy's own
-computed values are passed as `--env` flags after it, which is how they override
-the loopback addresses the file still holds. `NEXT_PUBLIC_*` reaching the
-container matters only for the server-side reads in admin, indicators and
-user-tracking; the browser bundle was given its copy at build time. `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` still
+container receives only what it is given, so the deploy re-emits every run-time
+key the file defines into a mode-`0600` temporary `--env-file` using the value
+bash already parsed — quoting therefore behaves exactly as it did under pm2,
+nothing added to the file later is silently dropped, and no other runner
+environment variable (the Actions token included) reaches the container. The
+sole filtered key is `PROCHARTS_SUPABASE_PROXY_TARGET`: production still had a
+pm2-era loopback copy in `app.env`, which overrode the image environment and made
+`/api/ready` probe itself even though the frozen rewrites pointed at Kong. The
+image must remain authoritative for both halves of that build-time contract.
+The deploy's own computed run-time values are passed as `--env` flags after the
+file, which is how they override the loopback service addresses it still holds.
+`NEXT_PUBLIC_*` reaching the container matters only for the server-side reads in
+admin, indicators and user-tracking; the browser bundle was given its copy at
+build time. `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` still
 defaults to `cf-connecting-ip`: Caddy listens on loopback only, so `cloudflared`
 remains the sole client and the header is still edge-sanitised. Caddy neither
 adds nor rewrites it.

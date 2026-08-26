@@ -205,6 +205,100 @@ if [[ "$BACKTESTER_TRUSTED_CLIENT_IP_HEADER" != "x-real-ip" ]]; then
   exit 1
 fi
 
+supabase_env_source="$TEST_ROOT/supabase-env-source"
+: > "$supabase_env_source"
+if (
+  ENV_FILE="$supabase_env_source"
+  unset SUPABASE_PUBLIC_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
+  unset NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+  validate_runtime_supabase_config
+); then
+  echo "Expected completely missing Supabase public config to fail preflight." >&2
+  exit 1
+fi
+printf '%s\n' 'NEXT_PUBLIC_SUPABASE_ANON_KEY=public-test-key' > "$supabase_env_source"
+if (
+  ENV_FILE="$supabase_env_source"
+  unset SUPABASE_PUBLIC_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
+  unset NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  validate_runtime_supabase_config
+); then
+  echo "Expected a missing Supabase public URL to fail preflight." >&2
+  exit 1
+fi
+printf '%s\n' 'NEXT_PUBLIC_SUPABASE_URL=https://supabase.example.test' > "$supabase_env_source"
+if (
+  ENV_FILE="$supabase_env_source"
+  unset SUPABASE_PUBLIC_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
+  unset NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  validate_runtime_supabase_config
+); then
+  echo "Expected a missing Supabase public key to fail preflight." >&2
+  exit 1
+fi
+printf '%s\n' \
+  'NEXT_PUBLIC_SUPABASE_URL=https://supabase.example.test' \
+  'NEXT_PUBLIC_SUPABASE_ANON_KEY=public-test-key' > "$supabase_env_source"
+if ! (
+  ENV_FILE="$supabase_env_source"
+  unset SUPABASE_PUBLIC_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
+  unset NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  validate_runtime_supabase_config
+); then
+  echo "Expected complete Supabase public config in app.env to pass preflight." >&2
+  exit 1
+fi
+: > "$supabase_env_source"
+if (
+  ENV_FILE="$supabase_env_source"
+  unset SUPABASE_PUBLIC_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_PUBLISHABLE_KEY
+  unset NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+  NEXT_PUBLIC_SUPABASE_URL="https://supabase.example.test"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY="public-test-key"
+  validate_runtime_supabase_config
+); then
+  echo "Expected ambient-only Supabase config to fail the container env preflight." >&2
+  exit 1
+fi
+
+# The image owns the Supabase gateway because Next freezes rewrites at build
+# time. A legacy pm2-era loopback value in app.env must not override only the
+# run-time readiness probe, while ordinary app settings must still cross the
+# container boundary unchanged.
+container_env_source="$TEST_ROOT/container-env-source"
+container_env_rendered="$TEST_ROOT/container-env-rendered"
+printf '%s\n' \
+  'PROCHARTS_SUPABASE_PROXY_TARGET=http://127.0.0.1:8000' \
+  'ORDINARY_RUNTIME_VALUE="preserved value"' > "$container_env_source"
+(
+  ENV_FILE="$container_env_source"
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  render_container_env_file "$container_env_rendered"
+)
+if grep -Fq 'PROCHARTS_SUPABASE_PROXY_TARGET=' "$container_env_rendered"; then
+  echo "A build-time Supabase target leaked into the run-time container env file." >&2
+  exit 1
+fi
+if ! grep -Fxq 'ORDINARY_RUNTIME_VALUE=preserved value' "$container_env_rendered"; then
+  echo "Expected ordinary app.env values to remain in the container env file." >&2
+  exit 1
+fi
+
 : > "$DEPLOY_TEST_LOG"
 DEPLOY_TEST_CURL_MODE=healthy deploy_market_data_service
 assert_log_contains " pull"
@@ -454,11 +548,10 @@ assert_log_contains "MARKET_DATA_URL=http://market-data:8080"
 # dropped by the container boundary the way an --env allowlist would drop it.
 assert_log_contains "--env-file"
 assert_log_contains "SCANNER_URL=http://scanner:8090"
-# PROCHARTS_SUPABASE_PROXY_TARGET is intentionally absent: it is baked into
-# routes-manifest.json at build time, and passing it here would only desync
-# /api/ready from the destinations the rewrites actually use.
+# PROCHARTS_SUPABASE_PROXY_TARGET must not be an explicit `--env` argument
+# either: the image owns the value that matches its routes manifest.
 if grep -Fq -- "PROCHARTS_SUPABASE_PROXY_TARGET" "$DEPLOY_TEST_LOG"; then
-  echo "The deploy passed a build-time-only proxy target as a run-time env." >&2
+  echo "The deploy passed a build-time-only proxy target as an explicit run-time env." >&2
   exit 1
 fi
 
@@ -631,6 +724,42 @@ assert_log_contains "preflight-release-target"
 for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-app-blue-green; do
   if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
     echo "Caddy preflight failure still ran $forbidden." >&2
+    exit 1
+  fi
+done
+
+# Runtime auth config is the next fail-fast boundary. It is checked only after
+# Caddy state is proven, but still before migrations or service images move.
+: > "$DEPLOY_TEST_LOG"
+if (
+  preflight_release_target() {
+    printf 'preflight-release-target\n' >> "$DEPLOY_TEST_LOG"
+  }
+  validate_runtime_supabase_config() {
+    printf 'validate-runtime-supabase-config\n' >> "$DEPLOY_TEST_LOG"
+    return 1
+  }
+  run_supabase_migrations() {
+    printf 'run-supabase-migrations\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_market_data_service() {
+    printf 'deploy-market-data-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_scanner_service() {
+    printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_app_blue_green() {
+    printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
+  }
+  main
+); then
+  echo "Expected missing Supabase runtime config to abort main." >&2
+  exit 1
+fi
+assert_log_before "preflight-release-target" "validate-runtime-supabase-config"
+for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-app-blue-green; do
+  if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
+    echo "Supabase runtime config failure still ran $forbidden." >&2
     exit 1
   fi
 done

@@ -317,28 +317,74 @@ current_app_tag() {
 pull_app_image() {
   local image="$1"
   echo "Pulling $image..."
-  # Deliberately before anything on the VM changes: a registry outage or a bad
-  # tag must fail while the current release is still serving.
+  # Deliberately before any app slot or traffic changes: a registry outage or a
+  # bad tag must fail while the current release is still serving.
   docker pull "$image"
 }
 
 # pm2 inherited the whole sourced environment; a container only receives what it
 # is explicitly given, so a hand-maintained --env allowlist would silently drop
-# anything added to $ENV_FILE later. Re-emit every key the file defines, using
-# the value bash already parsed (so quoting behaves exactly as it did under pm2)
-# and nothing else from the runner environment — which also holds the Actions
-# token.
+# anything added to $ENV_FILE later. Re-emit every run-time key the file defines,
+# using the value bash already parsed (so quoting behaves exactly as it did under
+# pm2), and nothing else from the runner environment — which also holds the
+# Actions token. The one exception is the build-time Supabase rewrite target:
+# Docker bakes that into both routes-manifest.json and the image environment, so
+# a legacy value in $ENV_FILE must not override only the readiness side at run time.
 render_container_env_file() {
-  local out="$1" key
+  local out="$1" warn_ignored="${2:-true}" key
   : > "$out"
   chmod 600 "$out"
   [[ -f "$ENV_FILE" ]] || return 0
 
   while IFS= read -r key; do
     [[ -n "$key" ]] || continue
+    if [[ "$key" == "PROCHARTS_SUPABASE_PROXY_TARGET" ]]; then
+      if [[ "$warn_ignored" == "true" ]]; then
+        echo "Ignoring PROCHARTS_SUPABASE_PROXY_TARGET from $ENV_FILE; the app image owns this build-time value." >&2
+      fi
+      continue
+    fi
     printf '%s=%s\n' "$key" "${!key-}" >> "$out"
   done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$ENV_FILE" | sort -u)
 }
+
+rendered_env_has_nonempty_value() {
+  local rendered_env="$1" line key
+  shift
+
+  while IFS= read -r line; do
+    for key in "$@"; do
+      [[ "$line" == "$key="?* ]] && return 0
+    done
+  done < "$rendered_env"
+  return 1
+}
+
+# Auth is required product traffic, and Kong's health route requires the same
+# browser-safe key the app sends on normal Supabase requests. Validate the exact
+# environment that Docker can receive—not inherited runner variables—before
+# migrations or service images move. Configured values are never printed.
+validate_runtime_supabase_config() (
+  local rendered_env valid=0
+  rendered_env="$(mktemp)"
+  trap 'rm -f "$rendered_env"' EXIT
+  render_container_env_file "$rendered_env" false
+
+  if ! rendered_env_has_nonempty_value \
+    "$rendered_env" SUPABASE_PUBLIC_URL NEXT_PUBLIC_SUPABASE_URL; then
+    echo "ERROR: $ENV_FILE must define SUPABASE_PUBLIC_URL or NEXT_PUBLIC_SUPABASE_URL." >&2
+    valid=1
+  fi
+  if ! rendered_env_has_nonempty_value \
+    "$rendered_env" \
+    SUPABASE_PUBLISHABLE_KEY \
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
+    NEXT_PUBLIC_SUPABASE_ANON_KEY; then
+    echo "ERROR: $ENV_FILE must define a Supabase publishable or anon key." >&2
+    valid=1
+  fi
+  return "$valid"
+)
 
 start_app_container() {
   local slot="$1" image="$2" tag="$3" port env_file
@@ -958,6 +1004,7 @@ configure_redis_url
 configure_backtester_client_ip_header
 
 preflight_release_target || exit 1
+validate_runtime_supabase_config || exit 1
 
 run_supabase_migrations
 
