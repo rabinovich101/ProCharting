@@ -17,17 +17,9 @@ COPY packages/proscript /app/packages/proscript
 # fails without it exactly as it would without proscript.
 COPY packages/scanner-core /app/packages/scanner-core
 
-# Next inlines every NEXT_PUBLIC_* value into the bundles at build time, so these
-# must be present HERE, not at run time. Left empty the image still builds and
-# serves, but the browser Supabase client is null and the UI reports that
-# accounts are not connected — a green build with dead auth. The release
-# workflow asserts they are non-empty; local evaluation builds may omit them.
-ARG NEXT_PUBLIC_SUPABASE_URL=""
-ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=""
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=""
-ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
-ENV NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+# The public Supabase browser values are deliberately NOT build inputs. The root
+# layout reads them per request and publishes them to the page, so the image is
+# identical for every deployment and rotating the key needs no rebuild.
 
 # Build-time, not run-time. `rewrites()` is evaluated during `next build` and its
 # destinations are frozen into .next/routes-manifest.json, so setting this on the
