@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Rubik } from "next/font/google";
 import Script from "next/script";
+import { SupabasePublicConfigScript } from "@/features/auth/components/SupabasePublicConfigScript";
 import "./globals.css";
 
 // Rubik is the UI face of the design system (design/DESIGN.md § Typography).
@@ -59,6 +60,9 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="antialiased">
+        {/* Ahead of every other script, so the browser Supabase client finds
+            the deployment's public config on its first call. */}
+        <SupabasePublicConfigScript />
         <Script
           src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
           strategy="afterInteractive"

@@ -407,3 +407,33 @@ current app off it, `docker login ghcr.io`) and setting the `NEXT_PUBLIC_SUPABAS
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` repository variables. The first deploy cannot succeed
 without them. Terraform (Phase 2) and Kubernetes (Phase 3) were deliberately deferred —
 neither addresses deploy downtime, and Phase 1 is the prerequisite work for K8s regardless.
+
+## Follow-up: runtime Supabase config (2026-08-26)
+
+The first `main` build after merge failed the `NEXT_PUBLIC_*` assertion. Rather than add
+repository variables — which would have put the publishable key in a second place and left the
+gate to bite again on every rotation — the build-time coupling was removed entirely.
+
+- [x] `features/auth/lib/supabasePublicConfig.ts` + `SupabasePublicConfigScript` server component
+      publish `{url, publishableKey}` to the page per request.
+- [x] `getSupabaseBrowserClient()` reads it lazily, falling back to the inlined value so local
+      dev, the e2e harness and the Docker eval image are unaffected.
+- [x] `force-dynamic` on `/`, `/scanner`, `/backtester` — the only prerendered app routes, whose
+      static HTML would otherwise freeze the build-time value. `/docs` keeps SSG.
+- [x] Dropped the workflow assertion and every `NEXT_PUBLIC_*` build arg.
+- [x] `scripts/setup-vm-caddy.sh` for the second blocker.
+
+**A real regression was caught while verifying this.** The first runtime-config test returned a
+baked-in `localhost:8000` value with a live anon key *even with no environment set at all*. The
+cause was `.dockerignore`: `.env` / `.env.*` are anchored to the context root, so
+`app/procharts/.env.local` was being copied into the build stage and read by `next build` — a
+developer's local secrets inlined into any locally built image. The old pm2 deploy moved those
+files aside explicitly; removing that step on the assumption dockerignore covered it was wrong.
+Fixed with `**/.env` / `**/.env.*` and verified the build stage is now clean.
+
+**Verified:** image built with no Supabase values at all, then run three ways — no env → not
+injected (fails closed); unprefixed env → injected; `NEXT_PUBLIC_*` env → injected, which is what
+proves `/etc/procharts/app.env` works unchanged. In a real browser the login dialog renders the
+Google/GitHub OAuth options rather than "accounts are not connected", and the only console errors
+are the test's own fake domain failing to resolve. Route table confirms `/` `/scanner`
+`/backtester` moved to `ƒ` while `/docs` stayed `●`. Typecheck 0, lint clean, deploy tests pass.

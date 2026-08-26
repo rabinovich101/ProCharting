@@ -3,8 +3,15 @@
 .claude
 .cursor
 .DS_Store
+# Anchored patterns match only the context root, so these left
+# app/procharts/.env.local reachable by the build — Next then read it and
+# inlined a developer's local values into the image. The old pm2 deploy moved
+# those files aside for exactly this reason; the ** forms are what actually
+# replace that safeguard.
 .env
 .env.*
+**/.env
+**/.env.*
 node_modules
 **/node_modules
 dist

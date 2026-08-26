@@ -46,26 +46,6 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Next inlines NEXT_PUBLIC_* into the client bundle at build time. Missing
-      # here, the image still builds and serves but every sign-in silently fails
-      # because the browser Supabase client is null. Fail the release instead.
-      - name: Assert public browser configuration is present
-        env:
-          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          missing=0
-          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
-            case "$name" in
-              NEXT_PUBLIC_SUPABASE_URL) value="$SUPABASE_URL" ;;
-              *) value="$SUPABASE_PUBLISHABLE_KEY" ;;
-            esac
-            [ -n "$value" ] && continue
-            echo "::error::Repository variable $name is empty. Next inlines it into the client bundle at build time, so the released image would build green and report that accounts are not connected. The authoritative values are the ones the current production build used, in /etc/procharts/app.env on the VM. Set it with: gh variable set $name"
-            missing=1
-          done
-          exit "$missing"
-
       - name: Build and push app image
         uses: docker/build-push-action@v6
         with:
@@ -78,9 +58,6 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
             PROCHARTS_SUPABASE_PROXY_TARGET=${{ vars.PROCHARTS_SUPABASE_PROXY_TARGET || 'http://kong:8000' }}
-            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           cache-from: type=gha,scope=app
           cache-to: type=gha,mode=max,scope=app
 

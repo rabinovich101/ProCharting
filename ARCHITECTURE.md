@@ -3723,22 +3723,45 @@ through the drain window. Add columns nullable; never rename or drop in the same
 release that stops using them; ship destructive changes one release after the
 code that stopped depending on them.
 
-Two configuration values are **build-time, not run-time**, and both fail silently
-if got wrong — the build stays green and the site breaks at run time:
+**The public Supabase browser config is resolved per request, not baked in.**
+`features/auth/components/SupabasePublicConfigScript.tsx` is a Server Component
+in the root layout: it reads `process.env` when the route renders and publishes
+`{url, publishableKey}` to `window.__PROCHARTS_SUPABASE_PUBLIC_CONFIG__` ahead of
+the React bundle. `getSupabaseBrowserClient()` reads that lazily on first call,
+falling back to whatever the build inlined so local dev, the e2e harness and the
+Docker evaluation image keep working unchanged. When neither is present it still
+returns null and the UI reports that accounts are not connected — the failure
+stays closed.
 
-- `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are inlined
-  into the client bundle by Next. Absent at build time,
-  `getSupabaseBrowserClient()` returns null and the UI reports that accounts are
-  not connected. The workflow asserts both repository variables are non-empty
-  before building.
-- `PROCHARTS_SUPABASE_PROXY_TARGET` backs the `/auth/v1`, `/rest/v1`,
-  `/storage/v1`, `/functions/v1` and `/realtime/v1` rewrites. `rewrites()` is
-  evaluated during `next build` and its destinations are frozen into
-  `.next/routes-manifest.json`, so a run-time value cannot move them. It is a
-  Docker build argument (`http://kong:8000` in production) and is carried into
-  the runtime image so `/api/ready` probes the gateway the manifest actually
-  uses. The deploy deliberately does **not** set it on the container, because
-  that would only desync the probe from the proxies.
+This is why `/`, `/scanner` and `/backtester` carry
+`export const dynamic = 'force-dynamic'`. They were the only statically
+prerendered app routes, and prerendering would freeze the build-time value into
+their HTML. Their server shells are a few hundred bytes with no data fetching and
+the pages are account-personalized anyway, so the cost is negligible;
+`/docs/[[...mdxPath]]` keeps its static generation because it needs no auth.
+
+The consequence is that the app image is **identical for every deployment** —
+it contains no Supabase values at all. `/etc/procharts/app.env` is the single
+source of truth, reaching the container through the `--env-file` described below,
+and rotating the publishable key no longer requires a rebuild. Both the
+unprefixed `SUPABASE_PUBLIC_URL` / `SUPABASE_PUBLISHABLE_KEY` names and the
+existing `NEXT_PUBLIC_*` ones are accepted, so no environment file needs
+renaming.
+
+One value genuinely is **build-time**: `PROCHARTS_SUPABASE_PROXY_TARGET`, which
+backs the `/auth/v1`, `/rest/v1`, `/storage/v1`, `/functions/v1` and
+`/realtime/v1` rewrites. `rewrites()` is evaluated during `next build` and its
+destinations are frozen into `.next/routes-manifest.json`, so a run-time value
+cannot move them. It is a Docker build argument (`http://kong:8000` in
+production) carried into the runtime image so `/api/ready` probes the gateway the
+manifest actually uses. The deploy deliberately does **not** set it on the
+container, because that would only desync the probe from the proxies.
+
+`.dockerignore` excludes `**/.env*`, not just the context root. The anchored
+patterns alone left `app/procharts/.env.local` reachable by the build, and Next
+then inlined a developer's local values into the image. The old pm2 deploy moved
+those files aside for exactly this reason; the `**` forms are what replace that
+safeguard now that the build happens elsewhere.
 
 Inside a container `127.0.0.1` is the container itself, not the VM, so
 `ensure_market_data_url_env` and `ensure_scanner_url_env` rewrite loopback URLs
@@ -3776,11 +3799,16 @@ Caddy for the public port. The dotenv files the old VM build had to move aside
 can no longer reach the image at all: `.dockerignore` excludes `.env*`, and the
 build happens in CI from a clean checkout.
 
-One-time VM prerequisites, in this order: install Caddy as a systemd unit whose
-config is `/etc/caddy/procharts.caddyfile` (writable by the runner, e.g.
-`root:ooo` mode `0664`); free port 3000 for Caddy; and `docker login ghcr.io` as
-the runner user. Caddy must own port 3000 before the first blue-green deploy or
-`cloudflared` points at nothing.
+One-time VM prerequisites are scripted in `scripts/setup-vm-caddy.sh`, run as
+root from a checkout. It installs Caddy, renders
+`/etc/caddy/procharts.caddyfile` (`root:ooo` mode `0664`, since the deploy
+rewrites it on every cutover) and installs a systemd override pointing at it.
+The ordering is the point: the app must already answer on the blue slot before
+Caddy claims port 3000, or `cloudflared` briefly points at nothing. The script
+refuses to start Caddy while the old pm2 app still holds the public port,
+printing the exact commands to move it to `127.0.0.1:3001` first, and is safe to
+re-run. The one step it leaves to a human is `docker login ghcr.io` as the
+runner user, which needs a token it should not handle.
 
 The root `Dockerfile` is now the production packaging boundary, not just a local
 evaluation one. It builds `app/procharts` with the app's existing package
