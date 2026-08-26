@@ -454,3 +454,50 @@ prerequisite, as expected. Two fixes while preparing that step:
 
 The deploy's Caddy-missing error now names `scripts/setup-vm-caddy.sh` instead of only stating
 the requirement.
+
+## Production Caddy migration completion (2026-08-26)
+
+The post-merge deployment built and pushed `sha-e495c8a2…`, then correctly stopped at the
+one-time Caddy prerequisite. Before running the root setup on production, verify and harden the
+legacy pm2-to-Caddy handoff so the setup procedure itself does not create an avoidable outage.
+
+### Checklist
+
+- [x] Confirm PR 275 is merged, CI is green, and the latest deploy stopped before pulling or
+      starting any release container.
+- [x] Audit production read-only: runner identity/group, listeners, pm2, Docker slots, Caddy,
+      and checkout location all match the documented pre-migration state.
+- [x] Make the one-time setup start and prove a second pm2 instance on port 3003 before the
+      existing port-3000 process is removed, then perform the Caddy takeover in one guarded run.
+- [x] Add a hermetic setup-script test for the occupied-port handoff, failure preservation,
+      Caddy render/permissions, and idempotent rerun.
+- [x] Harden live-slot inference and Caddy failback for interrupted drains, failed reloads, and
+      a failed first public cutover; cover each ambiguous state in the deploy harness.
+- [x] Update the deployment guidance and architecture notes with the executable handoff and
+      the exact live state discovered on the VM.
+- [x] Run shell syntax checks, the deploy/setup harnesses, relevant CI checks, and a local
+      Playwright smoke test.
+- [ ] Commit, push, merge the focused fix, then run the setup on production from that exact
+      revision and re-run the already-built image release.
+- [ ] Verify the released SHA through Caddy, inspect production browser/DevTools errors and
+      requests, remove temporary artifacts, and leave the checkout clean.
+
+### Review
+
+The original two-run instructions were not safe: they removed the only port-3000 process before
+starting its replacement, did not source the runtime env, and rewrote a released Caddyfile to a
+dead migration backend on rerun. The guarded setup now proves an env-correct, pid-owned,
+reboot-persisted `procharts-demo` on 3003 before arming Caddy, restores pm2 if the public handoff
+fails, and reuses a healthy persisted slot when recovering a stopped Caddy service. It also keeps
+Caddy enabled until pm2 rollback is fully persisted, and requires the live admin backend, disk
+backend, public response, and systemd enablement to agree before an idempotent success.
+
+The post-Caddy audit also found that Docker alone cannot identify the live slot while both
+containers coexist during the 90-second drain, and a failed reload left disk pointed at a target
+the deploy then removed. Persisted and live Caddy state must now agree before Docker is touched;
+candidate configs are syntax-checked, failed reloads restore the prior backend, ambiguous state
+keeps both containers, and the expected SHA must pass through Caddy before pm2 is retired.
+
+Local verification is green: both shell harnesses, all four `bash -n` checks, TypeScript, the
+focused 390px Playwright docs smoke, and `git diff --check` passed. Repository-wide ESLint still
+reports the existing 108 `packages/scanner-core` parser/style errors; none is in a touched file.
