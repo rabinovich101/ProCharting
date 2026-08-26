@@ -14,6 +14,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNNER_GROUP="${PROCHARTS_RUNNER_GROUP:-ooo}"
 RUNNER_USER="${PROCHARTS_RUNNER_USER:-${SUDO_USER:-$RUNNER_GROUP}}"
 PUBLIC_PORT="${PROCHARTS_PORT:-3000}"
+CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
 BLUE_PORT="${PROCHARTS_BLUE_PORT:-3001}"
 GREEN_PORT="${PROCHARTS_GREEN_PORT:-3002}"
 LEGACY_PORT="${PROCHARTS_LEGACY_PORT:-3003}"
@@ -69,6 +70,10 @@ require_prerequisites() {
   }
   [[ "$HANDOFF_RETRY_DELAY_SECONDS" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
     echo "ERROR: PROCHARTS_HANDOFF_RETRY_DELAY_SECONDS must be a nonnegative number." >&2
+    return 1
+  }
+  [[ "$CADDY_PUBLIC_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || {
+    echo "ERROR: PROCHARTS_PUBLIC_HOST must be a hostname without a scheme, port, or path." >&2
     return 1
   }
   require_command curl || return 1
@@ -129,6 +134,37 @@ wait_for_app_port() {
   local port="$1" attempts="$2" attempt
   for ((attempt = 1; attempt <= attempts; attempt += 1)); do
     if probe_app_port "$port"; then
+      return 0
+    fi
+    sleep "$HANDOFF_RETRY_DELAY_SECONDS"
+  done
+  return 1
+}
+
+probe_caddy_public() {
+  local response
+  response="$(
+    curl -fsS --max-time 5 --header "Host: ${CADDY_PUBLIC_HOST}" \
+      "http://127.0.0.1:${PUBLIC_PORT}/api/health" 2>/dev/null
+  )" || return 1
+  printf '%s' "$response" |
+    node -e '
+      let data = "";
+      process.stdin.on("data", (chunk) => (data += chunk));
+      process.stdin.on("end", () => {
+        try {
+          if (JSON.parse(data).status !== "ok") process.exit(1);
+        } catch {
+          process.exit(1);
+        }
+      });
+    '
+}
+
+wait_for_caddy_public() {
+  local attempts="$1" attempt
+  for ((attempt = 1; attempt <= attempts; attempt += 1)); do
+    if probe_caddy_public; then
       return 0
     fi
     sleep "$HANDOFF_RETRY_DELAY_SECONDS"
@@ -343,28 +379,41 @@ healthy_caddyfile_backend() {
   printf '%s\n' "$backend_port"
 }
 
-render_legacy_caddyfile() {
-  local candidate
+render_caddy_backend_file() {
+  local backend_port="$1" destination="$2"
+  sed "s/__ACTIVE_PORT__/${backend_port}/g" "$TEMPLATE" > "$destination" || return 1
+  validate_caddyfile "$destination"
+}
+
+render_legacy_caddyfile() (
+  local candidate previous had_existing=0
   candidate="$(mktemp)"
+  previous="$(mktemp)"
+  trap 'rm -f "$candidate" "$previous"' EXIT
 
   echo "==> Rendering $CADDYFILE for the outgoing app (127.0.0.1:${LEGACY_PORT})"
   if ! mkdir -p "$(dirname "$CADDYFILE")"; then
-    rm -f "$candidate"
     return 1
   fi
-  if ! sed "s/__ACTIVE_PORT__/${LEGACY_PORT}/g" "$TEMPLATE" > "$candidate" ||
-    ! validate_caddyfile "$candidate"; then
-    rm -f "$candidate"
+  if [[ -f "$CADDYFILE" ]]; then
+    cp "$CADDYFILE" "$previous" || return 1
+    had_existing=1
+  fi
+  if ! render_caddy_backend_file "$LEGACY_PORT" "$candidate"; then
     return 1
   fi
 
   if ! install -o root -g "$RUNNER_GROUP" -m 0664 "$candidate" "$CADDYFILE"; then
-    rm -f "$candidate"
+    if ((had_existing != 0)); then
+      install -o root -g "$RUNNER_GROUP" -m 0664 "$previous" "$CADDYFILE" ||
+        echo "ERROR: failed legacy render also could not restore the exact prior Caddyfile." >&2
+    else
+      rm -f "$CADDYFILE"
+    fi
     return 1
   fi
-  rm -f "$candidate"
   echo "    validated"
-}
+)
 
 configure_caddy_service() {
   mkdir -p "$(dirname "$CADDY_OVERRIDE")" || return 1
@@ -423,6 +472,83 @@ start_caddy() {
   systemctl restart caddy || return 1
 }
 
+refresh_running_caddy_config() (
+  local backend_port="$1" candidate previous live_backend_port="" persisted_backend_port=""
+  candidate="$(mktemp)"
+  previous="$(mktemp)"
+  trap 'rm -f "$candidate" "$previous"' EXIT
+
+  cp "$CADDYFILE" "$previous" || return 1
+  render_caddy_backend_file "$backend_port" "$candidate" || return 1
+  if cmp -s "$candidate" "$CADDYFILE" && probe_caddy_public; then
+    return 0
+  fi
+
+  if install -o root -g "$RUNNER_GROUP" -m 0664 "$candidate" "$CADDYFILE" &&
+    systemctl reload caddy &&
+    probe_caddy_public; then
+    live_backend_port="$(running_caddy_backend_port 2>/dev/null || true)"
+    if [[ "$live_backend_port" == "$backend_port" &&
+      "$(caddyfile_backend_port "$CADDYFILE")" == "$backend_port" ]]; then
+      echo "==> Refreshed Caddy's public route without changing backend 127.0.0.1:${backend_port}"
+      return 0
+    fi
+  fi
+
+  echo "ERROR: refreshed Caddy config did not pass its public route check; restoring the exact prior file." >&2
+  if install -o root -g "$RUNNER_GROUP" -m 0664 "$previous" "$CADDYFILE" &&
+    systemctl reload caddy; then
+    live_backend_port="$(running_caddy_backend_port 2>/dev/null || true)"
+    persisted_backend_port="$(caddyfile_backend_port "$CADDYFILE" 2>/dev/null || true)"
+    if cmp -s "$previous" "$CADDYFILE" &&
+      [[ "$live_backend_port" == "$backend_port" && "$persisted_backend_port" == "$backend_port" ]]; then
+      echo "    exact prior Caddy config restored" >&2
+      return 1
+    fi
+  fi
+  echo "ERROR: prior Caddy config could not be confirmed; its backend process was left running." >&2
+  return 1
+)
+
+start_caddy_from_persisted_backend() (
+  local backend_port="$1" candidate previous live_backend_port="" was_enabled=0
+  candidate="$(mktemp)"
+  previous="$(mktemp)"
+  trap 'rm -f "$candidate" "$previous"' EXIT
+
+  cp "$CADDYFILE" "$previous" || return 1
+  render_caddy_backend_file "$backend_port" "$candidate" || return 1
+  if ! install -o root -g "$RUNNER_GROUP" -m 0664 "$candidate" "$CADDYFILE"; then
+    if ! install -o root -g "$RUNNER_GROUP" -m 0664 "$previous" "$CADDYFILE" ||
+      ! cmp -s "$previous" "$CADDYFILE"; then
+      echo "ERROR: failed stopped-Caddy install also could not restore the exact prior config." >&2
+    fi
+    return 1
+  fi
+  if systemctl is-enabled caddy >/dev/null 2>&1; then
+    was_enabled=1
+  fi
+
+  if systemctl restart caddy && wait_for_caddy_public "$PUBLIC_READY_ATTEMPTS"; then
+    live_backend_port="$(running_caddy_backend_port 2>/dev/null || true)"
+    if [[ "$live_backend_port" == "$backend_port" ]] && systemctl enable caddy >/dev/null; then
+      return 0
+    fi
+  fi
+
+  systemctl stop caddy >/dev/null 2>&1 || true
+  if ((was_enabled == 0)); then
+    systemctl disable caddy >/dev/null 2>&1 || {
+      echo "ERROR: stopped-Caddy recovery failed and the unit's prior disabled state could not be restored." >&2
+    }
+  fi
+  if ! install -o root -g "$RUNNER_GROUP" -m 0664 "$previous" "$CADDYFILE" ||
+    ! cmp -s "$previous" "$CADDYFILE"; then
+    echo "ERROR: stopped-Caddy recovery failed and its exact persisted config could not be restored." >&2
+  fi
+  return 1
+)
+
 restart_caddy_fallback() {
   local live_backend_port=""
   echo "==> Returning traffic to Caddy and the proven ${LEGACY_PORT} fallback" >&2
@@ -440,12 +566,30 @@ restart_caddy_fallback() {
     fi
     return 1
   fi
-  systemctl enable caddy >/dev/null || return 1
-  systemctl restart caddy || return 1
-  wait_for_app_port "$PUBLIC_PORT" "$PUBLIC_READY_ATTEMPTS" || return 1
-  live_backend_port="$(running_caddy_backend_port)" || return 1
-  [[ "$live_backend_port" == "$LEGACY_PORT" ]] || return 1
-  echo "    Caddy fallback restored" >&2
+  if systemctl enable caddy >/dev/null &&
+    systemctl restart caddy &&
+    wait_for_caddy_public "$PUBLIC_READY_ATTEMPTS"; then
+    live_backend_port="$(running_caddy_backend_port 2>/dev/null || true)"
+    if [[ "$live_backend_port" == "$LEGACY_PORT" ]]; then
+      echo "    Caddy fallback restored" >&2
+      return 0
+    fi
+  fi
+
+  # Caddy is the preferred fallback, but never discard the only process that
+  # can still own the public port merely because its restart or Host probe
+  # failed. Recreate an unpersisted pm2 candidate as the tertiary live path;
+  # the reboot dump continues to retain the proven 3003 fallback for Caddy.
+  echo "ERROR: Caddy could not prove the migration fallback; restoring an emergency pm2 process on ${PUBLIC_PORT}." >&2
+  systemctl stop caddy >/dev/null 2>&1 || true
+  if wait_for_port_free "$PUBLIC_PORT" "$PUBLIC_READY_ATTEMPTS" &&
+    start_pm2_app "$APP_NAME" "$PUBLIC_PORT" false &&
+    wait_for_app_port "$PUBLIC_PORT" "$MIGRATION_READY_ATTEMPTS"; then
+    echo "    emergency pm2 process is serving ${PUBLIC_PORT}; setup still requires attention" >&2
+  else
+    echo "ERROR: neither Caddy nor the emergency pm2 process could reclaim ${PUBLIC_PORT}." >&2
+  fi
+  return 1
 }
 
 restore_original_pm2() {
@@ -513,7 +657,7 @@ handoff_pm2_to_caddy() {
     return 1
   fi
 
-  if start_caddy && wait_for_app_port "$PUBLIC_PORT" "$PUBLIC_READY_ATTEMPTS"; then
+  if start_caddy && wait_for_caddy_public "$PUBLIC_READY_ATTEMPTS"; then
     live_backend_port="$(running_caddy_backend_port 2>/dev/null || true)"
   fi
   if [[ "$live_backend_port" != "$LEGACY_PORT" ]]; then
@@ -565,8 +709,12 @@ main() {
       echo "ERROR: persisted Caddy backend ${existing_backend_port} differs from live backend ${live_backend_port}." >&2
       return 1
     }
-    probe_app_port "$PUBLIC_PORT" || {
-      echo "ERROR: Caddy owns ${PUBLIC_PORT}, but the public app is not healthy." >&2
+    configure_caddy_service || {
+      echo "ERROR: Caddy is live but its service override could not be refreshed safely." >&2
+      return 1
+    }
+    refresh_running_caddy_config "$existing_backend_port" || {
+      echo "ERROR: Caddy owns ${PUBLIC_PORT}, but its public route could not be repaired and proved." >&2
       return 1
     }
     systemctl enable caddy >/dev/null || {
@@ -590,12 +738,13 @@ main() {
         show_listener "$PUBLIC_PORT"
         return 1
       fi
+      # Caddy is stopped and pm2 still owns the public port. Refresh the same
+      # persisted legacy backend before the guarded handoff starts Caddy.
+      render_legacy_caddyfile || return 1
       handoff_pm2_to_caddy || return 1
     else
-      start_caddy || return 1
-      wait_for_app_port "$PUBLIC_PORT" "$PUBLIC_READY_ATTEMPTS" || {
+      start_caddy_from_persisted_backend "$existing_backend_port" || {
         echo "ERROR: Caddy did not recover the healthy persisted backend." >&2
-        systemctl stop caddy >/dev/null 2>&1 || true
         return 1
       }
     fi

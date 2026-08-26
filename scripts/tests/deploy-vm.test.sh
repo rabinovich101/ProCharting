@@ -99,6 +99,18 @@ cat > "$TEST_ROOT/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${*: -1}"
 printf 'curl %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
+  "$url" == http://127.0.0.1:3000/* &&
+  "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
+  exit 0
+fi
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == host_matcher_empty &&
+  "$url" == http://127.0.0.1:3000/* &&
+  "$*" == *"--header Host: procharts.thefiscalwire.com"* &&
+  -f "${DEPLOY_TEST_ACTIVE_CADDYFILE:-}" ]] &&
+  grep -Fq 'http://127.0.0.1:3000 {' "$DEPLOY_TEST_ACTIVE_CADDYFILE"; then
+  exit 0
+fi
 case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
   *:http://127.0.0.1:2019/config/)
     printf '{"apps":{"http":{"servers":{"test":{"routes":[{"handle":[{"upstreams":[{"dial":"127.0.0.1:%s"}]}]}]}}}}}\n' \
@@ -163,6 +175,20 @@ export DEPLOY_TEST_EXPECTED_VERSION="us-${DEPLOY_TEST_EXPECTED_HASH:0:16}"
 
 # shellcheck source=../deploy-vm.sh
 source "$REPO_ROOT/scripts/deploy-vm.sh"
+
+# A generic app variable must not overwrite the internal Caddy Host after the
+# runtime env is sourced; only the namespaced operator setting is accepted.
+PUBLIC_HOST='invalid.example.test/path'
+unset PROCHARTS_PUBLIC_HOST
+configure_caddy_public_host
+[[ "$CADDY_PUBLIC_HOST" == procharts.thefiscalwire.com ]]
+PROCHARTS_PUBLIC_HOST='https://invalid.example.test'
+if configure_caddy_public_host; then
+  echo "Expected an invalid namespaced public Host to be rejected." >&2
+  exit 1
+fi
+unset PROCHARTS_PUBLIC_HOST
+configure_caddy_public_host
 
 assert_log_contains() {
   if ! grep -Fq -- "$1" "$DEPLOY_TEST_LOG"; then
@@ -406,8 +432,14 @@ if DEPLOY_TEST_CURL_MODE=wrong_snapshot deploy_market_data_service; then
 fi
 assert_log_contains "logs --tail=120 market-data"
 
+: > "$DEPLOY_TEST_LOG"
 MARKET_DATA_URL="http://127.0.0.1:8080"
 DEPLOY_TEST_CURL_MODE=healthy probe_deployed_app
+assert_log_contains "--header Host: procharts.thefiscalwire.com"
+if DEPLOY_TEST_CURL_MODE=empty_public probe_deployed_app; then
+  echo "Expected an empty public HTTP 200 response to fail deployment." >&2
+  exit 1
+fi
 if DEPLOY_TEST_CURL_MODE=app_universe_down probe_deployed_app; then
   echo "Expected the app proxy universe failure to fail deployment." >&2
   exit 1
@@ -423,6 +455,7 @@ PROCHARTS_MARKET_DATA_DEPLOY=off DEPLOY_TEST_CURL_MODE=app_universe_down probe_d
 # resolved into these script-level variables. Set those directly, as the
 # market-data cases above do.
 CADDYFILE="$TEST_ROOT/procharts.caddyfile"
+export DEPLOY_TEST_ACTIVE_CADDYFILE="$CADDYFILE"
 STATE_FILE="$TEST_ROOT/state/release"
 DRAIN_SECONDS=0
 APP_READY_ATTEMPTS=3
@@ -437,6 +470,42 @@ set_test_caddy_backend() {
 }
 
 set_test_caddy_backend 3003
+
+# Preflight repairs the exact production failure before migrations or service
+# mutation: persisted/live backend ports agree, but the old site label returns
+# an empty response for the Host cloudflared preserves.
+: > "$DEPLOY_TEST_LOG"
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e 's/__ACTIVE_PORT__/3003/g' "$CADDYFILE_TEMPLATE" > "$CADDYFILE"
+DEPLOY_TEST_CURL_MODE=host_matcher_empty preflight_release_target
+assert_log_contains "caddy reload"
+grep -Fq 'http://:3000 {' "$CADDYFILE"
+grep -Fq 'bind 127.0.0.1' "$CADDYFILE"
+! grep -Fq 'http://127.0.0.1:3000 {' "$CADDYFILE"
+assert_log_count 0 "docker pull"
+assert_log_count 0 "docker run"
+assert_log_count 0 "docker rm"
+
+# A same-backend candidate that reloads but fails its public probe restores the
+# exact preflight file and aborts before migrations or service/container work.
+: > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3003
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e 's/__ACTIVE_PORT__/3003/g' "$CADDYFILE_TEMPLATE" > "$CADDYFILE"
+cp "$CADDYFILE" "$TEST_ROOT/preflight-refresh.before"
+if DEPLOY_TEST_CURL_MODE=empty_public preflight_release_target; then
+  echo "Expected a failed public-route refresh to abort preflight." >&2
+  exit 1
+fi
+command cmp -s "$TEST_ROOT/preflight-refresh.before" "$CADDYFILE"
+[[ "$(cat "$DEPLOY_TEST_CADDY_STATE_FILE")" == 3003 ]]
+assert_log_count 2 "caddy reload"
+assert_log_count 0 "docker pull"
+assert_log_count 0 "docker run"
+assert_log_count 0 "docker rm"
+assert_log_count 0 "docker compose"
 
 assert_no_cutover() {
   if grep -Fq "caddy reload" "$DEPLOY_TEST_LOG"; then
@@ -484,8 +553,8 @@ assert_log_count 0 "docker "
 ensure_market_data_url_env
 ensure_scanner_url_env
 
-# First-cutover public failure: Caddy must return to the legacy backend, keep pm2,
-# and remove only the candidate container.
+# If the public route is unreachable even after exact-config failback, keep the
+# candidate alongside the legacy backend because traffic cannot be confirmed.
 : > "$DEPLOY_TEST_LOG"
 rm -f "$STATE_FILE"
 set_test_caddy_backend 3003
@@ -496,7 +565,7 @@ if DEPLOY_TEST_CURL_MODE=public_down DEPLOY_TEST_ACTIVE_SLOT=none deploy_app_blu
 fi
 unset DEPLOY_TEST_PM2_NAME
 assert_log_count 2 "caddy reload"
-assert_log_count 2 "docker rm -f procharts-app-blue"
+assert_log_count 1 "docker rm -f procharts-app-blue"
 if grep -Fq "pm2 delete" "$DEPLOY_TEST_LOG"; then
   echo "The legacy pm2 fallback was removed before the public cutover passed." >&2
   exit 1
@@ -505,6 +574,50 @@ if ! grep -Fq "reverse_proxy 127.0.0.1:3003" "$CADDYFILE"; then
   echo "Expected a failed first cutover to restore Caddy's legacy backend." >&2
   exit 1
 fi
+[[ ! -e "$STATE_FILE" ]]
+
+# Regression for Caddy's old `http://127.0.0.1:3000` site label: the loopback
+# Host looked healthy while the production Host returned an empty HTTP 200.
+# The public-host gate must restore the exact known-good config, re-probe it,
+# keep pm2, and remove only the candidate.
+: > "$DEPLOY_TEST_LOG"
+rm -f "$STATE_FILE"
+set_test_caddy_backend 3003
+GOOD_CADDYFILE_TEMPLATE="$CADDYFILE_TEMPLATE"
+GOOD_CADDYFILE="$TEST_ROOT/caddy-good.before"
+BAD_CADDYFILE_TEMPLATE="$TEST_ROOT/caddy-host-matcher.tmpl"
+cp "$CADDYFILE" "$GOOD_CADDYFILE"
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  "$GOOD_CADDYFILE_TEMPLATE" > "$BAD_CADDYFILE_TEMPLATE"
+sed 's/__ACTIVE_PORT__/3003/g' "$BAD_CADDYFILE_TEMPLATE" > "$CADDYFILE"
+loopback_page="$(DEPLOY_TEST_CURL_MODE=host_matcher_empty curl -fsS "http://127.0.0.1:3000/")"
+[[ -n "$loopback_page" ]]
+public_page="$(DEPLOY_TEST_CURL_MODE=host_matcher_empty curl -fsS \
+  --header 'Host: procharts.thefiscalwire.com' "http://127.0.0.1:3000/")"
+[[ -z "$public_page" ]]
+cp "$GOOD_CADDYFILE" "$CADDYFILE"
+: > "$DEPLOY_TEST_LOG"
+CADDYFILE_TEMPLATE="$BAD_CADDYFILE_TEMPLATE"
+export DEPLOY_TEST_PM2_NAME=procharts-demo
+if DEPLOY_TEST_CURL_MODE=host_matcher_empty DEPLOY_TEST_ACTIVE_SLOT=none deploy_app_blue_green; then
+  echo "Expected an empty production-Host response to fail the first release." >&2
+  exit 1
+fi
+unset DEPLOY_TEST_PM2_NAME
+CADDYFILE_TEMPLATE="$GOOD_CADDYFILE_TEMPLATE"
+assert_log_contains "--header Host: procharts.thefiscalwire.com"
+assert_log_count 2 "caddy reload"
+assert_log_count 2 "docker rm -f procharts-app-blue"
+assert_log_count 0 "docker rm -f procharts-app-green"
+if grep -Fq "pm2 delete" "$DEPLOY_TEST_LOG"; then
+  echo "The legacy pm2 fallback was removed after an empty production-Host response." >&2
+  exit 1
+fi
+[[ ! -e "$STATE_FILE" ]]
+command cmp -s "$GOOD_CADDYFILE" "$CADDYFILE"
+grep -Fq "reverse_proxy 127.0.0.1:3003" "$CADDYFILE"
+[[ "$(cat "$DEPLOY_TEST_CADDY_STATE_FILE")" == 3003 ]]
 
 # A 200 public path is insufficient: it must be the candidate SHA rather than a
 # stale backend that still happens to serve healthy pages.
@@ -535,9 +648,14 @@ assert_log_contains "--publish 127.0.0.1:3001:3000"
 assert_log_contains "caddy adapt"
 assert_log_contains "caddy reload"
 assert_log_contains "pm2 delete procharts-demo"
-assert_log_before "curl -fsS http://127.0.0.1:3000/" "pm2 delete procharts-demo"
+assert_log_before "curl -fsS --max-time 10 --header Host: procharts.thefiscalwire.com http://127.0.0.1:3000/" "pm2 delete procharts-demo"
 if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
   echo "Expected the rendered Caddyfile to point at the blue slot port." >&2
+  exit 1
+fi
+if ! grep -Fq 'http://:3000 {' "$CADDYFILE" ||
+  ! grep -Fq 'bind 127.0.0.1' "$CADDYFILE"; then
+  echo "Expected Caddy to accept the public Host only on its loopback listener." >&2
   exit 1
 fi
 

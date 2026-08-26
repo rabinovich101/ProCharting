@@ -26,6 +26,30 @@ source "$REPO_ROOT/scripts/setup-vm-caddy.sh"
 # the same runtime env file as the old deployment.
 eval "$(declare -f start_pm2_app | sed '1s/start_pm2_app/original_start_pm2_app/')"
 eval "$(declare -f stop_pm2_app | sed '1s/stop_pm2_app/original_stop_pm2_app/')"
+eval "$(declare -f probe_caddy_public | sed '1s/probe_caddy_public/original_probe_caddy_public/')"
+
+# The real probe must exercise the Host header cloudflared preserves and must
+# reject Caddy's misleading empty-200 response for an unmatched site route.
+PROBE_CURL_LOG="$TEST_ROOT/probe-curl.log"
+PROBE_CURL_BODY=""
+curl() {
+  printf '%s\n' "$*" >> "$PROBE_CURL_LOG"
+  printf '%s' "$PROBE_CURL_BODY"
+}
+if original_probe_caddy_public; then
+  echo "Expected an empty HTTP 200 body to fail the public app probe." >&2
+  exit 1
+fi
+PROBE_CURL_BODY='not-json'
+if original_probe_caddy_public; then
+  echo "Expected an invalid health payload to fail the public app probe." >&2
+  exit 1
+fi
+PROBE_CURL_BODY='{"status":"ok"}'
+original_probe_caddy_public
+grep -Fq -- "--header Host: ${CADDY_PUBLIC_HOST}" "$PROBE_CURL_LOG"
+grep -Fq -- "http://127.0.0.1:${PUBLIC_PORT}/api/health" "$PROBE_CURL_LOG"
+unset -f curl
 
 LOG="$TEST_ROOT/events.log"
 PUBLIC_OWNER=pm2
@@ -39,15 +63,20 @@ LEGACY_HEALTH=0
 LEGACY_START_HEALTH=1
 PUBLIC_PM2_HEALTH=1
 CADDY_PUBLIC_HEALTH=1
+CADDY_LOOPBACK_HEALTH=1
 BLUE_HEALTH=1
 RUNNING_CADDY_PORT="$BLUE_PORT"
 START_CADDY_MODE=healthy
 START_ORIGINAL_MODE=healthy
 CADDY_RESTARTS=0
+CADDY_RELOADS=0
+CADDY_ENABLED=0
+RELOAD_CADDY_MODE=healthy
 DISABLE_CADDY_MODE=healthy
 PUBLIC_PM2_OWNS=1
 LEGACY_PM2_OWNS=1
 INSTALL_MODE=healthy
+INSTALL_CALLS=0
 
 log_event() {
   printf '%s\n' "$*" >> "$LOG"
@@ -81,7 +110,7 @@ probe_app_port() {
   case "$1" in
     "$PUBLIC_PORT")
       if [[ "$PUBLIC_OWNER" == caddy ]]; then
-        [[ "$CADDY_PUBLIC_HEALTH" -eq 1 ]]
+        [[ "$CADDY_LOOPBACK_HEALTH" -eq 1 ]]
       else
         [[ "$PUBLIC_OWNER" == pm2 && "$PUBLIC_PM2_HEALTH" -eq 1 ]]
       fi
@@ -90,6 +119,16 @@ probe_app_port() {
     "$BLUE_PORT") [[ "$BLUE_HEALTH" -eq 1 ]] ;;
     *) return 1 ;;
   esac
+}
+
+probe_caddy_public() {
+  [[ "$PUBLIC_OWNER" == caddy ]] || return 1
+  if [[ "$CADDY_PUBLIC_HEALTH" == config ]]; then
+    grep -Fq 'http://:3000 {' "$CADDYFILE" &&
+      grep -Fq 'bind 127.0.0.1' "$CADDYFILE"
+    return
+  fi
+  [[ "$CADDY_PUBLIC_HEALTH" -eq 1 ]]
 }
 
 pm2_process_exists() {
@@ -181,15 +220,27 @@ repair_caddy_log_file() {
 
 install() {
   local source_file="${*: -2:1}" destination="${*: -1}"
+  INSTALL_CALLS=$((INSTALL_CALLS + 1))
   log_event "install $*"
-  [[ "$INSTALL_MODE" == healthy ]] || return 1
+  if [[ "$INSTALL_MODE" == fail ]]; then
+    return 1
+  fi
   command cp "$source_file" "$destination"
   command chmod 0664 "$destination"
+  if [[ "$INSTALL_MODE" == fail_once_partial && "$INSTALL_CALLS" -eq 1 ]]; then
+    return 1
+  fi
 }
 
 systemctl() {
   log_event "systemctl $*"
   case "$1" in
+    enable)
+      CADDY_ENABLED=1
+      ;;
+    is-enabled)
+      [[ "$CADDY_ENABLED" -eq 1 ]]
+      ;;
     restart)
       CADDY_RESTARTS=$((CADDY_RESTARTS + 1))
       if [[ "$START_CADDY_MODE" == healthy ||
@@ -200,11 +251,21 @@ systemctl() {
       fi
       return 1
       ;;
+    reload)
+      CADDY_RELOADS=$((CADDY_RELOADS + 1))
+      if [[ "$RELOAD_CADDY_MODE" == fail ||
+        ("$RELOAD_CADDY_MODE" == fail_once && "$CADDY_RELOADS" -eq 1) ]]; then
+        return 1
+      fi
+      [[ "$PUBLIC_OWNER" == caddy ]] || return 1
+      RUNNING_CADDY_PORT="$(caddyfile_backend_port "$CADDYFILE")"
+      ;;
     stop)
       [[ "$PUBLIC_OWNER" != caddy ]] || PUBLIC_OWNER=free
       ;;
     disable)
       [[ "$DISABLE_CADDY_MODE" == healthy ]] || return 1
+      CADDY_ENABLED=0
       ;;
   esac
 }
@@ -231,15 +292,20 @@ reset_case() {
   LEGACY_START_HEALTH=1
   PUBLIC_PM2_HEALTH=1
   CADDY_PUBLIC_HEALTH=1
+  CADDY_LOOPBACK_HEALTH=1
   BLUE_HEALTH=1
   RUNNING_CADDY_PORT="$BLUE_PORT"
   START_CADDY_MODE=healthy
   START_ORIGINAL_MODE=healthy
   CADDY_RESTARTS=0
+  CADDY_RELOADS=0
+  CADDY_ENABLED=0
+  RELOAD_CADDY_MODE=healthy
   DISABLE_CADDY_MODE=healthy
   PUBLIC_PM2_OWNS=1
   LEGACY_PM2_OWNS=1
   INSTALL_MODE=healthy
+  INSTALL_CALLS=0
 }
 
 assert_log_contains() {
@@ -289,6 +355,8 @@ assert_log_contains "chown caddy:caddy $CADDY_LOG_DIR"
 assert_log_contains "repair-caddy-log $CADDY_LOG_FILE"
 assert_log_contains "systemctl daemon-reload"
 grep -Fq "reverse_proxy 127.0.0.1:${LEGACY_PORT}" "$CADDYFILE"
+grep -Fq 'http://:3000 {' "$CADDYFILE"
+grep -Fq 'bind 127.0.0.1' "$CADDYFILE"
 grep -Fq "ExecStart=/usr/bin/caddy run --config ${CADDYFILE}" "$CADDY_OVERRIDE"
 [[ "$PUBLIC_OWNER" == caddy && "$OLD_PM2" -eq 0 && "$LEGACY_PM2" -eq 1 ]]
 
@@ -353,6 +421,19 @@ assert_log_contains "systemctl disable caddy"
 assert_before "systemctl disable caddy" "stop-pm2 $LEGACY_APP_NAME"
 [[ "$PUBLIC_OWNER" == pm2 && "$OLD_PM2" -eq 1 && "$LEGACY_PM2" -eq 0 ]]
 
+# A loopback-only success is not enough after Caddy starts: cloudflared keeps
+# the production Host, so an empty/unmatched public route must restore pm2.
+reset_case
+CADDY_PUBLIC_HEALTH=0
+if main; then
+  echo "Expected a broken public Host route to fail setup after rollback." >&2
+  exit 1
+fi
+assert_before "systemctl restart caddy" "start-pm2 $APP_NAME $PUBLIC_PORT"
+assert_log_contains "systemctl disable caddy"
+[[ "$CADDY_LOOPBACK_HEALTH" -eq 1 ]]
+[[ "$PUBLIC_OWNER" == pm2 && "$OLD_PM2" -eq 1 && "$LEGACY_PM2" -eq 0 ]]
+
 # If Caddy cannot be disabled after rollback, keep the healthy 3003 process in
 # the pm2 dump so either boot-time port winner still has a working backend.
 reset_case
@@ -407,6 +488,124 @@ fi
 assert_log_contains "pm2-save 3"
 assert_log_absent "systemctl disable caddy"
 
+# If that fallback Caddy restart itself cannot serve the production Host, stop
+# it and recreate the healthy pm2 candidate instead of discarding both paths.
+reset_case
+START_CADDY_MODE=fail_once
+PM2_SAVE_FAIL_AT=3
+CADDY_PUBLIC_HEALTH=0
+if main; then
+  echo "Expected an unproved fallback Caddy route to keep setup failed." >&2
+  exit 1
+fi
+[[ "$PUBLIC_OWNER" == pm2 && "$OLD_PM2" -eq 1 && "$LEGACY_PM2" -eq 1 ]]
+[[ "$PERSISTED_OLD_PM2" -eq 0 && "$PERSISTED_LEGACY_PM2" -eq 1 ]]
+assert_log_contains "systemctl stop caddy"
+assert_log_count 2 "start-pm2 $APP_NAME $PUBLIC_PORT env=$ENV_FILE persist=false"
+
+# Same-backend repair is transactional even when the candidate reload fails.
+# The exact old Host-matcher file and its live backend remain untouched.
+reset_case
+PUBLIC_OWNER=caddy
+OLD_PM2=0
+LEGACY_PM2=0
+CADDY_ENABLED=1
+RUNNING_CADDY_PORT="$BLUE_PORT"
+mkdir -p "$(dirname "$CADDYFILE")"
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+command cp "$CADDYFILE" "$TEST_ROOT/repair-reload.before"
+CADDY_PUBLIC_HEALTH=config
+RELOAD_CADDY_MODE=fail_once
+if refresh_running_caddy_config "$BLUE_PORT"; then
+  echo "Expected a failed same-backend Caddy reload to fail repair." >&2
+  exit 1
+fi
+command cmp -s "$TEST_ROOT/repair-reload.before" "$CADDYFILE"
+[[ "$RUNNING_CADDY_PORT" == "$BLUE_PORT" ]]
+assert_log_count 2 "systemctl reload caddy"
+assert_log_absent "start-pm2"
+assert_log_absent "stop-pm2"
+
+# A candidate that reloads but fails its public Host probe gets the same exact
+# rollback; it is never enough that the backend port stayed constant.
+reset_case
+PUBLIC_OWNER=caddy
+OLD_PM2=0
+LEGACY_PM2=0
+CADDY_ENABLED=1
+RUNNING_CADDY_PORT="$BLUE_PORT"
+mkdir -p "$(dirname "$CADDYFILE")"
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+command cp "$CADDYFILE" "$TEST_ROOT/repair-probe.before"
+CADDY_PUBLIC_HEALTH=0
+if refresh_running_caddy_config "$BLUE_PORT"; then
+  echo "Expected a failed same-backend public probe to fail repair." >&2
+  exit 1
+fi
+command cmp -s "$TEST_ROOT/repair-probe.before" "$CADDYFILE"
+[[ "$RUNNING_CADDY_PORT" == "$BLUE_PORT" ]]
+assert_log_count 2 "systemctl reload caddy"
+assert_log_absent "start-pm2"
+assert_log_absent "stop-pm2"
+
+# If even the exact-file reload cannot be confirmed, setup says the state is
+# ambiguous and still leaves every backend process alone.
+reset_case
+PUBLIC_OWNER=caddy
+OLD_PM2=0
+LEGACY_PM2=0
+CADDY_ENABLED=1
+RUNNING_CADDY_PORT="$BLUE_PORT"
+mkdir -p "$(dirname "$CADDYFILE")"
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+command cp "$CADDYFILE" "$TEST_ROOT/repair-ambiguous.before"
+CADDY_PUBLIC_HEALTH=config
+RELOAD_CADDY_MODE=fail
+if refresh_running_caddy_config "$BLUE_PORT" 2> "$TEST_ROOT/repair-ambiguous.err"; then
+  echo "Expected an unconfirmed same-backend rollback to fail repair." >&2
+  exit 1
+fi
+grep -Fq 'prior Caddy config could not be confirmed' "$TEST_ROOT/repair-ambiguous.err"
+command cmp -s "$TEST_ROOT/repair-ambiguous.before" "$CADDYFILE"
+[[ "$RUNNING_CADDY_PORT" == "$BLUE_PORT" ]]
+assert_log_absent "start-pm2"
+assert_log_absent "stop-pm2"
+
+# A stopped-Caddy candidate install may fail after modifying the destination.
+# Its pre-install snapshot must survive and be restored byte-for-byte.
+reset_case
+PUBLIC_OWNER=free
+OLD_PM2=0
+LEGACY_PM2=0
+mkdir -p "$(dirname "$CADDYFILE")"
+sed "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+command cp "$CADDYFILE" "$TEST_ROOT/stopped-install.before"
+INSTALL_MODE=fail_once_partial
+if start_caddy_from_persisted_backend "$BLUE_PORT"; then
+  echo "Expected a partial stopped-Caddy config install to fail." >&2
+  exit 1
+fi
+command cmp -s "$TEST_ROOT/stopped-install.before" "$CADDYFILE"
+assert_log_absent "systemctl restart caddy"
+
+# The occupied-port legacy recovery branch uses the same exact-file guarantee.
+reset_case
+mkdir -p "$(dirname "$CADDYFILE")"
+sed "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+command cp "$CADDYFILE" "$TEST_ROOT/legacy-install.before"
+INSTALL_MODE=fail_once_partial
+if render_legacy_caddyfile; then
+  echo "Expected a partial legacy Caddyfile install to fail." >&2
+  exit 1
+fi
+command cmp -s "$TEST_ROOT/legacy-install.before" "$CADDYFILE"
+
 # A post-release rerun validates the persisted backend but never rewrites it to
 # the now-dead migration port and never touches pm2.
 reset_case
@@ -423,6 +622,33 @@ assert_log_absent "stop-pm2"
 assert_log_absent "start-pm2"
 assert_log_absent "systemctl restart caddy"
 assert_log_contains "systemctl enable caddy"
+
+# The exact production incident is self-healing: an old Host-matcher config has
+# a healthy backend and matching live port, but the production Host is blank.
+# Setup rewrites the same backend through the current template and reloads it.
+: > "$LOG"
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+CADDY_PUBLIC_HEALTH=config
+main
+assert_log_contains "systemctl reload caddy"
+grep -Fq 'http://:3000 {' "$CADDYFILE"
+grep -Fq 'bind 127.0.0.1' "$CADDYFILE"
+! grep -Fq 'http://127.0.0.1:3000 {' "$CADDYFILE"
+[[ "$RUNNING_CADDY_PORT" == "$BLUE_PORT" ]]
+CADDY_PUBLIC_HEALTH=1
+
+# The idempotent branch also exercises the public Host. A healthy backend and
+# loopback route must not hide Caddy returning an unmatched empty response.
+: > "$LOG"
+CADDY_PUBLIC_HEALTH=0
+if main; then
+  echo "Expected a broken public Host route to fail an idempotent setup check." >&2
+  exit 1
+fi
+assert_log_absent "systemctl enable caddy"
+CADDY_PUBLIC_HEALTH=1
 
 # A healthy persisted slot and a healthy but different live Caddy slot is still
 # ambiguous; setup must not bless that state as reboot-safe.
@@ -447,6 +673,37 @@ assert_log_contains "repair-caddy-log $CADDY_LOG_FILE"
 assert_log_absent "start-pm2"
 assert_log_absent "stop-pm2"
 [[ "$PUBLIC_OWNER" == caddy ]]
+
+# A stopped service with the old Host matcher is upgraded on disk before Caddy
+# starts, and the same persisted backend remains selected.
+: > "$LOG"
+PUBLIC_OWNER=free
+sed -e 's|http://:3000 {|http://127.0.0.1:3000 {|' \
+  -e '/^[[:space:]]*bind 127[.]0[.]0[.]1$/d' \
+  -e "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+CADDY_PUBLIC_HEALTH=config
+main
+assert_log_contains "systemctl restart caddy"
+grep -Fq 'http://:3000 {' "$CADDYFILE"
+grep -Fq 'bind 127.0.0.1' "$CADDYFILE"
+[[ "$PUBLIC_OWNER" == caddy && "$RUNNING_CADDY_PORT" == "$BLUE_PORT" ]]
+CADDY_PUBLIC_HEALTH=1
+
+# Recovery must prove the public Host after restarting a stopped Caddy, not
+# merely accept the same backend through Caddy's loopback Host route.
+: > "$LOG"
+PUBLIC_OWNER=free
+CADDY_PUBLIC_HEALTH=0
+CADDY_ENABLED=0
+if main; then
+  echo "Expected stopped-Caddy recovery to reject a broken public Host route." >&2
+  exit 1
+fi
+assert_log_contains "systemctl restart caddy"
+assert_log_contains "systemctl stop caddy"
+assert_log_contains "systemctl disable caddy"
+[[ "$CADDY_LOOPBACK_HEALTH" -eq 1 && "$PUBLIC_OWNER" == free && "$CADDY_ENABLED" -eq 0 ]]
+CADDY_PUBLIC_HEALTH=1
 
 # Exercise the real pm2 command builder with a recorder: the runner command must
 # receive /etc-style runtime config before starting the migration process.

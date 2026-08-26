@@ -15,7 +15,12 @@
 	}
 }
 
-http://127.0.0.1:3000 {
+# cloudflared preserves the public Host header. A site address containing
+# 127.0.0.1 would therefore miss the route and Caddy would return an empty 200.
+# Match any Host, but keep the listener itself reachable only on loopback.
+http://:3000 {
+	bind 127.0.0.1
+
 	# Long-lived SSE (/api/stocks/stream) must never be cut short by a proxy
 	# read timeout, and must not be buffered.
 	reverse_proxy 127.0.0.1:__ACTIVE_PORT__ {
