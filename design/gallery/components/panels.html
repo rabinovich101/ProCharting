@@ -31,11 +31,11 @@
             <span>Symbol</span><span>Last · Chg%</span>
           </div>
           <div class="pc-panel-row is-selected"><span style="font-weight: var(--type-body-dense-strong-weight);">BTCUSDT</span><span class="num up">64,772.1 · +0.87%</span></div>
-          <div class="pc-panel-row is-hover"><span style="font-weight: var(--type-body-dense-strong-weight);">ETHUSDT</span><span class="num down">3,390.6 · −0.65%</span></div>
-          <div class="pc-panel-row"><span style="font-weight: var(--type-body-dense-strong-weight);">SOLUSDT</span><span class="num up">188.42 · +2.31%</span></div>
-          <div class="pc-panel-row"><span style="font-weight: var(--type-body-dense-strong-weight);">AAPL</span><span class="num down">228.16 · −0.12%</span></div>
+          <div class="pc-panel-row is-hover"><span style="font-weight: var(--type-body-dense-strong-weight);">ETHUSDT</span><span class="num down">3,390.6 · −0.65%</span><button class="pc-row-action" type="button" aria-label="Remove ETHUSDT from list">🗑</button></div>
+          <div class="pc-panel-row"><span style="font-weight: var(--type-body-dense-strong-weight);">SOLUSDT</span><span class="num up">188.42 · +2.31%</span><button class="pc-row-action" type="button" aria-label="Remove SOLUSDT from list">🗑</button></div>
+          <div class="pc-panel-row"><span style="font-weight: var(--type-body-dense-strong-weight);">AAPL</span><span class="num down">228.16 · −0.12%</span><button class="pc-row-action" type="button" aria-label="Remove AAPL from list">🗑</button></div>
         </div>
-        <span class="spec-tag">selected row: accent-soft + 2px accent left edge · hover: surface-2</span>
+        <span class="spec-tag">selected row: accent-soft + 2px accent left edge · hover: surface-2 + remove action</span>
       </div>
 
       <div class="spec-item">
@@ -47,6 +47,34 @@
       </div>
     </div>
     <p class="spec-note">Docked chrome never rounds and never shadows — 1px border-subtle seams only. Header 16/720 with 20px icon ghosts.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>panel row — hover-revealed remove</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-panel" style="width: 260px;">
+          <div class="pc-panel-row"><span style="font-weight: var(--type-body-dense-strong-weight);">SOLUSDT</span><span class="num up">188.42 · +2.31%</span><button class="pc-row-action" type="button" aria-label="Remove">🗑</button></div>
+        </div>
+        <span class="spec-tag">rest — the action is not in the flow</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-panel" style="width: 260px;">
+          <div class="pc-panel-row is-hover"><span style="font-weight: var(--type-body-dense-strong-weight);">SOLUSDT</span><span class="num up">188.42 · +2.31%</span><button class="pc-row-action" type="button" aria-label="Remove">🗑</button></div>
+        </div>
+        <span class="spec-tag">row hover — 20px ghost overlays the right edge</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-panel" style="width: 260px;">
+          <div class="pc-panel-row is-hover"><span style="font-weight: var(--type-body-dense-strong-weight);">SOLUSDT</span><span class="num up">188.42 · +2.31%</span><button class="pc-row-action is-hover" type="button" aria-label="Remove">🗑</button></div>
+        </div>
+        <span class="spec-tag">action hover — surface-3 fill, ink turns counter-accent</span>
+      </div>
+    </div>
+    <p class="spec-note">A destructive row action never takes a grid track — the watchlist row is a fixed
+      column template, so the button is absolutely positioned over the last column and only appears on row
+      hover or its own keyboard focus. Ink is muted at rest and turns <code>--negative</code> on hover: the
+      counter-accent is the system's only "this destroys something" signal.</p>
   </section>
 
 <script src="../preview.js"></script>

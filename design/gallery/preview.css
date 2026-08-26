@@ -855,6 +855,34 @@ html, body {
 .pc-panel-row .num { font-family: var(--font-mono); font-size: var(--type-control-size); }
 .pc-panel-row .num.up { color: var(--positive); }
 .pc-panel-row .num.down { color: var(--negative); }
+
+/* Row-scoped destructive action (watchlist "remove from list"). The row is a fixed
+   grid, so the button overlays the right edge instead of taking a track — same
+   construction the object tree already uses for its per-row eye/trash actions. It
+   stays out of the flow until the row is hovered or the button itself is focused,
+   so a keyboard user can still reach it. */
+.pc-row-action {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: none;
+  height: 20px;
+  justify-content: center;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+}
+.pc-panel-row:hover .pc-row-action,
+.pc-panel-row.is-hover .pc-row-action,
+.pc-row-action:focus-visible { display: inline-flex; }
+.pc-row-action:hover,
+.pc-row-action.is-hover { background: var(--surface-3); color: var(--negative); }
+.pc-row-action:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
 .pc-panel-empty {
   color: var(--text-muted);
   font-size: var(--type-control-size);

@@ -8633,6 +8633,51 @@ button.watchlist-advanced-row:hover {
   position: absolute;
 }
 
+/*
+  Remove-from-list. The row is itself a <button>, so the control cannot be nested in
+  it — it is a sibling inside `.wb-row-wrap`, absolutely positioned over the row's
+  right edge. It must not take a grid track either: `.wb-row`'s template is computed
+  from the user's column widths, and a new child would shift every column.
+  DESIGN.md § Panels → Row action.
+*/
+.wb-row-wrap {
+  position: relative;
+}
+
+/* The overlay sits outside the row button, so pointing at it would otherwise drop
+   the row's own hover fill and make the row flicker as you reach for the ghost. */
+.wb-row-wrap:hover .wb-row {
+  background: var(--wb-hover);
+}
+
+.wb-row-remove {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--wb-muted);
+  cursor: pointer;
+  display: none;
+  height: 20px;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+}
+
+.wb-row-wrap:hover .wb-row-remove,
+.wb-row-remove:focus-visible {
+  display: inline-flex;
+}
+
+.wb-row-remove:hover {
+  background: var(--wb-active);
+  color: var(--wb-down);
+}
+
 .wb-row .wb-col-num {
   color: var(--wb-text);
   text-align: right;

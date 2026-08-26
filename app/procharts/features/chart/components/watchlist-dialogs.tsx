@@ -38,7 +38,8 @@ interface WatchlistAdvancedViewProps {
   watchlistAdvancedSort: WatchlistAdvancedSort | null;
   toggleWatchlistAdvancedSort: (column: WatchlistSortColumn) => void;
   toggleWatchlistShare: () => void;
-  resolveSymbolSearchOption: (symbol: string) => SymbolSearchOption | undefined;
+  /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
+  resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
   resolveWatchlistQuote: (symbol: string) => WatchlistQuote | null;
   selectSymbolSearchOption: (nextSymbol: string) => void;
   closeWatchlistAdvancedView: () => void;
@@ -196,7 +197,7 @@ export function WatchlistAdvancedView({
   watchlistAdvancedSort,
   toggleWatchlistAdvancedSort,
   toggleWatchlistShare,
-  resolveSymbolSearchOption,
+  resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
   selectSymbolSearchOption,
   closeWatchlistAdvancedView,
@@ -211,7 +212,7 @@ export function WatchlistAdvancedView({
         onMouseDown={(event) => event.stopPropagation()}
       >
         {(() => {
-          const resolveOption = resolveSymbolSearchOption;
+          const resolveOption = resolveWatchlistSymbolOption;
 
           type AdvancedRow = {
             section: string;
@@ -223,7 +224,6 @@ export function WatchlistAdvancedView({
           for (const section of activeWatchlistList.sections) {
             for (const symbol of section.symbols) {
               const option = resolveOption(symbol);
-              if (!option) continue;
               rows.push({ section: section.name, symbol, option, quote: resolveWatchlistQuote(symbol) });
             }
           }

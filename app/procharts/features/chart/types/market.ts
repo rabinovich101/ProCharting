@@ -29,6 +29,13 @@ export type SymbolSearchCategory =
   | 'economy'
   | 'options';
 
+/**
+ * What picking a result means. The same dialog serves the toolbar and quick-action
+ * palette (`chart` — swap the charted symbol and close) and the watchlist's "+"
+ * (`watchlist` — append to the active list and stay open for the next one).
+ */
+export type SymbolSearchMode = 'chart' | 'watchlist';
+
 export interface SymbolSearchOption {
   symbol: string;
   base: string;
