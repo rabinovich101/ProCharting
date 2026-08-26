@@ -5,15 +5,20 @@
 #   sudo bash scripts/setup-vm-caddy.sh
 #
 # Idempotent — safe to re-run. It installs Caddy and gives it the public port the
-# Cloudflare Tunnel already targets, with the app moved to the blue slot behind
-# it. The order is chosen so the site keeps serving throughout: the app must be
-# answering on the blue slot BEFORE Caddy claims the public port, or the tunnel
-# briefly points at nothing.
+# Cloudflare Tunnel already targets, with the existing app moved behind it. The
+# order is chosen so the site keeps serving throughout: the app must be
+# answering on its migration port BEFORE Caddy claims the public port, or the
+# tunnel briefly points at nothing.
 set -euo pipefail
 
 RUNNER_GROUP="${PROCHARTS_RUNNER_GROUP:-ooo}"
 PUBLIC_PORT="${PROCHARTS_PORT:-3000}"
 BLUE_PORT="${PROCHARTS_BLUE_PORT:-3001}"
+# The outgoing pm2 app gets its OWN port, deliberately not a slot port. Parking
+# it on the blue slot would make the first blue-green deploy pick blue, try to
+# publish a port pm2 already holds, and fail. From this port it keeps serving
+# through Caddy until the first release cuts away from it.
+LEGACY_PORT="${PROCHARTS_LEGACY_PORT:-3003}"
 CADDYFILE="${PROCHARTS_CADDYFILE:-/etc/caddy/procharts.caddyfile}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPLATE="$ROOT_DIR/infra/proxy/Caddyfile.tmpl"
@@ -35,20 +40,31 @@ echo "==> Installing Caddy"
 if command -v caddy >/dev/null 2>&1; then
   echo "    already installed: $(caddy version | head -1)"
 else
+  # Caddy's documented apt install, verbatim. The sources list is fetched rather
+  # than hardcoded so it tracks the distro; Ubuntu uses the same Cloudsmith path
+  # as Debian. The two `chmod o+r` calls matter — apt reads these as `_apt` and
+  # silently fails to see them otherwise.
   apt-get update -qq
   apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg
-  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' |
     gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-  echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" \
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
     > /etc/apt/sources.list.d/caddy-stable.list
+  chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  chmod o+r /etc/apt/sources.list.d/caddy-stable.list
   apt-get update -qq
   apt-get install -y -qq caddy
 fi
 
-echo "==> Rendering $CADDYFILE for the blue slot (127.0.0.1:${BLUE_PORT})"
+command -v caddy >/dev/null 2>&1 || {
+  echo "Caddy install did not produce a caddy binary." >&2
+  exit 1
+}
+
+echo "==> Rendering $CADDYFILE for the outgoing app (127.0.0.1:${LEGACY_PORT})"
 mkdir -p "$(dirname "$CADDYFILE")" /var/log/caddy
 chown caddy:caddy /var/log/caddy 2>/dev/null || true
-sed "s/__ACTIVE_PORT__/${BLUE_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
+sed "s/__ACTIVE_PORT__/${LEGACY_PORT}/g" "$TEMPLATE" > "$CADDYFILE"
 # The deploy rewrites this file on every cutover, so the runner's group needs
 # write access. Not world-writable, and it holds no secrets.
 chown root:"$RUNNER_GROUP" "$CADDYFILE"
@@ -68,6 +84,10 @@ UNIT
 systemctl daemon-reload
 
 echo "==> Checking the public port is free for Caddy"
+command -v ss >/dev/null 2>&1 || {
+  echo "ERROR: 'ss' (iproute2) is required to confirm ${PUBLIC_PORT} is free before Caddy binds it." >&2
+  exit 1
+}
 if ss -ltn "sport = :${PUBLIC_PORT}" 2>/dev/null | grep -q LISTEN; then
   echo
   echo "    ${PUBLIC_PORT} is still in use — almost certainly the current pm2 app."
@@ -75,14 +95,16 @@ if ss -ltn "sport = :${PUBLIC_PORT}" 2>/dev/null | grep -q LISTEN; then
   cat <<NEXT
 
     Caddy was installed and configured but NOT started, so the site keeps
-    serving exactly as it does now. To finish, move the app to the blue slot as
-    the Actions runner user (NOT root), then re-run this script:
+    serving exactly as it does now. To finish, move the app to its migration
+    port as the Actions runner user (NOT root), then re-run this script.
+    ${LEGACY_PORT} is deliberately not a slot port, so the first blue-green
+    release can take ${BLUE_PORT} without a collision:
 
       pm2 delete procharts-app
       cd ${ROOT_DIR}/app/procharts
-      pm2 start npm --name procharts-app --time -- start -- -H 127.0.0.1 -p ${BLUE_PORT}
+      pm2 start npm --name procharts-app --time -- start -- -H 127.0.0.1 -p ${LEGACY_PORT}
       pm2 save
-      curl -fsS http://127.0.0.1:${BLUE_PORT}/api/health   # confirm before continuing
+      curl -fsS http://127.0.0.1:${LEGACY_PORT}/   # confirm before continuing
 
       sudo bash ${ROOT_DIR}/scripts/setup-vm-caddy.sh
 
@@ -97,11 +119,11 @@ sleep 2
 systemctl --no-pager --lines=5 status caddy || true
 
 echo
-if curl -fsS --max-time 5 "http://127.0.0.1:${PUBLIC_PORT}/api/health" >/dev/null 2>&1; then
-  echo "==> Caddy is serving the blue slot through ${PUBLIC_PORT}."
+if curl -fsS --max-time 5 "http://127.0.0.1:${PUBLIC_PORT}/" >/dev/null 2>&1; then
+  echo "==> Caddy is serving the outgoing app through ${PUBLIC_PORT}."
 else
   echo "WARNING: Caddy is up but ${PUBLIC_PORT} did not answer /api/health." >&2
-  echo "         Check that something is listening on ${BLUE_PORT}." >&2
+  echo "         Check that something is listening on ${LEGACY_PORT}." >&2
 fi
 
 cat <<'DONE'
@@ -112,4 +134,7 @@ cat <<'DONE'
 
     using a personal access token with read:packages scope.
     Then push to main, or re-run the Deploy VM workflow.
+
+    The first release starts on the blue slot, gates it, points Caddy at it, and
+    then removes the pm2 app this script left running. Traffic never drops.
 DONE

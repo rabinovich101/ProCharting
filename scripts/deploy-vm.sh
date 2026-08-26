@@ -251,6 +251,17 @@ start_app_container() {
 
   docker rm -f "$(app_container_name "$slot")" >/dev/null 2>&1 || true
 
+  # After removing our own container the slot port must be free. Anything still
+  # holding it is a foreign process — most likely a pm2 app parked there during
+  # the migration — and `docker run` would fail with a bind error that does not
+  # say so.
+  if command -v ss >/dev/null 2>&1 && ss -ltn "sport = :${port}" 2>/dev/null | grep -q LISTEN; then
+    echo "ERROR: 127.0.0.1:${port} is the $slot slot but something else is listening on it." >&2
+    ss -ltnp "sport = :${port}" >&2 2>/dev/null || true
+    echo "Move that process off ${port}; the slot ports belong to the release containers." >&2
+    return 1
+  fi
+
   echo "Starting $slot slot on 127.0.0.1:${port}..."
   # The explicit --env flags come after --env-file and therefore win: these are
   # the values this deploy computed for the container network, and they must
@@ -700,7 +711,18 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 if ! command -v caddy >/dev/null 2>&1; then
-  echo "Caddy is required before deployment; it owns the public port and performs the traffic cutover." >&2
+  cat >&2 <<'CADDY_MISSING'
+Caddy is required before deployment: it owns the public port and performs the
+traffic cutover, so without it there is nowhere to release to.
+
+This is one-time VM setup. On the VM, from this checkout:
+
+    sudo bash scripts/setup-vm-caddy.sh
+
+It is idempotent, and it will not start Caddy while the current app still holds
+the public port — it prints the commands to move that app to the blue slot
+first, so the site keeps serving throughout.
+CADDY_MISSING
   exit 1
 fi
 

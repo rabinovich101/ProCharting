@@ -282,6 +282,7 @@ APP_READY_CONSECUTIVE=2
 IMAGE_TAG="sha-abc123"
 export DEPLOY_TEST_REPORTED_SHA="abc123"
 
+
 assert_no_cutover() {
   if grep -Fq "caddy reload" "$DEPLOY_TEST_LOG"; then
     echo "$1" >&2
@@ -292,6 +293,28 @@ assert_no_cutover() {
     exit 1
   fi
 }
+
+# A foreign process on the slot port must fail with a clear message rather than a
+# raw docker bind error. This is the migration case: the outgoing pm2 app parked
+# on a slot port would otherwise break the first blue-green release.
+: > "$DEPLOY_TEST_LOG"
+cat > "$TEST_ROOT/bin/ss" <<'STUB'
+#!/usr/bin/env bash
+echo "LISTEN 0 511 127.0.0.1:3001 0.0.0.0:*"
+STUB
+chmod +x "$TEST_ROOT/bin/ss"
+if DEPLOY_TEST_ACTIVE_SLOT=none deploy_app_blue_green; then
+  echo "Expected a foreign process on the slot port to fail the release." >&2
+  exit 1
+fi
+assert_log_count 0 "docker run"
+# Not assert_no_cutover: blue is the TARGET here, and clearing a stale container
+# in the slot being taken is correct. What must not happen is a traffic move.
+if grep -Fq "caddy reload" "$DEPLOY_TEST_LOG"; then
+  echo "A slot-port collision still moved traffic." >&2
+  exit 1
+fi
+rm -f "$TEST_ROOT/bin/ss"
 
 # A missing image tag must fail outright rather than release something arbitrary.
 : > "$DEPLOY_TEST_LOG"

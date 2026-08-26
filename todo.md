@@ -437,3 +437,20 @@ proves `/etc/procharts/app.env` works unchanged. In a real browser the login dia
 Google/GitHub OAuth options rather than "accounts are not connected", and the only console errors
 are the test's own fake domain failing to resolve. Route table confirms `/` `/scanner`
 `/backtester` moved to `ƒ` while `/docs` stayed `●`. Typecheck 0, lint clean, deploy tests pass.
+
+### Handoff fix (2026-08-26, after the first real deploy attempt)
+
+The build job passed and pushed `sha-ce17710…`; the deploy job then stopped at the Caddy
+prerequisite, as expected. Two fixes while preparing that step:
+
+- **The setup script would have broken the first release.** It parked the outgoing pm2 app on
+  `3001` — the blue slot port. `active_slot()` looks for *containers*, would have found none,
+  chosen blue, and failed to publish a port pm2 already held. The outgoing app now goes to
+  `3003`, which is not a slot port, and `start_app_container` refuses with an explanation if
+  anything foreign holds the slot it is taking. Both covered by a new harness case.
+- Aligned the Caddy install with the documented one: fetch `debian.deb.txt` rather than
+  hardcoding the sources line (it tracks the distro; Ubuntu shares Debian's path), and
+  `chmod o+r` both files, without which apt reads neither.
+
+The deploy's Caddy-missing error now names `scripts/setup-vm-caddy.sh` instead of only stating
+the requirement.
