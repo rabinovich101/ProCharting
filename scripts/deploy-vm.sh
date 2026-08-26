@@ -273,6 +273,18 @@ active_slot() {
   esac
 }
 
+preflight_release_target() {
+  local backend_port
+  if ! backend_port="$(current_caddy_backend_port)"; then
+    echo "ERROR: Caddy's persisted and running backends must agree before migrations or services are changed." >&2
+    return 1
+  fi
+  if ! active_slot "$backend_port" >/dev/null; then
+    echo "ERROR: Caddy's live release target is not safe to deploy against; migrations and services are unchanged." >&2
+    return 1
+  fi
+}
+
 idle_slot() {
   local active
   active="$(active_slot)" || return 1
@@ -944,6 +956,8 @@ ensure_market_data_url_env
 ensure_scanner_url_env
 configure_redis_url
 configure_backtester_client_ip_header
+
+preflight_release_target || exit 1
 
 run_supabase_migrations
 

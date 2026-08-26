@@ -31,6 +31,10 @@ LOG="$TEST_ROOT/events.log"
 PUBLIC_OWNER=pm2
 OLD_PM2=1
 LEGACY_PM2=0
+PERSISTED_OLD_PM2=1
+PERSISTED_LEGACY_PM2=0
+PM2_SAVE_CALLS=0
+PM2_SAVE_FAIL_AT=0
 LEGACY_HEALTH=0
 LEGACY_START_HEALTH=1
 PUBLIC_PM2_HEALTH=1
@@ -109,24 +113,40 @@ runner_has_pm2() {
 }
 
 run_as_runner() {
+  if [[ "${1:-}" == pm2 && "${2:-}" == save ]]; then
+    PM2_SAVE_CALLS=$((PM2_SAVE_CALLS + 1))
+    log_event "pm2-save $PM2_SAVE_CALLS"
+    [[ "$PM2_SAVE_FAIL_AT" -ne "$PM2_SAVE_CALLS" ]] || return 1
+    PERSISTED_OLD_PM2="$OLD_PM2"
+    PERSISTED_LEGACY_PM2="$LEGACY_PM2"
+  elif [[ "${1:-}" == pm2 && "${2:-}" == delete && "${3:-}" == "$APP_NAME" ]]; then
+    log_event "pm2-delete-memory $APP_NAME"
+    OLD_PM2=0
+    [[ "$PUBLIC_OWNER" != pm2 ]] || PUBLIC_OWNER=free
+  fi
   return 0
 }
 
 start_pm2_app() {
-  local name="$1" port="$2"
-  log_event "start-pm2 $name $port env=$ENV_FILE"
+  local name="$1" port="$2" persist="${3:-true}"
+  log_event "start-pm2 $name $port env=$ENV_FILE persist=$persist"
   case "$name" in
     "$APP_NAME")
-      [[ "$START_ORIGINAL_MODE" == healthy ]] || return 1
+      [[ "$START_ORIGINAL_MODE" != fail ]] || return 1
       OLD_PM2=1
       PUBLIC_OWNER=pm2
-      PUBLIC_PM2_HEALTH=1
+      if [[ "$START_ORIGINAL_MODE" == unhealthy ]]; then
+        PUBLIC_PM2_HEALTH=0
+      else
+        PUBLIC_PM2_HEALTH=1
+      fi
       ;;
     "$LEGACY_APP_NAME")
       LEGACY_PM2=1
       LEGACY_HEALTH="$LEGACY_START_HEALTH"
       ;;
   esac
+  [[ "$persist" == false ]] || run_as_runner pm2 save
 }
 
 stop_pm2_app() {
@@ -142,6 +162,7 @@ stop_pm2_app() {
       LEGACY_HEALTH=0
       ;;
   esac
+  run_as_runner pm2 save
 }
 
 validate_caddyfile() {
@@ -198,6 +219,10 @@ reset_case() {
   PUBLIC_OWNER=pm2
   OLD_PM2=1
   LEGACY_PM2=0
+  PERSISTED_OLD_PM2=1
+  PERSISTED_LEGACY_PM2=0
+  PM2_SAVE_CALLS=0
+  PM2_SAVE_FAIL_AT=0
   LEGACY_HEALTH=0
   LEGACY_START_HEALTH=1
   PUBLIC_PM2_HEALTH=1
@@ -345,6 +370,35 @@ fi
 assert_log_count 2 "systemctl restart caddy"
 assert_log_absent "systemctl disable caddy"
 
+# A restored process is only an in-memory candidate until it answers. If it
+# starts but never becomes healthy, the reboot dump remains on the proven 3003
+# fallback and Caddy reclaims the public port.
+reset_case
+START_CADDY_MODE=fail_once
+START_ORIGINAL_MODE=unhealthy
+if main; then
+  echo "Expected an unhealthy restored pm2 process to fail back to Caddy." >&2
+  exit 1
+fi
+[[ "$PUBLIC_OWNER" == caddy && "$OLD_PM2" -eq 0 && "$LEGACY_PM2" -eq 1 ]]
+[[ "$PERSISTED_OLD_PM2" -eq 0 && "$PERSISTED_LEGACY_PM2" -eq 1 ]]
+assert_log_contains "start-pm2 $APP_NAME $PUBLIC_PORT env=$ENV_FILE persist=false"
+assert_log_absent "systemctl disable caddy"
+
+# A healthy restoration whose pm2 save fails is handled the same way: because
+# it was not saved before the probe, the old dump cannot resurrect it on 3000.
+reset_case
+START_CADDY_MODE=fail_once
+PM2_SAVE_FAIL_AT=3
+if main; then
+  echo "Expected a failed restoration save to fail back to Caddy." >&2
+  exit 1
+fi
+[[ "$PUBLIC_OWNER" == caddy && "$OLD_PM2" -eq 0 && "$LEGACY_PM2" -eq 1 ]]
+[[ "$PERSISTED_OLD_PM2" -eq 0 && "$PERSISTED_LEGACY_PM2" -eq 1 ]]
+assert_log_contains "pm2-save 3"
+assert_log_absent "systemctl disable caddy"
+
 # A post-release rerun validates the persisted backend but never rewrites it to
 # the now-dead migration port and never touches pm2.
 reset_case
@@ -414,6 +468,15 @@ grep -Fq "$ENV_FILE" "$RUNNER_COMMAND_LOG"
 grep -Fq "$LEGACY_APP_NAME" "$RUNNER_COMMAND_LOG"
 grep -Fq "$LEGACY_PORT" "$RUNNER_COMMAND_LOG"
 grep -Fq 'pm2-marker=from-env-file args=start npm' "$RUNNER_COMMAND_LOG"
+
+# Recovery candidates can be started without mutating the reboot dump. The
+# caller saves only after the candidate passes its health probe.
+: > "$RUNNER_COMMAND_LOG"
+original_start_pm2_app "$APP_NAME" "$PUBLIC_PORT" false
+if grep -Fq 'args=save' "$RUNNER_COMMAND_LOG"; then
+  echo "Expected an unpersisted pm2 candidate not to run pm2 save." >&2
+  exit 1
+fi
 
 # pm2's reboot dump is part of the transaction, not optional housekeeping.
 RUNNER_FAIL_SAVE=1

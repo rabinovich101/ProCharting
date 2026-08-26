@@ -186,7 +186,7 @@ pm2_owns_port() {
 }
 
 start_pm2_app() {
-  local process_name="$1" port="$2"
+  local process_name="$1" port="$2" persist="${3:-true}"
 
   if pm2_process_exists "$process_name"; then
     run_as_runner pm2 delete "$process_name" >/dev/null || return 1
@@ -209,6 +209,7 @@ start_pm2_app() {
   ' bash "$ENV_FILE" "$APP_DIR" "$process_name" "$port"; then
     return 1
   fi
+  [[ "$persist" == false ]] && return 0
   run_as_runner pm2 save >/dev/null || {
     echo "ERROR: pm2 could not persist $process_name for reboot." >&2
     return 1
@@ -358,9 +359,11 @@ start_caddy() {
 restart_caddy_fallback() {
   local live_backend_port=""
   echo "==> Returning traffic to Caddy and the proven ${LEGACY_PORT} fallback" >&2
+  # The restoration process is deliberately started without saving it. The
+  # existing pm2 dump therefore still contains only the proven 3003 fallback,
+  # and deleting this in-memory candidate must not replace that known-good dump.
   if pm2_process_exists "$APP_NAME"; then
     run_as_runner pm2 delete "$APP_NAME" >/dev/null 2>&1 || true
-    run_as_runner pm2 save >/dev/null 2>&1 || true
   fi
   if ! wait_for_port_free "$PUBLIC_PORT" "$PUBLIC_READY_ATTEMPTS"; then
     if probe_app_port "$PUBLIC_PORT"; then
@@ -387,9 +390,15 @@ restore_original_pm2() {
     return 1
   }
 
-  if ! start_pm2_app "$APP_NAME" "$PUBLIC_PORT" ||
+  if ! start_pm2_app "$APP_NAME" "$PUBLIC_PORT" false ||
     ! wait_for_app_port "$PUBLIC_PORT" "$MIGRATION_READY_ATTEMPTS"; then
     echo "ERROR: the original pm2 service could not be restored; keeping Caddy enabled for fallback." >&2
+    restart_caddy_fallback || true
+    return 1
+  fi
+
+  if ! run_as_runner pm2 save >/dev/null; then
+    echo "ERROR: the healthy original pm2 service could not be persisted; keeping Caddy enabled for fallback." >&2
     restart_caddy_fallback || true
     return 1
   fi

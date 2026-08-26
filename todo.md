@@ -477,6 +477,12 @@ legacy pm2-to-Caddy handoff so the setup procedure itself does not create an avo
       the exact live state discovered on the VM.
 - [x] Run shell syntax checks, the deploy/setup harnesses, relevant CI checks, and a local
       Playwright smoke test.
+- [x] Reject malformed manual-dispatch image tags before they enter shell execution on the
+      self-hosted runner.
+- [x] Preflight the persisted/live Caddy backend and slot state before migrations or service
+      containers can be changed.
+- [x] Persist a restored port-3000 pm2 process only after it passes its health probe, so a
+      failed recovery cannot leave a reboot-time Caddy collision in the pm2 dump.
 - [ ] Commit, push, merge the focused fix, then run the setup on production from that exact
       revision and re-run the already-built image release.
 - [ ] Verify the released SHA through Caddy, inspect production browser/DevTools errors and
@@ -497,6 +503,13 @@ containers coexist during the 90-second drain, and a failed reload left disk poi
 the deploy then removed. Persisted and live Caddy state must now agree before Docker is touched;
 candidate configs are syntax-checked, failed reloads restore the prior backend, ambiguous state
 keeps both containers, and the expected SHA must pass through Caddy before pm2 is retired.
+
+The final release audit closed three more ordering boundaries before production: manual dispatch
+tags are validated outside shell interpolation, Caddy state is proven before migrations or service
+containers can change, and a recovery pm2 process is kept out of the reboot dump until its health
+probe passes. Failed or unhealthy recovery candidates are removed only from memory, preserving the
+known-good 3003 fallback for enabled Caddy. The harness now covers both an unhealthy candidate and
+a post-probe `pm2 save` failure.
 
 Local verification is green: both shell harnesses, all four `bash -n` checks, TypeScript, the
 focused 390px Playwright docs smoke, and `git diff --check` passed. Repository-wide ESLint still

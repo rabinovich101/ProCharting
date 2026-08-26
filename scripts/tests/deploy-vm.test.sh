@@ -602,4 +602,37 @@ if [[ "$MARKET_DATA_URL" != "http://lake.internal:8080" ]]; then
   exit 1
 fi
 
+# main must prove the Caddy source of truth before migrations or either service
+# can mutate production. This closes the setup/deploy overlap window.
+: > "$DEPLOY_TEST_LOG"
+if (
+  preflight_release_target() {
+    printf 'preflight-release-target\n' >> "$DEPLOY_TEST_LOG"
+    return 1
+  }
+  run_supabase_migrations() {
+    printf 'run-supabase-migrations\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_market_data_service() {
+    printf 'deploy-market-data-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_scanner_service() {
+    printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_app_blue_green() {
+    printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
+  }
+  main
+); then
+  echo "Expected a failed Caddy preflight to abort main." >&2
+  exit 1
+fi
+assert_log_contains "preflight-release-target"
+for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-app-blue-green; do
+  if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
+    echo "Caddy preflight failure still ran $forbidden." >&2
+    exit 1
+  fi
+done
+
 echo "deploy-vm tests passed"
