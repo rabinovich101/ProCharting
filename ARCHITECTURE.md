@@ -3834,6 +3834,17 @@ Node and Caddy cannot own the same loopback port simultaneously, so the initial
 owner swap has a tightly bounded bind interval; all later release cutovers are
 graceful Caddy reloads with no listener gap.
 
+The root-run setup syntax-checks candidate Caddyfiles with `caddy adapt`, not
+`caddy validate`: full validation provisions configured log outputs and would
+otherwise create `/var/log/caddy/procharts.log` as root before the `caddy` service
+can open it. Setup also repairs that exact file's ownership on rerun, making a
+failed first attempt recoverable without a manual filesystem change. The repair
+is a top-level prerequisite rather than part of fresh rendering, so stopped or
+fallback Caddy recovery paths cannot bypass it when reusing an existing backend.
+The file repair opens with `O_NOFOLLOW` and changes ownership/mode through the
+open descriptor; root never follows a pathname that the log-rotating service can
+replace.
+
 Setup checks idempotency before rendering. If Caddy already owns port 3000, the
 existing healthy 3001/3002 backend is validated and left unchanged. If Caddy is
 stopped after a release, the healthy persisted slot is reused to recover it.

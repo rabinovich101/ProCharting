@@ -483,6 +483,8 @@ legacy pm2-to-Caddy handoff so the setup procedure itself does not create an avo
       containers can be changed.
 - [x] Persist a restored port-3000 pm2 process only after it passes its health probe, so a
       failed recovery cannot leave a reboot-time Caddy collision in the pm2 dump.
+- [x] Reproduce the first production setup rollback and fix its root cause: root-run full
+      validation created Caddy's access log with ownership the service could not use.
 - [ ] Commit, push, merge the focused fix, then run the setup on production from that exact
       revision and re-run the already-built image release.
 - [ ] Verify the released SHA through Caddy, inspect production browser/DevTools errors and
@@ -510,6 +512,17 @@ containers can change, and a recovery pm2 process is kept out of the reboot dump
 probe passes. Failed or unhealthy recovery candidates are removed only from memory, preserving the
 known-good 3003 fallback for enabled Caddy. The harness now covers both an unhealthy candidate and
 a post-probe `pm2 save` failure.
+
+The first guarded production run then exposed a filesystem side effect that the hermetic setup
+test had not modeled: root-run `caddy validate` provisions the configured access log, creating
+`/var/log/caddy/procharts.log` as `root:root` mode `0600`; the real `caddy` service consequently
+failed before binding port 3000. The rollback restored pm2 and public HTTP 200. Setup now uses
+side-effect-free `caddy adapt` for syntax, requires the log directory ownership, repairs an
+existing regular log file to `caddy:caddy` mode `0640`, and rejects symlink/special-file targets.
+That repair runs before setup selects any fresh or persisted backend, so a recovery rerun cannot
+bypass it by reusing the existing Caddyfile. The root repair uses `O_NOFOLLOW` and descriptor-based
+`fchown`/`fchmod`; tests prove it preserves a regular-file sentinel and rejects both symlinks and
+special files.
 
 Local verification is green: both shell harnesses, all four `bash -n` checks, TypeScript, the
 focused 390px Playwright docs smoke, and `git diff --check` passed. Repository-wide ESLint still

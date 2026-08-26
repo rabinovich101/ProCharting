@@ -175,6 +175,10 @@ chown() {
   log_event "chown $*"
 }
 
+repair_caddy_log_file() {
+  log_event "repair-caddy-log $CADDY_LOG_FILE"
+}
+
 install() {
   local source_file="${*: -2:1}" destination="${*: -1}"
   log_event "install $*"
@@ -274,11 +278,15 @@ assert_before() {
 # Happy path: the duplicate is healthy before the only live process is removed,
 # and Caddy is started only after port 3000 is released.
 reset_case
+mkdir -p "$CADDY_LOG_DIR"
+touch "$CADDY_LOG_FILE"
 main
 assert_before "start-pm2 $LEGACY_APP_NAME $LEGACY_PORT" "stop-pm2 $APP_NAME"
 assert_before "start-pm2 $LEGACY_APP_NAME $LEGACY_PORT" "install -o root -g $RUNNER_GROUP -m 0664"
 assert_before "stop-pm2 $APP_NAME" "systemctl restart caddy"
 assert_log_contains "install -o root -g $RUNNER_GROUP -m 0664"
+assert_log_contains "chown caddy:caddy $CADDY_LOG_DIR"
+assert_log_contains "repair-caddy-log $CADDY_LOG_FILE"
 assert_log_contains "systemctl daemon-reload"
 grep -Fq "reverse_proxy 127.0.0.1:${LEGACY_PORT}" "$CADDYFILE"
 grep -Fq "ExecStart=/usr/bin/caddy run --config ${CADDYFILE}" "$CADDY_OVERRIDE"
@@ -435,6 +443,7 @@ command cp "$CADDYFILE" "$TEST_ROOT/caddyfile.stopped"
 main
 command cmp -s "$TEST_ROOT/caddyfile.stopped" "$CADDYFILE"
 assert_log_contains "systemctl restart caddy"
+assert_log_contains "repair-caddy-log $CADDY_LOG_FILE"
 assert_log_absent "start-pm2"
 assert_log_absent "stop-pm2"
 [[ "$PUBLIC_OWNER" == caddy ]]
@@ -497,5 +506,32 @@ fi
 grep -Fq "debian.deb.txt" "$REPO_ROOT/scripts/setup-vm-caddy.sh"
 grep -Fq "chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg" "$REPO_ROOT/scripts/setup-vm-caddy.sh"
 grep -Fq "chmod o+r /etc/apt/sources.list.d/caddy-stable.list" "$REPO_ROOT/scripts/setup-vm-caddy.sh"
+grep -Fq 'caddy adapt --config "$1" --adapter caddyfile' "$REPO_ROOT/scripts/setup-vm-caddy.sh"
+
+# The real repair primitive must preserve content, enforce mode 0640, and refuse
+# both symlinks and special files without following or blocking on them.
+SAFE_LOG="$TEST_ROOT/repair-regular.log"
+printf 'sentinel\n' > "$SAFE_LOG"
+chmod 0600 "$SAFE_LOG"
+repair_regular_file_owner "$SAFE_LOG" "$(id -u)" "$(id -g)"
+grep -Fxq sentinel "$SAFE_LOG"
+[[ "$(node -e 'const fs=require("node:fs"); process.stdout.write((fs.statSync(process.argv[1]).mode & 0o777).toString(8))' "$SAFE_LOG")" == 640 ]]
+
+SAFE_TARGET="$TEST_ROOT/repair-target.txt"
+SAFE_LINK="$TEST_ROOT/repair-link.log"
+printf 'do-not-touch\n' > "$SAFE_TARGET"
+ln -s "$SAFE_TARGET" "$SAFE_LINK"
+if repair_regular_file_owner "$SAFE_LINK" "$(id -u)" "$(id -g)"; then
+  echo "Expected Caddy log repair to reject a symlink." >&2
+  exit 1
+fi
+grep -Fxq do-not-touch "$SAFE_TARGET"
+
+SAFE_FIFO="$TEST_ROOT/repair-fifo.log"
+mkfifo "$SAFE_FIFO"
+if repair_regular_file_owner "$SAFE_FIFO" "$(id -u)" "$(id -g)"; then
+  echo "Expected Caddy log repair to reject a special file." >&2
+  exit 1
+fi
 
 echo "setup-vm-caddy tests passed"

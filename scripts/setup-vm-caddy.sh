@@ -26,6 +26,7 @@ CADDYFILE="${PROCHARTS_CADDYFILE:-/etc/caddy/procharts.caddyfile}"
 CADDY_ADMIN="${PROCHARTS_CADDY_ADMIN:-127.0.0.1:2019}"
 CADDY_OVERRIDE="${PROCHARTS_CADDY_OVERRIDE:-/etc/systemd/system/caddy.service.d/override.conf}"
 CADDY_LOG_DIR="${PROCHARTS_CADDY_LOG_DIR:-/var/log/caddy}"
+CADDY_LOG_FILE="$CADDY_LOG_DIR/procharts.log"
 MIGRATION_READY_ATTEMPTS="${PROCHARTS_MIGRATION_READY_ATTEMPTS:-40}"
 PUBLIC_READY_ATTEMPTS="${PROCHARTS_PUBLIC_READY_ATTEMPTS:-20}"
 HANDOFF_RETRY_DELAY_SECONDS="${PROCHARTS_HANDOFF_RETRY_DELAY_SECONDS:-0.25}"
@@ -228,7 +229,74 @@ stop_pm2_app() {
 }
 
 validate_caddyfile() {
-  caddy validate --config "$1" --adapter caddyfile >/dev/null
+  # Full validation provisions configured outputs. Because setup runs as root,
+  # that would create the access log as root before the caddy service can open
+  # it. Adapt is the side-effect-free syntax check; systemd start performs the
+  # full provisioning check as the real service user.
+  caddy adapt --config "$1" --adapter caddyfile >/dev/null
+}
+
+prepare_caddy_log_path() {
+  mkdir -p "$CADDY_LOG_DIR" || return 1
+  chown caddy:caddy "$CADDY_LOG_DIR" || return 1
+  chmod 0755 "$CADDY_LOG_DIR" || return 1
+
+  repair_caddy_log_file
+}
+
+repair_caddy_log_file() {
+  local caddy_uid caddy_gid
+  caddy_uid="$(id -u caddy)" || return 1
+  caddy_gid="$(id -g caddy)" || return 1
+  repair_regular_file_owner "$CADDY_LOG_FILE" "$caddy_uid" "$caddy_gid"
+}
+
+repair_regular_file_owner() {
+  local file_path="$1" owner_uid="$2" owner_gid="$3"
+
+  # Use O_NOFOLLOW plus descriptor-based ownership/mode changes. The log
+  # directory is writable by caddy for rotation, so pathname checks followed by
+  # root chown/chmod would leave a symlink-swap race.
+  node - "$file_path" "$owner_uid" "$owner_gid" <<'NODE'
+const fs = require("node:fs");
+
+const [filePath, uidText, gidText] = process.argv.slice(2);
+const uid = Number(uidText);
+const gid = Number(gidText);
+const baseFlags =
+  fs.constants.O_RDWR | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW;
+let descriptor;
+
+try {
+  for (let attempt = 0; attempt < 3 && descriptor === undefined; attempt += 1) {
+    try {
+      descriptor = fs.openSync(filePath, baseFlags);
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      try {
+        descriptor = fs.openSync(
+          filePath,
+          baseFlags | fs.constants.O_CREAT | fs.constants.O_EXCL,
+          0o640,
+        );
+      } catch (createError) {
+        if (createError?.code !== "EEXIST") throw createError;
+      }
+    }
+  }
+
+  if (descriptor === undefined) throw new Error("log path changed repeatedly");
+  const metadata = fs.fstatSync(descriptor);
+  if (!metadata.isFile()) throw new Error("log path is not a regular file");
+  fs.fchownSync(descriptor, uid, gid);
+  fs.fchmodSync(descriptor, 0o640);
+} catch (error) {
+  process.stderr.write(`ERROR: cannot safely prepare ${filePath}: ${error.message}\n`);
+  process.exitCode = 1;
+} finally {
+  if (descriptor !== undefined) fs.closeSync(descriptor);
+}
+NODE
 }
 
 caddyfile_backend_port() {
@@ -280,11 +348,10 @@ render_legacy_caddyfile() {
   candidate="$(mktemp)"
 
   echo "==> Rendering $CADDYFILE for the outgoing app (127.0.0.1:${LEGACY_PORT})"
-  if ! mkdir -p "$(dirname "$CADDYFILE")" "$CADDY_LOG_DIR"; then
+  if ! mkdir -p "$(dirname "$CADDYFILE")"; then
     rm -f "$candidate"
     return 1
   fi
-  chown caddy:caddy "$CADDY_LOG_DIR" 2>/dev/null || true
   if ! sed "s/__ACTIVE_PORT__/${LEGACY_PORT}/g" "$TEMPLATE" > "$candidate" ||
     ! validate_caddyfile "$candidate"; then
     rm -f "$candidate"
@@ -475,6 +542,10 @@ main() {
   local existing_backend_port="" live_backend_port=""
   require_prerequisites || return 1
   install_caddy || return 1
+  # This is deliberately top-level rather than part of fresh rendering: a
+  # recovery rerun may reuse an existing 3001/3002/3003 backend and restart
+  # Caddy without rendering a new file.
+  prepare_caddy_log_path || return 1
 
   existing_backend_port="$(healthy_caddyfile_backend "$CADDYFILE" 2>/dev/null || true)"
 
