@@ -4370,10 +4370,19 @@ The chart app supports:
   MACD oscillator/signal MA type, primary/secondary/tertiary series colors,
   Bollinger fill color, Stochastic %D color, volume down color, and MACD
   histogram positive/negative colors update the active instance and redraw the
-  chart. Indicator series are cached per pane by candle-array reference and
+  chart. With the definition's default histogram colors, the MACD presentation
+  adapter emits TradingView's four per-bar states before the canvas boundary:
+  strong/light teal for a non-negative histogram growing/fading, and light/strong
+  red for a negative histogram recovering/falling. Zero belongs to the teal side:
+  a negative-to-zero/positive crossing is strong teal, while a
+  non-negative-to-negative crossing is strong red. The comparison is the strict
+  `previous < current` rule,
+  so equality and the first valid bar use the non-rising shade; an actual user
+  color override deliberately retains the two-color positive/negative contract.
+  Indicator series are cached per pane by candle-array reference and
   active-indicator state, so hover-only `mousePos` updates can refresh legend
-  values for the snapped candle without recomputing every indicator from the
-  full candle history.
+  values for the snapped candle without recomputing every indicator from the full
+  candle history.
 - RSI uses the shared multi-line indicator model: the primary RSI line is
   calculated from the selected source, and a TradingView-style RSI-based
   moving average line is calculated from that RSI series using the existing

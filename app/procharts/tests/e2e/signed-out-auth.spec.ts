@@ -2032,7 +2032,46 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
   });
 
   test('shows hover actions and TradingView-style settings for lower-pane MACD', async ({ page }) => {
-    await openApp(page);
+    const consoleErrors: string[] = [];
+    const failedResponses: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('response', (response) => {
+      if (response.url().startsWith(E2E_BASE_URL) && response.status() >= 400) {
+        failedResponses.push(`${response.status()} ${response.url()}`);
+      }
+    });
+
+    await installMarketMocks(page);
+    await page.route(
+      (url) => url.pathname === '/api/indicators',
+      async (route) => {
+        await route.fulfill({
+          body: JSON.stringify({ indicators: [] }),
+          contentType: 'application/json',
+          status: 200,
+        });
+      },
+    );
+    await page.route(
+      (url) => url.pathname === '/rest/v1/chart_layouts',
+      async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+          return;
+        }
+        if (route.request().method() === 'POST') {
+          await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+          return;
+        }
+        await route.fulfill({ body: '', status: 204 });
+      },
+    );
+    await signInAsTestUser(page);
+    await page.goto('/');
 
     await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
     const indicatorsMenu = page.locator('#indicators-menu');
@@ -2046,6 +2085,30 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
     await expect(oscillatorRows.nth(0)).toContainText('RSI');
     await expect(oscillatorRows.nth(1)).toContainText('MACD');
 
+    const macdCanvas = page.locator('canvas[aria-label*="MACD"][aria-label$="indicator pane"]');
+    await expect(macdCanvas).toBeVisible();
+    await expect
+      .poll(async () =>
+        macdCanvas.evaluate((canvas: HTMLCanvasElement) => {
+          const context = canvas.getContext('2d');
+          if (!context || canvas.width === 0 || canvas.height === 0) return false;
+
+          const expected = new Set([
+            '38,166,154,255',
+            '178,223,219,255',
+            '255,205,210,255',
+            '255,82,82,255',
+          ]);
+          const found = new Set<string>();
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          for (let index = 0; index < pixels.length && found.size < expected.size; index += 4) {
+            const color = `${pixels[index]},${pixels[index + 1]},${pixels[index + 2]},${pixels[index + 3]}`;
+            if (expected.has(color)) found.add(color);
+          }
+          return found.size === expected.size;
+        })
+      )
+      .toBe(true);
     let macdRow = oscillatorRows.filter({
       hasText: 'MACD',
     });
@@ -2074,24 +2137,33 @@ test('keeps TradingView-style drawing tools disabled for signed-out users', asyn
     macdRow = oscillatorRows.filter({ hasText: 'MACD' });
     await macdRow.hover();
     await macdRow.getByRole('button', { name: 'Settings for MACD' }).click();
-    const settings = page.getByRole('group', { name: 'MACD settings' });
+    const settings = page.getByRole('dialog', { name: 'MACD' });
     await expect(settings.getByLabel('Source')).toHaveValue('close');
     await expect(settings.getByLabel('Fast length')).toHaveValue('12');
     await expect(settings.getByLabel('Slow length')).toHaveValue('26');
     await expect(settings.getByLabel('Signal smoothing')).toHaveValue('9');
     await expect(settings.getByLabel('Oscillator MA type')).toHaveValue('EMA');
     await expect(settings.getByLabel('Signal line MA type')).toHaveValue('EMA');
-    await expect(settings.getByLabel('Histogram positive')).toHaveValue('#26a69a');
-    await expect(settings.getByLabel('Histogram negative')).toHaveValue('#ef5350');
 
     await settings.getByLabel('Oscillator MA type').selectOption('SMA');
     await settings.getByLabel('Signal line MA type').selectOption('SMA');
-    await setColorInputValue(settings.getByLabel('Histogram positive'), '#123456');
-    await setColorInputValue(settings.getByLabel('Histogram negative'), '#654321');
     await expect(settings.getByLabel('Oscillator MA type')).toHaveValue('SMA');
     await expect(settings.getByLabel('Signal line MA type')).toHaveValue('SMA');
-    await expect(settings.getByLabel('Histogram positive')).toHaveValue('#123456');
-    await expect(settings.getByLabel('Histogram negative')).toHaveValue('#654321');
+
+    await settings.getByRole('tab', { name: 'Style' }).click();
+    const positiveHistogramColor = settings.getByLabel('Histogram positive color');
+    const negativeHistogramColor = settings.getByLabel('Histogram negative color');
+    await expect(positiveHistogramColor).toHaveValue('#26a69a');
+    await expect(negativeHistogramColor).toHaveValue('#ef5350');
+
+    await setColorInputValue(positiveHistogramColor, '#123456');
+    await setColorInputValue(negativeHistogramColor, '#654321');
+    await expect(positiveHistogramColor).toHaveValue('#123456');
+    await expect(negativeHistogramColor).toHaveValue('#654321');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
   });
 
   test('keeps signed-out auth buttons inside the mobile header', async ({ page }) => {

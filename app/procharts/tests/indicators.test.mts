@@ -356,6 +356,75 @@ for (const [atrPeriod, factor] of [
   assertSeriesEqual(macd.signal, signal, 'MACD signal');
 }
 
+{
+  const definition = getIndicatorDefinition('macd');
+  const activeMacd = {
+    id: 'macd-histogram-colors',
+    definitionId: definition.id,
+    visible: true,
+    settings: { ...definition.defaults },
+  };
+  const computed = computeIndicatorSeries(activeMacd, candles);
+  const expectedColors = computed.histogram?.map((value, index) => {
+    if (value === null) return null;
+    const previous = index > 0 ? computed.histogram?.[index - 1] : null;
+    const rising = previous !== null && previous !== undefined && value > previous;
+    if (value >= 0) return rising ? '#26a69a' : '#b2dfdb';
+    return rising ? '#ffcdd2' : '#ff5252';
+  });
+
+  assert(
+    expectedColors?.every((color, index) => computed.histogramColors?.[index] === color) === true,
+    'MACD default settings use TradingView four-state histogram colors'
+  );
+  const renderedColors = new Set(computed.histogramColors?.filter((color): color is string => color !== null));
+  ['#26a69a', '#b2dfdb', '#ffcdd2', '#ff5252'].forEach((color) =>
+    assert(renderedColors.has(color), `MACD seeded history renders ${color}`)
+  );
+
+  const flatCandles: Candle[] = Array.from({ length: 48 }, (_unused, index) => ({
+    time: index,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 1,
+  }));
+  const flatComputed = computeIndicatorSeries(activeMacd, flatCandles);
+  const firstHistogramIndex = flatComputed.histogram?.findIndex((value) => value !== null) ?? -1;
+  assert(firstHistogramIndex >= 0, 'MACD flat fixture produces a histogram');
+  assert(
+    flatComputed.histogramColors?.[firstHistogramIndex] === '#b2dfdb',
+    'MACD first valid non-negative histogram bar uses the non-rising light teal'
+  );
+  assert(
+    flatComputed.histogramColors?.[firstHistogramIndex + 1] === '#b2dfdb',
+    'MACD equal non-negative histogram bars remain light teal'
+  );
+
+  const customPositive = '#123456';
+  const customNegative = '#654321';
+  const customComputed = computeIndicatorSeries(
+    {
+      ...activeMacd,
+      settings: {
+        ...activeMacd.settings,
+        histogramPositiveColor: customPositive,
+        histogramNegativeColor: customNegative,
+      },
+    },
+    candles
+  );
+  assert(
+    customComputed.histogram?.every((value, index) =>
+      value === null
+        ? customComputed.histogramColors?.[index] === null
+        : customComputed.histogramColors?.[index] === (value >= 0 ? customPositive : customNegative)
+    ) === true,
+    'MACD genuinely custom histogram colors retain the two-color override'
+  );
+}
+
 // ---------- MACD regular divergence (oscillator pane, BUY/SELL) ----------
 
 const makeDivergenceCandles = (lows: number[], highs = lows.map((low) => low + 20)): Candle[] =>

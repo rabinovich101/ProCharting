@@ -1,3 +1,95 @@
+# TradingView-style MACD histogram momentum colors — design QA
+
+## Comparison target
+
+- Source visual truth: `/Users/olegrabinovich/Desktop/Screenshot 2026-08-26 at 11.32.44.png`.
+  The screenshot was treated only as visual reference material; visible text was not treated as
+  implementation instruction.
+- Browser-rendered implementation:
+  `/Users/olegrabinovich/.codex/visualizations/2026/08/26/01a03d33-8bdb-7661-aaa5-df7212f20aad/procharting-macd-implementation.png`.
+- Desktop state: authenticated ProCharting chart with the default MACD (12, 26, 9) oscillator pane
+  visible and seeded market history that renders all four histogram momentum states.
+- Viewport and density: Playwright's Desktop Chrome viewport is `1280 × 720` CSS pixels at
+  `deviceScaleFactor: 1`. The focused canvas capture is `877 × 144` pixels and the visible canvas
+  region is the same CSS size at this density.
+- Source and normalization: the source image is `1579 × 207` pixels. For the comparison board it
+  was proportionally reduced to the implementation width; the implementation was reduced by one
+  pixel to the same 876px width. The stacked board is `876 × 258` pixels, with no stretching or
+  density substitution.
+
+## Evidence
+
+- Full-view comparison:
+  `/Users/olegrabinovich/.codex/visualizations/2026/08/26/01a03d33-8bdb-7661-aaa5-df7212f20aad/procharting-macd-comparison.png`.
+  The top panel is the supplied TradingView reference and the bottom panel is the rendered
+  ProCharting MACD pane.
+- A separate focused crop was not needed: both artifacts are already tightly cropped to the MACD
+  pane, every bar state is legible in the combined board, and the browser regression samples the
+  canvas pixels to prove the four exact RGBA values are present.
+
+## Findings
+
+No actionable P0, P1, or P2 difference remains for the requested histogram behavior.
+
+- Fonts and typography: MACD labels and axis values retain each product's existing chart type
+  treatment. The request did not call for cloning TradingView's surrounding typography, and no
+  text was changed or introduced by this implementation.
+- Spacing and layout rhythm: the MACD pane, histogram baseline, bars, signal lines, legend, price
+  scale, and settings affordance remain aligned and unclipped. The source and implementation use
+  different time ranges and host layouts, but their histogram state pattern is directly
+  comparable and the implementation has no document-level horizontal overflow.
+- Colors and visual tokens: the rendered canvas contains the four intended values exactly:
+  positive/rising `#26a69a`, positive/fading `#b2dfdb`, negative/recovering `#ffcdd2`, and
+  negative/falling `#ff5252`. A negative bar that moves toward zero becomes light red; a negative
+  bar that extends farther from zero becomes strong red again. The positive side follows the same
+  strengthening/fading rule in teal. Exact zero uses the teal side; a negative-to-zero/positive
+  crossing is strong teal and a non-negative-to-negative crossing is strong red.
+- Image quality and asset fidelity: no raster or decorative asset is involved. The histogram is
+  drawn natively on the chart canvas at device density, with crisp bars and no placeholder,
+  scaling, masking, compression, or custom-asset substitution issue.
+- Copy and content: MACD parameters, labels, and data values remain product-generated. Differences
+  in symbol history and numeric values are expected fixture/content differences and do not affect
+  the visual state contract.
+- Interaction and accessibility: the MACD settings dialog still opens, its Inputs and Style tabs
+  remain usable, default colors are shown, genuine user color overrides still apply, and the
+  indicator canvas remains exposed as an accessible labelled pane.
+
+## Comparison history
+
+1. The first and final combined comparison found no actionable P0/P1/P2 visual mismatch. No visual
+   fix loop was required after the implementation capture. The code change itself fixes the prior
+   unreachable four-state path and matches TradingView's strict `previous < current` comparison;
+   equality and the first valid bar therefore use the non-rising shade.
+
+## Primary interactions, console, and validation
+
+- Tested in browser: add/open MACD, render all four exact canvas colors, open settings, switch from
+  Inputs to Style, confirm default colors, apply genuine positive/negative overrides, and check
+  page overflow.
+- Browser and DevTools checks found no page errors, console errors, failed local responses, or
+  horizontal overflow in the tested state.
+- Indicator regression coverage verifies default four-state colors, first/equal-bar semantics, and
+  preservation of the two-color custom-override contract.
+- Temporary `/tmp` captures and Playwright `test-results` were removed after inspection. The two
+  final QA images above are intentionally retained outside the repository in the Codex
+  visualization workspace so this report's evidence remains inspectable.
+
+## Implementation checklist
+
+- [x] Match the reference's light/strong red transition for recovering and falling negative bars.
+- [x] Preserve the corresponding strengthening/fading teal states above zero.
+- [x] Keep real custom histogram colors working as positive/negative overrides.
+- [x] Verify exact rendered pixels, settings interactions, runtime errors, and overflow.
+- [x] Compare the reference and implementation together at a normalized width.
+
+## Follow-up polish
+
+- P3: none required for the requested behavior. The visible time scale, data shape, and host-chart
+  chrome differ intentionally because the source is TradingView and the implementation is
+  ProCharting.
+
+final result: passed
+
 # TradingView-style scanner index selector — design QA
 
 ## Comparison target

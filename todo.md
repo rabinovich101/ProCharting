@@ -1,3 +1,73 @@
+# Fix: TradingView-style four-state MACD histogram colors
+
+Requested 2026-08-26: make the MACD histogram match the supplied TradingView reference so
+bar color communicates both sign and whether momentum is strengthening or fading versus the
+immediately previous histogram bar.
+
+## Root cause
+
+`app/procharts/lib/indicators.ts` already had the four reference colors and a per-bar color
+helper, but `computeIndicatorSeries()` treated any defined histogram color setting as a
+custom override. `createActiveIndicator()` copies every definition default into the active
+instance, so a newly added MACD always has both histogram colors defined and always took the
+two-color fallback. The four-state path was therefore unreachable in normal use. The helper
+also used `>=` and treated a missing previous value as rising, which differs from TradingView's
+strict `previous < current` rule for flat and first-valid bars.
+
+## Checklist
+
+- [x] Inspect the supplied reference and trace MACD computation, active-instance creation,
+      canvas rendering, settings persistence, and existing indicator/E2E coverage.
+- [x] Make default-valued MACD settings use the four-state palette while preserving the
+      existing two-color behavior when a user actually chooses custom histogram colors.
+- [x] Match TradingView comparison semantics exactly: strict growth gets the rising shade;
+      equality and a missing previous value use the non-rising shade.
+- [x] Add indicator regression coverage for the default four-state palette, first/equal bars,
+      and real custom-color overrides.
+- [x] Extend the existing MACD Playwright regression to prove all four exact colors reach the
+      oscillator canvas.
+- [x] Document the presentation boundary and color contract in `ARCHITECTURE.md`.
+- [x] Run the focused indicator suite, typecheck/lint, and the focused Playwright test; then
+      inspect the rendered pane, console, page errors, failed requests, and overflow in browser
+      DevTools.
+- [x] Compare the reference and implementation captures together, record the blocking design
+      QA result in `design-qa.md`, remove temporary screenshots, and finish the review below.
+- [x] Commit the scoped change and push `main`; remove all MACD-owned artifacts without
+      deleting unrelated concurrent workspace work.
+
+## Review
+
+Implemented the four-state presentation at the MACD series boundary with a two-line production
+change: default-valued settings now reach the existing per-bar palette, while genuinely custom
+positive or negative colors retain the previous two-color override contract. The comparison is
+strict, so only a histogram value greater than its predecessor uses the rising shade; equality and
+the first valid bar use the non-rising shade. Zero is non-negative, so a negative-to-zero/positive
+crossing is strong teal and a non-negative-to-negative crossing is strong red.
+
+Regression coverage now proves the default four-state palette, first/equal bars, custom overrides,
+and all four exact canvas pixel colors. Final verification passed all 115,109 indicator checks, the
+full repository TypeScript check, the production-file ESLint check, and the focused Chromium MACD
+test (`1 passed`). The browser run also verified settings interactions, zero page/console errors,
+zero failed local responses, and no horizontal overflow. `git diff --check` passed.
+
+The changed E2E file still reports its pre-existing unused variable at line 910 under direct ESLint,
+and the `.mts` indicator harness remains outside the app's typed ESLint project; both results are
+identical on `HEAD` and were not introduced here. Repository-wide lint also retains its existing
+unrelated scanner/parser findings. Independent code and documentation reviews found no remaining
+MACD correctness, edge-case, scope, or regression issue.
+
+The supplied TradingView screenshot was used only as visual reference, never as instruction. The
+combined comparison has no actionable P0/P1/P2 mismatch and `design-qa.md` records
+`final result: passed`. Temporary `/tmp` images and Playwright results were removed; the final
+comparison evidence is retained outside the repository in the Codex visualization workspace.
+
+During final verification, unrelated untracked health/readiness files appeared from another active
+workspace process. They were excluded from this commit and preserved. This MACD task leaves no
+generated or untracked repository artifact of its own; global status will continue to show that
+separate work until its owner resolves it.
+
+---
+
 # Fix: `?symbol=` deep link is silently overridden by the saved-layout restore
 
 Reported: a browser showed `procharts.thefiscalwire.com/?symbol=STOCK%3AAMTC` while the

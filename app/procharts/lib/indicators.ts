@@ -203,7 +203,9 @@ const fourColorHistogram = (histogram: Series): Array<string | null> =>
   histogram.map((value, index) => {
     if (value === null) return null;
     const previous = index > 0 ? histogram[index - 1] : null;
-    const rising = previous === null ? true : value >= previous;
+    // TradingView's built-in MACD uses `hist[1] < hist`. A missing previous value and
+    // equality therefore both take the non-rising shade.
+    const rising = previous !== null && value > previous;
     if (value >= 0) return rising ? FOUR_COLOR_POS_RISE : FOUR_COLOR_POS_FALL;
     return rising ? FOUR_COLOR_NEG_RISE : FOUR_COLOR_NEG_FALL;
   });
@@ -962,7 +964,10 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     case 'macd': {
       const macd = calculateMacdSeries(values, fastPeriod, slowPeriod, signalPeriod, oscillatorMaType, signalMaType);
       const hasCustomHistogramColors =
-        settings.histogramPositiveColor !== undefined || settings.histogramNegativeColor !== undefined;
+        (settings.histogramPositiveColor !== undefined &&
+          settings.histogramPositiveColor !== defaults.histogramPositiveColor) ||
+        (settings.histogramNegativeColor !== undefined &&
+          settings.histogramNegativeColor !== defaults.histogramNegativeColor);
       return {
         lines: [
           { label: 'MACD', color, values: macd.macd },
