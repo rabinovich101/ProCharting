@@ -601,6 +601,9 @@ wiring rather than the public proxy handoff.
       observable `systemctl enable caddy` behavior; keep production code unchanged.
 - [x] Re-run the setup harness on macOS and Linux, the deploy and live-Caddy harnesses, shell
       syntax, and `git diff --check` before committing the test-only follow-up.
+- [x] Commit and push the test-only correction as PR #280 without changing production code.
+- [ ] Confirm GitHub's Linux CI is green for the PR head before merging, then prune the merged
+      branch and leave `main` synchronized and clean.
 
 ## Review
 
