@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
 
+const ADMIN_CREDENTIALS_READ_ONLY = process.env.PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY === "1";
+
 const ADMIN_CREDENTIALS_FILE =
   process.env.PROCHARTS_ADMIN_CREDENTIALS_FILE ?? path.join(process.cwd(), "test-results", "admin-credentials.json");
 
@@ -101,6 +103,7 @@ test.describe("admin users panel", () => {
   });
 
   test("allows changing the admin password from settings", async ({ page }) => {
+    test.skip(ADMIN_CREDENTIALS_READ_ONLY, "Password mutation is disabled in environment-managed mode.");
     const updatedPassword = "new-test-password-1$";
 
     await loginAsAdmin(page);
@@ -141,6 +144,41 @@ test.describe("admin users panel", () => {
     await page.getByRole("button", { name: "Enter admin" }).click();
 
     await expect(page).toHaveURL(/\/admin\/users/);
+    await expect(page.getByRole("heading", { name: "User administration" })).toBeVisible();
+  });
+
+  test("renders environment-managed credentials and rejects password mutation in read-only mode", async ({ page }) => {
+    test.skip(!ADMIN_CREDENTIALS_READ_ONLY, "This state requires PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY=1.");
+
+    await loginAsAdmin(page);
+    await page.getByRole("link", { name: /Settings/ }).click();
+
+    await expect(page.getByRole("heading", { name: "Environment-managed credentials" })).toBeVisible();
+    await expect(
+      page.getByText("Password mutation is unavailable while environment-managed credential mode is active."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Update password" })).toHaveCount(0);
+
+    const response = await page.context().request.post("/admin/settings/password", {
+      form: {
+        confirmPassword: "replacement-password-1!",
+        currentPassword: "test-password",
+        newPassword: "replacement-password-1!",
+      },
+      maxRedirects: 0,
+    });
+    expect(response.status()).toBe(303);
+    expect(response.headers().location).toContain("/admin/settings?error=readonly");
+
+    await page.goto(response.headers().location ?? "/admin/settings");
+    await expect(
+      page.getByText(
+        "Password changes are disabled because this deployment uses environment-managed admin credentials.",
+      ),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await loginAsAdmin(page);
     await expect(page.getByRole("heading", { name: "User administration" })).toBeVisible();
   });
 

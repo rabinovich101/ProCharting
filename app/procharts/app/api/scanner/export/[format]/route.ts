@@ -15,11 +15,17 @@ import {
   type ScannerExportFormat,
 } from '@/lib/scannerReport.server';
 import { executeScannerQuery, ScannerDataError } from '@/lib/scannerServer';
+import { distributedAdmission } from '@/lib/distributed-admission';
+import {
+  createScannerExportAbortContext,
+  SCANNER_EXPORT_ADMISSION_LEASE_MS,
+} from '@/lib/scanner-export-operation';
 import {
   parseScannerExportColumns,
   scannerExportRowLimit,
   SCANNER_PDF_MAX_COLUMNS,
 } from '@/lib/scannerTable';
+import { trustedClientAddress } from '@/lib/trusted-client-address';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,17 +34,11 @@ interface RouteContext {
   params: Promise<{ format: string }>;
 }
 
-let pdfExportInFlight = false;
 const EXPORT_RATE_WINDOW_MS = 5 * 60 * 1_000;
 const MAX_EXPORTS_PER_USER_WINDOW = 6;
 const MAX_EXPORTS_PER_IP_WINDOW = 30;
 const MAX_CONCURRENT_EXPORTS_PER_IP = 3;
 const MAX_CONCURRENT_EXPORTS = 6;
-let activeExports = 0;
-const activeExportUsers = new Set<string>();
-const activeExportIps = new Map<string, number>();
-const exportUserAttempts = new Map<string, number[]>();
-const exportIpAttempts = new Map<string, number[]>();
 const VIEW_LABELS: Record<ScannerTableView, string> = {
   custom: 'Custom',
   overview: 'Overview',
@@ -132,52 +132,10 @@ const authenticateExport = async (
     }
     return { userId: data.user.id };
   } catch {
-    return { error: errorResponse('Scanner export authentication is temporarily unavailable.', 503) };
+    return {
+      error: errorResponse('Scanner export authentication is temporarily unavailable.', 503),
+    };
   }
-};
-
-const clientAddress = (request: NextRequest) =>
-  request.headers.get('cf-connecting-ip')?.trim() ||
-  request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-  'unknown';
-
-const pruneAttempts = (attempts: Map<string, number[]>, now: number) => {
-  for (const [key, timestamps] of attempts) {
-    const recent = timestamps.filter((timestamp) => timestamp > now - EXPORT_RATE_WINDOW_MS);
-    if (recent.length > 0) attempts.set(key, recent);
-    else attempts.delete(key);
-  }
-};
-
-const reserveExport = (userId: string, ip: string): (() => void) | null => {
-  const now = Date.now();
-  pruneAttempts(exportUserAttempts, now);
-  pruneAttempts(exportIpAttempts, now);
-  const userAttempts = exportUserAttempts.get(userId) ?? [];
-  const ipAttempts = exportIpAttempts.get(ip) ?? [];
-  if (
-    activeExportUsers.has(userId) ||
-    activeExports >= MAX_CONCURRENT_EXPORTS ||
-    (activeExportIps.get(ip) ?? 0) >= MAX_CONCURRENT_EXPORTS_PER_IP ||
-    userAttempts.length >= MAX_EXPORTS_PER_USER_WINDOW ||
-    ipAttempts.length >= MAX_EXPORTS_PER_IP_WINDOW
-  ) {
-    return null;
-  }
-
-  exportUserAttempts.set(userId, [...userAttempts, now]);
-  exportIpAttempts.set(ip, [...ipAttempts, now]);
-  activeExportUsers.add(userId);
-  activeExports += 1;
-  activeExportIps.set(ip, (activeExportIps.get(ip) ?? 0) + 1);
-
-  return () => {
-    activeExportUsers.delete(userId);
-    activeExports = Math.max(0, activeExports - 1);
-    const activeForIp = (activeExportIps.get(ip) ?? 1) - 1;
-    if (activeForIp > 0) activeExportIps.set(ip, activeForIp);
-    else activeExportIps.delete(ip);
-  };
 };
 
 export async function POST(request: NextRequest, context: RouteContext) {
@@ -217,22 +175,46 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const maxRows = scannerExportRowLimit(format, columns.length);
   const query = { ...parsedQuery, offset: 0, limit: maxRows };
 
-  if (format === 'pdf' && pdfExportInFlight) {
-    return errorResponse('Another scanner PDF is being prepared. Try again shortly.', 429);
-  }
-  const releaseExport = reserveExport(authentication.userId, clientAddress(request));
-  if (!releaseExport) {
+  const ip = trustedClientAddress(request.headers);
+  const exportAdmission = await distributedAdmission.acquire({
+    group: 'scanner-export',
+    leaseTtlMs: SCANNER_EXPORT_ADMISSION_LEASE_MS,
+    rates: [
+      {
+        identity: authentication.userId,
+        limit: MAX_EXPORTS_PER_USER_WINDOW,
+        scope: 'user',
+        windowMs: EXPORT_RATE_WINDOW_MS,
+      },
+      {
+        identity: ip,
+        limit: MAX_EXPORTS_PER_IP_WINDOW,
+        scope: 'ip',
+        windowMs: EXPORT_RATE_WINDOW_MS,
+      },
+    ],
+    concurrency: [
+      { identity: authentication.userId, limit: 1, scope: 'user' },
+      { identity: ip, limit: MAX_CONCURRENT_EXPORTS_PER_IP, scope: 'ip' },
+      { identity: 'global', limit: MAX_CONCURRENT_EXPORTS, scope: 'global' },
+      ...(format === 'pdf' ? [{ identity: 'global', limit: 1, scope: 'pdf' }] : []),
+    ],
+  });
+  if (exportAdmission.status !== 'acquired') {
+    if (exportAdmission.status === 'unavailable') {
+      return errorResponse('Scanner export protection is temporarily unavailable.', 503);
+    }
     return errorResponse('Scanner export limit reached. Wait a few minutes and try again.', 429);
   }
-  if (format === 'pdf') pdfExportInFlight = true;
 
+  const operation = createScannerExportAbortContext(request.signal);
   try {
     const result = await executeScannerQuery(query, {
       completeLocalSeries: true,
-      signal: request.signal,
+      signal: operation.signal,
       strictProviders: true,
     });
-    request.signal.throwIfAborted();
+    operation.signal.throwIfAborted();
     // No blanket refusal on warnings any more. `strictProviders` and `completeLocalSeries` make
     // `executeScannerQuery` throw for anything that leaves the result incomplete -- a failed group,
     // an unmaintained timeframe, a scan too wide to resolve. What can still arrive as a warning is
@@ -259,8 +241,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     };
     const buffer =
       format === 'csv'
-        ? Buffer.from(await createScannerCsv(report, request.signal), 'utf8')
-        : await createScannerPdf(report, request.signal);
+        ? Buffer.from(await createScannerCsv(report, operation.signal), 'utf8')
+        : await createScannerPdf(report, operation.signal);
+    operation.signal.throwIfAborted();
     const filename = scannerExportFilename(format, generatedAt);
     const responseBody = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -279,15 +262,19 @@ export async function POST(request: NextRequest, context: RouteContext) {
       },
     });
   } catch (error) {
-    if (request.signal.aborted) {
+    const abortCause = operation.cause();
+    if (abortCause === 'cancelled') {
       return errorResponse('Scanner export cancelled.', 499);
+    }
+    if (abortCause === 'timed-out') {
+      return errorResponse('Scanner export timed out. Narrow the scan and try again.', 504);
     }
     if (error instanceof ScannerDataError) {
       return errorResponse(error.message, error.status, error.warnings);
     }
     return errorResponse('The scanner report could not be generated.', 500);
   } finally {
-    if (format === 'pdf') pdfExportInFlight = false;
-    releaseExport();
+    operation.dispose();
+    await exportAdmission.release();
   }
 }

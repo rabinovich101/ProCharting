@@ -44,28 +44,41 @@ test('Python runner client accepts only the pinned AST runtime and recompiles lo
   assert.equal(program.title, 'Python EMA');
 });
 
-test('Python runner readiness performs a real pinned compile and fails closed', async () => {
-  let readinessSource = '';
+test('Python runner readiness uses a cheap pinned GET health check and fails closed', async () => {
+  let requestUrl = '';
+  let requestMethod = '';
+  let requestBody: BodyInit | null | undefined;
   const readyClient = new PythonRunnerClient('http://python-runner:8090', {
-    fetch: async (_input, init) => {
-      readinessSource = String(
-        (JSON.parse(String(init?.body)) as { source?: unknown }).source ?? '',
-      );
+    fetch: async (input, init) => {
+      requestUrl = String(input);
+      requestMethod = init?.method ?? '';
+      requestBody = init?.body;
       return Response.json({
+        status: 'ok',
         runtimeVersion: 'python-ast-v1',
-        proscriptSource: validProScript,
+        execution: 'ast-only',
       });
     },
   });
   assert.equal(await readyClient.health(), true);
-  assert.match(readinessSource, /strategy\("Readiness"\)/);
-  assert.match(readinessSource, /enter_long\(close > 0\)/);
+  assert.equal(requestUrl, 'http://python-runner:8090/health');
+  assert.equal(requestMethod, 'GET');
+  assert.equal(requestBody, undefined);
 
   const incompatibleClient = new PythonRunnerClient('http://python-runner:8090', {
     fetch: async () =>
-      Response.json({ runtimeVersion: 'python-exec-v1', proscriptSource: validProScript }),
+      Response.json({ status: 'ok', runtimeVersion: 'python-exec-v1', execution: 'ast-only' }),
   });
   assert.equal(await incompatibleClient.health(), false);
+
+  const consumingClient = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      Response.json({
+        runtimeVersion: 'python-ast-v1',
+        proscriptSource: validProScript,
+      }),
+  });
+  assert.equal(await consumingClient.health(), false);
 });
 
 test('Python runner client preserves bounded compiler diagnostics', async () => {
@@ -194,6 +207,18 @@ test('Python runner client compiles over a Unix-domain HTTP socket', async (t) =
   const directory = await mkdtemp(join(tmpdir(), 'procharting-python-runner-'));
   const socketPath = join(directory, 'compiler.sock');
   const server = createServer((request, response) => {
+    if (request.method === 'GET') {
+      assert.equal(request.url, '/health');
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          status: 'ok',
+          runtimeVersion: 'python-ast-v1',
+          execution: 'ast-only',
+        }),
+      );
+      return;
+    }
     assert.equal(request.method, 'POST');
     assert.equal(request.url, '/compile');
     let body = '';
@@ -221,6 +246,7 @@ test('Python runner client compiles over a Unix-domain HTTP socket', async (t) =
   });
 
   const client = new PythonRunnerClient({ socketPath }, { timeoutMs: 2_000 });
+  assert.equal(await client.health(), true);
   const program = await client.compile('canonical Python source');
   assert.equal(program.title, 'Python EMA');
 });

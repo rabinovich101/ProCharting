@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: procharting-admin-login
+  namespace: procharting
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/limit-rpm: "10"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "1"
+    nginx.ingress.kubernetes.io/proxy-body-size: 32k
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - charts.example.com
+      secretName: procharting-tls
+  rules:
+    - host: charts.example.com
+      http:
+        paths:
+          - path: /admin/login
+            pathType: Exact
+            backend:
+              service:
+                name: procharting-app
+                port:
+                  name: http

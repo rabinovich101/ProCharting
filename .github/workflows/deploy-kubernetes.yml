@@ -1,0 +1,154 @@
+name: Deploy Kubernetes
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_revision:
+        description: Full commit SHA containing the immutable Kubernetes manifests and deployer
+        required: true
+        type: string
+      image_tag:
+        description: Existing immutable image tag; defaults to sha-<manifest_revision>
+        required: false
+        type: string
+      allow_revision_mismatch:
+        description: Protected rollback override when image and manifest commits intentionally differ
+        required: true
+        default: false
+        type: boolean
+      host:
+        description: Public DNS hostname; defaults to PROCHARTS_KUBERNETES_HOST
+        required: false
+        type: string
+      supabase_proxy_target:
+        description: Build-time Supabase origin; defaults to PROCHARTS_SUPABASE_PROXY_TARGET
+        required: false
+        type: string
+      ingress_endpoint:
+        description: New load-balancer IP/hostname; defaults to discovery or the environment variable
+        required: false
+        type: string
+      verify_public_dns:
+        description: Also require public DNS to serve this release after the direct Ingress check
+        required: true
+        default: false
+        type: boolean
+      dry_run:
+        description: Run cluster preflight and server-side dry-run without applying
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: procharting-kubernetes-production
+  cancel-in-progress: false
+
+permissions:
+  attestations: read
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy immutable release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: kubernetes-production
+
+    steps:
+      - name: Validate immutable release selection
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+          MANIFEST_REVISION: ${{ inputs.manifest_revision }}
+          KUBECTL_VERSION: ${{ vars.PROCHARTS_KUBECTL_VERSION }}
+        run: |
+          set -euo pipefail
+          [[ "$WORKFLOW_REF" == "refs/heads/main" ]] || {
+            echo "Production deployment workflow must be dispatched from protected main." >&2
+            exit 1
+          }
+          [[ "$MANIFEST_REVISION" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "manifest_revision must be a full lowercase commit SHA." >&2
+            exit 1
+          }
+          [[ "$KUBECTL_VERSION" =~ ^v1\.[0-9]+\.[0-9]+$ ]] || {
+            echo "PROCHARTS_KUBECTL_VERSION must be an exact v1.x.y version compatible with production." >&2
+            exit 1
+          }
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.manifest_revision }}
+          fetch-depth: 0
+
+      - name: Verify release commits are on protected main
+        env:
+          MANIFEST_REVISION: ${{ inputs.manifest_revision }}
+          IMAGE_TAG: ${{ inputs.image_tag || format('sha-{0}', inputs.manifest_revision) }}
+          ALLOW_REVISION_MISMATCH: ${{ inputs.allow_revision_mismatch && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          [[ "$(git rev-parse HEAD)" == "$MANIFEST_REVISION" ]]
+          git merge-base --is-ancestor "$MANIFEST_REVISION" origin/main || {
+            echo "manifest_revision must be reachable from protected main." >&2
+            exit 1
+          }
+          image_revision="${IMAGE_TAG#sha-}"
+          [[ "$IMAGE_TAG" == "sha-${image_revision}" && "$image_revision" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$image_revision" != "$MANIFEST_REVISION" && "$ALLOW_REVISION_MISMATCH" != "1" ]]; then
+            echo "image_tag must match manifest_revision unless the protected rollback override is enabled." >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$image_revision" origin/main || {
+            echo "image_tag must identify a commit reachable from protected main." >&2
+            exit 1
+          }
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede
+        with:
+          version: ${{ vars.PROCHARTS_KUBECTL_VERSION }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        with:
+          version: v0.36.1
+          driver-opts: image=moby/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+
+      - name: Log in to GHCR for digest resolution
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install kubeconfig
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          : "${KUBE_CONFIG_B64:?KUBE_CONFIG_B64 is required in the protected environment}"
+          umask 077
+          printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$RUNNER_TEMP/kubeconfig"
+
+      - name: Deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          PROCHARTS_KUBE_CONTEXT: ${{ vars.PROCHARTS_KUBE_CONTEXT }}
+          PROCHARTS_HOST: ${{ inputs.host || vars.PROCHARTS_KUBERNETES_HOST }}
+          PROCHARTS_IMAGE_TAG: ${{ inputs.image_tag || format('sha-{0}', inputs.manifest_revision) }}
+          PROCHARTS_ALLOW_REVISION_MISMATCH: ${{ inputs.allow_revision_mismatch && '1' || '0' }}
+          PROCHARTS_MANIFEST_REVISION: ${{ inputs.manifest_revision }}
+          PROCHARTS_SUPABASE_PROXY_TARGET: ${{ inputs.supabase_proxy_target || vars.PROCHARTS_SUPABASE_PROXY_TARGET }}
+          PROCHARTS_INGRESS_ENDPOINT: ${{ inputs.ingress_endpoint || vars.PROCHARTS_KUBERNETES_INGRESS_ENDPOINT }}
+          PROCHARTS_VERIFY_PUBLIC_DNS: ${{ inputs.verify_public_dns && '1' || '0' }}
+          PROCHARTS_VERIFY_GITHUB_ATTESTATIONS: "1"
+          PROCHARTS_DRY_RUN_ONLY: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash scripts/deploy-kubernetes.sh
+
+      - name: Remove kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kubeconfig"

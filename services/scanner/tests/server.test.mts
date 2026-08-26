@@ -18,7 +18,7 @@ const OPTIONS = {
   symbolDirectoryMaxLimit: 5,
 };
 
-let releaseBaseLoad: (() => void) | null = null;
+let baseLoadGate: Promise<void> | null = null;
 const symbolDirectoryQueries: string[] = [];
 
 const db = {
@@ -39,7 +39,7 @@ const db = {
       };
     }
     if (text.includes('scanner_fundamentals as fundamentals')) {
-      if (releaseBaseLoad) await new Promise<void>((resolve) => (releaseBaseLoad = resolve));
+      if (baseLoadGate) await baseLoadGate;
       return {
         rows: [
           {
@@ -70,7 +70,13 @@ const db = {
     if (text.includes('last_status')) {
       return {
         rows: [
-          { symbols: 1, fetched_at: '2026-01-01T00:00:00.000Z', age_ms: 1_000, last_status: 'succeeded', last_error: null },
+          {
+            symbols: 1,
+            fetched_at: '2026-01-01T00:00:00.000Z',
+            age_ms: 1_000,
+            last_status: 'succeeded',
+            last_error: null,
+          },
         ],
       };
     }
@@ -109,8 +115,14 @@ before(async () => {
   clearScannerRowCache();
 });
 
-after(() => {
-  server.close();
+after(async () => {
+  const closed = new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+  // Some request-abort tests deliberately leave a keep-alive socket without a
+  // reusable response. Do not let that fixture socket hold the test process.
+  server.closeAllConnections();
+  await closed;
 });
 
 const scan = (body: unknown, init: RequestInit = {}) =>
@@ -128,8 +140,60 @@ test('health reports the version and the intervals it maintains', async () => {
   assert.equal(response.status, 200);
   const body = (await response.json()) as Record<string, unknown>;
   assert.equal(body.status, 'ok');
+  assert.equal(body.database, 'up');
+  assert.equal(body.leadership, 'not-required');
   assert.equal(body.algoVersion, 'scanner-v2');
   assert.deepEqual(body.maintainedIntervals, ['1d', '1h']);
+});
+
+test('liveness is local and never waits for database or worker leadership', async () => {
+  let databaseCalls = 0;
+  const unavailableDb = {
+    query: async () => {
+      databaseCalls += 1;
+      throw new Error('database unavailable');
+    },
+  } as never;
+  const liveServer = createServer(unavailableDb, { ...OPTIONS, isReady: () => false });
+  await new Promise<void>((resolve) => liveServer.listen(0, resolve));
+  const liveBase = `http://127.0.0.1:${(liveServer.address() as AddressInfo).port}`;
+
+  try {
+    const response = await fetch(`${liveBase}/live`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'ok' });
+    assert.equal(databaseCalls, 0);
+  } finally {
+    const closed = new Promise<void>((resolve, reject) => {
+      liveServer.close((error) => (error ? reject(error) : resolve()));
+    });
+    liveServer.closeAllConnections();
+    await closed;
+  }
+});
+
+test('worker health stays unready until advisory leadership is active', async () => {
+  let leadershipReady = false;
+  const workerServer = createServer(db, { ...OPTIONS, isReady: () => leadershipReady });
+  await new Promise<void>((resolve) => workerServer.listen(0, resolve));
+  const workerBase = `http://127.0.0.1:${(workerServer.address() as AddressInfo).port}`;
+
+  try {
+    const waiting = await fetch(`${workerBase}/health`);
+    assert.equal(waiting.status, 503);
+    assert.equal((await waiting.json()).leadership, 'waiting');
+
+    leadershipReady = true;
+    const acquired = await fetch(`${workerBase}/health`);
+    assert.equal(acquired.status, 200);
+    assert.equal((await acquired.json()).leadership, 'acquired');
+  } finally {
+    const closed = new Promise<void>((resolve, reject) => {
+      workerServer.close((error) => (error ? reject(error) : resolve()));
+    });
+    workerServer.closeAllConnections();
+    await closed;
+  }
 });
 
 test('an unknown route is a 404, not a scan', async () => {
@@ -174,17 +238,20 @@ test('coverage rejects an unknown venue', async () => {
 test('the boundary sheds load instead of queueing without limit', async () => {
   clearScannerRowCache();
   // Hold the base-row read open so the in-flight slots stay occupied.
-  releaseBaseLoad = () => {};
+  let releaseBaseLoad!: () => void;
+  baseLoadGate = new Promise<void>((resolve) => {
+    releaseBaseLoad = resolve;
+  });
   const held = [scan({ query: validQuery }), scan({ query: validQuery })];
   await new Promise((resolve) => setTimeout(resolve, 50));
   const rejected = await scan({ query: validQuery });
   assert.equal(rejected.status, 429);
   assert.equal(rejected.headers.get('retry-after'), '2');
 
-  const release = releaseBaseLoad;
-  releaseBaseLoad = null;
-  release?.();
-  await Promise.allSettled(held);
+  baseLoadGate = null;
+  releaseBaseLoad();
+  const heldResponses = await Promise.all(held);
+  await Promise.all(heldResponses.map((response) => response.arrayBuffer()));
 });
 
 test('symbol search answers from the directory with freshness attached', async () => {

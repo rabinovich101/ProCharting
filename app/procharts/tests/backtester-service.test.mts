@@ -24,6 +24,8 @@ const cancelRouteModuleUrl = new URL(
 );
 const backtesterServiceModuleUrl = new URL('../lib/backtester-service.ts', import.meta.url);
 const backtesterAuthModuleUrl = new URL('../lib/backtester-auth.ts', import.meta.url);
+const distributedAdmissionModuleUrl = new URL('../lib/distributed-admission.ts', import.meta.url);
+const trustedClientAddressModuleUrl = new URL('../lib/trusted-client-address.ts', import.meta.url);
 
 // The routes are loaded with a `?test=` cache key so each case gets a fresh
 // module (module-scoped rate-limit state), and the alias has to carry that key
@@ -31,6 +33,8 @@ const backtesterAuthModuleUrl = new URL('../lib/backtester-auth.ts', import.meta
 const ALIASED_MODULES = new Map([
   ['@/lib/backtester-service', backtesterServiceModuleUrl],
   ['@/lib/backtester-auth', backtesterAuthModuleUrl],
+  ['@/lib/distributed-admission', distributedAdmissionModuleUrl],
+  ['@/lib/trusted-client-address', trustedClientAddressModuleUrl],
 ]);
 
 registerHooks({
@@ -82,8 +86,7 @@ const loadRunScopedRoute = async (
   return route[method] as RunScopedRoute;
 };
 
-const loadRunRoute = (cacheKey: string) =>
-  loadRunScopedRoute(runRouteModuleUrl, 'GET', cacheKey);
+const loadRunRoute = (cacheKey: string) => loadRunScopedRoute(runRouteModuleUrl, 'GET', cacheKey);
 const loadResultsRoute = (cacheKey: string) =>
   loadRunScopedRoute(resultsRouteModuleUrl, 'GET', cacheKey);
 const loadCancelRoute = (cacheKey: string) =>
@@ -97,7 +100,7 @@ const VERIFIED_SESSION_HEADERS = { authorization: 'Bearer valid-session' };
  * call is stubbed — everything else falls through to the real fetch, because
  * several of these cases run a genuine upstream on 127.0.0.1.
  */
-const withVerifiedSession = async <T>(run: () => Promise<T>): Promise<T> => {
+const withVerifiedSession = async <T,>(run: () => Promise<T>): Promise<T> => {
   const originalFetch = globalThis.fetch;
   const originalSupabaseUrl = process.env.SUPABASE_URL;
   const originalSupabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;

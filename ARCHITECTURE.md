@@ -924,7 +924,8 @@ historical archive over time.
 - **Service** (`services/market-data/`): Node 22 + TypeScript, `node:http` + `pg`
   are the only runtime dependencies (no framework), tsc build for Docker,
   `node --experimental-strip-types` for local dev/tests. Endpoints:
-  `GET /health`, `GET /candles?venue&symbol&interval&limit&endTime&startTime&refreshTail`
+  dependency-free `GET /live`, database/compiler-aware `GET /health`,
+  `GET /candles?venue&symbol&interval&limit&endTime&startTime&refreshTail`
   (oldest-first `[ms,o,h,l,c,v]` tuples — the same shape as the app's
   `/api/stocks` — plus `X-Market-Data-Source: db|mixed|upstream` and
   `X-Market-Data-Refresh: not-requested|fresh|degraded`), and
@@ -1217,7 +1218,8 @@ fixed cadence; no user request waits on a third party.
   `market_candles`.
 - **Service** (`services/scanner/`): Node 22 + TypeScript, `node:http` + `pg` as the only runtime
   dependencies, tsc build for Docker, `node --experimental-strip-types` for dev and tests.
-  Endpoints: `GET /health`, `GET /coverage?venue=`, and `POST /scan`.
+  Endpoints: dependency-free `GET /live`, database/leadership-aware `GET /health`,
+  `GET /coverage?venue=`, and `POST /scan`.
 
 ### The snapshot
 
@@ -2027,8 +2029,9 @@ authentication-concurrency slot, so invalid bearer traffic cannot create an
 unbounded number of Supabase requests. Client-supplied forwarding headers are
 ignored by default: `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` must name the single
 header a deployment's trusted edge overwrites, otherwise all traffic shares the
-fail-closed `unknown` bucket. The VM deploy selects Cloudflare's sanitized
-`cf-connecting-ip` because the app is loopback-only behind Cloudflare Tunnel.
+fail-closed `unknown` bucket. Despite its historical name, admin login and
+scanner export use the same selection. The VM deploy selects Cloudflare's
+sanitized `cf-connecting-ip` because the app is loopback-only behind Cloudflare Tunnel.
 After verification the route applies one-active-create-per-account plus bounded
 per-account, per-IP, process-concurrency, and global-window limits before
 market-data or the Python compiler can be reached. Expired or invalid sessions
@@ -3883,7 +3886,8 @@ admin, indicators and user-tracking; the browser bundle was given its copy at
 build time. `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` still
 defaults to `cf-connecting-ip`: Caddy listens on loopback only, so `cloudflared`
 remains the sole client and the header is still edge-sanitised. Caddy neither
-adds nor rewrites it.
+adds nor rewrites it. Admin login, backtester admission, and scanner export all
+derive their protected client identity from that single deployment selection.
 
 Supabase migrations run when a runtime exists at
 `PROCHARTING_SUPABASE_RUNTIME_DIR` (default
@@ -4077,8 +4081,16 @@ modes and redirect through the configured Supabase Auth provider when the
 deployment has the public Supabase env vars and provider credentials.
 The standalone app also has a server-rendered owner admin boundary. `/admin`
 renders the visible username/password entry page. `/admin/login` validates
-credentials server-side, rate-limits repeated failures by client/username, and
-sets a signed HTTP-only admin session cookie scoped to `/admin` on success.
+credentials server-side, rate-limits repeated failures by trusted client IP, and
+sets a signed HTTP-only admin session cookie scoped to `/admin` on success. The
+limiter accepts only the deployment-selected, proxy-sanitized client-IP header
+(ingress-nginx `x-real-ip` or the supported VM's `cf-connecting-ip`) and hashes
+that bounded address before creating a fixed-cardinality per-IP Redis key;
+attacker-controlled usernames never allocate additional keys. When
+`REDIS_URL` is configured, an atomic Lua increment makes failed-attempt state
+shared across replicas; Redis read/write/clear failure denies login, and a
+successful login clears the shared key before issuing a session. A bounded
+in-process fallback exists only for non-Kubernetes development without Redis.
 `PROCHARTS_ADMIN_USERNAME` and `PROCHARTS_ADMIN_PASSWORD` remain the bootstrap
 credential source. After an admin changes the password from
 `/admin/settings`, the app writes a salted scrypt password hash to a
@@ -5319,3 +5331,143 @@ simultaneous triggers are announced in order instead of overwriting one another.
 alternate email remain visible as unavailable: reliable off-tab/global evaluation,
 recipient verification, abuse protection, retries, and email delivery require a durable
 server-side worker, none of which this client subsystem pretends to provide.
+
+## Production Kubernetes boundary
+
+`infra/kubernetes` is the production, provider-neutral delivery boundary for a managed or
+multi-node Kubernetes cluster. It supplements rather than replaces the existing Docker/VM path;
+the current VM is not mutated by this package. The live host has no cluster, three CPUs, and only
+about 2.8 GiB free on its 30 GiB root filesystem while its Docker and self-hosted Supabase stack
+are healthy. Installing a second container runtime there would add a single-node failure domain,
+duplicate image storage, and force loopback-only Supabase networking through a risky in-place
+migration. Cutover therefore follows the blue/green runbook in `infra/kubernetes/README.md`.
+
+### Workload ownership and scaling
+
+- The Next.js standalone image remains the only public workload. Its HPA owns 2–8 replicas. The
+  writable surface stays limited to bounded `emptyDir` mounts for `.next/cache` and `/tmp`; the
+  traced application tree is read-only.
+- Market-data and scanner each split the existing process image into a horizontally scalable API
+  Deployment (2–6 replicas) and one un-routed worker Deployment. Existing environment switches
+  disable all background loops in API pods. Worker Deployments use `Recreate` and remain exactly
+  one replica so a normal rollout cannot overlap provider refresh loops; database leases and
+  idempotent persistence remain the correctness boundary for process/node failure. Scanner worker
+  readiness stays degraded until that pod actually acquires leadership, so a leftover VM holder
+  cannot produce a green Kubernetes rollout with no refresh loops.
+- Each market-data API/worker pod owns one Python compiler as a Kubernetes native sidecar. The
+  containers share only a group-readable `emptyDir` Unix socket. The compiler never exposes a TCP
+  port and performs AST validation/lowering rather than user-code execution. Native sidecar start
+  and reverse-shutdown ordering require Kubernetes 1.29 or newer, keeping compilation available
+  while the Node process drains.
+- Redis is a one-replica, bounded-memory, non-persistent cache. Ordinary response-cache loss is
+  expected and those caches retain per-process fallbacks; the admin-login limiter instead fails
+  closed so lockout state never silently becomes replica-local. Redis uses `noeviction`: disposable
+  cache writes may fail at the memory ceiling, but active lockout, rate, and admission keys cannot
+  be evicted early. Only app pods may reach port 6379. Admin login fails closed when its shared
+  limiter is unavailable. Backtester creation and scanner export likewise acquire atomic Redis
+  admission across user, trusted-client-IP, and global rate/concurrency dimensions; sorted-set
+  leases expire after a crashed pod, and Kubernetes never falls back to replica-local limits. A
+  scanner export has a nine-minute request-plus-server abort deadline, so query and CSV/PDF work
+  unwind before its ten-minute admission lease expires.
+  Deployments that require those protected operations during a Redis restart should replace this
+  ephemeral instance with a managed/high-availability service rather than adding a PVC here.
+
+API Deployments omit `spec.replicas` so their `autoscaling/v2` HPAs are the sole replica owner.
+Container-resource CPU metrics scale market-data on both its Node process and native Python
+compiler sidecar, so compiler saturation cannot hide behind low Node CPU. Scale-down is stabilized
+for five minutes, requests/limits make scheduling explicit, PDBs allow one unavailable API replica,
+and preferred zone/hostname spreading avoids making a two-node cluster unschedulable during a
+surge. The configured pool ceilings are 70 logical application slots at steady HPA maxima and 80
+during one surge per API. API/market-data traffic can use transaction pooling, but scanner-worker
+receives a separate direct or session-mode URL because its advisory leadership lock, heartbeat,
+and unlock must stay on one PostgreSQL backend session. Its six-slot pool is therefore real database
+capacity; provider limits also need room for Supabase internals, migrations, admin work, and failure
+headroom.
+
+### Health, rollout, and security contract
+
+The app's `/api/health` is its local startup, readiness, and liveness probe; `/api/ready` remains the
+stricter public release gate over market-data, scanner, Supabase, and immutable image identity. A
+shared downstream outage therefore degrades data features without withdrawing every frontend pod
+from the Service. Market-data and scanner use database-aware `/health` only for readiness and a
+dependency-free HTTP `/live` endpoint for startup and liveness. Unlike a TCP handshake, `/live`
+requires the Node event loop to answer while still avoiding restarts for PostgreSQL, provider, or
+worker-leadership outages. Every container has a startup probe. App termination reserves 120
+seconds, including a 90-second `preStop`, so ingress
+stops selecting the endpoint while existing SSE connections receive the same drain window as the
+VM release path. nginx ingress buffering/request buffering is disabled and read/send timeouts are
+one hour; TLS is issued through the `letsencrypt-prod` cert-manager ClusterIssuer. A second exact-
+path Ingress applies nginx's 10-request-per-minute limit to `/admin/login` before requests reach the
+shared application limiter. Scanner provider calls are capped at 15 seconds, below the worker's
+20-second shutdown deadline, so leadership cleanup retains time to stop loops and release its
+database session.
+
+The separately applied bootstrap layer creates the namespace and pins the restricted Pod Security
+Standard to v1.29; application releases contain no cluster-scoped Namespace object. Workloads use
+numeric non-root users, RuntimeDefault seccomp, no privilege escalation, no capabilities, read-only
+roots, bounded writable mounts, dedicated ServiceAccounts, and no mounted Kubernetes API tokens.
+The Python socket uses `fsGroup: 10001`, allowing the Node container to read it without making the
+socket world-writable. Every Pod declares Linux in both `spec.os` and its node selector; release
+preflight rejects any schedulable Linux kubelet older than 1.29 so native-sidecar lifecycle ordering
+cannot silently degrade into a never-ending ordinary init container.
+Default-deny NetworkPolicies expose only ingress-nginx→app, app→API/cache, DNS, public HTTPS, and
+publicly routed PostgreSQL/pooler destinations on TCP 5432/6543. The database rules subtract
+private, loopback, link-local, carrier-grade NAT, benchmarking, documentation, multicast, and other
+non-public ranges from their IPv4/IPv6 peers. A private VPC database requires a separately reviewed
+additive policy with exact destination CIDRs; an owned in-cluster database requires a combined
+namespace-and-pod selector in one peer. The provider-neutral base never grants either exception.
+It also does not admit or isolate an in-namespace Supabase Kong Service: a public HTTPS gateway is
+the supported contract, avoiding both a plaintext exception and accidental disruption of a
+pre-existing stack.
+The CNI must actually enforce NetworkPolicy. The Kubernetes ConfigMap selects only `X-Real-IP` for
+admin login, backtester creation, and scanner export, so the ingress controller is part of that
+security boundary: it must overwrite client-supplied forwarding data and trust only the exact
+load-balancer/CDN CIDRs. The supported loopback-only Cloudflare/Caddy VM instead selects the
+edge-sanitized `CF-Connecting-IP`; the app never inspects both headers or accepts a forwarding
+chain. Treating all ingress traffic as one proxy IP would turn protection into a shared global
+bucket.
+
+### State, configuration, and release identity
+
+Supabase/PostgreSQL remains the sole durable database and is never installed by these manifests.
+Schema migration is a separately approved, backed-up pre-deploy gate using expand/contract changes;
+application rollback never down-migrates the database. Runtime values come from pre-provisioned
+`procharting-app-secrets`, `procharting-database`, optional provider credentials, and `ghcr-pull`.
+No Secret or Secret generator is committed, and the release credential has no direct Secret verbs;
+preflight rejects read, write, or delete permission on them. Workload creation can
+still reference namespace Secrets, so protected immutable release source and environment approval
+remain part of the trust boundary. Missing objects or required keys fail the pod rollout/readiness gates. Runtime ConfigMaps are
+Kustomize-generated with content hashes, so an `envFrom` change rewrites the pod template and rolls
+only its consumers. Replicated app pods set `PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY=1`; admin
+credential mutation remains an external Secret rotation concern rather than per-pod filesystem
+state.
+
+The app image still freezes `PROCHARTS_SUPABASE_PROXY_TARGET` during `next build`. After the build,
+the image validates every expected destination in `.next/routes-manifest.json` and writes the baked
+target plus Git SHA to a root-owned, read-only release contract. `/api/health`, `/api/ready`, and
+the Kubernetes startup guard read that fixed image file rather than mutable environment values.
+Kubernetes supplies `PROCHARTS_EXPECTED_SUPABASE_PROXY_TARGET` through an explicit ConfigMap-backed
+environment entry; the container refuses to start when it differs from the immutable contract.
+Consequently a broadly populated application Secret cannot forge the build SHA or make readiness
+vouch for a gateway the rewrites do not use. `NODE_ENV=production` is likewise explicit, preventing
+a colliding Secret key from disabling the secure attribute on admin session cookies. Kubernetes
+publishes all four multi-architecture artifacts in dedicated
+`procharting-kubernetes-*` repositories, separate from VM publishing, so the same commit never
+overwrites an immutable SHA tag with a different baked origin or platform set. The protected
+publisher builds from a digest-addressed remote Git context at the selected protected-main commit,
+captures candidate digests once, and validates exact platforms, revision labels, BuildKit maximum
+provenance, SPDX SBOMs, source/build inputs, and trusted builder identity. GitHub keyless artifact
+attestations bind those digests to the protected workflow before digest-only smoke testing and
+promotion; an existing immutable SHA tag may only match the verified digest. Release source
+contains only synthetic host/digest placeholders. The protected deploy workflow and
+`scripts/deploy-kubernetes.sh` pair an explicitly selected immutable manifest revision with an
+existing signed `sha-<40hex>` tag and four resolved registry digests. The deployer verifies its
+clean checkout and kubectl/server skew, requires ingress/cert-manager/metrics APIs, renders a
+temporary Kustomize layer, and performs server-side dry-run/apply through an exact Kubernetes
+ApplySet whose metadata-only parent is `configmaps/procharting-release`. `kubectl diff` previews
+additions and updates; the ApplySet dry-run reports owned deletions because kubectl does not expose
+ApplySet inventory through `diff`. It then verifies rollout image references and requires the
+health/readiness SHA through the new Ingress load-balancer address while preserving production
+Host/SNI; an optional second gate verifies public DNS after cutover. Rollback reapplies the previous
+manifest revision with its recorded image tag/digests, restoring configuration and policies as
+well as images.

@@ -8,7 +8,7 @@
 	admin 127.0.0.1:2019
 	auto_https off
 	# The only client is cloudflared on loopback. Caddy must not add or rewrite
-	# X-Forwarded-For or cf-connecting-ip: the backtester rate limiter trusts
+	# X-Forwarded-For or cf-connecting-ip: the protected client-IP limiters trust
 	# cf-connecting-ip precisely because Cloudflare's edge is what sets it.
 	servers {
 		trusted_proxies static private_ranges

@@ -1,0 +1,95 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: procharting
+resources:
+  - serviceaccounts.yaml
+  - app.yaml
+  - redis.yaml
+  - market-data.yaml
+  - scanner.yaml
+  - availability.yaml
+  - network-policies.yaml
+configMapGenerator:
+  - name: procharting-app-config
+    literals:
+      - NEXT_TELEMETRY_DISABLED=1
+      - REDIS_URL=redis://redis:6379
+      - MARKET_DATA_URL=http://market-data:8080
+      - SCANNER_URL=http://scanner:8090
+      - BACKTESTER_TRUSTED_CLIENT_IP_HEADER=x-real-ip
+      - PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY=1
+      # Next.js freezes this destination at image build time. The app startup
+      # guard refuses an image built for a different public HTTPS gateway.
+      - PROCHARTS_EXPECTED_SUPABASE_PROXY_TARGET=https://supabase.example.com
+  - name: procharting-market-data-config
+    literals:
+      - PORT=8080
+      - DB_POOL_MAX=4
+      - BACKTEST_MAX_ACTIVE_SELECTED_RUNS=8
+      - BACKTEST_RETENTION_DAYS=30
+      - BACKTEST_CLEANUP_INTERVAL_MS=3600000
+      - PYTHON_RUNNER_SOCKET_PATH=/run/python-runner/compiler.sock
+      - PYTHON_RUNNER_TIMEOUT_MS=2000
+  - name: procharting-market-data-api-config
+    literals:
+      - BACKTEST_WORKER_ENABLED=0
+  - name: procharting-market-data-worker-config
+    literals:
+      - BACKTEST_WORKER_ENABLED=1
+  - name: procharting-scanner-config
+    literals:
+      - PORT=8090
+      - DB_POOL_MAX=6
+      - SCANNER_SCAN_MAX_IN_FLIGHT=16
+      - SHUTDOWN_TIMEOUT_MS=20000
+  - name: procharting-scanner-api-config
+    literals:
+      - SCANNER_SNAPSHOT_WORKER_ENABLED=0
+      - SCANNER_FUNDAMENTALS_WORKER_ENABLED=0
+      - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=0
+  - name: procharting-scanner-worker-config
+    literals:
+      - SCANNER_SNAPSHOT_WORKER_ENABLED=1
+      - SCANNER_FUNDAMENTALS_WORKER_ENABLED=1
+      - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=1
+      - SCANNER_LEADER_HEARTBEAT_INTERVAL_MS=5000
+      - SCANNER_LEADER_HEARTBEAT_TIMEOUT_MS=3000
+      # Keep active provider calls inside the graceful-shutdown deadline so
+      # leadership and the database session can still be released cleanly.
+      - SCANNER_FUNDAMENTALS_TIMEOUT_MS=15000
+      - SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS=15000
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/part-of: procharting
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/nodeSelector
+        value:
+          kubernetes.io/os: linux
+      - op: add
+        path: /spec/template/spec/os
+        value:
+          name: linux
+  # Native sidecars start before the market-data process and are terminated
+  # after it, so the Unix-socket compiler remains available throughout drain.
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      labelSelector: app.kubernetes.io/component=market-data
+    patch: |-
+      - op: add
+        path: /spec/template/spec/initContainers
+        value: []
+      - op: move
+        from: /spec/template/spec/containers/1
+        path: /spec/template/spec/initContainers/0
+      - op: add
+        path: /spec/template/spec/initContainers/0/restartPolicy
+        value: Always

@@ -35,6 +35,7 @@ client_secret*.json
 *.tmp
 *.temp
 .cache/
+infra/kubernetes/overlays/.render.*/
 
 # Benchmark results
 benchmark-results/

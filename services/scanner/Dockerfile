@@ -14,6 +14,7 @@ WORKDIR /workspace
 COPY package.json ./package.json
 COPY --from=deps /workspace/services/scanner/node_modules ./services/scanner/node_modules
 COPY services/scanner/package.json services/scanner/tsconfig.json ./services/scanner/
+COPY services/graceful-shutdown.ts ./services/graceful-shutdown.ts
 COPY services/scanner/src ./services/scanner/src
 COPY packages/scanner-core/src ./packages/scanner-core/src
 WORKDIR /workspace/services/scanner
@@ -30,12 +31,16 @@ RUN npm ci --omit=dev
 FROM node:22-bookworm-slim AS runtime
 
 WORKDIR /app
+ARG GIT_SHA="0000000000000000000000000000000000000000"
+LABEL org.opencontainers.image.revision="$GIT_SHA"
 ENV NODE_ENV=production
 ENV PORT=8090
 
 COPY --from=runtime-deps /app/node_modules ./node_modules
 COPY --from=build /workspace/services/scanner/dist ./dist
 COPY services/scanner/package.json ./
+
+USER node
 
 EXPOSE 8090
 

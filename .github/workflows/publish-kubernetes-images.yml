@@ -1,0 +1,567 @@
+name: Publish Kubernetes Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full protected-main commit SHA to build
+        required: true
+        type: string
+      supabase_proxy_target:
+        description: Canonical public HTTPS Supabase origin baked into the app image
+        required: true
+        type: string
+
+concurrency:
+  group: procharting-kubernetes-images-${{ inputs.revision }}
+  cancel-in-progress: false
+
+permissions:
+  attestations: write
+  contents: read
+  id-token: write
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: kubernetes-production
+
+    steps:
+      - name: Validate release inputs
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+          GIT_SHA: ${{ inputs.revision }}
+          SUPABASE_PROXY_TARGET: ${{ inputs.supabase_proxy_target }}
+        run: |
+          set -euo pipefail
+          valid_public_dns_name() {
+            local host="$1" label
+            local labels=()
+
+            [[ ${#host} -le 253 && "$host" == *.* && "$host" != *..* ]] || return 1
+            [[ ! "$host" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || return 1
+            case "$host" in
+              localhost | *.localhost | *.local | *.localdomain | *.internal | *.home.arpa | *.svc)
+                return 1
+                ;;
+            esac
+
+            IFS='.' read -r -a labels <<<"$host"
+            for label in "${labels[@]}"; do
+              [[ "$label" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || return 1
+            done
+          }
+
+          valid_supabase_proxy_target() {
+            local target="$1" host
+            if [[ "$target" =~ ^https://([^/:]+)$ ]]; then
+              host="${BASH_REMATCH[1]}"
+              valid_public_dns_name "$host"
+              return $?
+            fi
+            return 1
+          }
+
+          [[ "$WORKFLOW_REF" == "refs/heads/main" ]]
+          [[ "$GIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          valid_supabase_proxy_target "$SUPABASE_PROXY_TARGET" || {
+            echo "supabase_proxy_target must be a public HTTPS origin on port 443." >&2
+            exit 1
+          }
+
+      - name: Checkout immutable source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+
+      - name: Verify protected source
+        env:
+          GIT_SHA: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          [[ "$(git rev-parse --verify HEAD)" == "$GIT_SHA" ]]
+          git merge-base --is-ancestor "$GIT_SHA" origin/main
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        with:
+          version: v0.36.1
+          driver-opts: image=moby/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare and validate resumable candidates
+        id: candidates
+        env:
+          GIT_SHA: ${{ inputs.revision }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUPABASE_PROXY_TARGET: ${{ inputs.supabase_proxy_target }}
+        run: |
+          set -euo pipefail
+          registry=ghcr.io/rabinovich101
+          release_tag="sha-${GIT_SHA}"
+          candidate_tag="candidate-${release_tag}"
+          platforms=linux/amd64,linux/arm64
+          git_context="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git#${GIT_SHA}"
+          repository_keys=(app market_data scanner python_runner)
+          repositories=(
+            procharting-kubernetes-app
+            procharting-kubernetes-market-data
+            procharting-kubernetes-scanner
+            procharting-kubernetes-python-runner
+          )
+          source_uris=(
+            "$git_context"
+            "$git_context"
+            "$git_context"
+            "${git_context}:services/python-runner"
+          )
+          dockerfiles=(
+            Dockerfile
+            services/market-data/Dockerfile
+            services/scanner/Dockerfile
+            Dockerfile
+          )
+          expected_targets=("$SUPABASE_PROXY_TARGET" "" "" "")
+          builders=(build_app build_market_data build_scanner build_python_runner)
+
+          command -v gh >/dev/null 2>&1
+
+          valid_digest() {
+            [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]
+          }
+
+          inspect_digest() {
+            local reference="$1" error_file output status
+            error_file="$(mktemp)"
+            if output="$(docker buildx imagetools inspect \
+              --format '{{.Manifest.Digest}}' "$reference" 2>"$error_file")"; then
+              rm -f "$error_file"
+              [[ "$output" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+                echo "Registry returned an invalid digest for $reference." >&2
+                return 1
+              }
+              printf '%s\n' "$output"
+              return 0
+            else
+              status=$?
+            fi
+            output="$(<"$error_file")"
+            rm -f "$error_file"
+            if [[ "$output" == "ERROR: ${reference}: not found" ]] ||
+              grep -Eqi '(^|[[:space:]])manifest unknown([:[:space:]]|$)' <<<"$output"; then
+              return 4
+            fi
+            echo "Registry inspection failed closed for $reference (status $status): $output" >&2
+            return 1
+          }
+
+          verify_signed_attestation() {
+            local repository="$1" digest="$2" attempts="${3:-1}" attempt
+            for ((attempt = 1; attempt <= attempts; attempt += 1)); do
+              if gh attestation verify "oci://${repository}@${digest}" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-kubernetes-images.yml" \
+                --source-ref refs/heads/main \
+                --deny-self-hosted-runners \
+                --bundle-from-oci >/dev/null; then
+                return 0
+              fi
+              [[ "$attempt" == "$attempts" ]] || sleep 2
+            done
+            return 1
+          }
+
+          build_app() {
+            local metadata_file="$1"
+            docker buildx build --platform "$platforms" --provenance=mode=max --sbom=true \
+              --build-arg GIT_SHA="$GIT_SHA" \
+              --build-arg PROCHARTS_SUPABASE_PROXY_TARGET="$SUPABASE_PROXY_TARGET" \
+              --metadata-file "$metadata_file" \
+              --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN \
+              --tag "$registry/procharting-kubernetes-app:$candidate_tag" --push "$git_context"
+          }
+
+          build_market_data() {
+            local metadata_file="$1"
+            docker buildx build --platform "$platforms" --provenance=mode=max --sbom=true \
+              --build-arg GIT_SHA="$GIT_SHA" --file services/market-data/Dockerfile \
+              --metadata-file "$metadata_file" \
+              --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN \
+              --tag "$registry/procharting-kubernetes-market-data:$candidate_tag" --push "$git_context"
+          }
+
+          build_scanner() {
+            local metadata_file="$1"
+            docker buildx build --platform "$platforms" --provenance=mode=max --sbom=true \
+              --build-arg GIT_SHA="$GIT_SHA" --file services/scanner/Dockerfile \
+              --metadata-file "$metadata_file" \
+              --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN \
+              --tag "$registry/procharting-kubernetes-scanner:$candidate_tag" --push "$git_context"
+          }
+
+          build_python_runner() {
+            local metadata_file="$1"
+            docker buildx build --platform "$platforms" --provenance=mode=max --sbom=true \
+              --build-arg GIT_SHA="$GIT_SHA" \
+              --metadata-file "$metadata_file" \
+              --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN \
+              --tag "$registry/procharting-kubernetes-python-runner:$candidate_tag" \
+              --push "${git_context}:services/python-runner"
+          }
+
+          ensure_candidate() {
+            local repository="$1" reference="$2" builder="$3" digest status metadata_file
+            CANDIDATE_BUILT=0
+            if digest="$(inspect_digest "$reference")"; then
+              if verify_signed_attestation "$repository" "$digest" 1 >/dev/null 2>&1; then
+                CANDIDATE_DIGEST="$digest"
+                echo "Reusing signed candidate ${repository}@${digest}"
+                return 0
+              fi
+              echo "Existing candidate $reference has no acceptable signed provenance; rebuilding it."
+            else
+              status=$?
+              [[ "$status" == "4" ]] || return "$status"
+            fi
+
+            metadata_file="$(mktemp)"
+            if ! "$builder" "$metadata_file"; then
+              rm -f "$metadata_file"
+              return 1
+            fi
+            if ! digest="$(python3 -c '
+          import json, re, sys
+          value = json.load(open(sys.argv[1], encoding="utf-8")).get("containerimage.digest", "")
+          if not re.fullmatch(r"sha256:[0-9a-f]{64}", value): raise SystemExit("invalid build digest")
+          print(value)
+          ' "$metadata_file")"; then
+              rm -f "$metadata_file"
+              return 1
+            fi
+            rm -f "$metadata_file"
+            CANDIDATE_DIGEST="$digest"
+            CANDIDATE_BUILT=1
+          }
+
+          verify_index() {
+            local repository="$1" digest="$2" expected_source_uri="$3"
+            local expected_dockerfile="$4" expected_target="$5"
+            local reference index_json layout kind child detail image_json revision attestation_json
+            local provenance_json sbom_json
+            reference="${repository}@${digest}"
+
+            index_json="$(docker buildx imagetools inspect --raw "$reference")" || {
+              echo "Could not inspect candidate index $reference." >&2
+              return 1
+            }
+            layout="$(python3 -c '
+          import json, re, sys
+          document = json.load(sys.stdin)
+          if document.get("mediaType") != "application/vnd.oci.image.index.v1+json": raise SystemExit("not an OCI image index")
+          manifests = document.get("manifests")
+          if not isinstance(manifests, list): raise SystemExit("missing manifests")
+          digest_pattern = re.compile(r"sha256:[0-9a-f]{64}")
+          runnable, attestations = {}, {}
+          for item in manifests:
+              platform = item.get("platform") or {}
+              os_name, arch = platform.get("os"), platform.get("architecture")
+              digest = item.get("digest", "")
+              if item.get("mediaType") != "application/vnd.oci.image.manifest.v1+json" or not digest_pattern.fullmatch(digest):
+                  raise SystemExit("invalid manifest descriptor")
+              if os_name == "linux" and arch in {"amd64", "arm64"}:
+                  if arch in runnable: raise SystemExit(f"duplicate linux/{arch} descriptor")
+                  runnable[arch] = digest
+              elif os_name == arch == "unknown":
+                  annotations = item.get("annotations") or {}
+                  subject = annotations.get("vnd.docker.reference.digest", "")
+                  if annotations.get("vnd.docker.reference.type") != "attestation-manifest" or not digest_pattern.fullmatch(subject):
+                      raise SystemExit("invalid attestation descriptor")
+                  if subject in attestations: raise SystemExit("duplicate attestation descriptor")
+                  attestations[subject] = digest
+              else:
+                  raise SystemExit(f"unexpected runnable platform {os_name}/{arch}")
+          if set(runnable) != {"amd64", "arm64"}: raise SystemExit("linux/amd64 and linux/arm64 are required exactly once")
+          if set(attestations) != set(runnable.values()): raise SystemExit("each runnable manifest needs exactly one attestation manifest")
+          for arch in ("amd64", "arm64"): print(f"IMAGE\t{runnable[arch]}\t{arch}")
+          for subject, attestation in attestations.items(): print(f"ATTESTATION\t{attestation}\t{subject}")
+          ' <<<"$index_json")" || {
+              echo "$reference has an invalid image/attestation layout." >&2
+              return 1
+            }
+
+            while IFS=$'\t' read -r kind child detail; do
+              case "$kind" in
+                IMAGE)
+                  image_json="$(docker buildx imagetools inspect --format '{{json .Image}}' \
+                    "${repository}@${child}")" || return 1
+                  revision="$(python3 -c '
+          import json, sys
+          labels = (json.load(sys.stdin).get("config") or {}).get("Labels") or {}
+          value = labels.get("org.opencontainers.image.revision")
+          if not isinstance(value, str): raise SystemExit("revision label missing")
+          print(value)
+          ' <<<"$image_json")" || return 1
+                  [[ "$revision" == "$GIT_SHA" ]] || {
+                    echo "${repository}@${child} revision $revision does not match $GIT_SHA." >&2
+                    return 1
+                  }
+                  ;;
+                ATTESTATION)
+                  attestation_json="$(docker buildx imagetools inspect --raw \
+                    "${repository}@${child}")" || return 1
+                  python3 -c '
+          import json, re, sys
+          document, expected = json.load(sys.stdin), sys.argv[1]
+          digest_pattern = re.compile(r"sha256:[0-9a-f]{64}")
+          if document.get("mediaType") != "application/vnd.oci.image.manifest.v1+json": raise SystemExit("invalid attestation manifest")
+          if document.get("artifactType") != "application/vnd.docker.attestation.manifest.v1+json": raise SystemExit("invalid attestation artifact type")
+          if (document.get("subject") or {}).get("digest") != expected: raise SystemExit("attestation subject mismatch")
+          config = document.get("config") or {}
+          if config.get("mediaType") != "application/vnd.oci.empty.v1+json" or config.get("digest") != "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a":
+              raise SystemExit("attestation config is not the canonical empty OCI config")
+          layers = document.get("layers")
+          if not isinstance(layers, list): raise SystemExit("attestation layers missing")
+          types = []
+          for layer in layers:
+              if layer.get("mediaType") != "application/vnd.in-toto+json" or not digest_pattern.fullmatch(layer.get("digest", "")):
+                  raise SystemExit("invalid in-toto layer")
+              types.append((layer.get("annotations") or {}).get("in-toto.io/predicate-type"))
+          if types.count("https://slsa.dev/provenance/v1") != 1 or types.count("https://spdx.dev/Document") < 1:
+              raise SystemExit("required SLSA provenance and SPDX SBOM predicates are missing")
+          if any(item not in {"https://slsa.dev/provenance/v1", "https://spdx.dev/Document"} for item in types):
+              raise SystemExit("unexpected attestation predicate")
+          ' "$detail" <<<"$attestation_json" || return 1
+                  ;;
+                *)
+                  echo "Unexpected descriptor record $kind." >&2
+                  return 1
+                  ;;
+              esac
+            done <<<"$layout"
+
+            provenance_json="$(docker buildx imagetools inspect \
+              --format '{{json .Provenance}}' "$reference")" || return 1
+            python3 -c '
+          import json, re, sys
+          document = json.load(sys.stdin)
+          revision, source_uri, dockerfile, repository, expected_target = sys.argv[1:]
+          platforms = {"linux/amd64", "linux/arm64"}
+          if set(document) != platforms: raise SystemExit("provenance platform set mismatch")
+          builder_pattern = re.compile(rf"https://github\.com/{re.escape(repository)}/actions/runs/[0-9]+/attempts/[0-9]+")
+          for platform in platforms:
+              predicate = (document.get(platform) or {}).get("SLSA") or {}
+              definition = predicate.get("buildDefinition") or {}
+              details = predicate.get("runDetails") or {}
+              if definition.get("buildType") != "https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md":
+                  raise SystemExit(f"{platform}: unexpected BuildKit build type")
+              external = definition.get("externalParameters") or {}
+              source = external.get("configSource") or {}
+              if source.get("uri") != source_uri or source.get("path") != dockerfile or (source.get("digest") or {}).get("sha1") != revision:
+                  raise SystemExit(f"{platform}: source material mismatch")
+              args = ((external.get("request") or {}).get("args") or {})
+              if args.get("build-arg:GIT_SHA") != revision: raise SystemExit(f"{platform}: revision build argument mismatch")
+              if expected_target and args.get("build-arg:PROCHARTS_SUPABASE_PROXY_TARGET") != expected_target:
+                  raise SystemExit(f"{platform}: Supabase build argument mismatch")
+              completeness = (details.get("metadata") or {}).get("buildkit_completeness") or {}
+              if completeness.get("request") is not True or completeness.get("resolvedDependencies") is not True:
+                  raise SystemExit(f"{platform}: incomplete provenance")
+              dependencies = definition.get("resolvedDependencies")
+              if not isinstance(dependencies, list) or not dependencies: raise SystemExit(f"{platform}: resolved dependencies missing")
+              for dependency in dependencies:
+                  if not isinstance(dependency.get("uri"), str) or not re.fullmatch(r"[0-9a-f]{64}", (dependency.get("digest") or {}).get("sha256", "")):
+                      raise SystemExit(f"{platform}: invalid resolved dependency")
+              builder = (details.get("builder") or {}).get("id", "")
+              if not builder_pattern.fullmatch(builder): raise SystemExit(f"{platform}: untrusted builder identity")
+          ' "$GIT_SHA" "$expected_source_uri" "$expected_dockerfile" "$GITHUB_REPOSITORY" "$expected_target" \
+              <<<"$provenance_json" || return 1
+
+            sbom_json="$(docker buildx imagetools inspect \
+              --format '{{json .SBOM}}' "$reference")" || return 1
+            python3 -c '
+          import json, sys
+          document = json.load(sys.stdin)
+          platforms = {"linux/amd64", "linux/arm64"}
+          if set(document) != platforms: raise SystemExit("SBOM platform set mismatch")
+          for platform in platforms:
+              entry = document.get(platform) or {}
+              documents = [entry.get("SPDX"), *(entry.get("AdditionalSPDXs") or [])]
+              if not documents or any(not isinstance(item, dict) for item in documents): raise SystemExit(f"{platform}: SPDX documents missing")
+              for item in documents:
+                  if item.get("spdxVersion") != "SPDX-2.3" or item.get("SPDXID") != "SPDXRef-DOCUMENT":
+                      raise SystemExit(f"{platform}: invalid SPDX document")
+          ' <<<"$sbom_json" || return 1
+          }
+
+          for index in "${!repositories[@]}"; do
+            repository="$registry/${repositories[$index]}"
+            reference="${repository}:${candidate_tag}"
+            ensure_candidate "$repository" "$reference" "${builders[$index]}" || exit 1
+            valid_digest "$CANDIDATE_DIGEST" || exit 1
+            verify_index "$repository" "$CANDIDATE_DIGEST" \
+              "${source_uris[$index]}" "${dockerfiles[$index]}" "${expected_targets[$index]}" || exit 1
+            key="${repository_keys[$index]}"
+            printf '%s_digest=%s\n' "$key" "$CANDIDATE_DIGEST" >> "$GITHUB_OUTPUT"
+            printf '%s_built=%s\n' "$key" "$CANDIDATE_BUILT" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Attest app candidate
+        if: steps.candidates.outputs.app_built == '1'
+        uses: actions/attest-build-provenance@46a583fd92dfbf46b772907a9740f888f4324bb9 # v3.1.0
+        with:
+          subject-name: ghcr.io/rabinovich101/procharting-kubernetes-app
+          subject-digest: ${{ steps.candidates.outputs.app_digest }}
+          push-to-registry: true
+
+      - name: Attest market-data candidate
+        if: steps.candidates.outputs.market_data_built == '1'
+        uses: actions/attest-build-provenance@46a583fd92dfbf46b772907a9740f888f4324bb9 # v3.1.0
+        with:
+          subject-name: ghcr.io/rabinovich101/procharting-kubernetes-market-data
+          subject-digest: ${{ steps.candidates.outputs.market_data_digest }}
+          push-to-registry: true
+
+      - name: Attest scanner candidate
+        if: steps.candidates.outputs.scanner_built == '1'
+        uses: actions/attest-build-provenance@46a583fd92dfbf46b772907a9740f888f4324bb9 # v3.1.0
+        with:
+          subject-name: ghcr.io/rabinovich101/procharting-kubernetes-scanner
+          subject-digest: ${{ steps.candidates.outputs.scanner_digest }}
+          push-to-registry: true
+
+      - name: Attest python-runner candidate
+        if: steps.candidates.outputs.python_runner_built == '1'
+        uses: actions/attest-build-provenance@46a583fd92dfbf46b772907a9740f888f4324bb9 # v3.1.0
+        with:
+          subject-name: ghcr.io/rabinovich101/procharting-kubernetes-python-runner
+          subject-digest: ${{ steps.candidates.outputs.python_runner_digest }}
+          push-to-registry: true
+
+      - name: Verify signed candidates and promote immutable tags
+        env:
+          APP_DIGEST: ${{ steps.candidates.outputs.app_digest }}
+          MARKET_DATA_DIGEST: ${{ steps.candidates.outputs.market_data_digest }}
+          SCANNER_DIGEST: ${{ steps.candidates.outputs.scanner_digest }}
+          PYTHON_RUNNER_DIGEST: ${{ steps.candidates.outputs.python_runner_digest }}
+          GIT_SHA: ${{ inputs.revision }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUPABASE_PROXY_TARGET: ${{ inputs.supabase_proxy_target }}
+        run: |
+          set -euo pipefail
+          registry=ghcr.io/rabinovich101
+          release_tag="sha-${GIT_SHA}"
+          repositories=(
+            procharting-kubernetes-app
+            procharting-kubernetes-market-data
+            procharting-kubernetes-scanner
+            procharting-kubernetes-python-runner
+          )
+          candidate_digests=(
+            "$APP_DIGEST"
+            "$MARKET_DATA_DIGEST"
+            "$SCANNER_DIGEST"
+            "$PYTHON_RUNNER_DIGEST"
+          )
+
+          valid_digest() {
+            [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]
+          }
+
+          inspect_digest() {
+            local reference="$1" error_file output status
+            error_file="$(mktemp)"
+            if output="$(docker buildx imagetools inspect \
+              --format '{{.Manifest.Digest}}' "$reference" 2>"$error_file")"; then
+              rm -f "$error_file"
+              valid_digest "$output" || return 1
+              printf '%s\n' "$output"
+              return 0
+            else
+              status=$?
+            fi
+            output="$(<"$error_file")"
+            rm -f "$error_file"
+            if [[ "$output" == "ERROR: ${reference}: not found" ]] ||
+              grep -Eqi '(^|[[:space:]])manifest unknown([:[:space:]]|$)' <<<"$output"; then
+              return 4
+            fi
+            echo "Registry inspection failed closed for $reference (status $status): $output" >&2
+            return 1
+          }
+
+          verify_signed_attestation() {
+            local repository="$1" digest="$2" attempt
+            for ((attempt = 1; attempt <= 5; attempt += 1)); do
+              if gh attestation verify "oci://${repository}@${digest}" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-kubernetes-images.yml" \
+                --source-ref refs/heads/main \
+                --deny-self-hosted-runners \
+                --bundle-from-oci >/dev/null; then
+                return 0
+              fi
+              [[ "$attempt" == "5" ]] || sleep 2
+            done
+            return 1
+          }
+
+          for index in "${!repositories[@]}"; do
+            valid_digest "${candidate_digests[$index]}" || exit 1
+            verify_signed_attestation \
+              "$registry/${repositories[$index]}" "${candidate_digests[$index]}" || {
+              echo "Candidate ${repositories[$index]} lacks trusted signed provenance." >&2
+              exit 1
+            }
+          done
+
+          app_reference="$registry/${repositories[0]}@${candidate_digests[0]}"
+          docker pull --platform linux/amd64 "$app_reference" || exit 1
+          docker run --rm --platform linux/amd64 \
+            --env NODE_ENV=development \
+            --env PROCHARTS_BUILD_SHA=ffffffffffffffffffffffffffffffffffffffff \
+            --env PROCHARTS_SUPABASE_PROXY_TARGET=https://evil.example \
+            --entrypoint node "$app_reference" \
+            -e 'const c=require("/app/.procharts-release-contract.json");if(c.gitSha!==process.argv[1]||c.supabaseProxyTarget!==process.argv[2])process.exit(1)' \
+            "$GIT_SHA" "$SUPABASE_PROXY_TARGET" || exit 1
+
+          promote() {
+            local repository="$1" candidate_digest="$2" final final_digest status
+            final="${repository}:${release_tag}"
+            if final_digest="$(inspect_digest "$final")"; then
+              [[ "$final_digest" == "$candidate_digest" ]] || {
+                echo "Refusing to overwrite mismatched immutable tag $final." >&2
+                return 1
+              }
+              echo "Final tag already matches candidate: $final@$final_digest"
+              return 0
+            else
+              status=$?
+            fi
+            [[ "$status" == "4" ]] || return "$status"
+            docker buildx imagetools create --tag "$final" "${repository}@${candidate_digest}" || return 1
+            final_digest="$(inspect_digest "$final")" || return 1
+            [[ "$final_digest" == "$candidate_digest" ]]
+          }
+
+          for index in "${!repositories[@]}"; do
+            repository="$registry/${repositories[$index]}"
+            promote "$repository" "${candidate_digests[$index]}" || exit 1
+            printf "%s: \`%s@%s\`\n" "${repositories[$index]}" "$repository" \
+              "${candidate_digests[$index]}" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          echo "Published $release_tag from protected revision $GIT_SHA."

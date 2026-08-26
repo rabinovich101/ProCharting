@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,15 +18,15 @@ jobs:
         node-version: [18.x, 20.x]
     
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
     
     - name: Install pnpm
-      uses: pnpm/action-setup@v2
+      uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
       with:
         version: 10.17.0
     
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'pnpm'
@@ -58,10 +61,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Use Node.js 22
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: 22
         cache: npm
@@ -84,15 +87,95 @@ jobs:
     - name: Build production market-data image
       run: docker build -f services/market-data/Dockerfile .
 
+  scanner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+    - name: Use Node.js 22
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: services/scanner/package-lock.json
+
+    - name: Install scanner dependencies
+      working-directory: services/scanner
+      run: npm ci
+
+    - name: Test and build scanner
+      working-directory: services/scanner
+      run: npm test && npm run build
+
+    - name: Build production scanner image
+      run: docker build -f services/scanner/Dockerfile .
+
+  admin-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+    - name: Use Node.js 22
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: app/procharts/package-lock.json
+
+    - name: Install app dependencies
+      working-directory: app/procharts
+      run: npm ci
+
+    - name: Test admin security and typecheck the app
+      working-directory: app/procharts
+      run: >-
+        npm run test:admin-credentials &&
+        npm run test:admin-login-rate-limit &&
+        npm run test:ready &&
+        npm run test:release-contract &&
+        npx tsc -p tsconfig.json --noEmit --pretty false
+
+  app-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+    - name: Build production app image and validate immutable contract
+      run: |
+        set -euo pipefail
+        expected_sha=1111111111111111111111111111111111111111
+        image=procharting-app:ci
+        docker build \
+          --build-arg GIT_SHA="$expected_sha" \
+          --build-arg PROCHARTS_SUPABASE_PROXY_TARGET=https://supabase.test.example \
+          --tag "$image" \
+          .
+        docker run --rm --entrypoint /bin/sh "$image" -ec \
+          'test "$(id -u)" = 1000; test "$(stat -c "%u:%g:%a" /app/.procharts-release-contract.json)" = "0:0:444"'
+        docker run --rm \
+          --env NODE_ENV=development \
+          --env PROCHARTS_BUILD_SHA=ffffffffffffffffffffffffffffffffffffffff \
+          --env PROCHARTS_SUPABASE_PROXY_TARGET=https://evil.example \
+          --entrypoint node \
+          "$image" \
+          -e 'const c=require("/app/.procharts-release-contract.json"); if(c.gitSha!==process.argv[1]||c.supabaseProxyTarget!=="https://supabase.test.example")process.exit(1)' \
+          "$expected_sha"
+
   python-runner:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Use Python 3.12
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.12'
 
@@ -191,3 +274,23 @@ jobs:
         assert 'strategy "CI smoke"' in compiled["proscriptSource"]
         assert "enter long when" in compiled["proscriptSource"]
         PY
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+    - name: Install kubectl
+      uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede
+      with:
+        version: v1.29.14
+
+    - name: Install manifest policy dependency
+      run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+
+    - name: Validate Kubernetes source and release manifests
+      run: bash scripts/tests/kubernetes-manifests.test.sh

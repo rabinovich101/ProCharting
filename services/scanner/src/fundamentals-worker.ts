@@ -4,6 +4,7 @@ import {
   upsertFundamentals,
   type Db,
 } from './db.ts';
+import { CancellableSleep } from './cancellable-sleep.ts';
 import { fetchFundamentals } from './tradingview.ts';
 
 export interface FundamentalsWorkerOptions {
@@ -48,7 +49,7 @@ export const refreshFundamentals = async (
 export class FundamentalsWorker {
   private running = false;
   private active: Promise<void> | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  private readonly idleSleep = new CancellableSleep();
   private readonly db: Db;
   private readonly options: FundamentalsWorkerOptions;
 
@@ -60,24 +61,15 @@ export class FundamentalsWorker {
   start() {
     if (this.running) return;
     this.running = true;
+    this.idleSleep.reset();
     this.active = this.loop();
   }
 
   async stop() {
     this.running = false;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    this.idleSleep.cancel();
     await this.active?.catch(() => {});
     this.active = null;
-  }
-
-  private sleep(ms: number) {
-    return new Promise<void>((resolve) => {
-      this.timer = setTimeout(resolve, ms);
-      this.timer.unref?.();
-    });
   }
 
   private async loop() {
@@ -92,7 +84,7 @@ export class FundamentalsWorker {
       if (summary.status === 'failed') {
         console.warn(`[scanner] fundamentals refresh failed: ${summary.error ?? 'unknown error'}`);
       }
-      await this.sleep(this.options.refreshMs);
+      await this.idleSleep.wait(this.options.refreshMs);
     }
   }
 }

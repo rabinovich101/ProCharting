@@ -147,12 +147,18 @@ test('backtest create bodies are rejected at the service boundary before parsing
 
 test('health fails when the configured Python compiler cannot complete a real compile', async () => {
   let pythonReady = false;
+  let databaseHealthChecks = 0;
+  let pythonHealthChecks = 0;
   const backtests = {
-    pythonReady: async () => pythonReady,
+    pythonReady: async () => {
+      pythonHealthChecks += 1;
+      return pythonReady;
+    },
   } as unknown as BacktestApi;
   const db = {
-    query: async (text: string) =>
-      text.includes('pg_catalog.pg_constraint')
+    query: async (text: string) => {
+      databaseHealthChecks += 1;
+      return text.includes('pg_catalog.pg_constraint')
         ? {
             rowCount: 1,
             rows: [
@@ -170,7 +176,8 @@ test('health fails when the configured Python compiler cannot complete a real co
               },
             ],
           }
-        : { rowCount: 0, rows: [] },
+        : { rowCount: 0, rows: [] };
+    },
   } as unknown as Db;
   const server = createServer(db, { backtests });
   server.listen(0, '127.0.0.1');
@@ -180,6 +187,12 @@ test('health fails when the configured Python compiler cannot complete a real co
     const address = server.address();
     assert.ok(address && typeof address === 'object');
     const origin = `http://127.0.0.1:${address.port}`;
+    const live = await fetch(`${origin}/live`);
+    assert.equal(live.status, 200);
+    assert.deepEqual(await live.json(), { ok: true });
+    assert.equal(databaseHealthChecks, 0);
+    assert.equal(pythonHealthChecks, 0);
+
     const unhealthy = await fetch(`${origin}/health`);
     assert.equal(unhealthy.status, 503);
     assert.deepEqual(await unhealthy.json(), { ok: false, db: 'up', python: 'down' });

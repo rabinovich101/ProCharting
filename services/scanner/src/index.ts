@@ -1,9 +1,19 @@
 import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
 
+import {
+  closeHttpServer,
+  runGracefulShutdown,
+  shutdownTimeoutFromEnv,
+} from '../../graceful-shutdown.ts';
 import { config } from './config.ts';
-import { createDb, deleteStaleVersionRows, enqueueStaleSeries } from './db.ts';
+import {
+  createDb,
+  deleteStaleVersionRows,
+  enqueueStaleSeries,
+} from './db.ts';
 import { FundamentalsWorker } from './fundamentals-worker.ts';
 import { isInterval } from './intervals.ts';
+import { ScannerWorkerLeader, type AdvisoryLockClient } from './leader-lock.ts';
 import { createServer } from './server.ts';
 import { SnapshotWorker } from './snapshot-worker.ts';
 import { SymbolDirectoryWorker } from './symbol-directory-worker.ts';
@@ -40,6 +50,12 @@ const symbolDirectoryWorker = new SymbolDirectoryWorker(db, {
   minPruneRows: config.symbolDirectoryMinPruneRows,
 });
 
+const workersEnabled =
+  config.snapshotWorkerEnabled ||
+  config.fundamentalsWorkerEnabled ||
+  config.symbolDirectoryWorkerEnabled;
+let workerLeadershipReady = !workersEnabled;
+
 const server = createServer(db, {
   maintainedIntervals: config.snapshotIntervals,
   fundamentalsStaleMs: config.fundamentalsStaleMs,
@@ -50,25 +66,85 @@ const server = createServer(db, {
   refineConcurrency: config.refineConcurrency,
   refineMaxCandidates: config.refineMaxCandidates,
   symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
+  isReady: workersEnabled ? () => workerLeadershipReady : undefined,
 });
 
-// A version bump invalidates every stored row, and only candle writes feed the refresh queue, so
-// without this pass a symbol whose candles are quiet would never be recomputed and the scanner would
-// stay dark. Failing here is not fatal: the queue may already hold the work, and refusing to start
-// would turn a slow catch-up query into an outage.
-if (config.snapshotWorkerEnabled) {
-  void enqueueStaleSeries(db, config.snapshotIntervals, SCANNER_ALGO_VERSION)
-    .then(async (queued) => {
-      if (queued > 0) console.log(`[scanner] queued ${queued} series with no current snapshot row`);
-      const removed = await deleteStaleVersionRows(db, SCANNER_ALGO_VERSION);
-      if (removed > 0) console.log(`[scanner] removed ${removed} rows from a previous algorithm version`);
-    })
-    .catch((error) => console.error('[scanner] stale-series sweep failed:', error));
-}
+const stopWorkers = async (): Promise<void> => {
+  await Promise.all([
+    snapshotWorker.stop(),
+    fundamentalsWorker.stop(),
+    symbolDirectoryWorker.stop(),
+  ]);
+};
 
-if (config.snapshotWorkerEnabled) snapshotWorker.start();
-if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
-if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
+const workerLeader = workersEnabled
+  ? new ScannerWorkerLeader({
+      connect: async () => (await db.connect()) as AdvisoryLockClient,
+      heartbeatIntervalMs: config.leaderHeartbeatIntervalMs,
+      heartbeatTimeoutMs: config.leaderHeartbeatTimeoutMs,
+      onLeadershipStart: async (signal, lockClient) => {
+        // A version bump invalidates stored rows. Keep this singleton sweep under the same session
+        // lock as every loop so a duplicate worker pod has exactly one activation boundary.
+        if (config.snapshotWorkerEnabled) {
+          try {
+            const queued = await enqueueStaleSeries(
+              lockClient,
+              config.snapshotIntervals,
+              SCANNER_ALGO_VERSION,
+            );
+            if (queued > 0) {
+              console.log(`[scanner] queued ${queued} series with no current snapshot row`);
+            }
+            const removed = await deleteStaleVersionRows(
+              lockClient,
+              SCANNER_ALGO_VERSION,
+            );
+            if (removed > 0) {
+              console.log(`[scanner] removed ${removed} rows from a previous algorithm version`);
+            }
+          } catch (error) {
+            // The queue may already contain the work. Provider and queue loops can still serve and
+            // recover, so preserve the existing non-fatal sweep semantics while retaining the lock.
+            console.error('[scanner] stale-series sweep failed:', error);
+          }
+        }
+        if (signal.aborted) return;
+        if (config.snapshotWorkerEnabled) snapshotWorker.start();
+        if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
+        if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
+        workerLeadershipReady = true;
+        console.log('[scanner] acquired worker leadership');
+      },
+      onLeadershipEnd: async () => {
+        workerLeadershipReady = false;
+        await stopWorkers();
+      },
+    })
+  : null;
+
+let shuttingDown = false;
+const shutdown = (cause?: unknown) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const exitCode = cause === undefined ? 0 : 1;
+  if (cause !== undefined) console.error('[scanner] worker leadership failed:', cause);
+  console.log('[scanner] shutting down');
+  void runGracefulShutdown({
+    closeServer: () => closeHttpServer(server),
+    stopWorkers: () => (workerLeader ? workerLeader.stop() : stopWorkers()),
+    closeDatabase: () => db.end(),
+    timeoutMs: shutdownTimeoutFromEnv(process.env.SHUTDOWN_TIMEOUT_MS),
+  }).then(
+    () => process.exit(exitCode),
+    (error) => {
+      console.error('[scanner] graceful shutdown failed:', error);
+      process.exit(1);
+    },
+  );
+};
+
+process.on('SIGTERM', () => shutdown());
+process.on('SIGINT', () => shutdown());
 
 server.listen(config.port, () => {
   console.log(
@@ -76,17 +152,8 @@ server.listen(config.port, () => {
   );
 });
 
-let shuttingDown = false;
-const shutdown = () => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log('[scanner] shutting down');
-  server.close();
-  void Promise.all([snapshotWorker.stop(), fundamentalsWorker.stop(), symbolDirectoryWorker.stop()])
-    .then(() => db.end())
-    .then(() => process.exit(0));
-  setTimeout(() => process.exit(0), 3000).unref();
-};
-
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+if (workerLeader) {
+  void workerLeader.start().catch((error) => {
+    if (!shuttingDown) shutdown(error);
+  });
+}

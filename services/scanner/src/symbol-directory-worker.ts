@@ -5,6 +5,7 @@ import {
   upsertSymbolDirectory,
   type Db,
 } from './db.ts';
+import { CancellableSleep } from './cancellable-sleep.ts';
 import { fetchSymbolDirectory } from './tradingview.ts';
 
 export interface SymbolDirectoryWorkerOptions {
@@ -58,7 +59,7 @@ export const refreshSymbolDirectory = async (
 export class SymbolDirectoryWorker {
   private running = false;
   private active: Promise<void> | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  private readonly idleSleep = new CancellableSleep();
   private readonly db: Db;
   private readonly options: SymbolDirectoryWorkerOptions;
 
@@ -70,24 +71,15 @@ export class SymbolDirectoryWorker {
   start() {
     if (this.running) return;
     this.running = true;
+    this.idleSleep.reset();
     this.active = this.loop();
   }
 
   async stop() {
     this.running = false;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    this.idleSleep.cancel();
     await this.active?.catch(() => {});
     this.active = null;
-  }
-
-  private sleep(ms: number) {
-    return new Promise<void>((resolve) => {
-      this.timer = setTimeout(resolve, ms);
-      this.timer.unref?.();
-    });
   }
 
   private async loop() {
@@ -107,7 +99,7 @@ export class SymbolDirectoryWorker {
           `[scanner] symbol directory refreshed: ${summary.rowsWritten} written, ${summary.rowsRemoved} removed`,
         );
       }
-      await this.sleep(this.options.refreshMs);
+      await this.idleSleep.wait(this.options.refreshMs);
     }
   }
 }
