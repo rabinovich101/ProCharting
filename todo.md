@@ -485,8 +485,11 @@ legacy pm2-to-Caddy handoff so the setup procedure itself does not create an avo
       failed recovery cannot leave a reboot-time Caddy collision in the pm2 dump.
 - [x] Reproduce the first production setup rollback and fix its root cause: root-run full
       validation created Caddy's access log with ownership the service could not use.
-- [ ] Commit, push, merge the focused fix, then run the setup on production from that exact
-      revision and re-run the already-built image release.
+- [x] Commit, push, merge the focused setup fix, then run it on production from that exact
+      revision; Caddy is active/enabled and its persisted/live backend is the proven pm2 process
+      on `127.0.0.1:3003`.
+- [x] Re-run the already-built image release: it passed Caddy preflight, migrations and service
+      rollout, then failed the app readiness gate without moving traffic or writing release state.
 - [ ] Verify the released SHA through Caddy, inspect production browser/DevTools errors and
       requests, remove temporary artifacts, and leave the checkout clean.
 
@@ -527,3 +530,95 @@ special files.
 Local verification is green: both shell harnesses, all four `bash -n` checks, TypeScript, the
 focused 390px Playwright docs smoke, and `git diff --check` passed. Repository-wide ESLint still
 reports the existing 108 `packages/scanner-core` parser/style errors; none is in a touched file.
+
+---
+
+# Production release: Supabase runtime reachability (2026-08-26)
+
+The first image release after the guarded Caddy migration started the blue candidate but kept
+traffic on the proven pm2 backend because `/api/ready` could not reach Supabase Auth. Market-data
+and scanner were healthy, so this is confined to the app image's gateway target or Docker network
+wiring rather than the public proxy handoff.
+
+## Plan and checklist
+
+- [x] Audit production without mutation: prove the persisted/live Caddy backend, public response,
+      pm2 fallback, release-slot state, service health, app image environment, and Supabase network
+      aliases without exposing secrets.
+- [x] Reproduce the candidate's exact Supabase request from the same image/network boundary and
+      distinguish an image-config error from DNS, routing, or gateway health.
+- [x] Fix the root cause at the smallest owning boundary; preserve the rule that Next rewrites and
+      `/api/ready` use one immutable target, and do not introduce a runtime-only override that could
+      make readiness disagree with `.next/routes-manifest.json`.
+- [x] Add a regression test that fails for the production configuration and proves the corrected
+      build/runtime contract, while retaining all no-cutover and failback cases.
+- [x] Authenticate the Kong Auth health probe with the same public anon/publishable key already
+      resolved per request; send it only to Supabase, never expose it in readiness output, and add
+      a focused route regression test.
+- [x] Make only Next's runtime cache directory writable by the non-root image user; prove the
+      standalone container no longer logs the prerender-cache `EACCES` found during browser smoke.
+- [x] Validate the required public Supabase URL/key after Caddy preflight but before migrations or
+      service rollout, without printing values; cover missing config and a Kong `401` readiness
+      response as fail-closed cases.
+- [x] Keep workflow `image_tag` retries in normal `auto` migration mode; only the explicit
+      `rollback-vm.sh` path defaults migrations off, because a supplied tag can also retry a
+      safely stopped release whose forward migrations have not yet run.
+- [x] Update `ARCHITECTURE.md` with the verified runtime network/target contract and production
+      failure mode.
+- [x] Run shell syntax and deployment harnesses, relevant app checks, and the required local browser
+      smoke test before release.
+- [ ] Commit and push a focused branch, open and merge a green PR, then monitor the automatic
+      `main` deployment through image build, readiness gate, Caddy cutover, and cleanup.
+- [ ] Verify production reports the released SHA, Caddy serves the release slot, all service images
+      match, pm2 is retired, and desktop/mobile browser + DevTools checks show no relevant console,
+      page, failed-request, or 4xx/5xx errors.
+- [ ] Remove temporary browser artifacts, prune the merged branch, leave the worktree clean, and
+      record the final evidence and any residual risk below.
+
+## Review
+
+Run `32975710509` was the transient Caddy preflight stop quoted after the fact; it occurred while
+the one-time setup was settling. Run `32976018910` passed that same preflight two minutes later.
+The current read-only audit finds one persisted port and one live admin port, both `3003`, Caddy
+active/enabled, pm2 online, no release slots, and public HTTP 200. The generic failure therefore
+did not represent a lasting disk/live backend divergence and the guard prevented all mutation.
+
+The later readiness failure was not a bad Docker network or image build. The app image correctly
+contains `PROCHARTS_SUPABASE_PROXY_TARGET=http://kong:8000`; production `supabase-kong` is healthy
+on `supabase_default` with the `kong` alias, and the same Auth health request resolves and reaches
+Kong from another Node container on that network. The contradictory value was in
+`/etc/procharts/app.env`: its legacy pm2-era loopback target crossed the otherwise-complete
+`--env-file` transfer and overrode the image environment at run time. Thus `/api/ready` fetched
+the candidate container itself while the frozen rewrite manifest still targeted Kong.
+
+`render_container_env_file` now filters only that build-coupled key and leaves every ordinary
+run-time setting unchanged. The direct regression test sources the exact legacy loopback value,
+preserves a quoted ordinary value, and proves the rendered Docker env omits only the immutable
+target. A second read-only production probe found the next required half: Kong returns `401` for
+an unauthenticated Auth health request and `200` when the configured public anon key is supplied
+as `apikey`, both from the host and from a container on `supabase_default`. The readiness route
+must therefore use that already-public key without reflecting it or forwarding it to the other
+dependencies. The focused route test proves those header boundaries and passes alongside the
+deployment harness and TypeScript check. Production release and browser verification remain
+pending.
+
+The first standalone browser smoke found a server-only error that would not appear in DevTools:
+Next tried to update `.next/cache`, but every copied image path was root-owned and the `node` user
+logged `EACCES`. The image now creates only that cache directory as `node:node` and asserts its
+writability after `USER node`. A rebuilt container served `/` and `/docs`, returned ready with
+`supabase: ok`, and produced a clean server log; the 390px browser pass had no overflow or
+DevTools warnings/errors. The temporary tab, container, and evaluation image were removed.
+
+The last fail-fast check validates the actual Docker boundary rather than ambient runner state: it
+renders a mode-`0600` temporary env file with the production parser, then requires one accepted
+public URL and one accepted publishable/anon key in that output. Tests cover each missing half and
+prove that ambient-only values cannot create a false pass before migrations or service rollout.
+A final review also rejected inferring rollback intent from a workflow `image_tag`: that input is
+used to retry safely stopped, already-built releases as well. Tagged workflow retries therefore
+retain normal `auto` migrations; only the explicit rollback script defaults migrations off.
+
+The final local matrix is green: the complete app unit suite (including the new readiness test),
+both deployment shell harnesses, all relevant `bash -n` checks, TypeScript, focused route ESLint,
+`git diff --check`, and the real standalone Docker build. The test `.mts` file remains outside the
+repository's typed-ESLint project just like the existing test files, so a direct ESLint invocation
+reports the known parser-project limitation; Prettier and TypeScript both pass it.

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { readSupabasePublicConfig } from '@/features/auth/lib/supabasePublicConfig';
 import { BUILD_SHA } from '@/lib/build-info';
 
 export const runtime = 'nodejs';
@@ -10,6 +11,7 @@ const DEPENDENCY_TIMEOUT_MS = Number(process.env.READINESS_TIMEOUT_MS || 3000);
 const trimUrl = (value: string | undefined) => value?.replace(/\/+$/, '') || undefined;
 
 type DependencyCheck = {
+  readonly headers?: HeadersInit;
   readonly name: string;
   readonly url: string | undefined;
 };
@@ -27,7 +29,7 @@ type DependencyResult = {
  * that IS configured but cannot answer is a genuine not-ready — that is the
  * case the deploy gate exists to catch.
  */
-async function probe({ name, url }: DependencyCheck): Promise<DependencyResult> {
+async function probe({ headers, name, url }: DependencyCheck): Promise<DependencyResult> {
   if (!url) {
     return { name, status: 'unconfigured' };
   }
@@ -35,6 +37,7 @@ async function probe({ name, url }: DependencyCheck): Promise<DependencyResult> 
   try {
     const response = await fetch(url, {
       cache: 'no-store',
+      headers,
       signal: AbortSignal.timeout(DEPENDENCY_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -64,11 +67,19 @@ export async function GET() {
   const supabaseGateway = trimUrl(
     process.env.PROCHARTS_SUPABASE_PROXY_TARGET ?? 'http://127.0.0.1:8000',
   );
+  const supabaseConfig = readSupabasePublicConfig();
 
   const results = await Promise.all([
-    probe({ name: 'market-data', url: appendPath(trimUrl(process.env.MARKET_DATA_URL), '/health') }),
+    probe({
+      name: 'market-data',
+      url: appendPath(trimUrl(process.env.MARKET_DATA_URL), '/health'),
+    }),
     probe({ name: 'scanner', url: appendPath(trimUrl(process.env.SCANNER_URL), '/health') }),
-    probe({ name: 'supabase', url: appendPath(supabaseGateway, '/auth/v1/health') }),
+    probe({
+      headers: supabaseConfig ? { apikey: supabaseConfig.publishableKey } : undefined,
+      name: 'supabase',
+      url: appendPath(supabaseGateway, '/auth/v1/health'),
+    }),
   ]);
 
   const ready = results.every((result) => result.status !== 'unreachable');

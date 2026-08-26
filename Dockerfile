@@ -18,8 +18,8 @@ COPY packages/proscript /app/packages/proscript
 COPY packages/scanner-core /app/packages/scanner-core
 
 # The public Supabase browser values are deliberately NOT build inputs. The root
-# layout reads them per request and publishes them to the page, so the image is
-# identical for every deployment and rotating the key needs no rebuild.
+# layout reads them per request and publishes them to the page, so public config
+# does not vary the image and rotating the key needs no rebuild.
 
 # Build-time, not run-time. `rewrites()` is evaluated during `next build` and its
 # destinations are frozen into .next/routes-manifest.json, so setting this on the
@@ -73,7 +73,15 @@ RUN test -f ./app/procharts/node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf \
   && test -f ./app/procharts/node_modules/dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf \
   && test -d ./app/procharts/node_modules/pdfkit
 
+# Next updates its incremental/prerender cache while serving dynamic routes.
+# Keep the application tree read-only to the non-root process and grant write
+# access only to the directory Next owns at run time.
+RUN install -d -o node -g node -m 0755 ./app/procharts/.next/cache
+
 USER node
+
+# Catch an ownership regression in CI rather than as a production EACCES log.
+RUN test -w ./app/procharts/.next/cache
 
 EXPOSE 3000
 
