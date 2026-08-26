@@ -567,12 +567,12 @@ wiring rather than the public proxy handoff.
       failure mode.
 - [x] Run shell syntax and deployment harnesses, relevant app checks, and the required local browser
       smoke test before release.
-- [ ] Commit and push a focused branch, open and merge a green PR, then monitor the automatic
+- [x] Commit and push a focused branch, open and merge a green PR, then monitor the automatic
       `main` deployment through image build, readiness gate, Caddy cutover, and cleanup.
-- [ ] Verify production reports the released SHA, Caddy serves the release slot, all service images
+- [x] Verify production reports the released SHA, Caddy serves the release slot, all service images
       match, pm2 is retired, and desktop/mobile browser + DevTools checks show no relevant console,
       page, failed-request, or 4xx/5xx errors.
-- [ ] Remove temporary browser artifacts, prune the merged branch, leave the worktree clean, and
+- [x] Remove temporary browser artifacts, prune the merged branch, leave the worktree clean, and
       record the final evidence and any residual risk below.
 
 ### Post-release public Host routing regression
@@ -589,9 +589,18 @@ wiring rather than the public proxy handoff.
 - [x] Validate the rendered template with a pinned real Caddy 2.11.4 parser and live server,
       wire that semantic test into CI, and rerun shell syntax, deploy/setup harnesses,
       TypeScript, app unit tests, focused app lint, and diff checks.
-- [ ] Commit and merge a focused follow-up, then monitor the production cutover.
-- [ ] Repeat desktop/mobile browser and DevTools checks on `/` and `/docs`, remove temporary
+- [x] Commit and merge a focused follow-up, then monitor the production cutover.
+- [x] Repeat desktop/mobile browser and DevTools checks on `/` and `/docs`, remove temporary
       artifacts, and record the final public-path evidence below.
+
+### Linux CI portability follow-up
+
+- [x] Reproduce the setup harness failure under Linux Bash and identify why macOS Bash 3.2 did
+      not expose the same invalid parent-shell state assertion.
+- [x] Replace the two assertions on subshell-local mock variables with assertions on the
+      observable `systemctl enable caddy` behavior; keep production code unchanged.
+- [x] Re-run the setup harness on macOS and Linux, the deploy and live-Caddy harnesses, shell
+      syntax, and `git diff --check` before committing the test-only follow-up.
 
 ## Review
 
@@ -617,8 +626,8 @@ an unauthenticated Auth health request and `200` when the configured public anon
 as `apikey`, both from the host and from a container on `supabase_default`. The readiness route
 must therefore use that already-public key without reflecting it or forwarding it to the other
 dependencies. The focused route test proves those header boundaries and passes alongside the
-deployment harness and TypeScript check. Production release and browser verification remain
-pending.
+deployment harness and TypeScript check. PR #278 released this contract successfully, and PR #279
+then corrected the public-Host routing regression described below.
 
 The first standalone browser smoke found a server-only error that would not appear in DevTools:
 Next tried to update `.next/cache`, but every copied image path was root-owned and the `node` user
@@ -667,3 +676,32 @@ container's non-loopback interface is refused; CI now runs it. Shell syntax, all
 harnesses, the complete app unit suite, TypeScript, focused app ESLint, and `git diff --check` pass.
 Repository-wide ESLint still reports the same 108 unrelated `packages/scanner-core` parser/style
 errors.
+
+PR #279 merged as `9cde357a44e9ac7d2c55edea6dc75513c629ca44`. Production workflow run
+`32985933481` repaired and publicly proved the existing Caddy backend, pulled the
+`sha-9cde357...` images, started the green app slot on port 3002, passed readiness and the public
+Caddy gate, drained blue for 90 seconds, and stopped it. Browser-origin `/api/health` returned the
+same release SHA with `status: ok`; `/api/ready` returned `status: ready` with market-data,
+scanner, and Supabase all `ok`.
+
+Desktop 1440x900 and mobile 390x844 checks on `/` and `/docs` found rendered content, the chart
+canvas and docs heading, no horizontal overflow, no page exceptions, and no unexpected console
+errors, failed requests, or 4xx/5xx responses. A separate Playwright matrix passed the same four
+route/viewport combinations. `/api/indicators` still intentionally returns 503 because the
+community indicator library is unavailable; the headless environment also cannot resolve Google
+Tag Manager or Cloudflare Insights, and the client deliberately aborts some detail/RSC prefetches.
+Those are recorded residuals, not release failures. The browser session and temporary smoke-test
+directory were removed.
+
+The late Linux CI failure was confined to the setup harness. `start_caddy_from_persisted_backend`
+is intentionally subshelled, so Linux Bash correctly does not propagate mocked `PUBLIC_OWNER` or
+`RUNNING_CADDY_PORT` values to the parent. macOS Bash 3.2 had masked the invalid assertions through
+its `set -e` behavior. The regression now checks the externally observable systemd enablement log
+instead; no deployment behavior changed. The setup harness passes on macOS and in
+`node:22-bookworm` with GNU Bash 5.2.15, and the deploy harness, pinned live-Caddy routing test,
+shell syntax checks, and `git diff --check` all pass.
+
+Direct read-only SSH verification could not be completed: the target uses one ProxyJump, and both
+the target connection and a direct jump-host attempt timed out during SSH banner exchange. No
+remote command ran and nothing on the VM was changed by that audit. The successful deployment and
+browser-origin health checks are the available production evidence.

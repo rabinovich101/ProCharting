@@ -672,7 +672,7 @@ assert_log_contains "systemctl restart caddy"
 assert_log_contains "repair-caddy-log $CADDY_LOG_FILE"
 assert_log_absent "start-pm2"
 assert_log_absent "stop-pm2"
-[[ "$PUBLIC_OWNER" == caddy ]]
+assert_log_contains "systemctl enable caddy"
 
 # A stopped service with the old Host matcher is upgraded on disk before Caddy
 # starts, and the same persisted backend remains selected.
@@ -686,7 +686,7 @@ main
 assert_log_contains "systemctl restart caddy"
 grep -Fq 'http://:3000 {' "$CADDYFILE"
 grep -Fq 'bind 127.0.0.1' "$CADDYFILE"
-[[ "$PUBLIC_OWNER" == caddy && "$RUNNING_CADDY_PORT" == "$BLUE_PORT" ]]
+assert_log_contains "systemctl enable caddy"
 CADDY_PUBLIC_HEALTH=1
 
 # Recovery must prove the public Host after restarting a stopped Caddy, not
