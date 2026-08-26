@@ -601,6 +601,9 @@ wiring rather than the public proxy handoff.
       observable `systemctl enable caddy` behavior; keep production code unchanged.
 - [x] Re-run the setup harness on macOS and Linux, the deploy and live-Caddy harnesses, shell
       syntax, and `git diff --check` before committing the test-only follow-up.
+- [x] Commit and push the test-only correction as PR #280 without changing production code.
+- [ ] Confirm GitHub's Linux CI is green for the PR head before merging, then prune the merged
+      branch and leave `main` synchronized and clean.
 
 ## Review
 
@@ -679,7 +682,8 @@ errors.
 
 PR #279 merged as `9cde357a44e9ac7d2c55edea6dc75513c629ca44`. Production workflow run
 `32985933481` repaired and publicly proved the existing Caddy backend, pulled the
-`sha-9cde357...` images, started the green app slot on port 3002, passed readiness and the public
+`sha-9cde357a44e9ac7d2c55edea6dc75513c629ca44` images, started the green app slot on port 3002,
+passed readiness and the public
 Caddy gate, drained blue for 90 seconds, and stopped it. Browser-origin `/api/health` returned the
 same release SHA with `status: ok`; `/api/ready` returned `status: ready` with market-data,
 scanner, and Supabase all `ok`.
