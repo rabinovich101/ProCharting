@@ -3683,28 +3683,39 @@ on GitHub-hosted runners; its `deploy` job runs on the self-hosted
 never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
 
 1. Sources `/etc/procharts/app.env` and wires the service URLs.
-2. Applies Supabase migrations and brings the lake and scanner to their pinned
+2. Confirms the persisted Caddy backend matches its live admin configuration
+   and that any referenced release slot is running. This preflight happens
+   before migrations or service containers, so an incomplete one-time setup or
+   ambiguous Caddy state cannot partially mutate a release.
+3. Applies Supabase migrations and brings the lake and scanner to their pinned
    image tags with `docker compose up -d --wait`, which blocks on the
    healthchecks already declared in each compose file.
-3. Pulls the app image. A registry failure aborts here, before anything live is
+4. Pulls the app image. A registry failure aborts here, before anything live is
    touched.
-4. Starts the new image on the **idle** slot — `procharts-app-blue` on
-   `127.0.0.1:3001` or `procharts-app-green` on `:3002`. Docker is the source of
-   truth for which slot is live, so the deploy stays correct across reboots and
-   manual intervention.
-5. **Gates** it: `/api/ready` must pass `PROCHARTS_APP_READY_CONSECUTIVE` times
+5. Starts the new image on the **idle** slot — `procharts-app-blue` on
+   `127.0.0.1:3001` or `procharts-app-green` on `:3002`. The one persisted
+   Caddy backend must match the backend reported by Caddy's local admin API;
+   that confirmed port is the source of truth for the live slot. This matters
+   because both containers intentionally coexist during the drain window. If a
+   job is interrupted there, the next release still replaces the idle container
+   rather than whichever slot happens to sort first. Any file/runtime mismatch
+   fails closed before Docker is touched.
+6. **Gates** it: `/api/ready` must pass `PROCHARTS_APP_READY_CONSECUTIVE` times
    in a row (Next answers 200 while still lazily compiling, so one probe is not
    enough), and `/api/health` must report the SHA being released — which proves
    the probe is talking to the new container and not something stale on that
    port.
-6. Renders `infra/proxy/Caddyfile.tmpl` with the winning port and runs
-   `caddy reload`. Caddy's reload is graceful: in-flight requests finish against
-   the old configuration.
-7. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
+7. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
+   the old file, and runs `caddy reload`. Caddy's reload is graceful: in-flight
+   requests finish against the old configuration. A failed reload restores and
+   reloads the prior file; if failback cannot be confirmed, both backends remain
+   running for recovery. The public path must then serve the expected release
+   SHA before release state is written or the legacy pm2 fallback is removed.
+8. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
    container. `/api/stocks/stream` is long-lived SSE, and stopping the old slot
    at flip time would sever every open stream.
 
-**Any failure before step 6 leaves the running release untouched and serving** —
+**Any failure before step 7 leaves the running release untouched and serving** —
 a broken release is a no-op, not an outage. Measured on a local reproduction of
 this topology, a cutover under continuous traffic served 188/188 requests with
 zero non-200 responses while the backend demonstrably changed mid-flight.
@@ -3716,6 +3727,9 @@ path that runs for the first time during an incident. The displaced tag is
 recorded in `$HOME/.procharts/release`. Rollback defaults
 `PROCHARTS_SUPABASE_MIGRATIONS=false`: schema changes are not un-applied, which
 is why the migration rule below is mandatory rather than advisory.
+Manual workflow dispatch accepts only the immutable `sha-` tag followed by the
+full 40-character commit SHA, and passes that input to the runner through an
+environment variable rather than interpolating it into shell source.
 
 **Migrations must be backward compatible with the previous release.** Migrations
 run while the old version is still serving, and both versions serve concurrently
@@ -3803,20 +3817,39 @@ One-time VM prerequisites are scripted in `scripts/setup-vm-caddy.sh`, run as
 root from a checkout. It installs Caddy, renders
 `/etc/caddy/procharts.caddyfile` (`root:ooo` mode `0664`, since the deploy
 rewrites it on every cutover) and installs a systemd override pointing at it.
-The ordering is the point: the app must already answer on its migration port
-before Caddy claims port 3000, or `cloudflared` briefly points at nothing. The
-script refuses to start Caddy while the old pm2 app still holds the public port,
-printing the exact commands to move it first, and is safe to re-run.
+The ordering is the point: before the Caddy override is armed, the script starts
+a second pm2 process as the runner user, sources the same
+`/etc/procharts/app.env`, persists it for reboot, proves it on the migration
+port, and confirms that its listener PID descends from that named pm2 process.
+Only then does one guarded operation stop the old port-3000 process and start
+Caddy; a failed public probe restores and persists the original pm2 process.
+Rollback keeps Caddy enabled against the proven migration backend until the
+original pm2 process is started and probed, and only then writes that process to
+the reboot dump. It disables Caddy and retires the migration process only after
+that persistence succeeds. A failed or unhealthy restoration is discarded from
+memory without ever replacing the known-good dump, and Caddy reclaims port 3000.
+If the later boot-state change cannot be confirmed, both healthy pm2 processes
+remain persisted so either possible port owner still has a working backend.
+Node and Caddy cannot own the same loopback port simultaneously, so the initial
+owner swap has a tightly bounded bind interval; all later release cutovers are
+graceful Caddy reloads with no listener gap.
+
+Setup checks idempotency before rendering. If Caddy already owns port 3000, the
+existing healthy 3001/3002 backend is validated and left unchanged. If Caddy is
+stopped after a release, the healthy persisted slot is reused to recover it.
+The script never resets a released deployment to the retired migration port.
 
 That migration port is `127.0.0.1:3003`, deliberately **not** a slot port.
 Parking the outgoing app on the blue slot would make the first blue-green
 release pick blue, try to publish a port pm2 already held, and fail. From 3003
 it keeps serving through Caddy until the first release starts on blue, passes
-its gate and takes the traffic; the deploy's pm2 cleanup then removes it.
+its direct and public-SHA gates and takes the traffic; only then does the deploy's
+pm2 cleanup remove it. A failed first cutover restores Caddy to 3003 and leaves
+the fallback process intact.
 `start_app_container` also refuses outright if anything foreign is listening on
 the slot it is about to take, so this fails with an explanation rather than a
-bind error. The one step it leaves to a human is `docker login ghcr.io` as the
-runner user, which needs a token it should not handle.
+bind error. The workflow logs the runner into GHCR with its scoped Actions token
+on every release, so the setup script does not need or persist a personal token.
 
 The root `Dockerfile` is now the production packaging boundary, not just a local
 evaluation one. It builds `app/procharts` with the app's existing package

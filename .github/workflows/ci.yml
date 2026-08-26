@@ -75,8 +75,10 @@ jobs:
       working-directory: services/market-data
       run: npm test && npm run build
 
-    - name: Test VM deployment gates
-      run: bash scripts/tests/deploy-vm.test.sh
+    - name: Test VM deployment and setup gates
+      run: |
+        bash scripts/tests/deploy-vm.test.sh
+        bash scripts/tests/setup-vm-caddy.test.sh
 
     - name: Build production market-data image
       run: docker build -f services/market-data/Dockerfile .

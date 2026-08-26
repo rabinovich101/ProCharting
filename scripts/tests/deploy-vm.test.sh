@@ -13,17 +13,25 @@ cat > "$TEST_ROOT/bin/docker" <<'STUB'
 printf 'docker %s\n' "$*" >> "$DEPLOY_TEST_LOG"
 
 # --- blue-green surface -------------------------------------------------
-# `active_slot` derives the live slot from Docker rather than a state file, so
-# the stub decides which slot is running.
+# The stub can expose one slot (`DEPLOY_TEST_ACTIVE_SLOT=blue`) or both
+# (`DEPLOY_TEST_RUNNING_SLOTS=blue,green`) so interrupted drains are testable.
 case "$1" in
   ps)
-    if [[ "$*" == *"procharts-app-${DEPLOY_TEST_ACTIVE_SLOT:-none}$"* ]]; then
+    slot=""
+    [[ "$*" == *"procharts-app-blue"* ]] && slot=blue
+    [[ "$*" == *"procharts-app-green"* ]] && slot=green
+    running_slots=",${DEPLOY_TEST_RUNNING_SLOTS:-${DEPLOY_TEST_ACTIVE_SLOT:-none}},"
+    if [[ -n "$slot" && "$running_slots" == *",${slot},"* ]]; then
       printf 'containerid123\n'
     fi
     exit 0
     ;;
   inspect)
-    printf '%s\n' "${DEPLOY_TEST_ACTIVE_TAG:-}"
+    case "$*" in
+      *procharts-app-blue*) printf '%s\n' "${DEPLOY_TEST_BLUE_TAG:-${DEPLOY_TEST_ACTIVE_TAG:-}}" ;;
+      *procharts-app-green*) printf '%s\n' "${DEPLOY_TEST_GREEN_TAG:-${DEPLOY_TEST_ACTIVE_TAG:-}}" ;;
+      *) printf '%s\n' "${DEPLOY_TEST_ACTIVE_TAG:-}" ;;
+    esac
     exit 0
     ;;
   images)
@@ -64,15 +72,41 @@ STUB
 cat > "$TEST_ROOT/bin/caddy" <<'STUB'
 #!/usr/bin/env bash
 printf 'caddy %s\n' "$*" >> "$DEPLOY_TEST_LOG"
-[[ "${DEPLOY_TEST_CADDY_MODE:-healthy}" == "reload_fail" ]] && exit 1
+case "${DEPLOY_TEST_CADDY_MODE:-healthy}:$1" in
+  adapt_fail:adapt) exit 1 ;;
+  reload_fail:reload) exit 1 ;;
+  reload_once_fail:reload)
+    reloads="$(grep -c '^caddy reload ' "$DEPLOY_TEST_LOG" || true)"
+    ((reloads == 1)) && exit 1
+    ;;
+esac
+if [[ "$1" == "reload" ]]; then
+  config=""
+  while (($# > 0)); do
+    if [[ "$1" == "--config" ]]; then
+      config="$2"
+      break
+    fi
+    shift
+  done
+  backend_port="$(sed -nE 's/^[[:space:]]*reverse_proxy[[:space:]]+127\.0\.0\.1:([0-9]+).*/\1/p' "$config")"
+  [[ -n "$backend_port" ]] && printf '%s\n' "$backend_port" > "$DEPLOY_TEST_CADDY_STATE_FILE"
+fi
 exit 0
 STUB
 
 cat > "$TEST_ROOT/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${*: -1}"
+printf 'curl %s\n' "$*" >> "$DEPLOY_TEST_LOG"
 case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
+  *:http://127.0.0.1:2019/config/)
+    printf '{"apps":{"http":{"servers":{"test":{"routes":[{"handle":[{"upstreams":[{"dial":"127.0.0.1:%s"}]}]}]}}}}}\n' \
+      "$(cat "$DEPLOY_TEST_CADDY_STATE_FILE")"
+    ;;
   service_down:*) exit 7 ;;
+  public_down:http://127.0.0.1:3000/*) exit 7 ;;
+  public_wrong_sha:http://127.0.0.1:3000/api/health) printf '{"status":"ok","sha":"someoneelse"}\n' ;;
   invalid_universe:*/health) printf '{"ok":true}\n' ;;
   invalid_universe:*/backtests/universe*) printf '{"symbols":[],"total":0,"version":"test"}\n' ;;
   truncated_universe:*/health) printf '{"ok":true}\n' ;;
@@ -95,10 +129,20 @@ case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
 esac
 STUB
 
-chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/curl" "$TEST_ROOT/bin/caddy"
+cat > "$TEST_ROOT/bin/pm2" <<'STUB'
+#!/usr/bin/env bash
+printf 'pm2 %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [[ "$1" == "describe" && "${DEPLOY_TEST_PM2_NAME:-none}" != "$2" ]]; then
+  exit 1
+fi
+exit 0
+STUB
+
+chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/curl" "$TEST_ROOT/bin/caddy" "$TEST_ROOT/bin/pm2"
 
 export PATH="$TEST_ROOT/bin:$PATH"
 export DEPLOY_TEST_LOG="$TEST_ROOT/deploy.log"
+export DEPLOY_TEST_CADDY_STATE_FILE="$TEST_ROOT/caddy-backend"
 export PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime"
 export PROCHARTS_ENV_FILE="$TEST_ROOT/app.env"
 export PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS=3
@@ -134,6 +178,16 @@ assert_log_count() {
   actual="$(grep -Fc -- "$pattern" "$DEPLOY_TEST_LOG" || true)"
   if [[ "$actual" != "$expected" ]]; then
     echo "Expected deploy log to contain '$pattern' $expected times, found $actual." >&2
+    exit 1
+  fi
+}
+
+assert_log_before() {
+  local first="$1" second="$2" first_line second_line
+  first_line="$(grep -nF -- "$first" "$DEPLOY_TEST_LOG" | head -n 1 | cut -d: -f1 || true)"
+  second_line="$(grep -nF -- "$second" "$DEPLOY_TEST_LOG" | head -n 1 | cut -d: -f1 || true)"
+  if [[ -z "$first_line" || -z "$second_line" || "$first_line" -ge "$second_line" ]]; then
+    echo "Expected '$first' before '$second' in the deploy log." >&2
     exit 1
   fi
 }
@@ -279,9 +333,16 @@ STATE_FILE="$TEST_ROOT/state/release"
 DRAIN_SECONDS=0
 APP_READY_ATTEMPTS=3
 APP_READY_CONSECUTIVE=2
+CUTOVER_HEALTH_ATTEMPTS=1
 IMAGE_TAG="sha-abc123"
 export DEPLOY_TEST_REPORTED_SHA="abc123"
 
+set_test_caddy_backend() {
+  sed "s/__ACTIVE_PORT__/$1/g" "$CADDYFILE_TEMPLATE" > "$CADDYFILE"
+  printf '%s\n' "$1" > "$DEPLOY_TEST_CADDY_STATE_FILE"
+}
+
+set_test_caddy_backend 3003
 
 assert_no_cutover() {
   if grep -Fq "caddy reload" "$DEPLOY_TEST_LOG"; then
@@ -329,14 +390,58 @@ assert_log_count 0 "docker "
 ensure_market_data_url_env
 ensure_scanner_url_env
 
+# First-cutover public failure: Caddy must return to the legacy backend, keep pm2,
+# and remove only the candidate container.
+: > "$DEPLOY_TEST_LOG"
+rm -f "$STATE_FILE"
+set_test_caddy_backend 3003
+export DEPLOY_TEST_PM2_NAME=procharts-demo
+if DEPLOY_TEST_CURL_MODE=public_down DEPLOY_TEST_ACTIVE_SLOT=none deploy_app_blue_green; then
+  echo "Expected a failed public Caddy check to fail the first release." >&2
+  exit 1
+fi
+unset DEPLOY_TEST_PM2_NAME
+assert_log_count 2 "caddy reload"
+assert_log_count 2 "docker rm -f procharts-app-blue"
+if grep -Fq "pm2 delete" "$DEPLOY_TEST_LOG"; then
+  echo "The legacy pm2 fallback was removed before the public cutover passed." >&2
+  exit 1
+fi
+if ! grep -Fq "reverse_proxy 127.0.0.1:3003" "$CADDYFILE"; then
+  echo "Expected a failed first cutover to restore Caddy's legacy backend." >&2
+  exit 1
+fi
+
+# A 200 public path is insufficient: it must be the candidate SHA rather than a
+# stale backend that still happens to serve healthy pages.
+: > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3003
+export DEPLOY_TEST_PM2_NAME=procharts-demo
+if DEPLOY_TEST_CURL_MODE=public_wrong_sha DEPLOY_TEST_ACTIVE_SLOT=none deploy_app_blue_green; then
+  echo "Expected a stale SHA through Caddy to fail the first release." >&2
+  exit 1
+fi
+unset DEPLOY_TEST_PM2_NAME
+assert_log_count 2 "caddy reload"
+if grep -Fq "pm2 delete" "$DEPLOY_TEST_LOG"; then
+  echo "The legacy pm2 fallback was removed before the public SHA matched." >&2
+  exit 1
+fi
+grep -Fq "reverse_proxy 127.0.0.1:3003" "$CADDYFILE"
+
 # First release: nothing is running, so blue is chosen and traffic moves to it.
 : > "$DEPLOY_TEST_LOG"
 rm -f "$STATE_FILE"
+export DEPLOY_TEST_PM2_NAME=procharts-demo
 DEPLOY_TEST_ACTIVE_SLOT=none deploy_app_blue_green
+unset DEPLOY_TEST_PM2_NAME
 assert_log_contains "pull ghcr.io/rabinovich101/procharting-app:sha-abc123"
 assert_log_contains "--name procharts-app-blue"
 assert_log_contains "--publish 127.0.0.1:3001:3000"
+assert_log_contains "caddy adapt"
 assert_log_contains "caddy reload"
+assert_log_contains "pm2 delete procharts-demo"
+assert_log_before "curl -fsS http://127.0.0.1:3000/" "pm2 delete procharts-demo"
 if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
   echo "Expected the rendered Caddyfile to point at the blue slot port." >&2
   exit 1
@@ -374,8 +479,46 @@ if ! grep -Fq "PREVIOUS_TAG=sha-old999" "$STATE_FILE"; then
   exit 1
 fi
 
+# If a drain was interrupted after a green cutover, both containers remain. The
+# persisted Caddy backend is the live one, so blue is safely replaced next.
+: > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3002
+DEPLOY_TEST_RUNNING_SLOTS=blue,green DEPLOY_TEST_GREEN_TAG="sha-green999" deploy_app_blue_green
+assert_log_contains "--name procharts-app-blue"
+assert_log_contains "docker rm -f procharts-app-blue"
+assert_log_contains "docker rm -f procharts-app-green"
+if ! grep -Fq "PREVIOUS_TAG=sha-green999" "$STATE_FILE"; then
+  echo "Expected Caddy's green backend, not lexical blue, to be recorded as displaced." >&2
+  exit 1
+fi
+
+# A crash between persisting and reloading can temporarily desynchronise Caddy's
+# file and live admin config. Treat that as ambiguous and preserve both slots.
+: > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3002
+sed "s/__ACTIVE_PORT__/3001/g" "$CADDYFILE_TEMPLATE" > "$CADDYFILE"
+if DEPLOY_TEST_RUNNING_SLOTS=blue,green deploy_app_blue_green; then
+  echo "Expected mismatched persisted/running Caddy backends to abort the release." >&2
+  exit 1
+fi
+assert_log_count 0 "docker rm -f"
+assert_log_count 0 "docker run"
+
+# If Caddy points outside the release slots while containers exist, no target is
+# provably idle. Abort without pulling, removing, or starting anything.
+: > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3003
+if DEPLOY_TEST_RUNNING_SLOTS=blue,green deploy_app_blue_green; then
+  echo "Expected an ambiguous Caddy/container state to abort the release." >&2
+  exit 1
+fi
+assert_log_count 0 "docker pull"
+assert_log_count 0 "docker rm -f"
+assert_log_count 0 "docker run"
+
 # A failed pull must abort before anything live is touched.
 : > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3001
 if DEPLOY_TEST_DOCKER_MODE=app_pull_fail DEPLOY_TEST_ACTIVE_SLOT=blue deploy_app_blue_green; then
   echo "Expected a failed image pull to fail the release." >&2
   exit 1
@@ -401,7 +544,35 @@ if DEPLOY_TEST_CURL_MODE=wrong_sha DEPLOY_TEST_ACTIVE_SLOT=blue deploy_app_blue_
 fi
 assert_no_cutover "A container reporting the wrong build still received traffic."
 
-# If the cutover itself fails, the previous release must keep serving.
+# Candidate syntax validation happens before the persistent config changes.
+: > "$DEPLOY_TEST_LOG"
+if DEPLOY_TEST_CADDY_MODE=adapt_fail DEPLOY_TEST_ACTIVE_SLOT=blue deploy_app_blue_green; then
+  echo "Expected an invalid Caddy candidate to fail the release." >&2
+  exit 1
+fi
+assert_log_count 0 "caddy reload"
+assert_log_count 2 "docker rm -f procharts-app-green"
+if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
+  echo "Caddy validation failure changed the persistent backend." >&2
+  exit 1
+fi
+
+# If the new reload fails but the old config reloads, the disk config is restored
+# and the failed target is safe to remove.
+: > "$DEPLOY_TEST_LOG"
+if DEPLOY_TEST_CADDY_MODE=reload_once_fail DEPLOY_TEST_ACTIVE_SLOT=blue deploy_app_blue_green; then
+  echo "Expected a failed initial Caddy reload to fail the release." >&2
+  exit 1
+fi
+assert_log_count 2 "caddy reload"
+assert_log_count 2 "docker rm -f procharts-app-green"
+if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
+  echo "A recovered Caddy reload did not restore the persistent backend." >&2
+  exit 1
+fi
+
+# If neither the cutover nor failback reload can be confirmed, keep both
+# containers. Deleting either one could delete Caddy's actual live backend.
 : > "$DEPLOY_TEST_LOG"
 if DEPLOY_TEST_CADDY_MODE=reload_fail DEPLOY_TEST_ACTIVE_SLOT=blue deploy_app_blue_green; then
   echo "Expected a failed Caddy reload to fail the release." >&2
@@ -409,6 +580,11 @@ if DEPLOY_TEST_CADDY_MODE=reload_fail DEPLOY_TEST_ACTIVE_SLOT=blue deploy_app_bl
 fi
 if grep -Fq "docker rm -f procharts-app-blue" "$DEPLOY_TEST_LOG"; then
   echo "A failed cutover stopped the still-live previous slot." >&2
+  exit 1
+fi
+assert_log_count 1 "docker rm -f procharts-app-green"
+if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
+  echo "An ambiguous reload left the persistent config on the failed target." >&2
   exit 1
 fi
 
@@ -425,5 +601,38 @@ if [[ "$MARKET_DATA_URL" != "http://lake.internal:8080" ]]; then
   echo "Expected a non-loopback MARKET_DATA_URL to be preserved." >&2
   exit 1
 fi
+
+# main must prove the Caddy source of truth before migrations or either service
+# can mutate production. This closes the setup/deploy overlap window.
+: > "$DEPLOY_TEST_LOG"
+if (
+  preflight_release_target() {
+    printf 'preflight-release-target\n' >> "$DEPLOY_TEST_LOG"
+    return 1
+  }
+  run_supabase_migrations() {
+    printf 'run-supabase-migrations\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_market_data_service() {
+    printf 'deploy-market-data-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_scanner_service() {
+    printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_app_blue_green() {
+    printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
+  }
+  main
+); then
+  echo "Expected a failed Caddy preflight to abort main." >&2
+  exit 1
+fi
+assert_log_contains "preflight-release-target"
+for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-app-blue-green; do
+  if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
+    echo "Caddy preflight failure still ran $forbidden." >&2
+    exit 1
+  fi
+done
 
 echo "deploy-vm tests passed"

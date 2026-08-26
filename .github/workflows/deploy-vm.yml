@@ -117,10 +117,16 @@ jobs:
 
       - name: Resolve release tag
         id: release
+        env:
+          REQUESTED_IMAGE_TAG: ${{ github.event.inputs.image_tag }}
         run: |
-          tag="${{ github.event.inputs.image_tag }}"
+          tag="$REQUESTED_IMAGE_TAG"
           if [ -z "$tag" ]; then
             tag="sha-${{ github.sha }}"
+          fi
+          if [[ ! "$tag" =~ ^sha-[0-9a-f]{40}$ ]]; then
+            echo "Invalid image tag '$tag'; expected sha- followed by a full 40-character commit SHA." >&2
+            exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Releasing image tag: $tag"

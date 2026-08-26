@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="${PROCHARTS_APP_DIR:-app/procharts}"
 APP_NAME="${PROCHARTS_APP_NAME:-procharts-app}"
-LEGACY_APP_NAME="procharts-demo"
+LEGACY_APP_NAME="${PROCHARTS_LEGACY_APP_NAME:-procharts-demo}"
 HOST="${PROCHARTS_HOST:-127.0.0.1}"
 # The public port, now owned by Caddy. Cloudflare Tunnel still targets it, so the
 # edge is unchanged; the app itself moved behind Caddy onto the two slot ports.
@@ -28,6 +28,7 @@ CADDY_ADMIN="${PROCHARTS_CADDY_ADMIN:-127.0.0.1:2019}"
 # so a single probe can promote a container that cannot yet serve a real page.
 APP_READY_ATTEMPTS="${PROCHARTS_APP_READY_ATTEMPTS:-60}"
 APP_READY_CONSECUTIVE="${PROCHARTS_APP_READY_CONSECUTIVE:-3}"
+CUTOVER_HEALTH_ATTEMPTS="${PROCHARTS_CUTOVER_HEALTH_ATTEMPTS:-20}"
 # /api/stocks/stream is long-lived SSE. Cutting the old container at flip time
 # severs every open stream, so it keeps serving its existing connections for the
 # drain window while all new traffic already goes to the new container.
@@ -176,21 +177,118 @@ container_running() {
   [[ -n "$(docker ps --quiet --filter "name=^$(app_container_name "$1")$" 2>/dev/null)" ]]
 }
 
-# Docker is the source of truth for which slot is live, not a state file: the
-# deploy stays correct after a reboot, a manual `docker stop`, or a lost state
-# file. The state file only carries the SHA history that powers rollback.
+# Return the one loopback backend persisted in the Caddyfile. A successful
+# cutover keeps this file and Caddy's running config in sync; failed reloads are
+# restored below before a target container is eligible for removal.
+caddy_backend_port() {
+  local ports
+  [[ -f "$CADDYFILE" ]] || return 1
+  ports="$(
+    sed -nE 's/^[[:space:]]*reverse_proxy[[:space:]]+127\.0\.0\.1:([0-9]+)([[:space:]].*)?$/\1/p' \
+      "$CADDYFILE"
+  )"
+  [[ -n "$ports" && "$ports" != *$'\n'* ]] || return 1
+  printf '%s\n' "$ports"
+}
+
+running_caddy_backend_port() {
+  curl -fsS --max-time 5 "http://${CADDY_ADMIN}/config/" 2>/dev/null |
+    node -e '
+      let data = "";
+      process.stdin.on("data", (chunk) => (data += chunk));
+      process.stdin.on("end", () => {
+        try {
+          const ports = new Set();
+          const visit = (value) => {
+            if (Array.isArray(value)) {
+              value.forEach(visit);
+              return;
+            }
+            if (!value || typeof value !== "object") return;
+            for (const [key, child] of Object.entries(value)) {
+              if (key === "dial" && typeof child === "string") {
+                const match = child.match(/^127\.0\.0\.1:([0-9]+)$/);
+                if (match) ports.add(match[1]);
+              }
+              visit(child);
+            }
+          };
+          visit(JSON.parse(data));
+          if (ports.size !== 1) process.exit(1);
+          process.stdout.write([...ports][0]);
+        } catch {
+          process.exit(1);
+        }
+      });
+    '
+}
+
+current_caddy_backend_port() {
+  local persisted running
+  persisted="$(caddy_backend_port)" || return 1
+  running="$(running_caddy_backend_port)" || return 1
+  if [[ "$persisted" != "$running" ]]; then
+    echo "ERROR: persisted Caddy backend 127.0.0.1:${persisted} differs from the running backend 127.0.0.1:${running}." >&2
+    return 1
+  fi
+  printf '%s\n' "$running"
+}
+
+# Caddy, not container age or lexical slot order, decides which running slot is
+# live. Both containers legitimately coexist during a drain; after an interrupted
+# drain they can still coexist on the next deploy. A mismatch is ambiguous, so it
+# aborts without deleting either container.
 active_slot() {
-  if container_running blue; then
-    echo blue
-  elif container_running green; then
-    echo green
-  else
-    echo ""
+  local backend_port="${1:-}" blue_running=0 green_running=0
+  if [[ -z "$backend_port" ]] && ! backend_port="$(current_caddy_backend_port)"; then
+    echo "ERROR: cannot confirm Caddy's persisted and running backend." >&2
+    return 1
+  fi
+
+  container_running blue && blue_running=1
+  container_running green && green_running=1
+
+  case "$backend_port" in
+    "$BLUE_PORT")
+      if ((blue_running == 0)); then
+        echo "ERROR: Caddy points at the blue slot, but its container is not running." >&2
+        return 1
+      fi
+      echo blue
+      ;;
+    "$GREEN_PORT")
+      if ((green_running == 0)); then
+        echo "ERROR: Caddy points at the green slot, but its container is not running." >&2
+        return 1
+      fi
+      echo green
+      ;;
+    *)
+      if ((blue_running != 0 || green_running != 0)); then
+        echo "ERROR: Caddy points at 127.0.0.1:${backend_port}, but release containers are also running; refusing an ambiguous slot cleanup." >&2
+        return 1
+      fi
+      echo ""
+      ;;
+  esac
+}
+
+preflight_release_target() {
+  local backend_port
+  if ! backend_port="$(current_caddy_backend_port)"; then
+    echo "ERROR: Caddy's persisted and running backends must agree before migrations or services are changed." >&2
+    return 1
+  fi
+  if ! active_slot "$backend_port" >/dev/null; then
+    echo "ERROR: Caddy's live release target is not safe to deploy against; migrations and services are unchanged." >&2
+    return 1
   fi
 }
 
 idle_slot() {
-  case "$(active_slot)" in
+  local active
+  active="$(active_slot)" || return 1
+  case "$active" in
     blue) echo green ;;
     *) echo blue ;;
   esac
@@ -207,8 +305,10 @@ write_release_state() {
 }
 
 current_app_tag() {
-  local slot
-  slot="$(active_slot)"
+  local slot="${1:-}"
+  if [[ -z "$slot" ]]; then
+    slot="$(active_slot)" || return 1
+  fi
   [[ -n "$slot" ]] || return 0
   docker inspect --format '{{index .Config.Labels "procharts.release.tag"}}' \
     "$(app_container_name "$slot")" 2>/dev/null || true
@@ -327,24 +427,109 @@ dump_app_diagnostics() {
   docker logs --tail=120 "$(app_container_name "$slot")" >&2 || true
 }
 
-# Point Caddy at the slot that just passed its gate. Caddy's reload is graceful:
-# in-flight requests finish against the old configuration.
-flip_traffic() {
-  local slot="$1" port
-  port="$(slot_port "$slot")"
+# Render and apply one Caddy backend while keeping the prior persistent and
+# running config recoverable. Return 1 when the prior backend was confirmed
+# restored (the candidate container is safe to remove), or 2 when Caddy's live
+# state could not be confirmed (both candidate and prior backend must stay up).
+apply_caddy_backend() (
+  local port="$1" description="$2" candidate previous
 
   if [[ ! -f "$CADDYFILE_TEMPLATE" ]]; then
     echo "ERROR: missing Caddy template at $CADDYFILE_TEMPLATE." >&2
     return 1
   fi
+  if [[ ! -f "$CADDYFILE" ]]; then
+    echo "ERROR: missing active Caddy config at $CADDYFILE." >&2
+    return 1
+  fi
 
-  sed "s/__ACTIVE_PORT__/${port}/g" "$CADDYFILE_TEMPLATE" > "$CADDYFILE" || {
-    echo "ERROR: cannot write $CADDYFILE. It must be writable by the runner user." >&2
+  candidate="$(mktemp)"
+  previous="$(mktemp)"
+  trap 'rm -f "$candidate" "$previous"' EXIT
+
+  cp "$CADDYFILE" "$previous" || {
+    echo "ERROR: could not preserve the active Caddy config before cutover." >&2
     return 1
   }
+  sed "s/__ACTIVE_PORT__/${port}/g" "$CADDYFILE_TEMPLATE" > "$candidate" || {
+    echo "ERROR: could not render the Caddy candidate config." >&2
+    return 1
+  }
+  # `caddy validate` provisions log writers as the runner user and would fail on
+  # Caddy's own /var/log/caddy file. Adapt checks Caddyfile syntax here; the
+  # running Caddy process performs full provisioning validation on reload.
+  if ! caddy adapt --config "$candidate" --adapter caddyfile >/dev/null; then
+    echo "ERROR: Caddy rejected the candidate config; the active config is unchanged." >&2
+    return 1
+  fi
 
-  echo "Pointing Caddy at the $slot slot (127.0.0.1:${port})..."
-  caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"
+  if ! cp "$candidate" "$CADDYFILE"; then
+    echo "ERROR: cannot write $CADDYFILE. It must be writable by the runner user." >&2
+    if cp "$previous" "$CADDYFILE"; then
+      return 1
+    fi
+    echo "ERROR: could not restore the persistent Caddy config; keeping both backends running." >&2
+    return 2
+  fi
+
+  echo "Pointing Caddy at $description (127.0.0.1:${port})..."
+  if caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"; then
+    return 0
+  fi
+
+  echo "ERROR: Caddy did not confirm the new config; restoring the prior backend." >&2
+  if cp "$previous" "$CADDYFILE" &&
+    caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"; then
+    echo "The prior Caddy backend was restored." >&2
+    return 1
+  fi
+
+  echo "ERROR: Caddy failback could not be confirmed; keeping both backends running." >&2
+  return 2
+)
+
+# Point Caddy at the slot that just passed its gate. Caddy's reload is graceful:
+# in-flight requests finish against the old configuration.
+flip_traffic() {
+  local slot="$1"
+  apply_caddy_backend "$(slot_port "$slot")" "the $slot slot"
+}
+
+gate_cutover_through_caddy() {
+  local attempt reported_sha
+  for ((attempt = 1; attempt <= CUTOVER_HEALTH_ATTEMPTS; attempt += 1)); do
+    reported_sha="$(
+      curl -fsS --max-time 5 "http://${HOST}:${PORT}/api/health" 2>/dev/null |
+        node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).sha??""))}catch{}})' 2>/dev/null || true
+    )"
+    if probe_deployed_app &&
+      [[ -n "$reported_sha" ]] &&
+      { [[ "$IMAGE_TAG" == "sha-${reported_sha}" ]] || [[ "$IMAGE_TAG" == "$reported_sha" ]]; }; then
+      echo "Cutover passed its end-to-end check through Caddy."
+      return 0
+    fi
+    if [[ -n "$reported_sha" ]]; then
+      echo "Public Caddy path reports '${reported_sha}', expected '${IMAGE_TAG}'." >&2
+    fi
+    sleep "$HEALTH_RETRY_DELAY_SECONDS"
+  done
+  return 1
+}
+
+cleanup_legacy_pm2() {
+  command -v pm2 >/dev/null 2>&1 || return 0
+
+  local process_name changed=0
+  for process_name in "$APP_NAME" "$LEGACY_APP_NAME"; do
+    if pm2 describe "$process_name" >/dev/null 2>&1; then
+      echo "Removing the legacy pm2 process $process_name; the app now runs as a container behind Caddy."
+      pm2 delete "$process_name" || true
+      changed=1
+    fi
+  done
+  if ((changed != 0)); then
+    pm2 save || true
+  fi
 }
 
 # Keep the old container alive through the drain window so the SSE streams still
@@ -391,10 +576,21 @@ deploy_app_blue_green() {
   fi
 
   local image="${APP_IMAGE_REPO}:${IMAGE_TAG}"
-  local target previous previous_tag
-  target="$(idle_slot)"
-  previous="$(active_slot)"
-  previous_tag="$(current_app_tag)"
+  local target previous previous_tag="" previous_backend_port flip_status
+  if ! previous_backend_port="$(current_caddy_backend_port)"; then
+    echo "ERROR: cannot confirm Caddy's current backend; no release container was touched." >&2
+    return 1
+  fi
+  if ! previous="$(active_slot "$previous_backend_port")"; then
+    return 1
+  fi
+  case "$previous" in
+    blue) target=green ;;
+    *) target=blue ;;
+  esac
+  if [[ -n "$previous" ]]; then
+    previous_tag="$(current_app_tag "$previous")"
+  fi
 
   pull_app_image "$image" || {
     echo "ERROR: could not pull $image; the running release is untouched." >&2
@@ -413,13 +609,36 @@ deploy_app_blue_green() {
     return 1
   fi
 
-  flip_traffic "$target" || {
-    echo "ERROR: could not move traffic to the $target slot; the previous release is still serving." >&2
-    docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+  if flip_traffic "$target"; then
+    :
+  else
+    flip_status=$?
+    echo "ERROR: could not confirm traffic on the $target slot." >&2
+    if ((flip_status == 1)); then
+      echo "The prior Caddy backend is confirmed; removing the failed target." >&2
+      docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+    else
+      echo "Caddy's live backend is ambiguous; leaving both containers running for recovery." >&2
+    fi
     return 1
-  }
+  fi
+
+  if ! gate_cutover_through_caddy; then
+    echo "ERROR: the $target slot failed its end-to-end check through Caddy; attempting failback to 127.0.0.1:${previous_backend_port}." >&2
+    if apply_caddy_backend "$previous_backend_port" "the prior backend"; then
+      echo "Traffic was restored to the prior backend; removing the failed target." >&2
+      docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+    else
+      echo "Failback could not be confirmed; leaving the target and prior backend running." >&2
+    fi
+    return 1
+  fi
 
   write_release_state "$IMAGE_TAG" "${previous_tag:-}"
+  # On the first release Caddy's prior backend is the temporary pm2 process on
+  # port 3003. It is deliberately retired only after the public Caddy path has
+  # proved the new container; until then it remains the failback target.
+  cleanup_legacy_pm2
 
   if [[ -n "$previous" && "$previous" != "$target" ]]; then
     drain_and_stop "$previous"
@@ -719,9 +938,9 @@ This is one-time VM setup. On the VM, from this checkout:
 
     sudo bash scripts/setup-vm-caddy.sh
 
-It is idempotent, and it will not start Caddy while the current app still holds
-the public port — it prints the commands to move that app to the blue slot
-first, so the site keeps serving throughout.
+It is idempotent. It starts and proves a second pm2 process on the dedicated
+migration port before performing the guarded Caddy handoff; if Caddy cannot
+serve the app, it restores the original process on the public port.
 CADDY_MISSING
   exit 1
 fi
@@ -738,6 +957,8 @@ ensure_scanner_url_env
 configure_redis_url
 configure_backtester_client_ip_header
 
+preflight_release_target || exit 1
+
 run_supabase_migrations
 
 deploy_market_data_service
@@ -750,18 +971,6 @@ deploy_scanner_service
 # depends on are already healthy before any traffic moves to the new version.
 if ! deploy_app_blue_green; then
   exit 1
-fi
-
-# One-time cleanup: the app used to run under pm2 on the public port. A surviving
-# process would contend with Caddy for it.
-if command -v pm2 >/dev/null 2>&1; then
-  for process_name in "$APP_NAME" "$LEGACY_APP_NAME"; do
-    if pm2 describe "$process_name" >/dev/null 2>&1; then
-      echo "Removing the legacy pm2 process $process_name; the app now runs as a container behind Caddy."
-      pm2 delete "$process_name" || true
-      pm2 save || true
-    fi
-  done
 fi
 
 # Final end-to-end check through Caddy on the public port, so the deploy also
