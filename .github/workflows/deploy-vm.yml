@@ -55,8 +55,15 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           missing=0
-          [ -n "$SUPABASE_URL" ] || { echo "::error::NEXT_PUBLIC_SUPABASE_URL repository variable is empty; the released image would have dead auth."; missing=1; }
-          [ -n "$SUPABASE_PUBLISHABLE_KEY" ] || { echo "::error::NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY repository variable is empty; the released image would have dead auth."; missing=1; }
+          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
+            case "$name" in
+              NEXT_PUBLIC_SUPABASE_URL) value="$SUPABASE_URL" ;;
+              *) value="$SUPABASE_PUBLISHABLE_KEY" ;;
+            esac
+            [ -n "$value" ] && continue
+            echo "::error::Repository variable $name is empty. Next inlines it into the client bundle at build time, so the released image would build green and report that accounts are not connected. The authoritative values are the ones the current production build used, in /etc/procharts/app.env on the VM. Set it with: gh variable set $name"
+            missing=1
+          done
           exit "$missing"
 
       - name: Build and push app image
