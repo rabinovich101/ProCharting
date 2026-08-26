@@ -682,7 +682,8 @@ errors.
 
 PR #279 merged as `9cde357a44e9ac7d2c55edea6dc75513c629ca44`. Production workflow run
 `32985933481` repaired and publicly proved the existing Caddy backend, pulled the
-`sha-9cde357...` images, started the green app slot on port 3002, passed readiness and the public
+`sha-9cde357a44e9ac7d2c55edea6dc75513c629ca44` images, started the green app slot on port 3002,
+passed readiness and the public
 Caddy gate, drained blue for 90 seconds, and stopped it. Browser-origin `/api/health` returned the
 same release SHA with `status: ok`; `/api/ready` returned `status: ready` with market-data,
 scanner, and Supabase all `ok`.
