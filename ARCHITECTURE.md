@@ -389,9 +389,49 @@ only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
 and the two symbol→label helpers that keep callers behind
 (`getSymbolAssetType`, `getSymbolMarketDescription`) come from elsewhere.
 
-Only the details half is covered by e2e: three green `stock-symbols.spec.ts`
-tests read `.wb-details` for stock, crypto and futures. The list, both menus and
-both setters have no spec, so changes there need a throwaway probe.
+Rows sit inside a `.wb-row-wrap`, which exists only so the remove control can be
+a *sibling* of the row: the row is itself a `<button>`, and the grid template is
+computed from the user's column widths, so the control can be neither nested nor
+given a track. It overlays the row's right edge and is `display: none` until the
+wrapper is hovered or it takes keyboard focus — DESIGN.md § Panels → Row action.
+
+The details half is covered by three green `stock-symbols.spec.ts` tests reading
+`.wb-details` for stock, crypto and futures; the list half is covered by
+`watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
+mark, reload survival, remove). Both menus and both setters still have no spec,
+so changes there need a throwaway probe.
+
+#### Watchlist membership
+
+`features/chart/lib/watchlist-symbols.ts` owns adding and removing one symbol,
+pure and outside `ChartWorkspace` for the same reason `watchlist-columns.ts` is:
+so the rules can be tested without rendering the workspace
+(`tests/watchlist-symbols.test.mts`). TradingView's model — a list is an ordered
+set with section dividers — puts a new symbol at the **end**, which is the last
+section; `addWatchlistSymbol` also un-collapses that section, because adding into
+a folded one and showing nothing reads as a button that did not work.
+
+The "+" and the toolbar's symbol button open the **same** dialog, and for a long
+time that was the bug: `openSymbolSearch` carried no notion of a target, so
+picking a result from the watchlist swapped the charted symbol and added nothing.
+`symbolSearchMode` (`'chart' | 'watchlist'`) now names the verb.
+`openWatchlistSymbolSearch` sets it and opens on an *empty* query, and
+`handleSymbolSearchSelect` is the only caller that branches — watchlist rows and
+the advanced view keep calling `selectSymbolSearchOption`, because clicking a row
+you already own has only ever meant "chart this". In watchlist mode the dialog
+stays open with the query cleared: adding is a run of several. `SymbolSearchPanel`
+takes `addedSymbols` and re-points `data-current` at it, so an already-listed row
+carries the same inset accent bar the charted one does — DESIGN.md reads that mark
+as "committed", which is exactly what it means here, so no new style was needed.
+
+`procharting:watchlist-symbol-meta:v1` caches the `SymbolSearchOption` behind every
+hand-added symbol. It has to exist because `mergeRemoteSymbolResults` merges live
+search results into `symbolSearchOptions` **in memory only** and the bundle carries
+just a seed of tickers: without the cache a reload could not resolve most added
+stocks, and the row rendered `null` — a saved symbol that silently disappeared.
+`resolveWatchlistSymbolOption` closes that hole for good by falling back to
+`createFallbackSymbolSearchOption`, so a row always renders and always prices (the
+quote polls key off the venue prefix, not the catalog).
 
 The bar's geometry states and their shared DOM ref now live in
 `useWidgetbarResizeController`, but this does not give a child ownership: the

@@ -1511,6 +1511,14 @@ Two rules keep it a pulse rather than a strobe:
   hairline.
 - Rows: 32–36px, `{typography.body-dense}`, hover `{colors.surface-2}`, selected
   `{colors.accent-soft}` left-edge 2px accent bar.
+- Row action (`row-action`): a destructive per-row control — today the watchlist's
+  "remove from list" — is a 20px `{radii.xs}` ghost **absolutely positioned over the
+  row's right edge**, never a grid track: these rows run a fixed column template and a
+  new child would shift every column. `display: none` until the row is hovered or the
+  button itself takes keyboard focus, so it costs the row no width and stays reachable.
+  Ink `{colors.text-muted}` at rest, `{colors.surface-3}` fill with
+  `{colors.negative}` ink on hover — the counter-accent is the system's only
+  "this destroys something" signal. Focus is `{colors.focus-ring}`, as everywhere.
 
 ### Chart alerts (`chart-alert-*`)
 

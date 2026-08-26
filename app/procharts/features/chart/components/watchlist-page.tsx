@@ -73,11 +73,13 @@ interface WatchlistPageProps {
   handleClearActiveWatchlist: () => void;
   handleWatchlistSplitDrag: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleWatchlistUploadFile: (event: ChangeEvent<HTMLInputElement>) => void;
-  openSymbolSearch: () => void;
   openWatchlistAdvancedView: () => void;
   openWatchlistNameDialog: (mode: 'rename' | 'create' | 'copy') => void;
   openWatchlistPicker: () => void;
-  resolveSymbolSearchOption: (symbol: string) => SymbolSearchOption | undefined;
+  openWatchlistSymbolSearch: () => void;
+  removeSymbolFromActiveWatchlist: (symbol: string) => void;
+  /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
+  resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
   resolveWatchlistQuote: (symbol: string) => WatchlistQuote | null;
   selectSymbolSearchOption: (nextSymbol: string) => void;
   selectedSymbolOption: SymbolSearchOption;
@@ -93,6 +95,8 @@ interface WatchlistPageProps {
   toggleWatchlistShowLogo: () => void;
   toggleWatchlistTableView: () => void;
   triggerWatchlistUpload: () => void;
+  /** The scrolling half of the list, so an appended row can be brought into view. */
+  watchlistBodyRef: RefObject<HTMLDivElement | null>;
   watchlistDisplaySettings: WatchlistDisplaySettings;
   watchlistMenuOpen: boolean;
   watchlistResizingColumn: WatchlistResizableColumn | null;
@@ -123,11 +127,12 @@ export function WatchlistPage({
   handleClearActiveWatchlist,
   handleWatchlistSplitDrag,
   handleWatchlistUploadFile,
-  openSymbolSearch,
   openWatchlistAdvancedView,
   openWatchlistNameDialog,
   openWatchlistPicker,
-  resolveSymbolSearchOption,
+  openWatchlistSymbolSearch,
+  removeSymbolFromActiveWatchlist,
+  resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
   selectSymbolSearchOption,
   selectedSymbolOption,
@@ -143,6 +148,7 @@ export function WatchlistPage({
   toggleWatchlistShowLogo,
   toggleWatchlistTableView,
   triggerWatchlistUpload,
+  watchlistBodyRef,
   watchlistDisplaySettings,
   watchlistMenuOpen,
   watchlistResizingColumn,
@@ -164,7 +170,7 @@ export function WatchlistPage({
   const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
-  const resolveWatchlistOption = resolveSymbolSearchOption;
+  const resolveWatchlistOption = resolveWatchlistSymbolOption;
   const { columns: watchlistColumns, columnWidths } = watchlistDisplaySettings;
   const visibleColumns = visibleWatchlistColumns(watchlistColumns);
   const watchlistGridTemplate = buildWatchlistGridTemplate(watchlistColumns, columnWidths);
@@ -289,7 +295,7 @@ export function WatchlistPage({
             />
           </div>
           <span className="wb-header-spacer" />
-          <button type="button" className="wb-icon-button" aria-label="Add symbol" onClick={openSymbolSearch}>
+          <button type="button" className="wb-icon-button" aria-label="Add symbol" onClick={openWatchlistSymbolSearch}>
             <WbIcon name="wl-add" />
           </button>
           <button type="button" className="wb-icon-button" aria-label="Advanced view" onClick={openWatchlistAdvancedView}>
@@ -420,7 +426,7 @@ export function WatchlistPage({
             {watchlistColumns.volume && <span className="wb-col-num wb-col-vol">Vol</span>}
           </div>
           )}
-          <div className="wb-watchlist-body">
+          <div className="wb-watchlist-body" ref={watchlistBodyRef}>
             {activeWatchlistList.sections.map((section) => {
               const isRenamingSection = watchlistSectionRenamingId === section.id;
               return (
@@ -464,7 +470,6 @@ export function WatchlistPage({
                   {!section.collapsed &&
                     section.symbols.map((symbol) => {
                       const option = resolveWatchlistOption(symbol);
-                      if (!option) return null;
                       const quote = resolveWatchlistQuote(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
@@ -474,82 +479,100 @@ export function WatchlistPage({
                       const showRowSession = rowSession !== undefined && rowSession !== 'regular';
                       if (!watchlistDisplaySettings.tableView) {
                         return (
+                          <div className="wb-row-wrap" key={symbol}>
+                            <button
+                              type="button"
+                              className="wb-row wb-row-compact"
+                              data-selected={symbol === activeSymbol ? 'true' : 'false'}
+                              onClick={() => selectSymbolSearchOption(symbol)}
+                            >
+                              <span className="wb-row-compact-symbol">
+                                {watchlistDisplaySettings.showLogo && (
+                                  <SymbolLogo option={option} className="wb-row-logo" />
+                                )}
+                                <span className="wb-row-compact-textstack">
+                                  <span className="wb-row-compact-ticker">
+                                    {option.base}
+                                    {showRowSession && <MarketSessionGlyph session={rowSession} />}
+                                  </span>
+                                  <span className="wb-row-compact-name">{option.name}</span>
+                                </span>
+                              </span>
+                              <span className="wb-row-compact-pricestack">
+                                <span className="wb-row-compact-last">
+                                  <PriceFlash value={quote?.last ?? null}>
+                                    {quote ? formatWbPrice(quote.last, symbol) : '—'}
+                                  </PriceFlash>
+                                </span>
+                                <span className={`wb-row-compact-chgline ${toneClass}`}>
+                                  {quote
+                                    ? `${formatWbChange(quote.change, quote.last, false, symbol)} ${formatWbPercent(quote.changePercent)}`
+                                    : '—'}
+                                </span>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="wb-row-remove"
+                              aria-label={`Remove ${option.base} from ${activeWatchlistList.name}`}
+                              onClick={() => removeSymbolFromActiveWatchlist(symbol)}
+                            >
+                              <WbIcon name="ot-trash" size={16} viewBox="0 0 18 18" />
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="wb-row-wrap" key={symbol}>
                           <button
                             type="button"
-                            key={symbol}
-                            className="wb-row wb-row-compact"
+                            className="wb-row"
                             data-selected={symbol === activeSymbol ? 'true' : 'false'}
+                            style={{ gridTemplateColumns: watchlistGridTemplate }}
                             onClick={() => selectSymbolSearchOption(symbol)}
                           >
-                            <span className="wb-row-compact-symbol">
-                              {watchlistDisplaySettings.showLogo && (
-                                <SymbolLogo option={option} className="wb-row-logo" />
-                              )}
-                              <span className="wb-row-compact-textstack">
-                                <span className="wb-row-compact-ticker">
-                                  {option.base}
-                                  {showRowSession && <MarketSessionGlyph session={rowSession} />}
-                                </span>
-                                <span className="wb-row-compact-name">{option.name}</span>
+                            {/* The row is a grid whose first track is this 12px marker
+                                cell — exactly one glyph wide, so the session badge costs
+                                the symbol name no room. */}
+                            <span className="wb-col-flag">
+                              {showRowSession && <MarketSessionGlyph session={rowSession} />}
+                            </span>
+                            <span className="wb-col-symbol wb-row-symbol">
+                              {watchlistDisplaySettings.showLogo && <SymbolLogo option={option} className="wb-row-logo" />}
+                              <span className="wb-row-name">
+                                {watchlistDisplaySettings.symbolDisplay === 'name' ? option.name : option.base}
                               </span>
                             </span>
-                            <span className="wb-row-compact-pricestack">
-                              <span className="wb-row-compact-last">
+                            {watchlistColumns.last && (
+                              <span className="wb-col-num wb-col-last">
                                 <PriceFlash value={quote?.last ?? null}>
                                   {quote ? formatWbPrice(quote.last, symbol) : '—'}
                                 </PriceFlash>
                               </span>
-                              <span className={`wb-row-compact-chgline ${toneClass}`}>
-                                {quote
-                                  ? `${formatWbChange(quote.change, quote.last, false, symbol)} ${formatWbPercent(quote.changePercent)}`
-                                  : '—'}
+                            )}
+                            {watchlistColumns.change && (
+                              <span className={`wb-col-num wb-col-chg ${toneClass}`}>
+                                {quote ? formatWbChange(quote.change, quote.last, false, symbol) : '—'}
                               </span>
-                            </span>
+                            )}
+                            {watchlistColumns.changePercent && (
+                              <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
+                                {quote ? formatWbPercent(quote.changePercent) : '—'}
+                              </span>
+                            )}
+                            {watchlistColumns.volume && (
+                              <span className="wb-col-num wb-col-vol">{quote ? formatWbCompact(quote.volume) : '—'}</span>
+                            )}
                           </button>
-                        );
-                      }
-                      return (
-                        <button
-                          type="button"
-                          key={symbol}
-                          className="wb-row"
-                          data-selected={symbol === activeSymbol ? 'true' : 'false'}
-                          style={{ gridTemplateColumns: watchlistGridTemplate }}
-                          onClick={() => selectSymbolSearchOption(symbol)}
-                        >
-                          {/* The row is a grid whose first track is this 12px marker
-                              cell — exactly one glyph wide, so the session badge costs
-                              the symbol name no room. */}
-                          <span className="wb-col-flag">
-                            {showRowSession && <MarketSessionGlyph session={rowSession} />}
-                          </span>
-                          <span className="wb-col-symbol wb-row-symbol">
-                            {watchlistDisplaySettings.showLogo && <SymbolLogo option={option} className="wb-row-logo" />}
-                            <span className="wb-row-name">
-                              {watchlistDisplaySettings.symbolDisplay === 'name' ? option.name : option.base}
-                            </span>
-                          </span>
-                          {watchlistColumns.last && (
-                            <span className="wb-col-num wb-col-last">
-                              <PriceFlash value={quote?.last ?? null}>
-                                {quote ? formatWbPrice(quote.last, symbol) : '—'}
-                              </PriceFlash>
-                            </span>
-                          )}
-                          {watchlistColumns.change && (
-                            <span className={`wb-col-num wb-col-chg ${toneClass}`}>
-                              {quote ? formatWbChange(quote.change, quote.last, false, symbol) : '—'}
-                            </span>
-                          )}
-                          {watchlistColumns.changePercent && (
-                            <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
-                              {quote ? formatWbPercent(quote.changePercent) : '—'}
-                            </span>
-                          )}
-                          {watchlistColumns.volume && (
-                            <span className="wb-col-num wb-col-vol">{quote ? formatWbCompact(quote.volume) : '—'}</span>
-                          )}
-                        </button>
+                          <button
+                            type="button"
+                            className="wb-row-remove"
+                            aria-label={`Remove ${option.base} from ${activeWatchlistList.name}`}
+                            onClick={() => removeSymbolFromActiveWatchlist(symbol)}
+                          >
+                            <WbIcon name="ot-trash" size={16} viewBox="0 0 18 18" />
+                          </button>
+                        </div>
                       );
                     })}
                 </div>

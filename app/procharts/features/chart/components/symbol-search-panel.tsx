@@ -2,7 +2,11 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import { stripExchangePrefix } from '@/features/chart/lib/symbol-venue';
-import type { SymbolSearchCategory, SymbolSearchOption } from '@/features/chart/types/market';
+import type {
+  SymbolSearchCategory,
+  SymbolSearchMode,
+  SymbolSearchOption,
+} from '@/features/chart/types/market';
 import type { QuickAction, QuickActionId } from '@/features/chart/types/rendering';
 
 import { ExchangeLogo } from './exchange-logo';
@@ -39,6 +43,11 @@ interface SymbolSearchPanelProps {
   activeSymbolSearchIndex: number;
   setActiveSymbolSearchIndex: Dispatch<SetStateAction<number>>;
   activeSymbol: string;
+  /** `watchlist` when the watchlist's "+" opened this — picking a row adds instead of charts. */
+  symbolSearchMode: SymbolSearchMode;
+  /** Everything already in the active list, so those rows can say so. Watchlist mode only. */
+  addedSymbols: ReadonlySet<string>;
+  watchlistName: string;
   selectSymbolSearchOption: (nextSymbol: string) => void;
   closeHeaderOverlays: () => void;
 }
@@ -70,9 +79,14 @@ export function SymbolSearchPanel({
   activeSymbolSearchIndex,
   setActiveSymbolSearchIndex,
   activeSymbol,
+  symbolSearchMode,
+  addedSymbols,
+  watchlistName,
   selectSymbolSearchOption,
   closeHeaderOverlays,
 }: SymbolSearchPanelProps) {
+  const addingToWatchlist = symbolSearchMode === 'watchlist';
+
   return (
     <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
       <div
@@ -83,7 +97,13 @@ export function SymbolSearchPanel({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="header-modal-title">
-          <strong>Symbol search</strong>
+          {/*
+            TradingView keeps the generic title here, but an identical dialog is exactly
+            what made the "+" read as broken: you picked a symbol and the chart moved.
+            Naming the list the row is going into is the cheapest way to say which verb
+            is armed, and it reuses the modal chrome as-is.
+          */}
+          <strong>{addingToWatchlist ? `Add symbol to “${watchlistName}”` : 'Symbol search'}</strong>
           <button type="button" aria-label="Close menu" onClick={closeHeaderOverlays}>
             ×
           </button>
@@ -197,6 +217,16 @@ export function SymbolSearchPanel({
         >
           {filteredSymbolOptions.map((option, index) => {
             const active = index === activeSymbolSearchIndex;
+            const ticker = stripExchangePrefix(option.symbol);
+            /*
+              `data-current` paints the inset accent bar, and DESIGN.md's state grammar
+              reads that as "committed". In watchlist mode the committed row is the one
+              already on the list, not the one on the chart — same mark, same meaning,
+              no new style. Clicking it again is a no-op; the list dedupes.
+            */
+            const committed = addingToWatchlist
+              ? addedSymbols.has(option.symbol)
+              : option.symbol === activeSymbol;
 
             return (
               <button
@@ -205,15 +235,22 @@ export function SymbolSearchPanel({
                 type="button"
                 role="option"
                 aria-selected={active}
+                aria-label={
+                  addingToWatchlist
+                    ? committed
+                      ? `${ticker} on ${option.exchange} is already in ${watchlistName}`
+                      : `Add ${ticker} on ${option.exchange} to ${watchlistName}`
+                    : undefined
+                }
                 className="symbol-search-result"
                 data-active={active}
-                data-current={option.symbol === activeSymbol}
+                data-current={committed}
                 onMouseEnter={() => setActiveSymbolSearchIndex(index)}
                 onClick={() => selectSymbolSearchOption(option.symbol)}
               >
                 <SymbolLogo option={option} className="symbol-result-badge" />
                 <span className="symbol-result-main">
-                  <strong>{stripExchangePrefix(option.symbol)}</strong>
+                  <strong>{ticker}</strong>
                   <span>{option.name}</span>
                 </span>
                 <span className="symbol-result-tags" aria-label={option.tags.join(' ')}>

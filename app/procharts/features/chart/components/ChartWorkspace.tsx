@@ -158,6 +158,13 @@ import {
   visibleWatchlistColumns,
 } from '@/features/chart/lib/watchlist-columns';
 import {
+  addWatchlistSymbol,
+  removeWatchlistSymbol,
+  sanitizeWatchlistSymbolMeta,
+  upsertWatchlistSymbolMeta,
+  watchlistSymbolSet,
+} from '@/features/chart/lib/watchlist-symbols';
+import {
   TIMELINE_STEPS,
   timeframeToMilliseconds,
   type TimeStep,
@@ -312,6 +319,7 @@ import type {
 import type {
   Candle,
   SymbolSearchCategory,
+  SymbolSearchMode,
   SymbolSearchOption,
 } from '@/features/chart/types/market';
 import type {
@@ -4680,6 +4688,10 @@ const WIDGETBAR_QUOTE_POLL_MS = 5000;
 const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.symbol);
 const WATCHLIST_LISTS_STORAGE_KEY = 'procharting:watchlist-lists:v1';
 const ACTIVE_WATCHLIST_STORAGE_KEY = 'procharting:watchlist-active:v1';
+// The catalog row (name, exchange, logo) behind every symbol added from search. Remote
+// search results only ever live in memory, so without this a reload turns an added
+// stock back into a bare ticker. See `watchlist-symbols.ts`.
+const WATCHLIST_SYMBOL_META_STORAGE_KEY = 'procharting:watchlist-symbol-meta:v1';
 const DEFAULT_WATCHLIST_ID = 'default';
 const MAX_WATCHLIST_LISTS = 20;
 
@@ -4986,7 +4998,14 @@ function ChartWorkspaceContent() {
   const [watchlistOpenPickerOpen, setWatchlistOpenPickerOpen] = useState(false);
   const [watchlistShareStatus, setWatchlistShareStatus] = useState('');
   const [watchlistSectionRenamingId, setWatchlistSectionRenamingId] = useState<string | null>(null);
+  // Catalog rows for the symbols the user added by hand, persisted so their names and
+  // logos survive a reload (the live search catalog does not). A ref, not state: the
+  // rows render off `symbolSearchOptions`, so nothing re-renders when this changes.
+  const watchlistSymbolMetaRef = useRef<SymbolSearchOption[]>([]);
   const watchlistUploadInputRef = useRef<HTMLInputElement | null>(null);
+  // The scrolling half of the list. Adds append to the end, so it is also where a
+  // newly added row lands — off-screen, unless we follow it down.
+  const watchlistBodyRef = useRef<HTMLDivElement | null>(null);
   // "Settings" (⋯) dropdown — table view, per-column visibility, symbol/name + logo.
   const [watchlistDisplaySettings, setWatchlistDisplaySettings] = useState<WatchlistDisplaySettings>(
     DEFAULT_WATCHLIST_DISPLAY_SETTINGS
@@ -5090,6 +5109,43 @@ function ChartWorkspaceContent() {
     if (isAuthenticated) return true;
     openAuthPanel('signup', 'watchlists');
     return false;
+  };
+
+  /**
+   * Remember the catalog row behind a symbol the user just added. Live search results
+   * are merged into `symbolSearchOptions` in memory only, and the bundled catalog
+   * carries just a seed of tickers, so without this the row would come back after a
+   * reload as a bare ticker with a generated letter badge instead of its name and logo.
+   */
+  const rememberWatchlistSymbolMeta = (symbol: string) => {
+    const option = symbolSearchOptionsRef.current.find((entry) => entry.symbol === symbol);
+    if (!option) return;
+
+    const nextMeta = upsertWatchlistSymbolMeta(watchlistSymbolMetaRef.current, option);
+    watchlistSymbolMetaRef.current = nextMeta;
+    try {
+      window.localStorage.setItem(WATCHLIST_SYMBOL_META_STORAGE_KEY, JSON.stringify(nextMeta));
+    } catch {
+      // ignore storage failures (private browsing, quota, etc.)
+    }
+  };
+
+  const addSymbolToActiveWatchlist = (symbol: string) => {
+    if (!requireWatchlistAuth()) return;
+    rememberWatchlistSymbolMeta(symbol);
+    persistWatchlistLists(addWatchlistSymbol(watchlistLists, activeWatchlistId, symbol));
+    // The row is appended, so on any list long enough to scroll it lands below the
+    // fold — and a symbol you added but cannot see reads as another add that did
+    // nothing. Next frame, so the row exists to scroll to.
+    requestAnimationFrame(() => {
+      const body = watchlistBodyRef.current;
+      if (body) body.scrollTop = body.scrollHeight;
+    });
+  };
+
+  const removeSymbolFromActiveWatchlist = (symbol: string) => {
+    if (!requireWatchlistAuth()) return;
+    persistWatchlistLists(removeWatchlistSymbol(watchlistLists, activeWatchlistId, symbol));
   };
 
   const toggleWatchlistMenu = () => {
@@ -5498,6 +5554,12 @@ function ChartWorkspaceContent() {
   symbolSearchOptionsRef.current = symbolSearchOptions;
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [symbolSearchQuery, setSymbolSearchQuery] = useState('BTCUSDT');
+  /**
+   * Who asked for the symbol search. The dialog is shared by the toolbar, the quick-action
+   * palette and the watchlist's "+", and only the last of those means "add to the list"
+   * instead of "chart this" — same modal, different verb on the selected row.
+   */
+  const [symbolSearchMode, setSymbolSearchMode] = useState<SymbolSearchMode>('chart');
   const [symbolSearchCategory, setSymbolSearchCategory] = useState<SymbolSearchCategory>('all');
   const [symbolSearchPending, setSymbolSearchPending] = useState(false);
   /**
@@ -5788,6 +5850,22 @@ function ChartWorkspaceContent() {
     (symbol: string) =>
       symbolSearchOptionBySymbol.get(symbol) ?? SYMBOL_SEARCH_OPTION_BY_SYMBOL.get(symbol),
     [symbolSearchOptionBySymbol]
+  );
+  /**
+   * Watchlist rows must resolve to *something*: the catalog is partly fetched, so a
+   * symbol the user added can be missing from it (a cold reload, a cleared meta
+   * cache), and the row used to render `null` — a saved symbol that silently
+   * disappears. The fallback builder already derives a usable row from the venue
+   * prefix alone, which is also what the quote polls key off, so the row still
+   * prices correctly while showing the ticker as its name.
+   */
+  const resolveWatchlistSymbolOption = useCallback(
+    (symbol: string) => resolveSymbolSearchOption(symbol) ?? createFallbackSymbolSearchOption(symbol),
+    [resolveSymbolSearchOption]
+  );
+  const activeWatchlistSymbols = useMemo(
+    () => watchlistSymbolSet(activeWatchlistList),
+    [activeWatchlistList]
   );
   useEffect(() => {
     if (getSymbolVenue(activeSymbol) !== 'stocks') return;
@@ -7444,6 +7522,21 @@ function ChartWorkspaceContent() {
       const rawWatchlistDisplaySettings = window.localStorage.getItem(WATCHLIST_DISPLAY_SETTINGS_STORAGE_KEY);
       if (rawWatchlistDisplaySettings) {
         setWatchlistDisplaySettings(sanitizeWatchlistDisplaySettings(JSON.parse(rawWatchlistDisplaySettings)));
+      }
+
+      // Catalog rows for hand-added symbols. They go in *behind* the bundled catalog
+      // so a curated seed row always wins over a cached copy of itself.
+      const rawWatchlistSymbolMeta = window.localStorage.getItem(WATCHLIST_SYMBOL_META_STORAGE_KEY);
+      if (rawWatchlistSymbolMeta) {
+        const parsedSymbolMeta = sanitizeWatchlistSymbolMeta(JSON.parse(rawWatchlistSymbolMeta));
+        watchlistSymbolMetaRef.current = parsedSymbolMeta;
+        if (parsedSymbolMeta.length > 0) {
+          setSymbolSearchOptions((current) => {
+            const known = new Set(current.map((option) => option.symbol));
+            const missing = parsedSymbolMeta.filter((option) => !known.has(option.symbol));
+            return missing.length > 0 ? [...current, ...missing] : current;
+          });
+        }
       }
     } catch {
       setFavoriteCursorTools({});
@@ -15610,7 +15703,27 @@ function ChartWorkspaceContent() {
     setSettingsTarget(null);
     setMoreTarget(null);
     setSnapshotStatus('');
+    setSymbolSearchMode('chart');
     setSymbolSearchQuery(stripExchangePrefix(activeSymbol));
+    setSymbolSearchCategory('all');
+    setActiveSymbolSearchIndex(0);
+    setHeaderPanel('symbolSearch');
+  };
+
+  /**
+   * The watchlist's "+". Same dialog as the toolbar's symbol picker, but picking a
+   * result adds to the list instead of charting it — so it opens on an *empty* query
+   * rather than seeded with the charted symbol, which is a starting point for
+   * "what do I want to chart", not for "what do I want to add".
+   */
+  const openWatchlistSymbolSearch = () => {
+    if (!requireWatchlistAuth()) return;
+    setOpenMenu(null);
+    setSettingsTarget(null);
+    setMoreTarget(null);
+    setSnapshotStatus('');
+    setSymbolSearchMode('watchlist');
+    setSymbolSearchQuery('');
     setSymbolSearchCategory('all');
     setActiveSymbolSearchIndex(0);
     setHeaderPanel('symbolSearch');
@@ -15654,6 +15767,29 @@ function ChartWorkspaceContent() {
     setSettingsTarget(null);
     setMoreTarget(null);
   };
+
+  /**
+   * The dialog's own selection handler, which is the only caller that has to care
+   * which entry point opened it. Watchlist rows and the advanced view keep calling
+   * `selectSymbolSearchOption` directly, because clicking a row you already own has
+   * only ever meant "chart this".
+   *
+   * In watchlist mode the dialog deliberately stays open with the query cleared, the
+   * way TradingView's does: adding symbols is a run of several, and re-opening the
+   * picker between each one is the slow path.
+   */
+  const handleSymbolSearchSelect = (nextSymbol: string) => {
+    if (symbolSearchMode !== 'watchlist') {
+      selectSymbolSearchOption(nextSymbol);
+      return;
+    }
+
+    addSymbolToActiveWatchlist(nextSymbol);
+    setSymbolSearchQuery('');
+    setActiveSymbolSearchIndex(0);
+    symbolSearchInputRef.current?.focus();
+  };
+
   const updateActiveTimeframe = (nextTimeframe: string) => {
     // Only the daily is free. Guards the keyboard and quick-action paths too,
     // not just the dropdown.
@@ -16815,11 +16951,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       handleClearActiveWatchlist={handleClearActiveWatchlist}
       handleWatchlistSplitDrag={handleWatchlistSplitDrag}
       handleWatchlistUploadFile={handleWatchlistUploadFile}
-      openSymbolSearch={openSymbolSearch}
       openWatchlistAdvancedView={openWatchlistAdvancedView}
       openWatchlistNameDialog={openWatchlistNameDialog}
       openWatchlistPicker={openWatchlistPicker}
-      resolveSymbolSearchOption={resolveSymbolSearchOption}
+      openWatchlistSymbolSearch={openWatchlistSymbolSearch}
+      removeSymbolFromActiveWatchlist={removeSymbolFromActiveWatchlist}
+      resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
       resolveWatchlistQuote={resolveWatchlistQuote}
       selectSymbolSearchOption={selectSymbolSearchOption}
       selectedSymbolOption={selectedSymbolOption}
@@ -16835,6 +16972,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       toggleWatchlistShowLogo={toggleWatchlistShowLogo}
       toggleWatchlistTableView={toggleWatchlistTableView}
       triggerWatchlistUpload={triggerWatchlistUpload}
+      watchlistBodyRef={watchlistBodyRef}
       watchlistDisplaySettings={watchlistDisplaySettings}
       watchlistMenuOpen={watchlistMenuOpen}
       watchlistResizingColumn={watchlistResizingColumn}
@@ -17191,7 +17329,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               watchlistAdvancedSort={watchlistAdvancedSort}
               toggleWatchlistAdvancedSort={toggleWatchlistAdvancedSort}
               toggleWatchlistShare={toggleWatchlistShare}
-              resolveSymbolSearchOption={resolveSymbolSearchOption}
+              resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
               resolveWatchlistQuote={resolveWatchlistQuote}
               selectSymbolSearchOption={selectSymbolSearchOption}
               closeWatchlistAdvancedView={closeWatchlistAdvancedView}
@@ -17219,7 +17357,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               activeSymbolSearchIndex={activeSymbolSearchIndex}
               setActiveSymbolSearchIndex={setActiveSymbolSearchIndex}
               activeSymbol={activeSymbol}
-              selectSymbolSearchOption={selectSymbolSearchOption}
+              symbolSearchMode={symbolSearchMode}
+              addedSymbols={activeWatchlistSymbols}
+              watchlistName={activeWatchlistList.name}
+              selectSymbolSearchOption={handleSymbolSearchSelect}
               closeHeaderOverlays={closeHeaderOverlays}
             />
           )}
