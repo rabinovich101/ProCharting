@@ -104,6 +104,22 @@ When contributing performance-critical code:
    - Pool allocations
    - Avoid GC pressure
 
+## Database migrations must be backward compatible
+
+Production releases are blue-green: migrations are applied while the **previous**
+version is still serving, and both versions serve traffic concurrently through
+the drain window. A migration that the old code cannot tolerate takes the site
+down during the exact window the release design exists to protect.
+
+- Add columns as nullable, or with a default.
+- Never rename or drop a column in the same release that stops using it.
+- Ship destructive changes one release *after* the code that stopped depending
+  on them.
+
+Rollback does not un-apply migrations (`scripts/rollback-vm.sh` skips them by
+design), so the previous release must be able to run against the new schema.
+That is what makes this a rule rather than a preference.
+
 ## Questions?
 
 - Open an issue for bugs

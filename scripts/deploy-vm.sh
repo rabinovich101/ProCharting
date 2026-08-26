@@ -6,8 +6,35 @@ APP_DIR="${PROCHARTS_APP_DIR:-app/procharts}"
 APP_NAME="${PROCHARTS_APP_NAME:-procharts-app}"
 LEGACY_APP_NAME="procharts-demo"
 HOST="${PROCHARTS_HOST:-127.0.0.1}"
+# The public port, now owned by Caddy. Cloudflare Tunnel still targets it, so the
+# edge is unchanged; the app itself moved behind Caddy onto the two slot ports.
 PORT="${PROCHARTS_PORT:-3000}"
 ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
+
+# --- Blue-green release -------------------------------------------------------
+# The app is released as an immutable, SHA-tagged image built in CI. The VM only
+# pulls. A deploy starts the new image on whichever slot is idle, gates it on
+# readiness, and only then points Caddy at it — so a bad release is a no-op
+# instead of an outage, and the previous container is still alive to fall back to.
+IMAGE_NAMESPACE="${PROCHARTS_IMAGE_NAMESPACE:-ghcr.io/rabinovich101}"
+IMAGE_TAG="${PROCHARTS_IMAGE_TAG:-}"
+APP_IMAGE_REPO="${PROCHARTS_APP_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-app}"
+BLUE_PORT="${PROCHARTS_BLUE_PORT:-3001}"
+GREEN_PORT="${PROCHARTS_GREEN_PORT:-3002}"
+CADDYFILE_TEMPLATE="${PROCHARTS_CADDYFILE_TEMPLATE:-$ROOT_DIR/infra/proxy/Caddyfile.tmpl}"
+CADDYFILE="${PROCHARTS_CADDYFILE:-/etc/caddy/procharts.caddyfile}"
+CADDY_ADMIN="${PROCHARTS_CADDY_ADMIN:-127.0.0.1:2019}"
+# Readiness must pass repeatedly: Next answers 200 while still lazily compiling,
+# so a single probe can promote a container that cannot yet serve a real page.
+APP_READY_ATTEMPTS="${PROCHARTS_APP_READY_ATTEMPTS:-60}"
+APP_READY_CONSECUTIVE="${PROCHARTS_APP_READY_CONSECUTIVE:-3}"
+# /api/stocks/stream is long-lived SSE. Cutting the old container at flip time
+# severs every open stream, so it keeps serving its existing connections for the
+# drain window while all new traffic already goes to the new container.
+DRAIN_SECONDS="${PROCHARTS_DRAIN_SECONDS:-90}"
+SUPABASE_NETWORK="${PROCHARTS_SUPABASE_NETWORK:-supabase_default}"
+STATE_FILE="${PROCHARTS_STATE_FILE:-$HOME/.procharts/release}"
+IMAGE_RETENTION="${PROCHARTS_IMAGE_RETENTION:-5}"
 MARKET_DATA_COMPOSE="$ROOT_DIR/services/market-data/docker-compose.yml"
 # One knob for both sides: compose publishes 127.0.0.1:$MARKET_DATA_PORT and the
 # app's MARKET_DATA_URL points at it.
@@ -41,25 +68,40 @@ market_data_deploy_disabled() {
   esac
 }
 
-# Wire the app to the lake. Runs after $ENV_FILE is sourced, so an admin-set
-# MARKET_DATA_URL (file or runner env) always wins and is never overridden.
-# The var is exported for this deploy's app process either way (pm2 inherits
-# it, and `pm2 save` persists it across reboots); it is also appended to
-# $ENV_FILE when that file is writable — the runner may only have read access.
+# Rewrite a loopback URL to an address that resolves from inside the app
+# container. 127.0.0.1 there is the container itself, not the VM, so a loopback
+# value is unambiguously wrong once the app is containerized — including one an
+# administrator set, because it was written for the old pm2 deployment. Any
+# non-loopback host is a deliberate choice and passes through untouched.
+containerize_url() {
+  local url="$1" replacement="$2"
+  case "$url" in
+    *//127.0.0.1:*|*//localhost:*) echo "$replacement" ;;
+    *) echo "$url" ;;
+  esac
+}
+
+# Wire the app to the lake. Runs after $ENV_FILE is sourced. An admin-set
+# MARKET_DATA_URL still wins on host choice; only a loopback host is rewritten,
+# because the app now runs in a container on the Supabase network where the lake
+# answers to its Compose service name.
 ensure_market_data_url_env() {
   market_data_deploy_disabled && return 0
   market_data_deploy_possible || return 0
 
+  local default_url="http://market-data:8080"
+
   if [[ -n "${MARKET_DATA_URL:-}" ]]; then
+    export MARKET_DATA_URL="$(containerize_url "$MARKET_DATA_URL" "$default_url")"
     return 0
   fi
 
-  export MARKET_DATA_URL="http://127.0.0.1:${MARKET_DATA_PORT}"
+  export MARKET_DATA_URL="$default_url"
   if [[ -f "$ENV_FILE" && -w "$ENV_FILE" ]]; then
     echo "MARKET_DATA_URL=${MARKET_DATA_URL}" >> "$ENV_FILE"
     echo "Added MARKET_DATA_URL=${MARKET_DATA_URL} to $ENV_FILE"
   else
-    echo "NOTE: $ENV_FILE is not writable; MARKET_DATA_URL=${MARKET_DATA_URL} is set for this deploy's app process only. Add it to $ENV_FILE to make it permanent."
+    echo "NOTE: $ENV_FILE is not writable; MARKET_DATA_URL=${MARKET_DATA_URL} is set for this deploy's app container only. Add it to $ENV_FILE to make it permanent."
   fi
 }
 
@@ -76,23 +118,24 @@ scanner_deploy_possible() {
   market_data_deploy_possible
 }
 
-# Wire the app to the scanner engine, on the same terms as the lake: an admin-set
-# SCANNER_URL always wins, the var is exported for this deploy's app process
-# either way, and it is appended to $ENV_FILE when that file is writable.
+# Wire the app to the scanner engine, on the same terms as the lake.
 ensure_scanner_url_env() {
   scanner_deploy_disabled && return 0
   scanner_deploy_possible || return 0
 
+  local default_url="http://scanner:8090"
+
   if [[ -n "${SCANNER_URL:-}" ]]; then
+    export SCANNER_URL="$(containerize_url "$SCANNER_URL" "$default_url")"
     return 0
   fi
 
-  export SCANNER_URL="http://127.0.0.1:${SCANNER_PORT}"
+  export SCANNER_URL="$default_url"
   if [[ -f "$ENV_FILE" && -w "$ENV_FILE" ]]; then
     echo "SCANNER_URL=${SCANNER_URL}" >> "$ENV_FILE"
     echo "Added SCANNER_URL=${SCANNER_URL} to $ENV_FILE"
   else
-    echo "NOTE: $ENV_FILE is not writable; SCANNER_URL=${SCANNER_URL} is set for this deploy's app process only. Add it to $ENV_FILE to make it permanent."
+    echo "NOTE: $ENV_FILE is not writable; SCANNER_URL=${SCANNER_URL} is set for this deploy's app container only. Add it to $ENV_FILE to make it permanent."
   fi
 }
 
@@ -103,11 +146,286 @@ configure_backtester_client_ip_header() {
   export BACKTESTER_TRUSTED_CLIENT_IP_HEADER="${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-cf-connecting-ip}"
 }
 
+# PROCHARTS_SUPABASE_PROXY_TARGET is deliberately NOT set here. `rewrites()` runs
+# during `next build`, so the /auth/v1, /rest/v1, /storage/v1 and /realtime/v1
+# destinations are frozen into .next/routes-manifest.json and a run-time value
+# cannot move them. It is a build argument, set by the release workflow, and the
+# image carries the same value so /api/ready probes the gateway the manifest
+# really uses. Overriding it on the container would only make that probe lie.
+
+# Redis runs on the VM itself rather than on the Supabase network, so a loopback
+# URL has to reach back out to the host instead of to a sibling container.
+configure_redis_url() {
+  [[ -n "${REDIS_URL:-}" ]] || return 0
+  export REDIS_URL="$(containerize_url "$REDIS_URL" "redis://host.docker.internal:6379")"
+}
+
+app_container_name() {
+  echo "procharts-app-$1"
+}
+
+slot_port() {
+  case "$1" in
+    blue) echo "$BLUE_PORT" ;;
+    green) echo "$GREEN_PORT" ;;
+    *) return 1 ;;
+  esac
+}
+
+container_running() {
+  [[ -n "$(docker ps --quiet --filter "name=^$(app_container_name "$1")$" 2>/dev/null)" ]]
+}
+
+# Docker is the source of truth for which slot is live, not a state file: the
+# deploy stays correct after a reboot, a manual `docker stop`, or a lost state
+# file. The state file only carries the SHA history that powers rollback.
+active_slot() {
+  if container_running blue; then
+    echo blue
+  elif container_running green; then
+    echo green
+  else
+    echo ""
+  fi
+}
+
+idle_slot() {
+  case "$(active_slot)" in
+    blue) echo green ;;
+    *) echo blue ;;
+  esac
+}
+
+write_release_state() {
+  local active_sha="$1" previous_sha="$2"
+  mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || return 0
+  {
+    echo "ACTIVE_TAG=$active_sha"
+    echo "PREVIOUS_TAG=$previous_sha"
+    echo "RELEASED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } > "$STATE_FILE" 2>/dev/null || echo "NOTE: could not write $STATE_FILE; rollback will need an explicit tag." >&2
+}
+
+current_app_tag() {
+  local slot
+  slot="$(active_slot)"
+  [[ -n "$slot" ]] || return 0
+  docker inspect --format '{{index .Config.Labels "procharts.release.tag"}}' \
+    "$(app_container_name "$slot")" 2>/dev/null || true
+}
+
+pull_app_image() {
+  local image="$1"
+  echo "Pulling $image..."
+  # Deliberately before anything on the VM changes: a registry outage or a bad
+  # tag must fail while the current release is still serving.
+  docker pull "$image"
+}
+
+# pm2 inherited the whole sourced environment; a container only receives what it
+# is explicitly given, so a hand-maintained --env allowlist would silently drop
+# anything added to $ENV_FILE later. Re-emit every key the file defines, using
+# the value bash already parsed (so quoting behaves exactly as it did under pm2)
+# and nothing else from the runner environment — which also holds the Actions
+# token.
+render_container_env_file() {
+  local out="$1" key
+  : > "$out"
+  chmod 600 "$out"
+  [[ -f "$ENV_FILE" ]] || return 0
+
+  while IFS= read -r key; do
+    [[ -n "$key" ]] || continue
+    printf '%s=%s\n' "$key" "${!key-}" >> "$out"
+  done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$ENV_FILE" | sort -u)
+}
+
+start_app_container() {
+  local slot="$1" image="$2" tag="$3" port env_file
+  port="$(slot_port "$slot")"
+  env_file="$(mktemp)"
+  # shellcheck disable=SC2064
+  trap "rm -f '$env_file'" RETURN
+
+  render_container_env_file "$env_file"
+
+  docker rm -f "$(app_container_name "$slot")" >/dev/null 2>&1 || true
+
+  echo "Starting $slot slot on 127.0.0.1:${port}..."
+  # The explicit --env flags come after --env-file and therefore win: these are
+  # the values this deploy computed for the container network, and they must
+  # override whatever $ENV_FILE said for the old loopback deployment.
+  #
+  # NEXT_PUBLIC_* are passed for the SERVER-side reads only (admin, indicators,
+  # user-tracking). The browser bundle already had them inlined at build time;
+  # setting them here cannot change what the client sees.
+  docker run --detach \
+    --name "$(app_container_name "$slot")" \
+    --restart unless-stopped \
+    --network "$SUPABASE_NETWORK" \
+    --add-host host.docker.internal:host-gateway \
+    --label "procharts.release.tag=${tag}" \
+    --publish "127.0.0.1:${port}:3000" \
+    --env-file "$env_file" \
+    --env "MARKET_DATA_URL=${MARKET_DATA_URL:-}" \
+    --env "SCANNER_URL=${SCANNER_URL:-}" \
+    --env "REDIS_URL=${REDIS_URL:-}" \
+    --env "BACKTESTER_TRUSTED_CLIENT_IP_HEADER=${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-}" \
+    "$image"
+}
+
+# The gate. Readiness must pass APP_READY_CONSECUTIVE times in a row, because
+# Next answers 200 while still lazily compiling and a single probe can promote a
+# container that cannot yet serve a real page. The SHA check proves the probe is
+# talking to the new container rather than something left over on that port.
+gate_app_container() {
+  local slot="$1" expected_tag="$2" port streak=0 attempt reported_sha
+  port="$(slot_port "$slot")"
+
+  for ((attempt = 1; attempt <= APP_READY_ATTEMPTS; attempt += 1)); do
+    if curl -fsS --max-time 5 "http://127.0.0.1:${port}/api/ready" >/dev/null 2>&1; then
+      reported_sha="$(
+        curl -fsS --max-time 5 "http://127.0.0.1:${port}/api/health" 2>/dev/null |
+          node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).sha??""))}catch{}})' 2>/dev/null || true
+      )"
+      if [[ -n "$expected_tag" && "$expected_tag" != "sha-${reported_sha}" && "$expected_tag" != "$reported_sha" ]]; then
+        echo "Readiness passed but /api/health reports '${reported_sha}', expected '${expected_tag}'." >&2
+        streak=0
+      else
+        streak=$((streak + 1))
+        if ((streak >= APP_READY_CONSECUTIVE)); then
+          echo "Slot $slot passed readiness ${streak}x at 127.0.0.1:${port}."
+          return 0
+        fi
+      fi
+    else
+      streak=0
+    fi
+    sleep "$HEALTH_RETRY_DELAY_SECONDS"
+  done
+
+  return 1
+}
+
+dump_app_diagnostics() {
+  local slot="$1"
+  echo "--- app container ($slot) readiness ---" >&2
+  curl -sS --max-time 5 "http://127.0.0.1:$(slot_port "$slot")/api/ready" >&2 || true
+  echo >&2
+  echo "--- app container ($slot) logs ---" >&2
+  docker logs --tail=120 "$(app_container_name "$slot")" >&2 || true
+}
+
+# Point Caddy at the slot that just passed its gate. Caddy's reload is graceful:
+# in-flight requests finish against the old configuration.
+flip_traffic() {
+  local slot="$1" port
+  port="$(slot_port "$slot")"
+
+  if [[ ! -f "$CADDYFILE_TEMPLATE" ]]; then
+    echo "ERROR: missing Caddy template at $CADDYFILE_TEMPLATE." >&2
+    return 1
+  fi
+
+  sed "s/__ACTIVE_PORT__/${port}/g" "$CADDYFILE_TEMPLATE" > "$CADDYFILE" || {
+    echo "ERROR: cannot write $CADDYFILE. It must be writable by the runner user." >&2
+    return 1
+  }
+
+  echo "Pointing Caddy at the $slot slot (127.0.0.1:${port})..."
+  caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"
+}
+
+# Keep the old container alive through the drain window so the SSE streams still
+# attached to it finish naturally; all new traffic already goes to the new slot.
+drain_and_stop() {
+  local slot="$1"
+  container_running "$slot" || return 0
+
+  echo "Draining the $slot slot for ${DRAIN_SECONDS}s before stopping it..."
+  sleep "$DRAIN_SECONDS"
+  docker rm -f "$(app_container_name "$slot")" >/dev/null 2>&1 || true
+  echo "Stopped the $slot slot."
+}
+
+# Housekeeping only. Every step is tolerated failing: the release already
+# succeeded by the time this runs, and `set -o pipefail` would otherwise let an
+# empty `docker images` listing report a successful deploy as a failure.
+prune_old_app_images() {
+  local keep="$IMAGE_RETENTION" stale_tags
+  stale_tags="$(
+    docker images "$APP_IMAGE_REPO" --format '{{.Tag}}\t{{.CreatedAt}}' 2>/dev/null |
+      grep -v '^latest' |
+      sort -k2 -r |
+      tail -n "+$((keep + 1))" |
+      awk '{print $1}' || true
+  )"
+
+  local stale_tag
+  while read -r stale_tag; do
+    [[ -n "$stale_tag" ]] || continue
+    docker rmi "${APP_IMAGE_REPO}:${stale_tag}" >/dev/null 2>&1 || true
+  done <<< "$stale_tags"
+
+  return 0
+}
+
+# The whole release, in the only order that keeps the site up: pull, start the
+# idle slot, gate it, and only then move traffic. Every failure before the flip
+# leaves the current release untouched and serving.
+deploy_app_blue_green() {
+  if [[ -z "$IMAGE_TAG" ]]; then
+    echo "ERROR: PROCHARTS_IMAGE_TAG is required; the VM no longer builds the app." >&2
+    return 1
+  fi
+
+  local image="${APP_IMAGE_REPO}:${IMAGE_TAG}"
+  local target previous previous_tag
+  target="$(idle_slot)"
+  previous="$(active_slot)"
+  previous_tag="$(current_app_tag)"
+
+  pull_app_image "$image" || {
+    echo "ERROR: could not pull $image; the running release is untouched." >&2
+    return 1
+  }
+
+  start_app_container "$target" "$image" "$IMAGE_TAG" || {
+    echo "ERROR: could not start the $target slot; the running release is untouched." >&2
+    return 1
+  }
+
+  if ! gate_app_container "$target" "$IMAGE_TAG"; then
+    echo "ERROR: the $target slot failed its readiness gate. Traffic was never moved." >&2
+    dump_app_diagnostics "$target"
+    docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+    return 1
+  fi
+
+  flip_traffic "$target" || {
+    echo "ERROR: could not move traffic to the $target slot; the previous release is still serving." >&2
+    docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+    return 1
+  }
+
+  write_release_state "$IMAGE_TAG" "${previous_tag:-}"
+
+  if [[ -n "$previous" && "$previous" != "$target" ]]; then
+    drain_and_stop "$previous"
+  fi
+
+  prune_old_app_images
+  echo "Released ${IMAGE_TAG} on the $target slot."
+}
+
 # Keep the Compose invocation identical for start and failure diagnostics.
 market_data_compose() {
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
 
-  MARKET_DATA_PORT="$MARKET_DATA_PORT" docker compose \
+  MARKET_DATA_PORT="$MARKET_DATA_PORT" \
+    MARKET_DATA_IMAGE="${IMAGE_NAMESPACE}/procharting-market-data:${IMAGE_TAG}" \
+    PYTHON_RUNNER_IMAGE="${IMAGE_NAMESPACE}/procharting-python-runner:${IMAGE_TAG}" \
+    docker compose \
     --env-file "$runtime_dir/.env" \
     -f "$MARKET_DATA_COMPOSE" \
     "$@"
@@ -117,7 +435,9 @@ market_data_compose() {
 scanner_compose() {
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
 
-  SCANNER_PORT="$SCANNER_PORT" docker compose \
+  SCANNER_PORT="$SCANNER_PORT" \
+    SCANNER_IMAGE="${IMAGE_NAMESPACE}/procharting-scanner:${IMAGE_TAG}" \
+    docker compose \
     --env-file "$runtime_dir/.env" \
     -f "$SCANNER_COMPOSE" \
     "$@"
@@ -130,13 +450,15 @@ dump_scanner_diagnostics() {
   scanner_compose logs --tail=120 scanner >&2 || true
 }
 
-build_scanner_image() {
+# Pulled, never built: the VM no longer compiles anything, so a registry blip
+# fails the deploy before the running service is touched.
+pull_scanner_image() {
   local attempt
   for ((attempt = 1; attempt <= SCANNER_BUILD_ATTEMPTS; attempt += 1)); do
-    if scanner_compose build; then
+    if scanner_compose pull; then
       return 0
     fi
-    echo "Scanner image build attempt ${attempt}/${SCANNER_BUILD_ATTEMPTS} failed." >&2
+    echo "Scanner image pull attempt ${attempt}/${SCANNER_BUILD_ATTEMPTS} failed." >&2
     if (( attempt < SCANNER_BUILD_ATTEMPTS )); then
       sleep "$SCANNER_BUILD_RETRY_DELAY_SECONDS"
     fi
@@ -163,12 +485,13 @@ deploy_scanner_service() {
   fi
 
   echo "Deploying scanner engine (port ${SCANNER_PORT})..."
-  if ! build_scanner_image; then
-    echo "ERROR: scanner image build failed after ${SCANNER_BUILD_ATTEMPTS} attempts." >&2
+  if ! pull_scanner_image; then
+    echo "ERROR: scanner image pull failed after ${SCANNER_BUILD_ATTEMPTS} attempts." >&2
     dump_scanner_diagnostics
     return 1
   fi
-  if ! scanner_compose up -d --no-build --pull never; then
+  # --wait blocks on the healthcheck the compose file already defines.
+  if ! scanner_compose up -d --no-build --pull never --wait; then
     echo "ERROR: scanner Compose start failed." >&2
     dump_scanner_diagnostics
     return 1
@@ -268,16 +591,16 @@ validate_market_data_build_retry_config() {
   fi
 }
 
-build_market_data_images() {
+pull_market_data_images() {
   local attempt
 
   for ((attempt = 1; attempt <= MARKET_DATA_BUILD_ATTEMPTS; attempt += 1)); do
-    echo "Building market-data images (attempt ${attempt}/${MARKET_DATA_BUILD_ATTEMPTS})..."
-    if market_data_compose build; then
+    echo "Pulling market-data images (attempt ${attempt}/${MARKET_DATA_BUILD_ATTEMPTS})..."
+    if market_data_compose pull; then
       return 0
     fi
     if ((attempt < MARKET_DATA_BUILD_ATTEMPTS)); then
-      echo "Market-data image build failed; retrying in ${MARKET_DATA_BUILD_RETRY_DELAY_SECONDS}s..." >&2
+      echo "Market-data image pull failed; retrying in ${MARKET_DATA_BUILD_RETRY_DELAY_SECONDS}s..." >&2
       sleep "$MARKET_DATA_BUILD_RETRY_DELAY_SECONDS"
     fi
   done
@@ -303,12 +626,13 @@ deploy_market_data_service() {
   fi
 
   echo "Deploying market-data lake (port ${MARKET_DATA_PORT})..."
-  if ! build_market_data_images; then
-    echo "ERROR: market-data image build failed after ${MARKET_DATA_BUILD_ATTEMPTS} attempts." >&2
+  if ! pull_market_data_images; then
+    echo "ERROR: market-data image pull failed after ${MARKET_DATA_BUILD_ATTEMPTS} attempts." >&2
     dump_market_data_diagnostics
     return 1
   fi
-  if ! market_data_compose up -d --no-build --pull never; then
+  # --wait blocks on the healthchecks the compose file already defines.
+  if ! market_data_compose up -d --no-build --pull never --wait; then
     echo "ERROR: market-data Compose start failed." >&2
     dump_market_data_diagnostics
     return 1
@@ -363,25 +687,20 @@ run_supabase_migrations() {
 main() {
 cd "$ROOT_DIR"
 
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Docker is required before deployment." >&2
+  exit 1
+fi
+
+# The app is no longer built here, but the release gates still parse JSON with
+# node: validate_universe_payload and the /api/health SHA check.
 if ! command -v node >/dev/null 2>&1; then
-  echo "Node.js is required before deployment." >&2
+  echo "Node.js is required before deployment; the release gates parse JSON with it." >&2
   exit 1
 fi
 
-if ! command -v npm >/dev/null 2>&1; then
-  echo "npm is required before deployment." >&2
-  exit 1
-fi
-
-if ! command -v pm2 >/dev/null 2>&1; then
-  echo "pm2 is required before deployment." >&2
-  exit 1
-fi
-
-cd "$ROOT_DIR/$APP_DIR"
-
-if [[ ! -f package-lock.json ]]; then
-  echo "Expected npm lockfile at $ROOT_DIR/$APP_DIR/package-lock.json" >&2
+if ! command -v caddy >/dev/null 2>&1; then
+  echo "Caddy is required before deployment; it owns the public port and performs the traffic cutover." >&2
   exit 1
 fi
 
@@ -394,14 +713,8 @@ fi
 
 ensure_market_data_url_env
 ensure_scanner_url_env
+configure_redis_url
 configure_backtester_client_ip_header
-
-for local_env_file in .env.local .env.production.local; do
-  if [[ -f "$local_env_file" ]]; then
-    mv "$local_env_file" "${local_env_file}.ignored-by-vm-deploy"
-    echo "Moved $APP_DIR/$local_env_file aside for VM deployment; $ENV_FILE is authoritative."
-  fi
-done
 
 run_supabase_migrations
 
@@ -411,33 +724,26 @@ deploy_market_data_service
 # probe is only meaningful once that side is up.
 deploy_scanner_service
 
-for process_name in "$APP_NAME" "$LEGACY_APP_NAME"; do
-  if pm2 describe "$process_name" >/dev/null 2>&1; then
-    pm2 delete "$process_name"
-  fi
-done
-
-rm -rf node_modules
-npm ci --prefer-online
-
-if [[ ! -f node_modules/next/dist/server/web/sandbox/index.js ]]; then
-  echo "Next.js install is missing node_modules/next/dist/server/web/sandbox/index.js" >&2
+# The app is released last and behind a readiness gate, so the lake and engine it
+# depends on are already healthy before any traffic moves to the new version.
+if ! deploy_app_blue_green; then
   exit 1
 fi
 
-npm run build
+# One-time cleanup: the app used to run under pm2 on the public port. A surviving
+# process would contend with Caddy for it.
+if command -v pm2 >/dev/null 2>&1; then
+  for process_name in "$APP_NAME" "$LEGACY_APP_NAME"; do
+    if pm2 describe "$process_name" >/dev/null 2>&1; then
+      echo "Removing the legacy pm2 process $process_name; the app now runs as a container behind Caddy."
+      pm2 delete "$process_name" || true
+      pm2 save || true
+    fi
+  done
+fi
 
-# GitHub Actions marks spawned processes for cleanup; PM2 apps must outlive the
-# deploy job that starts them.
-unset RUNNER_TRACKING_ID
-
-pm2 start npm \
-  --name "$APP_NAME" \
-  --time \
-  -- start -- -H "$HOST" -p "$PORT"
-
-pm2 save
-
+# Final end-to-end check through Caddy on the public port, so the deploy also
+# proves the cutover itself, not just the container behind it.
 for attempt in {1..20}; do
   if probe_deployed_app; then
     echo "Deployment, market-data lake, and advanced-backtester universe healthy at http://${HOST}:${PORT}/"
@@ -447,8 +753,9 @@ for attempt in {1..20}; do
   sleep 1
 done
 
-echo "Deployment started, but health check failed at http://${HOST}:${PORT}/" >&2
-pm2 logs "$APP_NAME" --lines 80 --nostream >&2 || true
+echo "Cutover completed, but the public health check failed at http://${HOST}:${PORT}/" >&2
+echo "Roll back with: scripts/rollback-vm.sh" >&2
+dump_app_diagnostics "$(active_slot)"
 if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
   dump_market_data_diagnostics
 fi
