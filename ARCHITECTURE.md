@@ -3670,6 +3670,14 @@ standalone `app/procharts` Next.js app from the VM. **Caddy** owns
 `127.0.0.1:3000` and reverse-proxies to whichever app container is live;
 Cloudflare Tunnel publishes that same local port to the subdomain without
 requiring inbound VM ports, so the edge is unchanged by the release mechanism.
+The Caddy site label is host-agnostic (`http://:3000`) because cloudflared
+preserves `Host: procharts.thefiscalwire.com`; `bind 127.0.0.1` constrains the
+listener itself to loopback. A label of `http://127.0.0.1:3000` is not an
+equivalent bind: it creates a `Host: 127.0.0.1` route matcher, which returns an
+empty 200 for the real tunnel Host. Setup and deploy Caddy-path probes therefore
+send the configured `PROCHARTS_PUBLIC_HOST` (defaulting to the production
+hostname) and reject empty success bodies, so that mismatch cannot pass a
+cutover again. Direct pm2 and release-slot probes remain host-independent.
 
 Releases are **blue-green and health-gated**. The VM builds nothing: the app,
 market-data, scanner and python-runner images are built in GitHub Actions,
@@ -3684,9 +3692,13 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
 
 1. Sources `/etc/procharts/app.env` and wires the service URLs.
 2. Confirms the persisted Caddy backend matches its live admin configuration
-   and that any referenced release slot is running. This preflight happens
-   before migrations or service containers, so an incomplete one-time setup or
-   ambiguous Caddy state cannot partially mutate a release.
+   and that any referenced release slot is running. It then renders that same
+   backend through the current template and proves `/api/health` plus a non-empty
+   root document with the production Host. An older Host-specific config is
+   therefore repaired before migrations without changing traffic targets; a
+   failed refresh restores the exact prior file. This preflight happens before
+   migrations or service containers, so ambiguous state cannot partially mutate
+   a release.
 3. Renders the same temporary environment file the app container will receive
    and requires a non-empty public Supabase URL and publishable/anon key there.
    Ambient runner variables do not satisfy this check, and configured values
@@ -3710,17 +3722,21 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    the probe is talking to the new container and not something stale on that
    port.
 8. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
-   the old file, and runs `caddy reload`. Caddy's reload is graceful: in-flight
-   requests finish against the old configuration. A failed reload restores and
-   reloads the prior file; if failback cannot be confirmed, both backends remain
-   running for recovery. The public path must then serve the expected release
-   SHA before release state is written or the legacy pm2 fallback is removed.
+   the exact old file through the complete public gate, and runs `caddy reload`.
+   Caddy's reload is graceful: in-flight requests finish against the old
+   configuration. A failed reload restores the prior file. If the post-reload
+   Host-aware gate fails, failback reloads that exact snapshot and re-proves its
+   public health and root document before the candidate can be removed; otherwise
+   both backends remain running for recovery. The public path must serve the
+   expected release SHA before state is written or legacy pm2 is removed.
 9. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
    container. `/api/stocks/stream` is long-lived SSE, and stopping the old slot
    at flip time would sever every open stream.
 
-**Any failure before step 8 leaves Caddy, app traffic and release state untouched** —
-a broken app candidate cannot cause an outage. Migrations and the market-data /
+**Any failure before step 8 leaves the selected backend, serving app container,
+traffic target and release state untouched**; step 2 may only refresh Caddy's
+routing semantics around that same backend, with exact-file rollback. A broken
+app candidate cannot cause an outage. Migrations and the market-data /
 scanner service images may already have advanced in step 4, which is why those
 changes must remain compatible with the still-serving app. Measured on a local
 reproduction of this topology, a cutover under continuous traffic served 188/188
@@ -3856,6 +3872,9 @@ original pm2 process is started and probed, and only then writes that process to
 the reboot dump. It disables Caddy and retires the migration process only after
 that persistence succeeds. A failed or unhealthy restoration is discarded from
 memory without ever replacing the known-good dump, and Caddy reclaims port 3000.
+If that fallback Caddy restart cannot prove the production Host, it is stopped
+and an unpersisted emergency pm2 process is recreated on port 3000 rather than
+discarding both live paths; the reboot dump still retains the proven 3003 app.
 If the later boot-state change cannot be confirmed, both healthy pm2 processes
 remain persisted so either possible port owner still has a working backend.
 Node and Caddy cannot own the same loopback port simultaneously, so the initial
@@ -3874,8 +3893,10 @@ open descriptor; root never follows a pathname that the log-rotating service can
 replace.
 
 Setup checks idempotency before rendering. If Caddy already owns port 3000, the
-existing healthy 3001/3002 backend is validated and left unchanged. If Caddy is
-stopped after a release, the healthy persisted slot is reused to recover it.
+existing healthy 3001/3002 backend is retained while its config is refreshed
+through the current template and publicly proved; this repairs the old
+Host-matcher incident without a release. If Caddy is stopped after a release,
+the same persisted slot is rendered through the current template before restart.
 The script never resets a released deployment to the retired migration port.
 
 That migration port is `127.0.0.1:3003`, deliberately **not** a slot port.

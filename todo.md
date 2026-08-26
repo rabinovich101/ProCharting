@@ -575,6 +575,24 @@ wiring rather than the public proxy handoff.
 - [ ] Remove temporary browser artifacts, prune the merged branch, leave the worktree clean, and
       record the final evidence and any residual risk below.
 
+### Post-release public Host routing regression
+
+- [x] Reproduce the blank public document at the edge and compare it with the same request through
+      Caddy using loopback and production Host headers, plus a direct request to the blue slot.
+- [x] Make the Caddy site host-agnostic while binding its listener explicitly to loopback, so
+      cloudflared can preserve the real public Host without exposing port 3000 on another interface.
+- [x] Make setup and deploy Caddy-path probes send the production Host header and reject an empty
+      or invalid HTTP 200 while keeping direct pm2/backend probes host-independent,
+      closing the gate that allowed Caddy's unmatched route to look healthy.
+- [x] Add harness coverage for the wildcard-host/loopback-bind pair, non-empty public probe, and
+      ordering that keeps a failed public route from retiring the serving backend.
+- [x] Validate the rendered template with a pinned real Caddy 2.11.4 parser and live server,
+      wire that semantic test into CI, and rerun shell syntax, deploy/setup harnesses,
+      TypeScript, app unit tests, focused app lint, and diff checks.
+- [ ] Commit and merge a focused follow-up, then monitor the production cutover.
+- [ ] Repeat desktop/mobile browser and DevTools checks on `/` and `/docs`, remove temporary
+      artifacts, and record the final public-path evidence below.
+
 ## Review
 
 Run `32975710509` was the transient Caddy preflight stop quoted after the fact; it occurred while
@@ -622,3 +640,30 @@ both deployment shell harnesses, all relevant `bash -n` checks, TypeScript, focu
 `git diff --check`, and the real standalone Docker build. The test `.mts` file remains outside the
 repository's typed-ESLint project just like the existing test files, so a direct ESLint invocation
 reports the known parser-project limitation; Prettier and TypeScript both pass it.
+
+The release of `sha-962fe08…` completed correctly and retired pm2, but the first real edge browser
+smoke returned a zero-byte document. Caddy served the full app for `Host: 127.0.0.1`, and the blue
+container served it directly for `Host: procharts.thefiscalwire.com`; only Caddy with the production
+Host returned an empty HTTP 200. Caddy's old `http://127.0.0.1:3000` site address was a Host matcher,
+not merely a socket bind. The template now uses `http://:3000` plus `bind 127.0.0.1`. A pinned real
+Caddy adapter proves the resulting listener is exactly `127.0.0.1:3000`, the route has no Host
+matcher, and its test upstream is `127.0.0.1:3001`.
+
+Only checks that traverse Caddy now send the configured production Host. Setup continues to probe
+pm2 and persisted backends directly, while every fresh handoff, fallback restart, idempotent Caddy
+check, and stopped-Caddy recovery validates a real `{status: "ok"}` public health payload. An
+already-running or stopped Caddy with the old Host matcher is upgraded on the same verified backend;
+if the fallback Caddy path fails, setup recreates an emergency pm2 process instead of deleting both
+live options.
+
+Deploy preflight now repairs and publicly proves that same backend before migrations. The exact
+pre-cutover Caddyfile then survives through the candidate's public gate; failure reloads that file
+and re-probes the old public path before the candidate is eligible for removal. The regression
+harness models the misleading split explicitly: loopback Host succeeds, production Host returns
+an empty 200, exact config failback restores 3003, pm2 remains, only the candidate is removed, and
+release state is not written. A pinned real Caddy server test proves production and arbitrary Hosts
+reach the marker, the listener is exactly loopback, the adapted route has no Host matcher, and the
+container's non-loopback interface is refused; CI now runs it. Shell syntax, all three shell
+harnesses, the complete app unit suite, TypeScript, focused app ESLint, and `git diff --check` pass.
+Repository-wide ESLint still reports the same 108 unrelated `packages/scanner-core` parser/style
+errors.

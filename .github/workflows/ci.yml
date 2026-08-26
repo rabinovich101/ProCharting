@@ -79,6 +79,7 @@ jobs:
       run: |
         bash scripts/tests/deploy-vm.test.sh
         bash scripts/tests/setup-vm-caddy.test.sh
+        bash scripts/tests/caddy-routing.test.sh
 
     - name: Build production market-data image
       run: docker build -f services/market-data/Dockerfile .

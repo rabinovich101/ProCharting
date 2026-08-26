@@ -9,6 +9,7 @@ HOST="${PROCHARTS_HOST:-127.0.0.1}"
 # The public port, now owned by Caddy. Cloudflare Tunnel still targets it, so the
 # edge is unchanged; the app itself moved behind Caddy onto the two slot ports.
 PORT="${PROCHARTS_PORT:-3000}"
+CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
 ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
 
 # --- Blue-green release -------------------------------------------------------
@@ -51,6 +52,14 @@ SCANNER_PORT="${PROCHARTS_SCANNER_PORT:-8090}"
 SCANNER_BUILD_ATTEMPTS="${PROCHARTS_SCANNER_BUILD_ATTEMPTS:-3}"
 SCANNER_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_SCANNER_BUILD_RETRY_DELAY_SECONDS:-5}"
 SCANNER_HEALTH_ATTEMPTS="${PROCHARTS_SCANNER_HEALTH_ATTEMPTS:-15}"
+
+configure_caddy_public_host() {
+  CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
+  [[ "$CADDY_PUBLIC_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || {
+    echo "PROCHARTS_PUBLIC_HOST must be a hostname without a scheme, port, or path." >&2
+    return 1
+  }
+}
 
 market_data_deploy_possible() {
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
@@ -234,6 +243,31 @@ current_caddy_backend_port() {
   printf '%s\n' "$running"
 }
 
+probe_caddy_public_route() {
+  local health page
+  health="$(
+    curl -fsS --max-time 10 --header "Host: ${CADDY_PUBLIC_HOST}" \
+      "http://${HOST}:${PORT}/api/health" 2>/dev/null
+  )" || return 1
+  printf '%s' "$health" |
+    node -e '
+      let data = "";
+      process.stdin.on("data", (chunk) => (data += chunk));
+      process.stdin.on("end", () => {
+        try {
+          if (JSON.parse(data).status !== "ok") process.exit(1);
+        } catch {
+          process.exit(1);
+        }
+      });
+    ' || return 1
+  page="$(
+    curl -fsS --max-time 10 --header "Host: ${CADDY_PUBLIC_HOST}" \
+      "http://${HOST}:${PORT}/" 2>/dev/null
+  )" || return 1
+  [[ -n "$page" ]]
+}
+
 # Caddy, not container age or lexical slot order, decides which running slot is
 # live. Both containers legitimately coexist during a drain; after an interrupted
 # drain they can still coexist on the next deploy. A mismatch is ambiguous, so it
@@ -281,6 +315,10 @@ preflight_release_target() {
   fi
   if ! active_slot "$backend_port" >/dev/null; then
     echo "ERROR: Caddy's live release target is not safe to deploy against; migrations and services are unchanged." >&2
+    return 1
+  fi
+  if ! refresh_caddy_backend_config "$backend_port"; then
+    echo "ERROR: Caddy could not prove the public route on its existing backend; migrations and services are unchanged." >&2
     return 1
   fi
 }
@@ -473,6 +511,88 @@ dump_app_diagnostics() {
   docker logs --tail=120 "$(app_container_name "$slot")" >&2 || true
 }
 
+render_caddy_backend_config() {
+  local port="$1" destination="$2"
+  [[ -f "$CADDYFILE_TEMPLATE" ]] || {
+    echo "ERROR: missing Caddy template at $CADDYFILE_TEMPLATE." >&2
+    return 1
+  }
+  sed "s/__ACTIVE_PORT__/${port}/g" "$CADDYFILE_TEMPLATE" > "$destination" || {
+    echo "ERROR: could not render the Caddy candidate config." >&2
+    return 1
+  }
+  # `caddy validate` provisions log writers as the runner user and would fail on
+  # Caddy's own /var/log/caddy file. Adapt is the side-effect-free syntax check;
+  # the running Caddy process performs full provisioning validation on reload.
+  caddy adapt --config "$destination" --adapter caddyfile >/dev/null || {
+    echo "ERROR: Caddy rejected the candidate config; the active config is unchanged." >&2
+    return 1
+  }
+}
+
+restore_caddy_config_snapshot() {
+  local snapshot="$1" expected_port="$2" persisted_port="" live_port=""
+  [[ -f "$snapshot" ]] || return 1
+  caddy adapt --config "$snapshot" --adapter caddyfile >/dev/null || {
+    echo "ERROR: Caddy rejected the preserved pre-cutover config." >&2
+    return 1
+  }
+  cp "$snapshot" "$CADDYFILE" || {
+    echo "ERROR: could not restore the preserved Caddyfile." >&2
+    return 1
+  }
+  caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN" || {
+    echo "ERROR: Caddy did not confirm the preserved config." >&2
+    return 1
+  }
+  persisted_port="$(caddy_backend_port)" || return 1
+  live_port="$(running_caddy_backend_port)" || return 1
+  if [[ "$persisted_port" != "$expected_port" || "$live_port" != "$expected_port" ]]; then
+    echo "ERROR: the restored Caddyfile and live backend do not agree on 127.0.0.1:${expected_port}." >&2
+    return 1
+  fi
+}
+
+# Before any migration or service mutation, render the current backend through
+# today's template and prove it with the Host header preserved by cloudflared.
+# This safely upgrades older same-backend configs such as a Host-specific site
+# label, while preserving the exact prior file if reload or the public probe fails.
+refresh_caddy_backend_config() (
+  local port="$1" candidate previous confirmed_port=""
+  candidate="$(mktemp)"
+  previous="$(mktemp)"
+  trap 'rm -f "$candidate" "$previous"' EXIT
+
+  cp "$CADDYFILE" "$previous" || {
+    echo "ERROR: could not preserve the active Caddy config before its preflight refresh." >&2
+    return 1
+  }
+  render_caddy_backend_config "$port" "$candidate" || return 1
+
+  # Avoid an unnecessary reload when disk and live routing already answer the
+  # production Host. If either semantic check is stale, reload the same backend.
+  if cmp -s "$candidate" "$CADDYFILE" && probe_caddy_public_route; then
+    return 0
+  fi
+
+  if cp "$candidate" "$CADDYFILE" &&
+    caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"; then
+    confirmed_port="$(current_caddy_backend_port 2>/dev/null || true)"
+    if [[ "$confirmed_port" == "$port" ]] && probe_caddy_public_route; then
+      echo "Caddy's public route is healthy on the existing backend (127.0.0.1:${port})."
+      return 0
+    fi
+  fi
+
+  echo "ERROR: the refreshed Caddy config did not pass its public route check; restoring the exact prior config." >&2
+  if restore_caddy_config_snapshot "$previous" "$port"; then
+    echo "The prior Caddy config was restored." >&2
+  else
+    echo "ERROR: the prior Caddy config could not be confirmed; no release container was touched." >&2
+  fi
+  return 1
+)
+
 # Render and apply one Caddy backend while keeping the prior persistent and
 # running config recoverable. Return 1 when the prior backend was confirmed
 # restored (the candidate container is safe to remove), or 2 when Caddy's live
@@ -480,10 +600,6 @@ dump_app_diagnostics() {
 apply_caddy_backend() (
   local port="$1" description="$2" candidate previous
 
-  if [[ ! -f "$CADDYFILE_TEMPLATE" ]]; then
-    echo "ERROR: missing Caddy template at $CADDYFILE_TEMPLATE." >&2
-    return 1
-  fi
   if [[ ! -f "$CADDYFILE" ]]; then
     echo "ERROR: missing active Caddy config at $CADDYFILE." >&2
     return 1
@@ -497,17 +613,7 @@ apply_caddy_backend() (
     echo "ERROR: could not preserve the active Caddy config before cutover." >&2
     return 1
   }
-  sed "s/__ACTIVE_PORT__/${port}/g" "$CADDYFILE_TEMPLATE" > "$candidate" || {
-    echo "ERROR: could not render the Caddy candidate config." >&2
-    return 1
-  }
-  # `caddy validate` provisions log writers as the runner user and would fail on
-  # Caddy's own /var/log/caddy file. Adapt checks Caddyfile syntax here; the
-  # running Caddy process performs full provisioning validation on reload.
-  if ! caddy adapt --config "$candidate" --adapter caddyfile >/dev/null; then
-    echo "ERROR: Caddy rejected the candidate config; the active config is unchanged." >&2
-    return 1
-  fi
+  render_caddy_backend_config "$port" "$candidate" || return 1
 
   if ! cp "$candidate" "$CADDYFILE"; then
     echo "ERROR: cannot write $CADDYFILE. It must be writable by the runner user." >&2
@@ -545,7 +651,8 @@ gate_cutover_through_caddy() {
   local attempt reported_sha
   for ((attempt = 1; attempt <= CUTOVER_HEALTH_ATTEMPTS; attempt += 1)); do
     reported_sha="$(
-      curl -fsS --max-time 5 "http://${HOST}:${PORT}/api/health" 2>/dev/null |
+      curl -fsS --max-time 5 --header "Host: ${CADDY_PUBLIC_HOST}" \
+        "http://${HOST}:${PORT}/api/health" 2>/dev/null |
         node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).sha??""))}catch{}})' 2>/dev/null || true
     )"
     if probe_deployed_app &&
@@ -622,7 +729,7 @@ deploy_app_blue_green() {
   fi
 
   local image="${APP_IMAGE_REPO}:${IMAGE_TAG}"
-  local target previous previous_tag="" previous_backend_port flip_status
+  local target previous previous_tag="" previous_backend_port flip_status cutover_snapshot=""
   if ! previous_backend_port="$(current_caddy_backend_port)"; then
     echo "ERROR: cannot confirm Caddy's current backend; no release container was touched." >&2
     return 1
@@ -655,30 +762,52 @@ deploy_app_blue_green() {
     return 1
   fi
 
+  cutover_snapshot="$(mktemp)" || {
+    echo "ERROR: could not allocate a pre-cutover Caddy snapshot; traffic was never moved." >&2
+    docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+    return 1
+  }
+  if ! cp "$CADDYFILE" "$cutover_snapshot"; then
+    echo "ERROR: could not preserve the exact pre-cutover Caddyfile; traffic was never moved." >&2
+    rm -f "$cutover_snapshot"
+    docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+    return 1
+  fi
+
   if flip_traffic "$target"; then
     :
   else
     flip_status=$?
     echo "ERROR: could not confirm traffic on the $target slot." >&2
     if ((flip_status == 1)); then
-      echo "The prior Caddy backend is confirmed; removing the failed target." >&2
-      docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+      if [[ "$(current_caddy_backend_port 2>/dev/null || true)" == "$previous_backend_port" ]] &&
+        probe_caddy_public_route; then
+        echo "The exact prior Caddy config and public route are confirmed; removing the failed target." >&2
+        docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
+      else
+        echo "The prior public route could not be confirmed; leaving both backends running for recovery." >&2
+      fi
     else
       echo "Caddy's live backend is ambiguous; leaving both containers running for recovery." >&2
     fi
+    rm -f "$cutover_snapshot"
     return 1
   fi
 
   if ! gate_cutover_through_caddy; then
-    echo "ERROR: the $target slot failed its end-to-end check through Caddy; attempting failback to 127.0.0.1:${previous_backend_port}." >&2
-    if apply_caddy_backend "$previous_backend_port" "the prior backend"; then
-      echo "Traffic was restored to the prior backend; removing the failed target." >&2
+    echo "ERROR: the $target slot failed its end-to-end check through Caddy; restoring the exact pre-cutover config." >&2
+    if restore_caddy_config_snapshot "$cutover_snapshot" "$previous_backend_port" &&
+      probe_caddy_public_route; then
+      echo "The exact prior config and public route were restored; removing the failed target." >&2
       docker rm -f "$(app_container_name "$target")" >/dev/null 2>&1 || true
     else
       echo "Failback could not be confirmed; leaving the target and prior backend running." >&2
     fi
+    rm -f "$cutover_snapshot"
     return 1
   fi
+
+  rm -f "$cutover_snapshot"
 
   write_release_state "$IMAGE_TAG" "${previous_tag:-}"
   # On the first release Caddy's prior backend is the temporary pm2 process on
@@ -928,9 +1057,10 @@ deploy_market_data_service() {
 }
 
 probe_deployed_app() {
-  curl -fsS "http://${HOST}:${PORT}/" >/dev/null || return 1
+  probe_caddy_public_route || return 1
   if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
-    curl -fsS "http://${HOST}:${PORT}/api/backtester/universe?q=&offset=0&limit=1" |
+    curl -fsS --max-time 10 --header "Host: ${CADDY_PUBLIC_HOST}" \
+      "http://${HOST}:${PORT}/api/backtester/universe?q=&offset=0&limit=1" |
       validate_universe_payload
   fi
 }
@@ -997,6 +1127,11 @@ if [[ -f "$ENV_FILE" ]]; then
   source "$ENV_FILE"
   set +a
 fi
+
+# Resolve this after sourcing the app env so a generic PUBLIC_HOST entry cannot
+# overwrite the already-validated Caddy routing value. A namespaced override in
+# the env file remains supported deliberately.
+configure_caddy_public_host || exit 1
 
 ensure_market_data_url_env
 ensure_scanner_url_env
