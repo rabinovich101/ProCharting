@@ -323,3 +323,87 @@ use other timeframes." The local E2E helper creates a fake session for localhost
 production credential, so it was not used to bypass this gate. One authenticated visual check
 therefore remains; all server, database, API, polling, and public-browser release evidence is
 complete.
+
+---
+
+# Zero-downtime releases: blue-green deploy behind Caddy
+
+Requested 2026-08-26: every push to `main` took the site offline for minutes. Make deploys
+non-disruptive, using the pattern enterprises actually use rather than adopting an
+orchestrator.
+
+## Root cause
+
+`scripts/deploy-vm.sh` did `pm2 delete` → `rm -rf node_modules` → `npm ci` → `npm run build`
+→ `pm2 start`, on the production VM. Three compounding problems, not one bug:
+
+1. Build and release were the same step — the app was stopped *before* its replacement existed.
+2. `rm -rf node_modules` destroyed the previous release at the start, so a failed `npm ci` or
+   build left the site down with nothing to roll back to.
+3. The production host was the build host, so a build OOM destabilised the live box.
+
+Service images had the same gap in miniature: `docker compose build` overwrote the mutable
+`:local` tags, destroying the last-known-good image.
+
+## Checklist
+
+- [x] Add `/api/health` (liveness, no external calls, reports build SHA) and `/api/ready`
+      (the deploy gate) plus `lib/build-info.ts`.
+- [x] `output: "standalone"` with `outputFileTracingRoot` pinned to the monorepo root.
+- [x] Rewrite `Dockerfile`: standalone runtime, `GIT_SHA` build arg, non-root user,
+      HEALTHCHECK, explicit `dejavu-fonts-ttf` copy with a build-time assertion.
+- [x] Single `deploy-vm.yml` with a GitHub-hosted `build` job pushing SHA-tagged images to
+      GHCR and a self-hosted `deploy` job that `needs: build`.
+- [x] `infra/proxy/Caddyfile.tmpl` — loopback listener, SSE-safe (`flush_interval -1`),
+      headers untouched. Validated with `caddy validate`.
+- [x] Blue-green swap in `deploy-vm.sh`: pull → start idle slot → gate → flip → drain → stop.
+- [x] `scripts/rollback-vm.sh` and the workflow's `image_tag` dispatch input, both reusing
+      the deploy path so rollback is exercised on every deploy.
+- [x] Pin service images via `MARKET_DATA_IMAGE`/`SCANNER_IMAGE`/`PYTHON_RUNNER_IMAGE`,
+      switch to `up -d --no-build --pull never --wait`.
+- [x] Container-aware URL wiring (`containerize_url`) for market-data, scanner and Redis.
+- [x] Extend `scripts/tests/deploy-vm.test.sh` with cutover, rollback and failure cases.
+- [x] Document in ARCHITECTURE.md §1.1 and the migration rule in CONTRIBUTING.md.
+
+## Review
+
+**Three real defects were found by running the work rather than reasoning about it.** All
+three produce a green build and a broken site, which is why they had to be caught by
+execution:
+
+1. **PDF export 500s under standalone output.** `lib/scannerReport.server.ts` reads its TTFs
+   via a run-time `path.join(process.cwd(), 'node_modules', 'dejavu-fonts-ttf')`. Static file
+   tracing cannot follow that, so the package was dropped and the route threw ENOENT at module
+   load. Confirmed by hitting the route in the container (HTTP 500), fixed with an explicit
+   `COPY` plus a build-time `test -f` assertion, re-verified (route now loads and reaches its
+   auth gate).
+2. **The Supabase proxy target is build-time, not run-time.** `rewrites()` is evaluated during
+   `next build` and its destinations are frozen into `.next/routes-manifest.json` — inspected
+   directly to confirm `http://127.0.0.1:8000` was baked in. Setting the env on the container
+   did nothing except make `/api/ready` report a green it could not vouch for. Moved to a
+   Docker build arg carried into the runtime stage, and the run-time override was removed.
+3. **`prune_old_app_images` could fail a successful deploy.** Under `set -o pipefail`, an empty
+   `docker images` listing makes `grep -v` return 1 and aborts the function — *after* the
+   cutover had already succeeded. Made failure-tolerant.
+
+**Verification performed:**
+
+- `scripts/tests/deploy-vm.test.sh` — exit 0, including the new cutover cases: failed gate
+  never reloads Caddy and never stops the old slot; a SHA mismatch fails the gate; a failed
+  pull touches nothing; slots alternate; the displaced tag is recorded for rollback.
+- Image size 1.01 GB → **333 MB**.
+- Container networking proved end-to-end: with a `kong` alias on a shared network,
+  `/api/ready` returns 200 (`supabase: ok`) and `/auth/v1/health` proxies correctly. Before the
+  build-arg fix the same request returned 500 — the trap is real and is now closed.
+- **Zero-downtime cutover measured**: 188 requests through a live Caddy reload,
+  **188 × HTTP 200, 0 failures**, with `startedAt` proving the backend changed mid-flight
+  (49 requests to the old container, then 139 to the new one). The old slot stayed up and
+  healthy afterwards, which is the property that keeps SSE streams alive through a release.
+- `caddy validate` on the rendered template: "Valid configuration".
+- App typecheck: 0 errors.
+
+**Not done / needs the user:** the one-time VM steps (install Caddy on port 3000, move the
+current app off it, `docker login ghcr.io`) and setting the `NEXT_PUBLIC_SUPABASE_URL` /
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` repository variables. The first deploy cannot succeed
+without them. Terraform (Phase 2) and Kubernetes (Phase 3) were deliberately deferred —
+neither addresses deploy downtime, and Phase 1 is the prerequisite work for K8s regardless.

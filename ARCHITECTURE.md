@@ -1068,17 +1068,20 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   `MARKET_DATA_URL=http://market-data:8080` on the app. Production deploys are
   automatic on merge to `main`: `deploy-vm.yml` → `scripts/deploy-vm.sh` runs
   the migrations, brings the lake container up next to the Supabase runtime
-  (`--env-file <runtime>/.env`), and exports
-  `MARKET_DATA_URL=http://127.0.0.1:8080` for the app process (persisted via
-  `pm2 save`; appended to `/etc/procharts/app.env` only when writable — an
-  admin-set value always wins). The deploy builds both lake images in a separate
-  bounded phase before Compose may touch the running services: it makes three
-  attempts by default (`PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS`, delayed by
-  `PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS`) and starts with
-  `--no-build --pull never` only after one complete build succeeds. Exhausted
-  registry, DNS, or compilation failures therefore leave the prior healthy
-  containers running while failing the release visibly; rollout never falls
-  back to stale local images. When lake deployment is enabled, release
+  (`--env-file <runtime>/.env`), and exports `MARKET_DATA_URL=http://market-data:8080`
+  for the app container — the service name, because `127.0.0.1` inside a
+  container is the container itself (appended to `/etc/procharts/app.env` only
+  when writable; an admin-set host wins, though a loopback one is still
+  rewritten). The deploy **pulls** both lake images, pinned to the release's
+  `sha-` tag, in a separate bounded phase before Compose may touch the running
+  services: three attempts by default (`PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS`,
+  delayed by `PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS`), then
+  `up -d --no-build --pull never --wait`, which blocks on the healthchecks the
+  compose file declares. Exhausted registry or DNS failures therefore leave the
+  prior healthy containers running while failing the release visibly; rollout
+  never falls back to stale local images. Because the tags are immutable rather
+  than the old mutable `:local`, the previous image survives and a service
+  rollback has something to return to. When lake deployment is enabled, release
   readiness requires both its database-aware `/health` response and the exact
   repository `/backtests/universe` snapshot (declared total plus SHA-256-derived
   hash/version), then repeats the same validation through the deployed app proxy.
@@ -1141,8 +1144,10 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   intervals sequentially. A fatal build status `10` is remapped to `2`; status
   `10` remains reserved for partial series failures and is aggregated across
   intervals, while every other nonzero status aborts immediately. Production
-  deploys should not rebuild the mutable `procharting-market-data:local` tag
-  during a full run, because each later one-off interval resolves that tag anew.
+  deploys no longer publish to the mutable `procharting-market-data:local` tag
+  at all — production pins `MARKET_DATA_IMAGE` to an immutable GHCR `sha-` tag,
+  so a concurrent release cannot change the image a later one-off interval
+  resolves. The `:local` default remains for local evaluation builds only.
   The 2026-08-07 snapshot has 12,690 symbols, or 139,590 logical series before
   multi-window work, so intraday requires `ALLOW_LARGE_BACKFILL=1` plus a
   provider-aware free-disk preflight. Yahoo is the bounded default; deeper
@@ -3661,59 +3666,144 @@ active layout immediately.
 ### 1.1 VM Deployment
 
 The public app deployment for `procharts.thefiscalwire.com` serves the
-standalone `app/procharts` Next.js app from the VM on
-`127.0.0.1:3000`. Cloudflare Tunnel publishes that local service to the
-subdomain without requiring inbound VM ports.
+standalone `app/procharts` Next.js app from the VM. **Caddy** owns
+`127.0.0.1:3000` and reverse-proxies to whichever app container is live;
+Cloudflare Tunnel publishes that same local port to the subdomain without
+requiring inbound VM ports, so the edge is unchanged by the release mechanism.
 
-CI/CD is VM-local through a GitHub Actions self-hosted runner labelled
-`procharts-vm`. Pushes to `main` run `.github/workflows/deploy-vm.yml` on that
-runner, checkout the repository on the VM, and execute `scripts/deploy-vm.sh`.
-The VM checkout uses `clean: false` because the production PM2 app serves from
-the same worktree; deleting untracked runtime files such as `node_modules`
-before the deploy script stops PM2 can break live requests mid-deploy.
-The deploy script runs `npm ci` and `npm run build` inside
-`app/procharts`, then restarts the `procharts-app` pm2 process with
-`npm start -- -H 127.0.0.1 -p 3000`.
-On the VM, `scripts/deploy-vm.sh` optionally sources
-`/etc/procharts/app.env` before the build and PM2 restart. That file is
-server-local and gitignored by location; it is reserved for app process
-configuration such as `NEXT_PUBLIC_SUPABASE_URL`,
-`NEXT_PUBLIC_SUPABASE_ANON_KEY`/`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
-server-only `REDIS_URL`. It must not contain Supabase server secrets such as
-service-role keys, JWT secrets,
-Postgres passwords, or OAuth client secrets.
-`BACKTESTER_TRUSTED_CLIENT_IP_HEADER` may override the VM deploy's
-`cf-connecting-ip` default only when a replacement trusted proxy strips and
-rewrites that header; it must never point at a header accepted directly from
-public clients.
-The file is owned by `root:ooo` with mode `0640` so the self-hosted Actions
-runner user can source it during deploy while other local users cannot read it.
-VM deployment applies project Supabase migrations before PM2 is stopped when a
-Supabase runtime exists at `PROCHARTING_SUPABASE_RUNTIME_DIR`, defaulting to
-`/home/ooo/procharts-supabase/runtime`. App-only deployments without that runtime
-skip this step by default; set `PROCHARTS_SUPABASE_MIGRATIONS=required` to fail
-the deploy when the runtime is missing, or `false` to skip explicitly.
-During VM deploy, app-local `.env.local` and `.env.production.local` files are
-moved aside before the Next.js build so stale ignored dotenv files cannot
-override `/etc/procharts/app.env` in production.
-The deploy script stops the existing PM2 app before `npm ci` mutates
-`node_modules`; this creates a short deployment interruption but avoids serving
-requests from a process whose Next.js dependencies are being replaced.
-It removes the app `node_modules`, runs `npm ci --prefer-online`, and fails the
-deploy if the installed Next.js package is missing its server sandbox module.
-The deploy script clears GitHub Actions' process-tracking environment before
-starting PM2 so runner cleanup does not terminate the production app it just
-launched.
+Releases are **blue-green and health-gated**. The VM builds nothing: the app,
+market-data, scanner and python-runner images are built in GitHub Actions,
+tagged `sha-<commit>` and pushed to `ghcr.io/rabinovich101/*`. The VM only
+pulls. Separating build from release is what removes the outage — the previous
+release keeps serving for the entire duration of the new one's preparation.
 
-The repository also has a root Docker packaging boundary for the standalone
-Next.js chart app. `Dockerfile` builds `app/procharts` with the app's
-existing package scripts and runs the production Next server on container port
-`3000`; `docker-compose.yml` maps that service to host port `3000` for local
-evaluation or self-hosted deployment. The container boundary is app-only: it
-does not replace the internal `packages/*` library boundaries or the VM-local
-pm2 deployment. Compose passes through only public Supabase browser
-configuration variables so the app keeps the existing signed-out behavior when
-account infrastructure is not connected.
+CI/CD is one workflow, `.github/workflows/deploy-vm.yml`. Its `build` job runs
+on GitHub-hosted runners; its `deploy` job runs on the self-hosted
+`procharts-vm` runner and `needs: build`, so **an image that failed to build
+never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
+
+1. Sources `/etc/procharts/app.env` and wires the service URLs.
+2. Applies Supabase migrations and brings the lake and scanner to their pinned
+   image tags with `docker compose up -d --wait`, which blocks on the
+   healthchecks already declared in each compose file.
+3. Pulls the app image. A registry failure aborts here, before anything live is
+   touched.
+4. Starts the new image on the **idle** slot — `procharts-app-blue` on
+   `127.0.0.1:3001` or `procharts-app-green` on `:3002`. Docker is the source of
+   truth for which slot is live, so the deploy stays correct across reboots and
+   manual intervention.
+5. **Gates** it: `/api/ready` must pass `PROCHARTS_APP_READY_CONSECUTIVE` times
+   in a row (Next answers 200 while still lazily compiling, so one probe is not
+   enough), and `/api/health` must report the SHA being released — which proves
+   the probe is talking to the new container and not something stale on that
+   port.
+6. Renders `infra/proxy/Caddyfile.tmpl` with the winning port and runs
+   `caddy reload`. Caddy's reload is graceful: in-flight requests finish against
+   the old configuration.
+7. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
+   container. `/api/stocks/stream` is long-lived SSE, and stopping the old slot
+   at flip time would sever every open stream.
+
+**Any failure before step 6 leaves the running release untouched and serving** —
+a broken release is a no-op, not an outage. Measured on a local reproduction of
+this topology, a cutover under continuous traffic served 188/188 requests with
+zero non-200 responses while the backend demonstrably changed mid-flight.
+
+Rollback is the same code path: `scripts/rollback-vm.sh` (or the workflow's
+`image_tag` dispatch input) releases the previously recorded tag through the
+identical gate, so rollback is exercised by every deploy rather than being a
+path that runs for the first time during an incident. The displaced tag is
+recorded in `$HOME/.procharts/release`. Rollback defaults
+`PROCHARTS_SUPABASE_MIGRATIONS=false`: schema changes are not un-applied, which
+is why the migration rule below is mandatory rather than advisory.
+
+**Migrations must be backward compatible with the previous release.** Migrations
+run while the old version is still serving, and both versions serve concurrently
+through the drain window. Add columns nullable; never rename or drop in the same
+release that stops using them; ship destructive changes one release after the
+code that stopped depending on them.
+
+Two configuration values are **build-time, not run-time**, and both fail silently
+if got wrong — the build stays green and the site breaks at run time:
+
+- `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are inlined
+  into the client bundle by Next. Absent at build time,
+  `getSupabaseBrowserClient()` returns null and the UI reports that accounts are
+  not connected. The workflow asserts both repository variables are non-empty
+  before building.
+- `PROCHARTS_SUPABASE_PROXY_TARGET` backs the `/auth/v1`, `/rest/v1`,
+  `/storage/v1`, `/functions/v1` and `/realtime/v1` rewrites. `rewrites()` is
+  evaluated during `next build` and its destinations are frozen into
+  `.next/routes-manifest.json`, so a run-time value cannot move them. It is a
+  Docker build argument (`http://kong:8000` in production) and is carried into
+  the runtime image so `/api/ready` probes the gateway the manifest actually
+  uses. The deploy deliberately does **not** set it on the container, because
+  that would only desync the probe from the proxies.
+
+Inside a container `127.0.0.1` is the container itself, not the VM, so
+`ensure_market_data_url_env` and `ensure_scanner_url_env` rewrite loopback URLs
+to the Compose service names `market-data:8080` and `scanner:8090` — including
+values an administrator set, since those were written for the old pm2
+deployment. A deliberate non-loopback host is preserved untouched. The app
+container joins the external `supabase_default` network for the same reason
+`services/market-data` does. A loopback `REDIS_URL` is rewritten to
+`host.docker.internal`, since Redis runs on the VM rather than on that network.
+
+`/etc/procharts/app.env` remains server-local, owned `root:ooo` mode `0640` so
+the runner can source it. pm2 inherited the whole sourced environment, but a
+container receives only what it is given, so the deploy re-emits every key the
+file defines into a mode-`0600` temporary `--env-file` using the value bash
+already parsed — quoting therefore behaves exactly as it did under pm2, nothing
+added to the file later is silently dropped, and no other runner environment
+variable (the Actions token included) reaches the container. The deploy's own
+computed values are passed as `--env` flags after it, which is how they override
+the loopback addresses the file still holds. `NEXT_PUBLIC_*` reaching the
+container matters only for the server-side reads in admin, indicators and
+user-tracking; the browser bundle was given its copy at build time. `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` still
+defaults to `cf-connecting-ip`: Caddy listens on loopback only, so `cloudflared`
+remains the sole client and the header is still edge-sanitised. Caddy neither
+adds nor rewrites it.
+
+Supabase migrations run when a runtime exists at
+`PROCHARTING_SUPABASE_RUNTIME_DIR` (default
+`/home/ooo/procharts-supabase/runtime`); set `PROCHARTS_SUPABASE_MIGRATIONS`
+to `required` to fail the deploy when it is missing, or `false` to skip.
+
+The app no longer runs under pm2. `restart: unless-stopped` on the container
+replaces pm2's boot persistence, and the deploy removes any surviving
+`procharts-app`/`procharts-demo` pm2 process once, since it would contend with
+Caddy for the public port. The dotenv files the old VM build had to move aside
+can no longer reach the image at all: `.dockerignore` excludes `.env*`, and the
+build happens in CI from a clean checkout.
+
+One-time VM prerequisites, in this order: install Caddy as a systemd unit whose
+config is `/etc/caddy/procharts.caddyfile` (writable by the runner, e.g.
+`root:ooo` mode `0664`); free port 3000 for Caddy; and `docker login ghcr.io` as
+the runner user. Caddy must own port 3000 before the first blue-green deploy or
+`cloudflared` points at nothing.
+
+The root `Dockerfile` is now the production packaging boundary, not just a local
+evaluation one. It builds `app/procharts` with the app's existing package
+scripts and emits Next's `output: "standalone"` server — a traced runtime plus a
+minimal `node_modules` rather than the full dependency tree, which took the
+image from 1.01 GB to 333 MB. `outputFileTracingRoot` is pinned to the monorepo
+root for the same reason `turbopack.root` is: file tracing otherwise infers it
+from `app/procharts/package-lock.json` and drops everything above it. Because
+the standalone tree mirrors the repo layout, the entrypoint is nested at
+`app/procharts/server.js`, and `.next/static` and `public` — which tracing
+deliberately excludes — are copied alongside it.
+
+`dejavu-fonts-ttf` is copied explicitly and asserted present at build time.
+`lib/scannerReport.server.ts` reads its TTFs through a run-time
+`path.join(process.cwd(), 'node_modules', ...)`, which static tracing cannot
+follow, so the package is silently dropped and the PDF export route throws
+ENOENT at module load. The build now fails instead of shipping that.
+
+`docker-compose.yml` maps the app to host port `3000` for local evaluation or
+self-hosted deployment. The container boundary is app-only: it does not replace
+the internal `packages/*` library boundaries. Compose passes through only public
+Supabase browser configuration variables so the app keeps the existing
+signed-out behavior when account infrastructure is not connected.
 
 The public README now documents Docker as the only setup path for repository
 evaluation and self-hosting. Iframe embedding targets either the hosted

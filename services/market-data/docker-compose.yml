@@ -13,7 +13,9 @@ services:
     build:
       context: ../python-runner
       dockerfile: Dockerfile
-    image: procharting-python-runner:local
+    # Immutable in production: the deploy sets this to a GHCR sha- tag so the
+    # previous image survives and a rollback has something to return to.
+    image: ${PYTHON_RUNNER_IMAGE:-procharting-python-runner:local}
     restart: unless-stopped
     user: '10001:10001'
     init: true
@@ -52,7 +54,7 @@ services:
     build:
       context: ../..
       dockerfile: services/market-data/Dockerfile
-    image: procharting-market-data:local
+    image: ${MARKET_DATA_IMAGE:-procharting-market-data:local}
     restart: unless-stopped
     depends_on:
       python-runner:
