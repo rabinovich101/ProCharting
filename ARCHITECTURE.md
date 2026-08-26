@@ -3803,11 +3803,19 @@ One-time VM prerequisites are scripted in `scripts/setup-vm-caddy.sh`, run as
 root from a checkout. It installs Caddy, renders
 `/etc/caddy/procharts.caddyfile` (`root:ooo` mode `0664`, since the deploy
 rewrites it on every cutover) and installs a systemd override pointing at it.
-The ordering is the point: the app must already answer on the blue slot before
-Caddy claims port 3000, or `cloudflared` briefly points at nothing. The script
-refuses to start Caddy while the old pm2 app still holds the public port,
-printing the exact commands to move it to `127.0.0.1:3001` first, and is safe to
-re-run. The one step it leaves to a human is `docker login ghcr.io` as the
+The ordering is the point: the app must already answer on its migration port
+before Caddy claims port 3000, or `cloudflared` briefly points at nothing. The
+script refuses to start Caddy while the old pm2 app still holds the public port,
+printing the exact commands to move it first, and is safe to re-run.
+
+That migration port is `127.0.0.1:3003`, deliberately **not** a slot port.
+Parking the outgoing app on the blue slot would make the first blue-green
+release pick blue, try to publish a port pm2 already held, and fail. From 3003
+it keeps serving through Caddy until the first release starts on blue, passes
+its gate and takes the traffic; the deploy's pm2 cleanup then removes it.
+`start_app_container` also refuses outright if anything foreign is listening on
+the slot it is about to take, so this fails with an explanation rather than a
+bind error. The one step it leaves to a human is `docker login ghcr.io` as the
 runner user, which needs a token it should not handle.
 
 The root `Dockerfile` is now the production packaging boundary, not just a local
