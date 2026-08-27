@@ -43,14 +43,30 @@ which currently render a server-side `fetch failed` error in production.
 - [x] Update `ARCHITECTURE.md` with the host-versus-container admin URL contract.
 - [x] Run shell/static checks, the VM deploy regression suite, app typecheck,
       and the production build.
-- [ ] Verify Users and Database with Playwright and DevTools, including console
+- [x] Verify Users and Database with Playwright and DevTools, including console
       and failed-network checks.
-- [ ] Remove temporary browser/test artifacts, review the task-only diff,
+- [x] Remove temporary browser/test artifacts, review the task-only diff,
       commit, push, deploy, verify production, and confirm a clean worktree.
 
 ## Review
 
-- Pending implementation and production verification.
+- Repaired the container deployment boundary in `scripts/deploy-vm.sh`: the app
+  now uses Kong's `http://kong:8000` address on the shared Docker network, with
+  `PROCHARTS_SUPABASE_CONTAINER_URL` available for nonstandard topologies. The
+  repository and VM env files remain unchanged.
+- Added focused regressions for the private host URL translation, the explicit
+  container override, and the public fallback. The VM suite, Bash syntax,
+  diff checks, admin tests, TypeScript, the Next.js production build, and all
+  protected PR checks passed.
+- Merged PR #286 as `15fbf95a93098221b9272dc7fb5bc4ab2b96c7d0` and completed
+  the production blue/green cutover. The sole active revision is healthy; Auth
+  admin-users and postgres-meta `/pg/schemas` both return 200, with no new
+  `fetch failed` or `ECONNREFUSED` log entries.
+- Authenticated agent-browser/DevTools and Playwright checks both passed in
+  production. Users rendered two rows, Database rendered 12 schemas and 21
+  public tables, and there were no console errors, page errors, same-origin
+  HTTP errors, or non-aborted same-origin request failures. The temporary
+  signed cookie and browser sessions were removed afterward.
 
 ---
 
