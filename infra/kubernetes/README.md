@@ -273,11 +273,18 @@ services need. Before any migration:
 1. Confirm a recent restorable backup/PITR point and test database connectivity over TLS.
 2. Determine which numbered files are already applied. On an existing production database, apply
    only pending files; do not blindly replay the directory.
-3. Apply `infra/supabase/migrations/*.sql` once in ascending numeric order with
-   `ON_ERROR_STOP=1`. In particular, `023_market_candles_period_dedupe.sql` must complete before
-   `024_market_candles_period_unique.sql`.
+3. Apply only pending ordinary migrations (files that do not end in
+   `.post-market-data.sql`) once in ascending numeric order with `ON_ERROR_STOP=1`. In particular,
+   `023_market_candles_period_dedupe.sql` must complete before
+   `024_market_candles_period_unique.sql`. A pre-rollout migration must not depend on a deferred
+   repair's data side effects.
 4. Verify the schema and reload the Supabase/PostgREST schema cache where required.
-5. Only then deploy the application/API images; start the singleton workers last.
+5. Deploy and readiness-gate the market-data image and its direct dependencies. Do not start the
+   scanner, remaining application/API consumers, or singleton workers yet.
+6. After the new market-data rollout is healthy and no old writer remains, apply each reviewed
+   pending `.post-market-data.sql` repair with `ON_ERROR_STOP=1`, verify its post-condition, and
+   reload the schema cache. Do not consider the release complete until this phase succeeds.
+7. Deploy the scanner and remaining application/API images; start singleton workers last.
 
 For an operator-controlled `psql` run, populate the array with only the reviewed pending files:
 
@@ -290,6 +297,7 @@ PENDING_MIGRATIONS=(
 (( ${#PENDING_MIGRATIONS[@]} > 0 ))
 
 for migration in "${PENDING_MIGRATIONS[@]}"; do
+  [[ "$migration" != *.post-market-data.sql ]]
   psql "${MIGRATION_DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${migration}"
 done
 psql "${MIGRATION_DATABASE_URL}" -v ON_ERROR_STOP=1 \
@@ -297,6 +305,9 @@ psql "${MIGRATION_DATABASE_URL}" -v ON_ERROR_STOP=1 \
 ```
 
 Do not proceed with an empty or inferred list: establish the actual applied state first.
+Populate a separate reviewed post-rollout list for `.post-market-data.sql` files and run it only
+after market-data readiness and before scanner/application rollout. The default all-phase local
+command is not a production rollout gate.
 
 The repository's `infra/supabase/scripts/supabase.sh migrate` command targets the repository's
 local Docker Compose Supabase runtime. Do not use it against a managed/external database. Use the

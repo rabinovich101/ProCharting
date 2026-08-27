@@ -1025,10 +1025,34 @@ pull_market_data_images() {
   return 1
 }
 
+# Probe the immutable target image before Compose can replace the active lake.
+# This is a behavioral capability gate rather than a commit allowlist, so the
+# known-good fix image and every compatible future image remain rollback-safe.
+validate_market_data_image_cleanup_capability() {
+  local image="${1:-${IMAGE_NAMESPACE}/procharting-market-data:${IMAGE_TAG}}"
+
+  if docker run --rm --network none --read-only --cap-drop ALL \
+    --entrypoint node "$image" --input-type=module -e '
+      const module = await import("./dist/services/market-data/src/upstream/stocks.js");
+      const time = 1_700_000_000_000;
+      const candle = { time, open: 100, high: 100, low: 100, close: 100, volume: 0 };
+      for (const interval of ["1m", "5m", "15m", "30m", "1h"]) {
+        const filtered = module.omitYahooIntradayLiveQuote?.([candle], interval, time / 1000);
+        if (!Array.isArray(filtered) || filtered.length !== 0) process.exit(1);
+      }
+    ' >/dev/null 2>&1; then
+    return 0
+  fi
+
+  echo "ERROR: target market-data image does not prove Yahoo intraday live-quote canonicalization: $image" >&2
+  echo "Refusing to replace the active lake or authorize post-market-data repairs. Use PROCHARTS_MARKET_DATA_DEPLOY=off for an app-only rollback." >&2
+  return 1
+}
+
 # Starts (or rebuilds) the market-data lake container next to the Supabase
-# runtime. Runs after migrations so the complete durable-backtester schema is
-# present before readiness is checked. Stock OHLCV and /backtester both require
-# the lake, so an unhealthy service must fail the deploy before the app restarts.
+# runtime. Ordinary pre-market-data migrations run first; deferred data repairs
+# wait for this canonical writer to pass readiness. Stock OHLCV and /backtester
+# both require the lake, so an unhealthy service must fail before app rollout.
 deploy_market_data_service() {
   if market_data_deploy_disabled; then
     echo "Skipping market-data lake deploy because PROCHARTS_MARKET_DATA_DEPLOY=${PROCHARTS_MARKET_DATA_DEPLOY}."
@@ -1046,6 +1070,9 @@ deploy_market_data_service() {
   if ! pull_market_data_images; then
     echo "ERROR: market-data image pull failed after ${MARKET_DATA_BUILD_ATTEMPTS} attempts." >&2
     dump_market_data_diagnostics
+    return 1
+  fi
+  if ! validate_market_data_image_cleanup_capability; then
     return 1
   fi
   # --wait blocks on the healthchecks the compose file already defines.
@@ -1078,6 +1105,7 @@ probe_deployed_app() {
 }
 
 run_supabase_migrations() {
+  local migration_phase="${1:-all}"
   local migrations_mode="${PROCHARTS_SUPABASE_MIGRATIONS:-auto}"
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
 
@@ -1098,8 +1126,18 @@ run_supabase_migrations() {
     return
   fi
 
-  echo "Applying Supabase migrations with runtime $runtime_dir..."
-  PROCHARTING_SUPABASE_RUNTIME_DIR="$runtime_dir" sh "$ROOT_DIR/infra/supabase/scripts/supabase.sh" migrate
+  echo "Applying Supabase $migration_phase migrations with runtime $runtime_dir..."
+  PROCHARTING_SUPABASE_RUNTIME_DIR="$runtime_dir" \
+    sh "$ROOT_DIR/infra/supabase/scripts/supabase.sh" migrate "$migration_phase"
+}
+
+run_post_market_data_migrations() {
+  if market_data_deploy_disabled; then
+    echo "Skipping post-market-data migrations because market-data deployment is disabled."
+    return
+  fi
+
+  run_supabase_migrations post-market-data
 }
 
 main() {
@@ -1153,13 +1191,17 @@ configure_backtester_client_ip_header
 preflight_release_target || exit 1
 validate_runtime_supabase_config || exit 1
 
-run_supabase_migrations
+run_supabase_migrations pre-market-data || exit 1
 
-deploy_market_data_service
+deploy_market_data_service || exit 1
+
+# Data repairs that depend on a canonicalizing provider run only after the new
+# lake is healthy. Ordinary non-deferred migrations remain before its rollout.
+run_post_market_data_migrations || exit 1
 
 # After the lake: the engine reads the candles the lake writes, and its readiness
 # probe is only meaningful once that side is up.
-deploy_scanner_service
+deploy_scanner_service || exit 1
 
 # The app is released last and behind a readiness gate, so the lake and engine it
 # depends on are already healthy before any traffic moves to the new version.
