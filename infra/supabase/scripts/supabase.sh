@@ -493,14 +493,27 @@ run_runtime() {
 }
 
 apply_migrations() {
+  phase="${1:-all}"
+  [ "$#" -le 1 ] || die "migrate accepts at most one phase."
+  case "$phase" in
+    all|pre-market-data|post-market-data) ;;
+    *) die "Unknown migration phase: $phase" ;;
+  esac
+
   ensure_runtime
   require_cmd docker
 
   found=false
   for migration in "$MIGRATIONS_DIR"/*.sql; do
     [ -f "$migration" ] || continue
+    migration_name="$(basename "$migration")"
+    case "$phase:$migration_name" in
+      pre-market-data:*.post-market-data.sql) continue ;;
+      post-market-data:*.post-market-data.sql) ;;
+      post-market-data:*) continue ;;
+    esac
     found=true
-    echo "Applying $(basename "$migration")..."
+    echo "Applying $migration_name..."
     (
       cd "$RUNTIME_DIR"
       docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$migration"
@@ -514,7 +527,7 @@ apply_migrations() {
       docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
     )
   else
-    echo "No Supabase migrations found."
+    echo "No Supabase $phase migrations found."
   fi
 }
 
@@ -601,7 +614,8 @@ Commands:
                      Import Resend SMTP settings into runtime/.env.
   config             Print resolved Docker Compose config.
   secrets            Print local Supabase credentials from runtime/.env.
-  migrate            Apply project-owned SQL migrations to the running database.
+  migrate [phase]    Apply project-owned SQL migrations to the running database.
+                     phase: all (default), pre-market-data, or post-market-data.
 
 Environment:
   SUPABASE_DOCKER_REPO      Override upstream repo.

@@ -1059,17 +1059,27 @@ historical archive over time.
   runs before ordering and pagination, has no over-read cap, and never classifies
   `external` or `alpaca_sip` rows. The common boundary covers charts, bounds,
   scans, backtests, exports, and direct service consumers.
-  Migration `025_market_candles_intraday_live_quote_cleanup.sql` applies the
-  same conservative off-phase rule to the shared lake, first copying each
+  Migration
+  `025_market_candles_intraday_live_quote_cleanup.post-market-data.sql` applies
+  the same conservative off-phase rule to the shared lake, first copying each
   deletion and its `off_phase` reason to
   `market_candles_intraday_quote_audit`. A replay over the earlier migration
   drafts marks inherited audit rows for a multi-phase recheck, restores an old
-  scalar-phase deletion only when current non-flat rows prove its timestamp
-  phase, and restores historical `poll_cluster` rows because those on-phase rows
-  are ambiguous. Both recovery paths use conflict-safe inserts, so a provider
-  correction at the same key wins. Fresh, proven off-phase deletions are not
-  eligible for that legacy reconciliation. Deploy the canonicalizing service
-  before the replay-safe sweep so an old poller cannot recreate removed keys.
+  scalar-phase deletion only when current non-flat rows from any provider prove
+  its timestamp belongs to another valid phase, and restores historical
+  `poll_cluster` rows because those on-phase rows are ambiguous. Historical
+  `poll_cluster` keys are excluded from the fresh-delete path. Both recovery
+  paths use conflict-safe inserts, so a provider correction at the same key wins.
+  Fresh, proven off-phase deletions are not eligible for that legacy
+  reconciliation, and a series with no non-flat phase evidence remains untouched.
+  The sweep first materializes the small flat-zero candidate set, then derives
+  phases only for those series via
+  the `(venue, symbol, interval, time)` primary-key prefix. It does not aggregate
+  phases for the complete lake. A five-second lock timeout, ten-minute statement
+  timeout, and idle-transaction timeout bound contention and ensure a canceled
+  deployment cannot leave the repair backend alive indefinitely. The VM applies
+  this named post-market-data phase only after the canonicalizing service passes
+  readiness, so an old poller cannot recreate removed keys.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
   Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
   from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does
@@ -1179,7 +1189,9 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   rewritten). The deploy **pulls** both lake images, pinned to the release's
   `sha-` tag, in a separate bounded phase before Compose may touch the running
   services: three attempts by default (`PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS`,
-  delayed by `PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS`), then
+  delayed by `PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS`), then executes a
+  networkless, read-only probe of the target lake image's Yahoo intraday
+  canonicalizer before replacement, then
   `up -d --no-build --pull never --wait`, which blocks on the healthchecks the
   compose file declares. Exhausted registry or DNS failures therefore leave the
   prior healthy containers running while failing the release visibly; rollout
@@ -3814,9 +3826,17 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    and requires a non-empty public Supabase URL and publishable/anon key there.
    Ambient runner variables do not satisfy this check, and configured values
    are never printed.
-4. Applies Supabase migrations and brings the lake and scanner to their pinned
-   image tags with `docker compose up -d --wait`, which blocks on the
-   healthchecks already declared in each compose file.
+4. Applies ordinary, non-deferred Supabase migrations, verifies the target lake
+   image has the Yahoo intraday canonicalization capability before replacement,
+   then brings the lake to its pinned image tag with `docker compose up -d --wait`,
+   which blocks on its declared healthchecks. Only after that canonical writer
+   is healthy does the
+   deploy apply migrations named `*.post-market-data.sql`; these are replay-safe
+   data repairs whose correctness depends on new provider behavior. The scanner
+   rollout occurs after both phases and reads the repaired lake; an already-live
+   scanner may continue draining its queue, so the repair fails fast rather than
+   waiting on a queue-row lock. Disabling market-data deployment also withholds
+   the post-market-data phase instead of running a repair behind an old writer.
 5. Pulls the app image. A registry failure aborts here before an app slot,
    traffic, or release state is touched.
 6. Starts the new image on the **idle** slot — `procharts-app-blue` on
@@ -3863,6 +3883,9 @@ which is why the migration rule below is mandatory rather than advisory. A
 workflow `image_tag` dispatch retains the normal `auto` migration mode because
 the same input is also used to retry an already-built release after a safe
 pre-migration stop; supplying a tag alone cannot distinguish those intentions.
+Every market-data rollback must pass the image capability probe before Compose
+can replace the active lake. An older app-only rollback must explicitly set
+`PROCHARTS_MARKET_DATA_DEPLOY=off`, which also withholds post-market-data repairs.
 Manual workflow dispatch accepts only the immutable `sha-` tag followed by the
 full 40-character commit SHA, and passes that input to the runner through an
 environment variable rather than interpolating it into shell source.
@@ -3960,7 +3983,12 @@ derive their protected client identity from that single deployment selection.
 Supabase migrations run when a runtime exists at
 `PROCHARTING_SUPABASE_RUNTIME_DIR` (default
 `/home/ooo/procharts-supabase/runtime`); set `PROCHARTS_SUPABASE_MIGRATIONS`
-to `required` to fail the deploy when it is missing, or `false` to skip.
+to `required` to fail the deploy when it is missing, or `false` to skip. The
+standalone `supabase.sh migrate` command still applies all phases for local
+setup; `pre-market-data` and `post-market-data` are explicit operator phases.
+Phase ordering supersedes numeric ordering across phases, so a pre migration
+must remain compatible with every pending post repair and cannot depend on its
+data side effects.
 
 The app no longer runs under pm2. `restart: unless-stopped` on the container
 replaces pm2's boot persistence, and the deploy removes any surviving

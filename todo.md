@@ -563,10 +563,11 @@ last real bar.
   rows deliberately survive, even beside a proven artifact, and split-session hourly phases remain
   valid. The prior bounded intraday over-read was removed because SQL now handles arbitrary artifact
   depth.
-- Added migration `025_market_candles_intraday_live_quote_cleanup.sql`. It copies each positively
-  identified row and its `off_phase` reason to an RLS-protected audit table atomically with deletion.
+- Added migration `025_market_candles_intraday_live_quote_cleanup.post-market-data.sql`. It copies
+  each positively identified row and its `off_phase` reason to an RLS-protected audit table
+  atomically with deletion.
   The delete rechecks the exact classified row version so a concurrent provider correction cannot be
-  removed. The migration marks pre-final audit rows for a one-time multi-phase recheck, restores a
+  removed. The migration marks pre-final audit rows for a replay-safe multi-phase recheck, restores a
   legitimate alternate-phase row only when current non-flat candles prove that phase, and
   conflict-safely restores historical `poll_cluster` rows because those rows are ambiguous. A
   disposable PostgreSQL integration fixture covers legacy scalar-phase recovery, unproven-row
@@ -592,3 +593,79 @@ last real bar.
   artifacts, and a separate live-provider audit covered 35 symbol/interval combinations.
 - Closed the browser and local services, removed the disposable PostgreSQL container and screenshot,
   confirmed ports 3100/8091/55440 are closed, and left `.env` unchanged.
+
+## Production deployment recovery and scalable cleanup
+
+The first production rollout of merge commit `fa91ff9bb3edd1c405856f1ee8b34dc8f23d2965`
+was canceled by the self-hosted deploy job's exact 30-minute timeout while migration 025's final
+cleanup CTE was still running. The canceled client left PostgreSQL backend PID 78458 alive in the
+open transaction. Production inspection found no committed audit table, terminated only that
+orphaned backend, and confirmed that rollback removed its candle-table locks. The currently healthy
+containers still run the previous `b740d3ad...` release.
+
+The production lake has about 35 million rows (5.7 GB), but only 465 Yahoo/legacy intraday flat-zero
+candidates across a small number of series. `SKHY` `30m` has 266 proven off-phase rows. PostgreSQL's
+plan explains the timeout: the candidate cardinality is estimated as one row, so the migration uses
+a nested loop against a global phase aggregate instead of narrowing phase discovery to candidate
+series. A bounded candidate count scans the heap in roughly 2.6 seconds; the data volume itself does
+not require a permanent index or an unbounded maintenance window.
+
+### Recovery checklist
+
+- [x] Prove the GitHub cancellation source and duration; confirm no later deployment succeeded.
+- [x] Inspect production containers, table size, indexes, query plan, migration backend, and locks
+      without changing the VM env files.
+- [x] Terminate the exact orphaned migration backend and verify transaction rollback, absent audit
+      schema, and zero remaining candle-table locks.
+- [x] Attempt a migration-disabled hot release of `fa91ff9...`; both registry pulls were denied
+      before container replacement because the available local token lacks private-package scope,
+      so the healthy old release remained untouched and the normal merge-SHA rollout is retained.
+- [x] Rewrite migration 025 candidate-first: materialize only flat-zero candidate series, derive
+      phases through the existing per-series primary-key ranges, and retain exact-row audit/delete
+      semantics and legacy replay reconciliation.
+- [x] Make phase proof provider-conservative, keep historical `poll_cluster` recoveries out of the
+      fresh-delete path, and lock both behaviors plus all-flat-series preservation into the SQL
+      fixture.
+- [x] Refuse a market-data image that cannot prove the Yahoo intraday canonicalization capability
+      before Compose replaces the active lake, including the manual rollback path.
+- [x] Add an explicit post-market-data migration phase so data cleanup runs only after the
+      canonicalizing provider is healthy, while ordinary non-deferred migrations remain before
+      service rollout.
+- [x] Extend SQL/deploy regressions for candidate scoping, phase ordering, timeout-safe replay, and
+      pre-schema -> market-data -> post-data-migration ordering.
+- [x] Validate the optimized production-shaped plan and PostgreSQL fixture, then run focused service,
+      deploy-script, typecheck, lint, and production-build checks.
+- [ ] Commit and push the recovery change, open a new PR, manually wait for every CI check because
+      `main` is not protected, then merge so the automatic workflow deploys the merge SHA.
+- [ ] Verify the automatic Deploy VM run succeeds, every live container/release-state entry uses the
+      merge SHA, the audit and residual counts reconcile for every affected interval/provider, and
+      no migration backend or candle-table lock remains.
+- [ ] Verify production `SKHY` `30m` plus a cross-symbol/timeframe sample with Playwright and DevTools.
+- [ ] Remove task-created browser/SSH test artifacts, complete the recovery review, and confirm the
+      branch and remote are clean and synchronized.
+
+### Recovery review
+
+- The canceled job left its PostgreSQL backend running for more than 39 minutes. PID 78458 matched
+  the exact migration query and transaction, was terminated explicitly, and rolled back without an
+  audit table or remaining candle-table lock.
+- Production has roughly 35 million candle rows (5.7 GB), 465 intraday flat-zero candidates, and
+  458 proven off-phase artifacts. The final candidate-first query returns those 458 rows in 2.66
+  seconds and performs phase discovery through 11 primary-key range scans instead of a global
+  phase aggregate/nested loop. Rechecking with non-flat phase evidence from every provider retained
+  the same 458 artifacts, including 266 for `SKHY` `30m`; all 11 candidate series have real phase
+  evidence, so production has no unresolved all-flat-only series.
+- Migration 025 is now a named post-market-data repair. Ordinary non-deferred migrations still
+  precede service rollout; the cleanup follows a healthy canonical writer and precedes scanner/app
+  rollout. The query has bounded lock, statement, and orphaned-idle-transaction timeouts.
+  Manual/Kubernetes guidance carries the same two-phase contract and forbids pre migrations from
+  depending on post repair side effects.
+- The executable deploy regression covers phase routing, disabled modes, ordering, and failure
+  propagation, including refusal of an incompatible rollback image before service replacement. A
+  new CI-invoked PostgreSQL fixture applies and replays the real migration in a disposable
+  PostgreSQL 15 container, covering cross-provider phase evidence, historical recovery protection,
+  and all-flat-series preservation. The runtime-image capability probe also passed against a local
+  production build and is repeated against CI's built image; its disposable local image and
+  PostgreSQL container were removed.
+- Production deployment, data cleanup, browser/DevTools verification, and final repository cleanup
+  remain pending.

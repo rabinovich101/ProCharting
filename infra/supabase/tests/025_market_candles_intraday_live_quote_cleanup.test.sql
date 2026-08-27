@@ -68,9 +68,14 @@ insert into public.market_candles values
   ('stocks', 'FRESH_SPLIT', '1h', 5400000, 101, 104, 100, 103, 30, now(), 'yahoo'),
   ('stocks', 'FRESH_SPLIT', '1h', 7200000, 103, 103, 103, 103, 0, now(), 'legacy'),
   ('stocks', 'FRESH_SPLIT', '1h', 9000000, 103, 103, 103, 103, 0, now(), 'legacy'),
-  ('stocks', 'FRESH_SPLIT', '1h', 9000001, 103, 103, 103, 103, 0, now(), 'yahoo');
+  ('stocks', 'FRESH_SPLIT', '1h', 9000001, 103, 103, 103, 103, 0, now(), 'yahoo'),
+  ('stocks', 'PROVIDER_PHASE', '1h', 5400000, 100, 102, 99, 101, 20, now(), 'yahoo'),
+  ('stocks', 'PROVIDER_PHASE', '1h', 7200000, 101, 104, 100, 103, 30, now(), 'alpaca_sip'),
+  ('stocks', 'PROVIDER_PHASE', '1h', 10800000, 103, 103, 103, 103, 0, now(), 'legacy'),
+  ('stocks', 'ALL_FLAT', '30m', 1, 40, 40, 40, 40, 0, now(), 'yahoo'),
+  ('stocks', 'ALL_FLAT', '30m', 2, 41, 41, 41, 41, 0, now(), 'legacy');
 
-\ir ../migrations/025_market_candles_intraday_live_quote_cleanup.sql
+\ir ../migrations/025_market_candles_intraday_live_quote_cleanup.post-market-data.sql
 
 do $assert_first_run$
 begin
@@ -113,6 +118,20 @@ begin
   ) then
     raise exception 'legacy audit row lost its replay marker';
   end if;
+
+  if not exists (
+    select 1
+    from public.market_candles
+    where symbol = 'PROVIDER_PHASE'
+      and time = 10800000
+      and source_provider = 'legacy'
+  ) then
+    raise exception 'valid legacy row ignored alternate-provider phase evidence';
+  end if;
+
+  if (select count(*) from public.market_candles where symbol = 'ALL_FLAT') <> 2 then
+    raise exception 'all-flat series without a proven phase was not preserved';
+  end if;
 end
 $assert_first_run$;
 
@@ -129,18 +148,31 @@ insert into public.market_candles_intraday_quote_audit (
    'legacy', now(), 0, array[0::bigint], 3600000, 'poll_cluster');
 
 insert into public.market_candles values
+  ('stocks', 'RESTORE', '1h', 9000000, 20, 22, 19, 21, 50, now(), 'yahoo'),
   ('stocks', 'CORRECTED', '1h', 7200000, 30, 32, 29, 31, 100, now(), 'alpaca_sip');
 
-\ir ../migrations/025_market_candles_intraday_live_quote_cleanup.sql
+\ir ../migrations/025_market_candles_intraday_live_quote_cleanup.post-market-data.sql
 
 do $assert_replay$
 begin
   if not exists (
     select 1
     from public.market_candles
-    where symbol = 'RESTORE' and source_provider = 'legacy'
+    where symbol = 'RESTORE'
+      and time = 7200000
+      and source_provider = 'legacy'
   ) then
     raise exception 'historical poll-cluster row was not restored';
+  end if;
+
+  if not exists (
+    select 1
+    from public.market_candles_intraday_quote_audit
+    where symbol = 'RESTORE'
+      and time = 7200000
+      and artifact_reason = 'poll_cluster'
+  ) then
+    raise exception 'historical poll-cluster row was reclassified during replay';
   end if;
 
   if not exists (

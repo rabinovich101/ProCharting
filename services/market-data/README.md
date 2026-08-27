@@ -281,7 +281,10 @@ in `016_market_fetch_window_claims.sql`, and provider priority/provenance in
 `017_market_candle_provenance.sql`. Weekly/monthly legacy duplicates are audited
 and removed by `023_market_candles_period_dedupe.sql`; successful provider
 restatements mark each audit group complete, while `024_market_candles_period_unique.sql`
-enforces one row per calendar period. Compact scanner invalidation uses the
+enforces one row per calendar period. Yahoo intraday live-quote artifacts are
+audited and removed by the candidate-scoped post-service migration
+`025_market_candles_intraday_live_quote_cleanup.post-market-data.sql`, after the
+canonicalizing provider build is healthy. Compact scanner invalidation uses the
 statement-level revision watermark in `018_market_candle_revisions.sql`
 (`market_candles`, `market_fetch_windows`, `market_ingestion_state`,
 `market_candle_revisions`; RLS on, anon/authenticated revoked). Apply it with the
@@ -290,6 +293,10 @@ existing tooling:
 ```sh
 sh infra/supabase/scripts/supabase.sh migrate
 ```
+
+The all-phase command above is intended for local setup. VM deployment keeps
+ordinary, non-deferred migrations before market-data and runs `.post-market-data.sql`
+repairs only after the replacement service passes readiness.
 
 The production runtime image contains compiled JavaScript rather than `src/`.
 After 023, run bounded repair batches inside the deployed container. Every

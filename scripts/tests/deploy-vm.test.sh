@@ -42,6 +42,10 @@ case "$1" in
     exit 0
     ;;
   run)
+    if [[ "$*" == *"omitYahooIntradayLiveQuote"* &&
+      "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "legacy_market_data" ]]; then
+      exit 1
+    fi
     [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "app_run_fail" ]] && exit 1
     exit 0
     ;;
@@ -218,6 +222,69 @@ assert_log_before() {
   fi
 }
 
+# The generic command remains convenient for local setup, while the VM path
+# can hold data repairs until their canonicalizing service is healthy.
+: > "$DEPLOY_TEST_LOG"
+pre_migration_output="$(
+  PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" \
+    sh "$REPO_ROOT/infra/supabase/scripts/supabase.sh" migrate pre-market-data
+)"
+if [[ "$pre_migration_output" != *"Applying 024_market_candles_period_unique.sql..."* ]]; then
+  echo "Expected the pre-market-data phase to apply ordinary migrations." >&2
+  exit 1
+fi
+if [[ "$pre_migration_output" == *"post-market-data.sql"* ]]; then
+  echo "The pre-market-data phase applied a deferred data migration." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_LOG"
+post_migration_output="$(
+  PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" \
+    sh "$REPO_ROOT/infra/supabase/scripts/supabase.sh" migrate post-market-data
+)"
+if [[ "$post_migration_output" != \
+  *"Applying 025_market_candles_intraday_live_quote_cleanup.post-market-data.sql..."* ]]; then
+  echo "Expected the post-market-data phase to apply migration 025." >&2
+  exit 1
+fi
+if [[ "$post_migration_output" == *"Applying 024_market_candles_period_unique.sql..."* ]]; then
+  echo "The post-market-data phase replayed an ordinary schema migration." >&2
+  exit 1
+fi
+: > "$DEPLOY_TEST_LOG"
+all_migration_output="$(
+  PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" \
+    sh "$REPO_ROOT/infra/supabase/scripts/supabase.sh" migrate
+)"
+if [[ "$all_migration_output" != *"Applying 024_market_candles_period_unique.sql..."* ||
+  "$all_migration_output" != \
+    *"Applying 025_market_candles_intraday_live_quote_cleanup.post-market-data.sql..."* ]]; then
+  echo "Expected the default migration phase to retain local all-phase behavior." >&2
+  exit 1
+fi
+if PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" \
+  sh "$REPO_ROOT/infra/supabase/scripts/supabase.sh" migrate unknown-phase >/dev/null 2>&1; then
+  echo "Expected an unknown migration phase to fail closed." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_LOG"
+if ! (
+  run_supabase_migrations() {
+    printf 'unexpected-post-migration\n' >> "$DEPLOY_TEST_LOG"
+  }
+  PROCHARTS_MARKET_DATA_DEPLOY=off
+  run_post_market_data_migrations
+); then
+  echo "Expected a deliberately disabled market-data deploy to skip its data repair." >&2
+  exit 1
+fi
+if grep -Fq "unexpected-post-migration" "$DEPLOY_TEST_LOG"; then
+  echo "A post-market-data migration ran while market-data deployment was disabled." >&2
+  exit 1
+fi
+
 unset BACKTESTER_TRUSTED_CLIENT_IP_HEADER
 configure_backtester_client_ip_header
 if [[ "$BACKTESTER_TRUSTED_CLIENT_IP_HEADER" != "cf-connecting-ip" ]]; then
@@ -376,9 +443,23 @@ assert_log_contains '--env SUPABASE_URL='
 : > "$DEPLOY_TEST_LOG"
 DEPLOY_TEST_CURL_MODE=healthy deploy_market_data_service
 assert_log_contains " pull"
+assert_log_contains "omitYahooIntradayLiveQuote"
+assert_log_before "omitYahooIntradayLiveQuote" "up -d --no-build --pull never --wait"
 assert_log_contains "up -d --no-build --pull never --wait"
 assert_log_contains "exec -T market-data node --input-type=module -e"
 assert_log_contains "dist/services/market-data/src/python-runner.js"
+
+: > "$DEPLOY_TEST_LOG"
+if DEPLOY_TEST_DOCKER_MODE=legacy_market_data deploy_market_data_service; then
+  echo "Expected a pre-canonicalization market-data image to fail before replacement." >&2
+  exit 1
+fi
+assert_log_count 1 " pull"
+assert_log_contains "omitYahooIntradayLiveQuote"
+if grep -Fq "up -d --no-build" "$DEPLOY_TEST_LOG"; then
+  echo "Compose replaced the active lake with an incompatible rollback image." >&2
+  exit 1
+fi
 
 : > "$DEPLOY_TEST_LOG"
 DEPLOY_TEST_DOCKER_MODE=pull_flaky deploy_market_data_service
@@ -863,6 +944,91 @@ fi
 
 # main must prove the Caddy source of truth before migrations or either service
 # can mutate production. This closes the setup/deploy overlap window.
+: > "$DEPLOY_TEST_LOG"
+if ! (
+  ENV_FILE="$TEST_ROOT/missing-app-env"
+  configure_caddy_public_host() { :; }
+  ensure_market_data_url_env() { :; }
+  ensure_scanner_url_env() { :; }
+  configure_redis_url() { :; }
+  configure_backtester_client_ip_header() { :; }
+  preflight_release_target() {
+    printf 'preflight-release-target\n' >> "$DEPLOY_TEST_LOG"
+  }
+  validate_runtime_supabase_config() {
+    printf 'validate-runtime-supabase-config\n' >> "$DEPLOY_TEST_LOG"
+  }
+  run_supabase_migrations() {
+    printf 'run-supabase-migrations:%s\n' "${1:-all}" >> "$DEPLOY_TEST_LOG"
+  }
+  market_data_deploy_disabled() { return 1; }
+  deploy_market_data_service() {
+    printf 'deploy-market-data-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_scanner_service() {
+    printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_app_blue_green() {
+    printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
+  }
+  probe_deployed_app() {
+    printf 'probe-deployed-app\n' >> "$DEPLOY_TEST_LOG"
+  }
+  main
+); then
+  echo "Expected the fully stubbed deployment sequence to succeed." >&2
+  exit 1
+fi
+assert_log_before "preflight-release-target" "validate-runtime-supabase-config"
+assert_log_before "validate-runtime-supabase-config" "run-supabase-migrations:pre-market-data"
+assert_log_before "run-supabase-migrations:pre-market-data" "deploy-market-data-service"
+assert_log_before "deploy-market-data-service" "run-supabase-migrations:post-market-data"
+assert_log_before "run-supabase-migrations:post-market-data" "deploy-scanner-service"
+assert_log_before "deploy-scanner-service" "deploy-app-blue-green"
+assert_log_before "deploy-app-blue-green" "probe-deployed-app"
+
+# A failed post-service repair must stop before scanner/app rollout even when
+# main is invoked from a conditional context that suppresses Bash errexit.
+: > "$DEPLOY_TEST_LOG"
+if (
+  ENV_FILE="$TEST_ROOT/missing-app-env"
+  configure_caddy_public_host() { :; }
+  ensure_market_data_url_env() { :; }
+  ensure_scanner_url_env() { :; }
+  configure_redis_url() { :; }
+  configure_backtester_client_ip_header() { :; }
+  preflight_release_target() { :; }
+  validate_runtime_supabase_config() { :; }
+  run_supabase_migrations() {
+    printf 'run-supabase-migrations:%s\n' "${1:-all}" >> "$DEPLOY_TEST_LOG"
+    [[ "${1:-all}" != post-market-data ]]
+  }
+  market_data_deploy_disabled() { return 1; }
+  deploy_market_data_service() {
+    printf 'deploy-market-data-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_scanner_service() {
+    printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_app_blue_green() {
+    printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
+  }
+  probe_deployed_app() {
+    printf 'probe-deployed-app\n' >> "$DEPLOY_TEST_LOG"
+  }
+  main
+); then
+  echo "Expected a failed post-market-data migration to abort main." >&2
+  exit 1
+fi
+assert_log_before "deploy-market-data-service" "run-supabase-migrations:post-market-data"
+for forbidden in deploy-scanner-service deploy-app-blue-green probe-deployed-app; do
+  if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
+    echo "A failed post-market-data migration still ran $forbidden." >&2
+    exit 1
+  fi
+done
+
 : > "$DEPLOY_TEST_LOG"
 if (
   preflight_release_target() {

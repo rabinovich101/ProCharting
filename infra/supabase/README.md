@@ -46,6 +46,21 @@ sh infra/supabase/scripts/supabase.sh logs
 sh infra/supabase/scripts/supabase.sh stop
 ```
 
+`migrate` applies every project migration by default. The VM release path uses
+`migrate pre-market-data` before changing the lake and `migrate post-market-data`
+after the new lake passes readiness. Files ending in `.post-market-data.sql` are
+therefore reserved for replay-safe data repairs that require the new provider or
+writer behavior to be active; ordinary, non-deferred migrations keep their
+pre-service ordering.
+
+Phase names take precedence over numeric filenames during a VM release: every
+pre-market-data migration runs before any post-market-data repair. A new schema
+migration must therefore remain compatible with every pending post repair and
+must never depend on a post repair's data side effects. If that cannot be true,
+complete and retire the repair first or put the compatible follow-up in the
+post-market-data phase. Use all-phase `migrate` only for a fresh/local runtime
+with no older writer still polling.
+
 The wrapper always layers `docker-compose.auth-policy.yml` after the generated
 upstream Compose files. Use this wrapper for lifecycle operations; invoking
 `runtime/run.sh` or `docker compose` directly omits the project-owned Auth

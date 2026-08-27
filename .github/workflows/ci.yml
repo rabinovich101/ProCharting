@@ -81,11 +81,17 @@ jobs:
     - name: Test VM deployment and setup gates
       run: |
         bash scripts/tests/deploy-vm.test.sh
+        bash scripts/tests/supabase-migrations.test.sh
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
 
     - name: Build production market-data image
       run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .
+
+    - name: Verify market-data cleanup capability
+      run: |
+        source scripts/deploy-vm.sh
+        validate_market_data_image_cleanup_capability procharting-market-data:ci
 
     - name: Test private Python compiler socket contract
       run: |
