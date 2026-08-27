@@ -13,6 +13,65 @@ export type Db = pg.Pool;
 export type DbQueryExecutor = Pick<Db, 'query'>;
 export type FetchProvider = 'yahoo' | 'alpaca';
 
+const LEGACY_YAHOO_INTRADAY_INTERVAL_MS: Partial<Record<Interval, number>> = {
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+};
+
+/**
+ * Stored rows no longer carry Yahoo's `regularMarketTime`, so the read boundary
+ * can only remove the conservative legacy fingerprint: a Yahoo/legacy flat,
+ * zero-volume row whose timestamp disagrees with every real phase in the same
+ * series. Some split-session exchanges legitimately use multiple hourly phases.
+ *
+ * The phase lookup intentionally reads the full series and the predicate is
+ * inserted before ORDER BY/LIMIT. That means an arbitrarily polluted tail cannot
+ * displace genuine bars, while external and SIP rows are never classified by a
+ * Yahoo-specific heuristic. The phase lookup fails open when no reference row
+ * exists, and known-phase flat rows also survive because their provenance is
+ * ambiguous without the original response metadata.
+ */
+const canonicalCandlePredicate = (
+  candleAlias: string,
+  interval: Interval,
+  symbolSql: string,
+): string => {
+  const intervalMs = LEGACY_YAHOO_INTRADAY_INTERVAL_MS[interval];
+  if (intervalMs === undefined) return 'true';
+
+  const isFlatZeroVolume = (alias: string): string =>
+    `${alias}.volume = 0 and ${alias}.open = ${alias}.high and ` +
+    `${alias}.open = ${alias}.low and ${alias}.open = ${alias}.close`;
+
+  const realReferenceWhere = (alias: string): string => `${alias}.venue = $1
+           and ${alias}.symbol = ${symbolSql}
+           and ${alias}.interval = $3
+           and ${alias}.source_provider in ('yahoo', 'legacy')
+           and not (${isFlatZeroVolume(alias)})`;
+  const hasReferencePhase = `exists (
+        select 1
+          from public.market_candles as reference
+         where ${realReferenceWhere('reference')}
+      )`;
+  const matchesReferencePhase = `exists (
+        select 1
+          from public.market_candles as reference
+         where ${realReferenceWhere('reference')}
+           and mod(reference.time, ${String(intervalMs)}) =
+               mod(${candleAlias}.time, ${String(intervalMs)})
+      )`;
+
+  return `not (
+    ${candleAlias}.source_provider in ('yahoo', 'legacy')
+    and ${isFlatZeroVolume(candleAlias)}
+    and ${hasReferencePhase}
+    and not ${matchesReferencePhase}
+  )`;
+};
+
 export const createDb = (databaseUrl: string, max: number): Db =>
   new Pool({
     connectionString: databaseUrl,
@@ -446,11 +505,14 @@ export const selectLatestCandles = async (
   end: number,
   limit: number,
 ): Promise<Candle[]> => {
+  const canonical = canonicalCandlePredicate('candle', interval, '$2');
   const result = await db.query(
-    `select time, open, high, low, close, volume
-       from public.market_candles
-      where venue = $1 and symbol = $2 and interval = $3 and time <= $4
-      order by time desc
+    `select candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume
+       from public.market_candles as candle
+      where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+        and candle.time <= $4
+        and ${canonical}
+      order by candle.time desc
       limit $5`,
     [venue, symbol, interval, end, limit],
   );
@@ -475,6 +537,7 @@ export const selectBestCoveredCandleTime = async (
   end: number,
 ): Promise<BestCoveredCandleTime | null> => {
   if (symbols.length === 0) return null;
+  const canonical = canonicalCandlePredicate('candle', interval, 'requested.symbol');
   const result = await db.query(
     `with requested as (
        select symbol
@@ -483,10 +546,12 @@ export const selectBestCoveredCandleTime = async (
        select candle.time
          from requested
          cross join lateral (
-           select time
-             from public.market_candles
-            where venue = $1 and symbol = requested.symbol and interval = $3 and time <= $4
-            order by time desc
+           select candle.time
+             from public.market_candles as candle
+            where candle.venue = $1 and candle.symbol = requested.symbol
+              and candle.interval = $3 and candle.time <= $4
+              and ${canonical}
+            order by candle.time desc
             limit 1
          ) as candle
      )
@@ -541,6 +606,7 @@ export const selectLatestMacdScreenCandlesForSymbols = async (
   limit: number,
 ): Promise<SymbolMacdScreenSeries[]> => {
   if (symbols.length === 0) return [];
+  const canonical = canonicalCandlePredicate('candle', interval, 'requested.symbol');
   const result = await db.query(
     `with requested as (
        select symbol, ordinal
@@ -549,10 +615,12 @@ export const selectLatestMacdScreenCandlesForSymbols = async (
      select requested.symbol, candle.time, candle.high, candle.low, candle.close
        from requested
        cross join lateral (
-         select time, high, low, close
-           from public.market_candles
-          where venue = $1 and symbol = requested.symbol and interval = $3 and time <= $4
-          order by time desc
+         select candle.time, candle.high, candle.low, candle.close
+           from public.market_candles as candle
+          where candle.venue = $1 and candle.symbol = requested.symbol
+            and candle.interval = $3 and candle.time <= $4
+            and ${canonical}
+          order by candle.time desc
           limit $5
        ) as candle
       order by requested.ordinal, candle.time asc`,
@@ -585,6 +653,7 @@ export const selectLatestCandlesForSymbols = async (
   limit: number,
 ): Promise<SymbolCandleSeries[]> => {
   if (symbols.length === 0) return [];
+  const canonical = canonicalCandlePredicate('candle', interval, 'requested.symbol');
   const result = await db.query(
     `with requested as (
        select symbol, ordinal
@@ -594,10 +663,12 @@ export const selectLatestCandlesForSymbols = async (
             candle.close, candle.volume
        from requested
        cross join lateral (
-         select time, open, high, low, close, volume
-           from public.market_candles
-          where venue = $1 and symbol = requested.symbol and interval = $3 and time <= $4
-          order by time desc
+         select candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume
+           from public.market_candles as candle
+          where candle.venue = $1 and candle.symbol = requested.symbol
+            and candle.interval = $3 and candle.time <= $4
+            and ${canonical}
+          order by candle.time desc
           limit $5
        ) as candle
       order by requested.ordinal, candle.time asc`,
@@ -625,11 +696,14 @@ export const selectRangeCandles = async (
   start: number,
   end: number,
 ): Promise<Candle[]> => {
+  const canonical = canonicalCandlePredicate('candle', interval, '$2');
   const result = await db.query(
-    `select time, open, high, low, close, volume
-       from public.market_candles
-      where venue = $1 and symbol = $2 and interval = $3 and time >= $4 and time <= $5
-      order by time asc`,
+    `select candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume
+       from public.market_candles as candle
+      where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+        and candle.time >= $4 and candle.time <= $5
+        and ${canonical}
+      order by candle.time asc`,
     [venue, symbol, interval, start, end],
   );
   return result.rows as Candle[];
@@ -645,13 +719,16 @@ export const selectLatestCandlesInRange = async (
   end: number,
   limit: number,
 ): Promise<Candle[]> => {
+  const canonical = canonicalCandlePredicate('candle', interval, '$2');
   const result = await db.query(
     `select time, open, high, low, close, volume
        from (
-         select time, open, high, low, close, volume
-           from public.market_candles
-          where venue = $1 and symbol = $2 and interval = $3 and time >= $4 and time <= $5
-          order by time desc
+         select candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume
+           from public.market_candles as candle
+          where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+            and candle.time >= $4 and candle.time <= $5
+            and ${canonical}
+          order by candle.time desc
           limit $6
        ) as latest
       order by time asc`,
@@ -674,10 +751,13 @@ export const selectBounds = async (
   start: number,
   end: number,
 ): Promise<CandleBounds> => {
+  const canonical = canonicalCandlePredicate('candle', interval, '$2');
   const result = await db.query(
-    `select count(*)::int as count, min(time) as min_time, max(time) as max_time
-       from public.market_candles
-      where venue = $1 and symbol = $2 and interval = $3 and time >= $4 and time <= $5`,
+    `select count(*)::int as count, min(candle.time) as min_time, max(candle.time) as max_time
+       from public.market_candles as candle
+      where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+        and candle.time >= $4 and candle.time <= $5
+        and ${canonical}`,
     [venue, symbol, interval, start, end],
   );
   const row = result.rows[0] as { count: number; min_time: number | null; max_time: number | null };

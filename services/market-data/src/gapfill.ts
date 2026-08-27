@@ -191,24 +191,15 @@ const readRows = (db: Db, request: LakeCandlesRequest, limit: number): Promise<C
         request.end,
         limit,
       )
-    : selectLatestCandles(
-        db,
-        request.venue,
-        request.symbol,
-        request.interval,
-        request.end,
-        limit,
-      );
+    : selectLatestCandles(db, request.venue, request.symbol, request.interval, request.end, limit);
 
 /**
- * Read cached rows, collapsing any stored weekly/monthly duplicates on the way
- * out.
+ * Read cached rows, collapsing stored calendar-period artifacts on the way out.
  *
  * Ingest canonicalizes these already, so in a healthy series this is a no-op.
- * It stays as a serving-side guard for two reasons: rows written before the
- * ingest fix are still on disk until the dedupe migration runs, and `POST
- * /ingest` accepts external candles at arbitrary timestamps, so a producer can
- * still introduce a non-canonical key.
+ * Legacy Yahoo intraday artifacts are removed inside every database selector,
+ * before pagination, where provenance is still available. This layer only needs
+ * the bounded weekly/monthly over-read used by calendar-period collapse.
  */
 const readCached = async (db: Db, request: LakeCandlesRequest): Promise<Candle[]> => {
   if (!isCalendarPeriod(request.interval)) return readRows(db, request, request.limit);

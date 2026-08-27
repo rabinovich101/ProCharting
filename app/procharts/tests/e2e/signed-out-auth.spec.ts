@@ -1500,7 +1500,7 @@ test.describe('signed-out chart access', () => {
     await expect(header.getByRole('button', { name: 'Symbol search' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Timeframe' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Chart type' })).toBeVisible();
-    await expect(header.getByRole('button', { name: 'Indicators, 2 active' })).toBeVisible();
+    await expect(header.getByRole('button', { name: 'Indicators, account required' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Sign up' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Trade' })).toHaveCount(0);
@@ -1510,12 +1510,12 @@ test.describe('signed-out chart access', () => {
     await header.getByRole('button', { name: 'Sign up' }).click();
     const signupDialog = page.getByRole('dialog', { name: 'Sign up' });
     await expect(signupDialog).toBeVisible();
-    await expect(signupDialog.getByText('Create your account')).toBeVisible();
+    await expect(signupDialog.getByText('Create your trading account')).toBeVisible();
     await expect(signupDialog.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(signupDialog.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible();
     await expect(signupDialog.getByText('Secure password standard')).toBeVisible();
     await expect(signupDialog.getByRole('button', { name: 'Generate secure password' })).toBeVisible();
-    await expect(signupDialog.getByLabel('Name')).toHaveAttribute('placeholder', 'Jordan Lee');
+    await expect(signupDialog.getByLabel('Display name (optional)')).toHaveAttribute('placeholder', 'Jordan Lee');
     const signupPasswordInput = signupDialog.locator('#auth-password-input');
     await expect(signupDialog.locator('.auth-provider-button.google .auth-provider-icon')).toHaveAttribute(
       'src',
@@ -1525,15 +1525,7 @@ test.describe('signed-out chart access', () => {
       'src',
       '/auth/github.svg'
     );
-    await expect(signupDialog.getByText('Accounts are not connected on this deployment yet.')).toBeVisible();
-
-    await signupDialog.getByRole('button', { name: 'Continue with Google' }).click();
-    await expect(signupDialog.getByText('Accounts are not connected on this deployment yet.')).toBeVisible();
-
-    await signupDialog.getByRole('button', { name: 'Continue with GitHub' }).click();
-    await expect(signupDialog.getByText('Accounts are not connected on this deployment yet.')).toBeVisible();
-
-    await signupDialog.getByLabel('Name').fill('Chart Tester');
+    await signupDialog.getByLabel('Display name (optional)').fill('Chart Tester');
     await signupDialog.getByLabel('Email').fill('chart-tester@example.com');
     await signupPasswordInput.fill('testing-password');
     await signupDialog.getByRole('button', { name: 'Sign up' }).click();
@@ -1553,9 +1545,6 @@ test.describe('signed-out chart access', () => {
     expect(generatedPassword.length).toBeGreaterThanOrEqual(15);
     await expect(signupDialog.locator('.auth-password-requirements li.missing')).toHaveCount(0);
 
-    await signupDialog.getByRole('button', { name: 'Sign up' }).click();
-    await expect(signupDialog.getByText('Accounts are not connected on this deployment yet.')).toBeVisible();
-
     await signupDialog.getByRole('button', { name: 'Log in instead' }).click();
     const loginDialog = page.getByRole('dialog', { name: 'Log in' });
     await expect(loginDialog).toBeVisible();
@@ -1566,7 +1555,7 @@ test.describe('signed-out chart access', () => {
     await loginPasswordInput.fill('old-password');
     await loginDialog.getByRole('button', { name: 'Show password' }).click();
     await expect(loginPasswordInput).toHaveAttribute('type', 'text');
-    await loginDialog.getByRole('button', { name: 'Close menu' }).click();
+    await loginDialog.getByRole('button', { name: 'Close account access' }).click();
     await expect(header.getByRole('button', { name: 'Sign up' })).toBeVisible();
   });
 

@@ -10,6 +10,10 @@ import {
   healthCheck,
   logFetchWindow,
   releaseFetchWindowClaim,
+  selectBestCoveredCandleTime,
+  selectBounds,
+  selectLatestCandles,
+  selectLatestCandlesForSymbols,
   selectLatestCandlesInRange,
   selectLatestMacdScreenCandlesForSymbols,
   selectMarketCandleRevision,
@@ -91,14 +95,57 @@ test('bounded range reads select the newest limit oldest-first without restricti
   assert.deepEqual(calls[0]!.values, ['stocks', 'AAPL', '1h', 1, 5_001, 5_000]);
   assert.match(
     calls[0]!.text,
-    /from \([\s\S]*order by time desc[\s\S]*limit \$6[\s\S]*\) as latest[\s\S]*order by time asc/,
+    /from \([\s\S]*order by candle\.time desc[\s\S]*limit \$6[\s\S]*\) as latest[\s\S]*order by time asc/,
   );
+  assert.match(calls[0]!.text, /candle\.source_provider in \('yahoo', 'legacy'\)/);
+  assert.match(calls[0]!.text, /reference\.source_provider in \('yahoo', 'legacy'\)/);
 
   const durable = await selectRangeCandles(db, 'stocks', 'AAPL', '1h', 1, 5_001);
   assert.equal(durable.length, 5_001);
   assert.equal(durable[0]!.time, 1);
   assert.equal(durable.at(-1)!.time, 5_001);
-  assert.doesNotMatch(calls[1]!.text, /\blimit\b/);
+  assert.doesNotMatch(calls[1]!.text, /limit \$\d/);
+});
+
+test('every persisted intraday candle selector filters Yahoo artifacts before pagination', async () => {
+  const calls: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      calls.push(text);
+      if (/count\(\*\)::int as count, min\(candle\.time\)/.test(text)) {
+        return { rowCount: 1, rows: [{ count: 0, min_time: null, max_time: null }] };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+
+  await selectLatestCandles(db, 'stocks', 'SKHY', '30m', 100, 10);
+  await selectLatestCandlesInRange(db, 'stocks', 'SKHY', '30m', 1, 100, 10);
+  await selectRangeCandles(db, 'stocks', 'SKHY', '30m', 1, 100);
+  await selectBounds(db, 'stocks', 'SKHY', '30m', 1, 100);
+  await selectBestCoveredCandleTime(db, 'stocks', ['SKHY'], '30m', 100);
+  await selectLatestMacdScreenCandlesForSymbols(db, 'stocks', ['SKHY'], '30m', 100, 10);
+  await selectLatestCandlesForSymbols(db, 'stocks', ['SKHY'], '30m', 100, 10);
+
+  assert.equal(calls.length, 7);
+  for (const text of calls) {
+    assert.match(text, /candle\.source_provider in \('yahoo', 'legacy'\)/);
+    assert.match(text, /reference\.source_provider in \('yahoo', 'legacy'\)/);
+    assert.match(text, /and not exists \(/);
+    assert.match(text, /mod\(reference\.time, 1800000\) =\s*mod\(candle\.time, 1800000\)/);
+    assert.doesNotMatch(text, /from public\.market_candles as sibling/);
+    const pageLimit = Math.max(text.lastIndexOf('limit $5'), text.lastIndexOf('limit $6'));
+    if (pageLimit !== -1) {
+      assert.ok(
+        text.indexOf("candle.source_provider in ('yahoo', 'legacy')") < pageLimit,
+        'the provider-qualified artifact predicate must run before the page limit',
+      );
+    }
+  }
+
+  calls.length = 0;
+  await selectLatestCandles(db, 'stocks', 'SKHY', '1d', 100, 10);
+  assert.doesNotMatch(calls[0]!, /source_provider/);
 });
 
 test('MACD revision reads use the venue/interval watermark and fail closed to zero', async () => {
@@ -154,7 +201,7 @@ test('MACD batch reads project only HLC tails and preserve requested symbols wit
     { symbol: 'MSFT', candles: [{ time: 200, high: 22, low: 19, close: 21 }] },
   ]);
   assert.deepEqual(calls[0]!.values, ['stocks', ['AAPL', 'MISSING', 'MSFT'], '1d', 500, 250]);
-  assert.match(calls[0]!.text, /select time, high, low, close/);
+  assert.match(calls[0]!.text, /select candle\.time, candle\.high, candle\.low, candle\.close/);
   assert.doesNotMatch(calls[0]!.text, /\bcandle\.(?:open|volume)\b/);
 });
 

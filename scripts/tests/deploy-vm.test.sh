@@ -341,6 +341,7 @@ printf '%s\n' 'SUPABASE_URL=http://10.20.30.40:8000' > "$admin_supabase_env_sour
   start_app_container blue ghcr.io/example/procharting-app:sha-test sha-test
 )
 assert_log_contains '--env SUPABASE_URL=http://kong:8000'
+assert_log_contains '--env PROCHARTS_PUBLIC_ORIGIN=https://procharts.thefiscalwire.com'
 
 printf '%s\n' \
   'SUPABASE_URL=http://10.20.30.40:8000' \

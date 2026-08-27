@@ -252,6 +252,7 @@ trap cleanup EXIT
     '  - name: procharting-app-config' \
     '    behavior: merge' \
     '    literals:' \
+    "      - PROCHARTS_PUBLIC_ORIGIN=https://$HOST" \
     "      - PROCHARTS_EXPECTED_SUPABASE_PROXY_TARGET=$SUPABASE_PROXY_TARGET"
 } > "$RENDER_DIR/kustomization.yaml"
 

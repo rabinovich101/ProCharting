@@ -8,7 +8,10 @@ PROJECT_ROOT=$(CDPATH= cd -- "$SUPABASE_DIR/../.." && pwd)
 RUNTIME_DIR="${PROCHARTING_SUPABASE_RUNTIME_DIR:-$SUPABASE_DIR/runtime}"
 MIGRATIONS_DIR="$SUPABASE_DIR/migrations"
 UPSTREAM_REPO="${SUPABASE_DOCKER_REPO:-https://github.com/supabase/supabase.git}"
-UPSTREAM_REF="${SUPABASE_DOCKER_REF:-master}"
+SUPPORTED_SUPABASE_DOCKER_REF="172a14fe34d623e2ddaad6156b1251b0990159e8"
+SUPPORTED_GOTRUE_IMAGE="supabase/gotrue:v2.189.0"
+UPSTREAM_REF="${SUPABASE_DOCKER_REF:-$SUPPORTED_SUPABASE_DOCKER_REF}"
+AUTH_POLICY_COMPOSE_FILE="$SUPABASE_DIR/docker-compose.auth-policy.yml"
 
 die() {
   echo "ERROR: $*" >&2
@@ -65,6 +68,165 @@ read_env_value() {
       exit
     }
   ' "$file"
+}
+
+kong_loopback_binding() {
+  key="$1"
+  default_port="$2"
+  configured_binding="$(read_env_value "$key" "$RUNTIME_DIR/.env" || true)"
+  [ -n "$configured_binding" ] || configured_binding="$default_port"
+
+  case "$configured_binding" in
+    127.0.0.1:*) port="${configured_binding#127.0.0.1:}" ;;
+    *) port="$configured_binding" ;;
+  esac
+  case "$port" in
+    ""|*[!0-9]*) die "$key must be a numeric port or an explicit 127.0.0.1:<port> binding." ;;
+  esac
+  [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "$key must be between 1 and 65535."
+
+  printf '127.0.0.1:%s\n' "$port"
+}
+
+auth_redirect_url() {
+  site_url="$(read_env_value SITE_URL "$RUNTIME_DIR/.env" || true)"
+  [ -n "$site_url" ] || die "Missing SITE_URL in $RUNTIME_DIR/.env."
+
+  # Accept conventional dotenv quoting but reject embedded or mismatched
+  # quotes. The normalized value is used only as data and is never evaluated.
+  case "$site_url" in
+    \"*\") site_url="${site_url#\"}" ; site_url="${site_url%\"}" ;;
+    \'*\') site_url="${site_url#\'}" ; site_url="${site_url%\'}" ;;
+  esac
+  case "$site_url" in
+    ""|*\"*|*\'*) die "SITE_URL contains invalid quoting." ;;
+  esac
+
+  # Redirect configuration is a security boundary. Accept one origin only,
+  # then derive the sole application recovery callback instead of carrying a
+  # free-form CSV or wildcard from the generated runtime.
+  site_url="${site_url%/}"
+  case "$site_url" in
+    https://*) scheme="https" ; site_authority="${site_url#https://}" ;;
+    http://*) scheme="http" ; site_authority="${site_url#http://}" ;;
+    *) die "SITE_URL must be an HTTPS origin (HTTP is allowed only for loopback development)." ;;
+  esac
+
+  case "$site_authority" in
+    ""|*/*|*\\*|*@*|*\?*|*\#*|*,*|*\**|*[[:space:]]*)
+      die "SITE_URL must be a single origin without userinfo, a path, query, or fragment: $site_url"
+      ;;
+  esac
+
+  site_host="$site_authority"
+  case "$site_authority" in
+    *:*)
+      site_host="${site_authority%:*}"
+      site_port="${site_authority##*:}"
+      case "$site_host" in *:*) die "SITE_URL does not support an IPv6 authority." ;; esac
+      case "$site_port" in
+        ""|*[!0-9]*) die "SITE_URL port must be numeric: $site_url" ;;
+      esac
+      [ "$site_port" -ge 1 ] && [ "$site_port" -le 65535 ] || \
+        die "SITE_URL port must be between 1 and 65535: $site_url"
+      ;;
+  esac
+  case "$site_host" in
+    ""|.*|*.|-*|*-|*..*|*[!A-Za-z0-9.-]*) die "SITE_URL has an invalid host: $site_url" ;;
+  esac
+
+  normalized_host="$(printf '%s' "$site_host" | tr '[:upper:]' '[:lower:]')"
+  if [ "$scheme" = "http" ]; then
+    case "$normalized_host" in
+      localhost|127.0.0.1) ;;
+      *) die "SITE_URL must use HTTPS outside loopback development: $site_url" ;;
+    esac
+  fi
+
+  printf '%s/auth/reset-password\n' "$site_url"
+}
+
+runtime_compose_files() {
+  configured_files="$(read_env_value COMPOSE_FILE "$RUNTIME_DIR/.env" || true)"
+  [ -n "$configured_files" ] || configured_files="docker-compose.yml"
+
+  printf '%s:%s\n' "$configured_files" "$AUTH_POLICY_COMPOSE_FILE"
+}
+
+auth_policy_status() {
+  ensure_runtime
+  require_cmd docker
+
+  redirect_url="$(auth_redirect_url)"
+  compose_files="$(runtime_compose_files)"
+  kong_http_binding="$(kong_loopback_binding KONG_HTTP_PORT 8000)"
+  kong_https_binding="$(kong_loopback_binding KONG_HTTPS_PORT 8443)"
+  auth_container="$({
+    cd "$RUNTIME_DIR"
+    COMPOSE_FILE="$compose_files" \
+      KONG_HTTP_PORT="$kong_http_binding" \
+      KONG_HTTPS_PORT="$kong_https_binding" \
+      PROCHARTING_AUTH_REDIRECT_URL="$redirect_url" \
+      docker compose ps -q auth
+  })"
+  kong_container="$({
+    cd "$RUNTIME_DIR"
+    COMPOSE_FILE="$compose_files" \
+      KONG_HTTP_PORT="$kong_http_binding" \
+      KONG_HTTPS_PORT="$kong_https_binding" \
+      PROCHARTING_AUTH_REDIRECT_URL="$redirect_url" \
+      docker compose ps -q kong
+  })"
+
+  [ -n "$auth_container" ] || die "Supabase Auth is not running. Start it before checking the live policy."
+  [ -n "$kong_container" ] || die "Supabase Kong is not running. Start it before checking the live policy."
+
+  container_environment="$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "$auth_container")"
+  auth_image="$(docker inspect --format='{{.Config.Image}}' "$auth_container")"
+  policy_ok=true
+
+  if [ "$auth_image" = "$SUPPORTED_GOTRUE_IMAGE" ]; then
+    echo "verified: Auth image is $SUPPORTED_GOTRUE_IMAGE"
+  else
+    echo "ERROR: live Auth image must be $SUPPORTED_GOTRUE_IMAGE; found: $auth_image" >&2
+    policy_ok=false
+  fi
+
+  for expected in \
+    "GOTRUE_DISABLE_SIGNUP=false" \
+    "GOTRUE_EXTERNAL_EMAIL_ENABLED=true" \
+    "GOTRUE_EXTERNAL_PHONE_ENABLED=false" \
+    "GOTRUE_JWT_EXP=3600" \
+    "GOTRUE_MAILER_AUTOCONFIRM=false" \
+    "GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED=true" \
+    "GOTRUE_MAILER_OTP_EXP=3600" \
+    "GOTRUE_PASSWORD_MIN_LENGTH=15" \
+    "GOTRUE_PASSWORD_HIBP_ENABLED=true" \
+    "GOTRUE_PASSWORD_HIBP_FAIL_CLOSED=true" \
+    "GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION=true" \
+    "GOTRUE_SMS_AUTOCONFIRM=false" \
+    "GOTRUE_URI_ALLOW_LIST=$redirect_url" \
+    "GOTRUE_RATE_LIMIT_HEADER=CF-Connecting-IP"
+  do
+    if printf '%s\n' "$container_environment" | grep -Fqx "$expected"; then
+      echo "verified: $expected"
+    else
+      echo "ERROR: live Auth policy does not contain $expected" >&2
+      policy_ok=false
+    fi
+  done
+
+  for container_port in 8000/tcp 8443/tcp; do
+    published_bindings="$(docker port "$kong_container" "$container_port" 2>/dev/null || true)"
+    if [ -z "$published_bindings" ] || printf '%s\n' "$published_bindings" | grep -Evq '^127\.0\.0\.1:[0-9]+$'; then
+      echo "ERROR: Kong $container_port must be published only on IPv4 loopback; found: ${published_bindings:-none}" >&2
+      policy_ok=false
+    else
+      echo "verified: Kong $container_port is loopback-only"
+    fi
+  done
+
+  [ "$policy_ok" = true ] || die "Supabase Auth must be recreated with the committed policy."
 }
 
 oauth_status() {
@@ -167,8 +329,8 @@ NODE
     echo "Add that URI in Google Cloud Console before testing production Google sign-in." >&2
   fi
 
-  echo "Recreate the Auth container for the change to take effect:"
-  echo "  cd $RUNTIME_DIR && docker compose up -d --force-recreate --no-deps auth"
+  echo "Apply the Auth policy for the change to take effect:"
+  echo "  PROCHARTING_SUPABASE_RUNTIME_DIR=$RUNTIME_DIR sh $SCRIPT_DIR/supabase.sh apply-auth-policy"
 }
 
 import_resend_smtp() {
@@ -239,8 +401,8 @@ import_resend_smtp() {
   echo "SMTP user: resend"
   echo "SMTP sender: $sender_name <$sender_email>"
   echo "SMTP password: configured (not printed)."
-  echo "Recreate the Auth container for the change to take effect:"
-  echo "  cd $RUNTIME_DIR && docker compose up -d --force-recreate --no-deps auth"
+  echo "Apply the Auth policy for the change to take effect:"
+  echo "  PROCHARTING_SUPABASE_RUNTIME_DIR=$RUNTIME_DIR sh $SCRIPT_DIR/supabase.sh apply-auth-policy"
 }
 
 fetch_official_docker_bundle() {
@@ -316,9 +478,17 @@ install_runtime() {
 
 run_runtime() {
   ensure_runtime
+  redirect_url="$(auth_redirect_url)"
+  compose_files="$(runtime_compose_files)"
+  kong_http_binding="$(kong_loopback_binding KONG_HTTP_PORT 8000)"
+  kong_https_binding="$(kong_loopback_binding KONG_HTTPS_PORT 8443)"
   (
     cd "$RUNTIME_DIR"
-    sh run.sh "$@"
+    COMPOSE_FILE="$compose_files" \
+      KONG_HTTP_PORT="$kong_http_binding" \
+      KONG_HTTPS_PORT="$kong_https_binding" \
+      PROCHARTING_AUTH_REDIRECT_URL="$redirect_url" \
+      sh run.sh "$@"
   )
 }
 
@@ -363,7 +533,9 @@ case "${1:-help}" in
     ;;
   restart)
     shift
-    run_runtime restart "$@"
+    # Compose `restart` preserves the old container environment and port
+    # bindings. Recreate instead so committed policy changes always take effect.
+    run_runtime recreate "$@"
     ;;
   status|ps)
     shift
@@ -372,6 +544,17 @@ case "${1:-help}" in
   logs)
     shift
     run_runtime logs "$@"
+    ;;
+  apply-auth-policy)
+    shift
+    [ "$#" -eq 0 ] || die "apply-auth-policy does not accept arguments."
+    run_runtime recreate kong auth
+    auth_policy_status
+    ;;
+  auth-policy-status)
+    shift
+    [ "$#" -eq 0 ] || die "auth-policy-status does not accept arguments."
+    auth_policy_status
     ;;
   oauth-status)
     shift
@@ -405,9 +588,11 @@ Commands:
   install [--force]  Fetch official Supabase Docker files and generate local secrets.
   start              Start Supabase with Docker Compose.
   stop               Stop Supabase.
-  restart            Restart the stack or selected services.
+  restart            Recreate the stack or selected services so policy changes apply.
   status             Show service status.
   logs [service]     Follow logs.
+  apply-auth-policy  Recreate Kong/Auth with the committed ingress and credential policy.
+  auth-policy-status Verify the policy on the running Auth container.
   oauth-status [url] [anon-key]
                      Print non-secret Auth settings, including enabled providers.
   import-google-oauth <client-secret.json>
@@ -420,7 +605,7 @@ Commands:
 
 Environment:
   SUPABASE_DOCKER_REPO      Override upstream repo.
-  SUPABASE_DOCKER_REF       Override upstream branch/tag/commit. Default: master.
+  SUPABASE_DOCKER_REF       Override the pinned upstream commit (compatibility testing only).
   PROCHARTING_SITE_URL      Auth site URL. Default: http://localhost:3000.
   SUPABASE_PUBLIC_URL       Public Supabase URL. Default: http://localhost:8000.
   API_EXTERNAL_URL          Auth/API external URL. Default: http://localhost:8000.

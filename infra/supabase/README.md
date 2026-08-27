@@ -9,6 +9,7 @@ to Supabase.
 
 ```text
 infra/supabase/
+├── docker-compose.auth-policy.yml # Committed GoTrue security policy
 ├── migrations/          # ProCharting-owned database schema
 ├── scripts/             # Thin wrappers around the Supabase Docker runtime
 └── runtime/             # Ignored generated copy of upstream supabase/docker
@@ -25,7 +26,8 @@ sh infra/supabase/scripts/supabase.sh install
 
 The installer:
 
-- fetches the official Supabase `docker/` bundle into `infra/supabase/runtime`;
+- fetches the official Supabase `docker/` bundle at the repository-pinned,
+  reviewed commit into `infra/supabase/runtime`;
 - copies `.env.example` to `runtime/.env`;
 - generates local JWT/API/dashboard/Postgres secrets;
 - sets local URLs for this project:
@@ -43,6 +45,17 @@ sh infra/supabase/scripts/supabase.sh migrate
 sh infra/supabase/scripts/supabase.sh logs
 sh infra/supabase/scripts/supabase.sh stop
 ```
+
+The wrapper always layers `docker-compose.auth-policy.yml` after the generated
+upstream Compose files. Use this wrapper for lifecycle operations; invoking
+`runtime/run.sh` or `docker compose` directly omits the project-owned Auth
+policy unless the same override is supplied explicitly.
+
+`restart` deliberately recreates containers rather than using Compose's plain
+restart operation. A plain restart retains old environment values and published
+ports, while recreation reapplies the committed Auth policy and loopback-only
+Kong bindings. `auth-policy-status` also verifies that the live Auth container
+uses the pinned `supabase/gotrue:v2.189.0` image.
 
 After `start`, access self-hosted Supabase through the local gateway at
 `http://localhost:8000`. Studio credentials are generated in
@@ -84,12 +97,104 @@ PROCHARTING_SUPABASE_RUNTIME_DIR=/home/ooo/procharts-supabase/runtime \
   sh infra/supabase/scripts/supabase.sh import-resend-smtp
 ```
 
-Then recreate Auth so it receives the new SMTP values:
+Then recreate Auth through the project wrapper so it receives both the new
+SMTP values and the committed security policy:
 
 ```sh
-cd /home/ooo/procharts-supabase/runtime
-docker compose up -d --force-recreate --no-deps auth
+PROCHARTING_SUPABASE_RUNTIME_DIR=/home/ooo/procharts-supabase/runtime \
+  sh infra/supabase/scripts/supabase.sh apply-auth-policy
 ```
+
+## Password and Recovery Policy
+
+`docker-compose.auth-policy.yml` and the same-origin Next.js proxy jointly
+enforce the credential boundary, rather than relying only on browser
+validation:
+
+- public signup and password-update requests must pass the full application
+  policy: at least 15 Unicode code points, no more than 72 UTF-8 bytes, and the
+  published context, variety, sequence, and repetition checks;
+- GoTrue independently rejects credentials shorter than 15 bytes and retains
+  the 72-byte bcrypt ceiling;
+- Have I Been Pwned password screening is enabled and fails closed when the
+  breach lookup cannot complete;
+- email signup is enabled, email confirmation is required, and public signup is
+  not disabled;
+- recovery links and email OTPs expire after 3,600 seconds;
+- access JWTs expire after 3,600 seconds;
+- password changes require reauthentication and send a security notification;
+- phone signup and SMS auto-confirmation remain disabled;
+- the GoTrue redirect allow-list contains `<SITE_URL>/auth/reset-password`, and
+  the Next.js proxy accepts that exact recovery path only;
+- `/token` rate limits key clients by `CF-Connecting-IP`.
+
+The wrapper derives the intended recovery URL from the runtime's existing
+`SITE_URL`; it rejects userinfo, backslashes, malformed ports/hosts, and values
+with a path, query, fragment, wildcard, or CSV entry. HTTP is accepted only for
+loopback development. Production therefore requires this exact HTTPS origin in
+its ignored runtime configuration:
+
+```sh
+SITE_URL=https://procharts.thefiscalwire.com
+```
+
+Apply the policy on the production VM without editing or copying generated
+Compose files:
+
+```sh
+PROCHARTING_SUPABASE_RUNTIME_DIR=/home/ooo/procharts-supabase/runtime \
+  sh infra/supabase/scripts/supabase.sh apply-auth-policy
+```
+
+The command recreates Kong and Auth, waits for them to become healthy, and
+verifies the image, every effective policy value, and Kong's live host
+bindings. Re-run the read-only check at any time with:
+
+```sh
+PROCHARTING_SUPABASE_RUNTIME_DIR=/home/ooo/procharts-supabase/runtime \
+  sh infra/supabase/scripts/supabase.sh auth-policy-status
+```
+
+Fail-closed HIBP checks deliberately reject a signup or password change while
+the breach service is unavailable. Alert on repeated Auth errors before
+changing that policy; weakening it is a reviewed security decision, not an
+availability workaround. The Auth container therefore needs outbound HTTPS
+access to the HIBP password-range service.
+
+After a successful password reset, global sign-out revokes refresh tokens; an
+access JWT already issued to a client can remain valid until its 3,600-second
+expiry. Treat signing-key rotation as an incident-response action rather than
+part of routine password recovery.
+
+`CF-Connecting-IP` is trustworthy only in the supported production topology:
+Cloudflare Tunnel connects to loopback-only Caddy, then the request crosses the
+app proxy and Kong. The wrapper converts the generated numeric Kong ports to
+`127.0.0.1:<port>`, rejects non-loopback explicit bindings, and makes
+`auth-policy-status` fail when either live Kong listener is not loopback-only.
+Do not invoke the generated runtime directly, expose Kong/Auth on a public
+bypass route, or replace the rate-limit header with a client-controlled value.
+A different ingress topology must overwrite and trust its own canonical
+client-IP header before this policy is changed.
+
+The full password policy and exact recovery redirect are authoritative only in
+the supported topology: browsers use the app origin for `SUPABASE_PUBLIC_URL`,
+Next.js proxies `/auth/v1/*` to loopback Kong, and Kong/Auth have no public
+bypass. GoTrue treats same-host redirects more broadly than a literal URI-list
+comparison, so its allow-list alone is not the exact-path control. A browser
+configured to call an external Supabase URL directly bypasses the Next.js
+policy middleware and is not a supported production deployment for these
+controls.
+
+CAPTCHA is a required launch control for auth endpoints exposed to untrusted
+public traffic, but it cannot be enabled safely from this repository alone.
+Choose hCaptcha or Turnstile, provision that provider's secret and site key,
+render its challenge in the auth UI, and pass the returned CAPTCHA token with
+the corresponding Supabase Auth requests. Only then set the server-only
+`GOTRUE_SECURITY_CAPTCHA_ENABLED`, `GOTRUE_SECURITY_CAPTCHA_PROVIDER`, and
+`GOTRUE_SECURITY_CAPTCHA_SECRET` values. Enabling GoTrue CAPTCHA without the
+matching browser integration would reject legitimate signup, login, and
+password-recovery requests, so the committed override intentionally does not
+invent or enable those credentials.
 
 ## OAuth Provider Status
 
@@ -126,10 +231,11 @@ PROCHARTING_SUPABASE_RUNTIME_DIR=/home/ooo/procharts-supabase/runtime \
   sh infra/supabase/scripts/supabase.sh import-google-oauth ./client_secret_*.json
 ```
 
-Then recreate the Auth container from `/home/ooo/procharts-supabase/runtime`:
+Then recreate Auth through the project wrapper:
 
 ```sh
-docker compose up -d --force-recreate --no-deps auth
+PROCHARTING_SUPABASE_RUNTIME_DIR=/home/ooo/procharts-supabase/runtime \
+  sh infra/supabase/scripts/supabase.sh apply-auth-policy
 ```
 
 The matching Docker Compose passthrough must include

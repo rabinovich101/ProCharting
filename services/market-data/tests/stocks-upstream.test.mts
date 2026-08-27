@@ -13,6 +13,7 @@ import {
   isAlpacaCandleSettled,
   mergeStockCandleSources,
   normalizeAlpacaCandle,
+  omitYahooIntradayLiveQuote,
   parseAlpacaPage,
   parseYahooCandles,
   supportsAlpacaIntradayHistory,
@@ -79,6 +80,150 @@ test('parseYahooCandles converts seconds to sorted millisecond candles', () => {
   assert.equal(candles[0]!.high, 2);
   assert.equal(candles[0]!.low, 0);
   assert.equal(candles[0]!.volume, 1000);
+});
+
+test('SKHY 30m omits Yahoo terminal live-quote time before persistence', () => {
+  const payload = {
+    chart: {
+      result: [
+        {
+          meta: { regularMarketTime: 1_787_851_395 },
+          timestamp: [1_787_847_200, 1_787_850_000, 1_787_851_395],
+          indicators: {
+            quote: [
+              {
+                open: [161.49, 161.1399, 160.94],
+                high: [161.88, 161.22, 160.94],
+                low: [160.63, 160.7599, 160.94],
+                close: [160.82, 160.8801, 160.94],
+                volume: [506_462, 264_631, 0],
+              },
+            ],
+          },
+        },
+      ],
+      error: null,
+    },
+  };
+
+  const candles = parseYahooCandles(payload, 'SKHY', '30m');
+
+  assert.deepEqual(
+    candles.map((candle) => candle.time),
+    [1_787_847_200_000, 1_787_850_000_000],
+  );
+  assert.equal(candles.at(-1)!.close, 160.8801);
+});
+
+test('successive Yahoo quote clocks cannot mint intraday candle keys', () => {
+  const realCandles = [
+    {
+      time: Date.parse('2026-08-27T16:30:00Z'),
+      open: 160,
+      high: 162,
+      low: 159,
+      close: 161,
+      volume: 10,
+    },
+    {
+      time: Date.parse('2026-08-27T17:00:00Z'),
+      open: 161,
+      high: 163,
+      low: 160,
+      close: 162,
+      volume: 20,
+    },
+  ];
+
+  for (let poll = 0; poll < 50; poll += 1) {
+    const regularMarketTime = Date.parse('2026-08-27T17:20:01Z') + poll * 10_000;
+    const rows = omitYahooIntradayLiveQuote(
+      [
+        ...realCandles,
+        {
+          time: regularMarketTime,
+          open: 161.05,
+          high: 161.05,
+          low: 161.05,
+          close: 161.05,
+          volume: 0,
+        },
+      ],
+      '30m',
+      regularMarketTime / 1000,
+    );
+    assert.deepEqual(rows, realCandles, `poll ${poll} must keep the two real bucket keys`);
+  }
+});
+
+test('Yahoo intraday live-row detection uses the terminal quote signature without US assumptions', () => {
+  const indiaSessionRows = [
+    {
+      time: Date.parse('2026-08-27T03:45:00Z'),
+      open: 100,
+      high: 102,
+      low: 99,
+      close: 101,
+      volume: 10,
+    },
+    {
+      time: Date.parse('2026-08-27T04:15:00Z'),
+      open: 101,
+      high: 103,
+      low: 100,
+      close: 102,
+      volume: 20,
+    },
+  ];
+  const offPhaseTime = Date.parse('2026-08-27T04:26:17Z');
+  const offPhase = { time: offPhaseTime, open: 102, high: 104, low: 101, close: 103, volume: 30 };
+
+  assert.deepEqual(
+    omitYahooIntradayLiveQuote([...indiaSessionRows, offPhase], '30m', offPhaseTime),
+    [...indiaSessionRows, offPhase],
+    'a non-flat OHLCV row is not the Yahoo quote artifact even when it is off-phase',
+  );
+
+  const onPhaseTime = Date.parse('2026-08-27T04:45:00Z');
+  const onPhase = { time: onPhaseTime, open: 102, high: 102, low: 102, close: 102, volume: 0 };
+  assert.deepEqual(
+    omitYahooIntradayLiveQuote([...indiaSessionRows, onPhase], '30m', onPhaseTime),
+    indiaSessionRows,
+    'the flat zero-volume signature proves a terminal quote even at a market-close boundary',
+  );
+
+  const onPhaseTrade = { ...onPhase, high: 103, close: 103, volume: 40 };
+  assert.deepEqual(
+    omitYahooIntradayLiveQuote([...indiaSessionRows, onPhaseTrade], '30m', onPhaseTime),
+    [...indiaSessionRows, onPhaseTrade],
+    'a real on-phase OHLCV row matching regularMarketTime stays eligible for upsert',
+  );
+});
+
+test('Yahoo live-row detection fails open for missing metadata and non-intraday intervals', () => {
+  const rows = [
+    {
+      time: Date.parse('2026-08-24T04:00:00Z'),
+      open: 100,
+      high: 110,
+      low: 95,
+      close: 105,
+      volume: 100,
+    },
+    {
+      time: Date.parse('2026-08-27T17:26:17Z'),
+      open: 105,
+      high: 108,
+      low: 104,
+      close: 107,
+      volume: 20,
+    },
+  ];
+
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '30m', undefined), rows);
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '30m', Number.NaN), rows);
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '1d', rows.at(-1)!.time), rows);
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '1w', rows.at(-1)!.time), rows);
 });
 
 test('parseYahooCandles drops bars with null prices', () => {

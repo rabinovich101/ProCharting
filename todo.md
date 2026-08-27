@@ -376,3 +376,219 @@ configuration using DevOps best practices.
   Independent re-review found no remaining correctness, security, or CI findings.
 - Removed the test containers, isolated database/network, browser screenshots, validation images,
   Python bytecode, temporary dependencies, and task-created Docker build cache.
+
+---
+
+# Enterprise email authentication and password recovery
+
+## Goal
+
+Extend the existing Supabase account boundary with production-grade email/password signup and
+login, forgot-password delivery, a secure password generator, and a dedicated password-reset
+route. Preserve Google/GitHub OAuth, the current session lifecycle, and every existing account
+gate while making the experience feel native to ProCharting's professional market terminal.
+
+## Investigation and architecture decisions
+
+- The app already has one shared, memoized Supabase browser client and one auth-state lifecycle.
+  Email credentials, confirmation, recovery links, password hashing, sessions, and identity records
+  must remain owned by Supabase Auth; no custom password table or server-side credential endpoint
+  will be introduced.
+- `AuthDialog` is the only shared guest entry surface used by the chart, scanner, and backtester.
+  It will own login, signup, and forgot-password interaction states without widening the public
+  `AuthMode` contract used throughout the chart shell.
+- Recovery links need a real same-origin destination. `/auth/reset-password` will wait for the
+  Supabase recovery session, enforce the same new-password policy, update the credential through
+  `supabase.auth.updateUser`, then end the recovery session and guide the user back to sign in.
+- Signup and reset enforce at least 15 Unicode code points and at most 72 UTF-8 bytes, with
+  common-term, personal-context, repetition, sequence, and character-variety checks. Login stays
+  permissive for existing accounts. The generator uses Web Crypto with rejection sampling and a
+  secure shuffle; `Math.random` is not acceptable for credentials.
+- Forgot-password completion copy stays account-enumeration-safe. It says a link was sent *if* an
+  account exists and never confirms whether the submitted address is registered.
+- The existing Playwright harness points Supabase at the local test origin, so auth requests can be
+  intercepted and contract-tested without contacting a real account or external project.
+
+## Design direction
+
+- **Subject / audience / job:** a secure identity gateway for active traders; let a guest enter or
+  recover the market workspace with minimal doubt and no loss of chart context.
+- **Palette:** Ledger ink `#150f23`, Vault violet `#1f1633`, Control violet `#362d59`, Signal lime
+  `#c2ef4e`, Risk pink `#fa7faa`, and Focus blue `#9dc1f5`, all through the existing theme tokens.
+- **Type:** Rubik for interface hierarchy and actions; Geist Mono/Monaco only for compact security
+  state labels and password-policy telemetry. No new font payload.
+- **Layout:** the established modal shell remains the anchor, with provider access first, a precise
+  email form second, and a bounded security-control panel revealed only when a password is being
+  created.
+
+  ```text
+  +--------------------------------------------------+
+  | SECURE ACCOUNT ACCESS                    [close] |
+  | Create your trading workspace                    |
+  +--------------------------------------------------+
+  | [ Google ]                 [ GitHub ]             |
+  | -------------------- OR EMAIL ------------------ |
+  | Name                                             |
+  | Email                                            |
+  | Password                              [show]      |
+  | + SECURITY STANDARD ----- [generate] [copy] +   |
+  | | live readiness rail + actionable checks    |   |
+  | +---------------------------------------------+   |
+  +--------------------------------------------------+
+  | Log in instead                         Sign up   |
+  +--------------------------------------------------+
+  ```
+
+- **Signature:** a live security-standard rail whose state, checklist, generator, and submission
+  gate all derive from the same policy report. It borrows the language of a trading risk control,
+  making the auth surface specific to ProCharting rather than decorative.
+- **Self-critique:** an oversized marketing hero, glass gradients, or a second palette would feel
+  generic and would compete with the chart. The revised direction spends its visual emphasis on
+  the truthful security rail and keeps the rest compact, restrained, and consistent with the
+  existing Sentry-inspired terminal grammar.
+
+## Checklist
+
+- [x] Extract and unit-test the password policy, safe auth-error copy, and Web Crypto generator.
+- [x] Upgrade `AuthDialog` with accessible email login/signup, show/hide and copy controls,
+      generator guidance, mode switching, and account-safe forgot-password delivery.
+- [x] Add the dedicated `/auth/reset-password` recovery experience with session validation,
+      confirmation, shared password policy, password update, and safe completion/error states.
+- [x] Add responsive enterprise auth styling, visible focus/status states, reduced-motion behavior,
+      and small-viewport containment without changing unrelated chart CSS.
+- [x] Extend Playwright coverage for request payloads, weak/strong passwords, generator behavior,
+      email sign-in/signup, forgot password, reset completion, keyboard access, and mobile layout.
+- [x] Document the recovery redirect/operator contract and update `ARCHITECTURE.md` with the new
+      auth states and security boundaries.
+- [x] Run focused unit tests, typecheck, lint, production build, and the proportional app suite.
+- [x] Validate desktop and mobile flows with Playwright plus a separate devtools/CDP inspection;
+      remove every task-created screenshot, trace, and temporary server artifact.
+- [x] Review only the task diff, complete this review section, commit, push, and confirm a clean
+      auth-owned diff.
+
+## Review
+
+- Added email/password login and signup to the existing shared account dialog without replacing
+  Google/GitHub OAuth or creating a second session lifecycle. Signup uses one shared password
+  report for field guidance, submission enforcement, and the Web Crypto generator; existing-account
+  login deliberately remains compatible with legacy passwords.
+- Added enumeration-safe forgot-password delivery and an isolated `/auth/reset-password` client.
+  Recovery credentials are captured before hydration, removed from the URL and history, validated
+  with a non-persistent client, and followed by global refresh-session revocation after the password
+  changes. Analytics never runs on auth routes or while callback material is present.
+- Enforced the same new-password and canonical recovery-destination contracts at the same-origin
+  Supabase proxy, bounded public auth bodies and request durations, and documented the required
+  production origin. The self-hosted GoTrue policy is pinned, email confirmation and HIBP checks are
+  enabled, phone auth is disabled, and CAPTCHA remains an explicit pre-public-launch credential/UI
+  integration gate.
+- Added production-responsive auth styling with modal isolation, focus containment/restoration,
+  reduced motion, visible state feedback, fixed modal chrome, and 320px containment. A dedicated
+  desktop/mobile CDP pass found no current console/page errors, 4xx/5xx requests, horizontal
+  overflow, or recovery credentials in the URL.
+- Final verification passed the password and middleware/public-config tests, TypeScript, ESLint,
+  the production Next build, the proportional app suite, infrastructure validation, and 15/15
+  focused Playwright auth cases. The broader signed-out chart run retained its passing auth case;
+  its unrelated indicator, price-scale, drawing-tool, and legacy-selector failures were not changed
+  in this task.
+
+---
+
+# Yahoo intraday live-quote candle pollution
+
+## Goal
+
+Stop Yahoo's terminal intraday live-quote observation from being persisted as a new candle on every
+poll, remove the already-stored artifacts, and verify that charts, indicators, alerts, scans,
+backtests, exports, and MCP consumers all see the same canonical series. The reported regression is
+`SKHY` on Nasdaq at `30m`, where repeated zero-volume rows flatten price, RSI, and MACD after the
+last real bar.
+
+## Investigation and architecture decisions
+
+- A captured Yahoo `SKHY` `30m` response contains valid bucket-start candles followed by one extra
+  row at `meta.regularMarketTime`. The extra timestamp is the live trade clock, not a 30-minute
+  bucket start; a later poll therefore creates a different database primary key.
+- The service already solved the equivalent weekly/monthly failure with calendar
+  canonicalization. Intraday data needs a narrower rule: only the chronologically last Yahoo row
+  whose time exactly matches `regularMarketTime`, whose OHLC values are equal, and whose volume is
+  exactly zero is omitted before persistence. Daily, weekly, and monthly behavior stays unchanged.
+- A captured closed Tokyo-market response proves that the synthetic row can land on a valid candle
+  phase, so phase mismatch is not required at the provider boundary. For legacy rows without Yahoo
+  metadata, every observed interval phase is inferred from non-flat Yahoo/legacy bucket starts
+  rather than server-local time or a US-only epoch assumption. This preserves split sessions,
+  non-US sessions, DST, half days, and Yahoo's 09:30 hourly anchor.
+- Old rows no longer carry the Yahoo response metadata. Every persisted-candle SQL selector now
+  removes only the conservative legacy signature before pagination: Yahoo/legacy flat,
+  zero-volume rows outside every phase established by non-flat Yahoo/legacy provider rows. A
+  known-phase row remains visible even beside a proven artifact because it cannot be distinguished
+  from a legitimate no-trade candle without the original metadata. The source-qualified predicate
+  leaves external and Alpaca SIP rows untouched and has no over-read cap, so arbitrary pollution
+  cannot displace real history. An auditable SQL migration applies the same rule to the shared lake.
+- Filtering belongs in the market-data boundary before caching, persistence, chart indicators,
+  alerts, or export logic. No renderer or indicator-specific workaround will be added.
+- Existing unrelated email-authentication edits in the shared worktree must remain untouched; this
+  task will stage and commit only its own paths.
+
+## Checklist
+
+- [x] Add pure Yahoo intraday live-row detection/canonicalization with captured SKHY regression
+      coverage across repeated polls, on-phase rows, malformed metadata, and higher intervals.
+- [x] Apply the guard in the Yahoo provider adapter before aggregation and persistence without
+      changing daily, weekly, monthly, Alpaca, or crypto behavior.
+- [x] Add a provider-qualified SQL legacy guard before every persisted-candle page limit so any
+      number of already-stored artifacts cannot displace real history in charts, scans, or tests.
+- [x] Add an auditable, replay-safe migration that removes positively identified stored Yahoo
+      intraday artifacts for every affected symbol/timeframe and documents deployment ordering.
+- [x] Extend market-data tests for legacy rows, legitimate flat/zero-volume bars, global interval
+      phases, empty/short series, and unchanged weekly/monthly canonicalization.
+- [x] Update `ARCHITECTURE.md` with the intraday provider invariant, read guard, remediation path,
+      and downstream-consumer impact.
+- [x] Run focused market-data tests, the proportional service suite, typecheck, lint, and production
+      build; inspect only task-owned diffs.
+- [x] Reproduce `SKHY` `30m` in the browser, verify price/RSI/MACD no longer flatline, sample other
+      stock intervals/symbols, and inspect console, network, and devtools output.
+- [x] Remove task-created browser screenshots, recordings, traces, and temporary server artifacts.
+- [x] Complete the review below, commit only task-owned files, push the branch, and report any
+      pre-existing worktree changes that prevent the repository itself from being globally clean.
+
+## Review
+
+- Fixed the root cause at Yahoo's provider boundary: the parser now drops only a terminal intraday
+  row whose timestamp exactly matches `meta.regularMarketTime` and whose OHLC is flat with zero
+  volume. The guard covers Yahoo's `1m`, `5m`, `15m`, `30m`, and `1h` source intervals before
+  aggregation or persistence; daily and calendar-period behavior is unchanged.
+- Added one provider-qualified legacy predicate to all seven persisted candle selectors. It runs
+  before pagination, preserves `external` and `alpaca_sip` rows, and removes off-phase Yahoo/legacy
+  flat-zero rows only when their phase matches no non-flat provider row. Ambiguous known-phase flat
+  rows deliberately survive, even beside a proven artifact, and split-session hourly phases remain
+  valid. The prior bounded intraday over-read was removed because SQL now handles arbitrary artifact
+  depth.
+- Added migration `025_market_candles_intraday_live_quote_cleanup.sql`. It copies each positively
+  identified row and its `off_phase` reason to an RLS-protected audit table atomically with deletion.
+  The delete rechecks the exact classified row version so a concurrent provider correction cannot be
+  removed. The migration marks pre-final audit rows for a one-time multi-phase recheck, restores a
+  legitimate alternate-phase row only when current non-flat candles prove that phase, and
+  conflict-safely restores historical `poll_cluster` rows because those rows are ambiguous. A
+  disposable PostgreSQL integration fixture covers legacy scalar-phase recovery, unproven-row
+  quarantine, exact replay, split sessions, and provider-correction conflicts. The larger real
+  PostgreSQL run removed 25,002 artifacts, preserved 105 valid/provider-protected rows, and removed
+  zero rows on replay; a deliberately blocked concurrent Alpaca correction also survived without a
+  false audit entry.
+- Added regression coverage for the captured SKHY response, 50 successive quote clocks, non-US
+  sessions, malformed/missing metadata, every affected interval, all seven SQL selectors, external
+  provider preservation, an adjacent legitimate known-phase flat candle, split-session hourly phase
+  sets, and more than 25,000 stored artifacts. The full market-data suite passes 243 of 244 tests,
+  with zero failures and one platform skip; its TypeScript build and targeted Prettier check also
+  pass.
+- Repository typecheck, workspace production build, and the standalone Next.js production build
+  pass. The root lint command was run and remains blocked by 108 existing `scanner-core`
+  configuration/source errors plus one constant-condition error in the unrelated concurrently
+  edited auth middleware; no lint finding points at this task's files.
+- Browser/devtools verification rendered SKHY `30m` with live candles and non-flat price, RSI, and
+  MACD. Its 440-candle browser response and persisted database series both contained zero off-phase
+  flat-zero rows; all chart/SSE requests returned 200 and the console had no page errors. Page-load
+  profiling reported 63.2 ms TTFB, 532 ms LCP, 160 ms FCP, and 0.08 CLS. Sampled Yahoo data for AAPL
+  `1m`, NVDA `5m`, SPY `15m`, `^GSPC` `30m`, SHOP.TO `30m`, and 7203.T `1h` contained zero matching
+  artifacts, and a separate live-provider audit covered 35 symbol/interval combinations.
+- Closed the browser and local services, removed the disposable PostgreSQL container and screenshot,
+  confirmed ports 3100/8091/55440 are closed, and left `.env` unchanged.

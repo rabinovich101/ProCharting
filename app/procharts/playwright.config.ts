@@ -38,6 +38,7 @@ export default defineConfig({
         process.env.PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY === '1' ? '1' : '0',
       PROCHARTS_ADMIN_PASSWORD: 'test-password',
       PROCHARTS_ADMIN_USERNAME: 'test-admin',
+      PROCHARTS_PUBLIC_ORIGIN: E2E_BASE_URL,
       SUPABASE_SERVICE_ROLE_KEY: '',
       SUPABASE_URL: '',
     },
