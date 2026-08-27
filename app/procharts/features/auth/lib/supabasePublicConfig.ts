@@ -1,3 +1,5 @@
+import { readCanonicalAuthOrigin } from '@/features/auth/lib/authOrigins';
+
 /**
  * The Supabase values the browser needs, resolved at request time rather than
  * frozen into the bundle.
@@ -17,13 +19,13 @@ export interface SupabasePublicConfig {
 }
 
 /**
- * Server-side read. The unprefixed names are listed first and are what
- * production should set: Next never rewrites them, so they are unambiguously
- * run-time. The `NEXT_PUBLIC_*` names stay supported because local dev, the e2e
- * harness and the Docker evaluation compose file all already set them.
+ * Server-side read. Production deliberately publishes the explicit app origin,
+ * so browser Auth traffic must traverse the same-origin middleware proxy. The
+ * configured Supabase URL remains available to development, where a direct
+ * local gateway is useful and the production trust boundary is not active.
  */
 export const readSupabasePublicConfig = (): SupabasePublicConfig | null => {
-  const url = firstNonEmpty(
+  const configuredUrl = firstNonEmpty(
     process.env.SUPABASE_PUBLIC_URL,
     process.env.NEXT_PUBLIC_SUPABASE_URL,
   );
@@ -32,6 +34,13 @@ export const readSupabasePublicConfig = (): SupabasePublicConfig | null => {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   );
+
+  const url =
+    process.env.NODE_ENV === 'production'
+      ? readCanonicalAuthOrigin(process.env.PROCHARTS_PUBLIC_ORIGIN, {
+          allowLoopbackHttp: true,
+        })
+      : configuredUrl;
 
   return url && publishableKey ? { url, publishableKey } : null;
 };

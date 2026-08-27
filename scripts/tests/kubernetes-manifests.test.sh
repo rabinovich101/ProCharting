@@ -218,6 +218,7 @@ def app_config_and_reference(path: str) -> tuple[str, str]:
     assert re.fullmatch(r"procharting-app-config-[a-z0-9]{10}", name), name
     assert config["data"]["PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY"] == "1"
     assert config["data"]["BACKTESTER_TRUSTED_CLIENT_IP_HEADER"] == "x-real-ip"
+    assert config["data"]["PROCHARTS_PUBLIC_ORIGIN"] == "https://charts.test.example"
     app_container = deployment["spec"]["template"]["spec"]["containers"][0]
     references = app_container["envFrom"]
     reference = next(item["configMapRef"]["name"] for item in references if "configMapRef" in item)

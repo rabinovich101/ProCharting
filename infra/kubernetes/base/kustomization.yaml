@@ -18,6 +18,9 @@ configMapGenerator:
       - SCANNER_URL=http://scanner:8090
       - BACKTESTER_TRUSTED_CLIENT_IP_HEADER=x-real-ip
       - PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY=1
+      # Public Auth writes must traverse the same-origin Next.js policy proxy.
+      # The production renderer replaces this placeholder with the Ingress host.
+      - PROCHARTS_PUBLIC_ORIGIN=https://charts.example.com
       # Next.js freezes this destination at image build time. The app startup
       # guard refuses an image built for a different public HTTPS gateway.
       - PROCHARTS_EXPECTED_SUPABASE_PROXY_TARGET=https://supabase.example.com

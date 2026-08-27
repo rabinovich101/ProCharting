@@ -376,3 +376,119 @@ configuration using DevOps best practices.
   Independent re-review found no remaining correctness, security, or CI findings.
 - Removed the test containers, isolated database/network, browser screenshots, validation images,
   Python bytecode, temporary dependencies, and task-created Docker build cache.
+
+---
+
+# Enterprise email authentication and password recovery
+
+## Goal
+
+Extend the existing Supabase account boundary with production-grade email/password signup and
+login, forgot-password delivery, a secure password generator, and a dedicated password-reset
+route. Preserve Google/GitHub OAuth, the current session lifecycle, and every existing account
+gate while making the experience feel native to ProCharting's professional market terminal.
+
+## Investigation and architecture decisions
+
+- The app already has one shared, memoized Supabase browser client and one auth-state lifecycle.
+  Email credentials, confirmation, recovery links, password hashing, sessions, and identity records
+  must remain owned by Supabase Auth; no custom password table or server-side credential endpoint
+  will be introduced.
+- `AuthDialog` is the only shared guest entry surface used by the chart, scanner, and backtester.
+  It will own login, signup, and forgot-password interaction states without widening the public
+  `AuthMode` contract used throughout the chart shell.
+- Recovery links need a real same-origin destination. `/auth/reset-password` will wait for the
+  Supabase recovery session, enforce the same new-password policy, update the credential through
+  `supabase.auth.updateUser`, then end the recovery session and guide the user back to sign in.
+- Signup and reset enforce at least 15 Unicode code points and at most 72 UTF-8 bytes, with
+  common-term, personal-context, repetition, sequence, and character-variety checks. Login stays
+  permissive for existing accounts. The generator uses Web Crypto with rejection sampling and a
+  secure shuffle; `Math.random` is not acceptable for credentials.
+- Forgot-password completion copy stays account-enumeration-safe. It says a link was sent *if* an
+  account exists and never confirms whether the submitted address is registered.
+- The existing Playwright harness points Supabase at the local test origin, so auth requests can be
+  intercepted and contract-tested without contacting a real account or external project.
+
+## Design direction
+
+- **Subject / audience / job:** a secure identity gateway for active traders; let a guest enter or
+  recover the market workspace with minimal doubt and no loss of chart context.
+- **Palette:** Ledger ink `#150f23`, Vault violet `#1f1633`, Control violet `#362d59`, Signal lime
+  `#c2ef4e`, Risk pink `#fa7faa`, and Focus blue `#9dc1f5`, all through the existing theme tokens.
+- **Type:** Rubik for interface hierarchy and actions; Geist Mono/Monaco only for compact security
+  state labels and password-policy telemetry. No new font payload.
+- **Layout:** the established modal shell remains the anchor, with provider access first, a precise
+  email form second, and a bounded security-control panel revealed only when a password is being
+  created.
+
+  ```text
+  +--------------------------------------------------+
+  | SECURE ACCOUNT ACCESS                    [close] |
+  | Create your trading workspace                    |
+  +--------------------------------------------------+
+  | [ Google ]                 [ GitHub ]             |
+  | -------------------- OR EMAIL ------------------ |
+  | Name                                             |
+  | Email                                            |
+  | Password                              [show]      |
+  | + SECURITY STANDARD ----- [generate] [copy] +   |
+  | | live readiness rail + actionable checks    |   |
+  | +---------------------------------------------+   |
+  +--------------------------------------------------+
+  | Log in instead                         Sign up   |
+  +--------------------------------------------------+
+  ```
+
+- **Signature:** a live security-standard rail whose state, checklist, generator, and submission
+  gate all derive from the same policy report. It borrows the language of a trading risk control,
+  making the auth surface specific to ProCharting rather than decorative.
+- **Self-critique:** an oversized marketing hero, glass gradients, or a second palette would feel
+  generic and would compete with the chart. The revised direction spends its visual emphasis on
+  the truthful security rail and keeps the rest compact, restrained, and consistent with the
+  existing Sentry-inspired terminal grammar.
+
+## Checklist
+
+- [x] Extract and unit-test the password policy, safe auth-error copy, and Web Crypto generator.
+- [x] Upgrade `AuthDialog` with accessible email login/signup, show/hide and copy controls,
+      generator guidance, mode switching, and account-safe forgot-password delivery.
+- [x] Add the dedicated `/auth/reset-password` recovery experience with session validation,
+      confirmation, shared password policy, password update, and safe completion/error states.
+- [x] Add responsive enterprise auth styling, visible focus/status states, reduced-motion behavior,
+      and small-viewport containment without changing unrelated chart CSS.
+- [x] Extend Playwright coverage for request payloads, weak/strong passwords, generator behavior,
+      email sign-in/signup, forgot password, reset completion, keyboard access, and mobile layout.
+- [x] Document the recovery redirect/operator contract and update `ARCHITECTURE.md` with the new
+      auth states and security boundaries.
+- [x] Run focused unit tests, typecheck, lint, production build, and the proportional app suite.
+- [x] Validate desktop and mobile flows with Playwright plus a separate devtools/CDP inspection;
+      remove every task-created screenshot, trace, and temporary server artifact.
+- [x] Review only the task diff, complete this review section, commit, push, and confirm a clean
+      auth-owned diff.
+
+## Review
+
+- Added email/password login and signup to the existing shared account dialog without replacing
+  Google/GitHub OAuth or creating a second session lifecycle. Signup uses one shared password
+  report for field guidance, submission enforcement, and the Web Crypto generator; existing-account
+  login deliberately remains compatible with legacy passwords.
+- Added enumeration-safe forgot-password delivery and an isolated `/auth/reset-password` client.
+  Recovery credentials are captured before hydration, removed from the URL and history, validated
+  with a non-persistent client, and followed by global refresh-session revocation after the password
+  changes. Analytics never runs on auth routes or while callback material is present.
+- Enforced the same new-password and canonical recovery-destination contracts at the same-origin
+  Supabase proxy, bounded public auth bodies and request durations, and documented the required
+  production origin. The self-hosted GoTrue policy is pinned, email confirmation and HIBP checks are
+  enabled, phone auth is disabled, and CAPTCHA remains an explicit pre-public-launch credential/UI
+  integration gate.
+- Added production-responsive auth styling with modal isolation, focus containment/restoration,
+  reduced motion, visible state feedback, fixed modal chrome, and 320px containment. A dedicated
+  desktop/mobile CDP pass found no current console/page errors, 4xx/5xx requests, horizontal
+  overflow, or recovery credentials in the URL.
+- Final verification passed the password and middleware/public-config tests, TypeScript, ESLint,
+  the production Next build, the proportional app suite, infrastructure validation, and 15/15
+  focused Playwright auth cases. The broader signed-out chart run retained its passing auth case;
+  its unrelated indicator, price-scale, drawing-tool, and legacy-selector failures were not changed
+  in this task.
+
+---

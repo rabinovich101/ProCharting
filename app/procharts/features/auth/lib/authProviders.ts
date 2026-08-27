@@ -1,8 +1,4 @@
-/**
- * Accounts are OAuth-only: there is no email/password form anywhere in the app.
- * "Log in" and "Sign up" are the same handshake — the mode only changes the copy
- * on the dialog.
- */
+/** Public entry modes shared by email/password and social authentication. */
 export type AuthMode = 'login' | 'signup';
 export type AuthOAuthProvider = 'google' | 'github';
 

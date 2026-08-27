@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Rubik } from "next/font/google";
-import Script from "next/script";
+import { GoogleAnalytics } from "@/components/GoogleAnalytics";
+import { RecoveryCallbackBootstrap } from "@/features/auth/components/RecoveryCallbackBootstrap";
 import { SupabasePublicConfigScript } from "@/features/auth/components/SupabasePublicConfigScript";
 import "./globals.css";
 
@@ -24,8 +25,6 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
-
-const GA_MEASUREMENT_ID = "G-HW6ZYLMS7C";
 
 export const metadata: Metadata = {
   title: "ProCharting Market Desk",
@@ -60,21 +59,11 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="antialiased">
-        {/* Ahead of every other script, so the browser Supabase client finds
-            the deployment's public config on its first call. */}
+        <RecoveryCallbackBootstrap />
+        {/* Ahead of hydrated clients, so the browser Supabase client finds the
+            deployment's public config on its first call. */}
         <SupabasePublicConfigScript />
-        <Script
-          src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
-          strategy="afterInteractive"
-        />
-        <Script id="google-analytics" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${GA_MEASUREMENT_ID}');
-          `}
-        </Script>
+        <GoogleAnalytics />
         {children}
       </body>
     </html>

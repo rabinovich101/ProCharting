@@ -1,0 +1,24 @@
+# Project-owned Supabase Auth policy. The generated runtime is intentionally
+# ignored, so infra/supabase/scripts/supabase.sh layers this file after the
+# upstream docker-compose.yml for every lifecycle command.
+services:
+  auth:
+    image: supabase/gotrue:v2.189.0
+    environment:
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED: "true"
+      GOTRUE_MAILER_OTP_EXP: "3600"
+      GOTRUE_PASSWORD_MIN_LENGTH: "15"
+      GOTRUE_PASSWORD_HIBP_ENABLED: "true"
+      GOTRUE_PASSWORD_HIBP_FAIL_CLOSED: "true"
+      GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: "true"
+      GOTRUE_SMS_AUTOCONFIRM: "false"
+      GOTRUE_URI_ALLOW_LIST: "${PROCHARTING_AUTH_REDIRECT_URL:?set by supabase.sh from SITE_URL}"
+      # Production ingress is Cloudflare Tunnel -> loopback-only Caddy -> app
+      # proxy -> Kong. Cloudflare owns this header; those internal hops preserve
+      # it. Never expose Kong/Auth through a route that lets clients forge it.
+      GOTRUE_RATE_LIMIT_HEADER: "CF-Connecting-IP"

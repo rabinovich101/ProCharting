@@ -477,6 +477,7 @@ start_app_container() {
     --env "SCANNER_URL=${SCANNER_URL:-}" \
     --env "REDIS_URL=${REDIS_URL:-}" \
     --env "BACKTESTER_TRUSTED_CLIENT_IP_HEADER=${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-}" \
+    --env "PROCHARTS_PUBLIC_ORIGIN=https://${CADDY_PUBLIC_HOST}" \
     "$image"
 }
 

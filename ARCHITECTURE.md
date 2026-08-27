@@ -4032,7 +4032,10 @@ gitignored because it contains upstream Docker Compose files and generated local
 secrets. The project-owned control surface is
 `infra/supabase/scripts/supabase.sh`; it fetches the official Supabase
 self-hosted Docker bundle, generates local secrets, and delegates operation to
-the generated runtime's `run.sh`.
+the generated runtime's `run.sh`. Every lifecycle command layers the committed
+`docker-compose.auth-policy.yml` after the generated Compose files. This keeps
+the credential policy reviewable without committing or hand-editing the
+generated runtime or its secret-bearing `.env`.
 
 Project schema lives outside the generated runtime in
 `infra/supabase/migrations`. The migration helper applies these SQL files to the
@@ -4074,12 +4077,14 @@ It stores request IP/user-agent metadata, limited browser context, session
 timestamps, and a HMAC fingerprint hash derived from a clearable browser device
 marker instead of storing the raw marker.
 
-The standalone `app/procharts` app now has a narrow browser auth
-entry boundary for this Supabase-owned identity model. The header creates a
-Supabase browser client only when `NEXT_PUBLIC_SUPABASE_URL` and either
-`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` are
-present. When those public env vars are absent, the app remains safely
-signed-out and the auth dialogs report that accounts are not connected on that
+The standalone `app/procharts` app has a narrow browser auth entry boundary for
+this Supabase-owned identity model. A server component reads the production
+`SUPABASE_PUBLIC_URL` and `SUPABASE_PUBLISHABLE_KEY` values at request time and
+publishes only those intentionally public values before hydration. Local and
+test deployments retain the `NEXT_PUBLIC_*` fallbacks. The chart, scanner, and
+backtester then share one memoized persistent Supabase client for ordinary
+sessions. When no public configuration is present, the app remains safely
+signed out and the auth dialogs report that accounts are not connected on that
 deployment.
 
 For the public VM deployment, the app domain also acts as the browser-facing
@@ -4089,8 +4094,11 @@ Supabase gateway. `app/procharts/next.config.ts` rewrites
 `PROCHARTS_SUPABASE_PROXY_TARGET`, defaulting to `http://127.0.0.1:8000`.
 This lets Cloudflare Tunnel continue publishing a single
 `https://procharts.thefiscalwire.com` origin while Supabase Auth callbacks use
-the same public domain. Production Supabase must therefore set its public auth
-URL values to that HTTPS app origin, and Google/GitHub OAuth must allow
+the same public domain. `PROCHARTS_PUBLIC_ORIGIN` explicitly names that
+application origin for recovery-policy checks; development may derive it from
+the current loopback request, but it never falls back to the distinct Supabase
+gateway origin. Production Supabase must set its browser-facing public auth URL
+values to that HTTPS app origin, and Google/GitHub OAuth must allow
 `https://procharts.thefiscalwire.com/auth/v1/callback`.
 If `/auth/v1/settings` reports `external.github: true` and `/auth/v1/authorize`
 redirects to GitHub with that callback URL, GitHub's
@@ -4111,11 +4119,66 @@ repository helper `infra/supabase/scripts/supabase.sh oauth-status` checks the
 non-secret `/auth/v1/settings` payload so VM changes can verify that Google or
 GitHub is enabled before browser OAuth testing.
 
-The auth dialogs support email/password plus Supabase OAuth entry points for
-Google and GitHub. Social signup and login share Supabase's
-`signInWithOAuth` provider flow, so Google/GitHub buttons appear in both dialog
-modes and redirect through the configured Supabase Auth provider when the
-deployment has the public Supabase env vars and provider credentials.
+The shared `AuthDialog` supports email/password plus Supabase OAuth entry points
+for Google and GitHub. Social signup and login continue through
+`signInWithOAuth`; email signup/login use the same Supabase identity and session
+lifecycle, so every existing chart, scanner, and backtester gate observes one
+`SIGNED_IN` event regardless of provider. Login intentionally accepts legacy
+passwords. Signup and password reset share a client policy of at least 15
+characters and at most 72 UTF-8 bytes, plus contextual/common-term, character
+variety, repetition, and sequence checks. The password generator uses Web
+Crypto rejection sampling and a cryptographically secure shuffle. Passwords
+and generated values are never sent through application analytics or stored by
+ProCharting. The same-origin Next middleware applies that complete report to
+public `POST /auth/v1/signup` and password-bearing `PUT /auth/v1/user`
+requests, with a streamed 16 KiB request ceiling; it intentionally does not
+apply the new-password policy to password login so legacy credentials remain
+usable.
+
+Forgot-password requests stay inside the dialog and use enumeration-safe
+completion copy: the UI never confirms whether an address exists. Supabase is
+configured with `<SITE_URL>/auth/reset-password` in its URI allow-list. Because
+GoTrue accepts same-host redirects more broadly than an exact path match, the
+same-origin Next middleware also gates `/auth/v1/recover` and recovery
+`/auth/v1/verify` to the canonical reset URL. The dedicated reset page captures
+implicit-flow credentials and removes all recognized hash/query callback
+material with `history.replaceState` before constructing any auth client. It
+then uses a separate Supabase client with URL detection, persistence,
+auto-refresh, and cross-tab storage disabled. Consequently a recovery
+access/refresh token cannot overwrite the user's ordinary tab session, enter
+local storage, or broadcast to another tab.
+
+The reset page validates the recovery session explicitly, updates the password,
+and reports completion only after global sign-out successfully revokes refresh
+sessions. A failed sign-out is a distinct retry-only state and never repeats the
+password update. Already-issued access JWTs can remain valid until their expiry
+(the supported runtime defaults to 3,600 seconds), so operators must keep that
+expiry bounded and use signing-key rotation only for incident response. The
+`/auth/*` boundary is no-store/no-referrer, excludes analytics, denies framing
+and unnecessary browser capabilities, and restricts network connections to the
+same origin plus the exact configured HTTPS Supabase origin. Its CSP still
+requires `unsafe-inline` for Next.js hydration and the request-time config
+script; it is defense in depth rather than a nonce-backed complete XSS boundary.
+Site-wide HSTS remains an edge responsibility. Analytics never loads on
+`/auth/*` or while callback keys remain in a non-auth URL; a bounded client
+recheck enables it only after auth-js has scrubbed an ordinary OAuth callback.
+
+The committed GoTrue override pins `supabase/gotrue:v2.189.0`, enables email
+signup with confirmation, enforces its 15-byte minimum and fail-closed Have I
+Been Pwned screening, bounds access JWT and recovery-email validity to one hour,
+requires reauthentication for ordinary password changes, sends password-change
+notifications, disables the unused phone-login/autoconfirm surface, and keys
+`/token` rate limiting from the Cloudflare-owned `CF-Connecting-IP` header. The
+project wrapper also pins the reviewed upstream Docker bundle, recreates rather
+than merely restarts containers when policy may have changed, and verifies the
+live Auth image, environment, and Kong loopback bindings. The richer Unicode,
+context, and 72-UTF-8-byte application policy is owned by the same-origin Next
+proxy; direct external Supabase browser deployments are unsupported because
+they would bypass it. The rate-limit header is trusted only in the supported
+Tunnel-to-loopback-Caddy topology; Kong/Auth must not have a public bypass.
+CAPTCHA requires a real provider secret and a corresponding browser site-key
+integration and therefore remains an explicit pre-public-launch operator gate
+rather than a fabricated default.
 The standalone app also has a server-rendered owner admin boundary. `/admin`
 renders the visible username/password entry page. `/admin/login` validates
 credentials server-side, rate-limits repeated failures by trusted client IP, and
@@ -4224,10 +4287,11 @@ Provider brand icons for those auth buttons are static public app assets under
 They are presentation-only assets and do not change the Supabase auth boundary
 or provider configuration.
 
-The product auth dialog is OAuth-only. Log in and Sign up render the same Google
-and GitHub Supabase handshake; the mode changes only the explanatory copy. It
-contains no email/password fields, password generation, reset flow, or browser
-credential policy. The separate `/admin` login remains a server-validated,
+The product auth dialog offers email/password login and signup alongside the
+existing Google and GitHub Supabase handshakes. Signup exposes the shared
+password-readiness checks and Web Crypto generator; login preserves legacy
+credential compatibility; forgot-password uses enumeration-safe copy and the
+dedicated reset route. The separate `/admin` login remains a server-validated,
 HTTP-only-cookie form and is not part of the public Supabase account flow.
 
 Signed-out users are allowed to use the public chart exploration surface:
@@ -4319,8 +4383,9 @@ before the page loads and route-mocks `**/auth/v1/**`. Specs that drive
 account-only surfaces — `/backtester` and `/scanner` behind `AuthGate`, and the
 chart page's non-daily timeframes and indicators — call it; specs that cover the
 guest tier simply do not, and get a signed-out visitor with no network calls.
-Accounts are OAuth-only, so there is no form to drive and seeding storage is the
-only way to reach the signed-in state from a test.
+Focused auth specs drive the email signup, login, forgot-password, and recovery
+forms against intercepted GoTrue requests. Session seeding remains the faster
+fixture for specs whose subject is an already-authenticated product surface.
 
 The Playwright web server
 starts plain `next dev` directly rather than the app's Turbopack `npm run dev`
@@ -5242,8 +5307,9 @@ The app is publicly browsable. A visitor who has never signed in lands on `/` an
 the normal symbol search), any chart type, and the **full drawing toolset**, persisted to
 `localStorage` exactly like a signed-in user's. Everything else needs an account.
 
-**Accounts are OAuth-only** — Google or GitHub through Supabase. There is no email/password
-form anywhere in the product.
+**Accounts use Supabase email/password or social OAuth** — the public dialog
+supports email signup/login plus Google and GitHub, with a dedicated
+forgot-password and recovery flow.
 
 | Surface                                                                                       | Signed out                                        |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
