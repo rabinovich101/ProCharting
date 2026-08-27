@@ -640,8 +640,8 @@ not require a permanent index or an unbounded maintenance window.
 - [x] Verify the automatic Deploy VM run succeeds, every live container/release-state entry uses the
       merge SHA, the audit and residual counts reconcile for every affected interval/provider, and
       no migration backend or candle-table lock remains.
-- [ ] Verify production `SKHY` `30m` plus a cross-symbol/timeframe sample with Playwright and DevTools.
-- [ ] Remove task-created browser/SSH test artifacts, complete the recovery review, and confirm the
+- [x] Verify production `SKHY` `30m` plus a cross-symbol/timeframe sample with Playwright and DevTools.
+- [x] Remove task-created browser/SSH test artifacts, complete the recovery review, and confirm the
       branch and remote are clean and synchronized.
 
 ### Recovery review
@@ -696,10 +696,10 @@ This is generic to any newly listed or retention-bounded Yahoo series, not speci
 - [x] Update `ARCHITECTURE.md` with the Yahoo empty-history contract and downstream 200-empty behavior.
 - [x] Run the focused market-data suite, TypeScript/build checks, production image capability probe,
       and task-only diff review; obtain an independent regression review.
-- [ ] Commit and push the follow-up, pass every PR check, merge, and wait for the automatic VM deploy.
-- [ ] Re-run production `SKHY` `30m` with price, RSI, and MACD, verify the exhausted page returns an
+- [x] Commit and push the follow-up, pass every PR check, merge, and wait for the automatic VM deploy.
+- [x] Re-run production `SKHY` `30m` with price, RSI, and MACD, verify the exhausted page returns an
       empty 200, sample other symbols and intraday intervals, and inspect console/network/devtools.
-- [ ] Remove the temporary browser and SSH helper artifacts, complete this review, and confirm the
+- [x] Remove the temporary browser and SSH helper artifacts, complete this review, and confirm the
       branch and remote are clean and synchronized.
 
 #### Follow-up review
@@ -719,4 +719,14 @@ This is generic to any newly listed or retention-bounded Yahoo series, not speci
   build, the exact deploy capability validator, and a compiled-image valid/malformed response probe
   pass. The mandated Vercel React review confirmed the fix stays at the server data boundary and
   needs no client fetch or render change.
-- Commit/PR deployment and the final production browser/devtools pass remain pending.
+- Follow-up PR #290 passed all eight checks and merged as
+  `b336865ef6de7e9e6c9f68a18187e77ececce63a`. Automatic Deploy VM run `33120306172`
+  completed successfully; the active app, scanner, market-data service, and Python runner are healthy
+  on that SHA. The public health response carries the same SHA, and production has zero migration
+  backends, idle-in-transaction backends, ungranted candle locks, or migration-owned locks.
+- Playwright and agent-browser/DevTools production checks passed. The `SKHY` `30m` page and SSE stream
+  return 200, its 521 candles contain 505 distinct closes across 124.96-193.90, and the formerly
+  failing pre-listing page now returns `200 []`. The rendered RSI values are 58.11/56.14 and MACD
+  values are 0.40/0.39/0.02, with visibly non-flat price and oscillator panes. `SKHY` 1m/5m/15m/1h
+  and `AAPL` 30m also returned varied series; the separate signed-out pass had no page or console
+  errors, same-origin HTTP errors, or non-aborted same-origin request failures.
