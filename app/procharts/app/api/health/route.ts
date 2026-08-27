@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
-import { BUILD_SHA, STARTED_AT } from '@/lib/build-info';
+import { getBuildInfo, STARTED_AT } from '@/lib/build-info';
+import type { ReleaseContractResolution } from '@/lib/release-contract';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,14 +15,30 @@ export const dynamic = 'force-dynamic';
  * new container. Readiness — whether the app can actually serve product
  * traffic — is `/api/ready`.
  */
-export function GET() {
+function createHealthResponse(buildInfo: ReleaseContractResolution) {
+  if (!buildInfo.ok) {
+    return NextResponse.json(
+      {
+        status: 'unhealthy',
+        releaseContract: buildInfo.reason,
+        startedAt: STARTED_AT,
+        uptimeSeconds: Math.round(process.uptime()),
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   return NextResponse.json(
     {
       status: 'ok',
-      sha: BUILD_SHA,
+      sha: buildInfo.contract.gitSha,
       startedAt: STARTED_AT,
       uptimeSeconds: Math.round(process.uptime()),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );
+}
+
+export function GET() {
+  return createHealthResponse(getBuildInfo());
 }

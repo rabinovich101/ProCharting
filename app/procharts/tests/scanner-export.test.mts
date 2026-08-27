@@ -14,6 +14,11 @@ import {
   scannerExportFilename,
 } from '../lib/scannerReport.server';
 import {
+  createScannerExportAbortContext,
+  SCANNER_EXPORT_ADMISSION_LEASE_MS,
+  SCANNER_EXPORT_OPERATION_TIMEOUT_MS,
+} from '../lib/scanner-export-operation';
+import {
   formatScannerTableValue,
   parseScannerExportColumns,
   SCANNER_PDF_MAX_COLUMNS,
@@ -66,10 +71,7 @@ test('serializes visible columns and keeps provider text inert in CSV', async ()
 });
 
 test('uses the server-owned format for provider text columns', () => {
-  const columns = parseScannerExportColumns(
-    [{ key: 'name', label: 'Name', format: 'ratio' }],
-    [],
-  );
+  const columns = parseScannerExportColumns([{ key: 'name', label: 'Name', format: 'ratio' }], []);
   assert.ok(columns);
   assert.equal(columns[0]?.format, 'text');
 });
@@ -256,14 +258,8 @@ test('rejects forged or mismatched Change % export columns', () => {
   const changeColumn = { key: 'change|1W', label: 'Chg %', format: 'percent' };
   assert.equal(parseScannerExportColumns([changeColumn], []), null);
   // The daily default has no dynamic column: it rides the fixed `changePercent` key.
-  assert.equal(
-    parseScannerExportColumns([changeColumn], [{ ...filter, timeframe: '1D' }]),
-    null,
-  );
-  assert.equal(
-    parseScannerExportColumns([{ ...changeColumn, format: 'change' }], [filter]),
-    null,
-  );
+  assert.equal(parseScannerExportColumns([changeColumn], [{ ...filter, timeframe: '1D' }]), null);
+  assert.equal(parseScannerExportColumns([{ ...changeColumn, format: 'change' }], [filter]), null);
 });
 
 test('accepts the current Custom and Income statement view columns', () => {
@@ -334,6 +330,45 @@ test('stops CSV generation when its request is cancelled', async () => {
     ),
     { name: 'AbortError' },
   );
+});
+
+test('bounds protected export work below its admission lease and distinguishes cancellation', async () => {
+  assert.ok(SCANNER_EXPORT_OPERATION_TIMEOUT_MS < SCANNER_EXPORT_ADMISSION_LEASE_MS);
+  assert.equal(SCANNER_EXPORT_ADMISSION_LEASE_MS - SCANNER_EXPORT_OPERATION_TIMEOUT_MS, 60_000);
+
+  const request = new AbortController();
+  const cancelled = createScannerExportAbortContext(request.signal, 60_000);
+  request.abort();
+  assert.equal(cancelled.signal.aborted, true);
+  assert.equal(cancelled.cause(), 'cancelled');
+  cancelled.dispose();
+
+  const timedOut = createScannerExportAbortContext(new AbortController().signal, 1);
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  assert.equal(timedOut.signal.aborted, true);
+  assert.equal(timedOut.cause(), 'timed-out');
+  await assert.rejects(
+    createScannerCsv(
+      {
+        rows: [row],
+        columns: visibleColumns,
+        title: 'All markets',
+        viewLabel: 'Custom',
+        generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+      },
+      timedOut.signal,
+    ),
+    { name: 'TimeoutError' },
+  );
+  timedOut.dispose();
+
+  const disposedRequest = new AbortController();
+  const disposed = createScannerExportAbortContext(disposedRequest.signal, 1);
+  disposed.dispose();
+  disposedRequest.abort();
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  assert.equal(disposed.signal.aborted, false);
+  assert.equal(disposed.cause(), null);
 });
 
 test('creates a Unicode-capable PDF and a deterministic safe filename', async () => {

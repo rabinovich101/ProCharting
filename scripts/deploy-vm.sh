@@ -151,7 +151,9 @@ ensure_scanner_url_env() {
 
 # The production app is reachable only through Cloudflare Tunnel, which
 # overwrites this header at the trusted edge before forwarding to localhost.
-# Other deployments must opt into the header their own proxy sanitizes.
+# The historical variable name now configures the shared admin-login,
+# backtester-admission, and scanner-export client identity contract. Other
+# deployments must opt into the one header their own proxy sanitizes.
 configure_backtester_client_ip_header() {
   export BACKTESTER_TRUSTED_CLIENT_IP_HEADER="${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-cf-connecting-ip}"
 }

@@ -47,12 +47,6 @@ interface RunnerResponse {
   text: string;
 }
 
-const READINESS_STRATEGY = `from procharting import strategy, enter_long
-
-strategy("Readiness")
-enter_long(close > 0)
-`;
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -106,6 +100,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
   readonly engineVersion = PYTHON_BACKTEST_ENGINE_VERSION;
 
   private readonly compileUrl: URL | null;
+  private readonly healthUrl: URL | null;
   private readonly socketPath: string | null;
   private readonly fetchImpl: FetchLike;
   private readonly httpRequestImpl: HttpRequestLike;
@@ -126,6 +121,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
         throw new PythonRunnerUnavailableError('Python runner URL must not contain credentials.');
       }
       this.compileUrl = new URL('/compile', url);
+      this.healthUrl = new URL('/health', url);
       this.socketPath = null;
     } else {
       const socketPath = endpoint.socketPath;
@@ -141,6 +137,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
         );
       }
       this.compileUrl = null;
+      this.healthUrl = null;
       this.socketPath = socketPath;
     }
     this.fetchImpl = options.fetch ?? fetch;
@@ -150,8 +147,17 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
 
   async health(): Promise<boolean> {
     try {
-      await this.compile(READINESS_STRATEGY);
-      return true;
+      const response = this.socketPath
+        ? await this.requestOverUnixSocket('/health', 'GET')
+        : await this.requestWithFetch(this.healthUrl!, 'GET');
+      const payload: unknown = JSON.parse(response.text);
+      return (
+        response.status === 200 &&
+        isRecord(payload) &&
+        payload.status === 'ok' &&
+        payload.runtimeVersion === PYTHON_RUNTIME_VERSION &&
+        payload.execution === 'ast-only'
+      );
     } catch {
       return false;
     }
@@ -165,8 +171,8 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
     }
 
     const response = this.socketPath
-      ? await this.requestOverUnixSocket(source)
-      : await this.requestWithFetch(source);
+      ? await this.requestOverUnixSocket('/compile', 'POST', source)
+      : await this.requestWithFetch(this.compileUrl!, 'POST', source);
 
     let payload: unknown;
     try {
@@ -210,16 +216,24 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
     }
   }
 
-  private async requestWithFetch(source: string): Promise<RunnerResponse> {
+  private async requestWithFetch(
+    url: URL,
+    method: 'GET' | 'POST',
+    source?: string,
+  ): Promise<RunnerResponse> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
 
     let response: Response;
     try {
-      response = await this.fetchImpl(this.compileUrl!, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source }),
+      response = await this.fetchImpl(url, {
+        method,
+        ...(source === undefined
+          ? {}
+          : {
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ source }),
+            }),
         signal: controller.signal,
         redirect: 'error',
       });
@@ -261,8 +275,12 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
     }
   }
 
-  private requestOverUnixSocket(source: string): Promise<RunnerResponse> {
-    const body = Buffer.from(JSON.stringify({ source }), 'utf8');
+  private requestOverUnixSocket(
+    path: '/compile' | '/health',
+    method: 'GET' | 'POST',
+    source?: string,
+  ): Promise<RunnerResponse> {
+    const body = source === undefined ? null : Buffer.from(JSON.stringify({ source }), 'utf8');
     return new Promise<RunnerResponse>((resolve, reject) => {
       let settled = false;
       let timedOut = false;
@@ -279,14 +297,16 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
       const request = this.httpRequestImpl(
         {
           socketPath: this.socketPath!,
-          path: '/compile',
-          method: 'POST',
+          path,
+          method,
           agent: false,
-          headers: {
-            'content-type': 'application/json',
-            'content-length': String(body.byteLength),
-            connection: 'close',
-          },
+          headers: body
+            ? {
+                'content-type': 'application/json',
+                'content-length': String(body.byteLength),
+                connection: 'close',
+              }
+            : { connection: 'close' },
         },
         (response) => {
           const status = response.statusCode ?? 0;
@@ -385,7 +405,8 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
           ),
         );
       });
-      request.end(body);
+      if (body) request.end(body);
+      else request.end();
     });
   }
 }

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { readSupabasePublicConfig } from '@/features/auth/lib/supabasePublicConfig';
-import { BUILD_SHA } from '@/lib/build-info';
+import { getBuildInfo } from '@/lib/build-info';
+import type { ReleaseContractResolution } from '@/lib/release-contract';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,11 +24,9 @@ type DependencyResult = {
 };
 
 /**
- * An unconfigured dependency is skipped rather than failed: the app already
- * degrades gracefully without `MARKET_DATA_URL`/`SCANNER_URL` (see
- * `lib/market-data.ts`), and local runs must still report ready. A dependency
- * that IS configured but cannot answer is a genuine not-ready — that is the
- * case the deploy gate exists to catch.
+ * An unconfigured optional dependency is skipped: the app already degrades gracefully without
+ * `MARKET_DATA_URL`/`SCANNER_URL` (see `lib/market-data.ts`). Supabase public configuration is a
+ * separate required browser contract and is checked explicitly by GET below.
  */
 async function probe({ headers, name, url }: DependencyCheck): Promise<DependencyResult> {
   if (!url) {
@@ -58,16 +57,33 @@ async function probe({ headers, name, url }: DependencyCheck): Promise<Dependenc
  * repeatedly before Caddy is pointed at it, so anything checked here must be
  * genuinely required to serve product traffic.
  */
-export async function GET() {
-  // Must match the `next.config.ts` rewrite default exactly. Probing the same
-  // value the rewrites use is what turns the container-networking trap into a
-  // failed deploy gate: in a container the `127.0.0.1` fallback resolves to the
-  // container itself, so an unset override would otherwise break every sign-in
-  // at runtime while the build stayed green.
-  const supabaseGateway = trimUrl(
-    process.env.PROCHARTS_SUPABASE_PROXY_TARGET ?? 'http://127.0.0.1:8000',
-  );
+async function createReadinessResponse(buildInfo: ReleaseContractResolution) {
+  if (!buildInfo.ok) {
+    return NextResponse.json(
+      {
+        dependencies: [],
+        releaseContract: buildInfo.reason,
+        status: 'not-ready',
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  // The release contract is derived from `.next/routes-manifest.json` after the
+  // build, so this probe cannot be redirected by mutable runtime environment.
+  const supabaseGateway = buildInfo.contract.supabaseProxyTarget;
   const supabaseConfig = readSupabasePublicConfig();
+  const supabaseResult = supabaseConfig
+    ? probe({
+        headers: { apikey: supabaseConfig.publishableKey },
+        name: 'supabase',
+        url: appendPath(supabaseGateway, '/auth/v1/health'),
+      })
+    : Promise.resolve<DependencyResult>({
+        detail: 'public configuration is missing',
+        name: 'supabase',
+        status: 'unconfigured',
+      });
 
   const results = await Promise.all([
     probe({
@@ -75,19 +91,23 @@ export async function GET() {
       url: appendPath(trimUrl(process.env.MARKET_DATA_URL), '/health'),
     }),
     probe({ name: 'scanner', url: appendPath(trimUrl(process.env.SCANNER_URL), '/health') }),
-    probe({
-      headers: supabaseConfig ? { apikey: supabaseConfig.publishableKey } : undefined,
-      name: 'supabase',
-      url: appendPath(supabaseGateway, '/auth/v1/health'),
-    }),
+    supabaseResult,
   ]);
 
-  const ready = results.every((result) => result.status !== 'unreachable');
+  const ready = Boolean(supabaseConfig) && results.every((result) => result.status !== 'unreachable');
 
   return NextResponse.json(
-    { status: ready ? 'ready' : 'not-ready', sha: BUILD_SHA, dependencies: results },
+    {
+      status: ready ? 'ready' : 'not-ready',
+      sha: buildInfo.contract.gitSha,
+      dependencies: results,
+    },
     { status: ready ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
   );
+}
+
+export async function GET() {
+  return createReadinessResponse(getBuildInfo());
 }
 
 function appendPath(base: string | undefined, path: string) {

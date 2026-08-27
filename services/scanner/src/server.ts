@@ -27,6 +27,8 @@ export interface ServerOptions {
   refineConcurrency: number;
   refineMaxCandidates: number;
   symbolDirectoryMaxLimit: number;
+  /** Worker pods stay unready until their PostgreSQL advisory leadership is active. */
+  isReady?: () => boolean;
 }
 
 /** A query longer than this is not a ticker or a company name, it is a paste accident. */
@@ -90,7 +92,12 @@ export const createServer = (db: Db, options: ServerOptions) => {
     // A full-universe scan is bounded work but not free work, so the boundary admits a fixed number
     // of callers and tells the rest to come back rather than queueing without limit.
     if (inFlight >= options.maxInFlight) {
-      return json(res, 429, { error: 'The scanner is busy. Try again shortly.' }, { 'retry-after': '2' });
+      return json(
+        res,
+        429,
+        { error: 'The scanner is busy. Try again shortly.' },
+        { 'retry-after': '2' },
+      );
     }
     inFlight += 1;
     try {
@@ -141,10 +148,22 @@ export const createServer = (db: Db, options: ServerOptions) => {
       try {
         const url = new URL(request.url ?? '/', 'http://localhost');
 
+        if (url.pathname === '/live' && request.method === 'GET') {
+          return json(res, 200, { status: 'ok' });
+        }
         if (url.pathname === '/health' && request.method === 'GET') {
-          const ready = await healthCheck(db);
+          const databaseReady = await healthCheck(db);
+          const leadershipReady = options.isReady?.() ?? true;
+          const ready = databaseReady && leadershipReady;
           return json(res, ready ? 200 : 503, {
             status: ready ? 'ok' : 'degraded',
+            database: databaseReady ? 'up' : 'down',
+            leadership:
+              options.isReady === undefined
+                ? 'not-required'
+                : leadershipReady
+                  ? 'acquired'
+                  : 'waiting',
             algoVersion: SCANNER_ALGO_VERSION,
             maintainedIntervals: options.maintainedIntervals,
           });

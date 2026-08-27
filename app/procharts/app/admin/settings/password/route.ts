@@ -3,6 +3,7 @@ import { verifyAdminCookieValue } from "../../../../lib/admin-access";
 import {
   getActiveAdminCredentials,
   getAdminSessionConfigFromCredentials,
+  isAdminCredentialsReadOnly,
   validateNewAdminPassword,
   verifyAdminPassword,
   writeAdminPassword,
@@ -31,6 +32,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.redirect(new URL("/admin?next=%2Fadmin%2Fsettings", getRequestOrigin(request.headers, request.url)), {
       status: 303,
     });
+  }
+
+  if (isAdminCredentialsReadOnly()) {
+    return createSettingsRedirect(request, { error: "readonly" });
   }
 
   const adminCredentials = await getActiveAdminCredentials();

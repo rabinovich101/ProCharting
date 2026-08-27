@@ -42,6 +42,13 @@ export type ActiveAdminCredentials = EnvAdminCredentials | FileAdminCredentials;
 
 export type AdminPasswordValidationError = "complexity" | "length";
 
+export class AdminCredentialsReadOnlyError extends Error {
+  constructor() {
+    super("Admin credentials are read-only on this deployment.");
+    this.name = "AdminCredentialsReadOnlyError";
+  }
+}
+
 type StoredCredentialReadResult =
   | { credentials: StoredAdminCredentials; status: "valid" }
   | { status: "missing" }
@@ -59,6 +66,9 @@ export const getAdminCredentialStorePath = (): string => {
 const getEnvAdminUsername = (): string | null => process.env.PROCHARTS_ADMIN_USERNAME?.trim() || null;
 
 const getEnvAdminPassword = (): string | null => process.env.PROCHARTS_ADMIN_PASSWORD?.trim() || null;
+
+export const isAdminCredentialsReadOnly = (): boolean =>
+  process.env.PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY?.trim() === "1";
 
 const isStoredAdminCredentials = (value: unknown): value is StoredAdminCredentials => {
   if (!value || typeof value !== "object") {
@@ -128,6 +138,17 @@ export const getActiveAdminCredentials = async (): Promise<ActiveAdminCredential
     return null;
   }
 
+  if (isAdminCredentialsReadOnly()) {
+    const password = getEnvAdminPassword();
+    return password
+      ? {
+          password,
+          source: "env",
+          username,
+        }
+      : null;
+  }
+
   const stored = await readStoredAdminCredentials();
   if (stored.status === "valid") {
     return {
@@ -192,6 +213,10 @@ export const validateNewAdminPassword = (password: string): AdminPasswordValidat
 };
 
 export const writeAdminPassword = async (password: string): Promise<ActiveAdminCredentials> => {
+  if (isAdminCredentialsReadOnly()) {
+    throw new AdminCredentialsReadOnlyError();
+  }
+
   const username = getEnvAdminUsername();
   if (!username) {
     throw new Error("Admin username is not configured.");

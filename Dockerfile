@@ -25,32 +25,30 @@ COPY packages/scanner-core /app/packages/scanner-core
 # destinations are frozen into .next/routes-manifest.json, so setting this on the
 # running container changes nothing — the /auth/v1, /rest/v1, /storage/v1 and
 # /realtime/v1 proxies would keep pointing wherever the build left them. It is
-# carried into the runtime stage as well so /api/ready probes the same address
-# the manifest actually uses, instead of reporting a green it cannot vouch for.
+# captured from that completed manifest in a read-only release contract so
+# /api/ready probes the exact address the rewrites use.
 ARG PROCHARTS_SUPABASE_PROXY_TARGET="http://127.0.0.1:8000"
 ENV PROCHARTS_SUPABASE_PROXY_TARGET=$PROCHARTS_SUPABASE_PROXY_TARGET
 
 RUN npm run build
 
+# `.dockerignore` excludes `.git`; the immutable release contract therefore
+# receives the exact source revision as an explicit release build input. Local
+# Compose builds use an unmistakable synthetic identity that can never satisfy
+# a deploy gate expecting the selected commit. Declaring it after `next build`
+# also keeps a metadata-only SHA change from invalidating that expensive layer.
+ARG GIT_SHA="0000000000000000000000000000000000000000"
+RUN node scripts/create-release-contract.mjs --git-sha "$GIT_SHA"
+
 FROM node:22-bookworm-slim AS runtime
 
 WORKDIR /app
+ARG GIT_SHA="0000000000000000000000000000000000000000"
+LABEL org.opencontainers.image.revision="$GIT_SHA"
 ENV HOSTNAME=0.0.0.0
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 ENV PORT=3000
-
-# `.dockerignore` excludes `.git`, so the image cannot derive its own commit.
-# The deploy compares this against /api/health to prove the traffic cutover
-# landed on the new container instead of re-probing the old one.
-ARG GIT_SHA="unknown"
-ENV PROCHARTS_BUILD_SHA=$GIT_SHA
-
-# Same value the build baked into routes-manifest.json. Deployments must not
-# override this at run time: the rewrites would not follow, and /api/ready would
-# then vouch for a gateway the proxies are not using.
-ARG PROCHARTS_SUPABASE_PROXY_TARGET="http://127.0.0.1:8000"
-ENV PROCHARTS_SUPABASE_PROXY_TARGET=$PROCHARTS_SUPABASE_PROXY_TARGET
 
 # `output: "standalone"` emits a traced server plus a minimal node_modules, so
 # the image no longer carries the full dependency tree. `outputFileTracingRoot`
@@ -61,6 +59,13 @@ COPY --from=build /app/app/procharts/.next/standalone ./
 # trace and must be copied alongside it.
 COPY --from=build /app/app/procharts/.next/static ./app/procharts/.next/static
 COPY --from=build /app/app/procharts/public ./app/procharts/public
+
+# Generated only after Next freezes its rewrites, then copied outside the
+# writable application cache. Runtime environment variables cannot replace the
+# image identity or the Supabase destination health/readiness report.
+COPY --from=build --chown=0:0 --chmod=0444 \
+  /app/app/procharts/.procharts-release-contract.json \
+  /app/.procharts-release-contract.json
 # `lib/scannerReport.server.ts` reads these TTFs through a runtime
 # `path.join(process.cwd(), 'node_modules', ...)`, which static file tracing
 # cannot follow, so the package is dropped from the standalone output and the
@@ -71,7 +76,8 @@ COPY --from=build /app/app/procharts/node_modules/dejavu-fonts-ttf ./app/prochar
 # server sets cwd to app/procharts, so this is the exact path that route resolves.
 RUN test -f ./app/procharts/node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf \
   && test -f ./app/procharts/node_modules/dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf \
-  && test -d ./app/procharts/node_modules/pdfkit
+  && test -d ./app/procharts/node_modules/pdfkit \
+  && test "$(stat -c '%u:%g:%a' /app/.procharts-release-contract.json)" = "0:0:444"
 
 # Next updates its incremental/prerender cache while serving dynamic routes.
 # Keep the application tree read-only to the non-root process and grant write

@@ -1,5 +1,8 @@
 FROM python:3.12-slim
 
+ARG GIT_SHA="0000000000000000000000000000000000000000"
+LABEL org.opencontainers.image.revision="$GIT_SHA"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHON_RUNNER_SOCKET_PATH=/run/python-runner/compiler.sock \

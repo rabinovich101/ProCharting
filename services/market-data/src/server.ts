@@ -798,6 +798,9 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
 
+      if (url.pathname === '/live' && request.method === 'GET') {
+        return sendJson(res, 200, { ok: true });
+      }
       if (url.pathname === '/health' && request.method === 'GET') {
         const [dbReady, pythonReady] = await Promise.all([
           healthCheck(db),

@@ -1,11 +1,11 @@
-import { isIP } from 'node:net';
-
 import {
   backtesterBearerToken,
   backtesterErrorResponse,
   verifyBacktesterToken,
 } from '@/lib/backtester-auth';
 import { BACKTESTER_CREATE_MAX_BODY_BYTES, proxyBacktesterService } from '@/lib/backtester-service';
+import { distributedAdmission, type AdmissionResult } from '@/lib/distributed-admission';
+import { trustedClientAddress } from '@/lib/trusted-client-address';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,108 +22,20 @@ const MAX_AUTH_ATTEMPTS_GLOBAL_WINDOW = 100;
 const MAX_CONCURRENT_AUTHS = 8;
 const MAX_CONCURRENT_AUTHS_PER_IP = 2;
 
-let activeCreates = 0;
-const activeCreateUsers = new Set<string>();
-const activeCreateIps = new Map<string, number>();
-const createUserAttempts = new Map<string, number[]>();
-const createIpAttempts = new Map<string, number[]>();
-let createGlobalAttempts: number[] = [];
-let activeAuthentications = 0;
-const activeAuthenticationIps = new Map<string, number>();
-const authenticationIpAttempts = new Map<string, number[]>();
-let authenticationGlobalAttempts: number[] = [];
-
 const errorResponse = backtesterErrorResponse;
 
 const discardRequestBody = (request: Request): void => {
   void request.body?.cancel().catch(() => {});
 };
 
-const clientAddress = (request: Request): string => {
-  const trustedHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER?.trim().toLowerCase();
-  if (!trustedHeader || !/^[a-z0-9-]+$/.test(trustedHeader)) return 'unknown';
-  const address = request.headers.get(trustedHeader)?.trim() ?? '';
-  return isIP(address) ? address : 'unknown';
-};
-
-const pruneAttempts = (attempts: Map<string, number[]>, now: number, windowMs: number) => {
-  for (const [key, timestamps] of attempts) {
-    const recent = timestamps.filter((timestamp) => timestamp > now - windowMs);
-    if (recent.length > 0) attempts.set(key, recent);
-    else attempts.delete(key);
-  }
-};
-
-const reserveAuthentication = (ip: string): (() => void) | null => {
-  const now = Date.now();
-  pruneAttempts(authenticationIpAttempts, now, AUTH_RATE_WINDOW_MS);
-  authenticationGlobalAttempts = authenticationGlobalAttempts.filter(
-    (timestamp) => timestamp > now - AUTH_RATE_WINDOW_MS,
-  );
-  const ipAttempts = authenticationIpAttempts.get(ip) ?? [];
-  if (
-    activeAuthentications >= MAX_CONCURRENT_AUTHS ||
-    (activeAuthenticationIps.get(ip) ?? 0) >= MAX_CONCURRENT_AUTHS_PER_IP ||
-    ipAttempts.length >= MAX_AUTH_ATTEMPTS_PER_IP_WINDOW ||
-    authenticationGlobalAttempts.length >= MAX_AUTH_ATTEMPTS_GLOBAL_WINDOW
-  ) {
-    return null;
-  }
-
-  authenticationIpAttempts.set(ip, [...ipAttempts, now]);
-  authenticationGlobalAttempts.push(now);
-  activeAuthentications += 1;
-  activeAuthenticationIps.set(ip, (activeAuthenticationIps.get(ip) ?? 0) + 1);
-
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    activeAuthentications = Math.max(0, activeAuthentications - 1);
-    const activeForIp = (activeAuthenticationIps.get(ip) ?? 1) - 1;
-    if (activeForIp > 0) activeAuthenticationIps.set(ip, activeForIp);
-    else activeAuthenticationIps.delete(ip);
-  };
-};
-
-const reserveCreate = (userId: string, ip: string): (() => void) | null => {
-  const now = Date.now();
-  pruneAttempts(createUserAttempts, now, CREATE_RATE_WINDOW_MS);
-  pruneAttempts(createIpAttempts, now, CREATE_RATE_WINDOW_MS);
-  createGlobalAttempts = createGlobalAttempts.filter(
-    (timestamp) => timestamp > now - CREATE_RATE_WINDOW_MS,
-  );
-  const userAttempts = createUserAttempts.get(userId) ?? [];
-  const ipAttempts = createIpAttempts.get(ip) ?? [];
-  if (
-    activeCreateUsers.has(userId) ||
-    activeCreates >= MAX_CONCURRENT_CREATES ||
-    (activeCreateIps.get(ip) ?? 0) >= MAX_CONCURRENT_CREATES_PER_IP ||
-    userAttempts.length >= MAX_CREATES_PER_USER_WINDOW ||
-    ipAttempts.length >= MAX_CREATES_PER_IP_WINDOW ||
-    createGlobalAttempts.length >= MAX_CREATES_GLOBAL_WINDOW
-  ) {
-    return null;
-  }
-
-  createUserAttempts.set(userId, [...userAttempts, now]);
-  createIpAttempts.set(ip, [...ipAttempts, now]);
-  createGlobalAttempts.push(now);
-  activeCreateUsers.add(userId);
-  activeCreates += 1;
-  activeCreateIps.set(ip, (activeCreateIps.get(ip) ?? 0) + 1);
-
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    activeCreateUsers.delete(userId);
-    activeCreates = Math.max(0, activeCreates - 1);
-    const activeForIp = (activeCreateIps.get(ip) ?? 1) - 1;
-    if (activeForIp > 0) activeCreateIps.set(ip, activeForIp);
-    else activeCreateIps.delete(ip);
-  };
-};
+const admissionError = (result: AdmissionResult, operation: string, retryAfter: string) =>
+  result.status === 'unavailable'
+    ? errorResponse(`${operation} protection is temporarily unavailable.`, 503, {
+        'retry-after': retryAfter,
+      })
+    : errorResponse(`${operation} limit reached. Wait a minute and try again.`, 429, {
+        'retry-after': retryAfter,
+      });
 
 export async function POST(request: Request) {
   const declaredLength = request.headers.get('content-length');
@@ -145,45 +57,82 @@ export async function POST(request: Request) {
     return errorResponse('Log in to create a backtest run.', 401);
   }
 
-  const ip = clientAddress(request);
-  const releaseAuthentication = reserveAuthentication(ip);
-  if (!releaseAuthentication) {
-    discardRequestBody(request);
-    return errorResponse(
-      'Backtest authentication limit reached. Wait a minute and try again.',
-      429,
+  const ip = trustedClientAddress(request.headers);
+  const authenticationAdmission = await distributedAdmission.acquire({
+    group: 'backtester-auth',
+    leaseTtlMs: 30_000,
+    rates: [
       {
-        'retry-after': '60',
+        identity: ip,
+        limit: MAX_AUTH_ATTEMPTS_PER_IP_WINDOW,
+        scope: 'ip',
+        windowMs: AUTH_RATE_WINDOW_MS,
       },
-    );
+      {
+        identity: 'global',
+        limit: MAX_AUTH_ATTEMPTS_GLOBAL_WINDOW,
+        scope: 'global',
+        windowMs: AUTH_RATE_WINDOW_MS,
+      },
+    ],
+    concurrency: [
+      { identity: ip, limit: MAX_CONCURRENT_AUTHS_PER_IP, scope: 'ip' },
+      { identity: 'global', limit: MAX_CONCURRENT_AUTHS, scope: 'global' },
+    ],
+  });
+  if (authenticationAdmission.status !== 'acquired') {
+    discardRequestBody(request);
+    return admissionError(authenticationAdmission, 'Backtest authentication', '60');
   }
 
   let authentication: Awaited<ReturnType<typeof verifyBacktesterToken>>;
   try {
-    authentication = await verifyBacktesterToken(
-      request,
-      token,
-      'procharting-backtester-create',
-    );
+    authentication = await verifyBacktesterToken(request, token, 'procharting-backtester-create');
   } finally {
-    releaseAuthentication();
+    await authenticationAdmission.release();
   }
   if (authentication.response || !authentication.userId) {
     discardRequestBody(request);
     return authentication.response ?? errorResponse('Log in to create a backtest run.', 401);
   }
 
-  const release = reserveCreate(authentication.userId, ip);
-  if (!release) {
+  const createAdmission = await distributedAdmission.acquire({
+    group: 'backtester-create',
+    leaseTtlMs: 60_000,
+    rates: [
+      {
+        identity: authentication.userId,
+        limit: MAX_CREATES_PER_USER_WINDOW,
+        scope: 'user',
+        windowMs: CREATE_RATE_WINDOW_MS,
+      },
+      {
+        identity: ip,
+        limit: MAX_CREATES_PER_IP_WINDOW,
+        scope: 'ip',
+        windowMs: CREATE_RATE_WINDOW_MS,
+      },
+      {
+        identity: 'global',
+        limit: MAX_CREATES_GLOBAL_WINDOW,
+        scope: 'global',
+        windowMs: CREATE_RATE_WINDOW_MS,
+      },
+    ],
+    concurrency: [
+      { identity: authentication.userId, limit: 1, scope: 'user' },
+      { identity: ip, limit: MAX_CONCURRENT_CREATES_PER_IP, scope: 'ip' },
+      { identity: 'global', limit: MAX_CONCURRENT_CREATES, scope: 'global' },
+    ],
+  });
+  if (createAdmission.status !== 'acquired') {
     discardRequestBody(request);
-    return errorResponse('Backtest creation limit reached. Wait a minute and try again.', 429, {
-      'retry-after': '60',
-    });
+    return admissionError(createAdmission, 'Backtest creation', '60');
   }
 
   try {
     return await proxyBacktesterService({ method: 'POST', path: '/backtests', request });
   } finally {
-    release();
+    await createAdmission.release();
   }
 }

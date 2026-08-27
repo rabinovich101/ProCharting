@@ -1,4 +1,9 @@
 import { config } from './config.ts';
+import {
+  closeHttpServer,
+  runGracefulShutdown,
+  shutdownTimeoutFromEnv,
+} from '../../graceful-shutdown.ts';
 import { BacktestWorker, createBacktestApi } from './backtests.ts';
 import { createDb } from './db.ts';
 import { createServer } from './server.ts';
@@ -51,12 +56,18 @@ const shutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log('[market-data] shutting down');
-  server.close();
-  void worker
-    .stop()
-    .then(() => db.end())
-    .then(() => process.exit(0));
-  setTimeout(() => process.exit(0), 3000).unref();
+  void runGracefulShutdown({
+    closeServer: () => closeHttpServer(server),
+    stopWorkers: () => worker.stop(),
+    closeDatabase: () => db.end(),
+    timeoutMs: shutdownTimeoutFromEnv(process.env.SHUTDOWN_TIMEOUT_MS),
+  }).then(
+    () => process.exit(0),
+    (error) => {
+      console.error('[market-data] graceful shutdown failed:', error);
+      process.exit(1);
+    },
+  );
 };
 
 process.on('SIGTERM', shutdown);

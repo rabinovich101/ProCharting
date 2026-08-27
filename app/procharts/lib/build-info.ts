@@ -1,12 +1,10 @@
+import { resolveReleaseContract, type ReleaseContractResolution } from './release-contract';
+
 /**
- * Identity of the running build.
- *
- * `.dockerignore` excludes `.git`, so the image cannot derive its own commit.
- * The release build passes it as `GIT_SHA` and the Dockerfile promotes it to
- * `PROCHARTS_BUILD_SHA`, which is what lets a deploy prove the traffic cutover
- * actually landed on the new container rather than re-probing the old one.
+ * Immutable identity and proxy destination captured from the completed Next build.
+ * Production never derives these values from mutable container environment variables.
  */
-export const BUILD_SHA = process.env.PROCHARTS_BUILD_SHA || 'unknown';
+export const getBuildInfo = (): ReleaseContractResolution => resolveReleaseContract();
 
 /** Process start, so a health response distinguishes a restart from a release. */
 export const STARTED_AT = new Date().toISOString();

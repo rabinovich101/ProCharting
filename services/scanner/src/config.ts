@@ -24,6 +24,8 @@ export const config = {
   port: intFromEnv(process.env.PORT, 8090),
   databaseUrl: process.env.DATABASE_URL ?? '',
   dbPoolMax: intFromEnv(process.env.DB_POOL_MAX, 6),
+  leaderHeartbeatIntervalMs: intFromEnv(process.env.SCANNER_LEADER_HEARTBEAT_INTERVAL_MS, 5_000),
+  leaderHeartbeatTimeoutMs: intFromEnv(process.env.SCANNER_LEADER_HEARTBEAT_TIMEOUT_MS, 3_000),
 
   snapshotIntervals: listFromEnv(process.env.SCANNER_SNAPSHOT_INTERVALS, DEFAULT_SNAPSHOT_INTERVALS),
   // How many bars each recomputation reads. The deepest metric is a 300-period moving average, and
@@ -41,7 +43,7 @@ export const config = {
   // The app previously cached the same upstream payload for 60 seconds per process, so refreshing
   // on that cadence keeps freshness identical while taking the call off the request path.
   fundamentalsRefreshMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_REFRESH_MS, 60_000),
-  fundamentalsTimeoutMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_TIMEOUT_MS, 30_000),
+  fundamentalsTimeoutMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_TIMEOUT_MS, 15_000),
   // A snapshot older than this is reported to callers as a warning rather than served silently.
   fundamentalsStaleMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_STALE_MS, 15 * 60_000),
 
@@ -49,7 +51,7 @@ export const config = {
   // A listing directory changes by the hour at most -- new tickers, renames, delistings. Refreshing
   // on the fundamentals' one-minute cadence would be 360x the provider traffic for no new answers.
   symbolDirectoryRefreshMs: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_REFRESH_MS, 6 * 3_600_000),
-  symbolDirectoryTimeoutMs: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS, 30_000),
+  symbolDirectoryTimeoutMs: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS, 15_000),
   // A refresh smaller than this is treated as truncated and does not prune, so a short provider
   // response cannot delete most of the searchable universe.
   symbolDirectoryMinPruneRows: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_MIN_PRUNE_ROWS, 5_000),

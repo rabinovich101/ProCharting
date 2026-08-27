@@ -75,11 +75,13 @@ docker compose up --build
 the older public anon-key name.
 
 If a trusted reverse proxy fronts the app, `BACKTESTER_TRUSTED_CLIENT_IP_HEADER`
-may name the one client-IP header that proxy strips and rewrites. Leave it unset
-for direct/public Docker access; the backtester then uses one fail-closed
-`unknown` rate-limit bucket instead of trusting spoofable forwarding headers.
-The repository's loopback-only Cloudflare Tunnel deployment selects
-`cf-connecting-ip` automatically.
+may name the one client-IP header that proxy strips and rewrites. Despite its
+historical name, this is the shared client-identity contract for admin login,
+backtester admission, and scanner export. Leave it unset for direct/public
+Docker access; those boundaries then use one fail-closed `unknown` rate-limit
+bucket instead of trusting spoofable forwarding headers. The repository's
+loopback-only Cloudflare Tunnel deployment selects `cf-connecting-ip`
+automatically; Kubernetes explicitly selects ingress-nginx's `x-real-ip`.
 
 ### Redis Cache
 
@@ -93,6 +95,32 @@ For a VM or managed Redis deployment, set the server-only `REDIS_URL` in the
 private runtime environment before starting the app. The app remains functional
 without it and falls back to its per-process caches. Never use a
 `NEXT_PUBLIC_` variable for the Redis URL or credentials.
+
+## Production Kubernetes
+
+`infra/kubernetes` contains a production Kustomize base and overlay for a managed or multi-node
+Kubernetes cluster. It deploys the standalone app, horizontally scalable market-data and scanner
+APIs, singleton workers, a Unix-socket Python compiler sidecar, and an ephemeral private Redis
+cache. PostgreSQL and Supabase remain external durable dependencies; no second database is created.
+Kubernetes publishes multi-architecture images in dedicated `procharting-kubernetes-*` repositories
+because the web proxy origin is frozen at build time and VM publishing must not overwrite the same
+commit tag with a different environment or platform set. A protected manual publisher builds from
+the selected protected-main commit, validates maximum BuildKit provenance and SPDX SBOMs, adds a
+GitHub keyless artifact attestation, and promotes only the verified digest to its immutable SHA tag.
+
+The checked-in production overlay is reviewable but intentionally not deployable: it contains a
+placeholder hostname, Supabase origin, and image digests. `scripts/deploy-kubernetes.sh` resolves an
+existing `sha-<full-commit>` release to immutable registry digests from an explicitly selected,
+clean manifest revision. It creates a temporary release overlay, performs cluster preflight and
+client/server skew checks without reading Secret objects, previews and applies an exact
+ConfigMap-backed ApplySet inventory, and verifies the public build SHA through `/api/health` and
+`/api/ready`.
+The Namespace and pinned Pod Security labels live in the separate bootstrap layer.
+
+The current production VM remains on its existing health-gated Docker deployment. It is not a safe
+single-node Kubernetes target; migration is a separate blue/green cutover after a real cluster is
+ready. See [`infra/kubernetes/README.md`](infra/kubernetes/README.md) for prerequisites, Secret
+contracts, build/deploy commands, validation, rollback, and the migration runbook.
 
 ## Embed With An Iframe
 
@@ -146,6 +174,7 @@ packages/utils/            # Shared utilities
 packages/webgl/            # WebGL2 renderer
 packages/webgpu/           # WebGPU renderer
 infra/supabase/            # Docker-only Supabase helper boundary
+infra/kubernetes/          # Production Kustomize package and operations runbook
 ARCHITECTURE.md            # Architecture notes
 ```
 

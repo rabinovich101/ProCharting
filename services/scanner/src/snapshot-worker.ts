@@ -12,6 +12,7 @@ import {
   type SeriesKey,
   type SnapshotRow,
 } from './db.ts';
+import { CancellableSleep } from './cancellable-sleep.ts';
 import type { Interval, Venue } from './intervals.ts';
 import { computeSeriesMetrics } from './metrics.ts';
 
@@ -161,7 +162,7 @@ export const drainSnapshotQueue = async (
 export class SnapshotWorker {
   private running = false;
   private active: Promise<void> | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  private readonly idleSleep = new CancellableSleep();
   // Plain fields rather than constructor parameter properties: `node --experimental-strip-types`
   // is strip-only and cannot emit the assignments a parameter property implies.
   private readonly db: Db;
@@ -175,24 +176,15 @@ export class SnapshotWorker {
   start() {
     if (this.running) return;
     this.running = true;
+    this.idleSleep.reset();
     this.active = this.loop();
   }
 
   async stop() {
     this.running = false;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    this.idleSleep.cancel();
     await this.active?.catch(() => {});
     this.active = null;
-  }
-
-  private sleep(ms: number) {
-    return new Promise<void>((resolve) => {
-      this.timer = setTimeout(resolve, ms);
-      this.timer.unref?.();
-    });
   }
 
   private async loop() {
@@ -200,7 +192,7 @@ export class SnapshotWorker {
       try {
         const summary = await drainSnapshotQueue(this.db, this.options);
         if (summary.claimed === 0) {
-          await this.sleep(this.options.idlePollMs);
+          await this.idleSleep.wait(this.options.idlePollMs);
           continue;
         }
         if (summary.failed > 0) {
@@ -210,7 +202,7 @@ export class SnapshotWorker {
         }
       } catch (error) {
         console.error('[scanner] snapshot drain failed:', error);
-        await this.sleep(this.options.idlePollMs);
+        await this.idleSleep.wait(this.options.idlePollMs);
       }
     }
   }

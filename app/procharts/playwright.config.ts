@@ -34,6 +34,8 @@ export default defineConfig({
       NEXT_PUBLIC_SUPABASE_URL: E2E_SUPABASE_URL,
       NEXT_TELEMETRY_DISABLED: '1',
       PROCHARTS_ADMIN_CREDENTIALS_FILE: adminCredentialsFile,
+      PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY:
+        process.env.PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY === '1' ? '1' : '0',
       PROCHARTS_ADMIN_PASSWORD: 'test-password',
       PROCHARTS_ADMIN_USERNAME: 'test-admin',
       SUPABASE_SERVICE_ROLE_KEY: '',
