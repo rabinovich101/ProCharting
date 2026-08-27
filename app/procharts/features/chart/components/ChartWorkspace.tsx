@@ -159,10 +159,13 @@ import {
 } from '@/features/chart/lib/watchlist-columns';
 import {
   addWatchlistSymbol,
+  moveWatchlistSymbol,
+  reorderWatchlistSection,
   removeWatchlistSymbol,
   sanitizeWatchlistSymbolMeta,
   upsertWatchlistSymbolMeta,
   watchlistSymbolSet,
+  type WatchlistDropPosition,
 } from '@/features/chart/lib/watchlist-symbols';
 import {
   TIMELINE_STEPS,
@@ -5146,6 +5149,46 @@ function ChartWorkspaceContent() {
   const removeSymbolFromActiveWatchlist = (symbol: string) => {
     if (!requireWatchlistAuth()) return;
     persistWatchlistLists(removeWatchlistSymbol(watchlistLists, activeWatchlistId, symbol));
+  };
+
+  const moveActiveWatchlistSection = (
+    sourceSectionId: string,
+    targetSectionId: string,
+    position: WatchlistDropPosition
+  ) => {
+    if (!requireWatchlistAuth()) return false;
+    const nextLists = reorderWatchlistSection(
+      watchlistLists,
+      activeWatchlistId,
+      sourceSectionId,
+      targetSectionId,
+      position
+    );
+    if (nextLists.every((list, index) => list === watchlistLists[index])) return false;
+    persistWatchlistLists(nextLists);
+    return true;
+  };
+
+  const moveActiveWatchlistSymbol = (
+    sourceSectionId: string,
+    symbol: string,
+    targetSectionId: string,
+    targetSymbol: string | null,
+    position: WatchlistDropPosition
+  ) => {
+    if (!requireWatchlistAuth()) return false;
+    const nextLists = moveWatchlistSymbol(
+      watchlistLists,
+      activeWatchlistId,
+      sourceSectionId,
+      symbol,
+      targetSectionId,
+      targetSymbol,
+      position
+    );
+    if (nextLists.every((list, index) => list === watchlistLists[index])) return false;
+    persistWatchlistLists(nextLists);
+    return true;
   };
 
   const toggleWatchlistMenu = () => {
@@ -16955,6 +16998,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       openWatchlistNameDialog={openWatchlistNameDialog}
       openWatchlistPicker={openWatchlistPicker}
       openWatchlistSymbolSearch={openWatchlistSymbolSearch}
+      moveWatchlistSection={moveActiveWatchlistSection}
+      moveWatchlistSymbol={moveActiveWatchlistSymbol}
       removeSymbolFromActiveWatchlist={removeSymbolFromActiveWatchlist}
       resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
       resolveWatchlistQuote={resolveWatchlistQuote}

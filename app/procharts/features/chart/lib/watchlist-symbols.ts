@@ -90,6 +90,95 @@ export const removeWatchlistSymbol = (
   }));
 };
 
+export type WatchlistDropPosition = 'before' | 'after';
+
+/** Move one section around another while preserving every section object. */
+export const reorderWatchlistSection = (
+  lists: readonly WatchlistList[],
+  activeId: string,
+  sourceSectionId: string,
+  targetSectionId: string,
+  position: WatchlistDropPosition,
+  now = Date.now()
+): WatchlistList[] => {
+  const active = lists.find((list) => list.id === activeId);
+  if (!active || sourceSectionId === targetSectionId) return lists.slice();
+
+  const sourceIndex = active.sections.findIndex((section) => section.id === sourceSectionId);
+  const targetIndex = active.sections.findIndex((section) => section.id === targetSectionId);
+  if (sourceIndex < 0 || targetIndex < 0) return lists.slice();
+
+  const sections = [...active.sections];
+  const [sourceSection] = sections.splice(sourceIndex, 1);
+  if (!sourceSection) return lists.slice();
+
+  const remainingTargetIndex = sections.findIndex((section) => section.id === targetSectionId);
+  sections.splice(remainingTargetIndex + (position === 'after' ? 1 : 0), 0, sourceSection);
+
+  if (sections.every((section, index) => section === active.sections[index])) return lists.slice();
+
+  return withUpdatedList(lists, activeId, (list) => ({ ...list, updatedAt: now, sections }));
+};
+
+/**
+ * Move one stock before/after another stock, or to the end of a section when
+ * `targetSymbol` is null. A cross-section move expands its destination so the
+ * successful drop remains visible.
+ */
+export const moveWatchlistSymbol = (
+  lists: readonly WatchlistList[],
+  activeId: string,
+  sourceSectionId: string,
+  symbol: string,
+  targetSectionId: string,
+  targetSymbol: string | null,
+  position: WatchlistDropPosition,
+  now = Date.now()
+): WatchlistList[] => {
+  const active = lists.find((list) => list.id === activeId);
+  if (!active) return lists.slice();
+
+  const sourceSection = active.sections.find((section) => section.id === sourceSectionId);
+  const targetSection = active.sections.find((section) => section.id === targetSectionId);
+  const sourceIndex = sourceSection?.symbols.indexOf(symbol) ?? -1;
+  if (!sourceSection || !targetSection || sourceIndex < 0) return lists.slice();
+  if (sourceSectionId === targetSectionId && targetSymbol === symbol) return lists.slice();
+
+  const sourceSymbols = sourceSection.symbols.filter((_, index) => index !== sourceIndex);
+  const targetSymbols = sourceSectionId === targetSectionId ? sourceSymbols : [...targetSection.symbols];
+  const targetIndex =
+    targetSymbol === null
+      ? targetSymbols.length
+      : targetSymbols.indexOf(targetSymbol) + (position === 'after' ? 1 : 0);
+
+  if (targetIndex < 0 || (targetSymbol !== null && !targetSymbols.includes(targetSymbol))) {
+    return lists.slice();
+  }
+
+  targetSymbols.splice(targetIndex, 0, symbol);
+  if (
+    sourceSectionId === targetSectionId &&
+    targetSymbols.every((entry, index) => entry === sourceSection.symbols[index])
+  ) {
+    return lists.slice();
+  }
+
+  return withUpdatedList(lists, activeId, (list) => ({
+    ...list,
+    updatedAt: now,
+    sections: list.sections.map((section) => {
+      if (section.id === sourceSectionId && section.id === targetSectionId) {
+        return { ...section, symbols: targetSymbols };
+      }
+      if (section.id === sourceSectionId) return { ...section, symbols: sourceSymbols };
+      if (section.id === targetSectionId) {
+        return { ...section, collapsed: false, symbols: targetSymbols };
+      }
+      return section;
+    }),
+  }));
+};
+
 /** Most-recent-first, deduped by symbol, capped. */
 export const upsertWatchlistSymbolMeta = (
   cache: readonly SymbolSearchOption[],

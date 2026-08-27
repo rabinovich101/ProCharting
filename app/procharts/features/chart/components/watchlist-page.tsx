@@ -1,4 +1,11 @@
-import type { ChangeEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import {
+  useRef,
+  type ChangeEvent,
+  type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
 
 import { ASSET_DETAIL_STANDARDS, type AssetDetails, type AssetType } from '@/lib/assetDetails';
 import {
@@ -18,6 +25,7 @@ import {
   watchlistGridTemplate as buildWatchlistGridTemplate,
 } from '@/features/chart/lib/watchlist-columns';
 import type { WatchlistResizableColumn } from '@/features/chart/lib/use-widgetbar-resize-controller';
+import type { WatchlistDropPosition } from '@/features/chart/lib/watchlist-symbols';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
 import type {
   StockSessionQuote,
@@ -59,6 +67,19 @@ const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
         ? 'Volume'
       : `Volume (${option.base})`;
 
+type WatchlistDragItem =
+  | { kind: 'section'; sectionId: string }
+  | { kind: 'symbol'; sectionId: string; symbol: string };
+
+type WatchlistDropIndicator = WatchlistDropPosition | 'inside';
+
+const WATCHLIST_REORDER_INSTRUCTIONS_ID = 'watchlist-reorder-instructions';
+
+const pointerDropPosition = (event: ReactDragEvent<HTMLElement>): WatchlistDropPosition => {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+};
+
 interface WatchlistPageProps {
   activeSymbol: string;
   activeWatchlistList: WatchlistList;
@@ -77,6 +98,18 @@ interface WatchlistPageProps {
   openWatchlistNameDialog: (mode: 'rename' | 'create' | 'copy') => void;
   openWatchlistPicker: () => void;
   openWatchlistSymbolSearch: () => void;
+  moveWatchlistSection: (
+    sourceSectionId: string,
+    targetSectionId: string,
+    position: WatchlistDropPosition
+  ) => boolean;
+  moveWatchlistSymbol: (
+    sourceSectionId: string,
+    symbol: string,
+    targetSectionId: string,
+    targetSymbol: string | null,
+    position: WatchlistDropPosition
+  ) => boolean;
   removeSymbolFromActiveWatchlist: (symbol: string) => void;
   /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
   resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
@@ -109,9 +142,10 @@ interface WatchlistPageProps {
 
 /**
  * The widget bar's Watchlist page: the saved list on top, a drag handle, and the
- * details read-out for the active symbol below it. Owns no state — every setter
- * comes down from `ChartWorkspace` so the chart's dirty gate still sees a parent
- * render (see ARCHITECTURE.md "Chart Render Loop Contract").
+ * details read-out for the active symbol below it. Owns no React state — every
+ * durable setter comes down from `ChartWorkspace` so the chart's dirty gate still
+ * sees a parent render. Native drag refs are visual-only (see ARCHITECTURE.md
+ * "Chart Render Loop Contract").
  */
 export function WatchlistPage({
   activeSymbol,
@@ -131,6 +165,8 @@ export function WatchlistPage({
   openWatchlistNameDialog,
   openWatchlistPicker,
   openWatchlistSymbolSearch,
+  moveWatchlistSection,
+  moveWatchlistSymbol,
   removeSymbolFromActiveWatchlist,
   resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
@@ -174,6 +210,198 @@ export function WatchlistPage({
   const { columns: watchlistColumns, columnWidths } = watchlistDisplaySettings;
   const visibleColumns = visibleWatchlistColumns(watchlistColumns);
   const watchlistGridTemplate = buildWatchlistGridTemplate(watchlistColumns, columnWidths);
+  // The high-frequency native drag session is visual-only and deliberately stays
+  // out of React state. A completed drop is the sole durable mutation, delegated
+  // to ChartWorkspace so persistence and the chart dirty gate keep one owner.
+  const dragItemRef = useRef<WatchlistDragItem | null>(null);
+  const dragSourceRef = useRef<HTMLElement | null>(null);
+  const dropTargetRef = useRef<HTMLElement | null>(null);
+  const orderAnnouncementRef = useRef<HTMLSpanElement | null>(null);
+
+  const clearDropIndicator = () => {
+    dropTargetRef.current?.removeAttribute('data-drop-position');
+    dropTargetRef.current = null;
+  };
+
+  const resetDragSession = () => {
+    clearDropIndicator();
+    dragSourceRef.current?.removeAttribute('data-dragging');
+    dragSourceRef.current = null;
+    dragItemRef.current = null;
+  };
+
+  const showDropIndicator = (target: HTMLElement, position: WatchlistDropIndicator) => {
+    if (dropTargetRef.current === target && target.dataset.dropPosition === position) return;
+    clearDropIndicator();
+    target.dataset.dropPosition = position;
+    dropTargetRef.current = target;
+  };
+
+  const beginDrag = (event: ReactDragEvent<HTMLElement>, item: WatchlistDragItem) => {
+    if (item.kind === 'symbol' && event.target instanceof Element && event.target.closest('.wb-row-remove')) {
+      event.preventDefault();
+      return;
+    }
+    dragItemRef.current = item;
+    dragSourceRef.current = event.currentTarget;
+    event.currentTarget.dataset.dragging = 'true';
+    event.dataTransfer.effectAllowed = 'move';
+    // Firefox requires at least one data item before it will start a native drag.
+    event.dataTransfer.setData('text/plain', item.kind);
+  };
+
+  const handleSectionDragOver = (event: ReactDragEvent<HTMLElement>, targetSectionId: string) => {
+    const item = dragItemRef.current;
+    if (!item || (item.kind === 'section' && item.sectionId === targetSectionId)) {
+      clearDropIndicator();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    const indicatorTarget =
+      item.kind === 'section'
+        ? event.currentTarget.closest<HTMLElement>('.wb-section-group') ?? event.currentTarget
+        : event.currentTarget;
+    showDropIndicator(indicatorTarget, item.kind === 'section' ? pointerDropPosition(event) : 'inside');
+  };
+
+  const handleSectionDrop = (event: ReactDragEvent<HTMLElement>, targetSectionId: string) => {
+    const item = dragItemRef.current;
+    if (!item) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const indicator = dropTargetRef.current?.dataset.dropPosition;
+    resetDragSession();
+    if (item.kind === 'section') {
+      if (item.sectionId !== targetSectionId) {
+        moveWatchlistSection(
+          item.sectionId,
+          targetSectionId,
+          indicator === 'after' ? 'after' : 'before'
+        );
+      }
+      return;
+    }
+    moveWatchlistSymbol(item.sectionId, item.symbol, targetSectionId, null, 'after');
+  };
+
+  const handleSymbolDragOver = (event: ReactDragEvent<HTMLElement>, targetSymbol: string) => {
+    const item = dragItemRef.current;
+    if (!item || item.kind !== 'symbol' || item.symbol === targetSymbol) {
+      clearDropIndicator();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    showDropIndicator(event.currentTarget, pointerDropPosition(event));
+  };
+
+  const handleSymbolDrop = (
+    event: ReactDragEvent<HTMLElement>,
+    targetSectionId: string,
+    targetSymbol: string
+  ) => {
+    const item = dragItemRef.current;
+    if (!item || item.kind !== 'symbol' || item.symbol === targetSymbol) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const position = event.currentTarget.dataset.dropPosition === 'after' ? 'after' : 'before';
+    resetDragSession();
+    moveWatchlistSymbol(item.sectionId, item.symbol, targetSectionId, targetSymbol, position);
+  };
+
+  const announceOrderChange = (message: string, symbolToFocus?: string) => {
+    const announcement = orderAnnouncementRef.current;
+    if (announcement) announcement.textContent = '';
+    requestAnimationFrame(() => {
+      if (symbolToFocus) {
+        const movedRow = Array.from(
+          watchlistBodyRef.current?.querySelectorAll<HTMLElement>('[data-watchlist-symbol]') ?? []
+        ).find((row) => row.dataset.watchlistSymbol === symbolToFocus);
+        movedRow?.querySelector<HTMLButtonElement>('.wb-row')?.focus();
+      }
+      if (orderAnnouncementRef.current) orderAnnouncementRef.current.textContent = message;
+    });
+  };
+
+  const handleSectionReorderKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    sectionIndex: number
+  ) => {
+    if (event.target !== event.currentTarget || !event.altKey) return;
+    const offset = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (offset === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const section = activeWatchlistList.sections[sectionIndex];
+    const targetSection = activeWatchlistList.sections[sectionIndex + offset];
+    if (!section || !targetSection) {
+      if (section) announceOrderChange(`${section.name} is already at the ${offset < 0 ? 'top' : 'bottom'}.`);
+      return;
+    }
+
+    if (moveWatchlistSection(section.id, targetSection.id, offset < 0 ? 'before' : 'after')) {
+      announceOrderChange(
+        `Moved ${section.name} to position ${sectionIndex + offset + 1} of ${activeWatchlistList.sections.length}.`
+      );
+    }
+  };
+
+  const handleSymbolReorderKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    sectionIndex: number,
+    symbolIndex: number,
+    symbol: string,
+    label: string
+  ) => {
+    if (!event.altKey) return;
+    const offset = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (offset === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const section = activeWatchlistList.sections[sectionIndex];
+    if (!section) return;
+
+    let targetSection = section;
+    let targetSymbol: string | null = null;
+    let position: WatchlistDropPosition = 'after';
+    let finalIndex = symbolIndex;
+
+    if (offset < 0 && symbolIndex > 0) {
+      targetSymbol = section.symbols[symbolIndex - 1] ?? null;
+      position = 'before';
+      finalIndex = symbolIndex - 1;
+    } else if (offset > 0 && symbolIndex < section.symbols.length - 1) {
+      targetSymbol = section.symbols[symbolIndex + 1] ?? null;
+      position = 'after';
+      finalIndex = symbolIndex + 1;
+    } else {
+      const adjacentSection = activeWatchlistList.sections[sectionIndex + offset];
+      if (!adjacentSection) {
+        announceOrderChange(`${label} is already at the ${offset < 0 ? 'top' : 'bottom'} of the list.`);
+        return;
+      }
+      targetSection = adjacentSection;
+      if (offset < 0) {
+        finalIndex = adjacentSection.symbols.length;
+      } else {
+        targetSymbol = adjacentSection.symbols[0] ?? null;
+        position = targetSymbol ? 'before' : 'after';
+        finalIndex = 0;
+      }
+    }
+
+    if (moveWatchlistSymbol(section.id, symbol, targetSection.id, targetSymbol, position)) {
+      announceOrderChange(
+        `Moved ${label} to ${targetSection.name}, position ${finalIndex + 1}.`,
+        symbol
+      );
+    }
+  };
   // One draggable divider per column boundary. The last column is the elastic one — it
   // absorbs every drag and owns no boundary of its own, only the table's edge, so it
   // gets no handle (DESIGN.md § Column resizer). Each handle hangs off the right edge of
@@ -426,15 +654,38 @@ export function WatchlistPage({
             {watchlistColumns.volume && <span className="wb-col-num wb-col-vol">Vol</span>}
           </div>
           )}
-          <div className="wb-watchlist-body" ref={watchlistBodyRef}>
-            {activeWatchlistList.sections.map((section) => {
+          <span id={WATCHLIST_REORDER_INSTRUCTIONS_ID} className="sr-only">
+            Drag to reorder. Keyboard users can press Alt plus Arrow Up or Arrow Down.
+          </span>
+          <span ref={orderAnnouncementRef} className="sr-only" aria-live="polite" aria-atomic="true" />
+          <div
+            className="wb-watchlist-body"
+            ref={watchlistBodyRef}
+            onDragOver={(event) => {
+              if (event.target === event.currentTarget) clearDropIndicator();
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearDropIndicator();
+            }}
+          >
+            {activeWatchlistList.sections.map((section, sectionIndex) => {
               const isRenamingSection = watchlistSectionRenamingId === section.id;
               return (
-                <div className="wb-section-group" key={section.id}>
+                <div className="wb-section-group" data-watchlist-section-id={section.id} key={section.id}>
                   <button
                     type="button"
                     className="wb-section-row"
                     aria-expanded={!section.collapsed}
+                    aria-describedby={WATCHLIST_REORDER_INSTRUCTIONS_ID}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    data-watchlist-section-id={section.id}
+                    draggable={!isRenamingSection}
+                    title="Drag to reorder section"
+                    onDragStart={(event) => beginDrag(event, { kind: 'section', sectionId: section.id })}
+                    onDragOver={(event) => handleSectionDragOver(event, section.id)}
+                    onDrop={(event) => handleSectionDrop(event, section.id)}
+                    onDragEnd={resetDragSession}
+                    onKeyDown={(event) => handleSectionReorderKeyDown(event, sectionIndex)}
                     onClick={() => toggleWatchlistSectionCollapsed(section.id)}
                   >
                     <svg
@@ -468,7 +719,7 @@ export function WatchlistPage({
                     )}
                   </button>
                   {!section.collapsed &&
-                    section.symbols.map((symbol) => {
+                    section.symbols.map((symbol, symbolIndex) => {
                       const option = resolveWatchlistOption(symbol);
                       const quote = resolveWatchlistQuote(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
@@ -477,12 +728,37 @@ export function WatchlistPage({
                       // regular session — it explains a price that is standing still.
                       const rowSession = quote?.session;
                       const showRowSession = rowSession !== undefined && rowSession !== 'regular';
+                      const rowDragProps = {
+                        draggable: true,
+                        'data-watchlist-section-id': section.id,
+                        'data-watchlist-symbol': symbol,
+                        title: `Drag ${option.base} to reorder`,
+                        onDragStart: (event: ReactDragEvent<HTMLDivElement>) =>
+                          beginDrag(event, { kind: 'symbol', sectionId: section.id, symbol }),
+                        onDragOver: (event: ReactDragEvent<HTMLDivElement>) => handleSymbolDragOver(event, symbol),
+                        onDrop: (event: ReactDragEvent<HTMLDivElement>) =>
+                          handleSymbolDrop(event, section.id, symbol),
+                        onDragEnd: resetDragSession,
+                      };
+                      const rowButtonReorderProps = {
+                        'aria-describedby': WATCHLIST_REORDER_INSTRUCTIONS_ID,
+                        'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+                        onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) =>
+                          handleSymbolReorderKeyDown(
+                            event,
+                            sectionIndex,
+                            symbolIndex,
+                            symbol,
+                            option.base
+                          ),
+                      };
                       if (!watchlistDisplaySettings.tableView) {
                         return (
-                          <div className="wb-row-wrap" key={symbol}>
+                          <div className="wb-row-wrap" key={symbol} {...rowDragProps}>
                             <button
                               type="button"
                               className="wb-row wb-row-compact"
+                              {...rowButtonReorderProps}
                               data-selected={symbol === activeSymbol ? 'true' : 'false'}
                               onClick={() => selectSymbolSearchOption(symbol)}
                             >
@@ -514,6 +790,7 @@ export function WatchlistPage({
                             <button
                               type="button"
                               className="wb-row-remove"
+                              draggable={false}
                               aria-label={`Remove ${option.base} from ${activeWatchlistList.name}`}
                               onClick={() => removeSymbolFromActiveWatchlist(symbol)}
                             >
@@ -523,10 +800,11 @@ export function WatchlistPage({
                         );
                       }
                       return (
-                        <div className="wb-row-wrap" key={symbol}>
+                        <div className="wb-row-wrap" key={symbol} {...rowDragProps}>
                           <button
                             type="button"
                             className="wb-row"
+                            {...rowButtonReorderProps}
                             data-selected={symbol === activeSymbol ? 'true' : 'false'}
                             style={{ gridTemplateColumns: watchlistGridTemplate }}
                             onClick={() => selectSymbolSearchOption(symbol)}
@@ -567,6 +845,7 @@ export function WatchlistPage({
                           <button
                             type="button"
                             className="wb-row-remove"
+                            draggable={false}
                             aria-label={`Remove ${option.base} from ${activeWatchlistList.name}`}
                             onClick={() => removeSymbolFromActiveWatchlist(symbol)}
                           >

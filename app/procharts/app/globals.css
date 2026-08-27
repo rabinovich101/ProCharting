@@ -8456,6 +8456,10 @@ button.watchlist-advanced-row:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+.wb-section-group {
+  position: relative;
+}
+
 .wb-section-group:not(:first-child) .wb-section-row {
   border-top: 1px solid var(--wb-divider);
 }
@@ -8463,11 +8467,52 @@ button.watchlist-advanced-row:hover {
 .wb-section-row {
   align-items: center;
   color: var(--wb-section);
+  cursor: grab;
   display: flex;
   gap: 14px;
   height: 36px;
   padding: 0 16px;
+  position: relative;
   width: 100%;
+}
+
+.wb-section-row:active {
+  cursor: grabbing;
+}
+
+.wb-section-row[data-drop-position='inside'] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--wb-text);
+}
+
+.wb-section-row[data-dragging='true'],
+.wb-row-wrap[data-dragging='true'] {
+  opacity: 0.45;
+}
+
+.wb-section-group[data-drop-position='before']::before,
+.wb-section-group[data-drop-position='after']::before,
+.wb-row-wrap[data-drop-position='before']::before,
+.wb-row-wrap[data-drop-position='after']::before {
+  background: var(--accent);
+  content: '';
+  height: 2px;
+  left: 8px;
+  pointer-events: none;
+  position: absolute;
+  right: 8px;
+  z-index: 3;
+}
+
+.wb-section-group[data-drop-position='before']::before,
+.wb-row-wrap[data-drop-position='before']::before {
+  top: -1px;
+}
+
+.wb-section-group[data-drop-position='after']::before,
+.wb-row-wrap[data-drop-position='after']::before {
+  bottom: -1px;
 }
 
 .wb-section-caret {
@@ -8642,6 +8687,14 @@ button.watchlist-advanced-row:hover {
 */
 .wb-row-wrap {
   position: relative;
+}
+
+.wb-row-wrap[draggable='true'] .wb-row {
+  cursor: grab;
+}
+
+.wb-row-wrap[data-dragging='true'] .wb-row {
+  cursor: grabbing;
 }
 
 /* The overlay sits outside the row button, so pointing at it would otherwise drop

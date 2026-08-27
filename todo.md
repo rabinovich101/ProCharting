@@ -1,3 +1,74 @@
+# Watchlist drag ordering
+
+Requested 2026-08-27: allow direct drag-and-drop ordering of both stock rows and
+entire sections in the main chart watchlist.
+
+## Investigation and decisions
+
+- The saved watchlist model is already ordered: `WatchlistList.sections` defines
+  section order and each `WatchlistSection.symbols` array defines row order. The
+  existing `persistWatchlistLists` boundary writes this model to local storage, so
+  no storage migration or second ordering field is necessary.
+- Keep reorder rules pure in `features/chart/lib/watchlist-symbols.ts`, beside the
+  existing add/remove membership rules. This makes same-section, cross-section,
+  empty-section, and no-op behavior independently testable without rendering the
+  very large chart workspace.
+- Use the browser's native drag session with explicit row/header drop targets and
+  small DOM-backed transient refs inside `WatchlistPage`. Only a completed drop
+  calls back into `ChartWorkspace`, where authentication, durable state, timestamp,
+  and local-storage persistence remain centralized.
+- Moving a stock into a collapsed section expands the destination, so a successful
+  drop never makes the moved row appear to vanish.
+- Add visual before/after/inside drop feedback without adding a drag-and-drop
+  dependency or changing unrelated widget-bar interactions.
+
+## Plan and checklist
+
+### 1. Pure ordering model
+
+- [x] Add a pure section reorder helper with before/after semantics and no-op guards.
+- [x] Add a pure stock move helper that supports same-section ordering, cross-section
+      moves, empty destinations, and destination expansion.
+- [x] Cover ordering, immutability, timestamps, and invalid/no-op inputs with focused
+      unit tests.
+
+### 2. Watchlist interaction
+
+- [x] Wire persisted reorder callbacks through `ChartWorkspace` to `WatchlistPage`.
+- [x] Make section headers draggable and valid before/after section drop targets.
+- [x] Make stock rows draggable before/after other rows and into section headers,
+      including empty sections.
+- [x] Add concise drag affordance and drop-indicator styling while preserving row
+      selection, removal, collapse, rename, and column-resize behavior.
+
+### 3. Documentation and verification
+
+- [x] Update `ARCHITECTURE.md` with the ordering and transient-drag ownership contract.
+- [x] Run the focused watchlist tests, TypeScript check, and production build.
+- [x] Verify stock and section dragging, cross-section moves, persistence after reload,
+      console errors, network failures, and layout in Playwright plus DevTools.
+- [x] Remove browser/test artifacts, review the task-only diff, commit, push, and
+      confirm a clean worktree.
+
+## Review
+
+- Added native drag ordering for stock rows within a section or across sections,
+  including empty and collapsed destinations, and for complete watchlist sections.
+  Both orderings use the existing saved arrays and local-storage persistence path,
+  so no storage migration or parallel rank state was introduced.
+- Kept drag-over feedback in refs and DOM attributes so the high-frequency native
+  drag session does not rerender the chart. Completed drops remain account-gated
+  durable mutations owned by `ChartWorkspace`. Alt+Arrow Up/Down provides the same
+  ordering operations for keyboard users with focus retention and live announcements.
+- Added focused pure-helper coverage and a Playwright ordering suite. Final
+  verification passed 15/15 watchlist-symbol tests, TypeScript, the production build,
+  and 12/12 watchlist browser regressions covering add/remove, column resizing,
+  same-section and cross-section stock moves, section moves, persistence, stale
+  marker cleanup, and keyboard ordering. The DevTools pass showed no console or page
+  errors and confirmed the draggable affordances and rendered layout.
+
+---
+
 # Production Kubernetes delivery
 
 Requested 2026-08-26: apply Kubernetes to ProCharting and select a production-grade
