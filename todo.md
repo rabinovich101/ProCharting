@@ -148,6 +148,21 @@ configuration using DevOps best practices.
 - [x] Run focused regression tests, full proportional validation, Kubernetes render/schema checks,
       and the required Playwright/devtools smoke test; then remove all temporary artifacts.
 
+### 10. VM Python compiler socket regression
+
+- [x] Reproduce the failed VM release read-only and identify the exact readiness component. The
+      production database is healthy, while market-data reports `python: down`; its UID/GID
+      `1000:1000` cannot traverse the compiler volume or open the group-only `0660` socket owned by
+      `10001:10001`.
+- [x] Give only the market-data Compose container supplemental GID `10001`, matching the existing
+      Kubernetes `fsGroup` contract without making the compiler socket world-accessible.
+- [x] Add a regression check for the rendered Compose group contract and a real non-root shared
+      Unix-socket health probe between the production images.
+- [x] Update the market-data and architecture documentation with the cross-container GID invariant.
+- [x] Run the focused service/VM tests, Compose validation, image smoke test, and required
+      Playwright/devtools check; remove temporary artifacts afterward.
+- [x] Review the task-only diff, commit, push, and confirm a clean worktree.
+
 ## Review
 
 - Added a production Kustomize base and production overlay for the app, independently scalable API
@@ -200,5 +215,21 @@ configuration using DevOps best practices.
   scanner, and admin-login surfaces with no console warnings/errors or broken images; local health
   and every observed application request returned 200. Temporary tabs, servers, Redis, and validation
   artifacts were removed.
+- The failed VM release was diagnosed read-only: PostgreSQL remained healthy, while market-data's
+  `1000:1000` process could not traverse the compiler volume or open its `10001:10001` group-only
+  socket. Compose now grants only market-data supplemental GID `10001`, matching the Kubernetes
+  pod security contract without weakening the directory's `0770` or socket's `0660` modes.
+- The new CI regression runs the production images through an isolated, high-entropy Compose project,
+  requires an ungrouped UID/GID 1000 client to fail specifically with `EACCES`, inspects the real
+  Compose `GroupAdd` and read-only named-volume mount, and performs a successful compiler health
+  request from the hardened market-data service. Cleanup is restricted to resources labeled for that
+  exact invocation.
+- Verification passed: 236 market-data tests with one expected skip and the TypeScript build; all VM
+  deployment/setup/Caddy contract suites; Compose rendering; Bash syntax; ShellCheck; actionlint; the
+  production-image socket regression; and diff checks. The exact Playwright chart smoke asserted no
+  page errors, console errors, or failed same-origin responses. A separate CDP/devtools pass rendered
+  a nonblank 1179x528 BTC/USDT canvas with no console or page errors. Temporary browser output,
+  servers, containers, networks, volumes, and task-created CI/lint images were removed.
+  Independent re-review found no remaining correctness, security, or CI findings.
 - Removed the test containers, isolated database/network, browser screenshots, validation images,
   Python bytecode, temporary dependencies, and task-created Docker build cache.

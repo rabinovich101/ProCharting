@@ -55,6 +55,10 @@ services:
       context: ../..
       dockerfile: services/market-data/Dockerfile
     image: ${MARKET_DATA_IMAGE:-procharting-market-data:local}
+    # The compiler volume and its 0660 socket are owned by runner GID 10001.
+    # Keep the Node UID/GID from the image and grant only the shared socket group.
+    group_add:
+      - '10001'
     restart: unless-stopped
     depends_on:
       python-runner:

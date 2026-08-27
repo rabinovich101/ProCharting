@@ -89,7 +89,11 @@ engine. The compiler has no database, candles, credentials, host paths, or
 published port or network interface in Compose. It serves a Unix-domain socket
 from a dedicated volume mounted read-only by market-data and runs as a non-root,
 read-only, capability-free, resource- and concurrency-bounded container. The
-client pins `python-ast-v1`, rejects invalid or oversized HTTP responses, and has
+volume directory is `0770` and the socket is `0660`, both owned by compiler GID
+`10001`; Compose grants the non-root market-data process only that supplemental
+group, matching the Kubernetes pod's `fsGroup` boundary without making the
+socket world-accessible. The client pins `python-ast-v1`, rejects invalid or
+oversized HTTP responses, and has
 a short timeout. New jobs fail with a retryable 503 while the compiler is busy,
 down, incompatible, or returns invalid lowered output. Successful admission
 atomically persists the original Python and exact accepted ProScript lowering;
