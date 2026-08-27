@@ -325,6 +325,53 @@ if ! grep -Fxq 'ORDINARY_RUNTIME_VALUE=preserved value' "$container_env_rendered
   exit 1
 fi
 
+# A host-oriented Supabase URL must reach Kong by its shared-network alias from
+# the app container. A deliberate container-network override must pass through.
+admin_supabase_env_source="$TEST_ROOT/admin-supabase-env-source"
+printf '%s\n' 'SUPABASE_URL=http://10.20.30.40:8000' > "$admin_supabase_env_source"
+: > "$DEPLOY_TEST_LOG"
+(
+  ENV_FILE="$admin_supabase_env_source"
+  unset PROCHARTS_SUPABASE_CONTAINER_URL
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  ss() { return 1; }
+  start_app_container blue ghcr.io/example/procharting-app:sha-test sha-test
+)
+assert_log_contains '--env SUPABASE_URL=http://kong:8000'
+
+printf '%s\n' \
+  'SUPABASE_URL=http://10.20.30.40:8000' \
+  'PROCHARTS_SUPABASE_CONTAINER_URL=https://supabase.example.test' > "$admin_supabase_env_source"
+: > "$DEPLOY_TEST_LOG"
+(
+  ENV_FILE="$admin_supabase_env_source"
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  ss() { return 1; }
+  start_app_container blue ghcr.io/example/procharting-app:sha-test sha-test
+)
+assert_log_contains '--env SUPABASE_URL=https://supabase.example.test'
+
+printf '%s\n' 'NEXT_PUBLIC_SUPABASE_URL=https://supabase.example.test' > "$admin_supabase_env_source"
+: > "$DEPLOY_TEST_LOG"
+(
+  ENV_FILE="$admin_supabase_env_source"
+  unset SUPABASE_URL
+  unset PROCHARTS_SUPABASE_CONTAINER_URL
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  ss() { return 1; }
+  start_app_container blue ghcr.io/example/procharting-app:sha-test sha-test
+)
+assert_log_contains '--env SUPABASE_URL='
+
 : > "$DEPLOY_TEST_LOG"
 DEPLOY_TEST_CURL_MODE=healthy deploy_market_data_service
 assert_log_contains " pull"
