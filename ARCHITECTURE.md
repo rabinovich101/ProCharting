@@ -1017,7 +1017,13 @@ historical archive over time.
   retention-clamped Yahoo fallback cannot masquerade as contiguous Alpaca
   history. Alpaca pagination/result-limit overshoot narrows coverage to the
   earliest retained candle instead of certifying a discarded prefix. Only
-  canonical empty responses mean exhaustion; malformed nonempty payloads throw.
+  canonical empty responses mean exhaustion: Yahoo may report no-data explicitly,
+  return `timestamp: null`/`[]` with a canonical empty quote, or return the
+  pre-listing shape with `meta`, an exactly empty `indicators.quote[0]`, and no
+  `timestamp`. Those forms produce a
+  successful empty historical page and cache the exhausted coverage instead of
+  surfacing HTTP 502. A missing timestamp beside price arrays, or a missing quote
+  payload, remains malformed and throws.
   Transient connection, response-body, 429, and 5xx failures make up to three
   attempts. The duplication is deliberate: the lake must stay independently
   deployable. US `1m`–`12h` and `1d` persistence uses `feed=sip` with
