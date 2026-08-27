@@ -45,6 +45,14 @@ const DIRECT_YAHOO_INTERVALS: Partial<Record<Interval, string>> = {
   '1M': '1mo',
 };
 
+const YAHOO_INTRADAY_INTERVAL_MS: Partial<Record<Interval, number>> = {
+  '1m': INTERVAL_MS['1m'],
+  '5m': INTERVAL_MS['5m'],
+  '15m': INTERVAL_MS['15m'],
+  '30m': INTERVAL_MS['30m'],
+  '1h': INTERVAL_MS['1h'],
+};
+
 // 4h/8h/12h are not Yahoo intervals; they read the 60m feed and aggregate.
 const AGGREGATED_INTERVAL_MS: Partial<Record<Interval, number>> = {
   '4h': INTERVAL_MS['4h'],
@@ -115,6 +123,43 @@ export const supportsAlpacaIntradayHistory = supportsAlpacaHistory;
 
 const toFiniteNumber = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+const toEpochMs = (value: unknown): number | undefined => {
+  const parsed = toFiniteNumber(value);
+  if (parsed === undefined || parsed <= 0) return undefined;
+  const time = Math.abs(parsed) < 10_000_000_000 ? parsed * 1000 : parsed;
+  return Number.isSafeInteger(time) ? time : undefined;
+};
+
+export const isYahooIntradayInterval = (interval: Interval): boolean =>
+  YAHOO_INTRADAY_INTERVAL_MS[interval] !== undefined;
+
+/**
+ * Yahoo appends one quote observation to active intraday responses. Its key is
+ * `regularMarketTime` (the live trade clock), not a candle start, so persisting
+ * repeated polls mints a new row every few seconds. Yahoo's live observation
+ * is flat with exactly zero volume; that signature plus the exact metadata
+ * clock is strong enough even when a market-close quote lands on a valid phase.
+ */
+export const omitYahooIntradayLiveQuote = <T extends Candle>(
+  candles: readonly T[],
+  interval: Interval,
+  regularMarketTime: unknown,
+): T[] => {
+  if (!isYahooIntradayInterval(interval) || candles.length === 0) return [...candles];
+
+  const liveQuoteTime = toEpochMs(regularMarketTime);
+  const candidate = candles[candles.length - 1]!;
+  if (liveQuoteTime === undefined || candidate.time !== liveQuoteTime) return [...candles];
+
+  return isFlatZeroVolumeCandle(candidate) ? candles.slice(0, -1) : [...candles];
+};
+
+const isFlatZeroVolumeCandle = (candle: Candle): boolean =>
+  candle.volume === 0 &&
+  candle.open === candle.high &&
+  candle.open === candle.low &&
+  candle.open === candle.close;
 
 interface NewYorkDateTimeParts {
   year: number;
@@ -757,7 +802,11 @@ const fetchAlpacaCandles = async (
 // ---------------------------------------------------------------------------
 // Yahoo (credential-free fallback for everything)
 
-export const parseYahooCandles = (payload: unknown, symbol: string): Candle[] => {
+export const parseYahooCandles = (
+  payload: unknown,
+  symbol: string,
+  sourceInterval?: Interval,
+): Candle[] => {
   if (!payload || typeof payload !== 'object') {
     throw new Error(`Yahoo Finance returned no chart data for ${symbol}.`);
   }
@@ -825,7 +874,14 @@ export const parseYahooCandles = (payload: unknown, symbol: string): Candle[] =>
   }
 
   candles.sort((left, right) => left.time - right.time);
-  return candles;
+  const meta = (firstResult as { meta?: unknown }).meta;
+  const regularMarketTime =
+    meta && typeof meta === 'object'
+      ? (meta as { regularMarketTime?: unknown }).regularMarketTime
+      : undefined;
+  return sourceInterval === undefined
+    ? candles
+    : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime);
 };
 
 export const aggregateCandles = (candles: readonly Candle[], intervalMs: number): Candle[] => {
@@ -953,10 +1009,9 @@ const fetchYahooCandles = async (
   url.searchParams.set('events', 'div,splits');
   url.searchParams.set('includePrePost', 'false');
 
-  const candles = parseYahooCandles(
-    await fetchJson(url, timeoutMs, {}, true, signal),
-    symbol,
-  ).filter(
+  const payload = await fetchJson(url, timeoutMs, {}, true, signal);
+  const sourceInterval = AGGREGATED_INTERVAL_MS[interval] === undefined ? interval : '1h';
+  const candles = parseYahooCandles(payload, symbol, sourceInterval).filter(
     (candle) =>
       candle.time >= start &&
       // Yahoo can stamp the live weekly/monthly partition a few seconds after

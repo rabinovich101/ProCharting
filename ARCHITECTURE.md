@@ -1039,6 +1039,37 @@ historical archive over time.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
+- **Yahoo intraday quote observations never become candle keys.** Active Yahoo
+  `1m`/`5m`/`15m`/`30m`/`60m` chart payloads end with an extra live quote whose
+  timestamp equals `meta.regularMarketTime`. That value is the last-trade clock,
+  not a bucket start: polling it every ~10 seconds formerly created a different
+  `(venue, symbol, interval, time)` key on every response. The resulting flat,
+  zero-volume rows displaced real history and fed false samples into price,
+  volume, indicators, alerts, scans, backtests, exports, and MCP tools. The
+  Yahoo adapter now removes only the terminal intraday row that exactly matches
+  `regularMarketTime` and has flat OHLC with `volume === 0`.
+  Daily and calendar intervals are excluded because their live-period contracts
+  differ, and real flat/no-volume candles without the metadata match remain
+  valid. For legacy rows, every persisted-candle database selector learns every
+  phase represented by non-flat Yahoo/legacy rows in the full series. This
+  preserves non-US and split sessions as well as Yahoo's 09:30-anchored hourly
+  bars. It excludes only flat, zero-volume Yahoo/legacy rows outside all of those
+  proven phases. A known-phase row remains visible even beside a proven artifact
+  because its origin is ambiguous without the response metadata. This predicate
+  runs before ordering and pagination, has no over-read cap, and never classifies
+  `external` or `alpaca_sip` rows. The common boundary covers charts, bounds,
+  scans, backtests, exports, and direct service consumers.
+  Migration `025_market_candles_intraday_live_quote_cleanup.sql` applies the
+  same conservative off-phase rule to the shared lake, first copying each
+  deletion and its `off_phase` reason to
+  `market_candles_intraday_quote_audit`. A replay over the earlier migration
+  drafts marks inherited audit rows for a multi-phase recheck, restores an old
+  scalar-phase deletion only when current non-flat rows prove its timestamp
+  phase, and restores historical `poll_cluster` rows because those on-phase rows
+  are ambiguous. Both recovery paths use conflict-safe inserts, so a provider
+  correction at the same key wins. Fresh, proven off-phase deletions are not
+  eligible for that legacy reconciliation. Deploy the canonicalizing service
+  before the replay-safe sweep so an old poller cannot recreate removed keys.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
   Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
   from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does

@@ -77,6 +77,233 @@ test('live-tail upstream work is bounded below the ten-second refresh cadence', 
   assert.ok(config.liveTailFetchTimeoutMs <= 8_000);
 });
 
+test('lake reads filter an unbounded Yahoo artifact tail without hiding an on-phase flat candle', async () => {
+  const realRows = [
+    {
+      time: Date.parse('2026-08-27T16:00:00Z'),
+      open: 160,
+      high: 160,
+      low: 160,
+      close: 160,
+      volume: 0,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: Date.parse('2026-08-27T16:30:00Z'),
+      open: 160,
+      high: 162,
+      low: 159,
+      close: 161,
+      volume: 10,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: Date.parse('2026-08-27T17:00:00Z'),
+      open: 161,
+      high: 163,
+      low: 160,
+      close: 162,
+      volume: 20,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: Date.parse('2026-08-27T17:10:07Z'),
+      open: 162,
+      high: 162,
+      low: 162,
+      close: 162,
+      volume: 0,
+      sourceProvider: 'external',
+    },
+  ] as const;
+  const artifactStart = Date.parse('2026-08-27T17:20:00Z');
+  const artifacts = Array.from({ length: 25_001 }, (_, index) => ({
+    time: artifactStart + index + 1,
+    open: 161.05,
+    high: 161.05,
+    low: 161.05,
+    close: 161.05,
+    volume: 0,
+    sourceProvider: 'yahoo',
+  }));
+  const legitimateOnPhaseFlatCandle = {
+    time: Date.parse('2026-08-27T17:30:00Z'),
+    open: 161.05,
+    high: 161.05,
+    low: 161.05,
+    close: 161.05,
+    volume: 0,
+    sourceProvider: 'legacy',
+  } as const;
+  const clusteredOffPhaseArtifact = {
+    ...legitimateOnPhaseFlatCandle,
+    time: legitimateOnPhaseFlatCandle.time + 1,
+  };
+  const stored = [
+    ...realRows,
+    ...artifacts,
+    legitimateOnPhaseFlatCandle,
+    clusteredOffPhaseArtifact,
+  ];
+  const referencePhases = new Set(
+    stored
+      .filter(
+        (row) =>
+          row.sourceProvider !== 'external' &&
+          !(
+            row.volume === 0 &&
+            row.open === row.high &&
+            row.open === row.low &&
+            row.open === row.close
+          ),
+      )
+      .map((row) => row.time % INTERVAL_MS['30m']),
+  );
+  const end = clusteredOffPhaseArtifact.time;
+  const calls: string[] = [];
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      calls.push(text);
+      assert.match(text, /candle\.source_provider in \('yahoo', 'legacy'\)/);
+      assert.match(text, /reference\.source_provider in \('yahoo', 'legacy'\)/);
+      assert.doesNotMatch(text, /from public\.market_candles as sibling/);
+      assert.match(
+        text,
+        /mod\(reference\.time, 1800000\) =\s*mod\(candle\.time, 1800000\)[\s\S]*?order by candle\.time desc[\s\S]*?limit \$[56]/,
+      );
+
+      const start = values.length === 6 ? Number(values[3]) : Number.NEGATIVE_INFINITY;
+      const queryEnd = Number(values[values.length === 6 ? 4 : 3]);
+      const limit = Number(values[values.length === 6 ? 5 : 4]);
+      const selected = stored
+        .filter((row) => row.time >= start && row.time <= queryEnd)
+        .filter((row) => {
+          const flatZero =
+            row.volume === 0 &&
+            row.open === row.high &&
+            row.open === row.low &&
+            row.open === row.close;
+          if (row.sourceProvider === 'external' || !flatZero) return true;
+          return referencePhases.size === 0 || referencePhases.has(row.time % INTERVAL_MS['30m']);
+        })
+        .slice(-limit)
+        .map(({ sourceProvider: _sourceProvider, ...row }) => row);
+      const rows = values.length === 6 ? selected : selected.reverse();
+      return { rowCount: rows.length, rows };
+    },
+  } as unknown as Db;
+
+  const latest = await getLakeCandles(db, {
+    venue: 'stocks',
+    symbol: 'SKHY',
+    interval: '30m',
+    limit: 5,
+    end,
+  });
+  const ranged = await getLakeCandles(db, {
+    venue: 'stocks',
+    symbol: 'SKHY',
+    interval: '30m',
+    limit: 5,
+    start: realRows[0].time,
+    end,
+  });
+  const expected = [...realRows, legitimateOnPhaseFlatCandle].map(
+    ({ sourceProvider: _sourceProvider, ...row }) => row,
+  );
+
+  assert.deepEqual(latest.candles, expected);
+  assert.deepEqual(ranged.candles, expected);
+  assert.equal(latest.source, 'db');
+  assert.equal(ranged.source, 'db');
+  assert.equal(calls.length, 2);
+});
+
+test('legacy hourly reads preserve every proven phase for a split-session exchange', async () => {
+  const stored = [
+    {
+      time: Date.parse('2026-08-27T00:00:00Z'),
+      open: 100,
+      high: 102,
+      low: 99,
+      close: 101,
+      volume: 20,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: Date.parse('2026-08-27T01:00:00Z'),
+      open: 101,
+      high: 101,
+      low: 101,
+      close: 101,
+      volume: 0,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: Date.parse('2026-08-27T03:30:00Z'),
+      open: 101,
+      high: 104,
+      low: 100,
+      close: 103,
+      volume: 30,
+      sourceProvider: 'yahoo',
+    },
+    {
+      time: Date.parse('2026-08-27T04:30:00Z'),
+      open: 103,
+      high: 103,
+      low: 103,
+      close: 103,
+      volume: 0,
+      sourceProvider: 'legacy',
+    },
+    {
+      time: Date.parse('2026-08-27T04:30:01Z'),
+      open: 103,
+      high: 103,
+      low: 103,
+      close: 103,
+      volume: 0,
+      sourceProvider: 'yahoo',
+    },
+  ] as const;
+  const referencePhases = new Set([0, 30 * 60_000]);
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      assert.match(text, /mod\(reference\.time, 3600000\) =\s*mod\(candle\.time, 3600000\)/);
+      const end = Number(values[3]);
+      const limit = Number(values[4]);
+      const rows = stored
+        .filter((row) => row.time <= end)
+        .filter((row) => {
+          const flatZero =
+            row.volume === 0 &&
+            row.open === row.high &&
+            row.open === row.low &&
+            row.open === row.close;
+          return !flatZero || referencePhases.has(row.time % INTERVAL_MS['1h']);
+        })
+        .slice(-limit)
+        .reverse()
+        .map(({ sourceProvider: _sourceProvider, ...row }) => row);
+      return { rowCount: rows.length, rows };
+    },
+  } as unknown as Db;
+
+  const result = await getLakeCandles(db, {
+    venue: 'stocks',
+    symbol: '7203.T',
+    interval: '1h',
+    limit: 4,
+    end: stored.at(-1)!.time,
+  });
+  const expected = stored.slice(0, -1).map(({ sourceProvider: _sourceProvider, ...row }) => row);
+
+  assert.deepEqual(result.candles, expected);
+  assert.equal(result.source, 'db');
+});
+
 test('short head in latest mode fetches the missing older bars', () => {
   const req = request({ interval: '1d', limit: 100 });
   const minTime = req.end - 40 * DAY; // only 41 daily bars cached, 100 wanted

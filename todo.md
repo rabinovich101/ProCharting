@@ -492,3 +492,103 @@ gate while making the experience feel native to ProCharting's professional marke
   in this task.
 
 ---
+
+# Yahoo intraday live-quote candle pollution
+
+## Goal
+
+Stop Yahoo's terminal intraday live-quote observation from being persisted as a new candle on every
+poll, remove the already-stored artifacts, and verify that charts, indicators, alerts, scans,
+backtests, exports, and MCP consumers all see the same canonical series. The reported regression is
+`SKHY` on Nasdaq at `30m`, where repeated zero-volume rows flatten price, RSI, and MACD after the
+last real bar.
+
+## Investigation and architecture decisions
+
+- A captured Yahoo `SKHY` `30m` response contains valid bucket-start candles followed by one extra
+  row at `meta.regularMarketTime`. The extra timestamp is the live trade clock, not a 30-minute
+  bucket start; a later poll therefore creates a different database primary key.
+- The service already solved the equivalent weekly/monthly failure with calendar
+  canonicalization. Intraday data needs a narrower rule: only the chronologically last Yahoo row
+  whose time exactly matches `regularMarketTime`, whose OHLC values are equal, and whose volume is
+  exactly zero is omitted before persistence. Daily, weekly, and monthly behavior stays unchanged.
+- A captured closed Tokyo-market response proves that the synthetic row can land on a valid candle
+  phase, so phase mismatch is not required at the provider boundary. For legacy rows without Yahoo
+  metadata, every observed interval phase is inferred from non-flat Yahoo/legacy bucket starts
+  rather than server-local time or a US-only epoch assumption. This preserves split sessions,
+  non-US sessions, DST, half days, and Yahoo's 09:30 hourly anchor.
+- Old rows no longer carry the Yahoo response metadata. Every persisted-candle SQL selector now
+  removes only the conservative legacy signature before pagination: Yahoo/legacy flat,
+  zero-volume rows outside every phase established by non-flat Yahoo/legacy provider rows. A
+  known-phase row remains visible even beside a proven artifact because it cannot be distinguished
+  from a legitimate no-trade candle without the original metadata. The source-qualified predicate
+  leaves external and Alpaca SIP rows untouched and has no over-read cap, so arbitrary pollution
+  cannot displace real history. An auditable SQL migration applies the same rule to the shared lake.
+- Filtering belongs in the market-data boundary before caching, persistence, chart indicators,
+  alerts, or export logic. No renderer or indicator-specific workaround will be added.
+- Existing unrelated email-authentication edits in the shared worktree must remain untouched; this
+  task will stage and commit only its own paths.
+
+## Checklist
+
+- [x] Add pure Yahoo intraday live-row detection/canonicalization with captured SKHY regression
+      coverage across repeated polls, on-phase rows, malformed metadata, and higher intervals.
+- [x] Apply the guard in the Yahoo provider adapter before aggregation and persistence without
+      changing daily, weekly, monthly, Alpaca, or crypto behavior.
+- [x] Add a provider-qualified SQL legacy guard before every persisted-candle page limit so any
+      number of already-stored artifacts cannot displace real history in charts, scans, or tests.
+- [x] Add an auditable, replay-safe migration that removes positively identified stored Yahoo
+      intraday artifacts for every affected symbol/timeframe and documents deployment ordering.
+- [x] Extend market-data tests for legacy rows, legitimate flat/zero-volume bars, global interval
+      phases, empty/short series, and unchanged weekly/monthly canonicalization.
+- [x] Update `ARCHITECTURE.md` with the intraday provider invariant, read guard, remediation path,
+      and downstream-consumer impact.
+- [x] Run focused market-data tests, the proportional service suite, typecheck, lint, and production
+      build; inspect only task-owned diffs.
+- [x] Reproduce `SKHY` `30m` in the browser, verify price/RSI/MACD no longer flatline, sample other
+      stock intervals/symbols, and inspect console, network, and devtools output.
+- [x] Remove task-created browser screenshots, recordings, traces, and temporary server artifacts.
+- [x] Complete the review below, commit only task-owned files, push the branch, and report any
+      pre-existing worktree changes that prevent the repository itself from being globally clean.
+
+## Review
+
+- Fixed the root cause at Yahoo's provider boundary: the parser now drops only a terminal intraday
+  row whose timestamp exactly matches `meta.regularMarketTime` and whose OHLC is flat with zero
+  volume. The guard covers Yahoo's `1m`, `5m`, `15m`, `30m`, and `1h` source intervals before
+  aggregation or persistence; daily and calendar-period behavior is unchanged.
+- Added one provider-qualified legacy predicate to all seven persisted candle selectors. It runs
+  before pagination, preserves `external` and `alpaca_sip` rows, and removes off-phase Yahoo/legacy
+  flat-zero rows only when their phase matches no non-flat provider row. Ambiguous known-phase flat
+  rows deliberately survive, even beside a proven artifact, and split-session hourly phases remain
+  valid. The prior bounded intraday over-read was removed because SQL now handles arbitrary artifact
+  depth.
+- Added migration `025_market_candles_intraday_live_quote_cleanup.sql`. It copies each positively
+  identified row and its `off_phase` reason to an RLS-protected audit table atomically with deletion.
+  The delete rechecks the exact classified row version so a concurrent provider correction cannot be
+  removed. The migration marks pre-final audit rows for a one-time multi-phase recheck, restores a
+  legitimate alternate-phase row only when current non-flat candles prove that phase, and
+  conflict-safely restores historical `poll_cluster` rows because those rows are ambiguous. A
+  disposable PostgreSQL integration fixture covers legacy scalar-phase recovery, unproven-row
+  quarantine, exact replay, split sessions, and provider-correction conflicts. The larger real
+  PostgreSQL run removed 25,002 artifacts, preserved 105 valid/provider-protected rows, and removed
+  zero rows on replay; a deliberately blocked concurrent Alpaca correction also survived without a
+  false audit entry.
+- Added regression coverage for the captured SKHY response, 50 successive quote clocks, non-US
+  sessions, malformed/missing metadata, every affected interval, all seven SQL selectors, external
+  provider preservation, an adjacent legitimate known-phase flat candle, split-session hourly phase
+  sets, and more than 25,000 stored artifacts. The full market-data suite passes 243 of 244 tests,
+  with zero failures and one platform skip; its TypeScript build and targeted Prettier check also
+  pass.
+- Repository typecheck, workspace production build, and the standalone Next.js production build
+  pass. The root lint command was run and remains blocked by 108 existing `scanner-core`
+  configuration/source errors plus one constant-condition error in the unrelated concurrently
+  edited auth middleware; no lint finding points at this task's files.
+- Browser/devtools verification rendered SKHY `30m` with live candles and non-flat price, RSI, and
+  MACD. Its 440-candle browser response and persisted database series both contained zero off-phase
+  flat-zero rows; all chart/SSE requests returned 200 and the console had no page errors. Page-load
+  profiling reported 63.2 ms TTFB, 532 ms LCP, 160 ms FCP, and 0.08 CLS. Sampled Yahoo data for AAPL
+  `1m`, NVDA `5m`, SPY `15m`, `^GSPC` `30m`, SHOP.TO `30m`, and 7203.T `1h` contained zero matching
+  artifacts, and a separate live-provider audit covered 35 symbol/interval combinations.
+- Closed the browser and local services, removed the disposable PostgreSQL container and screenshot,
+  confirmed ports 3100/8091/55440 are closed, and left `.env` unchanged.
