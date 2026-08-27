@@ -377,7 +377,8 @@ five: the saved list on top, a drag handle, and the details read-out for the
 active symbol below it. The list half carries the "Watchlist ⌄" menu (share,
 alert, copy, rename, add section, clear, create, upload, open), the ⋯ settings
 menu (table view, the four optional columns, logo, and ticker-vs-name display),
-and per-section collapse and inline rename. Rows render in two shapes off
+per-section collapse and inline rename, and direct drag ordering for both section
+headers and symbol rows. Rows render in two shapes off
 `tableView` — a two-line compact button, or a grid whose first 12px track is the
 session-badge cell so the badge costs the symbol name no room. In the grid shape
 the header's column boundaries are draggable — see "Watchlist column widths"
@@ -389,21 +390,25 @@ only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
 and the two symbol→label helpers that keep callers behind
 (`getSymbolAssetType`, `getSymbolMarketDescription`) come from elsewhere.
 
-Rows sit inside a `.wb-row-wrap`, which exists only so the remove control can be
+Rows sit inside a `.wb-row-wrap`, which exists primarily so the remove control can be
 a *sibling* of the row: the row is itself a `<button>`, and the grid template is
 computed from the user's column widths, so the control can be neither nested nor
 given a track. It overlays the row's right edge and is `display: none` until the
 wrapper is hovered or it takes keyboard focus — DESIGN.md § Panels → Row action.
+The wrapper is also the row's native draggable surface and owns the symbol/section
+data attributes used by browser tests and drop routing.
 
 The details half is covered by three green `stock-symbols.spec.ts` tests reading
 `.wb-details` for stock, crypto and futures; the list half is covered by
 `watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
-mark, reload survival, remove). Both menus and both setters still have no spec,
-so changes there need a throwaway probe.
+mark, reload survival, remove) and `watchlist-ordering.spec.ts` (same-section and
+cross-section symbol moves, section order, and reload persistence). Both menus and
+both setters still have no spec, so changes there need a throwaway probe.
 
 #### Watchlist membership
 
-`features/chart/lib/watchlist-symbols.ts` owns adding and removing one symbol,
+`features/chart/lib/watchlist-symbols.ts` owns adding, removing, and ordering symbols
+and sections,
 pure and outside `ChartWorkspace` for the same reason `watchlist-columns.ts` is:
 so the rules can be tested without rendering the workspace
 (`tests/watchlist-symbols.test.mts`). TradingView's model — a list is an ordered
@@ -432,6 +437,31 @@ stocks, and the row rendered `null` — a saved symbol that silently disappeared
 `resolveWatchlistSymbolOption` closes that hole for good by falling back to
 `createFallbackSymbolSearchOption`, so a row always renders and always prices (the
 quote polls key off the venue prefix, not the catalog).
+
+#### Watchlist drag ordering
+
+The saved model already contains both orderings: `WatchlistList.sections` is the
+section sequence and every `WatchlistSection.symbols` is its row sequence. A drop
+therefore needs no rank field or storage migration. `reorderWatchlistSection`
+moves one section before/after another; `moveWatchlistSymbol` moves a row
+before/after a target row or to a section's end. Both preserve unrelated object
+identity, avoid timestamp changes for current-position/invalid drops, and expand a
+collapsed cross-section destination so the moved row does not disappear. Their
+edge cases live in `tests/watchlist-symbols.test.mts`.
+
+`WatchlistPage` uses the browser's native drag session. Section headers accept
+section drops at their top/bottom edge and symbol drops into the section; symbol
+wrappers accept before/after symbol drops. The section-order marker sits on the
+whole `.wb-section-group`, so an "after" line follows its last visible symbol.
+Alt+Arrow Up/Down exposes the same operations from the focused section/row and
+reports the result through a polite live region. The active source, last visual
+target, announcement node, and `data-drop-position` marker live only in refs and
+DOM attributes. This is
+an intentional exception to the page's otherwise prop-only ownership: drag-over is
+high-frequency, visual-only state and must not repaint the full chart. A completed
+drop calls the account-gated `ChartWorkspace` callback exactly once; that callback
+runs the pure helper and the existing `persistWatchlistLists` local-storage path,
+so durable ordering and the render-loop dirty marker keep their original owner.
 
 The bar's geometry states and their shared DOM ref now live in
 `useWidgetbarResizeController`, but this does not give a child ownership: the
@@ -472,7 +502,7 @@ tracks outgrow a narrow panel. Its guide runs past the header and is stopped by
 `overflow: hidden` on the `.wb-watchlist-table` wrapper — the wrapper exists for
 exactly that, and is why the header and the list are now siblings inside it.
 
-**None of the five owns state, and that is load-bearing rather than stylistic.**
+**None of the five owns React state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
 render of `ChartWorkspace`" (see the Chart Render Loop Contract below). A child
 holding its own `useState` would re-render alone on a click, the gate would stay
@@ -480,8 +510,10 @@ clean, and the chart would silently not repaint — a failure invisible to every
 assertion that reads the DOM, because hiding a drawing changes only pixels. So
 `widgetbarPage`, `widgetbarObjectTreeTab`, `widgetbarAlertsTab`,
 `strategyLabOpen`, `drawings` and `selectedDrawingId` all stay in
-`ChartWorkspace` and the setters come down as props. If you add state to one of these, either lift it or call
-`markChartDirty()`.
+`ChartWorkspace` and the setters come down as props. `WatchlistPage`'s drag refs do
+not violate the contract: they never affect chart pixels or durable data, and the
+drop callback still re-renders `ChartWorkspace`. If you add render-affecting state
+to one of these, either lift it or call `markChartDirty()`.
 
 The sub-pages are passed as `() => ReactNode` rather than `ReactNode`, so only
 the open page is built.

@@ -4,6 +4,8 @@ import test from 'node:test';
 import {
   MAX_WATCHLIST_SYMBOL_META,
   addWatchlistSymbol,
+  moveWatchlistSymbol,
+  reorderWatchlistSection,
   removeWatchlistSymbol,
   sanitizeWatchlistSymbolMeta,
   upsertWatchlistSymbolMeta,
@@ -115,6 +117,66 @@ test('watchlistSymbolSet and watchlistHasSymbol span every section', () => {
   assert.equal(watchlistHasSymbol(active, 'STOCK:NVDA'), true);
   assert.equal(watchlistHasSymbol(active, 'STOCK:AAPL'), false);
   assert.equal(watchlistSymbolSet(undefined).size, 0);
+});
+
+test('reorderWatchlistSection moves a section before or after another section', () => {
+  const lists = [list('a', [section('one', []), section('two', []), section('three', [])])];
+
+  const before = reorderWatchlistSection(lists, 'a', 'three', 'one', 'before', 41);
+  assert.deepEqual(before[0]!.sections.map((entry) => entry.id), ['three', 'one', 'two']);
+  assert.equal(before[0]!.updatedAt, 41);
+
+  const after = reorderWatchlistSection(before, 'a', 'three', 'two', 'after', 42);
+  assert.deepEqual(after[0]!.sections.map((entry) => entry.id), ['one', 'two', 'three']);
+  assert.equal(after[0]!.updatedAt, 42);
+});
+
+test('reorderWatchlistSection leaves current, missing, and unrelated positions untouched', () => {
+  const other = list('b', [section('other', [])]);
+  const lists = [list('a', [section('one', []), section('two', [])]), other];
+
+  const adjacentNoop = reorderWatchlistSection(lists, 'a', 'one', 'two', 'before', 9);
+  assert.equal(adjacentNoop[0], lists[0], 'a drop at the current boundary is a no-op');
+  assert.equal(reorderWatchlistSection(lists, 'a', 'one', 'missing', 'after')[0], lists[0]);
+  assert.equal(reorderWatchlistSection(lists, 'missing', 'one', 'two', 'after')[0], lists[0]);
+  assert.equal(adjacentNoop[1], other, 'other lists preserve identity');
+});
+
+test('moveWatchlistSymbol reorders rows within one section', () => {
+  const lists = [list('a', [section('one', ['A', 'B', 'C'])])];
+
+  const next = moveWatchlistSymbol(lists, 'a', 'one', 'C', 'one', 'A', 'before', 88);
+
+  assert.deepEqual(next[0]!.sections[0]!.symbols, ['C', 'A', 'B']);
+  assert.equal(next[0]!.updatedAt, 88);
+});
+
+test('moveWatchlistSymbol moves rows across sections and expands the destination', () => {
+  const lists = [
+    list('a', [section('one', ['A', 'B']), section('two', ['C'], true), section('three', [])]),
+    list('b', [section('other', ['Z'])]),
+  ];
+
+  const before = moveWatchlistSymbol(lists, 'a', 'one', 'B', 'two', 'C', 'before', 90);
+  assert.deepEqual(before[0]!.sections[0]!.symbols, ['A']);
+  assert.deepEqual(before[0]!.sections[1]!.symbols, ['B', 'C']);
+  assert.equal(before[0]!.sections[1]!.collapsed, false);
+  assert.equal(before[1], lists[1], 'other lists preserve identity');
+
+  const intoEmpty = moveWatchlistSymbol(before, 'a', 'two', 'C', 'three', null, 'after', 91);
+  assert.deepEqual(intoEmpty[0]!.sections[1]!.symbols, ['B']);
+  assert.deepEqual(intoEmpty[0]!.sections[2]!.symbols, ['C']);
+  assert.equal(intoEmpty[0]!.updatedAt, 91);
+});
+
+test('moveWatchlistSymbol rejects invalid targets and current-position drops', () => {
+  const lists = [list('a', [section('one', ['A', 'B']), section('two', [])])];
+
+  assert.equal(moveWatchlistSymbol(lists, 'a', 'one', 'A', 'one', 'A', 'after')[0], lists[0]);
+  assert.equal(moveWatchlistSymbol(lists, 'a', 'one', 'A', 'one', 'B', 'before')[0], lists[0]);
+  assert.equal(moveWatchlistSymbol(lists, 'a', 'missing', 'A', 'two', null, 'after')[0], lists[0]);
+  assert.equal(moveWatchlistSymbol(lists, 'a', 'one', 'A', 'missing', null, 'after')[0], lists[0]);
+  assert.equal(moveWatchlistSymbol(lists, 'a', 'one', 'A', 'two', 'missing', 'after')[0], lists[0]);
 });
 
 test('upsertWatchlistSymbolMeta keeps one entry per symbol, newest first, capped', () => {
