@@ -427,13 +427,21 @@ validate_runtime_supabase_config() (
 )
 
 start_app_container() {
-  local slot="$1" image="$2" tag="$3" port env_file
+  local slot="$1" image="$2" tag="$3" port env_file admin_supabase_url
+  admin_supabase_url=""
   port="$(slot_port "$slot")"
   env_file="$(mktemp)"
   # shellcheck disable=SC2064
   trap "rm -f '$env_file'" RETURN
 
   render_container_env_file "$env_file"
+
+  # Host-oriented addresses in app.env are not reliable from a container. The
+  # app already shares Kong's Docker network, so keep every server-only request
+  # on the same explicit in-network endpoint as the image's frozen rewrites.
+  if rendered_env_has_nonempty_value "$env_file" SUPABASE_URL; then
+    admin_supabase_url="${PROCHARTS_SUPABASE_CONTAINER_URL:-http://kong:8000}"
+  fi
 
   docker rm -f "$(app_container_name "$slot")" >/dev/null 2>&1 || true
 
@@ -464,6 +472,7 @@ start_app_container() {
     --label "procharts.release.tag=${tag}" \
     --publish "127.0.0.1:${port}:3000" \
     --env-file "$env_file" \
+    --env "SUPABASE_URL=${admin_supabase_url}" \
     --env "MARKET_DATA_URL=${MARKET_DATA_URL:-}" \
     --env "SCANNER_URL=${SCANNER_URL:-}" \
     --env "REDIS_URL=${REDIS_URL:-}" \

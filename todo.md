@@ -1,3 +1,59 @@
+# Admin Supabase data transport repair
+
+Requested 2026-08-27: restore data on both Admin > Users and Admin > Database,
+which currently render a server-side `fetch failed` error in production.
+
+## Investigation and decisions
+
+- Both failures originate before any table rendering: Users calls Supabase Auth
+  through `supabase.auth.admin.listUsers`, while Database calls postgres-meta at
+  `/pg/*`; their only shared transport inputs are the server-only
+  `SUPABASE_URL` and service-role key.
+- The admin UI's “Configured” label proves only that those values are non-empty.
+  It does not prove the URL is reachable from the running app container.
+- The VM app moved from a host pm2 process to a container on
+  `supabase_default`. Production still supplies a host-oriented private
+  `SUPABASE_URL`; from the app container, every request to it is refused. Kong
+  is already reachable on the shared network as `http://kong:8000`, which is
+  also the image's verified build-time proxy target.
+- Keep the repair at the deployment boundary: give the VM app container the
+  verified Kong network endpoint, allow an explicit namespaced override for a
+  nonstandard topology, do not mutate `/etc/procharts/app.env` or the repository
+  `.env`, and leave the server-only React/Supabase data loaders unchanged.
+
+## Plan and checklist
+
+### 1. Confirm the production failure
+
+- [x] Inspect the live app container with credentials redacted.
+- [x] Prove the configured host endpoint fails from the app container while the
+      Kong network alias reaches both Auth and postgres-meta.
+
+### 2. Repair the VM deployment boundary
+
+- [x] Set the app container's server-only `SUPABASE_URL` to `http://kong:8000` for
+      the app container only.
+- [x] Preserve an explicit container-topology override and avoid modifying
+      either env file.
+- [x] Add focused deploy-script regressions for both translation and
+      pass-through behavior.
+
+### 3. Document and verify
+
+- [x] Update `ARCHITECTURE.md` with the host-versus-container admin URL contract.
+- [x] Run shell/static checks, the VM deploy regression suite, app typecheck,
+      and the production build.
+- [ ] Verify Users and Database with Playwright and DevTools, including console
+      and failed-network checks.
+- [ ] Remove temporary browser/test artifacts, review the task-only diff,
+      commit, push, deploy, verify production, and confirm a clean worktree.
+
+## Review
+
+- Pending implementation and production verification.
+
+---
+
 # Watchlist drag ordering
 
 Requested 2026-08-27: allow direct drag-and-drop ordering of both stock rows and

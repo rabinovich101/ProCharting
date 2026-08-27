@@ -4201,10 +4201,17 @@ compose that shell with a reusable top navigation and page hero, while the
 login page reuses the same visual design tokens without rendering protected
 navigation. This keeps future admin sections aligned to the same chrome without
 moving admin auth or Supabase service-role logic into client-side code.
-On the production VM, `/etc/procharts/app.env` sets the admin route's
-server-only `SUPABASE_URL` to the local Supabase Kong gateway at
-`http://127.0.0.1:8000`, while browser auth keeps using the public same-domain
-Supabase URL through `NEXT_PUBLIC_*` variables.
+On the production VM, `/etc/procharts/app.env` may keep the admin route's
+server-only `SUPABASE_URL` pointed at a host-local Supabase Kong address. The
+immutable app now runs in a container, where host loopback and private host
+addresses are not reliable routes to Kong. `start_app_container` therefore
+passes `http://kong:8000` after the container env file, using Kong's alias on
+the shared `supabase_default` network and matching the image's frozen Supabase
+proxy target. A nonstandard topology can set
+`PROCHARTS_SUPABASE_CONTAINER_URL` explicitly. The env file and host process
+environment are not mutated.
+Browser auth continues to use the public same-domain Supabase URL through the
+`NEXT_PUBLIC_*` variables.
 For the local Docker Supabase runtime, the browser app reads
 `NEXT_PUBLIC_SUPABASE_URL` plus `NEXT_PUBLIC_SUPABASE_ANON_KEY` or
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from the standalone app's ignored
