@@ -2016,7 +2016,12 @@ volume; market-data mounts that volume read-only, so the compiler has no route t
 market-data's HTTP mutation surface. It runs as UID 10001 with a read-only root
 filesystem, a small `noexec` tmpfs, every Linux capability dropped,
 `no-new-privileges`, an init process, and CPU, memory, PID, concurrency, and log
-limits. Market-data is the only client: it uses a short abort timeout, bounds and
+limits. The named-volume directory is `0770` and its socket is `0660`, both owned
+by GID 10001. The VM Compose service grants market-data only supplemental GID
+10001; Kubernetes expresses the same invariant through `runAsGroup`/`fsGroup`.
+This keeps the compiler inaccessible to an ordinary UID/GID 1000 process without
+making the socket world-accessible. Market-data is the only client: it uses a
+short abort timeout, bounds and
 validates the Unix-socket HTTP response, pins `python-ast-v1`, and recompiles the
 lowered source with the authoritative ProScript compiler before accepting it.
 Compiler validation errors are 400s; a busy, unavailable, incompatible, or

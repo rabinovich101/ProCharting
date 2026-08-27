@@ -85,7 +85,12 @@ jobs:
         bash scripts/tests/caddy-routing.test.sh
 
     - name: Build production market-data image
-      run: docker build -f services/market-data/Dockerfile .
+      run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .
+
+    - name: Test private Python compiler socket contract
+      run: |
+        docker build --tag procharting-python-runner:ci services/python-runner
+        bash scripts/tests/market-data-python-socket.test.sh
 
   scanner:
     runs-on: ubuntu-latest
