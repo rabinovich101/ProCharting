@@ -635,9 +635,9 @@ not require a permanent index or an unbounded maintenance window.
       pre-schema -> market-data -> post-data-migration ordering.
 - [x] Validate the optimized production-shaped plan and PostgreSQL fixture, then run focused service,
       deploy-script, typecheck, lint, and production-build checks.
-- [ ] Commit and push the recovery change, open a new PR, manually wait for every CI check because
+- [x] Commit and push the recovery change, open a new PR, manually wait for every CI check because
       `main` is not protected, then merge so the automatic workflow deploys the merge SHA.
-- [ ] Verify the automatic Deploy VM run succeeds, every live container/release-state entry uses the
+- [x] Verify the automatic Deploy VM run succeeds, every live container/release-state entry uses the
       merge SHA, the audit and residual counts reconcile for every affected interval/provider, and
       no migration backend or candle-table lock remains.
 - [ ] Verify production `SKHY` `30m` plus a cross-symbol/timeframe sample with Playwright and DevTools.
@@ -667,5 +667,56 @@ not require a permanent index or an unbounded maintenance window.
   and all-flat-series preservation. The runtime-image capability probe also passed against a local
   production build and is repeated against CI's built image; its disposable local image and
   PostgreSQL container were removed.
-- Production deployment, data cleanup, browser/DevTools verification, and final repository cleanup
-  remain pending.
+- Recovery PR #289 passed all eight checks and merged as
+  `2be8878e6d3a8cabe2e2587d5a78a27b99c7c115`. Automatic Deploy VM run `33117214772`
+  completed the blue/green rollout and migration 025 committed 458 audit rows in about 12 seconds.
+  The active app, scanner, market-data, and Python runner are healthy on the merge SHA.
+- Production reconciliation found 458 fresh off-phase artifacts, including 266 `SKHY` `30m` rows,
+  with zero residual proven artifacts, exact live matches, migration backends,
+  idle-in-transaction backends, ungranted candle locks, or candidate series without phase evidence.
+
+### Production empty-history pagination follow-up
+
+The post-deploy browser pass proved the primary `SKHY` `30m` page and SSE stream return 200, then
+found that paging one window before the symbol's first trade returns 502. The market-data log shows
+Yahoo's valid pre-listing response contains `meta`, `indicators.quote: [{}]`, no `timestamp`, and no
+chart error. The parser already treats `timestamp: null` and `timestamp: []` as exhausted history,
+but incorrectly classifies this equivalent omitted-timestamp form as a malformed upstream payload.
+This is generic to any newly listed or retention-bounded Yahoo series, not specific to `SKHY`.
+
+#### Follow-up checklist
+
+- [x] Reproduce the production 502 through the browser, the public route, and market-data logs;
+      capture only the Yahoo response shape needed to distinguish valid empty history.
+- [x] Treat an omitted timestamp plus Yahoo's explicit empty quote object as exhausted history,
+      while continuing to reject missing timestamps paired with price arrays, missing quote data,
+      missing metadata, or a chart error.
+- [x] Add focused parser and lake pagination regressions for valid meta-only exhaustion and malformed
+      lookalikes.
+- [x] Update `ARCHITECTURE.md` with the Yahoo empty-history contract and downstream 200-empty behavior.
+- [x] Run the focused market-data suite, TypeScript/build checks, production image capability probe,
+      and task-only diff review; obtain an independent regression review.
+- [ ] Commit and push the follow-up, pass every PR check, merge, and wait for the automatic VM deploy.
+- [ ] Re-run production `SKHY` `30m` with price, RSI, and MACD, verify the exhausted page returns an
+      empty 200, sample other symbols and intraday intervals, and inspect console/network/devtools.
+- [ ] Remove the temporary browser and SSH helper artifacts, complete this review, and confirm the
+      branch and remote are clean and synchronized.
+
+#### Follow-up review
+
+- Production/browser evidence traced the 502 to Yahoo's canonical pre-listing response rather than
+  the database cleanup or chart renderer. The parser now accepts that omitted-timestamp form only
+  when the result also has object metadata, an exactly empty quote object, and `chart.error === null`.
+  Existing `timestamp: null`/`[]` exhaustion likewise requires a canonical empty quote and no chart
+  error. Missing metadata/quote data, contradictory price arrays, and transient chart errors still
+  fail, so gap-fill cannot cache malformed responses as successful coverage.
+- Added parser regressions for the captured `SKHY` shape and its malformed lookalikes, plus a lake
+  orchestration regression proving an exhausted pre-listing page returns an empty successful result
+  and records its fetch window instead of throwing. An independent re-review reproduced the former
+  false positives, then confirmed the tightened predicate and coverage are clean.
+- Focused parser and gap-fill tests pass. The complete market-data run passes 244 of 245 tests with
+  one expected platform skip; TypeScript build, targeted Prettier, diff checks, the production image
+  build, the exact deploy capability validator, and a compiled-image valid/malformed response probe
+  pass. The mandated Vercel React review confirmed the fix stays at the server data boundary and
+  needs no client fetch or render change.
+- Commit/PR deployment and the final production browser/devtools pass remain pending.

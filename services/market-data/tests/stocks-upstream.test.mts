@@ -249,6 +249,23 @@ test('parseYahooCandles treats valid no-data responses as exhausted', () => {
     ),
     [],
   );
+  assert.deepEqual(
+    parseYahooCandles(
+      {
+        chart: {
+          result: [
+            {
+              meta: { firstTradeDate: 1_783_690_200 },
+              indicators: { quote: [{}] },
+            },
+          ],
+          error: null,
+        },
+      },
+      'SKHY',
+    ),
+    [],
+  );
   assert.deepEqual(parseYahooCandles(yahooPayload([], []), 'AAPL'), []);
 });
 
@@ -257,6 +274,63 @@ test('parseYahooCandles still rejects malformed and transient-error payloads', (
     parseYahooCandles({ chart: { result: [], error: { description: 'rate limited' } } }, 'AAPL'),
   );
   assert.throws(() => parseYahooCandles({}, 'AAPL'));
+  assert.throws(
+    () =>
+      parseYahooCandles(
+        {
+          chart: {
+            result: [
+              {
+                indicators: {
+                  quote: [{ open: [10], high: [10], low: [10], close: [10], volume: [0] }],
+                },
+              },
+            ],
+            error: null,
+          },
+        },
+        'AAPL',
+      ),
+    /incomplete chart/,
+  );
+  assert.throws(
+    () =>
+      parseYahooCandles(
+        { chart: { result: [{ meta: { firstTradeDate: 1_783_690_200 } }], error: null } },
+        'AAPL',
+      ),
+    /incomplete chart/,
+  );
+  assert.throws(
+    () =>
+      parseYahooCandles(
+        { chart: { result: [{ indicators: { quote: [{}] } }], error: null } },
+        'AAPL',
+      ),
+    /incomplete chart/,
+  );
+  assert.throws(
+    () => parseYahooCandles({ chart: { result: [{ timestamp: null }], error: null } }, 'AAPL'),
+    /incomplete chart/,
+  );
+  assert.throws(
+    () =>
+      parseYahooCandles(
+        {
+          chart: {
+            result: [
+              {
+                meta: { firstTradeDate: 1_783_690_200 },
+                indicators: { quote: [{}] },
+              },
+            ],
+            error: { description: 'rate limited' },
+          },
+        },
+        'AAPL',
+      ),
+    /incomplete chart/,
+  );
   const allInvalid = yahooPayload([1_700_000_000], [10]);
   (allInvalid.chart.result[0]!.indicators.quote[0]!.open as (number | null)[])[0] = null;
   assert.throws(

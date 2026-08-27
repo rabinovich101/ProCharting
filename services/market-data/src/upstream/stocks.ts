@@ -826,10 +826,36 @@ export const parseYahooCandles = (
     throw new Error(`Yahoo Finance returned no chart data for ${symbol}: ${description}.`);
   }
 
+  const rawMeta = (firstResult as { meta?: unknown }).meta;
+  const chartError = (chart as { error?: unknown }).error;
   const timestamps = (firstResult as { timestamp?: unknown }).timestamp;
   const quote = (firstResult as { indicators?: { quote?: unknown } }).indicators?.quote;
   const values = Array.isArray(quote) ? quote[0] : undefined;
-  if (timestamps === null || (Array.isArray(timestamps) && timestamps.length === 0)) return [];
+  const quoteRecord =
+    values !== null && typeof values === 'object' && !Array.isArray(values)
+      ? (values as Record<string, unknown>)
+      : null;
+  const emptyQuoteObject = quoteRecord !== null && Object.keys(quoteRecord).length === 0;
+  const emptyQuoteArrays =
+    quoteRecord !== null &&
+    (['open', 'high', 'low', 'close', 'volume'] as const).every(
+      (field) => Array.isArray(quoteRecord[field]) && quoteRecord[field].length === 0,
+    ) &&
+    Object.values(quoteRecord).every((value) => Array.isArray(value) && value.length === 0);
+  const explicitEmptyTimestamps =
+    timestamps === null || (Array.isArray(timestamps) && timestamps.length === 0);
+  if (explicitEmptyTimestamps) {
+    if (chartError === null && (emptyQuoteObject || emptyQuoteArrays)) return [];
+    throw new Error(`Yahoo Finance returned an incomplete chart for ${symbol}.`);
+  }
+  const omittedTimestampForEmptyQuote =
+    timestamps === undefined &&
+    rawMeta !== null &&
+    typeof rawMeta === 'object' &&
+    !Array.isArray(rawMeta) &&
+    chartError === null &&
+    emptyQuoteObject;
+  if (omittedTimestampForEmptyQuote) return [];
   if (!Array.isArray(timestamps) || !values || typeof values !== 'object') {
     throw new Error(`Yahoo Finance returned an incomplete chart for ${symbol}.`);
   }

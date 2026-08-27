@@ -358,6 +358,85 @@ test('never produces inverted ranges', () => {
   assert.deepEqual(planGapFill(bounds, req, STALE_CAP), []);
 });
 
+test('pre-listing Yahoo history is an exhausted empty page instead of an upstream failure', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  const now = Date.UTC(2026, 7, 28, 12);
+  const firstTradeTime = Date.UTC(2026, 6, 10, 13, 30);
+  const end = firstTradeTime - 1;
+  let yahooRequests = 0;
+  let fetchWindowLogs = 0;
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    assert.match(String(input), /query2\.finance\.yahoo\.com\/v8\/finance\/chart\/SKHY/);
+    yahooRequests += 1;
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { firstTradeDate: Math.floor(firstTradeTime / 1000) },
+              indicators: { quote: [{}] },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('from public.market_fetch_windows')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        fetchWindowLogs += 1;
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error(`Unexpected query in exhausted-history test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'SKHY',
+      interval: '30m',
+      limit: 1_000,
+      end,
+    });
+
+    assert.deepEqual(result, {
+      candles: [],
+      source: 'db',
+      refresh: 'not-requested',
+    });
+    assert.equal(yahooRequests, 1);
+    assert.equal(fetchWindowLogs, 1, 'empty coverage is cached to avoid repeated provider calls');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test('gap-fill isolates provider evidence and caches disjoint fallback bars without widening the anchor', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
