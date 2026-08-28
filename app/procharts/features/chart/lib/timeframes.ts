@@ -46,3 +46,19 @@ export const TIMELINE_STEPS: TimeStep[] = [
 ];
 
 export const timeframeToMilliseconds = (value: string) => TIMEFRAME_INTERVAL_MS[value] ?? MINUTE_MS;
+
+/** Provider period close boundary; unlike chart spacing, calendar months are not 30 days. */
+export const getCandleCloseTime = (openTime: number, timeframe: string): number => {
+  if (timeframe !== '1M') return openTime + timeframeToMilliseconds(timeframe);
+
+  const open = new Date(openTime);
+  return Date.UTC(
+    open.getUTCFullYear(),
+    open.getUTCMonth() + 1,
+    1,
+    open.getUTCHours(),
+    open.getUTCMinutes(),
+    open.getUTCSeconds(),
+    open.getUTCMilliseconds(),
+  );
+};

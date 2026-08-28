@@ -7,9 +7,14 @@ import {
 } from '@/lib/market-data';
 import { setBoundedCacheEntry } from '@/lib/redis-cache';
 import {
+  createStockCandleSnapshotIdentity,
+  parseCanonicalStockCandleTuples,
+  stockCandleSnapshotStore,
+} from '@/lib/stock-candle-snapshot-cache';
+import {
+  createCanonicalStockBarsDelta,
   parseCanonicalStockCandles,
   STOCK_STREAM_POLL_MS,
-  stockCandleRevision,
   stockSeriesKey,
   type CanonicalStockCandle,
   type StockStreamSubscription,
@@ -48,8 +53,32 @@ const loadCanonicalTail = async (
     timeoutMs: STOCK_STREAM_POLL_MS - 500,
   });
   if (lakeResult !== null) {
+    const validatedTuples =
+      lakeResult.candles.length === 0 ? [] : parseCanonicalStockCandleTuples(lakeResult.candles);
+    if (!validatedTuples) {
+      throw new Error('The market-data lake returned a malformed canonical tail.');
+    }
+    const parsedCandles = parseCanonicalStockCandles(validatedTuples);
+    if (!parsedCandles) {
+      throw new Error('The market-data lake returned a malformed canonical tail.');
+    }
+    // A canonical tail may revise or append rows, but it must never replace a
+    // stored full window. Strict, existing-only merging also prevents a small
+    // or malformed/degraded tail from becoming the outage fallback by itself.
+    await stockCandleSnapshotStore.mergeTail(
+      createStockCandleSnapshotIdentity({
+        venue: lakeVenueForSymbol(subscription.symbol),
+        symbol: subscription.symbol,
+        interval: subscription.timeframe,
+      }),
+      validatedTuples,
+      {
+        confirmed: lakeResult.refresh === 'fresh',
+        coverageLimit: getStockStreamTailBarLimit(subscription.timeframe),
+      },
+    );
     return {
-      candles: parseCanonicalStockCandles(lakeResult.candles),
+      candles: parsedCandles,
       refresh: lakeResult.refresh,
     };
   }
@@ -148,21 +177,16 @@ export async function GET(request: Request) {
       try {
         const { candles, refresh } = await loadCanonicalTailShared(subscription, startedAt);
         const key = stockSeriesKey(subscription);
+        const firstObservation = !lastSentBySeries.has(key);
         const previous = lastSentBySeries.get(key) ?? new Map<number, string>();
-        const currentTimes = new Set(candles.map(({ time }) => time));
-        for (const time of previous.keys()) {
-          if (!currentTimes.has(time)) previous.delete(time);
-        }
-        const revisedCandles = [];
-        for (const candle of candles) {
-          const revision = stockCandleRevision(candle);
-          if (previous.get(candle.time) === revision) continue;
-          previous.set(candle.time, revision);
-          revisedCandles.push({ ...candle, revision });
-        }
+        const delta =
+          createCanonicalStockBarsDelta(previous, candles, refresh === 'fresh') ??
+          (firstObservation && refresh === 'fresh' && candles.length === 0
+            ? { replaceFrom: 1, candles: [] }
+            : null);
         lastSentBySeries.set(key, previous);
-        if (revisedCandles.length > 0) {
-          send({ type: 'bars', ...subscription, candles: revisedCandles });
+        if (delta) {
+          send({ type: 'bars', ...subscription, ...delta });
         }
         if (legacySymbolsSubscription && subscription.timeframe === '1m') {
           const latest = candles[candles.length - 1];

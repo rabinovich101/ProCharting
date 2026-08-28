@@ -7,6 +7,8 @@ process.env.MARKET_DATA_URL = 'https://lake.example.test';
 
 const requestedUrls: string[] = [];
 let lakeStatus = 503;
+let lakeCandles: unknown[] = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+let pendingLakeResponse: Promise<Response> | null = null;
 globalThis.fetch = (async (input) => {
   const url = String(input);
   requestedUrls.push(url);
@@ -15,8 +17,14 @@ globalThis.fetch = (async (input) => {
     'lake.example.test',
     'configured routes cannot bypass the lake',
   );
+  if (pendingLakeResponse) {
+    const response = pendingLakeResponse;
+    pendingLakeResponse = null;
+    return response;
+  }
   return lakeStatus === 200
-    ? new Response(JSON.stringify([[1_787_319_000_000, 597, 597, 515, 559, 448_400]]), {
+    ? new Response(JSON.stringify(lakeCandles), {
+        headers: { 'x-market-data-refresh': 'fresh' },
         status: 200,
       })
     : new Response(JSON.stringify({ error: 'unavailable' }), { status: lakeStatus });
@@ -29,6 +37,14 @@ after(() => {
 });
 
 const { GET } = await import('../app/api/stocks/route.ts');
+const {
+  STOCK_CANDLE_SNAPSHOT_RETENTION_MS,
+  createStockCandleSnapshotIdentity,
+  createStockCandleSnapshotStore,
+  parseCanonicalStockCandleTuples,
+  sliceStockCandleSnapshot,
+  stockCandleSnapshotKey,
+} = await import('../lib/stock-candle-snapshot-cache.ts');
 
 test('configured lake outage fails closed without direct-provider OHLCV', async () => {
   requestedUrls.length = 0;
@@ -40,6 +56,8 @@ test('configured lake outage fails closed without direct-provider OHLCV', async 
   assert.deepEqual(await response.json(), {
     error: 'Stock market data is temporarily unavailable.',
   });
+  assert.equal(response.headers.get('x-candle-cache'), 'miss');
+  assert.equal(response.headers.get('x-candle-confirmed'), 'false');
   assert.equal(requestedUrls.length, 1);
   const lakeUrl = new URL(requestedUrls[0]!);
   assert.equal(lakeUrl.searchParams.get('refreshTail'), 'true');
@@ -53,16 +71,418 @@ test('configured lake response is served unchanged after persistence', async () 
   );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), [[1_787_319_000_000, 597, 597, 515, 559, 448_400]]);
+  assert.equal(response.headers.get('x-candle-cache'), 'fresh');
+  assert.equal(response.headers.get('x-candle-confirmed'), 'true');
   assert.equal(requestedUrls.length, 1);
+});
+
+test('a confirmed refresh does not resurrect a row removed by the canonical lake', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const first = [1_787_146_200_000, 550, 570, 545, 565, 200_000];
+  const removed = [1_787_232_600_000, 565, 580, 560, 575, 210_000];
+  const latest = [1_787_319_000_000, 597, 597, 515, 559, 448_400];
+  lakeCandles = [first, removed, latest];
+  const url = 'https://app.example.test/api/stocks?symbol=DELETE&interval=1d&limit=3';
+  try {
+    const seeded = await GET(new Request(url));
+    assert.deepEqual(await seeded.json(), [first, removed, latest]);
+
+    lakeCandles = [first, latest];
+    const confirmed = await GET(new Request(`${url}&confirm=true`));
+    assert.equal(confirmed.headers.get('x-candle-confirmed'), 'true');
+    assert.deepEqual(await confirmed.json(), [first, latest]);
+  } finally {
+    lakeCandles = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  }
+});
+
+test('current bootstrap paints a canonical snapshot without waiting for revalidation', async () => {
+  requestedUrls.length = 0;
+  let releaseRefresh!: (response: Response) => void;
+  const refreshResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  pendingLakeResponse = refreshResponse;
+
+  const response = await Promise.race([
+    GET(new Request('https://app.example.test/api/stocks?symbol=UI&interval=1d&limit=100')),
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('cached stock bootstrap waited for lake refresh')), 100);
+    }),
+  ]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [[1_787_319_000_000, 597, 597, 515, 559, 448_400]]);
+  assert.equal(response.headers.get('x-candle-cache'), 'stale');
+  assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+  assert.ok(Number(response.headers.get('x-candle-age-ms')) >= 0);
+  assert.equal(requestedUrls.length, 1, 'a shared background lake refresh still starts');
+
+  releaseRefresh(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
+  await refreshResponse;
+  await new Promise((resolve) => setImmediate(resolve));
+});
+
+test('confirm=true waits for lake confirmation and degrades to the prior snapshot', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const baseUrl = 'https://app.example.test/api/stocks?symbol=CONF&interval=1d&limit=100';
+  await GET(new Request(baseUrl));
+
+  requestedUrls.length = 0;
+  let releaseRefresh!: (response: Response) => void;
+  pendingLakeResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  let settled = false;
+  const confirmationRequest = GET(new Request(`${baseUrl}&confirm=true`)).then((response) => {
+    settled = true;
+    return response;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'confirmation opt-in must not return the cached snapshot early');
+  assert.equal(requestedUrls.length, 1);
+
+  releaseRefresh(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: { 'x-market-data-refresh': 'fresh' },
+      status: 200,
+    }),
+  );
+  const confirmed = await confirmationRequest;
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.headers.get('x-candle-cache'), 'fresh');
+  assert.equal(confirmed.headers.get('x-candle-confirmed'), 'true');
+
+  await new Promise((resolve) => setImmediate(resolve));
+  lakeStatus = 503;
+  const degraded = await GET(new Request(`${baseUrl}&confirm=true`));
+  assert.equal(degraded.status, 200);
+  assert.equal(degraded.headers.get('x-candle-cache'), 'stale');
+  assert.equal(degraded.headers.get('x-candle-confirmed'), 'false');
+  lakeStatus = 200;
+});
+
+test('simultaneous cache misses share one canonical lake refresh', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=MSFT&interval=1d&limit=200';
+  const [first, second] = await Promise.all([GET(new Request(url)), GET(new Request(url))]);
+
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(first.headers.get('x-candle-confirmed'), 'true');
+  assert.equal(second.headers.get('x-candle-confirmed'), 'true');
+  assert.equal(requestedUrls.length, 1);
+});
+
+test('an undersized snapshot awaits full coverage and is only an outage fallback', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  await GET(new Request('https://app.example.test/api/stocks?symbol=COV&interval=1d&limit=1'));
+
+  requestedUrls.length = 0;
+  let releaseRefresh!: (response: Response) => void;
+  pendingLakeResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  let settled = false;
+  const fullCoverageRequest = GET(
+    new Request('https://app.example.test/api/stocks?symbol=COV&interval=1d&limit=1000'),
+  ).then((response) => {
+    settled = true;
+    return response;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'a one-bar snapshot cannot complete a 1,000-bar bootstrap');
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('limit'), '1000');
+
+  releaseRefresh(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: { 'x-market-data-refresh': 'fresh' },
+      status: 200,
+    }),
+  );
+  const fullCoverage = await fullCoverageRequest;
+  assert.equal(fullCoverage.status, 200);
+  assert.equal(fullCoverage.headers.get('x-candle-cache'), 'fresh');
+  assert.equal(fullCoverage.headers.get('x-candle-confirmed'), 'true');
+
+  await GET(new Request('https://app.example.test/api/stocks?symbol=COVFAIL&interval=1d&limit=1'));
+  requestedUrls.length = 0;
+  lakeStatus = 503;
+  const fallback = await GET(
+    new Request('https://app.example.test/api/stocks?symbol=COVFAIL&interval=1d&limit=1000'),
+  );
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.headers.get('x-candle-cache'), 'stale');
+  assert.equal(fallback.headers.get('x-candle-confirmed'), 'false');
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('limit'), '1000');
+  lakeStatus = 200;
+});
+
+test('an empty fresh response tombstones an older fallback without changing the array contract', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  lakeCandles = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  try {
+    const seeded = await GET(
+      new Request('https://app.example.test/api/stocks?symbol=EMPTY&interval=1d&limit=200'),
+    );
+    assert.equal(seeded.status, 200);
+    assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
+
+    lakeCandles = [];
+    const response = await GET(
+      new Request(
+        'https://app.example.test/api/stocks?symbol=EMPTY&interval=1d&limit=200&confirm=true',
+      ),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), []);
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+
+    lakeStatus = 503;
+    const laterOutage = await GET(
+      new Request('https://app.example.test/api/stocks?symbol=EMPTY&interval=1d&limit=200'),
+    );
+    assert.equal(laterOutage.status, 200);
+    assert.equal(laterOutage.headers.get('x-candle-confirmed'), 'false');
+    assert.deepEqual(await laterOutage.json(), []);
+  } finally {
+    lakeStatus = 200;
+    lakeCandles = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  }
 });
 
 test('stock limits are clamped before the lake request', async () => {
   requestedUrls.length = 0;
   lakeStatus = 200;
 
-  await GET(new Request('https://app.example.test/api/stocks?symbol=UI&interval=1d&limit=-10'));
-  await GET(new Request('https://app.example.test/api/stocks?symbol=UI&interval=1d&limit=9000.9'));
+  await GET(new Request('https://app.example.test/api/stocks?symbol=LIM1&interval=1d&limit=-10'));
+  await GET(
+    new Request('https://app.example.test/api/stocks?symbol=LIM2&interval=1d&limit=9000.9'),
+  );
 
   assert.equal(new URL(requestedUrls[0]!).searchParams.get('limit'), '1');
   assert.equal(new URL(requestedUrls[1]!).searchParams.get('limit'), '5000');
+});
+
+test('historical pagination neither reads nor writes the current snapshot fallback', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const url =
+    'https://app.example.test/api/stocks?symbol=HIST&interval=1d&limit=50&endTime=1787319000000&confirm=true';
+  const successful = await GET(new Request(url));
+  assert.equal(successful.status, 200);
+  assert.equal(successful.headers.get('x-candle-cache'), 'miss');
+  assert.equal(successful.headers.get('x-candle-confirmed'), 'false');
+  assert.equal(new URL(requestedUrls[0]!).searchParams.has('refreshTail'), false);
+
+  requestedUrls.length = 0;
+  lakeStatus = 503;
+  const unavailable = await GET(new Request(url));
+  assert.equal(unavailable.status, 502);
+  assert.equal(requestedUrls.length, 1);
+});
+
+test('snapshot store validates identity and preserves history across small SSE tails', async () => {
+  const values = new Map<string, unknown>();
+  const reads = new Map<string, number>();
+  const ttls: number[] = [];
+  let now = Date.UTC(2026, 7, 28, 12);
+  const cache = {
+    get: async <Value,>(key: string): Promise<Value | null> => {
+      reads.set(key, (reads.get(key) ?? 0) + 1);
+      return (values.get(key) as Value | undefined) ?? null;
+    },
+    set: async (key: string, value: unknown, ttlMs: number) => {
+      values.set(key, structuredClone(value));
+      ttls.push(ttlMs);
+    },
+  };
+  const store = createStockCandleSnapshotStore({
+    cache,
+    maxCandles: 5,
+    maxEntries: 2,
+    now: () => now,
+  });
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: ' ui ',
+    interval: '1d',
+  });
+  const otherPolicyKey = stockCandleSnapshotKey({ ...identity, interval: '1h' });
+  assert.equal(identity.symbol, 'UI');
+  assert.notEqual(stockCandleSnapshotKey(identity), otherPolicyKey);
+  assert.match(stockCandleSnapshotKey(identity), /regular:split-adjusted$/);
+
+  const base = [
+    [100, 10, 12, 9, 11, 100],
+    [200, 11, 13, 10, 12, 200],
+    [300, 12, 14, 11, 13, 300],
+  ];
+  const initial = await store.storeSnapshot(identity, base, {
+    confirmed: true,
+    coverageLimit: 5,
+  });
+  assert.ok(initial);
+  assert.equal(ttls[0], STOCK_CANDLE_SNAPSHOT_RETENTION_MS);
+  const confirmedAt = initial.confirmedAt;
+
+  now += 1_000;
+  const merged = await store.mergeTail(
+    identity,
+    [
+      [300, 12, 15, 11, 14, 350],
+      [400, 14, 16, 13, 15, 400],
+    ],
+    { confirmed: false, coverageLimit: 2 },
+  );
+  assert.ok(merged);
+  assert.equal(merged.confirmedAt, confirmedAt, 'a degraded tail cannot claim freshness');
+  assert.deepEqual(merged.candles, [
+    [100, 10, 12, 9, 11, 100],
+    [200, 11, 13, 10, 12, 200],
+    [300, 12, 15, 11, 14, 350],
+    [400, 14, 16, 13, 15, 400],
+  ]);
+  assert.deepEqual(sliceStockCandleSnapshot(merged, 2), [
+    [300, 12, 15, 11, 14, 350],
+    [400, 14, 16, 13, 15, 400],
+  ]);
+
+  const tailOnlyIdentity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'TAIL',
+    interval: '1d',
+  });
+  assert.equal(
+    await store.mergeTail(tailOnlyIdentity, [[400, 14, 16, 13, 15, 400]], {
+      confirmed: true,
+      coverageLimit: 1,
+    }),
+    null,
+  );
+  assert.equal(values.has(stockCandleSnapshotKey(tailOnlyIdentity)), false);
+  assert.equal(parseCanonicalStockCandleTuples([...base].reverse()), null);
+  assert.equal(
+    await store.storeSnapshot(identity, [[500, 10, 9, 8, 10, 1]], {
+      confirmed: true,
+      coverageLimit: 5,
+    }),
+    null,
+  );
+
+  now += 1_000;
+  const authoritative = await store.storeSnapshot(
+    identity,
+    [
+      [100, 10, 12, 9, 11, 100],
+      [400, 14, 16, 13, 15, 400],
+    ],
+    { confirmed: true, coverageLimit: 5 },
+  );
+  assert.ok(authoritative);
+  assert.deepEqual(
+    authoritative.candles,
+    [
+      [100, 10, 12, 9, 11, 100],
+      [400, 14, 16, 13, 15, 400],
+    ],
+    'a confirmed full refresh removes cached rows absent from the canonical suffix',
+  );
+
+  now += 1_000;
+  const partialHistory = await store.storeSnapshot(
+    identity,
+    [
+      [300, 12, 15, 11, 14, 350],
+      [500, 15, 17, 14, 16, 500],
+    ],
+    { confirmed: true, coverageLimit: 5 },
+  );
+  assert.ok(partialHistory);
+  assert.deepEqual(
+    partialHistory.candles,
+    [
+      [100, 10, 12, 9, 11, 100],
+      [300, 12, 15, 11, 14, 350],
+      [500, 15, 17, 14, 16, 500],
+    ],
+    'a short latest-N response preserves canonical rows older than its proven suffix boundary',
+  );
+
+  now += 1_000;
+  const emptyLatestWindow = await store.storeSnapshot(identity, [], {
+    confirmed: true,
+    coverageLimit: 5,
+  });
+  assert.ok(emptyLatestWindow);
+  assert.deepEqual(emptyLatestWindow.candles, [], 'a fresh empty database read is a tombstone');
+
+  now += 1_000;
+  const restored = await store.storeSnapshot(identity, partialHistory.candles, {
+    confirmed: true,
+    coverageLimit: 5,
+  });
+  assert.ok(restored);
+  now += 1_000;
+  const degradedEmpty = await store.storeSnapshot(identity, [], {
+    confirmed: false,
+    coverageLimit: 5,
+  });
+  assert.ok(degradedEmpty);
+  assert.deepEqual(
+    degradedEmpty.candles,
+    restored.candles,
+    'an unconfirmed empty refresh cannot erase the outage fallback',
+  );
+  assert.equal(degradedEmpty.confirmedAt, restored.confirmedAt);
+
+  const expiredStore = createStockCandleSnapshotStore({
+    cache,
+    maxCandles: 5,
+    now: () => now + STOCK_CANDLE_SNAPSHOT_RETENTION_MS + 1,
+  });
+  assert.equal(await expiredStore.get(identity), null);
+
+  const lruStore = createStockCandleSnapshotStore({ cache, maxEntries: 2, now: () => now });
+  const identities = ['AAA', 'BBB', 'CCC'].map((symbol) =>
+    createStockCandleSnapshotIdentity({ venue: 'stocks', symbol, interval: '1d' }),
+  );
+  await lruStore.storeSnapshot(identities[0]!, base, { confirmed: true, coverageLimit: 3 });
+  await lruStore.storeSnapshot(identities[1]!, base, { confirmed: true, coverageLimit: 3 });
+  await lruStore.get(identities[0]!);
+  await lruStore.storeSnapshot(identities[2]!, base, { confirmed: true, coverageLimit: 3 });
+  const evictedKey = stockCandleSnapshotKey(identities[1]!);
+  const readsBefore = reads.get(evictedKey) ?? 0;
+  await lruStore.get(identities[1]!);
+  assert.equal(reads.get(evictedKey), readsBefore + 1, 'least-recently-used L1 entry is evicted');
+});
+
+test('an unavailable cache never becomes a stock response latency gate', async () => {
+  const never = new Promise<never>(() => {});
+  const store = createStockCandleSnapshotStore({
+    cache: {
+      get: async <Value,>(): Promise<Value | null> => never,
+      set: async (): Promise<void> => never,
+    },
+    cacheDeadlineMs: 5,
+  });
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'STALL',
+    interval: '1d',
+  });
+  const startedAt = Date.now();
+
+  assert.equal(await store.get(identity), null);
+  const snapshot = await store.storeSnapshot(identity, [[100, 10, 12, 9, 11, 100]], {
+    confirmed: true,
+    coverageLimit: 1,
+  });
+
+  assert.ok(snapshot);
+  assert.ok(Date.now() - startedAt < 500, 'optional L2 timeouts remain tightly bounded');
 });

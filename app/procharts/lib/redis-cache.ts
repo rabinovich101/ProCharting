@@ -10,6 +10,7 @@ export interface RedisJsonClient {
     value: string,
     options: { expiration: { type: 'PX'; value: number } },
   ): Promise<unknown>;
+  withAbortSignal?(abortSignal: AbortSignal): RedisJsonClient;
 }
 
 let client: RedisClientType | null = null;
@@ -60,10 +61,11 @@ const getRedisClient = async (): Promise<RedisJsonClient | null> => {
 };
 
 export const createRedisJsonCache = (resolveClient: () => Promise<RedisJsonClient | null>) => ({
-  get: async <Value>(key: string): Promise<Value | null> => {
+  get: async <Value>(key: string, signal?: AbortSignal): Promise<Value | null> => {
     try {
       const cached = await resolveClient();
-      const serialized = await cached?.get(`${CACHE_KEY_PREFIX}${key}`);
+      const commandClient = signal ? (cached?.withAbortSignal?.(signal) ?? cached) : cached;
+      const serialized = await commandClient?.get(`${CACHE_KEY_PREFIX}${key}`);
       return serialized === null || serialized === undefined
         ? null
         : (JSON.parse(serialized) as Value);
@@ -71,7 +73,7 @@ export const createRedisJsonCache = (resolveClient: () => Promise<RedisJsonClien
       return null;
     }
   },
-  set: async (key: string, value: unknown, ttlMs: number): Promise<void> => {
+  set: async (key: string, value: unknown, ttlMs: number, signal?: AbortSignal): Promise<void> => {
     if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
       return;
     }
@@ -82,7 +84,8 @@ export const createRedisJsonCache = (resolveClient: () => Promise<RedisJsonClien
         return;
       }
 
-      await cached.set(`${CACHE_KEY_PREFIX}${key}`, JSON.stringify(value), {
+      const commandClient = signal ? (cached.withAbortSignal?.(signal) ?? cached) : cached;
+      await commandClient.set(`${CACHE_KEY_PREFIX}${key}`, JSON.stringify(value), {
         expiration: { type: 'PX', value: Math.ceil(ttlMs) },
       });
     } catch {
@@ -103,7 +106,12 @@ export const redisJsonCache = createRedisJsonCache(getRedisClient);
  * recently written, which is the one to drop. This is the same eviction
  * `writeTechnicalsMemoryCache` in lib/scannerProviders.ts already uses.
  */
-export const setBoundedCacheEntry = <K, V>(cache: Map<K, V>, key: K, value: V, maxEntries: number) => {
+export const setBoundedCacheEntry = <K, V>(
+  cache: Map<K, V>,
+  key: K,
+  value: V,
+  maxEntries: number,
+) => {
   cache.delete(key);
   cache.set(key, value);
   while (cache.size > maxEntries) {

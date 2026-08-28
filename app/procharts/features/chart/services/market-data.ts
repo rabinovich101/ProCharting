@@ -8,37 +8,43 @@ import {
   stripExchangePrefix,
 } from '@/features/chart/lib/symbol-venue';
 import { timeframeToMilliseconds } from '@/features/chart/lib/timeframes';
+import { isCandleResponseConfirmed } from '@/features/chart/lib/candle-response-authority';
+import { parseCanonicalCandleFields } from '@/features/chart/lib/candle-validation';
 import type { BinanceKline, Candle, MarketCandleRequest } from '@/features/chart/types/market';
+
+export interface MarketCandleBatch {
+  candles: Candle[];
+  /** False when the server deliberately served a previously canonical stale snapshot. */
+  confirmed: boolean;
+}
 
 export const parseCandles = (payload: unknown): Candle[] => {
   if (!Array.isArray(payload)) {
     throw new Error('The market data response was not a candle list.');
   }
 
+  let previousTime = 0;
   return payload.map((raw) => {
     if (!Array.isArray(raw) || raw.length < 6) {
       throw new Error('The market data response contained a malformed candle.');
     }
 
     const candle = raw as BinanceKline;
-    const parsed = {
-      time: Number(candle[0]),
-      open: Number(candle[1]),
-      high: Number(candle[2]),
-      low: Number(candle[3]),
-      close: Number(candle[4]),
-      volume: Number(candle[5]),
-    };
-
-    if (Object.values(parsed).some((value) => !Number.isFinite(value))) {
-      throw new Error('The market data response contained non-numeric values.');
-    }
-
     const takerBuyVolume = Number(candle[9]);
-    if (Number.isFinite(takerBuyVolume) && takerBuyVolume >= 0) {
-      return { ...parsed, takerBuyVolume } satisfies Candle;
+    const parsed = parseCanonicalCandleFields({
+      time: candle[0],
+      open: candle[1],
+      high: candle[2],
+      low: candle[3],
+      close: candle[4],
+      volume: candle[5],
+      ...(Number.isFinite(takerBuyVolume) ? { takerBuyVolume } : {}),
+    });
+    if (!parsed) throw new Error('The market data response contained an invalid candle.');
+    if (parsed.time <= previousTime) {
+      throw new Error('The market data response was not strictly ordered.');
     }
-
+    previousTime = parsed.time;
     return parsed;
   });
 };
@@ -47,7 +53,7 @@ const fetchSingleSymbolCandles = async (
   symbol: string,
   timeframe: string,
   request: MarketCandleRequest,
-): Promise<Candle[]> => {
+): Promise<MarketCandleBatch> => {
   const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(symbol)];
   if (!marketDataEndpoint) {
     throw new Error('Expression legs must resolve to real market symbols.');
@@ -60,6 +66,9 @@ const fetchSingleSymbolCandles = async (
   });
   if (request.endTime !== undefined) {
     params.set('endTime', String(request.endTime));
+  }
+  if (request.requireConfirmation) {
+    params.set('confirm', 'true');
   }
 
   const separator = marketDataEndpoint.includes('?') ? '&' : '?';
@@ -79,20 +88,29 @@ const fetchSingleSymbolCandles = async (
     throw new Error(error);
   }
 
-  return parseCandles(payload);
+  return {
+    candles: parseCandles(payload),
+    // Crypto routes and historical stock pagination are authoritative by default.
+    // The current stock bootstrap explicitly opts out when it serves its canonical
+    // stale snapshot while the lake is being revalidated in the background.
+    confirmed: isCandleResponseConfirmed(
+      getSymbolVenue(symbol),
+      response.headers.get('x-candle-confirmed'),
+    ),
+  };
 };
 
-export const fetchMarketCandles = async (
+export const fetchMarketCandleBatch = async (
   symbol: string,
   timeframe: string,
   request: MarketCandleRequest,
-): Promise<Candle[]> => {
+): Promise<MarketCandleBatch> => {
   const expression = parseSymbolExpression(symbol);
   if (!expression) {
     return fetchSingleSymbolCandles(symbol, timeframe, request);
   }
 
-  const [leftCandles, rightCandles] = await Promise.all([
+  const [leftBatch, rightBatch] = await Promise.all([
     fetchSingleSymbolCandles(expression.left.symbol, timeframe, request),
     fetchSingleSymbolCandles(expression.right.symbol, timeframe, request),
   ]);
@@ -104,10 +122,21 @@ export const fetchMarketCandles = async (
     : timeframe === '1d' || timeframe === '1w' || timeframe === '1M'
       ? ({ matchBy: 'utc-date' } as const)
       : ({ matchBy: 'forward-fill', maxGapMs: timeframeToMilliseconds(timeframe) } as const);
-  const ratioCandles = buildRatioCandles(leftCandles, rightCandles, ratioOptions);
+  const ratioCandles = buildRatioCandles(leftBatch.candles, rightBatch.candles, ratioOptions);
+  const confirmed = leftBatch.confirmed && rightBatch.confirmed;
   if (ratioCandles.length === 0) {
+    if (confirmed) return { candles: [], confirmed: true };
     throw new Error('No overlapping candles were available for this ratio expression.');
   }
 
-  return ratioCandles;
+  return {
+    candles: ratioCandles,
+    confirmed,
+  };
 };
+
+export const fetchMarketCandles = async (
+  symbol: string,
+  timeframe: string,
+  request: MarketCandleRequest,
+): Promise<Candle[]> => (await fetchMarketCandleBatch(symbol, timeframe, request)).candles;
