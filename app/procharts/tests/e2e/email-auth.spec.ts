@@ -1,5 +1,9 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
+import {
+  EMAIL_CONFIRMATION_PATH,
+  PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+} from '../../features/auth/lib/pendingEmailConfirmation';
 import { E2E_BASE_URL, E2E_SUPABASE_PUBLISHABLE_KEY } from './support/session';
 
 const AUTH_STORAGE_KEY = 'sb-127-auth-token';
@@ -33,6 +37,17 @@ const TEST_USER = {
   is_anonymous: false,
 };
 
+const UNCONFIRMED_TEST_USER = {
+  ...TEST_USER,
+  confirmed_at: null,
+  email_confirmed_at: null,
+  last_sign_in_at: null,
+  user_metadata: {
+    ...TEST_USER.user_metadata,
+    email_verified: false,
+  },
+};
+
 const PASSWORD_SESSION = {
   access_token: 'e2e-password-access-token',
   refresh_token: 'e2e-password-refresh-token',
@@ -59,6 +74,22 @@ const NORMAL_BROWSER_SESSION = {
   },
 };
 
+const UNCONFIRMED_BROWSER_SESSION = {
+  access_token: 'e2e-unconfirmed-access-token',
+  refresh_token: 'e2e-unconfirmed-refresh-token',
+  token_type: 'bearer',
+  expires_in: 60 * 60,
+  expires_at: 4_102_444_800,
+  user: UNCONFIRMED_TEST_USER,
+};
+
+const CONFIRMED_PENDING_BROWSER_SESSION = {
+  ...NORMAL_BROWSER_SESSION,
+  access_token: 'e2e-confirmed-pending-access-token',
+  refresh_token: 'e2e-confirmed-pending-refresh-token',
+  user: TEST_USER,
+};
+
 interface CapturedAuthRequest {
   authorization: string | null;
   body: Record<string, unknown> | null;
@@ -72,6 +103,7 @@ interface AuthMockOptions {
   abortRecoveryUserRequest?: boolean;
   logoutDelayMs?: number;
   logoutFailures?: number;
+  passwordLoginRequiresConfirmation?: boolean;
   recoveryIdentityMissing?: boolean;
   recoveryUserDelayMs?: number;
 }
@@ -121,7 +153,20 @@ const installAuthMocks = async (
         await route.abort('connectionfailed');
         return;
       }
+      if (options.passwordLoginRequiresConfirmation) {
+        await jsonResponse(
+          route,
+          { code: 'email_not_confirmed', message: 'Email not confirmed' },
+          400,
+        );
+        return;
+      }
       await jsonResponse(route, PASSWORD_SESSION);
+      return;
+    }
+
+    if (request.method() === 'POST' && url.pathname === '/auth/v1/resend') {
+      await jsonResponse(route, {});
       return;
     }
 
@@ -295,6 +340,36 @@ const seedNormalBrowserSession = async (page: Page) => {
   );
 };
 
+const seedPendingEmailConfirmation = async (page: Page, email = TEST_USER_EMAIL) => {
+  await page.addInitScript(
+    ([storageKey, pendingEmail]) => {
+      window.localStorage.setItem(
+        storageKey as string,
+        JSON.stringify({ email: pendingEmail, version: 1 }),
+      );
+    },
+    [PENDING_EMAIL_CONFIRMATION_STORAGE_KEY, email] as const,
+  );
+};
+
+const seedUnconfirmedBrowserSession = async (page: Page) => {
+  await page.addInitScript(
+    ([storageKey, session]) => {
+      window.localStorage.setItem(storageKey as string, JSON.stringify(session));
+    },
+    [AUTH_STORAGE_KEY, UNCONFIRMED_BROWSER_SESSION] as const,
+  );
+};
+
+const seedConfirmedPendingBrowserSession = async (page: Page) => {
+  await page.addInitScript(
+    ([storageKey, session]) => {
+      window.localStorage.setItem(storageKey as string, JSON.stringify(session));
+    },
+    [AUTH_STORAGE_KEY, CONFIRMED_PENDING_BROWSER_SESSION] as const,
+  );
+};
+
 const recoveryUrl = (overrides: Record<string, string> = {}) => {
   const fragment = new URLSearchParams({
     access_token: RECOVERY_ACCESS_TOKEN,
@@ -306,7 +381,7 @@ const recoveryUrl = (overrides: Record<string, string> = {}) => {
 };
 
 test.describe('email authentication', () => {
-  test('enforces signup policy locally and submits the generated credential to Supabase', async ({
+  test('enforces signup policy and locks the new account at the confirmation checkpoint', async ({
     page,
   }) => {
     const authRequests = await installAuthMocks(page);
@@ -335,11 +410,9 @@ test.describe('email authentication', () => {
     await expect(dialog.locator('.auth-password-requirements li.missing')).toHaveCount(0);
 
     await dialog.getByRole('button', { name: 'Sign up', exact: true }).click();
-    await expect(
-      dialog.getByText(
-        /If this email can be registered, confirmation instructions are on the way/i,
-      ),
-    ).toBeVisible();
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect(page.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+    await expect(page.getByText('chart-tester@example.com', { exact: true })).toBeVisible();
 
     const signupRequests = findAuthRequests(authRequests, 'POST', '/auth/v1/signup');
     expect(signupRequests).toHaveLength(1);
@@ -350,13 +423,38 @@ test.describe('email authentication', () => {
         email: 'chart-tester@example.com',
         password: generatedPassword,
       },
-      search: { redirect_to: E2E_BASE_URL },
+      search: { redirect_to: `${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}` },
     });
     await expect
       .poll(() =>
         page.evaluate((storageKey) => window.localStorage.getItem(storageKey), AUTH_STORAGE_KEY),
       )
       .toBeNull();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBe(JSON.stringify({ email: 'chart-tester@example.com', version: 1 }));
+
+    const resendButton = page.getByRole('button', { name: 'Resend confirmation' });
+    await resendButton.click();
+    await expect(page.getByText(/If confirmation is still required/i)).toBeVisible();
+    await expect(resendButton).toBeFocused();
+    const resendRequests = findAuthRequests(authRequests, 'POST', '/auth/v1/resend');
+    expect(resendRequests).toHaveLength(1);
+    expect(resendRequests[0]).toMatchObject({
+      authorization: `Bearer ${E2E_SUPABASE_PUBLISHABLE_KEY}`,
+      body: { email: 'chart-tester@example.com', type: 'signup' },
+      search: { redirect_to: `${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}` },
+    });
+
+    await page.goto('/scanner');
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
   });
 
   test('logs in an existing account without applying the new-password policy', async ({ page }) => {
@@ -392,6 +490,157 @@ test.describe('email authentication', () => {
         return stored ? JSON.parse(stored).access_token : null;
       })
       .toBe(PASSWORD_SESSION.access_token);
+  });
+
+  test('returns an unconfirmed password login to the persistent checkpoint', async ({ page }) => {
+    await installAuthMocks(page, { passwordLoginRequiresConfirmation: true });
+    await openChart(page);
+
+    await page.getByRole('button', { name: 'Log in' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Log in' });
+    await dialog.getByRole('textbox', { name: 'Email', exact: true }).fill(TEST_USER_EMAIL);
+    await dialog.getByRole('textbox', { name: 'Password', exact: true }).fill('legacy-pass');
+    await dialog.getByRole('button', { name: 'Log in', exact: true }).click();
+
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect(page.getByText(TEST_USER_EMAIL, { exact: true })).toBeVisible();
+    await expect(page.getByText('Email or password is incorrect.')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBe(JSON.stringify({ email: TEST_USER_EMAIL, version: 1 }));
+  });
+
+  test('keeps the checkpoint after sign-out and restores it on a later visit', async ({ page }) => {
+    await installAuthMocks(page);
+    await seedUnconfirmedBrowserSession(page);
+    await page.goto('/');
+
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBe(JSON.stringify({ email: TEST_USER_EMAIL, version: 1 }));
+
+    await page.getByRole('button', { name: `Sign out of ${TEST_USER_EMAIL}` }).click();
+    await expect(
+      page.getByText('Signed out. This confirmation checkpoint will remain when you return.'),
+    ).toBeVisible();
+    await expect(page.getByRole('status')).toBeFocused();
+    await expect
+      .poll(() =>
+        page.evaluate((storageKey) => window.localStorage.getItem(storageKey), AUTH_STORAGE_KEY),
+      )
+      .toBeNull();
+
+    await page.goto('/');
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect(page.getByText(TEST_USER_EMAIL, { exact: true })).toBeVisible();
+  });
+
+  test('clears the checkpoint when a confirmed session returns', async ({ page }) => {
+    await installAuthMocks(page);
+    await installChartMocks(page);
+    await seedPendingEmailConfirmation(page);
+    await seedConfirmedPendingBrowserSession(page);
+    await page.goto(EMAIL_CONFIRMATION_PATH);
+
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(
+      page.getByRole('button', { name: `Signed in as ${TEST_USER_EMAIL}. Sign out` }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBeNull();
+  });
+
+  test('retains the pending checkpoint for a different confirmed account', async ({ page }) => {
+    await installAuthMocks(page);
+    await seedPendingEmailConfirmation(page);
+    await seedNormalBrowserSession(page);
+    await page.goto('/');
+
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect(page.getByText(TEST_USER_EMAIL, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Sign out of existing-session@example.com' }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBe(JSON.stringify({ email: TEST_USER_EMAIL, version: 1 }));
+  });
+
+  test('locks an already-open tab when registration starts in another tab', async ({
+    context,
+    page,
+  }) => {
+    await installAuthMocks(page);
+    await installChartMocks(page);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Sign up' })).toBeVisible();
+
+    const otherPage = await context.newPage();
+    await installAuthMocks(otherPage);
+    await installChartMocks(otherPage);
+    await otherPage.goto('/');
+    await expect(otherPage.getByRole('button', { name: 'Sign up' })).toBeVisible();
+
+    await page.evaluate(
+      ([storageKey, email]) => {
+        window.localStorage.setItem(storageKey, JSON.stringify({ email, version: 1 }));
+      },
+      [PENDING_EMAIL_CONFIRMATION_STORAGE_KEY, TEST_USER_EMAIL] as const,
+    );
+
+    await expect(otherPage).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect(otherPage.getByText(TEST_USER_EMAIL, { exact: true })).toBeVisible();
+  });
+
+  test('consumes the confirmation link before unlocking the workspace', async ({ page }) => {
+    await installAuthMocks(page);
+    await installChartMocks(page);
+    await seedPendingEmailConfirmation(page);
+    const callback = new URLSearchParams({
+      access_token: RECOVERY_ACCESS_TOKEN,
+      expires_in: '3600',
+      refresh_token: RECOVERY_REFRESH_TOKEN,
+      token_type: 'bearer',
+      type: 'signup',
+    });
+
+    await page.goto(`${EMAIL_CONFIRMATION_PATH}#${callback.toString()}`);
+
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('');
+    await expect(
+      page.getByRole('button', { name: `Signed in as ${TEST_USER_EMAIL}. Sign out` }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBeNull();
   });
 
   test('reports an auth-service outage without blaming the submitted credentials', async ({
@@ -552,6 +801,44 @@ test.describe('authentication accessibility and responsive behavior', () => {
     expect(containment.top).toBeGreaterThanOrEqual(0);
     expect(containment.bottom).toBeLessThanOrEqual(containment.viewportHeight);
     expect(containment.documentScrollWidth).toBeLessThanOrEqual(containment.documentClientWidth);
+  });
+
+  test('keeps the confirmation page accessible on mobile and with reduced motion', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await installAuthMocks(page);
+    await seedPendingEmailConfirmation(page);
+    await page.goto(EMAIL_CONFIRMATION_PATH);
+
+    const heading = page.getByRole('heading', { name: 'Check your inbox' });
+    const card = page.locator('.email-confirmation-card');
+    await expect(heading).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Resend confirmation' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in after confirming' })).toBeVisible();
+
+    const layout = await card.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        animationName: getComputedStyle(element).animationName,
+        documentClientWidth: document.documentElement.clientWidth,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        left: bounds.left,
+        pulseAnimationName: getComputedStyle(document.querySelector('.email-confirmation-pulse')!)
+          .animationName,
+        right: bounds.right,
+        viewportContent: document.querySelector('meta[name="viewport"]')?.getAttribute('content'),
+        viewportWidth: window.innerWidth,
+      };
+    });
+
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(layout.documentScrollWidth).toBeLessThanOrEqual(layout.documentClientWidth);
+    expect(layout.animationName).toBe('none');
+    expect(layout.pulseAnimationName).toBe('none');
+    expect(layout.viewportContent).toContain('maximum-scale=5');
   });
 });
 

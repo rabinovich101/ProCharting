@@ -2295,7 +2295,8 @@ button.watchlist-advanced-row:hover {
   white-space: nowrap;
 }
 
-.auth-dialog-footer button:disabled {
+.auth-dialog-footer button:disabled,
+.auth-dialog-footer button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.58;
 }
@@ -2419,7 +2420,9 @@ button.watchlist-advanced-row:hover {
   text-transform: uppercase;
 }
 
-.auth-recovery-brief h2 {
+.auth-recovery-brief h2,
+.email-confirmation-brief-title {
+  display: block;
   font-size: var(--type-heading-xl-size);
   font-weight: var(--type-heading-xl-weight);
   line-height: var(--type-heading-xl-leading);
@@ -2531,7 +2534,8 @@ button.watchlist-advanced-row:hover {
     gap: var(--space-3);
   }
 
-  .auth-recovery-brief h2 {
+  .auth-recovery-brief h2,
+  .email-confirmation-brief-title {
     font-size: var(--type-heading-lg-size);
   }
 
@@ -2604,6 +2608,235 @@ button.watchlist-advanced-row:hover {
     animation: none;
     border-color: var(--surface-3);
     border-top-color: var(--accent);
+  }
+}
+
+.email-confirmation-loading {
+  align-items: center;
+  background: var(--surface-0);
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+}
+
+.email-confirmation-page .auth-recovery-shell {
+  max-width: 1080px;
+}
+
+.email-confirmation-brief {
+  overflow: hidden;
+  position: relative;
+}
+
+.email-confirmation-route {
+  align-self: center;
+  background: color-mix(in srgb, var(--surface-2) 76%, transparent);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  width: 100%;
+}
+
+.email-confirmation-route svg {
+  display: block;
+  overflow: visible;
+  width: 100%;
+}
+
+.email-confirmation-route > span {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  line-height: var(--type-mono-dense-leading);
+  text-transform: uppercase;
+}
+
+.email-confirmation-grid {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+}
+
+.email-confirmation-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.email-confirmation-pulse {
+  animation: email-confirmation-pulse 1.8s ease-out infinite;
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.email-confirmation-envelope {
+  fill: var(--surface-1);
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.email-confirmation-envelope-fold {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+@keyframes email-confirmation-pulse {
+  0% {
+    opacity: 1;
+    transform: scale(0.72);
+  }
+  65%,
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+.email-confirmation-address {
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-6);
+}
+
+.email-confirmation-card h1:focus {
+  outline: 0;
+}
+
+.email-confirmation-address > span {
+  color: var(--text-muted);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  line-height: var(--type-control-leading);
+  text-transform: uppercase;
+}
+
+.email-confirmation-address > strong {
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-cell-size);
+  font-weight: var(--type-mono-cell-weight);
+  line-height: var(--type-mono-cell-leading);
+  overflow-wrap: anywhere;
+}
+
+.email-confirmation-steps {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.email-confirmation-steps li {
+  align-items: flex-start;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  gap: var(--space-5);
+  grid-template-columns: 30px minmax(0, 1fr);
+  padding: var(--space-5) 0;
+}
+
+.email-confirmation-steps li:last-child {
+  padding-bottom: 0;
+}
+
+.email-confirmation-steps li > span {
+  align-items: center;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-subtle));
+  border-radius: var(--radius-circle);
+  color: var(--accent);
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  height: 30px;
+  justify-content: center;
+  width: 30px;
+}
+
+.email-confirmation-steps li > div {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.email-confirmation-steps strong {
+  font-size: var(--type-body-dense-strong-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  line-height: var(--type-body-dense-strong-leading);
+}
+
+.email-confirmation-steps p {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+  margin: 0;
+}
+
+.email-confirmation-signout {
+  align-self: start;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-size: var(--type-control-size);
+  min-height: 30px;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: var(--space-2);
+}
+
+.email-confirmation-signout:hover,
+.email-confirmation-signout:focus-visible {
+  color: var(--text-strong);
+}
+
+.email-confirmation-signout:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.email-confirmation-signout[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.email-confirmation-footer {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 560px) {
+  .email-confirmation-page .auth-recovery-shell {
+    min-height: 100dvh;
+  }
+
+  .email-confirmation-card {
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .email-confirmation-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .email-confirmation-footer button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .email-confirmation-pulse {
+    animation: none;
   }
 }
 

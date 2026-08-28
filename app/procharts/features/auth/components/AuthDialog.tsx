@@ -5,6 +5,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { getSupabaseBrowserClient } from '../lib/supabaseBrowserClient';
 import { AUTH_OAUTH_PROVIDERS, type AuthMode, type AuthOAuthProvider } from '../lib/authProviders';
 import {
+  EMAIL_CONFIRMATION_PATH,
+  isEmailConfirmationRequiredError,
+  isUserWaitingForEmailConfirmation,
+  persistPendingEmailConfirmation,
+} from '../lib/pendingEmailConfirmation';
+import {
   formatPasswordSecurityMessage,
   getPasswordSecurityReport,
   getSafeAuthErrorMessage,
@@ -16,6 +22,7 @@ interface AuthDialogProps {
   mode: AuthMode;
   /** Feature that triggered the gate, e.g. "indicators" → "Sign up to use indicators." */
   actionLabel?: string;
+  initialEmail?: string;
   onClose: () => void;
   /**
    * Fired before a sign-in handshake and cleared on failure so the chart can
@@ -73,7 +80,13 @@ const AUTH_VIEW_COPY: Record<
   },
 };
 
-export function AuthDialog({ mode, actionLabel = '', onClose, onTrackingIntent }: AuthDialogProps) {
+export function AuthDialog({
+  mode,
+  actionLabel = '',
+  initialEmail = '',
+  onClose,
+  onTrackingIntent,
+}: AuthDialogProps) {
   const supabase = getSupabaseBrowserClient();
   const backdropRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLFormElement>(null);
@@ -85,7 +98,10 @@ export function AuthDialog({ mode, actionLabel = '', onClose, onTrackingIntent }
   onCloseRef.current = onClose;
 
   const [view, setView] = useState<AuthView>(mode);
-  const [form, setForm] = useState<AuthFormState>(EMPTY_AUTH_FORM);
+  const [form, setForm] = useState<AuthFormState>(() => ({
+    ...EMPTY_AUTH_FORM,
+    email: initialEmail,
+  }));
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(supabase ? '' : NOT_CONNECTED_MESSAGE);
   const [statusTone, setStatusTone] = useState<AuthStatusTone>('info');
@@ -105,13 +121,13 @@ export function AuthDialog({ mode, actionLabel = '', onClose, onTrackingIntent }
 
   useEffect(() => {
     setView(mode);
-    setForm(EMPTY_AUTH_FORM);
+    setForm({ ...EMPTY_AUTH_FORM, email: initialEmail });
     setLoading(false);
     setMessage(supabase ? '' : NOT_CONNECTED_MESSAGE);
     setStatusTone('info');
     setRecoverySent(false);
     requestInFlightRef.current = false;
-  }, [mode, supabase]);
+  }, [initialEmail, mode, supabase]);
 
   useEffect(() => {
     const previouslyFocused =
@@ -305,24 +321,29 @@ export function AuthDialog({ mode, actionLabel = '', onClose, onTrackingIntent }
             password: form.password,
             options: {
               data: { display_name: form.displayName.trim() || undefined },
-              emailRedirectTo: window.location.origin,
+              emailRedirectTo: new URL(EMAIL_CONFIRMATION_PATH, window.location.origin).toString(),
             },
           })
         : await supabase.auth.signInWithPassword({ email, password: form.password });
 
       if (result.error) {
         onTrackingIntent?.(null);
+        if (!isSignup && isEmailConfirmationRequiredError(result.error)) {
+          persistPendingEmailConfirmation(email);
+          window.location.assign(EMAIL_CONFIRMATION_PATH);
+          return;
+        }
         setStatus(getSafeAuthErrorMessage(result.error, isSignup ? 'signup' : 'login'), 'error');
         return;
       }
 
-      if (isSignup && !result.data.session) {
+      if (
+        (isSignup && !result.data.session) ||
+        isUserWaitingForEmailConfirmation(result.data.user)
+      ) {
         onTrackingIntent?.(null);
-        setForm((current) => ({ ...current, password: '' }));
-        setStatus(
-          'If this email can be registered, confirmation instructions are on the way. Otherwise, log in or reset your password.',
-          'success',
-        );
+        persistPendingEmailConfirmation(email);
+        window.location.assign(EMAIL_CONFIRMATION_PATH);
         return;
       }
 
