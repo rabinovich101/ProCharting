@@ -7,7 +7,13 @@ export interface WorkspaceUiState {
 }
 
 const isWidgetbarPageId = (value: unknown): value is WidgetbarPageId =>
-  value === 'watchlist' || value === 'alerts' || value === 'objectTree';
+  value === 'watchlist' ||
+  value === 'alerts' ||
+  value === 'objectTree' ||
+  value === 'calendars' ||
+  value === 'community' ||
+  value === 'notifications' ||
+  value === 'products';
 
 export const parseWorkspaceUiState = (value: unknown): WorkspaceUiState | null => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;

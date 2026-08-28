@@ -357,11 +357,21 @@ Five components render it, all of them stateless:
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
 with the entry's `authLabel` instead of switching pages.
+Calendars, Community, Notifications, and Products are typed `WidgetbarPageId`
+destinations even though they have no route or service yet; each renders a named,
+accessible unavailable page instead of leaving the previously selected content on
+screen. Help is deliberately a native `/docs` anchor: chart symbol URL synchronization
+uses `history.replaceState`, so a client-side link can otherwise be overwritten during
+the route transition.
 The selected page (including `null` for a closed bar) is browser-local workspace
 chrome, persisted as the sole field in `procharting:workspace-ui:v1` through
 `features/chart/lib/workspace-ui-state.ts`. Reads and writes fail soft when
 storage is unavailable or corrupt. Panel width, watchlist split, transient menus,
 and sub-tabs remain session-only; chart saved layouts do not own them.
+The phone drawer adds one deliberately transient flag in `ChartWorkspace`: a persisted
+desktop page does not cover a phone chart on load. Selecting a widget destination from
+the responsive command palette sets both the page and the flag; closing the page clears
+the flag. CSS alone decides whether that flagged page is a desktop panel or a drawer.
 `components/widgetbar-object-tree.tsx` holds the "Object tree" / "Data window"
 segmented page and the tree's row list (this pane's drawings, the instrument,
 then this pane's indicators, each with hide and remove actions), and owns the
@@ -745,7 +755,11 @@ interpolates the value into text and never reads it as the `FeedStatus` union.
 name `setChartStyle`'s contract instead of duplicating it.
 
 `components/header-misc-dialogs.tsx` has `FeatureDialog` (the account-gate upsell)
-and `BrokerDialog` ("Trade with your broker", which owns `BROKER_OPTIONS`). It
+and `BrokerDialog` ("Trade with your broker", which owns the browse-only
+`BROKER_TABS` catalog). There is no broker-account, credential, order, or execution
+boundary in this repository, so the dialog never manufactures a connected state:
+its tabs and broker cards are operable, its status states that connections are not
+available, and its final action is disabled. It
 exports `FeatureDialogCopy`, the shape of one `FEATURE_DIALOGS` entry;
 `ChartWorkspace` keeps the catalog, resolves the entry from `headerPanel`, and
 annotates the catalog with the imported type.
@@ -818,6 +832,15 @@ directly rather than receiving catalogs through props. Like the other command-ba
 components, it is not wrapped in `React.memo`: the workspace currently supplies
 render-time handler closures, so shallow prop comparison would not provide a
 reliable bailout.
+
+At widths up to 1200px the secondary command groups collapse before they can overlap
+the non-shrinking Timeframe, Chart type, and Indicators dropdowns. A single **More
+chart actions** trigger opens the existing `QuickSearchPanel`; `QUICK_ACTIONS` routes
+the hidden replay/history/layout/save/settings/snapshot/trade/publish actions and the
+widget destinations back to their existing workspace handlers. Panels that normally
+live under a hidden desktop trigger carry `data-responsive-panel-open` and are fixed
+to the viewport while active, so selecting an action never renders its result inside
+`display: none` ancestry.
 
 `features/chart/lib/painters/` holds every price-series painter, split by how
 much of `drawChart`'s scope each one needs. `painters/series.ts` has the nine
@@ -5457,9 +5480,10 @@ Grep gate for this subsystem, alongside the color one:
 
 ### Mobile chart shell (≤ 767px)
 
-The chart page has one alternate frame, and it lives entirely in
-`app/procharts/app/globals.css` — no component branches on viewport width, and no
-`.tsx` file knows the breakpoint exists. Two frame tokens on `.chart-terminal`
+The chart page has one alternate frame, and viewport selection still lives entirely in
+`app/procharts/app/globals.css` — no component calls `matchMedia` or branches its tree on
+width. The transient mobile-drawer flag records an explicit command-palette action, not
+the viewport; CSS decides whether that page is a desktop panel or drawer. Two frame tokens on `.chart-terminal`
 carry it: `--chart-topbar-height` (38px at every width — the *whole* bar,
 hairline included) and `--chart-rail-width` (52px, redeclared 44px in the mobile
 block). Everything that has to line up with the frame reads those tokens rather
@@ -5468,9 +5492,9 @@ viewport-clamped `position: fixed` menus' `top`, and the legend `max-width`
 clamps.
 
 The `@media (max-width: 767px)` block sits **last in the file** on purpose. It
-overrides base rules of equal specificity (`.wb-container { display: block }` is
-declared ~1,800 lines after the breakpoints), so source order — not `!important`,
-and not inflated selectors — is what makes it win.
+overrides base rules of equal specificity. Source order makes the mobile display rules
+win; the only `!important` declarations override the widget widths that are necessarily
+inline because desktop users can resize the panel.
 
 What the block changes:
 
@@ -5480,29 +5504,38 @@ What the block changes:
   rule keeps a `100vh` line first as the fallback, and adds
   `overscroll-behavior: none` so a drag on the canvas cannot become a
   pull-to-refresh.
-- `.chart-stage` drops to two grid tracks and `.wb-container` is hidden. The
-  widget bar is **hidden, not re-homed**: `renderWidgetbar()` still returns the
-  same tree, no state changes, and rotating to a wider viewport brings it back.
+- `.chart-stage` drops to two grid tracks and `.wb-container` is hidden by default.
+  A widget action chosen through **More chart actions** sets
+  `data-mobile-drawer-open="true"`; the same page tree then spans the stage, is inset by
+  the drawing rail, hides its desktop resizer/rail, and gains a labeled 42px drawer header
+  with a 44px Close control. Focus moves to Close when the drawer opens; Escape or Close
+  returns focus to **More chart actions**. A persisted desktop selection alone never opens
+  the drawer.
 - The command bar is one nowrap 37px row inside the 38px frame. Labels drop to
   glyphs (chart style, indicators, the exchange under the ticker) until the row
-  fits at 320px; it never wraps and never scrolls, because `.header-panel` is
-  still `position: absolute` and an `overflow-x: auto` bar would clip it.
+  fits at 320px. At `≤1200px`, secondary commands move behind the always-reachable
+  More trigger; nested panels selected there are re-homed to fixed viewport positions.
+  The bar never wraps or scrolls.
 - `.header-right-cluster` is `position: sticky; right: 0` over the bar's own fill,
   so Log in / Sign up — or the account button — can never be pushed off the edge.
-  Related: the `≤900px` block hides the cluster's *children except*
-  `.tv-account-button`, which is what keeps a signed-in phone able to sign out.
+  Related: the `≤1200px` block hides the cluster's *children except*
+  `.mobile-more-command` and `.tv-account-button`, keeping every hidden action reachable
+  while preserving direct account access.
 - The rail scrolls vertically and pads its bottom with
   `env(safe-area-inset-bottom)`, which resolves only because `app/layout.tsx`
   exports `viewport.viewportFit: "cover"`. That same export sets
   `userScalable: false`: the canvas implements its own pan/pinch over
   `touch-action: none`, so browser zoom would fight it rather than add to it.
 
-`app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the frame at 393×852 —
+`app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the default frame at 393×852 —
 no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last
 tool is reachable, a hidden widget bar, a canvas equal to the remainder, both auth
 buttons on screen, a viewport-contained menu, and a working touch pan. The spec
 is the regression net for the thing that is otherwise invisible: chrome that
 grows a row or a column silently steals the phone's only screen.
+`app/procharts/tests/e2e/production-main-page-repairs.spec.ts` separately opens the
+responsive command palette and asserts that an explicitly selected widget drawer remains
+inside the phone viewport.
 
 ## Access Tiers (free tier vs account)
 

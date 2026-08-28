@@ -393,6 +393,12 @@ summary {
   position: relative;
 }
 
+.timeframe-dropdown,
+.chart-style-dropdown,
+.indicator-dropdown {
+  flex: 0 0 auto;
+}
+
 .toolbar-trigger,
 .tool-toggle {
   align-items: center;
@@ -588,6 +594,17 @@ summary {
   flex: 0 0 auto;
   margin-left: auto;
   min-width: 0;
+}
+
+.mobile-more-command {
+  display: none;
+}
+
+.more-actions-glyph {
+  font-size: 18px;
+  letter-spacing: 1px;
+  line-height: 1;
+  transform: translateY(-2px);
 }
 
 .header-tool-wrapper {
@@ -796,8 +813,11 @@ summary {
   box-shadow: 0 2px 4px rgba(31, 22, 51, 0.2);
   color: #1f1633;
   gap: 0;
-  max-height: calc(100vh - 48px);
-  overflow: auto;
+  max-height: calc(100vh - var(--chart-topbar-height) - 16px);
+  max-height: calc(100dvh - var(--chart-topbar-height) - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0;
   position: absolute;
   right: 0;
@@ -957,7 +977,7 @@ summary {
 }
 
 .layout-option-row {
-  align-items: center;
+  align-items: flex-start;
   border-bottom: 1px solid var(--surface-2);
   display: flex;
   gap: 8px;
@@ -974,11 +994,12 @@ summary {
 }
 
 .layout-option-list {
-  align-items: center;
+  align-items: flex-start;
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: nowrap;
-  gap: 0;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
 }
 
 .layout-option-button {
@@ -991,13 +1012,9 @@ summary {
   flex: 0 0 auto;
   height: 27px;
   justify-content: center;
-  margin-right: 10px;
+  margin-right: 0;
   padding: 3px;
   width: 29px;
-}
-
-.layout-option-button:last-child {
-  margin-right: 0;
 }
 
 .layout-option-button:hover,
@@ -2945,6 +2962,13 @@ button.watchlist-advanced-row:hover {
 
 .broker-grid button[data-active="true"] {
   border-color: var(--accent);
+}
+
+.broker-dialog .settings-ok:disabled {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  cursor: not-allowed;
 }
 
 .broker-grid small {
@@ -7223,19 +7247,55 @@ button.watchlist-advanced-row:hover {
   padding: 0 14px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .desktop-header-command:not(.mobile-alert-command) {
     display: none;
   }
 
-  /* Save, Manage layouts, Trade and Publish go; the account button stays. It is
-     the only way to see who is signed in and to sign out, and hiding the whole
-     cluster left a signed-in phone with no account control at all. */
-  .header-right-cluster:not(.signed-out-auth-cluster) > *:not(.tv-account-button) {
+  .header-right-cluster:not(.signed-out-auth-cluster)
+    > *:not(.tv-account-button):not(.mobile-more-command) {
     display: none;
   }
 
+  .mobile-more-command {
+    display: inline-flex;
+  }
+
+  .desktop-header-command[data-responsive-panel-open='true'],
+  .header-right-cluster:not(.signed-out-auth-cluster)
+    > .header-tool-wrapper[data-responsive-panel-open='true'] {
+    display: inline-flex;
+    height: 0;
+    width: 0;
+  }
+
+  [data-responsive-panel-open='true'] > button {
+    display: none;
+  }
+
+  [data-responsive-panel-open='true'] > .header-panel {
+    left: auto;
+    position: fixed;
+    right: 8px;
+    top: calc(var(--chart-topbar-height) + 8px);
+  }
+
+  .desktop-header-command[data-responsive-panel-open='true'] > .header-panel {
+    left: 8px;
+    right: auto;
+  }
+}
+
+@media (max-width: 900px) {
+
   .mobile-alert-command {
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 0;
+    width: 44px;
+  }
+
+  .mobile-more-command {
     min-height: 44px;
     min-width: 44px;
     padding-inline: 0;
@@ -9058,6 +9118,10 @@ button.watchlist-advanced-row:hover {
   flex-direction: row;
   inset: 0;
   position: absolute;
+}
+
+.wb-mobile-drawer-header {
+  display: none;
 }
 
 .chart-stage[data-has-drawing-rail='true'] .wb-container {
@@ -11754,7 +11818,8 @@ button.watchlist-advanced-row:hover {
      row edge to edge. It cannot be 44px square here without inflating the bar,
      and every pixel the bar gains, the chart loses. Above 767px the bar has the
      padding to carry the full 44px, and does. */
-  .tool-toggle.mobile-alert-command {
+  .tool-toggle.mobile-alert-command,
+  .tool-toggle.mobile-more-command {
     height: calc(var(--chart-topbar-height) - 1px);
     min-height: 0;
     min-width: 38px;
@@ -11767,6 +11832,68 @@ button.watchlist-advanced-row:hover {
   }
 
   .wb-container {
+    display: none;
+  }
+
+  .wb-container[data-wb-open='true'][data-mobile-drawer-open='true'] {
+    bottom: 0;
+    display: block;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: auto !important;
+    z-index: 60;
+  }
+
+  .chart-stage[data-has-drawing-rail='true']
+    .wb-container[data-wb-open='true'][data-mobile-drawer-open='true'] {
+    grid-column: 1 / -1;
+    left: var(--chart-rail-width);
+  }
+
+  .wb-container[data-wb-open='true'] .wb-abs {
+    flex-direction: column;
+  }
+
+  .wb-mobile-drawer-header {
+    align-items: center;
+    background: var(--wb-bg);
+    border-bottom: 1px solid var(--wb-edge);
+    color: var(--wb-text);
+    display: flex;
+    flex: 0 0 42px;
+    font-size: var(--type-body-dense-size);
+    justify-content: space-between;
+    padding: 0 8px 0 12px;
+  }
+
+  .wb-mobile-drawer-close {
+    align-items: center;
+    border-radius: 8px;
+    display: inline-flex;
+    font-size: 24px;
+    height: 44px;
+    justify-content: center;
+    width: 44px;
+  }
+
+  .wb-mobile-drawer-close:hover,
+  .wb-mobile-drawer-close:focus-visible {
+    background: var(--wb-hover);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .wb-container[data-wb-open='true'] .wb-pages {
+    flex: 1 1 auto;
+    width: 100% !important;
+  }
+
+  .wb-container[data-wb-open='true'] .wb-resizer,
+  .wb-container[data-wb-open='true'] .wb-rail {
     display: none;
   }
 

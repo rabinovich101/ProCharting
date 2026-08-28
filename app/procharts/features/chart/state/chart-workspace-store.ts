@@ -23,7 +23,14 @@ export type ChartStyle =
   | 'range';
 
 export type CursorToolId = 'cross' | 'dot' | 'arrow' | 'demonstration' | 'magic' | 'eraser';
-export type WidgetbarPageId = 'watchlist' | 'alerts' | 'objectTree';
+export type WidgetbarPageId =
+  | 'watchlist'
+  | 'alerts'
+  | 'objectTree'
+  | 'calendars'
+  | 'community'
+  | 'notifications'
+  | 'products';
 
 export type StateUpdate<T> = T | ((current: T) => T);
 

@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useRef, useState } from 'react';
+import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 
 /**
  * One entry of `FEATURE_DIALOGS`. `ChartWorkspace` keeps the catalog — it resolves the entry
@@ -10,16 +11,25 @@ export interface FeatureDialogCopy {
   body: string;
 }
 
-const BROKER_OPTIONS = [
-  'Paper Trading',
-  'Fusion Markets',
-  'OKX',
-  'Gate',
-  'Bybit',
-  'Binance',
-  'Capital.com',
-  'TradeStation',
-];
+const BROKER_TABS = [
+  {
+    id: 'featured',
+    label: 'Featured',
+    brokers: ['Paper Trading', 'Fusion Markets', 'Capital.com', 'TradeStation'],
+  },
+  {
+    id: 'crypto',
+    label: 'Crypto',
+    brokers: ['OKX', 'Gate', 'Bybit', 'Binance'],
+  },
+  {
+    id: 'futures',
+    label: 'Futures',
+    brokers: ['TradeStation'],
+  },
+] as const;
+
+type BrokerTabId = (typeof BROKER_TABS)[number]['id'];
 
 interface FeatureDialogProps {
   /** Non-null by construction: the call site keeps the `featureDialog &&` guard. */
@@ -72,13 +82,44 @@ export function FeatureDialog({ featureDialog, closeHeaderOverlays }: FeatureDia
 
 /**
  * "Trade with your broker" — the broker picker behind the command bar's Trade button. The
- * category tabs are static markup, as they were inline.
+ * catalog is browse-only until broker connections are available.
  */
 export function BrokerDialog({
   selectedBroker,
   setSelectedBroker,
   closeHeaderOverlays,
 }: BrokerDialogProps) {
+  const [activeBrokerTab, setActiveBrokerTab] = useState<BrokerTabId>('featured');
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleBrokerTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tabIndex: number) => {
+    let nextTabIndex: number;
+
+    switch (event.key) {
+      case 'ArrowRight':
+        nextTabIndex = (tabIndex + 1) % BROKER_TABS.length;
+        break;
+      case 'ArrowLeft':
+        nextTabIndex = (tabIndex - 1 + BROKER_TABS.length) % BROKER_TABS.length;
+        break;
+      case 'Home':
+        nextTabIndex = 0;
+        break;
+      case 'End':
+        nextTabIndex = BROKER_TABS.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const nextTab = BROKER_TABS[nextTabIndex];
+    if (!nextTab) return;
+
+    setActiveBrokerTab(nextTab.id);
+    tabRefs.current[nextTabIndex]?.focus();
+  };
+
   return (
     <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
       <div
@@ -95,36 +136,67 @@ export function BrokerDialog({
           </button>
         </div>
         <div className="broker-dialog-body">
-          <div className="broker-tabs" role="tablist" aria-label="Broker categories">
-            <button type="button" role="tab" aria-selected="true" data-active="true">
-              Featured
-            </button>
-            <button type="button" role="tab" aria-selected="false">
-              Crypto
-            </button>
-            <button type="button" role="tab" aria-selected="false">
-              Futures
-            </button>
+          <div
+            className="broker-tabs"
+            role="tablist"
+            aria-label="Broker categories"
+            aria-orientation="horizontal"
+          >
+            {BROKER_TABS.map((tab, tabIndex) => {
+              const isActive = activeBrokerTab === tab.id;
+
+              return (
+                <button
+                  key={tab.id}
+                  ref={(element) => {
+                    tabRefs.current[tabIndex] = element;
+                  }}
+                  id={`broker-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-controls={`broker-panel-${tab.id}`}
+                  aria-selected={isActive}
+                  data-active={isActive}
+                  tabIndex={isActive ? 0 : -1}
+                  onClick={() => setActiveBrokerTab(tab.id)}
+                  onKeyDown={(event) => handleBrokerTabKeyDown(event, tabIndex)}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
-          <div className="broker-grid" role="list" aria-label="Featured brokers">
-            {BROKER_OPTIONS.map((broker) => (
-              <button
-                key={broker}
-                type="button"
-                role="listitem"
-                data-active={selectedBroker === broker}
-                onClick={() => setSelectedBroker(broker)}
-              >
-                <strong>{broker}</strong>
-                <small>{broker === 'Paper Trading' ? 'Simulated account' : 'Broker connection'}</small>
-              </button>
-            ))}
-          </div>
+          {BROKER_TABS.map((tab) => (
+            <div
+              key={tab.id}
+              id={`broker-panel-${tab.id}`}
+              className="broker-grid"
+              role="tabpanel"
+              aria-labelledby={`broker-tab-${tab.id}`}
+              hidden={activeBrokerTab !== tab.id}
+            >
+              {tab.brokers.map((broker) => (
+                <button
+                  key={broker}
+                  type="button"
+                  aria-pressed={selectedBroker === broker}
+                  data-active={selectedBroker === broker}
+                  onClick={() => setSelectedBroker(broker)}
+                >
+                  <strong>{broker}</strong>
+                  <small>Browse only · Connections coming soon</small>
+                </button>
+              ))}
+            </div>
+          ))}
         </div>
         <div className="settings-footer">
-          <span className="selected-broker-status">{selectedBroker}</span>
-          <button type="button" className="settings-ok" onClick={closeHeaderOverlays}>
-            Connect
+          <span className="selected-broker-status" role="status" aria-live="polite">
+            {selectedBroker} selected for browsing. Broker connections are coming soon; no
+            credentials or orders are sent.
+          </span>
+          <button type="button" className="settings-ok" disabled>
+            Connections coming soon
           </button>
         </div>
       </div>

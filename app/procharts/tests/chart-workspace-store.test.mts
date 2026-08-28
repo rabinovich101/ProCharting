@@ -55,6 +55,10 @@ assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'alerts' }), {
 assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'objectTree' }), {
   widgetbarPage: 'objectTree',
 });
+for (const widgetbarPage of ['calendars', 'community', 'notifications', 'products'] as const) {
+  assert.deepEqual(parseWorkspaceUiState({ widgetbarPage }), { widgetbarPage });
+}
 assert.equal(parseWorkspaceUiState({ widgetbarPage: 'news' }), null);
+assert.equal(parseWorkspaceUiState({ widgetbarPage: 'help' }), null);
 assert.equal(parseWorkspaceUiState({}), null);
 assert.equal(parseWorkspaceUiState([]), null);

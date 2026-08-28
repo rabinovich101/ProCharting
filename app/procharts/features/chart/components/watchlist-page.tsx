@@ -873,13 +873,30 @@ export function WatchlistPage({
             <span className="wb-details-symbol-name">{selectedSymbolOption.base}</span>
           </span>
           <span className="wb-header-spacer" />
-          <button type="button" className="wb-icon-button" aria-label="Advanced view">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="Advanced view"
+            onClick={openWatchlistAdvancedView}
+          >
             <WbIcon name="dt-grid" />
           </button>
-          <button type="button" className="wb-icon-button" aria-label="Customize">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="Customize (coming soon)"
+            title="Customize — coming soon"
+            disabled
+          >
             <WbIcon name="dt-edit" />
           </button>
-          <button type="button" className="wb-icon-button" aria-label="More">
+          <button
+            type="button"
+            className="wb-icon-button"
+            aria-label="More options (coming soon)"
+            title="More options — coming soon"
+            disabled
+          >
             <WbIcon name="wl-dots" />
           </button>
         </div>

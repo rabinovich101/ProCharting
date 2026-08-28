@@ -1,8 +1,54 @@
+import { useEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 
 import type { AuthMode } from '@/features/auth/lib/authProviders';
 import type { WidgetbarPageId } from '@/features/chart/state/chart-workspace-store';
 import { WbIcon } from './widgetbar-icon';
+
+type UnavailableWidgetbarPageId = Extract<
+  WidgetbarPageId,
+  'calendars' | 'community' | 'notifications' | 'products'
+>;
+
+const WB_UNAVAILABLE_PAGE_DETAILS = {
+  calendars: { icon: 'rail-calendar', label: 'Calendars' },
+  community: { icon: 'rail-community', label: 'Community' },
+  notifications: { icon: 'rail-notifications', label: 'Notifications' },
+  products: { icon: 'rail-products', label: 'Products' },
+} satisfies Record<UnavailableWidgetbarPageId, { icon: string; label: string }>;
+
+const WB_PAGE_LABELS = {
+  watchlist: 'Watchlist, details, and news',
+  alerts: 'Alerts',
+  objectTree: 'Object tree and data window',
+  calendars: 'Calendars',
+  community: 'Community',
+  notifications: 'Notifications',
+  products: 'Products',
+} satisfies Record<WidgetbarPageId, string>;
+
+const isUnavailableWidgetbarPageId = (
+  page: WidgetbarPageId,
+): page is UnavailableWidgetbarPageId => page in WB_UNAVAILABLE_PAGE_DETAILS;
+
+function WidgetbarUnavailablePage({ page }: { page: UnavailableWidgetbarPageId }) {
+  const { icon, label } = WB_UNAVAILABLE_PAGE_DETAILS[page];
+  const titleId = `wb-${page}-title`;
+
+  return (
+    <section className="wb-page" aria-labelledby={titleId}>
+      <div className="wb-empty-state" role="status">
+        <span className="wb-empty-icon">
+          <WbIcon name={icon} size={44} />
+        </span>
+        <h2 className="wb-empty-text" id={titleId}>
+          {label}
+        </h2>
+        <p className="wb-empty-text">This page is not available yet.</p>
+      </div>
+    </section>
+  );
+}
 
 // `authLabel` completes "Sign up to use …" when a signed-out visitor clicks the
 // rail. The whole widget bar sits outside the free tier.
@@ -23,17 +69,25 @@ const WB_RAIL_EXTRAS: Array<{
   authLabel: string;
   href?: string;
   action?: 'strategy';
+  page?: UnavailableWidgetbarPageId;
 }> = [
   { icon: 'rail-screener', label: 'Screeners', authLabel: 'the screener', href: '/scanner' },
   { icon: 'rail-pine', label: 'Strategy tester', authLabel: 'the strategy tester', action: 'strategy' },
-  { icon: 'rail-calendar', label: 'Calendars', authLabel: 'calendars' },
-  { icon: 'rail-community', label: 'Community', authLabel: 'the community' },
-  { icon: 'rail-notifications', label: 'Notifications', authLabel: 'notifications' },
-  { icon: 'rail-products', label: 'Products', authLabel: 'products' },
+  { icon: 'rail-calendar', label: 'Calendars', authLabel: 'calendars', page: 'calendars' },
+  { icon: 'rail-community', label: 'Community', authLabel: 'the community', page: 'community' },
+  {
+    icon: 'rail-notifications',
+    label: 'Notifications',
+    authLabel: 'notifications',
+    page: 'notifications',
+  },
+  { icon: 'rail-products', label: 'Products', authLabel: 'products', page: 'products' },
 ];
 
 interface WidgetbarProps {
   widgetbarPage: WidgetbarPageId | null;
+  mobileDrawerOpen: boolean;
+  mobileDrawerReturnFocusRef: RefObject<HTMLButtonElement | null>;
   widgetbarWidth: number;
   widgetbarPagesRef: RefObject<HTMLDivElement | null>;
   isAuthenticated: boolean;
@@ -65,6 +119,8 @@ interface WidgetbarProps {
  */
 export function Widgetbar({
   widgetbarPage,
+  mobileDrawerOpen,
+  mobileDrawerReturnFocusRef,
   widgetbarWidth,
   widgetbarPagesRef,
   isAuthenticated,
@@ -77,13 +133,61 @@ export function Widgetbar({
   renderAlertsPage,
   renderObjectTreePage,
 }: WidgetbarProps) {
+  const mobileDrawerCloseRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen || widgetbarPage === null) return;
+
+    const animationFrame = window.requestAnimationFrame(() => {
+      const closeButton = mobileDrawerCloseRef.current;
+      if (closeButton && closeButton.getClientRects().length > 0) closeButton.focus();
+    });
+
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [mobileDrawerOpen, widgetbarPage]);
+
+  const closeMobileDrawer = () => {
+    setWidgetbarPage(null);
+    window.requestAnimationFrame(() => mobileDrawerReturnFocusRef.current?.focus());
+  };
+
   return (
     <aside
       className="wb-container"
+      aria-label={widgetbarPage ? WB_PAGE_LABELS[widgetbarPage] : 'Widget bar'}
       data-wb-open={widgetbarPage ? 'true' : 'false'}
+      data-mobile-drawer-open={mobileDrawerOpen ? 'true' : 'false'}
       style={{ width: `${4 + (widgetbarPage ? widgetbarWidth : 0) + 45}px` }}
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          !mobileDrawerOpen ||
+          !mobileDrawerCloseRef.current ||
+          mobileDrawerCloseRef.current.getClientRects().length === 0
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        closeMobileDrawer();
+      }}
     >
       <div className="wb-abs">
+      {widgetbarPage !== null && (
+        <div className="wb-mobile-drawer-header">
+          <strong>{WB_PAGE_LABELS[widgetbarPage]}</strong>
+          <button
+            ref={mobileDrawerCloseRef}
+            type="button"
+            className="wb-mobile-drawer-close"
+            aria-label="Close widget panel"
+            onClick={closeMobileDrawer}
+          >
+            ×
+          </button>
+        </div>
+      )}
       <div
         className="wb-resizer"
         onPointerDown={widgetbarPage ? handleWidgetbarResizeDrag : undefined}
@@ -120,6 +224,9 @@ export function Widgetbar({
           {widgetbarPage === 'watchlist' && renderWatchlistPage()}
           {widgetbarPage === 'alerts' && renderAlertsPage()}
           {widgetbarPage === 'objectTree' && renderObjectTreePage()}
+          {isUnavailableWidgetbarPageId(widgetbarPage) ? (
+            <WidgetbarUnavailablePage page={widgetbarPage} />
+          ) : null}
         </div>
       )}
       <div className="wb-rail" role="toolbar" aria-label="Widget bar" aria-orientation="vertical">
@@ -152,9 +259,23 @@ export function Widgetbar({
               type="button"
               key={entry.icon}
               className="wb-rail-button"
-              data-active={entry.action === 'strategy' && strategyLabOpen ? 'true' : 'false'}
+              data-active={
+                entry.page
+                  ? widgetbarPage === entry.page
+                    ? 'true'
+                    : 'false'
+                  : entry.action === 'strategy' && strategyLabOpen
+                    ? 'true'
+                    : 'false'
+              }
               aria-label={entry.label}
-              aria-pressed={entry.action === 'strategy' ? strategyLabOpen : undefined}
+              aria-pressed={
+                entry.page
+                  ? widgetbarPage === entry.page
+                  : entry.action === 'strategy'
+                    ? strategyLabOpen
+                    : undefined
+              }
               title={entry.label}
               onClick={() => {
                 if (!isAuthenticated) {
@@ -166,6 +287,11 @@ export function Widgetbar({
                   setStrategyLabOpen((current) => !current);
                   return;
                 }
+                const page = entry.page;
+                if (page) {
+                  setWidgetbarPage((current) => (current === page ? null : page));
+                  return;
+                }
                 if (entry.href) window.location.assign(entry.href);
               }}
             >
@@ -173,9 +299,9 @@ export function Widgetbar({
             </button>
           ))}
           <span className="wb-rail-separator" aria-hidden="true" />
-          <button type="button" className="wb-rail-button" aria-label="Help" title="Help">
+          <a className="wb-rail-button" href="/docs" aria-label="Help" title="Help">
             <WbIcon name="rail-help" size={44} />
-          </button>
+          </a>
         </div>
       </div>
       </div>

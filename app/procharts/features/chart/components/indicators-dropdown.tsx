@@ -83,6 +83,11 @@ export function IndicatorsDropdown({
     return matches;
   }, [category, favoriteIdSet, isOpen, normalizedQuery]);
 
+  const hasNoBuiltInMatches =
+    normalizedQuery.length > 0 &&
+    options.length === 0 &&
+    (category === 'Technicals' || category === 'Fundamentals');
+
   const proScriptOptions = useMemo(
     () =>
       isOpen && category === 'Community'
@@ -99,6 +104,11 @@ export function IndicatorsDropdown({
   const closeMenu = () => {
     setOpenMenu(null);
     triggerRef.current?.focus();
+  };
+
+  const clearSearch = () => {
+    setSearchQuery('');
+    window.requestAnimationFrame(() => searchRef.current?.focus());
   };
 
   const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -342,6 +352,14 @@ export function IndicatorsDropdown({
                   </svg>
                   <strong>{normalizedQuery.length === 0 ? 'You have no favorites yet' : 'No favorites match your search'}</strong>
                   <small>Click the star next to any indicator to add it to your favorites.</small>
+                </div>
+              )}
+              {hasNoBuiltInMatches && (
+                <div className="indicator-favorites-empty indicator-scripts-empty">
+                  <strong role="status">No indicators found</strong>
+                  <button type="button" onClick={clearSearch}>
+                    Clear search
+                  </button>
                 </div>
               )}
               {proScriptOptions.map((script, index) => {

@@ -51,7 +51,12 @@ export function AuthenticatedChartCommands<Template extends IndicatorTemplateSum
 
   return (
     <>
-      <div className="header-tool-wrapper desktop-header-command">
+      <div
+        className="header-tool-wrapper desktop-header-command"
+        data-responsive-panel-open={
+          headerPanel === 'templates' || headerPanel === 'templateOpen' ? 'true' : undefined
+        }
+      >
         <button
           type="button"
           className="tool-toggle icon-tool"
