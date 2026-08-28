@@ -10,6 +10,7 @@ import {
   type RefObject,
   type SetStateAction,
   type TouchEvent as ReactTouchEvent,
+  useState,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, Settings } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
 import { formatPriceToBarRatio, getPriceToBarRatio } from '@/features/chart/lib/price-scale';
+import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
 import type { ChartLayoutOption, LayoutCellSpec } from '@/features/chart/lib/chart-layout-options';
 import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
 import type { StateUpdate, CursorToolId } from '@/features/chart/state/chart-workspace-store';
@@ -38,6 +40,7 @@ import type {
   ViewRange,
 } from '@/features/chart/types/rendering';
 import { ChartPane } from './chart-pane';
+import { ChartContextMenu, type ChartContextMenuState } from './chart-context-menu';
 import { PaneControls } from './pane-controls';
 
 // Both overlays are interaction-only and remain gated at their render sites, so
@@ -141,6 +144,7 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   getIndicatorLegendName: (indicator: ActiveIndicator, symbol: string) => string;
   getIndicatorPaneDrawingCount: (paneIndex: number, indicatorId: string) => number;
   getPaneDrawingCount: (paneIndex: number) => number;
+  getPaneIndicatorCount: (paneIndex: number) => number;
   getPaneHoverState: (paneIndex: number) => PaneHoverState;
   getPaneStackRowOrder: (paneIndex: number) => readonly string[];
   getPaneStackSizes: (paneIndex: number) => ChartPaneStackSize[];
@@ -201,9 +205,17 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   legendRenderVersion: number;
   movePaneRow: (paneIndex: number, rowId: string, direction: -1 | 1) => void;
   movePriceScale: (paneIndex: number) => void;
+  openChartAlert: (paneIndex: number, price: number) => void;
+  openChartObjectTree: (paneIndex: number) => void;
+  openChartSettings: (paneIndex: number) => void;
+  openChartTableView: (paneIndex: number) => void;
+  openChartTemplateSave: (paneIndex: number) => void;
+  openChartTrading: (paneIndex: number) => void;
   openMorePriceScaleSettings: (paneIndex: number) => void;
   openScaleSettingsSubmenu: (paneIndex: number, submenu: 'labels' | 'lines') => void;
   removeIndicator: (indicatorId: string) => void;
+  removePaneDrawings: (paneIndex: number) => void;
+  removePaneIndicators: (paneIndex: number) => void;
   renderContentToolDialog: () => ReactNode;
   renderDrawingTextEditor: (paneIndex: number, surfaceId?: string | null) => ReactNode;
   renderDrawingToolRail: () => ReactNode;
@@ -279,6 +291,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   getIndicatorLegendName,
   getIndicatorPaneDrawingCount,
   getPaneDrawingCount,
+  getPaneIndicatorCount,
   getPaneHoverState,
   getPaneStackRowOrder,
   getPaneStackSizes,
@@ -307,9 +320,17 @@ export function ChartStage<TPane extends ChartStagePane>({
   legendRenderVersion,
   movePaneRow,
   movePriceScale,
+  openChartAlert,
+  openChartObjectTree,
+  openChartSettings,
+  openChartTableView,
+  openChartTemplateSave,
+  openChartTrading,
   openMorePriceScaleSettings,
   openScaleSettingsSubmenu,
   removeIndicator,
+  removePaneDrawings,
+  removePaneIndicators,
   renderContentToolDialog,
   renderDrawingTextEditor,
   renderDrawingToolRail,
@@ -350,6 +371,8 @@ export function ChartStage<TPane extends ChartStagePane>({
   toggleScalePriceChartOnly,
   zoomPaneView,
 }: ChartStageProps<TPane>) {
+  const [chartContextMenu, setChartContextMenu] = useState<ChartContextMenuState | null>(null);
+
   return (
     <>
       <section
@@ -1186,6 +1209,43 @@ export function ChartStage<TPane extends ChartStagePane>({
                   },
                   onMouseMove: (event) => handleMouseMove(paneIndex, event),
                   onMouseDown: (event) => handleMouseDown(paneIndex, event),
+                  onContextMenu: (event) => {
+                    event.preventDefault();
+                    if (pane.candles.length === 0 || getCurrentPriceRange(paneIndex) === null) {
+                      setChartContextMenu(null);
+                      return;
+                    }
+                    handleMouseMove(paneIndex, event);
+                    const contextHoverState = getPaneHoverState(paneIndex);
+                    const price = contextHoverState.mousePos?.dataY;
+                    if (
+                      contextHoverState.pointerArea !== 'plot' ||
+                      price === undefined ||
+                      !Number.isFinite(price)
+                    ) {
+                      setChartContextMenu(null);
+                      return;
+                    }
+
+                    if (scaleSettingsPaneIndex !== null) {
+                      closeScaleSettingsMenu(scaleSettingsPaneIndex, false);
+                    }
+                    setActivePaneIndex(paneIndex);
+                    const latestCandle = pane.candles[pane.candles.length - 1];
+                    const priceDecimals = getPriceDecimals(pane.symbol, price);
+                    const displayPrice = Number(price.toFixed(priceDecimals));
+                    setChartContextMenu({
+                      paneIndex,
+                      x: event.clientX,
+                      y: event.clientY,
+                      symbolLabel: formatSymbol(pane.symbol, symbolSearchOptions),
+                      price: displayPrice,
+                      priceLabel: formatPrice(displayPrice, priceDecimals),
+                      lastPrice: latestCandle?.close ?? price,
+                      drawingCount: getPaneDrawingCount(paneIndex),
+                      indicatorCount: getPaneIndicatorCount(paneIndex),
+                    });
+                  },
                   onMouseUp: handleMouseUp,
                   onMouseLeave: (event) => handleMouseLeave(paneIndex, event),
                   onTouchStart: (event) => handleTouchStart(paneIndex, event),
@@ -1203,6 +1263,20 @@ export function ChartStage<TPane extends ChartStagePane>({
         {renderContentToolDialog()}
         {renderReplayToolbar()}
       </section>
+      <ChartContextMenu
+        menu={chartContextMenu}
+        onClose={() => setChartContextMenu(null)}
+        onResetView={resetView}
+        onCopyPrice={(priceLabel) => navigator.clipboard?.writeText(priceLabel)}
+        onCreateAlert={openChartAlert}
+        onOpenTrading={openChartTrading}
+        onOpenTableView={openChartTableView}
+        onOpenObjectTree={openChartObjectTree}
+        onSaveTemplate={openChartTemplateSave}
+        onRemoveDrawings={removePaneDrawings}
+        onRemoveIndicators={removePaneIndicators}
+        onOpenSettings={openChartSettings}
+      />
       {renderReplayDialogs()}
       {/* Gated before it is lazily imported: rendering it unconditionally with an `open`
     prop would download the chunk for every visitor whether or not they ever open it. */}

@@ -90,6 +90,108 @@ No actionable P0, P1, or P2 difference remains for the requested histogram behav
 
 final result: passed
 
+# Main-chart TradingView context menu — design QA
+
+## Comparison target
+
+- Source visual truth: `/tmp/procharting-context-menu.xbeSdv/source-menu-06s.png` for the main menu
+  and `/tmp/procharting-context-menu.xbeSdv/source-menu-11s.png` for the Chart template flyout,
+  extracted from `/Users/olegrabinovich/Desktop/Screen Recording 2026-08-28 at 20.11.52.mov`.
+- Browser-rendered implementation: `/tmp/procharting-context-menu.xbeSdv/implementation-menu-1922x1006.png`
+  and `/tmp/procharting-context-menu.xbeSdv/implementation-submenu-1922x1006.png`.
+- Full-view comparison evidence:
+  `/tmp/procharting-context-menu.xbeSdv/comparison-normalized-full-menu-final.png`.
+- Focused component evidence:
+  `/tmp/procharting-context-menu.xbeSdv/comparison-1x-focused-menu-final.png` and
+  `/tmp/procharting-context-menu.xbeSdv/comparison-1x-focused-submenu-final.png`. Focused comparisons
+  were required because the menu's small text, icons, shortcuts, separators, and flyout label are not
+  reliably readable in the full-chart board.
+- Viewport and state: light desktop chart, `1922 × 1006` CSS px, main price plot right-click at
+  `(1097, 350)`, followed by the Chart template hover state. The source uses SMCI and the implementation
+  uses live BTC/USDT data; dynamic instrument, price, order type, and count differences are expected.
+- Pixel density: source captures are `1922 × 1006` at 1×. The in-app browser used the same
+  `1922 × 1006` CSS viewport with `devicePixelRatio = 2`; its capture surface rasterized the page region
+  at `961 × 503`. The source was downsampled to `961 × 503` with Lanczos for the full-view comparison,
+  and the implementation focus crop was restored 2× only for readable component inspection. Geometry
+  was also verified directly in CSS pixels.
+
+## Final implementation comparison
+
+- Fonts and typography: the existing Rubik/system stack renders the same compact 14px menu hierarchy,
+  normal weight, 1.2 line height, muted shortcuts, disabled labels, truncation, and single-line density
+  as the recording. Residual glyph softness in the board is the in-app browser's 0.5 capture scale and
+  recording compression, not a layout difference.
+- Spacing and layout rhythm: the main menu measures `292 × 536`, with 32px rows, 38px icon column,
+  6px separator rhythm, 7px radius, and the recorded fixed-position anchoring. The flyout measures
+  `96 × 44`, begins one pixel over the trigger edge, and uses a direct 12px label inset so `Save as...`
+  remains complete rather than truncated.
+- Colors and visual tokens: the implementation preserves the chart's white surface, subtle gray border,
+  soft two-layer elevation, dark labels, muted shortcuts/disabled text, gray hover state, and existing
+  accent-only keyboard focus treatment. Pointer-open menus no longer inherit a blue browser focus ring.
+- Image quality and asset fidelity: the menu contains no raster imagery. Visible controls use the closest
+  matching installed Lucide icons at a consistent 18px/1.8 stroke and remain sharp in the browser; no
+  placeholder image, emoji, custom SVG, CSS drawing, or stretched asset is present.
+- Copy and content: all seven recorded groups and 14 rows appear in the same order, including dynamic
+  clicked-price labels, order type, shortcuts, pluralized removal counts, `Settings...`, and the complete
+  `Save as...` flyout action.
+- Interaction and accessibility: right-click opens only from the price plot, viewport clamping keeps both
+  menus visible, pointer hover opens/closes the flyout, Arrow/Home/End navigation exposes a visible 2px
+  keyboard focus ring, ArrowRight/ArrowLeft control the flyout, and Escape/outside pointer dismiss through
+  the shared popup stack. The flyout trigger exposes synchronized `aria-haspopup`/`aria-expanded`, while
+  Tab and Shift+Tab dismiss without preventing normal focus movement. Settings opens the existing seven-tab
+  dialog on Status line, and broker rows route to the safe broker entry instead of simulating an order.
+- Responsive resilience: fixed-position clamping uses an 8px viewport gutter and a scrollable maximum
+  height, so the 292px menu and 96px flyout cannot overflow the active browser viewport.
+
+## Comparison history
+
+1. The first same-state comparison found a P2 flyout mismatch: `108px` width plus the main menu's empty
+   icon column truncated `Save as...`, while the recording shows a compact approximately 96px flyout with
+   the full label. The flyout was changed to `96 × 44`, its empty icon slot was removed, and 12px direct
+   label padding was added. Post-fix focused evidence shows the complete label and matching geometry.
+2. The first pointer-open comparison also found a P2 state-color mismatch: programmatic initial focus
+   exposed the browser's blue default outline even though the recording shows only pointer hover. Input
+   modality is now tracked locally: pointer-open remains visually neutral, while the accessible accent
+   outline appears as soon as keyboard navigation begins. Post-fix evidence shows no pointer focus ring.
+3. The final full and focused boards found no remaining P0/P1/P2 typography, spacing, color, icon, copy,
+   clipping, or interaction-state difference. Remaining P3 variance is limited to source/application data,
+   exact proprietary TradingView glyph shapes, and video/browser antialiasing.
+4. The final correctness review found non-visual context-gesture and pane-scope edges. macOS Control-click
+   now exits before pan/drawing mutation, empty panes cannot expose stale prices, pane-wide indicator removal
+   preserves shared indicators on sibling charts in one undo step, and submenu state/focus semantics are
+   explicit. These changes preserve the already-passed menu geometry and styling.
+
+## Primary interactions, console, and validation
+
+- In-app browser checks passed for exact-position main-price right-click, flyout hover, full flyout copy,
+  ArrowDown focus, Escape dismissal, outside-pointer dismissal, viewport placement, and Settings routing
+  to the Status line tab. Focused automation also confirms the displayed clicked price seeds the alert
+  editor's comparator. The final live recheck measured the main menu at `292 × 536`; DevTools contained no
+  warning/error entries, and the local server log showed successful chart/API responses during the visual
+  pass.
+- The isolated Chromium suite passed all 6 focused tests, including regressions for RSI non-activation,
+  shared-indicator split-chart preservation plus atomic undo, an empty price canvas, and macOS Control-click.
+  TypeScript passed, the complete app lint script reported no warnings or errors, and the optimized
+  production build completed successfully.
+
+## Implementation checklist
+
+- [x] Match the seven menu groups, row density, size, spacing, colors, elevation, icons, and shortcuts.
+- [x] Keep the event boundary on the main price canvas and exclude every indicator canvas.
+- [x] Route real actions through existing chart ownership and keep unsupported behavior disabled/safe.
+- [x] Match and verify the compact template flyout, pointer state, and keyboard focus state.
+- [x] Verify viewport clamping, Settings routing, dismissal, console, TypeScript, lint, production build,
+      and focused Playwright coverage.
+- [x] Verify submenu ARIA/Tab behavior, split-chart indicator preservation with one-step undo, empty-pane
+      price safety, and macOS Control-click isolation.
+
+## Follow-up polish
+
+- P3: none required for handoff. Proprietary TradingView icon shapes and live-symbol content are expected,
+  non-actionable differences.
+
+final result: passed
+
 # TradingView-style scanner index selector — design QA
 
 ## Comparison target

@@ -1141,6 +1141,82 @@ chart-layout behavior, or unrelated workspace UI.
 
 ---
 
+# Main-chart TradingView context menu (2026-08-28)
+
+Requested 2026-08-28: reproduce the attached TradingView right-click menu for the main price chart
+only, without opening it from oscillator/indicator panes, while another task edits unrelated chart
+features in the same worktree.
+
+## Investigation and decisions
+
+- `ChartStage` renders the main price canvas and each oscillator canvas as separate DOM nodes. Attach
+  `onContextMenu` only through the price canvas `canvasProps`; do not add a bubbling handler to the
+  pane stack or indicator canvases.
+- Keep the menu as a focused presentation component and reuse `ChartWorkspace` actions/state for
+  reset, price copy, alert creation, object tree, templates, removals, and the existing seven-tab
+  settings dialog. Unsupported broker execution remains unavailable rather than simulating orders.
+- Register the menu with the shared popup dismiss stack so Escape/outside-pointer behavior remains
+  ordered with legend and price-scale menus. Clamp the fixed menu/submenu to the viewport and support
+  focus/arrow-key navigation.
+- Match the recording's row density, grouping, icon language, shortcut column, and chart-template
+  flyout using the installed icon library and existing theme tokens.
+- Keep repository history isolated: preserve every pre-existing dirty file, stage only task-owned
+  files/hunks, and verify the staged diff before committing and pushing.
+
+## Plan and checklist
+
+### 1. Add the chart-only interaction surface
+
+- [x] Add a dedicated TradingView-style chart context-menu component with accessible roles, keyboard
+      navigation, viewport-safe placement, separators, disabled trading rows, and template flyout.
+- [x] Open the menu from right-clicks on the main price canvas only and carry the clicked pane, price,
+      and time context into its labels/actions.
+- [x] Wire Reset view, Copy price, Add alert, Object tree, template actions, scoped drawing/indicator
+      removal, and Settings to existing workspace behavior without duplicating domain state.
+
+### 2. Protect behavior with focused coverage and documentation
+
+- [x] Add Playwright coverage proving price-canvas right-click opens the menu, indicator-canvas
+      right-click does not, actions target the clicked pane, and Escape/outside-pointer dismissal works.
+- [x] Update `ARCHITECTURE.md` with the price-canvas-only event boundary, controlled action routing,
+      popup dismissal, and template-submenu ownership.
+
+### 3. Verify, review, and deliver
+
+- [x] Run scoped Playwright, TypeScript, lint, and production-build checks in proportion to the change.
+- [x] Compare the recorded source state and the browser-rendered implementation at the same desktop
+      interaction state; inspect focus, clipping, console, and network behavior with browser DevTools.
+- [x] Record the design-QA evidence, remove temporary recordings/screenshots/traces, review only the
+      task diff, complete this review, commit, push, and leave unrelated work untouched.
+
+## Review
+
+- Added a dedicated, theme-aware `ChartContextMenu` with the recording's seven groups, dynamic clicked
+  price/order labels, compact Chart template flyout, viewport clamping, pointer/keyboard focus modes,
+  and ordered Escape/outside dismissal through the shared popup layer.
+- Attached the custom `contextmenu` event only to the main price canvas. Oscillator canvases have no
+  handler, and all non-left mouse-downs plus macOS Control-click return before chart panning or
+  drawing mutation begins. Empty/loading panes also refuse to expose stale price actions.
+- Reused existing workspace ownership for reset, alert, table/object-tree, template, Settings, and
+  pane-scoped removals. The displayed clicked price seeds the alert editor, while broker rows open the
+  safe broker surface and never simulate an execution.
+- Kept remove-all pane-local in split layouts: legacy shared indicators remain active on sibling
+  charts through explicit pane exclusions, and the entire batch is one undoable history command.
+- Added synchronized submenu ARIA state and Tab/Shift+Tab dismissal that leaves normal browser focus
+  movement unblocked.
+- Added focused Chromium coverage for the exact menu order/flyout, existing action routing,
+  dismissal, the main-price-versus-RSI boundary, shared-indicator scoping/atomic undo, empty panes,
+  and macOS Control-click; all 6 tests passed.
+- Final isolated gates passed: TypeScript, the complete app lint script with no warnings/errors, and the
+  optimized production build. In-app browser QA at `1922 × 1006` matched the recording's `292 × 536`
+  menu and `96 × 44` flyout, verified keyboard focus and Settings routing, and reported no console
+  warnings/errors. The final browser recheck again measured the menu at exactly `292 × 536`. The
+  evidence and P2 fix history are recorded in root `design-qa.md` with `final result: passed`.
+- Repository delivery is limited to this feature's new files and task-owned hunks in shared files;
+  concurrent production-main-page work remains unmodified and unstaged.
+
+---
+
 # Production main-page QA repairs (2026-08-28)
 
 Requested 2026-08-28: repair the product gaps recorded in

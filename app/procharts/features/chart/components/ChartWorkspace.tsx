@@ -4662,7 +4662,9 @@ const createDefaultActiveIndicators = () =>
     settings: { ...indicator.settings },
   }));
 const isIndicatorAssignedToPane = (indicator: ActiveIndicator, paneIndex: number) =>
-  typeof indicator.paneIndex !== 'number' || indicator.paneIndex === paneIndex;
+  typeof indicator.paneIndex === 'number'
+    ? indicator.paneIndex === paneIndex
+    : !indicator.excludedPaneIndexes?.includes(paneIndex);
 const getOscillatorIndicatorIds = (
   indicators: readonly ActiveIndicator[],
   paneIndex: number,
@@ -5166,6 +5168,7 @@ function ChartWorkspaceContent() {
   );
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [alertDialogOpen, setAlertDialogOpen] = useState(false);
+  const [alertDialogPriceOverride, setAlertDialogPriceOverride] = useState<number | null>(null);
   const [editingAlert, setEditingAlert] = useState<ChartAlert | null>(null);
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [strategyLabOpen, setStrategyLabOpen] = useState(false);
@@ -12880,6 +12883,12 @@ function ChartWorkspaceContent() {
     event: React.MouseEvent<HTMLCanvasElement>,
     surface: IndicatorSurfaceTarget | null = null
   ) => {
+    const isMacControlClick =
+      event.button === 0 &&
+      event.ctrlKey &&
+      /^(?:Mac|iPhone|iPad|iPod)/.test(window.navigator.platform);
+    if (event.button !== 0 || isMacControlClick) return;
+
     const pane = paneStatesRef.current[paneIndex];
     setActivePaneIndex(paneIndex);
     if (!pane?.candles.length) return;
@@ -16282,17 +16291,22 @@ function ChartWorkspaceContent() {
   };
   const closeAlertDialog = () => {
     setAlertDialogOpen(false);
+    setAlertDialogPriceOverride(null);
     setEditingAlert(null);
   };
-  const openCreateAlert = () => {
+  const openCreateAlert = (currentPrice?: number) => {
     if (!requireAuthenticatedAction('alert')) return;
     closeHeaderOverlays();
+    setAlertDialogPriceOverride(
+      typeof currentPrice === 'number' && Number.isFinite(currentPrice) ? currentPrice : null,
+    );
     setEditingAlert(null);
     setAlertDialogOpen(true);
   };
   const openEditAlert = (alert: ChartAlert) => {
     if (!requireAuthenticatedAction('alert')) return;
     closeHeaderOverlays();
+    setAlertDialogPriceOverride(null);
     setEditingAlert(alert);
     setAlertDialogOpen(true);
   };
@@ -17326,6 +17340,144 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   };
   const getPaneDrawingCount = (paneIndex: number) =>
     drawings.filter((drawing) => drawing.paneIndex === paneIndex && isDrawingOnPaneSymbol(drawing, paneIndex)).length;
+  const getPaneIndicatorCount = (paneIndex: number) => getIndicatorsForPane(paneIndex).length;
+  const removePaneDrawings = (paneIndex: number) => {
+    const drawingCount = drawingsRef.current.filter(
+      (drawing) => drawing.paneIndex === paneIndex && isDrawingOnPaneSymbol(drawing, paneIndex),
+    ).length;
+    if (drawingCount === 0) return;
+
+    clearDrawingInteractionForSurface(paneIndex);
+    setDrawingsWithHistory(
+      (current) =>
+        current.filter(
+          (drawing) =>
+            drawing.paneIndex !== paneIndex || !isDrawingOnPaneSymbol(drawing, paneIndex),
+        ),
+      `remove ${drawingCount} drawing${drawingCount === 1 ? '' : 's'}`,
+    );
+  };
+  const removePaneIndicators = (paneIndex: number) => {
+    const paneIndicators = activeIndicatorsRef.current.filter((indicator) =>
+      isIndicatorAssignedToPane(indicator, paneIndex),
+    );
+    if (paneIndicators.length === 0) return;
+
+    const indicatorIds = new Set(paneIndicators.map((indicator) => indicator.id));
+    const oscillatorIndicatorIds = new Set(
+      paneIndicators
+        .filter((indicator) => getIndicatorPane(indicator) === 'oscillator')
+        .map((indicator) => indicator.id),
+    );
+    recordChartHistory(
+      `remove ${paneIndicators.length} indicator${paneIndicators.length === 1 ? '' : 's'}`,
+    );
+
+    paneIndicators.forEach((indicator) => {
+      clearDrawingInteractionForSurface(paneIndex, indicator.id);
+    });
+    setAndPersistActiveIndicators((current) =>
+      current.flatMap((indicator) => {
+        if (!indicatorIds.has(indicator.id)) return [indicator];
+        if (typeof indicator.paneIndex === 'number' || paneCount === 1) return [];
+
+        const excludedPaneIndexes = Array.from(
+          new Set([...(indicator.excludedPaneIndexes ?? []), paneIndex]),
+        ).sort((leftPaneIndex, rightPaneIndex) => leftPaneIndex - rightPaneIndex);
+        return excludedPaneIndexes.length >= paneCount
+          ? []
+          : [{ ...indicator, excludedPaneIndexes }];
+      }),
+    );
+    setSettingsTarget((current) =>
+      current?.paneIndex === paneIndex && indicatorIds.has(current.indicatorId) ? null : current,
+    );
+    setMoreTarget((current) =>
+      current?.paneIndex === paneIndex && indicatorIds.has(current.indicatorId) ? null : current,
+    );
+    setCollapsedPaneRowIdsByPane((current) => {
+      const rowIds = current[paneIndex];
+      if (!rowIds || !Array.from(indicatorIds).some((indicatorId) => rowIds.has(indicatorId))) {
+        return current;
+      }
+
+      return {
+        ...current,
+        [paneIndex]: new Set([...rowIds].filter((rowId) => !indicatorIds.has(rowId))),
+      };
+    });
+    setMaximizedPaneRowIdByPane((current) =>
+      current[paneIndex] && indicatorIds.has(current[paneIndex]!)
+        ? { ...current, [paneIndex]: null }
+        : current,
+    );
+    if (oscillatorIndicatorIds.size > 0) {
+      const orderedOscillatorIds = getOscillatorIndicatorIdsForPane(paneIndex);
+      setPricePaneRowIndexByPane((current) => {
+        const priceRowIndex = clamp(
+          Math.round(current[paneIndex] ?? 0),
+          0,
+          orderedOscillatorIds.length,
+        );
+        const removedRowsAbovePrice = orderedOscillatorIds
+          .slice(0, priceRowIndex)
+          .filter((indicatorId) => oscillatorIndicatorIds.has(indicatorId)).length;
+        if (removedRowsAbovePrice === 0) return current;
+
+        return { ...current, [paneIndex]: priceRowIndex - removedRowsAbovePrice };
+      });
+    }
+    setPaneStackCommitToken((current) => current + 1);
+    requestLegendRender();
+
+    const nextDrawings = drawingsRef.current.filter(
+      (drawing) =>
+        drawing.paneIndex !== paneIndex ||
+        !drawing.indicatorId ||
+        !indicatorIds.has(drawing.indicatorId),
+    );
+    if (nextDrawings.length !== drawingsRef.current.length) {
+      drawingsRef.current = nextDrawings;
+      setDrawings(nextDrawings);
+      persistDrawingsToStorage(nextDrawings);
+    }
+  };
+  const openChartAlert = (paneIndex: number, price: number) => {
+    setActivePaneIndex(paneIndex);
+    openCreateAlert(price);
+  };
+  const openChartTrading = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    if (!requireAuthenticatedAction('trade')) return;
+    closeHeaderOverlays();
+    setHeaderPanel('trade');
+  };
+  const openChartTableView = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    if (!requireAuthenticatedAction('objectTree')) return;
+    closeHeaderOverlays();
+    setWidgetbarObjectTreeTab('data');
+    setWidgetbarPage('objectTree');
+  };
+  const openChartObjectTree = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    if (!requireAuthenticatedAction('objectTree')) return;
+    closeHeaderOverlays();
+    setWidgetbarObjectTreeTab('tree');
+    setWidgetbarPage('objectTree');
+  };
+  const openChartTemplateSave = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    if (!requireAuthenticatedAction('templates')) return;
+    closeHeaderOverlays();
+    setHeaderPanel('templateSave');
+  };
+  const openChartSettings = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    closeHeaderOverlays();
+    setSettingsTab('status');
+    setHeaderPanel('settings');
+  };
   const getIndicatorPaneDrawingCount = (paneIndex: number, indicatorId: string) =>
     drawings.filter(
       (drawing) =>
@@ -17903,7 +18055,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const alertDialogSources = alertDialogSnapshot?.sources ?? alertDialogFallbackSources;
   const alertDialogPrice = alertDialogSnapshot?.current[PRICE_CLOSE_ALERT_SOURCE.id];
   const alertDialogCurrentPrice =
-    typeof alertDialogPrice === 'number' && Number.isFinite(alertDialogPrice) ? alertDialogPrice : 0;
+    alertDialogPriceOverride ??
+    (typeof alertDialogPrice === 'number' && Number.isFinite(alertDialogPrice) ? alertDialogPrice : 0);
   const alertDialogSymbol = {
     symbol: editingAlert?.symbol ?? alertDialogSnapshot?.symbol ?? activeSymbol,
     exchange: editingAlert?.exchange ?? alertDialogSnapshot?.exchange,
@@ -18165,6 +18318,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         getIndicatorLegendName={getIndicatorLegendName}
         getIndicatorPaneDrawingCount={getIndicatorPaneDrawingCount}
         getPaneDrawingCount={getPaneDrawingCount}
+        getPaneIndicatorCount={getPaneIndicatorCount}
         getPaneHoverState={getPaneHoverState}
         getPaneStackRowOrder={getPaneStackRowOrder}
         getPaneStackSizes={getPaneStackSizes}
@@ -18193,9 +18347,17 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         legendRenderVersion={legendRenderVersion}
         movePaneRow={movePaneRow}
         movePriceScale={movePriceScale}
+        openChartAlert={openChartAlert}
+        openChartObjectTree={openChartObjectTree}
+        openChartSettings={openChartSettings}
+        openChartTableView={openChartTableView}
+        openChartTemplateSave={openChartTemplateSave}
+        openChartTrading={openChartTrading}
         openMorePriceScaleSettings={openMorePriceScaleSettings}
         openScaleSettingsSubmenu={openScaleSettingsSubmenu}
         removeIndicator={removeIndicator}
+        removePaneDrawings={removePaneDrawings}
+        removePaneIndicators={removePaneIndicators}
         renderContentToolDialog={renderContentToolDialog}
         renderDrawingTextEditor={renderDrawingTextEditor}
         renderDrawingToolRail={renderDrawingToolRail}
